@@ -116,6 +116,31 @@ A `justfile` wraps the common tasks:
 
 - `just run-packaged` — run the built binary
 
+## Focused tests
+
+Prepare dependencies explicitly with `just test-prepare dependencies` after a
+fresh checkout or dependency change. The recipe uses the package manager
+version declared in `package.json`. The shared `ai-review-ci` installation
+supplies `ai-test-focus`.
+
+Run `just test-file FILE [TEST_NAME]` for one literal test file or one exact
+full test title. It retains complete output and native test results, with a
+60-second process bound. Unit tests keep their temporary-directory isolation.
+Paths under `e2e/` use the existing isolated assembled-app lanes; paths under
+`e2e/desktop/` use the workstation desktop runner.
+
+Before assembled-app tests, run `just test-prepare desktop` once when application
+inputs change. A focused test verifies the prepared package and never installs
+dependencies or builds it. Source edits or changed package bytes require
+preparation; staging, commits of unchanged application inputs, contributor docs,
+and test-tooling changes preserve the package. `just verify-build-only` checks
+that same current-source and artifact-byte receipt.
+
+The complete suites, production build, and typechecks remain CI acceptance.
+`just test-e2e-desktop` is the explicit installed-launcher milestone on a
+workstation after preparation. `just test-commit` and `just test-push` delegate
+bounded syntax checks; the shared Git hook retains its documented fork exemption.
+
 ## External review propositions
 
 Install the desktop launcher to expose the standalone review command:

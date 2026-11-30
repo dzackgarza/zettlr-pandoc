@@ -102,24 +102,53 @@ release-assets: package
 run-packaged:
     ./out/Zettlr-Pandoc-linux-x64/zettlr-pandoc
 
-[doc("Run exactly one focused TypeScript test file without inheriting Mocha's repository-wide spec glob.")]
-test-file file: sync-dependencies
-    python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
-    "{{justfile_directory()}}/scripts/run-unit-tests.sh" --no-config --node-option import=tsx --require ./test/setup.js --extension ts --timeout 30000 "{{file}}"
+[doc("Explicitly prepare dependencies or the current production desktop package.")]
+test-prepare target:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case {{quote(target)}} in
+      dependencies) exec just sync-dependencies ;;
+      desktop) exec just _current-package ;;
+      *) echo 'Use: just test-prepare dependencies|desktop' >&2; exit 2 ;;
+    esac
 
-[doc("The unit-test launcher removes its temp directory at exit; an assembled-app spec keeps its artifacts in the system temp directory, as under `test-e2e`.")]
-test-e2e-file file: _current-package
+[doc("Run one literal file or exact full test title with a 60-second process bound and retained output.")]
+test-file file test_name="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    file=$(realpath --relative-to "{{justfile_directory()}}" -- {{quote(file)}})
+    case "$file" in
+      e2e/desktop/*) exec setpriv --pdeathsig KILL just test-e2e-desktop "$file" {{quote(test_name)}} ;;
+      e2e/*) exec setpriv --pdeathsig KILL just test-e2e-file "$file" {{quote(test_name)}} ;;
+    esac
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
-    @{{e2e_lanes}} "{{file}}"
+    test -x node_modules/.bin/mocha || { echo 'Run: just test-prepare dependencies' >&2; exit 1; }
+    args=(--runner mocha --file "$file" --launcher scripts/run-unit-tests.sh --node-import tsx --require ./test/setup.js)
+    if [[ -n {{quote(test_name)}} ]]; then args+=(--case {{quote(test_name)}}); fi
+    exec ai-test-focus "${args[@]}"
+
+[doc("Run one prepared assembled-app file or exact case in its native isolated lane; no install or build.")]
+test-e2e-file file test_name="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
+    python3 "{{justfile_directory()}}/scripts/verify-build.py" --verify-only
+    args=(--focused --file-limit-seconds 60)
+    if [[ -n {{quote(test_name)}} ]]; then args+=(--case {{quote(test_name)}}); fi
+    exec setpriv --pdeathsig KILL timeout --kill-after=3s 60s setpriv --pdeathsig KILL just _e2e-run node --import tsx "{{justfile_directory()}}/e2e/support/run-lanes.ts" "${args[@]}" -- {{quote(file)}}
 
 e2e_file_limit_seconds := "180"
 
 e2e_lanes := 'exec setpriv --pdeathsig KILL just _e2e-run node --import tsx "' + justfile_directory() + '/e2e/support/run-lanes.ts" --file-limit-seconds ' + e2e_file_limit_seconds
 
-[doc("An assembled-app spec starts the packaged build (`attach`), so a run compiles the app one time.")]
+[doc("Explicitly prepare a package when its verified source or artifact receipt is stale.")]
 [private]
 _current-package: sync-dependencies
     python3 "{{justfile_directory()}}/scripts/verify-build.py" --if-stale
+
+[private]
+_verified-package:
+    python3 "{{justfile_directory()}}/scripts/verify-build.py" --verify-only
 
 [doc("Run a command in the environment of an e2e run.")]
 [private]
@@ -137,17 +166,17 @@ install-flowmark:
     uv tool install --upgrade 'flowmark @ git+https://github.com/dzackgarza/pandoc-flowmark@main'
 
 [doc("Run the focused workspace-reference test suite.")]
-test-references: sync-dependencies
+test-references:
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
     "{{justfile_directory()}}/scripts/run-unit-tests.sh" --no-config --node-option import=tsx --require ./test/setup.js --extension ts --timeout 30000 "test/extract-references.spec.ts" "test/extract-references-subfigures.spec.ts" "test/resolve-references.spec.ts" "test/extract-references-pandoc-oracle.spec.ts" "test/fsal-reference-snapshots.spec.ts" "test/reference-index-overlay.spec.ts" "test/editor-reference-completion.spec.ts" "test/editor-reference-completion-help.spec.ts" "test/reference-fzf-search.spec.ts" "test/reference-search-project-ranking.spec.ts" "test/editor-reference-chips.spec.ts" "test/editor-reference-badges.spec.ts" "test/reference-hover.spec.ts" "test/tab-manager-history.spec.ts" "test/compute-reference-edits.spec.ts" "test/reference-rename-atomicity.spec.ts" "test/show-toast-action.spec.ts" "test/navigation-shortcut-config.spec.ts" "test/project-reference-status.spec.ts" "test/editor-reference-completion-project-status.spec.ts" "test/reference-hover-project-status.spec.ts" "test/export-ordered-inputs.spec.ts" "test/export-quoted-inputs.spec.ts" "test/documents-provider-navigation.spec.ts" "test/preflight-crossref.spec.ts" "test/reference-create-label-confirm.spec.ts" "test/pandoc-quick-reference-lst.spec.ts" "test/pandoc-quick-help-search.spec.ts"
 
 [doc("Run the reference UI suite: the references-provider Electron shell spec (Phase 3b) plus the Chromium probe specs.")]
-test-reference-ui: sync-dependencies
+test-reference-ui:
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
     "{{justfile_directory()}}/scripts/run-unit-tests.sh" --no-config --node-option import=tsx --require ./test/setup.js --extension ts --timeout 240000 "test/reference-provider-shell.spec.ts" "test/reference-search-overlay.spec.ts" "test/reference-navigation.spec.ts" "test/reference-create-label.spec.ts" "test/reference-error-surface.spec.ts"
 
 [doc("Run the annotations panel animation performance and layout isolation spec.")]
-test-annotations-animation: sync-dependencies
+test-annotations-animation:
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
     "{{justfile_directory()}}/scripts/run-unit-tests.sh" --no-config --node-option import=tsx --require ./test/setup.js --extension ts --timeout 240000 "test/annotations-panel-animation.spec.ts"
 
@@ -156,39 +185,43 @@ test-pandoc-config-integration:
     bash "{{justfile_directory()}}/scripts/test-pandoc-config-integration.sh"
 
 [doc("Run the format and lint services against the installed Flowmark commands.")]
-test-flowmark-integration: sync-dependencies
+test-flowmark-integration:
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
     "{{justfile_directory()}}/scripts/run-unit-tests.sh" --no-config --node-option import=tsx --require ./test/setup.js --extension ts --timeout 180000 "test/flowmark-format-integration.ts"
 
 [doc("Run the Zotero operations against the running Zotero, its local-write-api add-on and the Better BibTeX export.")]
-test-zotero-integration: sync-dependencies
+test-zotero-integration:
     "{{justfile_directory()}}/scripts/run-unit-tests.sh" --no-config --node-option import=tsx --require ./test/setup.js --extension ts --timeout 240000 "test/zotero-agent-api-integration.ts"
 
 [doc("Run the repository test suite. The guard executes before Mocha can start.")]
-test: sync-dependencies
+test:
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
     "{{justfile_directory()}}/scripts/run-unit-tests.sh" --timeout 120000 --inline-diffs
 
 [doc("Run the assembled Electron app against its isolated document workspace.")]
-test-e2e shard="1/1": _current-package
+test-e2e shard="1/1": _verified-package
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
     @{{e2e_lanes}} --shard {{shard}} e2e/*.spec.ts
 
-[doc("Run the workstation-owned desktop-launcher proofs (e2e/desktop/).")]
-test-e2e-desktop: _current-package
+[doc("Run the prepared workstation desktop milestone, or one literal file and optional exact case.")]
+test-e2e-desktop file="" test_name="": _verified-package
+    #!/usr/bin/env bash
+    set -euo pipefail
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
-    {{bun}} run test:e2e:desktop
+    if [[ -z {{quote(file)}} ]]; then exec {{bun}} run test:e2e:desktop; fi
+    args=(--runner mocha --file {{quote(file)}} --node-import tsx)
+    if [[ -n {{quote(test_name)}} ]]; then args+=(--case {{quote(test_name)}}); fi
+    exec ai-test-focus "${args[@]}"
 
 [doc("Git event hooks are installed globally by ai-review-ci via core.hooksPath (`pre-commit` -> this repo's test-commit, `pre-push` -> test-push).")]
 [private]
 test-commit:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . test-commit
+    @ai-review-ci local-check --scope staged
 
-[doc("The desktop proofs hang off THIS recipe rather than scripts[\"test:push\"]: the pre-push hook is the only caller of it, while the CI tier reaches the profile's own test-push directly.")]
+[doc("Check changed-file syntax; complete suites and desktop acceptance run explicitly at their milestone or in CI.")]
 [private]
 test-push:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . test-push
-    @just test-e2e-desktop
+    @ai-review-ci local-check --scope push
 
 [private]
 test-ci:
@@ -289,6 +322,6 @@ export-headless profile file: sync-dependencies
 verify-build: sync-dependencies
     python3 "{{justfile_directory()}}/scripts/verify-build.py"
 
-[doc("Verify the EXISTING packaged artifact is built from the current commit, without rebuilding.")]
+[doc("Verify current application inputs and exact prepared package bytes without rebuilding.")]
 verify-build-only:
     python3 "{{justfile_directory()}}/scripts/verify-build.py" --verify-only

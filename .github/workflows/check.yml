@@ -1,6 +1,4 @@
 name: Unit Tests / Lint
-# A push to develop or master, each pull request, and a call of another workflow.
-# A branch of a pull request gets one run for each head: the pull_request run.
 on:
   push:
     branches:
@@ -12,15 +10,9 @@ permissions:
   contents: read
 env:
   NODE_VERSION: "22"
-# One run of this workflow for each event and branch: a new head cancels the run of
-# the head before it. A pull_request run has github.ref refs/pull/<n>/merge, so
-# the group names github.head_ref, the branch of the pull request.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
-# The unit job and the shards of the assembled-app run are jobs of their own,
-# so the time of a run is the time of its slowest job and not their sum (#70).
-# Without a limit, a step that does not end holds a runner for 6 hours.
 jobs:
   unit:
     name: Unit tests
@@ -29,7 +21,6 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          # Always fetch the branch that triggered the event (develop or master)
           ref: ${{ github.ref }}
           submodules: true
       - uses: ./.github/actions/setup-ci
@@ -39,11 +30,11 @@ jobs:
         run: bun run check:pandoc-reference-data
       - name: Typecheck the sources and the contract fixtures
         run: bun run typecheck
-      # The types of the Agent API are generated from openapi.yaml and
-      # formatted with the global biome configuration of ai-review-ci.
-      - name: Verify generated Agent API types
+      - name: Prepare shared checks and verify generated Agent API types
         run: |
           git clone --depth 1 https://github.com/dzackgarza/ai-review-ci "$HOME/ai-review-ci"
+          uv tool install --editable "$HOME/ai-review-ci"
+          uv tool dir --bin >> "$GITHUB_PATH"
           bun run check:agent-api-types
       - name: Run unit tests
         run: bun run test
@@ -56,8 +47,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
-      # A failed shard does not stop the other shards: a run names each
-      # failed file.
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
@@ -69,18 +58,8 @@ jobs:
       - uses: ./.github/actions/setup-ci
         with:
           node-version: ${{ env.NODE_VERSION }}
-      # Compile the real webpack bundles (main + renderer + preload). tsc/eslint
-      # type-check but never bundle, so a renderer file importing a main-only
-      # module (e.g. `from 'electron'`, which drags in `child_process`) passes
-      # lint yet breaks `bun run start`. `just package` runs the same webpack
-      # compile as launching the app, minus the installer makers, and fails
-      # when the build wrote no app.asar of this commit. Each shard builds the
-      # package itself: a build takes less time than the wait for a build job
-      # and the transfer of its package.
       - name: Build app bundle
         run: just package
-      # The packaged app holds a copy of the Electron distribution. The
-      # launch-delivery cases start that binary itself.
       - name: Configure the SUID sandbox of the packaged app
         run: bash scripts/configure-electron-sandbox-ci.sh out/Zettlr-Pandoc-linux-x64
       - name: Run assembled-app E2E
@@ -93,8 +72,6 @@ jobs:
           name: e2e-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
           path: /tmp/zettlr-*-e2e-latest
           retention-days: 7
-  # The check that the protection of develop requires. It passes when each
-  # other job of the run passed.
   check:
     name: Unit Tests / Lint
     needs: [unit, e2e]

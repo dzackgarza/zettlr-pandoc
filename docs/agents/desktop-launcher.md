@@ -28,11 +28,12 @@ terminal. The start is ready only when the app reports a completed boot.
    `test/desktop-macro-refresh.spec.ts`.
 5. **The build.** The packaged build in `out/` has a stamp of the source
    fingerprint that it was built from (`.source-fingerprint`). A stamp equal
-   to the fingerprint of the tree means that no commit, tracked edit or
-   untracked file changed since the build: the script starts the binary as
+   to the fingerprint of the tree means that its current application input
+   bytes match the build. Staging and contributor metadata do not change that
+   identity: the script starts the binary as
    it is. Another stamp, or no build, starts `just package`, which takes the
-   fingerprint before the build, so an edit during the build is stale at the
-   next start. The launcher sets `ZETTLR_LOCAL_PACKAGE=1`: the build is a
+   fingerprint before the build and refuses to stamp a build whose inputs
+   changed before completion. The launcher sets `ZETTLR_LOCAL_PACKAGE=1`: the build is a
    local artifact, not a release, and it does not minify the JavaScript of
    the 14 renderer entry points. `just launch-desktop` is the development
    start with hot reload.
@@ -96,5 +97,9 @@ terminal. The start is ready only when the app reports a completed boot.
     delivery reaches the same process, and the desktop shows one window.
   - At the end the spec ends the process group of the app, then kills it,
     and fails when the window stays.
-  - The workstation runs it with `just test-e2e-desktop`; it is no job of
-    the hosted run.
+  - Prepare the package with `just test-prepare desktop`, then run the explicit
+    workstation milestone with `just test-e2e-desktop`. For one case, use
+    `just test-file e2e/desktop/installed-launcher-delivery.spec.ts "<full title>"`.
+    These test recipes verify the current source and package-byte receipts;
+    they never install or package inside the test invocation. This remains a
+    workstation milestone, outside hosted CI and checkpoint hooks.

@@ -99,8 +99,10 @@ recipe exists. Key recipes (see the `justfile` for the exact commands):
 | `just verify-build`                     | Build, then prove the asar is fresh + built from HEAD (observability).                                         |
 | `just verify-build-only`                | Fast staleness check of the existing artifact (no rebuild).                                                    |
 | `just export-headless PDF.yaml file.md` | Run the real `makeExport` headlessly (no GUI) — debug exports.                                                 |
-| `just test-file test/x.spec.ts`         | Run one unit spec.                                                                                             |
-| `just test-e2e-file e2e/x.spec.ts`      | Run one assembled-app spec on the packaged build of the tree ([§13](docs/agents/e2e-runs.md)).                                            |
+| `just test-prepare dependencies`        | Explicitly install the pinned dependencies after checkout or dependency changes. |
+| `just test-prepare desktop`             | Explicitly prepare the current verified production package; reuse it while its inputs and outputs match. |
+| `just test-file FILE [TEST_NAME]`        | Run one literal file or exact full test title, with a 60-second process bound and retained logs. |
+| `just test-e2e-file FILE [TEST_NAME]`    | Run one prepared assembled-app file or case in the native isolated lane ([§13](docs/agents/e2e-runs.md)). |
 
 ## Build process
 
@@ -125,14 +127,20 @@ recipe exists. Key recipes (see the `justfile` for the exact commands):
   build moves `HEAD`, not the bundle) via the `__GIT_COMMIT_HASH__` string that
   `DefinePlugin` bakes into the bundle (`webpack.{main,renderer}.config.js`, sourced
   from `scripts/get-git-hash.js`, referenced by `source/win-about/Debug-Tab.vue`).
-  Run `just verify-build-only` to instantly answer "is my installed app actually
-  current?".
+  Only a successful build that rewrote the archive, contains that starting
+  commit, and preserves its application inputs receives source and artifact
+  receipts. `just verify-build-only` checks those current input and package-byte
+  receipts without compiling. It verifies the package in `out/`; it does not
+  infer which process or installed launcher is currently running. A metadata
+  commit preserves validity even though the archive records its earlier build
+  commit. Complete build output is retained under `.git/ai-review-ci/builds/`.
 - **The source fingerprint covers the inputs of the package only.**
-  `scripts/desktop/zettlr-pandoc-source-fingerprint` hashes the index, each
-  unstaged change of a tracked file, and the name and content of each
-  untracked file that git does not ignore. It leaves out the trees that have
+  `scripts/desktop/zettlr-pandoc-source-fingerprint` hashes the sorted names and
+  current bytes of tracked and untracked input files that git does not ignore.
+  Staging and committing identical application bytes do not change it. It leaves out the trees that have
   no path into the packaged app: `test`, `e2e`, `scripts/desktop`,
-  `scripts/harness`, `.github`, `AGENTS.md`, `HANDOFF.md` and `docs`. A change
+  `scripts/harness`, `.github`, `.specify`, contributor documents, `justfile`,
+  Mocha configuration and the test/preparation helpers. A change
   there does not make the package stale. Each other path is an input, so a
   new path causes a rebuild until it is left out. `static/` and `resources/`
   are inputs (webpack copies them), and so is `HELP.md` (the Agent API
@@ -265,7 +273,8 @@ of row N.
   (the `electron` stub, the browser globals, the IPC double). A file that
   passes in the suite and fails alone (`just test-file`) reads state of
   another file.
-- An install goes through `just sync-dependencies`, which uses the bun that
+- An install goes through `just test-prepare dependencies`, which calls
+  `sync-dependencies` using the bun that
   `package.json` declares. The bun of the system (1.4) puts a second copy of
   the vendored `@lezer/markdown` into
   `node_modules/@codemirror/lang-markdown/node_modules`, and an install with

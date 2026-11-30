@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo="${1:?usage: zettlr-pandoc-source-fingerprint <repo>}"
 
-for required_command in cut git sha256sum xargs; do
+for required_command in cut git sha256sum sort; do
   if ! command -v "$required_command" >/dev/null 2>&1; then
     printf 'Required command is unavailable: %s\n' "$required_command" >&2
     exit 1
@@ -19,11 +19,18 @@ excludes=(
   ':(exclude)AGENTS.md'
   ':(exclude)HANDOFF.md'
   ':(exclude)docs'
+  ':(exclude).specify'
+  ':(exclude)justfile'
+  ':(exclude)README.md'
+  ':(exclude)CONTRIBUTING.md'
+  ':(exclude).mocharc.js'
+  ':(exclude)scripts/run-unit-tests.sh'
+  ':(exclude)scripts/assert-dev-server-stopped.py'
+  ':(exclude)scripts/verify-build.py'
 )
 
-{
-  git -C "$repo" ls-files -s -z -- . "${excludes[@]}"
-  git -C "$repo" diff -- . "${excludes[@]}"
-  git -C "$repo" ls-files --others --exclude-standard -z -- . "${excludes[@]}" |
-    (cd -- "$repo" && xargs -0 -r sha256sum --)
-} | sha256sum | cut -d' ' -f1
+git -C "$repo" ls-files --cached --others --exclude-standard -z -- . "${excludes[@]}" |
+  LC_ALL=C sort -zu |
+  (cd -- "$repo" && while IFS= read -r -d '' file; do
+    if [[ -f "$file" ]]; then sha256sum --zero -- "$file"; fi
+  done) | sha256sum | cut -d' ' -f1

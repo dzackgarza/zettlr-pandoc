@@ -1,65 +1,22 @@
-/**
- * Runs assembled-app spec files in lanes (#70).
- *
- * Each spec file starts the app, and a run of the files one after the other
- * takes the sum of their times. The runner runs `LANES` files at the same
- * time. A lane owns one virtual X display (Xvfb), and a spec file of the lane
- * runs on that display alone: a native message box, a key that `xdotool`
- * presses and the focus of a window are not shared with the spec of another
- * lane. Each file runs in a Mocha process of its own, in namespaces of its
- * own (`FILE_NAMESPACES`): a loopback, so each file binds the port that
- * another file binds (a first start of the app binds the default Agent API
- * port), and a process tree, so no process of a file runs after the file.
- * Mocha ends when the tests and the hooks of the file ended (`--exit`), so a
- * handle or a process that a file left holds no lane. A file has a time
- * limit (`--file-limit-seconds`): at the limit the runner ends the file with
- * each of its processes and reports it as failed. The process gets the number
- * of its lane
- * in `E2E_LANE`; a start that compiles the app takes its Forge ports from it
- * (`forgePortsOfLane`, `electron-app.ts`). Each file gets the source
- * fingerprint of the start of the run in `E2E_SOURCE_FINGERPRINT`.
- *
- * The output of a file is printed whole when the file ends, with the time of
- * the file. After the last file the runner prints each file by time, the
- * slowest first, with its result, and the wall time of the run. The runner
- * exits 1 when a file failed.
- *
- * A run can take one shard of its files (`--shard <index>/<count>`, the
- * form of the `--shard` option of Jest and of Playwright), so that the
- * machines of a hosted run each take a part. The runner sorts the files and
- * deals them to the shards in turn: each file is in one shard, and the
- * shards differ by one file at most.
- *
- * Usage: node --import tsx e2e/support/run-lanes.ts
- *          --file-limit-seconds <seconds> [--shard <index>/<count>]
- *          <spec file>...
- */
-
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { userInfo } from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { parseArgs } from "node:util";
 
-/**
- * Three apps at a time: the hosted runner has 4 processors and 16 GB, and
- * each lane holds one app and its Mocha process. On the workstation the run
- * shares 15 GB with the desktop of the author.
- */
 const LANES = 3;
-
-/** A test or a hook has 90 s (AGENTS.md §13). */
-/**
- * The arguments of mocha for one spec file. `--forbid-only` fails a file
- * with an exclusive test (`.only`), which would pass with the other tests
- * of the file not run; `--forbid-pending` fails a file with a test that is
- * skipped or has no body; `--fail-zero` fails a file without a test, and a
- * file name that names no file. `--file` loads the hooks of each file: the
- * screenshots of a failed test and the renderer gate (`root-hooks.ts`).
- */
 const MOCHA_ARGS = [
   "--no-config",
+  "--no-package",
   "--node-option",
   "import=tsx",
   "--timeout",
@@ -71,13 +28,6 @@ const MOCHA_ARGS = [
   "--file",
   "e2e/support/root-hooks.ts",
 ];
-
-/**
- * The namespaces of one spec file (unshare(1)), inside those of the run
- * (`_e2e-run` of the justfile). The network namespace has `lo` and no other
- * interface. The process namespace ends with its first process: the kernel
- * then ends each process that is left in it (pid_namespaces(7)).
- */
 const FILE_NAMESPACES = [
   "--user",
   "--map-root-user",
@@ -87,43 +37,19 @@ const FILE_NAMESPACES = [
   "--kill-child",
   "--mount-proc",
 ];
-
-/**
- * The first process of the namespaces of a file: a shell that turns the
- * loopback on, runs the command of its arguments as the user of the run, and
- * exits with the status of the command. The shell stays the first process
- * (the `exit` after the command): it takes each process that lost its parent,
- * and the command has the signal rules of an ordinary process.
- */
 const FILE_INIT = [
   "ip link set lo up",
   '&& unshare --map-user="$0" --map-group="$1" -- "${@:2}"',
   "; exit $?",
 ].join(" ");
-
-/**
- * The start of a child that ends with the runner: the kernel sends the child
- * SIGKILL when the runner ends, also when a signal that the runner cannot
- * handle ended it (setpriv(1), `PR_SET_PDEATHSIG` of prctl(2)). The time
- * limit of a file is a timer of the runner, so a file without this would
- * have no limit after its runner.
- */
 const ENDS_WITH_RUNNER = ["--pdeathsig", "KILL"];
-
 interface FileResult {
   file: string;
   lane: number;
   seconds: number;
-  /** The exit code of Mocha (the count of failed tests), or the signal that ended it. */
   outcome: string;
   failed: boolean;
 }
-
-/**
- * The line that a server writes to its descriptor 3 when it accepts
- * connections. A server that ends before the line rejects with its error
- * output.
- */
 async function readyLine(server: ChildProcess, name: string): Promise<string> {
   let errors = "";
   server.stderr?.on("data", (chunk: Buffer) => {
@@ -145,8 +71,6 @@ async function readyLine(server: ChildProcess, name: string): Promise<string> {
     });
   });
 }
-
-/** Ends a server of the run and waits for its end. */
 async function stopServer(server: ChildProcess): Promise<void> {
   if (server.exitCode !== null || server.signalCode !== null) {
     return;
@@ -155,17 +79,10 @@ async function stopServer(server: ChildProcess): Promise<void> {
   server.kill("SIGTERM");
   await exited;
 }
-
 interface Display {
   name: string;
   server: ChildProcess;
 }
-
-/**
- * Starts an Xvfb server on a free display. `-displayfd` makes the server
- * choose the number and write it to the descriptor when it accepts
- * connections (Xserver(1)).
- */
 async function startDisplay(): Promise<Display> {
   const server = spawn(
     "setpriv",
@@ -184,23 +101,10 @@ async function startDisplay(): Promise<Display> {
   );
   return { name: `:${await readyLine(server, "Xvfb")}`, server };
 }
-
 interface SessionBus {
   address: string;
   server: ChildProcess;
 }
-
-/**
- * Starts the session bus of the run: a bus without services
- * (`scripts/e2e-session-bus.conf`), so a desktop notification of an app of
- * the run does not reach the desktop of the author. `--print-address` makes
- * the daemon write its address to the descriptor when it accepts
- * connections (dbus-daemon(1)).
- *
- * The daemon is a child of the runner, as the Xvfb server of a lane is.
- * dbus-run-session(1) cannot hold the run: it gives no signal to the
- * program that it started, and its daemon does not end with it.
- */
 async function startSessionBus(): Promise<SessionBus> {
   const server = spawn(
     "setpriv",
@@ -215,32 +119,45 @@ async function startSessionBus(): Promise<SessionBus> {
   );
   return { address: await readyLine(server, "dbus-daemon"), server };
 }
-
 const running = new Set<ChildProcess>();
-
-/**
- * The source fingerprint at the start of the run. Each file compares the
- * stamp of the package with it (`currentPackagedDirectory`,
- * `electron-app.ts`), so a commit during the run stops no later file.
- */
 const sourceFingerprint = execFileSync(
   path.join(process.cwd(), "scripts", "desktop", "zettlr-pandoc-source-fingerprint"),
   [process.cwd()],
   { encoding: "utf8" },
 ).trim();
-
 async function runFile(
   file: string,
   lane: number,
   display: Display,
   bus: SessionBus,
   fileLimitSeconds: number,
+  logDirectory: string,
+  testName: string | undefined,
 ): Promise<FileResult> {
   const mocha = path.join(process.cwd(), "node_modules", ".bin", "mocha");
   const startedAt = Date.now();
   const { uid, gid } = userInfo();
   const init = ["bash", "-c", FILE_INIT, String(uid), String(gid)];
-  const unshare = ["unshare", ...FILE_NAMESPACES, "--", ...init, mocha, ...MOCHA_ARGS, file];
+  const selection =
+    testName === undefined
+      ? []
+      : ["--grep", `^${testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`];
+  const unshare = [
+    "unshare",
+    ...FILE_NAMESPACES,
+    "--",
+    ...init,
+    mocha,
+    ...MOCHA_ARGS,
+    ...selection,
+    file,
+  ];
+  const log = path.join(mkdtempSync(path.join(logDirectory, "file-")), "output.log");
+  writeFileSync(
+    log,
+    `File: ${file}\nCase: ${testName === undefined ? "<file>" : testName}\nSource: ${sourceFingerprint}\nProcess bound: ${fileLimitSeconds}s\n\n`,
+  );
+  console.log(`Full log: ${log}`);
   const child = spawn("setpriv", [...ENDS_WITH_RUNNER, ...unshare], {
     env: {
       ...process.env,
@@ -257,37 +174,39 @@ async function runFile(
     passedLimit = true;
     child.kill("SIGKILL");
   }, fileLimitSeconds * 1000);
-  const output: Buffer[] = [];
-  child.stdout?.on("data", (chunk: Buffer) => output.push(chunk));
-  child.stderr?.on("data", (chunk: Buffer) => output.push(chunk));
+  child.stdout?.on("data", (chunk: Buffer) => appendFileSync(log, chunk));
+  child.stderr?.on("data", (chunk: Buffer) => appendFileSync(log, chunk));
   const [code, signal] = (await once(child, "close")) as [number | null, NodeJS.Signals | null];
   clearTimeout(limit);
   running.delete(child);
   const seconds = (Date.now() - startedAt) / 1000;
   const ended = signal === null ? `exit ${code}` : signal;
   const outcome = passedLimit ? `no end in ${fileLimitSeconds} s` : ended;
+  appendFileSync(log, `\nElapsed seconds: ${seconds.toFixed(2)}\nResult: ${outcome}\n`);
   process.stdout.write(
-    `\n== ${file} (lane ${lane}, ${seconds.toFixed(1)} s, ${outcome})\n${Buffer.concat(output).toString()}`,
+    `\n== ${file} (lane ${lane}, ${seconds.toFixed(1)} s, ${outcome})\n${readFileSync(log, "utf8")}`,
   );
   return { file, lane, seconds, outcome, failed: code !== 0 };
 }
-
 async function runLane(
   lane: number,
   results: FileResult[],
   bus: SessionBus,
   fileLimitSeconds: number,
+  logDirectory: string,
+  testName: string | undefined,
 ): Promise<void> {
   const display = await startDisplay();
   try {
     for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
-      results.push(await runFile(file, lane, display, bus, fileLimitSeconds));
+      results.push(
+        await runFile(file, lane, display, bus, fileLimitSeconds, logDirectory, testName),
+      );
     }
   } finally {
     await stopServer(display.server);
   }
 }
-
 function printTable(results: FileResult[], wallSeconds: number): void {
   const rows = [...results].sort((a, b) => b.seconds - a.seconds);
   const width = Math.max(4, ...rows.map((row) => row.file.length));
@@ -299,17 +218,12 @@ function printTable(results: FileResult[], wallSeconds: number): void {
   }
   const failed = rows.filter((row) => row.failed);
   console.log(
-    `\n  ${rows.length} files in ${LANES} lanes, ${wallSeconds.toFixed(1)} s; ${failed.length} failed`,
+    `\n  ${rows.length} files in ${Math.min(LANES, rows.length)} lanes, ${wallSeconds.toFixed(1)} s; ${failed.length} failed`,
   );
   for (const row of failed) {
     console.log(`  failed: ${row.file} (${row.outcome})`);
   }
 }
-
-/**
- * The files of one shard of a run: the sorted files, dealt to the shards
- * in turn.
- */
 function filesOfShard(files: string[], shard: string): string[] {
   const parts = /^(\d+)\/(\d+)$/.exec(shard);
   if (parts === null) {
@@ -322,15 +236,16 @@ function filesOfShard(files: string[], shard: string): string[] {
   }
   return [...files].sort().filter((_, position) => position % count === index - 1);
 }
-
-/** The files that no lane took yet. A stop of the run empties it. */
 const queue: string[] = [];
-/** The signal that stopped the run. */
 let stoppedBy: NodeJS.Signals | undefined;
-
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
-    options: { "file-limit-seconds": { type: "string" }, shard: { type: "string" } },
+    options: {
+      "file-limit-seconds": { type: "string" },
+      shard: { type: "string" },
+      case: { type: "string" },
+      focused: { type: "boolean" },
+    },
     allowPositionals: true,
   });
   const fileLimitSeconds = Number(values["file-limit-seconds"]);
@@ -340,7 +255,24 @@ async function main(): Promise<number> {
   if (positionals.length === 0) {
     throw new Error("run-lanes: name at least one spec file");
   }
+  if (values.focused || values.case !== undefined) {
+    if (positionals.length !== 1 || values.shard !== undefined || values.case === "") {
+      throw new Error(
+        "run-lanes: focused execution requires one literal file and at most one nonempty exact case",
+      );
+    }
+    if (!statSync(positionals[0]).isFile()) {
+      throw new Error("run-lanes: focused execution requires a literal test file");
+    }
+  }
   const files = values.shard === undefined ? positionals : filesOfShard(positionals, values.shard);
+  const logs = path.resolve(
+    execFileSync("git", ["rev-parse", "--git-path", "ai-review-ci/e2e"], {
+      encoding: "utf8",
+    }).trim(),
+  );
+  mkdirSync(logs, { recursive: true });
+  const logDirectory = mkdtempSync(path.join(logs, "run-"));
   queue.push(...files);
   const results: FileResult[] = [];
   const startedAt = Date.now();
@@ -349,7 +281,7 @@ async function main(): Promise<number> {
   try {
     await Promise.all(
       Array.from({ length: lanes }, (_, index) =>
-        runLane(index + 1, results, bus, fileLimitSeconds),
+        runLane(index + 1, results, bus, fileLimitSeconds, logDirectory, values.case),
       ),
     );
   } finally {
@@ -361,12 +293,6 @@ async function main(): Promise<number> {
   }
   return results.some((result) => result.failed) ? 1 : 0;
 }
-
-// A stop ends the running files, and no lane takes another file. The
-// unshare process of a file blocks SIGINT and SIGTERM while it waits for
-// the file; SIGKILL ends it, and the first process of the namespaces with it
-// (`--kill-child`), so no process of the file is left. A runner that SIGKILL
-// ends runs no handler: the kernel ends its children (`ENDS_WITH_RUNNER`).
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     stoppedBy = signal;
@@ -376,8 +302,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     }
   });
 }
-
-// A rejection of the run ends the process with the error and exit code 1.
 void main().then((code) => {
   process.exitCode = code;
 });

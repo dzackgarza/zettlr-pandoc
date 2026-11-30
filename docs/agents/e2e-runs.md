@@ -1,5 +1,61 @@
 # 13. Assembled-app E2E runs
 
+## Focused feedback repair
+
+The focused-feedback work starts at clean `develop` revision `e6ff99a2b`.
+Red proof commit `9dc82a29b` preserves the real temporary-directory probe and
+the source-fingerprint fixture. The exact unit probe fails before executing
+because `test-file` invokes the unavailable dependency installer (4.23 s,
+`run-32z1jq4w`); the fingerprint case fails because staging unchanged source
+changes its build identity (1.82 s, `run-nvfji_jj`). Complete output and native
+JUnit are under `.git/ai-review-ci/test-focus/<run>/`.
+
+Repair and acceptance use the existing owners:
+
+- `just test-prepare dependencies|desktop` explicitly prepares required inputs.
+  Focused tests perform no install or build. They retain the dev-server guard.
+- `just test-file FILE [TEST_NAME]` uses the installed shared runner for unit
+  tests and the existing native lanes for assembled-app tests. A case is one
+  literal full title; an absent match fails. The default focused process bound
+  is 60 seconds and complete logs survive the run.
+- The existing source fingerprint hashes working application inputs, excluding
+  contributor metadata and test tooling. Staging or committing identical input
+  bytes preserves validity. Packaged `HELP.md` remains an application input.
+- The existing build verifier records artifact bytes only after a successful
+  verified build. Focused E2E rejects missing, changed, or stale artifacts with
+  an explicit preparation command. A metadata commit does not require a build.
+- Checkpoint recipes delegate central syntax checks; the shared Git hook retains
+  its documented fork exemption. Production packaging, source
+  typechecks, the unit suite and assembled-app shards remain CI acceptance;
+  installed-launcher acceptance remains an explicit workstation milestone.
+
+Verify each changed boundary through its selected real regression, then run one
+assembled-app scenario using explicitly prepared production assets. Keep the
+existing network, process, display and service-free DBus isolation. This repair
+does not close the broader full-suite latency acceptance in issue #70.
+
+Verified results from this repair:
+
+| Boundary | Retained evidence | Result |
+| --- | --- | --- |
+| Public unit recipe with unavailable installer | `test-focus/run-native-ge85sm48` | Same real cleanup regression passed in 3.58 s. |
+| Working application bytes, staging and metadata | `test-focus/run-_jrbe78b` | Exact regression passed in 1.62 s. |
+| Native literal case selection and complete output | `test-focus/run-ckgje8kl` | Exact regression passed in 5.33 s after the committed 2.27 s red (`run-rzvrgiiw`). |
+| Unprepared assembled-app invocation | `unprepared-e2e.log` | Rejected in 0.11 s with the explicit preparation command. |
+| Production preparation | `builds/package-u_7ty17p.log`, `prepare-desktop.log` | Forge passed in 142.93 s; preparation log spans 161.95 s including dependency setup and the first local Electron ZIP. |
+| Actual packaged window-frame scenario | `e2e/run-kVelLS/file-eJW3z3/output.log` | One case passed in 13.73 s; the native lane completed in 14.1 s. |
+| Documentation, application-source and artifact mutations | `artifact-freshness.log` | Four checks passed in 9.68 s: docs reuse, source/output changes reject, and exact restored bytes reuse without building. |
+| SIGKILL of the public focused recipe | `focused-lifetime-red.log`, `focused-lifetime-green.log` | The new dispatch/timeout initially left 10 descendants (8.45 s); parent-death linkage left zero of the same 10 owned descendants (5.55 s). |
+
+Evidence paths are relative to `.git/ai-review-ci/`. A regression whose subject
+is the focused recipe runs its one outer case through the native Mocha launcher
+with a 60-second bound and XUnit output; its child invokes the public recipe.
+This preserves the shared runner's exclusive repository lock. Each new dispatch
+or timeout ancestor in the native chain uses `setpriv --pdeathsig KILL`, so the
+native runner and its children also end when the invoking `just` is killed.
+
+## Runtime and isolation
+
 - **A window error fails its spec file.** The lanes runner loads
   `e2e/support/root-hooks.ts` before each spec file (`--file`). `attach` puts
   the windows of each app that a file starts under the gate of that file: a
@@ -29,10 +85,11 @@
   with `.only`, with a skipped test, with a test without a body or with no
   test fails, and so does a file name that names no file. Proof of these
   rules: `test/e2e-run-lanes.spec.ts`.
-- `just test-e2e` and `just test-e2e-file <spec>` run the specs of `e2e/`.
-  The recipes first make the packaged build of the tree when it is not
-  current (`_current-package`: `verify-build.py --if-stale`), one build for
-  the run. A spec that starts the app through `attach`
+- `just test-e2e` and `just test-file e2e/<spec> [TEST_NAME]` run the specs of `e2e/`.
+  Prepare the package explicitly with `just test-prepare desktop`. Test
+  recipes verify its current-source and artifact-byte receipts and fail with
+  that preparation command when either differs. They perform no install or
+  build. A spec that starts the app through `attach`
   (`e2e/support/electron-app.ts`) runs the archive of that build
   (`currentPackagedArchive`) with the Electron of `node_modules`: the start
   compiles nothing, and it has 60 s (`startDeadline`). A start with
@@ -61,8 +118,8 @@
   of a hosted run (46 s), and more than one start of the packaged app. A
   suite whose test or hook starts the app more than one time sets its limit
   from those starts (`2 * startDeadline({}) + 60_000`); no suite sets a
-  larger number without that reason (#70). `test-e2e-desktop` builds the
-  package before the run too, so the boot script of the installed launcher
+  larger number without that reason (#70). `test-e2e-desktop` verifies the
+  explicitly prepared package, so the boot script of the installed launcher
   starts the current build and does not package it in a test
   (`e2e/desktop/installed-launcher-delivery.spec.ts`).
 - **A start has no WebGL without `softwareWebGL`.** A start of the harness
@@ -127,8 +184,12 @@
 - **Each wait of a run has a limit.** A test or a hook has its Mocha limit.
   A Mocha process ends with its last hook (`--exit` of the lanes runner,
   `exit` of `.mocharc.js` for the unit suite). A spec file of the lanes has
-  180 s (`e2e_file_limit_seconds` of the justfile; the slowest file takes
-  69 s): at the limit the runner ends the file with each of its processes
+  180 s in the full acceptance run (`e2e_file_limit_seconds` of the justfile;
+  the slowest file takes 69 s). Focused execution has a 60-second process
+  bound and one literal file or exact full case title. Each file streams its
+  complete output to the printed log under `.git/ai-review-ci/e2e/`; the
+  retained log includes input identity, elapsed time and exit result. At the
+  limit the runner ends the file with each of its processes
   and reports it as failed. Each job of the hosted run has 15 minutes and
   the assembled-app step of a shard 8 (`timeout-minutes`, `check.yml`). A
   new step or runner that waits for a process states the limit of that
@@ -154,7 +215,7 @@
   `just package` when the source changed, and the build replaces the package
   under a running e2e run: the next start of that run refuses the build of
   another fingerprint, or a running app stops with a closed page. Run it
-  again after the build.
+  only after reading the failure and explicitly preparing the required inputs.
 - **A click that closes its page goes through `clickToClose`.** Playwright
   stops each action of a page that closes before the action ends, so a click
   whose handler closes the window races the close. `clickToClose` and
