@@ -1249,6 +1249,12 @@ describe("TikZ render process lifetime (issue #208)", function () {
   let markerValue: string;
   let cacheDir: string;
   let temporaryBefore: Set<string>;
+  let sharedTemporaryDirectory: string;
+  let siblingDirectory: string | undefined;
+
+  before(function () {
+    sharedTemporaryDirectory = tmpdir();
+  });
 
   beforeEach(async function () {
     markerValue = randomBytes(8).toString("hex");
@@ -1266,10 +1272,15 @@ describe("TikZ render process lifetime (issue #208)", function () {
       await rm(path.join(tmpdir(), entry), { recursive: true, force: true });
     }
     await rm(cacheDir, { recursive: true, force: true });
+    if (siblingDirectory !== undefined) {
+      await rm(siblingDirectory, { recursive: true, force: true });
+      siblingDirectory = undefined;
+    }
   });
 
   it("stops each process of a render that passes its time limit and removes its scratch files", async function () {
     this.timeout(120000);
+    siblingDirectory = await mkdtemp(path.join(sharedTemporaryDirectory, "zettlr-sibling-spec-"));
     const config = {
       tikzAssetDir: TIKZ_ASSET_DIR,
       templatePath: TIKZ_TEMPLATE,
