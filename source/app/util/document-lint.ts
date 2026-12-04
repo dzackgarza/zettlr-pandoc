@@ -1,4 +1,3 @@
-import { stat } from "node:fs/promises";
 import path from "node:path";
 import { Text } from "@codemirror/state";
 import type { SourceLintDiagnostic } from "@common/util/source-lint-diagnostic";
@@ -82,20 +81,9 @@ export function macroAliasPath(homeDirectory: string): string {
 export async function createDocumentLintContext(
   options: CreateDocumentLintContextOptions,
 ): Promise<DocumentLintSharedContext> {
-  const aliasPath = macroAliasPath(options.homeDirectory);
-
-  const macroAliases = await stat(aliasPath).then(
-    () => [aliasPath],
-    (error: unknown) => {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-        return [];
-      }
-      return [aliasPath];
-    },
-  );
   return {
     ...options,
-    macroAliases,
+    macroAliases: [macroAliasPath(options.homeDirectory)],
     macroSources: [
       path.join(options.homeDirectory, ".pandoc", "styles", "macros"),
       path.join(options.homeDirectory, ".pandoc", "templates", "css", "mathjax-macros.json"),

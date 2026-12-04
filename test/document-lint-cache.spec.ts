@@ -77,6 +77,7 @@ describe("document lint cache", function () {
     userDataDirectory = path.join(root, "user-data");
     documentPath = path.join(root, "workspace", "note.md");
     await mkdir(path.join(home, ".pandoc", "styles", "macros"), { recursive: true });
+    await writeFile(path.join(home, ".pandoc", "styles", "shortcuts.json"), "{}");
     await mkdir(path.join(home, ".pandoc", "templates", "css"), { recursive: true });
     await mkdir(userDataDirectory);
     await mkdir(path.dirname(documentPath));

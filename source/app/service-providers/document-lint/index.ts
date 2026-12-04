@@ -247,11 +247,11 @@ class LintPass {
   async macroAliasStamp(filePath: string): Promise<string> {
     this.aliasStamp ??= readFile(filePath).then(
       (bytes) => `${filePath}\0${createHash("sha256").update(bytes).digest("hex")}`,
-      (error: unknown) => {
+      (error: NodeJS.ErrnoException) => {
         if (!isErrnoException(error)) {
           throw error;
         }
-        return `${filePath}\0${error.code === "ENOENT" ? "absent" : `error:${error.code}`}`;
+        return `${filePath}\0error:${error.code}`;
       },
     );
     return await this.aliasStamp;

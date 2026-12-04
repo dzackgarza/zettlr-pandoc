@@ -43,7 +43,7 @@
   Flowmark CLI. Rule enablement/severity/options belong to Flowmark config.
   Zettlr supplies only context data (`source/app/util/flowmark-lint-context.ts`:
   macro source paths, the retired-name map `~/.pandoc/styles/shortcuts.json`
-  (`tex.macro_aliases`, when installed), active packages, workspace reference resolutions,
+  (`tex.macro_aliases`), active packages, workspace reference resolutions,
   bibliography file paths (`document-bibliographies.ts`: the files that the
   linted text names, by the rules of citeproc; the Project comes from the folder
   of the document, so an open document whose file was removed keeps it),

@@ -1,24 +1,3 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        Annotation agent API integration tests
- * CVM-Role:        Test
- * Maintainer:      D. Zack Garza
- * License:          GNU GPL v3
- *
- * Description:     Drives the real embedded HTTP server (real DocumentManager,
- *                   real files, real sidecar persistence) against the
- *                   `/v1/annotations` surface: collection and item reads,
- *                   idempotent message posting, generation fencing, and the
- *                   absence of any owner-only lifecycle operation (I3). Mirrors
- *                   the harness in agent-http-api.spec.ts, which owns the rest
- *                   of this same server's contract.
- *
- * END HEADER
- */
-
-// Installs process-wide test doubles; it must load before the modules that read them.
 import "./headless-electron-harness.cjs";
 import { sha256Text } from "@common/util/sha256";
 import { WikilinkIndex } from "@common/util/wikilink-resolution";
@@ -53,10 +32,8 @@ import { SearchProvider } from "source/app/service-providers/search";
 import { assertDeclaredResponse, parseAs } from "./agent-api-contract";
 import { userData } from "./headless-electron-harness.cjs";
 
-/** The token that the provider of this spec is started with. */
 const API_TOKEN = randomUUID();
 
-/** Line/column computed independently of the server's own offsetToLineColumn. */
 function referenceLineColumn(text: string, offset: number): { line: number; column: number } {
   const before = text.slice(0, offset).split("\n");
   return { line: before.length, column: before[before.length - 1].length + 1 };
@@ -125,7 +102,7 @@ describe("Annotation Agent API (/v1/annotations)", function () {
       },
       fsal: {
         getWatchdog: () => watcherSeam,
-        // This spec drives no FSAL event: the provider subscribes and hears nothing.
+
         on: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
         off: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
         testAccess: async () => true,
@@ -135,7 +112,7 @@ describe("Annotation Agent API (/v1/annotations)", function () {
           writeFileSync(filePath, content, "utf8");
         },
         getDescriptorFor: async (filePath: string) => descriptorFor(filePath),
-        // The folders of the documents, as the FSAL reads them from disk.
+
         getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),
         getFilesystemMetadata: async (_filePath: string) => ({ modtime: 0 }),
         readDirectoryRecursively: async (workspacePath: string) => ({
@@ -157,14 +134,14 @@ describe("Annotation Agent API (/v1/annotations)", function () {
           checkboxChecked: false,
         }),
         getFirstMainWindow: () => undefined,
-        // The spec has no main window, so no window gets a message.
+
         tellMainWindows: () => {},
         getMainWindowKey: (_window: unknown) => activeWindowId,
-        // No operation of this spec asks the author for a file.
+
         saveFile: async (_filePath: string): Promise<string | undefined> => {
           throw new Error("This spec shows no save dialog");
         },
-        // No operation of this spec opens a file with the desktop.
+
         showErrorMessage: (_title: string, _message: string, _contents?: string) => {
           throw new Error("This spec opens no file with the desktop");
         },
@@ -181,9 +158,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     return manager;
   }
 
-  // The Search view's provider over the scratch workspace. The FSAL seam walks
-  // and reads the real files, and open documents are read through the real
-  // document manager, so the search sees what the editor shows.
   function createSearch(): SearchProvider {
     return new SearchProvider(
       new LogProvider(),
@@ -290,14 +264,8 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     });
   }
 
-  /** The sidecar files that a case made unreadable; afterEach removes them. */
   let unreadableSidecars: string[] = [];
 
-  /**
-   * Gives the document one annotation and closes it, then writes its sidecar
-   * as a later version of the application writes it: this version has no
-   * reader for that schema. Answers the document id.
-   */
   async function closeWithUnreadableSidecar(filePath: string, content: string): Promise<string> {
     const documentId = await openFile(filePath, content);
     const created = await provider.createAnnotation(documentId, "owner", 0, 4, "Later.", 0);
@@ -312,6 +280,8 @@ describe("Annotation Agent API (/v1/annotations)", function () {
 
   beforeEach(async function () {
     scratch = mkdtempSync(path.join(os.tmpdir(), "zettlr-annotation-api-"));
+    mkdirSync(path.join(scratch, ".pandoc", "styles"), { recursive: true });
+    writeFileSync(path.join(scratch, ".pandoc", "styles", "shortcuts.json"), "{}");
     unreadableSidecars = [];
     openWorkspaces = [scratch];
 
@@ -363,10 +333,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     }
     rmSync(scratch, { recursive: true, force: true });
   });
-
-  // ==========================================================================
-  // Reads and schema conformance
-  // ==========================================================================
 
   it("lists an open annotation across the workspace with a UTF-16 line/column target", async function () {
     const content = "The quick brown fox jumps.\nover the lazy dog.\n";
@@ -577,10 +543,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     assert.equal(resolvedList.annotations[0].state, "resolved");
   });
 
-  // ==========================================================================
-  // Closed documents — read parity with the UI workspace panel
-  // ==========================================================================
-
   it("serves and updates a closed document's annotations through its sidecar, including acted state", async function () {
     const content = "This sentence stays annotated after its tab closes.\n";
     const filePath = path.join(scratch, "closed.md");
@@ -596,7 +558,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     assert.ok("annotationId" in created);
     const annotationId = created.annotationId;
 
-    // Close: detachCollaboration persists the sidecar and drops the live state.
     await provider.closeFileEverywhere(filePath);
     assert.equal(
       provider.annotationQueries.getAnnotations(documentId).items.length,
@@ -604,8 +565,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
       "closing must drop the in-memory state",
     );
 
-    // The listing must still show it — exactly what the UI panel shows for
-    // a closed document, from the sidecar.
     const listed = parseAs(
       (await httpRequest("GET", "/v1/annotations")).body,
       "AnnotationListResponse",
@@ -616,13 +575,11 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     assert.equal(listed.annotations[0].state, "open");
     assert.equal(listed.annotations[0].target.state, "range");
     assert.equal(listed.annotations[0].target.quotedText, "This sentence");
-    // Line/column still resolve: the sidecar carries the working text the
-    // anchors were measured against.
+
     const expectedStart = referenceLineColumn(content, 0);
     assert.equal(listed.annotations[0].target.line, expectedStart.line);
     assert.equal(listed.annotations[0].target.column, expectedStart.column);
 
-    // Scoped reads agree, and by-id detail agrees.
     const scoped = parseAs(
       (await httpRequest("GET", `/v1/annotations?documentId=${documentId}`)).body,
       "AnnotationListResponse",
@@ -636,9 +593,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     assert.equal(detail.annotationId, annotationId);
     assert.equal(detail.messages.length, 1);
 
-    // The agent workflow is workspace-wide: replying and recording completed
-    // remediation mutates only sidecar metadata, so the file need not be
-    // opened merely to acknowledge work on its annotation.
     const acted = await postMessage(annotationId, {
       text: "Implemented the requested persistence correction in commit abc123.",
       clientRequestId: "closed-req-1",
@@ -658,8 +612,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     assert.equal(whileClosed.messages.length, 2);
     assert.deepEqual(whileClosed.agentStatus, actedBody.agentStatus);
 
-    // Reopen restores exactly the sidecar state the agent mutated while the
-    // document was closed; it does not manufacture another lifecycle turn.
     await provider.getDocument(filePath);
     const afterReopen = parseAs(
       (await httpRequest("GET", `/v1/annotations/${annotationId}`)).body,
@@ -671,9 +623,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
   });
 
   it("leaves a closed document outside every configured workspace out of the annotation listing", async function () {
-    // A sidecar survives its workspace leaving the configuration; the sidecar
-    // store keys by path hash and knows nothing about provenance. The listing
-    // must not serve it: the workspace gate is the only provenance check.
     const content = "A sidecar from another workspace must not appear.\n";
     const outsidePath = path.join(os.tmpdir(), "zettlr-annotation-api-outside-workspace.md");
     writeFileSync(outsidePath, content, "utf8");
@@ -708,10 +657,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     }
   });
 
-  // ==========================================================================
-  // Idempotent message posting and generation fencing
-  // ==========================================================================
-
   it("posts exactly one message for a repeated clientRequestId, and a fresh one for a new id", async function () {
     const content = "Please look at this specific sentence.\n";
     const documentId = await openFile(path.join(scratch, "reply.md"), content);
@@ -729,10 +674,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     assert.equal(firstParsed.message.author, "agent");
     const firstMessageId = firstParsed.message.messageId;
 
-    // Replayed with the SAME clientRequestId, and against a deliberately
-    // stale expectedAnnotationGeneration — the replay check runs before the
-    // generation fence, so this must still succeed and answer the original
-    // message rather than refuse or duplicate it.
     const replay = await postMessage(annotationId, {
       text: "A different sentence that must be ignored.",
       clientRequestId: "agent-req-1",
@@ -747,11 +688,10 @@ describe("Annotation Agent API (/v1/annotations)", function () {
       (await httpRequest("GET", `/v1/annotations/${annotationId}`)).body,
       "AnnotationResponse",
     );
-    // Owner's opening message + exactly one agent reply, despite two POSTs.
+
     assert.equal(afterReplay.messages.length, 2);
     assert.equal(afterReplay.messages.filter((m) => m.author === "agent").length, 1);
 
-    // A genuinely new clientRequestId is a genuinely new message.
     const second = await postMessage(annotationId, {
       text: "A follow-up with new content.",
       clientRequestId: "agent-req-2",
@@ -900,16 +840,7 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     assert.equal(error.error.code, "ANNOTATION_NOT_FOUND");
   });
 
-  // ==========================================================================
-  // I3 — an agent request never changes the owner's annotation resolution state
-  // ==========================================================================
-
   it("publishes no lifecycle-mutating annotation operation in the served document", async function () {
-    // Mirrors agent-http-api.spec.ts's adjudication-absence proof: the
-    // product boundary is that these actions are inexpressible through this
-    // API, not merely refused. Only a thread reply (addAnnotationMessage) is
-    // agent-writable. `markActed` is deliberately part of that thread reply:
-    // it records agent work state without adding an owner-lifecycle operation.
     const ownerOnly = [
       "createAnnotation",
       "resolveAnnotation",
@@ -961,10 +892,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     const deleteAttempt = await provider.deleteAnnotation(documentId, annotationId, "agent", 1);
     assert.equal((deleteAttempt as { code: string }).code, "ANNOTATION_OWNER_ONLY");
 
-    // Every refusal above ran against the exact DocumentManager instance
-    // backing the live HTTP server, with real sidecar persistence wired in.
-    // Re-reading over real HTTP proves none of the four attempts left a
-    // mark: the annotation is still open, at its original target.
     const after = parseAs(
       (await httpRequest("GET", `/v1/annotations/${annotationId}`)).body,
       "AnnotationResponse",
@@ -979,12 +906,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
       "no refused attempt may have advanced the generation",
     );
   });
-
-  // ==========================================================================
-  // Packet-level proposal linkage (invariant 4): a claim's
-  // addressesAnnotationIds reaches CollaborationApplicationService and lands
-  // atomically with the packet it names.
-  // ==========================================================================
 
   it("links a submitted proposal to the annotation it addresses", async function () {
     const original = "The quick brown fox jumps over the lazy dog.\n";
@@ -1022,9 +943,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     assert.equal(result.packetIds.length, 1);
     const [packetId] = result.packetIds;
 
-    // Prove the link landed by reading it back, not by trusting the POST
-    // response: the annotation itself now carries a proposalAction for
-    // exactly this packet and review.
     const annotation = parseAs(
       (await httpRequest("GET", `/v1/annotations/${annotationId}`)).body,
       "AnnotationResponse",
@@ -1072,9 +990,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     const error = parseAs(submitted.body, "AgentErrorResponse");
     assert.equal(error.error.code, "ANNOTATION_RESOLVED");
 
-    // Nothing committed: the document text is unchanged, no review exists,
-    // and the annotation carries no proposalAction (M3's guarantee — the
-    // linked proposal commits with the annotation change or not at all).
     const document = parseAs(
       (await httpRequest("GET", `/v1/documents/${documentId}`)).body,
       "DocumentSummary",
