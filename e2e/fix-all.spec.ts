@@ -292,6 +292,27 @@ describe("assembled app: Fix All applies the machine-applicable fixes", function
 });
 
 describe("assembled app: retired macro aliases", function () {
+  let fixtureRoot: string | undefined;
+  let app: Awaited<ReturnType<typeof attach>> | undefined;
+  const rendererEvents: string[] = [];
+
+  after(async function () {
+    await shutdown(app?.browser, app?.appProcess);
+    await preserveArtifacts(
+      path.join(tmpdir(), "zettlr-retired-alias-e2e-latest"),
+      fixtureRoot,
+      app === undefined ? "" : app.getOutput(),
+      rendererEvents,
+      new Map(),
+    );
+    if (fixtureRoot !== undefined) {
+      await rm(fixtureRoot, { recursive: true, force: true });
+    }
+    if (app !== undefined) {
+      assertCleanExit(app.getOutput());
+    }
+  });
+
   it("shows canonical choices in the editor and API and fixes only unambiguous aliases", async function () {
     const source = "Let $\\cA$ and $\\di$ be expressions.\n";
     const fixture = await createFixture("zettlr-retired-alias-e2e-", {
@@ -299,96 +320,89 @@ describe("assembled app: retired macro aliases", function () {
       documentContents: source,
       config: { agentApi: { enabled: true, port: 0 } },
     });
+    fixtureRoot = fixture.root;
     const home = path.join(fixture.root, "home");
     const styles = path.join(home, ".pandoc", "styles");
     const css = path.join(home, ".pandoc", "templates", "css");
-    const rendererEvents: string[] = [];
-    let app: Awaited<ReturnType<typeof attach>> | undefined;
-    try {
-      await mkdir(path.join(styles, "macros"), { recursive: true });
-      await mkdir(css, { recursive: true });
+    await mkdir(path.join(styles, "macros"), { recursive: true });
+    await mkdir(css, { recursive: true });
 
-      const installed = path.join(homedir(), ".pandoc");
-      await mkdir(path.join(home, ".pandoc", "filters"), { recursive: true });
-      for (const file of ["justfile", "filters/tikzcd.lua", "templates/standalone-tikz.tex"]) {
-        await copyFile(path.join(installed, file), path.join(home, ".pandoc", file));
-      }
-      await writeFile(
-        path.join(styles, "shortcuts.json"),
-        JSON.stringify({
-          cA: "mca",
-          di: ["divisorof", "divisibility"],
-        }),
-      );
-      await writeFile(
-        path.join(styles, "macros", "base.tex"),
-        "\\newcommand{\\mca}{\\mathcal{A}}\n\\newcommand{\\divisorof}{\\mid}\n\\newcommand{\\divisibility}{\\mid}\n",
-      );
-      await writeFile(
-        path.join(css, "mathjax-macros.json"),
-        JSON.stringify({
-          mca: "\\mathcal{A}",
-          divisorof: "\\mid",
-          divisibility: "\\mid",
-        }),
-      );
-
-      const uvToolDir = execFileSync("uv", ["tool", "dir"], { encoding: "utf8" }).trim();
-      app = await attach(fixture.configDirectory, rendererEvents, {
-        environment: { HOME: home, UV_TOOL_DIR: uvToolDir },
-      });
-      const page = await findEditorPage(app.browser, this.timeout());
-      await page.locator(".cm-content").waitFor({ state: "visible" });
-      const port = await readAgentApiPort(fixture.configDirectory, 60_000);
-      const response = await fetch(`http://127.0.0.1:${port}/v1/lint`, {
-        headers: AGENT_API_AUTHORIZATION,
-      });
-      assert.equal(response.status, 200, await response.clone().text());
-      const payload = (await response.json()) as AgentApiComponents["schemas"]["LintResponse"];
-      const result = payload.documents.find((document) => document.path === fixture.documentPath);
-      assert.ok(result?.current, "the focused document must have current diagnostics");
-      const single = result.diagnostics.find(
-        (diagnostic) =>
-          diagnostic.rule === "tex/unknown-command" && diagnostic.data?.command === "\\cA",
-      );
-      const multiple = result.diagnostics.find(
-        (diagnostic) =>
-          diagnostic.rule === "tex/unknown-command" && diagnostic.data?.command === "\\di",
-      );
-      assert.equal(single?.fix?.replacement, "\\mca");
-      assert.ok(multiple !== undefined);
-      assert.equal(multiple.fix, undefined);
-      assert.deepEqual(
-        multiple.suggestions?.map((suggestion) => suggestion.replacement),
-        ["\\divisorof", "\\divisibility"],
-      );
-
-      await page.locator('[data-activity="problems"]').click();
-      const findings = page.locator(".problems-finding").filter({ hasText: "tex/unknown-command" });
-      const singleFinding = findings.filter({ hasText: "\\cA" });
-      const multipleFinding = findings.filter({ hasText: "\\di` is a retired alias" });
-      await singleFinding.locator(".problems-fix").waitFor({ state: "visible" });
-      assert.match(await singleFinding.innerText(), /\\mca/);
-      await multipleFinding.waitFor({ state: "visible" });
-      const message = await multipleFinding.innerText();
-      assert.match(message, /\\divisorof/);
-      assert.match(message, /\\divisibility/);
-      assert.equal(await multipleFinding.locator(".problems-fix").count(), 0);
-
-      await clickMenuItem(page, "menu.fix_all_document");
-      assert.equal(
-        await plannedSummary(page),
-        "Apply 1 fix to 1 of 1 document? Every fix keeps the meaning of the text.",
-      );
-      await page.locator(`${DIALOG} [data-fix-all-confirm]`).click();
-      await page.locator(DIALOG).waitFor({ state: "detached" });
-      const expected = "Let $\\mca$ and $\\di$ be expressions.\n";
-      await waitForFile(fixture.documentPath, expected);
-      assert.equal(await editorText(page), expected);
-    } finally {
-      await shutdown(app?.browser, app?.appProcess);
-      await rm(fixture.root, { recursive: true, force: true });
+    const installed = path.join(homedir(), ".pandoc");
+    await mkdir(path.join(home, ".pandoc", "filters"), { recursive: true });
+    for (const file of ["justfile", "filters/tikzcd.lua", "templates/standalone-tikz.tex"]) {
+      await copyFile(path.join(installed, file), path.join(home, ".pandoc", file));
     }
-    assertCleanExit(app.getOutput());
+    await writeFile(
+      path.join(styles, "shortcuts.json"),
+      JSON.stringify({
+        cA: "mca",
+        di: ["divisorof", "divisibility"],
+      }),
+    );
+    await writeFile(
+      path.join(styles, "macros", "base.tex"),
+      "\\newcommand{\\mca}{\\mathcal{A}}\n\\newcommand{\\divisorof}{\\mid}\n\\newcommand{\\divisibility}{\\mid}\n",
+    );
+    await writeFile(
+      path.join(css, "mathjax-macros.json"),
+      JSON.stringify({
+        mca: "\\mathcal{A}",
+        divisorof: "\\mid",
+        divisibility: "\\mid",
+      }),
+    );
+
+    const uvToolDir = execFileSync("uv", ["tool", "dir"], { encoding: "utf8" }).trim();
+    app = await attach(fixture.configDirectory, rendererEvents, {
+      environment: { HOME: home, UV_TOOL_DIR: uvToolDir },
+    });
+    const page = await findEditorPage(app.browser, this.timeout());
+    await page.locator(".cm-content").waitFor({ state: "visible" });
+    const port = await readAgentApiPort(fixture.configDirectory, 60_000);
+    const response = await fetch(`http://127.0.0.1:${port}/v1/lint`, {
+      headers: AGENT_API_AUTHORIZATION,
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    const payload = (await response.json()) as AgentApiComponents["schemas"]["LintResponse"];
+    const result = payload.documents.find((document) => document.path === fixture.documentPath);
+    assert.ok(result?.current, "the focused document must have current diagnostics");
+    const single = result.diagnostics.find(
+      (diagnostic) =>
+        diagnostic.rule === "tex/unknown-command" && diagnostic.data?.command === "\\cA",
+    );
+    const multiple = result.diagnostics.find(
+      (diagnostic) =>
+        diagnostic.rule === "tex/unknown-command" && diagnostic.data?.command === "\\di",
+    );
+    assert.equal(single?.fix?.replacement, "\\mca");
+    assert.ok(multiple !== undefined);
+    assert.equal(multiple.fix, undefined);
+    assert.deepEqual(
+      multiple.suggestions?.map((suggestion) => suggestion.replacement),
+      ["\\divisorof", "\\divisibility"],
+    );
+
+    await page.locator('[data-activity="problems"]').click();
+    const findings = page.locator(".problems-finding").filter({ hasText: "tex/unknown-command" });
+    const singleFinding = findings.filter({ hasText: "\\cA" });
+    const multipleFinding = findings.filter({ hasText: "\\di` is a retired alias" });
+    await singleFinding.locator(".problems-fix").waitFor({ state: "visible" });
+    assert.match(await singleFinding.innerText(), /\\mca/);
+    await multipleFinding.waitFor({ state: "visible" });
+    const message = await multipleFinding.innerText();
+    assert.match(message, /\\divisorof/);
+    assert.match(message, /\\divisibility/);
+    assert.equal(await multipleFinding.locator(".problems-fix").count(), 0);
+
+    await clickMenuItem(page, "menu.fix_all_document");
+    assert.equal(
+      await plannedSummary(page),
+      "Apply 1 fix to 1 of 1 document? Every fix keeps the meaning of the text.",
+    );
+    await page.locator(`${DIALOG} [data-fix-all-confirm]`).click();
+    await page.locator(DIALOG).waitFor({ state: "detached" });
+    const expected = "Let $\\mca$ and $\\di$ be expressions.\n";
+    await waitForFile(fixture.documentPath, expected);
+    assert.equal(await editorText(page), expected);
   });
 });
