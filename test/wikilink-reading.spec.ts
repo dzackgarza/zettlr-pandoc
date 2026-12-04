@@ -1,22 +1,3 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        Tests of the reading of the wikilinks of a document
- * CVM-Role:        TESTING
- * Maintainer:      D. Zack Garza
- * License:         GNU GPL v3
- *
- * Description:     The wikilinks of a document are the links that the editor
- *                  parses, with the link format of the settings
- *                  (`zkn.linkFormat`): `[[x]]` in code is no link, and in
- *                  `[[title|link]]` the target is the part after the pipe. The
- *                  FSAL index and the Flowmark lint context read the same
- *                  links (#203).
- *
- * END HEADER
- */
-
 import { strict as assert } from "node:assert";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,7 +8,6 @@ import { WikilinkIndex } from "source/common/util/wikilink-resolution";
 import { bootFilteredFsal } from "./fsal-seam";
 import { messageBoxes } from "./headless-electron-harness.cjs";
 
-/** A note with two links, and the text of a link in a code block and in code. */
 const TITLE_FIRST = [
   "# Notes",
   "",
@@ -41,7 +21,6 @@ const TITLE_FIRST = [
   "",
 ].join("\n");
 
-/** The button "Restart later" of the restart prompt of a setting. */
 const RESTART_LATER = 1;
 
 const LINK_FIRST = TITLE_FIRST.replace("[[the lattices|lattices]]", "[[lattices|the lattices]]");
@@ -66,7 +45,7 @@ describe("The wikilinks of a document", function () {
     before(async function () {
       notes = path.join(root, "notes.md");
       await writeFile(notes, TITLE_FIRST);
-      // The link format takes effect at a restart, and the app asks for one.
+
       messageBoxes.answer = RESTART_LATER;
       fsal = await bootFilteredFsal(root, (config) => {
         config.set("zkn.linkFormat", "title|link");
@@ -93,6 +72,7 @@ describe("The wikilinks of a document", function () {
         homeDirectory: root,
         env: {},
         macroSources: [],
+        macroAliases: [],
         wikilinks: {
           index: new WikilinkIndex(
             ["lattices.md", "genus.md"].map((name) => ({
@@ -115,7 +95,6 @@ describe("The wikilinks of a document", function () {
       });
     }
 
-    // The resolution of each link of the text, and of no text in code.
     function resolutions() {
       return {
         resolutions: Object.fromEntries(

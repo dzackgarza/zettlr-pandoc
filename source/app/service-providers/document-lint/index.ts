@@ -1,48 +1,3 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        DocumentLintProvider
- * CVM-Role:        Service Provider
- * Maintainer:      D. Zack Garza
- * License:         GNU GPL v3
- *
- * Description:     The one main-process owner of document linting. The editor
- *                  and the agent API lint through it, and it keeps a durable
- *                  cache of every workspace document's Flowmark diagnostics.
- *
- *                  A cached result is current while its key still matches:
- *                  the revision of the text it linted, plus every input to
- *                  the Flowmark run (the installed Flowmark, the vocabulary that the app sends, the
- *                  reference resolutions that Flowmark receives for the
- *                  document, the macro sources, the TikZ template graph, the
- *                  document's bibliographies and project roots, and the
- *                  Flowmark config files above it). Input files enter the key
- *                  by their content, never by their modification time. A lint whose key matches
- *                  is answered from the cache without running Flowmark.
- *
- *                  The documents of one pass (a reconcile, a fix plan) share
- *                  one LintPass, which reads each shared input once. The
- *                  work of a pass for one document therefore does not grow
- *                  with the number of documents.
- *
- *                  A background queue keeps the workspace current: at boot,
- *                  after a file system change, after a Flowmark update and
- *                  when a reader finds a stale entry, it re-lints each
- *                  document whose key no longer matches. The cache persists
- *                  in userData, so a restart keeps every result whose inputs
- *                  have not changed. While the queue runs, it is one
- *                  long-running task with its progress.
- *
- *                  A run that gave no result (a Flowmark process that
- *                  failed, a run that stopped) is no result of the document.
- *                  The provider keeps its cause for the session. A reader
- *                  gets the cause, and the queue does not run the same text
- *                  with the same inputs again until the author asks for it.
- *
- * END HEADER
- */
-
 import { hashDocumentSource } from "@common/pandoc-util/extract-references";
 import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import isErrnoException from "@common/util/is-errno-exception";
@@ -80,6 +35,7 @@ import {
   type DocumentLintDiagnostic,
   type DocumentLintSharedContext,
   lintDocumentText,
+  macroAliasPath,
 } from "../../util/document-lint";
 import {
   FLOWMARK_HOST_VOCABULARY,
@@ -96,51 +52,38 @@ import { systemErrorCause } from "../../util/system-error-cause";
 import { workspaceLintRows } from "../../util/workspace-lint-results";
 import ProviderContract from "../provider-contract";
 
-/** One document's lint result and the key it was computed under. */
 export interface DocumentLintRecord {
-  /** sha256 of the linted text: the document revision the diagnostics are for. */
   revision: string;
-  /** Digest of every other input to the Flowmark run. */
+
   inputs: string;
-  /** ISO 8601 time the Flowmark run finished. */
+
   lintedAt: string;
   diagnostics: DocumentLintDiagnostic[];
-  /** False when Flowmark itself failed; such a record is never cached. */
+
   complete: boolean;
 }
 
-/** Why a run of a document gave no result. */
 export interface DocumentLintFailure {
-  /**
-   * How the Flowmark process failed; `lint-error` for a run that stopped
-   * outside that process; `unreadable` for a document whose file gave no
-   * text, so that no run started.
-   */
   kind: FlowmarkLintFailureKind | "lint-error" | "unreadable";
   message: string;
-  /** ISO 8601 time the run ended. */
+
   failedAt: string;
 }
 
 export interface DocumentLintLookup {
   record?: DocumentLintRecord;
-  /** True when the record's key matches the document's current text and inputs. */
+
   current: boolean;
-  /** Present when the last run of this text with these inputs gave no result. */
+
   failure?: DocumentLintFailure;
 }
 
-/** A run that gave no result, with the key that it ran under. */
 interface FailedRun extends DocumentLintFailure {
   revision: string;
-  /** Absent for a run that stopped before its inputs were known. */
+
   inputs?: string;
 }
 
-/**
- * A document's current text, as the document authority or the disk has it,
- * or the cause when the file of the document gave no text.
- */
 export type DocumentLintSource =
   | { path: string; text: string }
   | { path: string; unreadable: string };
@@ -157,17 +100,17 @@ export interface DocumentLintDependencies {
       };
     };
   };
-  /** Open buffers win over the disk. */
+
   buffers: {
     readMarkdownBufferContent: (filePath: string) => string | undefined;
-    /** The time (epoch milliseconds) of the last update that an editor sent; 0 for none. */
+
     lastEditorInputAt: () => number;
   };
   references?: { getSnapshot: () => WorkspaceReferenceState };
-  /** The workspace's wikilink index, which resolves the document's wikilinks. */
+
   links?: { index: WikilinkIndex };
   fsal?: Pick<FSAL, "getAnyDirectoryDescriptor" | "getAllLoadedDescriptors" | "on" | "off">;
-  /** Shows the background queue in the status bar. */
+
   lrt?: Pick<LongRunningTaskProvider, "registerTask" | "settleTask">;
   homeDirectory: string;
   env: NodeJS.ProcessEnv;
@@ -180,25 +123,20 @@ interface CacheFile {
 }
 
 const CACHE_FILE = "document-lint-cache.json";
-// A change arrives as a burst of file system events; one reconcile follows it.
+
 const RECONCILE_DEBOUNCE_MS = 1_000;
 const PERSIST_DEBOUNCE_MS = 2_000;
-// The background queue starts no Flowmark run until the editors had no input for this long.
+
 const INPUT_IDLE_MS = 1_000;
-// Each Flowmark run is one single-threaded Python process.
+
 const WORKER_COUNT = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
-// flowmark/config.py searches each directory upward for these names.
+
 const FLOWMARK_CONFIG_NAMES = [".flowmark.toml", "flowmark.toml", "pyproject.toml"];
 
 function digest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-/**
- * The fixes of one pass: every diagnostic's `fix` in source order, skipping
- * one that overlaps a fix already taken. A skipped fix remains a finding for
- * the next run, as in ESLint's SourceCodeFixer (eslint/lib/linter).
- */
 export function fixEdits(diagnostics: readonly DocumentLintDiagnostic[]): FixAllEdit[] {
   const edits: FixAllEdit[] = [];
   let cursor = 0;
@@ -236,20 +174,12 @@ function isRecord(value: unknown): value is DocumentLintRecord {
 
 type DirectoryReader = Pick<FSAL, "getAnyDirectoryDescriptor">;
 
-/** The inputs of a Flowmark run that belong to one document. */
 interface DocumentInputs {
   bibliographies?: string[];
   projectRoots?: string[];
   references?: FlowmarkReferenceContext;
 }
 
-/**
- * The content hash of each input file. A file is read and hashed again only
- * when its size or modification time moved, as git's index skips rehashing
- * a file whose stat data is unchanged (git/read-cache.c, ie_match_stat). The
- * stat data never enters a cache key: a file written again with the same
- * bytes keeps its hash.
- */
 class ContentHashes {
   private readonly known = new Map<string, { mtimeMs: number; size: number; hash: string }>();
 
@@ -267,10 +197,6 @@ class ContentHashes {
   }
 }
 
-/**
- * The inputs that the documents of one pass share. Each is read once, when
- * the first document needs it.
- */
 class LintPass {
   constructor(private readonly contentHashes: ContentHashes) {}
 
@@ -280,7 +206,6 @@ class LintPass {
   private tikzHash: string | undefined;
   private definitions: WorkspaceDefinitions | undefined;
 
-  /** The file system layer, with one read of each directory descriptor. */
   directoryReader(fsal: DirectoryReader): DirectoryReader {
     return {
       getAnyDirectoryDescriptor: async (absPath) => {
@@ -359,19 +284,19 @@ class LintPass {
 
 export default class DocumentLintProvider extends ProviderContract {
   private readonly entries = new Map<string, DocumentLintRecord>();
-  /** The last run of each document that gave no result. Not persisted. */
+
   private readonly failures = new Map<string, FailedRun>();
   private readonly contentHashes = new ContentHashes();
-  /** Each queued document, with the pass that found it without a current result. */
+
   private readonly queue = new Map<string, LintPass>();
   private readonly inFlight = new Map<string, Promise<DocumentLintRecord>>();
   private activeWorkers = 0;
-  /** Ends the wait of each worker that waits for the editors to be idle. */
+
   private readonly idleWaits = new Set<() => void>();
-  /** The status bar task of the running queue, from its first document until it drains. */
+
   private batch: { task: LongRunningTask; total: number; done: number; failed: number } | undefined;
   private flowmarkIdentity: string | undefined;
-  /** Why the installed Flowmark is unknown; then the queue lints no document. */
+
   private flowmarkIdentityFailure: Error | undefined;
   private reconcileTimer: NodeJS.Timeout | undefined;
   private persistTimer: NodeJS.Timeout | undefined;
@@ -425,24 +350,16 @@ export default class DocumentLintProvider extends ProviderContract {
     this.assertBackgroundHealthy();
   }
 
-  /** Call after the Flowmark install changed: every result it produced is outdated. */
   async flowmarkUpdated(): Promise<void> {
-    // Before boot there is nothing to invalidate; boot reads the identity.
     if (!this.booted) {
       return;
     }
     await this.refreshFlowmarkIdentity();
-    // Another Flowmark can lint what the last one could not.
+
     this.failures.clear();
     this.scheduleReconcile();
   }
 
-  /**
-   * The author asks for the lint again. Each cause of a missing result is
-   * forgotten: the failed runs, an unknown Flowmark install and a failure of
-   * the background work. The results are written again, and the next
-   * reader queues each document without a current result.
-   */
   async retry(): Promise<void> {
     this.failures.clear();
     this.backgroundFailure = undefined;
@@ -453,10 +370,6 @@ export default class DocumentLintProvider extends ProviderContract {
     this.scheduleReconcile();
   }
 
-  /**
-   * Lint a document, answering from the cache when its key matches. A
-   * document without a path (an unsaved buffer) is linted and not cached.
-   */
   async lint(documentPath: string, text: string): Promise<DocumentLintRecord> {
     this.assertBackgroundHealthy();
     return await this.lintIn(new LintPass(this.contentHashes), documentPath, text);
@@ -480,19 +393,12 @@ export default class DocumentLintProvider extends ProviderContract {
     return await this.runOnce(documentPath, text, document, revision, inputs);
   }
 
-  /**
-   * The cached result for each document and whether it is current. Every
-   * document without a current result is queued for the background linter;
-   * nothing here waits for Flowmark.
-   */
   async lookup(sources: DocumentLintSource[]): Promise<DocumentLintLookup[]> {
     this.assertBackgroundHealthy();
     const pass = new LintPass(this.contentHashes);
     return await Promise.all(
       sources.map(async (source) => {
         if ("unreadable" in source) {
-          // No run can start, and the cause is that of this read: the next
-          // reader reads the file again.
           return {
             current: false,
             failure: {
@@ -507,7 +413,7 @@ export default class DocumentLintProvider extends ProviderContract {
         const revision = sha256Text(source.text);
         const recordOfText = record !== undefined && record.revision === revision;
         const failureOfText = failedRun !== undefined && failedRun.revision === revision;
-        // The inputs decide only for a result or a failure of this text.
+
         const inputs =
           recordOfText || (failureOfText && failedRun.inputs !== undefined)
             ? await this.inputsKey(
@@ -557,10 +463,6 @@ export default class DocumentLintProvider extends ProviderContract {
     return await pending;
   }
 
-  /**
-   * The TeX vocabulary of the lint context, from which the editor completes
-   * the commands that `tex/unknown-command` accepts.
-   */
   async texCommandVocabulary(): Promise<TexCommandVocabulary> {
     return await readTexCommandVocabulary(await this.sharedContext());
   }
@@ -593,9 +495,7 @@ export default class DocumentLintProvider extends ProviderContract {
     if (documentPath === "") {
       return record;
     }
-    // A Flowmark failure (a timeout, a missing install) is not a result of
-    // the document. The cause is kept, so a reader gets it and the queue
-    // does not run this text with these inputs again.
+
     if (outcome.failure !== undefined) {
       this.failures.set(documentPath, {
         ...outcome.failure,
@@ -613,8 +513,6 @@ export default class DocumentLintProvider extends ProviderContract {
     return record;
   }
 
-  // The reading of the wikilinks of the workspace: its index and the link
-  // format of the settings.
   private wikilinkReading(): WikilinkReading | undefined {
     if (this.deps.links === undefined) {
       return undefined;
@@ -656,12 +554,9 @@ export default class DocumentLintProvider extends ProviderContract {
   ): Promise<{ bibliographies?: string[]; projectRoots?: string[] }> {
     const mainLibrary = this.deps.config.get().export.cslLibrary;
     if (documentPath === "") {
-      // An unsaved buffer cites from the main library, as citeproc renders it.
       return { bibliographies: mainLibrary === "" ? [] : [mainLibrary] };
     }
     if (this.deps.fsal === undefined) {
-      // Without the file system layer there is no workspace to resolve a
-      // bibliography from; Flowmark then reads the document's own metadata.
       return {};
     }
     return await documentLintAuthority(
@@ -691,9 +586,10 @@ export default class DocumentLintProvider extends ProviderContract {
       vocabulary: FLOWMARK_HOST_VOCABULARY,
       flowmark: this.flowmarkIdentity,
       macros: [...(await pass.tree(macroRoot)), await pass.stamp(mathJaxMacros)],
+      macroAliases: await pass.stamp(macroAliasPath(this.deps.homeDirectory)),
       tikz: pass.tikzTemplate(this.tikzRenderConfig().templatePath),
       texinputs: this.deps.env.TEXINPUTS ?? null,
-      // The revision covers the document's own definitions and references.
+
       references: document.references === undefined ? null : document.references.resolutions,
       wikilinks:
         wikilinks === undefined ? null : digest(wikilinkResolutions(text, documentPath, wikilinks)),
@@ -713,8 +609,6 @@ export default class DocumentLintProvider extends ProviderContract {
         this.flowmarkIdentityFailure = undefined;
       },
       (error: unknown) => {
-        // Without an identity no result can be keyed; lints still run and
-        // report the Flowmark failure themselves.
         this.flowmarkIdentity = undefined;
         this.flowmarkIdentityFailure = error instanceof Error ? error : new Error(String(error));
         this.deps.log.error(
@@ -747,7 +641,7 @@ export default class DocumentLintProvider extends ProviderContract {
         const failure = error instanceof Error ? error : new Error(String(error));
         this.backgroundFailure = failure;
         this.deps.log.error(`[Document Lint] ${title} failed`, failure);
-        // An open reader asks again and gets the failure.
+
         this.deps.onDrain?.();
         if (this.deps.lrt !== undefined) {
           const status = this.deps.lrt.registerTask(trans(title), "Flowmark", undefined, false);
@@ -760,7 +654,6 @@ export default class DocumentLintProvider extends ProviderContract {
     this.backgroundTasks.add(task);
   }
 
-  /** Queue every workspace Markdown document without a current result. */
   private async reconcile(): Promise<void> {
     if (this.deps.fsal === undefined || this.flowmarkIdentity === undefined) {
       return;
@@ -782,7 +675,6 @@ export default class DocumentLintProvider extends ProviderContract {
     await this.lookup(sources);
   }
 
-  /** Every Markdown document of the open workspaces. */
   async workspaceDocuments(): Promise<string[]> {
     if (this.deps.fsal === undefined) {
       throw new Error("[Document Lint] The workspace documents need the FSAL");
@@ -792,12 +684,10 @@ export default class DocumentLintProvider extends ProviderContract {
       .map((descriptor) => descriptor.path);
   }
 
-  /** Why the background queue lints no document; null while it runs. */
   queueStopped(): string | null {
     return this.flowmarkIdentityFailure === undefined ? null : this.flowmarkIdentityFailure.message;
   }
 
-  /** Answer the Problems view from cached records and queue outdated documents. */
   async workspaceProblems(request: ListProblemsRequest): Promise<WorkspaceProblems> {
     this.assertBackgroundHealthy();
     const allPaths = await this.workspaceDocuments();
@@ -870,7 +760,6 @@ export default class DocumentLintProvider extends ProviderContract {
     };
   }
 
-  /** A single-fix request must still name a current Flowmark machine edit. */
   async hasCurrentFix(request: ApplyProblemFixRequest): Promise<boolean> {
     this.assertBackgroundHealthy();
     if (!(await this.workspaceDocuments()).includes(request.documentPath)) {
@@ -892,11 +781,6 @@ export default class DocumentLintProvider extends ProviderContract {
     );
   }
 
-  /**
-   * The machine-applicable fixes of each document, planned on its current
-   * text. Each document is linted through the cache, WORKER_COUNT at a time,
-   * as one long-running task.
-   */
   async planFixes(documentPaths: string[]): Promise<FixAllPlan> {
     this.assertBackgroundHealthy();
     const task = this.deps.lrt?.registerTask(trans("Finding fixes"), "Flowmark", undefined, false);
@@ -958,11 +842,6 @@ export default class DocumentLintProvider extends ProviderContract {
     return plan;
   }
 
-  /**
-   * The current text of a workspace document, or the cause when the
-   * filesystem gives no text. One such document does not stop the answer
-   * for the other documents of a workspace.
-   */
   private async source(documentPath: string): Promise<DocumentLintSource> {
     return await this.currentText(documentPath).then(
       (text) => ({ path: documentPath, text }),
@@ -989,7 +868,7 @@ export default class DocumentLintProvider extends ProviderContract {
     if (!this.queue.has(documentPath)) {
       this.countQueued();
     }
-    // The newest pass has the newest inputs.
+
     this.queue.set(documentPath, pass);
     while (this.activeWorkers < WORKER_COUNT && this.queue.size > 0) {
       this.activeWorkers += 1;
@@ -997,13 +876,6 @@ export default class DocumentLintProvider extends ProviderContract {
     }
   }
 
-  /**
-   * Resolves when no editor had input for INPUT_IDLE_MS. A Flowmark run takes
-   * processor time from the window, so the queue starts none while the author
-   * types (#139). The TypeScript extension of VS Code delays its diagnostics
-   * request in the same way while a buffer changes (typescript-language-features,
-   * bufferSyncSupport.ts, `diagnosticDelayer`).
-   */
   private async editorsIdle(): Promise<void> {
     for (;;) {
       const remaining = INPUT_IDLE_MS - (Date.now() - this.deps.buffers.lastEditorInputAt());
@@ -1039,8 +911,7 @@ export default class DocumentLintProvider extends ProviderContract {
     try {
       while (!this.stopped && this.queue.size > 0) {
         await this.editorsIdle();
-        // Another worker can take a document during the wait, and a newer
-        // pass can replace the pass of a queued document.
+
         const next = this.queue.entries().next();
         if (this.stopped || next.done === true) {
           break;
@@ -1065,11 +936,8 @@ export default class DocumentLintProvider extends ProviderContract {
     }
   }
 
-  /** Lints one document of the queue. Answers whether the run gave a result. */
   private async lintQueued(pass: LintPass, documentPath: string): Promise<boolean> {
     const text = await this.currentText(documentPath).catch((error: unknown) => {
-      // The file went away after a reader queued it; the next reader has
-      // the documents that are there.
       this.deps.log.error(`[Document Lint] Could not read ${documentPath}`, error);
       return undefined;
     });
