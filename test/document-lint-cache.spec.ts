@@ -222,6 +222,8 @@ describe("document lint cache", function () {
     await first.shutdown();
 
     await writeFile(aliasPath, JSON.stringify({ cA: ["mca", "mcb"] }));
+    const aliasTimestamp = new Date("2026-01-01T00:00:00Z");
+    await utimes(aliasPath, aliasTimestamp, aliasTimestamp);
     const second = createProvider();
     await second.boot();
     const [stale] = await second.lookup([{ path: documentPath, text: source }]);
@@ -239,6 +241,31 @@ describe("document lint cache", function () {
       ambiguous.suggestions?.map((suggestion) => suggestion.replacement),
       ["\\mca", "\\mcb"],
     );
+
+    await writeFile(aliasPath, JSON.stringify({ cA: ["mca", "mcc"] }));
+    await utimes(aliasPath, aliasTimestamp, aliasTimestamp);
+    const [outdated] = await second.lookup([{ path: documentPath, text: source }]);
+    assert.equal(outdated.current, false);
+    const changed = await currentLookup(second, source);
+    const updatedAlias = changed.record?.diagnostics.find(
+      (diagnostic) => diagnostic.data?.command === "\\cA",
+    );
+    assert.deepEqual(
+      updatedAlias?.suggestions?.map((suggestion) => suggestion.replacement),
+      ["\\mca", "\\mcc"],
+    );
+  });
+
+  it("does not reuse a cached result when the optional alias map becomes unreadable", async function () {
+    const source = "Let $\\cA$ be a set.\n";
+    await writeFile(documentPath, source);
+    const provider = createProvider();
+    await provider.boot();
+    assert.equal((await provider.lint(documentPath, source)).complete, true);
+    await mkdir(path.join(home, ".pandoc", "styles", "shortcuts.json"));
+    const failed = await provider.lint(documentPath, source);
+    assert.equal(failed.complete, false);
+    assert.ok(failed.diagnostics.some((finding) => finding.message.includes("macro aliases")));
   });
 
   function referenceRules(record: { diagnostics: { rule: string }[] }): string[] {

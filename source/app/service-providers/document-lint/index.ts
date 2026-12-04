@@ -201,6 +201,7 @@ class LintPass {
   constructor(private readonly contentHashes: ContentHashes) {}
 
   private readonly stamps = new Map<string, Promise<string>>();
+  private aliasStamp: Promise<string> | undefined;
   private readonly trees = new Map<string, Promise<string[]>>();
   private readonly directories = new Map<string, Promise<DirDescriptor>>();
   private tikzHash: string | undefined;
@@ -241,6 +242,19 @@ class LintPass {
       this.stamps.set(filePath, pending);
     }
     return await pending;
+  }
+
+  async macroAliasStamp(filePath: string): Promise<string> {
+    this.aliasStamp ??= readFile(filePath).then(
+      (bytes) => `${filePath}\0${createHash("sha256").update(bytes).digest("hex")}`,
+      (error: unknown) => {
+        if (!isErrnoException(error)) {
+          throw error;
+        }
+        return `${filePath}\0${error.code === "ENOENT" ? "absent" : `error:${error.code}`}`;
+      },
+    );
+    return await this.aliasStamp;
   }
 
   async tree(root: string): Promise<string[]> {
@@ -586,7 +600,7 @@ export default class DocumentLintProvider extends ProviderContract {
       vocabulary: FLOWMARK_HOST_VOCABULARY,
       flowmark: this.flowmarkIdentity,
       macros: [...(await pass.tree(macroRoot)), await pass.stamp(mathJaxMacros)],
-      macroAliases: await pass.stamp(macroAliasPath(this.deps.homeDirectory)),
+      macroAliases: await pass.macroAliasStamp(macroAliasPath(this.deps.homeDirectory)),
       tikz: pass.tikzTemplate(this.tikzRenderConfig().templatePath),
       texinputs: this.deps.env.TEXINPUTS ?? null,
 
