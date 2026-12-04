@@ -196,6 +196,20 @@ function newTemporaryEntries(before: ReadonlySet<string>): string[] {
   return readdirSync(tmpdir()).filter((entry) => !before.has(entry));
 }
 
+async function isolateTemporaryRoot(): Promise<() => Promise<void>> {
+  const previous = process.env.TMPDIR;
+  const root = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-spec-"));
+  process.env.TMPDIR = root;
+  return async () => {
+    if (previous === undefined) {
+      delete process.env.TMPDIR;
+    } else {
+      process.env.TMPDIR = previous;
+    }
+    await rm(root, { recursive: true, force: true });
+  };
+}
+
 interface MarkedProcess {
   pid: number;
   command: string;
@@ -252,13 +266,15 @@ function endlessTikzpicture(): string {
 
 describe("TikZ render service (issue #14)", function () {
   let cacheDir: string;
+  let restoreTemporaryRoot: () => Promise<void>;
 
   before(async function () {
+    restoreTemporaryRoot = await isolateTemporaryRoot();
     cacheDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-render-"));
   });
 
   after(async function () {
-    await rm(cacheDir, { recursive: true, force: true });
+    await restoreTemporaryRoot();
   });
 
   it("reports missing pdflatex/pdf2svg as a typed result, never silence", async function () {
@@ -1251,9 +1267,15 @@ describe("TikZ render process lifetime (issue #208)", function () {
   let temporaryBefore: Set<string>;
   let sharedTemporaryDirectory: string;
   let siblingDirectory: string | undefined;
+  let restoreTemporaryRoot: () => Promise<void>;
 
-  before(function () {
+  before(async function () {
     sharedTemporaryDirectory = tmpdir();
+    restoreTemporaryRoot = await isolateTemporaryRoot();
+  });
+
+  after(async function () {
+    await restoreTemporaryRoot();
   });
 
   beforeEach(async function () {
@@ -1273,8 +1295,15 @@ describe("TikZ render process lifetime (issue #208)", function () {
     }
     await rm(cacheDir, { recursive: true, force: true });
     if (siblingDirectory !== undefined) {
-      await rm(siblingDirectory, { recursive: true, force: true });
-      siblingDirectory = undefined;
+      try {
+        assert.ok(
+          existsSync(siblingDirectory),
+          "teardown must leave the sibling spec directory intact",
+        );
+      } finally {
+        await rm(siblingDirectory, { recursive: true, force: true });
+        siblingDirectory = undefined;
+      }
     }
   });
 
