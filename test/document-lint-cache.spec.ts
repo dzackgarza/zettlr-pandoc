@@ -256,16 +256,24 @@ describe("document lint cache", function () {
     );
   });
 
-  it("does not reuse a cached result when the optional alias map becomes unreadable", async function () {
+  it("fails lint when the required alias map is missing or unreadable", async function () {
     const source = "Let $\\cA$ be a set.\n";
+    const aliasPath = path.join(home, ".pandoc", "styles", "shortcuts.json");
     await writeFile(documentPath, source);
+    await writeFile(aliasPath, JSON.stringify({ cA: "mca" }));
     const provider = createProvider();
     await provider.boot();
-    assert.equal((await provider.lint(documentPath, source)).complete, true);
-    await mkdir(path.join(home, ".pandoc", "styles", "shortcuts.json"));
-    const failed = await provider.lint(documentPath, source);
-    assert.equal(failed.complete, false);
-    assert.ok(failed.diagnostics.some((finding) => finding.message.includes("macro aliases")));
+    const initial = await provider.lint(documentPath, source);
+    assert.equal(initial.complete, true);
+    assert.ok(initial.diagnostics.some((finding) => finding.fix?.replacement === "\\mca"));
+    await rm(aliasPath);
+    const missing = await provider.lint(documentPath, source);
+    assert.equal(missing.complete, false);
+    assert.ok(missing.diagnostics.some((finding) => finding.message.includes("macro aliases")));
+    await mkdir(aliasPath);
+    const unreadable = await provider.lint(documentPath, source);
+    assert.equal(unreadable.complete, false);
+    assert.ok(unreadable.diagnostics.some((finding) => finding.message.includes("macro aliases")));
   });
 
   function referenceRules(record: { diagnostics: { rule: string }[] }): string[] {
