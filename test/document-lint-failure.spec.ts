@@ -1,28 +1,3 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        Background lint of a document that Flowmark cannot lint
- * CVM-Role:        TESTING
- * Maintainer:      D. Zack Garza
- * License:         GNU GPL v3
- *
- * Description:     Runs the REAL DocumentLintProvider with the REAL Flowmark.
- *                  The time limit of a Flowmark run is 1 ms, so each run ends
- *                  as a timeout. A reader of the cache gets the cause, and
- *                  the queue does not lint the same text with the same
- *                  inputs a second time. A new text and a retry start a new
- *                  run. A retry also ends the refusal that a failed write of
- *                  the results leaves, and writes the results again.
- *
- *                  A second group runs the provider over the REAL FSAL: a
- *                  workspace document whose file cannot be read is named
- *                  with the cause, and the other documents have their lint.
- *
- * END HEADER
- */
-
-// The harness must load before provider modules, which import Electron.
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "assert";
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "fs/promises";
@@ -34,19 +9,19 @@ import LogProvider from "source/app/service-providers/log";
 import { bootFsal } from "./fsal-seam";
 
 const TEXT = "Residue ???\n";
-/** No Flowmark process ends in this time. */
+
 const NO_RUN_ENDS_MS = 1;
 const USUAL_LIMIT_MS = 60_000;
-/** A queued run with the 1 ms limit ends well inside this time. */
+
 const SECOND_RUN_MS = 3_000;
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** The macro sources and the TikZ template that a Flowmark run reads. */
 async function writeAuthoringHome(home: string): Promise<void> {
   await mkdir(path.join(home, ".pandoc", "styles", "macros"), { recursive: true });
+  await writeFile(path.join(home, ".pandoc", "styles", "shortcuts.json"), "{}");
   await mkdir(path.join(home, ".pandoc", "templates", "css"), { recursive: true });
   await writeFile(
     path.join(home, ".pandoc", "styles", "macros", "base.tex"),
@@ -72,7 +47,6 @@ describe("a document that Flowmark cannot lint", function () {
   let timeoutMs = NO_RUN_ENDS_MS;
   let drains = 0;
 
-  /** Resolves when the queue drained this many times. */
   async function drained(count: number): Promise<void> {
     const deadline = Date.now() + 60_000;
     while (drains < count) {
@@ -177,7 +151,7 @@ describe("a document that Flowmark cannot lint", function () {
 
   it("writes the results again after a retry", async function () {
     timeoutMs = USUAL_LIMIT_MS;
-    // The directory of the results is a file, so no result can be written.
+
     const aside = `${userDataDirectory}-aside`;
     await rename(userDataDirectory, aside);
     await writeFile(userDataDirectory, "not a directory");

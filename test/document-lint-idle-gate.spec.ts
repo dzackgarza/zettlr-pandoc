@@ -1,22 +1,3 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        Background lint queue and editor input
- * CVM-Role:        TESTING
- * Maintainer:      D. Zack Garza
- * License:         GNU GPL v3
- *
- * Description:     Runs the REAL DocumentLintProvider over the REAL
- *                  DocumentManager. While an editor pushes updates to the
- *                  document authority, the background queue starts no
- *                  Flowmark run; when the input stops, the queue drains
- *                  (#139).
- *
- * END HEADER
- */
-
-// The harness must load before provider modules, which import Electron.
 import "./headless-electron-harness.cjs";
 import { ChangeSet } from "@codemirror/state";
 import { strict as assert } from "assert";
@@ -54,6 +35,7 @@ describe("Background lint queue while an editor receives input", function () {
     workspace = path.join(root, "workspace");
     activePath = path.join(workspace, "active.md");
     await mkdir(path.join(home, ".pandoc", "styles", "macros"), { recursive: true });
+    await writeFile(path.join(home, ".pandoc", "styles", "shortcuts.json"), "{}");
     await mkdir(path.join(home, ".pandoc", "templates", "css"), { recursive: true });
     await mkdir(userDataDirectory);
     await mkdir(workspace);
@@ -126,8 +108,6 @@ describe("Background lint queue while an editor receives input", function () {
       length += 1;
     }
 
-    // The time of one Flowmark run on this machine sets the time of typing:
-    // the queue has time for each of its documents more than once.
     const lintStarted = Date.now();
     await lint.lint(activePath, ACTIVE_TEXT);
     const typingMs = Math.max(4_000, 3 * (Date.now() - lintStarted));

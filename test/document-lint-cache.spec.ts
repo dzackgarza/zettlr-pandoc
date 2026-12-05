@@ -1,5 +1,3 @@
-// This side-effect import must run before any main-process module import. It
-// installs the headless Electron module shim that those imports consume.
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "assert";
 import { mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from "fs/promises";
@@ -10,7 +8,6 @@ import LogProvider from "source/app/service-providers/log";
 import { ReferenceIndex } from "source/app/service-providers/references/reference-index";
 import { extractReferences } from "source/common/pandoc-util/extract-references";
 
-/** The code of the system error that an error of the provider names as its cause. */
 function systemErrorCode(failure: unknown): unknown {
   assert.ok(failure instanceof Error, "the provider rejects with an error");
   const cause = failure.cause;
@@ -80,6 +77,7 @@ describe("document lint cache", function () {
     userDataDirectory = path.join(root, "user-data");
     documentPath = path.join(root, "workspace", "note.md");
     await mkdir(path.join(home, ".pandoc", "styles", "macros"), { recursive: true });
+    await writeFile(path.join(home, ".pandoc", "styles", "shortcuts.json"), "{}");
     await mkdir(path.join(home, ".pandoc", "templates", "css"), { recursive: true });
     await mkdir(userDataDirectory);
     await mkdir(path.dirname(documentPath));
@@ -153,8 +151,6 @@ describe("document lint cache", function () {
     const linted = await first.lint(documentPath, text);
     await first.shutdown();
 
-    // The launcher regenerates the macro projection before each start: the
-    // same bytes, a new modification time.
     const later = new Date(Date.now() + 60_000);
     for (const file of [
       path.join(home, ".pandoc", "styles", "macros", "base.tex"),
@@ -208,6 +204,77 @@ describe("document lint cache", function () {
     await writeFile(path.join(path.dirname(documentPath), ".flowmark.toml"), "");
     const [afterConfig] = await provider.lookup([{ path: documentPath, text }]);
     assert.equal(afterConfig.current, false);
+  });
+
+  it("invalidates a persisted retired-alias fix when only the alias map changes", async function () {
+    const aliasPath = path.join(home, ".pandoc", "styles", "shortcuts.json");
+    const source = "Let $\\cA$ be a set.\n";
+    await writeFile(documentPath, source);
+    await writeFile(aliasPath, JSON.stringify({ cA: "mca" }));
+    const first = createProvider();
+    await first.boot();
+    const initial = await first.lint(documentPath, source);
+    assert.equal(initial.complete, true);
+    const alias = initial.diagnostics.find(
+      (diagnostic) =>
+        diagnostic.rule === "tex/unknown-command" && diagnostic.data?.command === "\\cA",
+    );
+    assert.equal(alias?.fix?.replacement, "\\mca");
+    await first.shutdown();
+
+    await writeFile(aliasPath, JSON.stringify({ cA: ["mca", "mcb"] }));
+    const aliasTimestamp = new Date("2026-01-01T00:00:00Z");
+    await utimes(aliasPath, aliasTimestamp, aliasTimestamp);
+    const second = createProvider();
+    await second.boot();
+    const [stale] = await second.lookup([{ path: documentPath, text: source }]);
+    assert.equal(stale.current, false);
+    assert.equal(stale.record?.inputs, initial.inputs);
+    const fresh = await currentLookup(second, source);
+    assert.notEqual(fresh.record?.inputs, initial.inputs);
+    const ambiguous = fresh.record?.diagnostics.find(
+      (diagnostic) =>
+        diagnostic.rule === "tex/unknown-command" && diagnostic.data?.command === "\\cA",
+    );
+    assert.ok(ambiguous !== undefined);
+    assert.equal(ambiguous.fix, undefined);
+    assert.deepEqual(
+      ambiguous.suggestions?.map((suggestion) => suggestion.replacement),
+      ["\\mca", "\\mcb"],
+    );
+
+    await writeFile(aliasPath, JSON.stringify({ cA: ["mca", "mcc"] }));
+    await utimes(aliasPath, aliasTimestamp, aliasTimestamp);
+    const [outdated] = await second.lookup([{ path: documentPath, text: source }]);
+    assert.equal(outdated.current, false);
+    const changed = await currentLookup(second, source);
+    const updatedAlias = changed.record?.diagnostics.find(
+      (diagnostic) => diagnostic.data?.command === "\\cA",
+    );
+    assert.deepEqual(
+      updatedAlias?.suggestions?.map((suggestion) => suggestion.replacement),
+      ["\\mca", "\\mcc"],
+    );
+  });
+
+  it("fails lint when the required alias map is missing or unreadable", async function () {
+    const source = "Let $\\cA$ be a set.\n";
+    const aliasPath = path.join(home, ".pandoc", "styles", "shortcuts.json");
+    await writeFile(documentPath, source);
+    await writeFile(aliasPath, JSON.stringify({ cA: "mca" }));
+    const provider = createProvider();
+    await provider.boot();
+    const initial = await provider.lint(documentPath, source);
+    assert.equal(initial.complete, true);
+    assert.ok(initial.diagnostics.some((finding) => finding.fix?.replacement === "\\mca"));
+    await rm(aliasPath);
+    const missing = await provider.lint(documentPath, source);
+    assert.equal(missing.complete, false);
+    assert.ok(missing.diagnostics.some((finding) => finding.message.includes("macro aliases")));
+    await mkdir(aliasPath);
+    const unreadable = await provider.lint(documentPath, source);
+    assert.equal(unreadable.complete, false);
+    assert.ok(unreadable.diagnostics.some((finding) => finding.message.includes("macro aliases")));
   });
 
   function referenceRules(record: { diagnostics: { rule: string }[] }): string[] {
