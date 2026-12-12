@@ -20,6 +20,7 @@ excludes=(
   ':(exclude)HANDOFF.md'
   ':(exclude)docs'
   ':(exclude).specify'
+  ':(exclude)specs'
   ':(exclude)justfile'
   ':(exclude)README.md'
   ':(exclude)CONTRIBUTING.md'

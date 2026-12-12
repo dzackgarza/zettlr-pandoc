@@ -32,6 +32,12 @@ describe("zettlr-pandoc-source-fingerprint", function () {
     assert.equal(first, second);
   });
 
+  it("does not change for an edit of a Spec Kit specification under specs", function () {
+    const first = fingerprint(repoWithUntracked("specs/001-fork-delta/spec.md", "one"));
+    const second = fingerprint(repoWithUntracked("specs/001-fork-delta/spec.md", "two"));
+    assert.equal(first, second);
+  });
+
   it("changes for an edit of a source file", function () {
     const first = fingerprint(repoWithUntracked("source/main.ts", "one"));
     const second = fingerprint(repoWithUntracked("source/main.ts", "two"));

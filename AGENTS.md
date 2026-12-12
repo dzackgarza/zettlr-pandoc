@@ -6,6 +6,11 @@
 > identify records to migrate. Match each obligation to its owning issue. Preserve
 > task IDs, order, prerequisites, acceptance criteria and evidence. Verify the transfer
 > on the issue before retiring the old tracker. An open obligation stays open.
+>
+> The Spec Kit constitution is `.specify/memory/constitution.md`; it makes the
+> subsystem contracts below binding. `specs/000-feedback-loop` specifies the
+> development feedback loop and `specs/001-fork-delta` the fork's user workflows
+> and their assembled-app journeys.
 
 <!-- agent-memory:start -->
 # Agent memory
@@ -139,7 +144,7 @@ recipe exists. Key recipes (see the `justfile` for the exact commands):
   current bytes of tracked and untracked input files that git does not ignore.
   Staging and committing identical application bytes do not change it. It leaves out the trees that have
   no path into the packaged app: `test`, `e2e`, `scripts/desktop`,
-  `scripts/harness`, `.github`, `.specify`, contributor documents, `justfile`,
+  `scripts/harness`, `.github`, `.specify`, `specs`, contributor documents, `justfile`,
   Mocha configuration and the test/preparation helpers. A change
   there does not make the package stale. Each other path is an input, so a
   new path causes a rebuild until it is left out. `static/` and `resources/`
