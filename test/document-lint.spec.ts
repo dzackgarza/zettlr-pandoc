@@ -17,6 +17,7 @@ describe("main-process document lint", function () {
     home = path.join(root, "home");
     cacheDir = path.join(root, "cache");
     await mkdir(path.join(home, ".pandoc", "styles", "macros"), { recursive: true });
+    await writeFile(path.join(home, ".pandoc", "styles", "shortcuts.json"), "{}");
     await mkdir(path.join(home, ".pandoc", "templates", "css"), { recursive: true });
     await writeFile(
       path.join(home, ".pandoc", "styles", "macros", "base.tex"),

@@ -1,26 +1,3 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        The bound of TikZ compiles (issue #204)
- * CVM-Role:        TESTING
- * License:         GNU GPL v3
- *
- * Description:     The background lint and the live preview of the editor
- *                  compile TikZ figures in the main process. The lint
- *                  workers build the Flowmark context of several documents
- *                  at the same time; the editor renders a figure while they
- *                  run. These compiles share one bound: one TeX run at a
- *                  time, so no two runs write one cache file, and a figure
- *                  that two documents hold compiles one time. A preview goes
- *                  before the lint compiles that wait.
- *
- *                  A pdflatex on the PATH of the render records the start and
- *                  the end of each TeX run and runs the pdflatex of the host.
- *
- * END HEADER
- */
-
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
@@ -36,14 +13,12 @@ import { buildFlowmarkLintContext } from "source/app/util/flowmark-lint-context"
 const TIKZ_ASSET_DIR = path.join(__dirname, "../packages/tikz-render/test/fixtures/tikz-data");
 const TIKZ_TEMPLATE = path.join(TIKZ_ASSET_DIR, "templates/standalone-tikz.tex");
 
-/** The absolute path of a tool on the PATH of the test process. */
 function hostToolPath(tool: string): string {
   const found = spawnSync("which", [tool], { encoding: "utf8" });
   assert.strictEqual(found.status, 0, `${tool} is on the PATH of the test process`);
   return found.stdout.trim();
 }
 
-/** The PATH of the run, which holds pandoc and the TeX tools. */
 function pathOfTheRun(): string {
   const value = process.env.PATH;
   if (value === undefined) {
@@ -52,13 +27,11 @@ function pathOfTheRun(): string {
   return value;
 }
 
-/** A figure that no earlier run compiled; its TeX file names it by `name`. */
 function figure(name: string): { name: string; source: string } {
   const mark = `figmark${name}${randomBytes(6).toString("hex")}`;
   return { name: mark, source: `\\begin{tikzcd}\n${mark} \\arrow[r] & B\n\\end{tikzcd}` };
 }
 
-/** A pdflatex that writes "start <figure>" and "end <figure>" to `log`. */
 function recordingPdflatex(realPdflatex: string, log: string): string {
   return [
     "#!/bin/bash",
@@ -75,7 +48,6 @@ function recordingPdflatex(realPdflatex: string, log: string): string {
   ].join("\n");
 }
 
-/** The lines of the TeX run log. */
 function texRuns(log: string): string[] {
   if (!existsSync(log)) return [];
   return readFileSync(log, "utf8")
@@ -83,7 +55,6 @@ function texRuns(log: string): string[] {
     .filter((line) => line !== "");
 }
 
-/** The largest number of TeX runs that were active at one time. */
 function mostAtOneTime(lines: readonly string[]): number {
   let active = 0;
   let most = 0;
@@ -133,9 +104,14 @@ describe("TikZ compiles of the lint and the editor (issue #204)", function () {
     const textB = `# B\n\n${shared.source}\n\n${b1.source}\n`;
     await writeFile(documentA, textA);
     await writeFile(documentB, textB);
-    const source = { homeDirectory: root, env, macroSources: [], tikzRenderConfig };
+    const source = {
+      homeDirectory: root,
+      env,
+      macroSources: [],
+      macroAliases: [],
+      tikzRenderConfig,
+    };
 
-    // Two lint workers build the contexts of two documents at the same time.
     const lints = Promise.all([
       buildFlowmarkLintContext(textA, documentA, source),
       buildFlowmarkLintContext(textB, documentB, source),
@@ -143,7 +119,7 @@ describe("TikZ compiles of the lint and the editor (issue #204)", function () {
     while (texRuns(log).length === 0) {
       await sleep(10);
     }
-    // The author opens a figure while the first lint compile runs.
+
     const previewResult = await renderTikz(
       { source: preview.source, kind: "raw", language: "tikzcd", docPath: documentA },
       tikzRenderConfig,

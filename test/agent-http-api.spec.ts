@@ -1,25 +1,3 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        The HTTP boundary of the Agent API
- * CVM-Role:        Test
- * Maintainer:      D. Zack Garza
- * License:         GNU GPL v3
- *
- * Description:     Drives the embedded HTTP server against the OpenAPI
- *                  contract, with the providers of the main process and no
- *                  window. Review state and persistence are tested at the
- *                  service boundary. The calls on the launched app are in
- *                  `e2e/` (`agent-api-operations.spec.ts` and the specs of
- *                  the reviews, the annotations and the workspaces).
- *
- * END HEADER
- */
-
-// This side-effect import must run before any main-process module import. It
-// installs the headless Electron module shim that those imports consume. Keep
-// the named import below for the harness-owned userData path.
 import "./headless-electron-harness.cjs";
 
 import $RefParser, { type JSONSchema } from "@apidevtools/json-schema-ref-parser";
@@ -90,14 +68,12 @@ import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
 import { bootFsal } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
 
-/** The token that each provider of this spec is started with. */
 const API_TOKEN = randomUUID();
-/** The environment of a provider: the variable that the app reads its token from. */
+
 const TOKEN_ENVIRONMENT = { ZETTLR_AGENT_API_TOKEN: API_TOKEN };
-/** The header of a caller that holds the token. */
+
 const AUTHORIZED = { authorization: `Bearer ${API_TOKEN}` };
 
-/** The filter of a workspace without rules: every path that the FSAL can list. */
 const EVERY_PATH = createIgnoreFilter({
   globalRules: [],
   workspaceRules: new Map(),
@@ -105,38 +81,10 @@ const EVERY_PATH = createIgnoreFilter({
   fileTypes: EVERY_FILE_TYPE,
 });
 
-/**
- * The walk of the FSAL over a workspace of the scratch directory. The
- * closed-file routes answer for exactly the ids this listing hands out, so a
- * seam that reported one fixed name would let those tests pass against files
- * that are not there and miss files that are.
- */
 async function walkWorkspace(workspacePath: string) {
   return await readDirectoryRecursivelyFromDisk(workspacePath, EVERY_PATH, new LogProvider());
 }
 
-/**
- * OpenAI publishes these constraints as prose, but it does not publish an
- * importer validation schema or a distributable validator. This audit is a
- * supplementary regression over those documented constraints and constraints
- * observed directly in the importer. It runs against bytes served through the
- * real HTTP boundary. It does not independently certify that the current
- * authenticated Custom GPT Action builder accepts the document.
- *
- * The two length limits and the unsupported-header rule are documented at
- * https://developers.openai.com/api/docs/actions/production. The
- * object-schema rule is OpenAI's function-schema requirement that an object
- * declare `properties`; `additionalProperties` alone does not satisfy it,
- * which is how the two spec-serving routes stayed broken through a fix that
- * declared only that.
- *
- * A header parameter is a finding too: the builder drops it silently, so an
- * operation that needs one cannot work as an Action at all.
- *
- * Finding text follows the builder's, so a report from it can be matched to a
- * rule here by reading. The context tuple is this document's own JSON path,
- * which locates the same schema more precisely than the builder's does.
- */
 const ACTION_DESCRIPTION_LIMIT = 300;
 const ACTION_PARAMETER_DESCRIPTION_LIMIT = 700;
 const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
@@ -212,9 +160,9 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   let provider: DocumentManager;
   let httpProvider: AgentHTTPProvider;
   let documentLint: DocumentLintProvider;
-  /** `editor.lint.flowmark.timeoutMs` of the configuration of a test. */
+
   let flowmarkTimeoutMs: number;
-  /** How many times the background lint queue ran empty. */
+
   let lintDrains: number;
   let httpPort: number;
   let authoringHome: string;
@@ -223,15 +171,14 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   let configuredSkillsDirectory: string | null;
   let saveDialogResponse = 2;
   let peerServers: http.Server[] = [];
-  /** The sidecar files that a case wrote itself; afterEach removes them. */
+
   let caseSidecars: string[] = [];
-  // The configured workspace set, read live by the config seam so a test can
-  // exercise the no-workspace-open profile the app ships with.
+
   let openWorkspaces: string[] = [];
   const links = { index: new WikilinkIndex([]) };
-  /** The host of the provider of a test. */
+
   let agentHost: AgentApiHost;
-  /** The walk of the workspace routes: the disk walker, or the real FSAL that a case boots. */
+
   let walk: (directoryPath: string) => Promise<DirectoryListing> = walkWorkspace;
   let fsal: FSAL | undefined;
 
@@ -258,8 +205,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   }
 
   async function createProvider(): Promise<DocumentManager> {
-    // The provider stores its tabs in the userData of the harness, which
-    // each spec file of the run shares: a boot starts with no tab.
     mkdirSync(path.join(userData, "logs"), { recursive: true });
     rmSync(path.join(userData, "documents.yaml"), { force: true });
 
@@ -301,7 +246,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       },
       fsal: {
         getWatchdog: () => watcherSeam,
-        // This spec drives no FSAL event: the provider subscribes and hears nothing.
+
         on: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
         off: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
         testAccess: async () => true,
@@ -311,7 +256,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
           writeFileSync(filePath, content, "utf8");
         },
         getDescriptorFor: async (filePath: string) => descriptorFor(filePath),
-        // The folders of the documents, as the FSAL reads them from disk.
+
         getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),
         getFilesystemMetadata: async (_filePath: string) => ({ modtime: 0 }),
         readDirectoryRecursively: async (directoryPath: string) => await walk(directoryPath),
@@ -332,21 +277,19 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
           checkboxChecked: false,
         }),
         getFirstMainWindow: () => undefined,
-        // The spec has no main window, so no window gets a message.
+
         tellMainWindows: () => {},
         getMainWindowKey: (_window: unknown) => activeWindowId,
-        // No operation of this spec asks the author for a file.
+
         saveFile: async (_filePath: string): Promise<string | undefined> => {
           throw new Error("This spec shows no save dialog");
         },
-        // No operation of this spec opens a file with the desktop.
+
         showErrorMessage: (_title: string, _message: string, _contents?: string) => {
           throw new Error("This spec opens no file with the desktop");
         },
       },
-      // The manager drives the references provider's live overlay at its
-      // mutation points (issue #53); this spec asserts the agent API, so
-      // the seam only has to exist.
+
       references: {
         reportAuthorityBuffer: (_filePath: string) => {},
         dropAuthorityBuffer: (_filePath: string) => {},
@@ -359,9 +302,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     return manager;
   }
 
-  // The Search view's provider over the scratch workspace. The FSAL seam walks
-  // and reads the real files, and open documents are read through the real
-  // document manager, so the search sees what the editor shows.
   function createSearch(): SearchProvider {
     return new SearchProvider(
       new LogProvider(),
@@ -385,7 +325,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     return docId;
   }
 
-  /** Open a file in the first pane, and return its documentId. */
   async function openInPane(filePath: string, content: string): Promise<string> {
     writeFileSync(filePath, content, "utf8");
     const windowId = provider.windowKeys()[0];
@@ -398,10 +337,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     return documentId;
   }
 
-  /**
-   * Close the file with its review saved, change it on disk, and open it
-   * again: the review that comes back no longer matches the file.
-   */
   async function reopenAfterDiskEdit(filePath: string, diskText: string): Promise<void> {
     const windowId = provider.windowKeys()[0];
     const leafId = provider.leafIds(windowId)[0];
@@ -421,7 +356,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     options: {
       body?: string;
       headers?: Record<string, string>;
-      /** Send no token. */
+
       anonymous?: true;
     } = {},
   ): Promise<{
@@ -506,6 +441,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     const mathJaxRoot = path.join(authoringHome, ".pandoc", "templates", "css");
     const templateRoot = path.join(authoringHome, ".pandoc", "templates");
     mkdirSync(path.join(macroRoot, "nested"), { recursive: true });
+    writeFileSync(path.join(macroRoot, "..", "shortcuts.json"), "{}");
     mkdirSync(mathJaxRoot, { recursive: true });
     mkdirSync(templateRoot, { recursive: true });
     writeFileSync(
@@ -558,8 +494,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         zotero: { localServer: "http://127.0.0.1:23119" },
         agentApi: {
           enabled: true,
-          // Kernel-assigned: the provider owns the bind and publishes the
-          // actual port, so no reservation can race the listener.
+
           port: 0,
           skillsDirectory: configuredSkillsDirectory,
         },
@@ -599,9 +534,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       public readonly search = createSearch();
       public readonly documentLint = documentLint;
       public readonly workspaceFsal = {
-        // The workspace-entry routes create against the real filesystem, so a
-        // test creates an entry and then reads it back rather than asserting a
-        // call was made. Containment is the provider's, not the seam's.
         createFile: async (filePath: string, content: string) => {
           writeFileSync(filePath, content, { encoding: "utf8", flag: "wx" });
         },
@@ -656,9 +588,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("review-submission takes the text of a file with a byte order mark as its baseline (#57)", async function () {
-    // The file starts with a byte order mark. The mark is no text of the
-    // document: a reader of the document gets the text without it, so the
-    // baseline of a patch is the hash of that text.
     const filePath = path.join(scratch, "with-bom.md");
     const before = "A lattice is even when each norm is even.\n";
     const after = "A lattice is even when the norm of each vector is even.\n";
@@ -807,8 +736,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     });
     assert.equal(response.status, 200, response.body);
     const result = parseAs(response.body, "ReviewSubmissionResponse");
-    // The reviewed document is open in a background tab: the submission
-    // leaves the tab the user selected in front.
+
     assert.deepEqual(provider.getFocusedView(), selected);
     const content = await httpRequest(
       "GET",
@@ -876,8 +804,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     writeFileSync(filePath, before);
     const documentId = await openFile(filePath, before);
 
-    // The second claim changes the words that the first claim wrote, and it
-    // has the description of the first claim up to case and whitespace.
     const repeated = await httpRequest("POST", "/v1/review-submissions", {
       body: JSON.stringify({
         document: { uri: filePath },
@@ -902,7 +828,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     const unchanged = await httpRequest("GET", `/v1/documents/${documentId}?includeContent=true`);
     assert.equal(parseAs(unchanged.body, "ReadDocumentResponse").content, before);
 
-    // The same two descriptions on two sentences are two claims.
     const apart = await httpRequest("POST", `/v1/documents/${documentId}/proposals`, {
       body: JSON.stringify({
         baselineSha256: sha256Text(before),
@@ -946,8 +871,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       });
     }
 
-    // Each patch below has hunks that apply to the document; only what the
-    // patch says about files makes it no change of this document's text.
     const refused: Record<string, string> = {
       binary: `diff --git a/${relative} b/${relative}\nindex 1111111..2222222 100644\nGIT binary patch\nliteral 4\nLcmZ?d00001\n\n`,
       rename: `diff --git a/${relative} b/${otherPath.slice(1)}\nrename from ${relative}\nrename to ${otherPath.slice(1)}\n--- document\n+++ document\n${hunk}`,
@@ -973,9 +896,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     const unchanged = await httpRequest("GET", `/v1/documents/${documentId}?includeContent=true`);
     assert.equal(parseAs(unchanged.body, "ReadDocumentResponse").content, before);
 
-    // The headers that name this document: `document`, its path, and its
-    // path behind the git prefix that drops the leading slash. No refusal
-    // above opened a review, so the first proposal names generation 0.
     const accepted: Record<string, string> = {
       document: `--- document\n+++ document\n${hunk}`,
       path: `--- ${filePath}\n+++ ${filePath}\n${hunk}`,
@@ -1004,8 +924,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("fails enabled startup when the configured port is taken", async function () {
-    // An enabled API without its configured listener is a broken application
-    // state. Startup must report the bind failure instead of claiming success.
     const squatter = net.createServer();
     const takenPort = await new Promise<number>((resolve) => {
       squatter.listen(0, "127.0.0.1", () => {
@@ -1051,10 +969,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("publishes the bound port for discovery and retracts it on shutdown", async function () {
-    // The port file is the endpoint-discovery contract: with `port: 0` the
-    // kernel chooses, so the file is the only place a client can learn the
-    // endpoint. It must name the port that actually answers, and a clean
-    // shutdown must not leave a stale endpoint behind.
     const portFile = path.join(userData, AGENT_API_DISCOVERY_FILE);
     const published = parseAgentApiDiscovery(readFileSync(portFile, "utf8"));
     assert.equal(published.port, httpPort);
@@ -1067,10 +981,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("a stale discovery file does not name the instance that took its port (#57)", async function () {
-    // A killed instance leaves its discovery file. Another instance can then
-    // bind that port. A client that reads the stale file must not take that
-    // other instance for the one the file describes: the e2e harness would
-    // then drive an app that the spec did not start.
     const killedProfile = path.join(scratch, "killed-profile");
     mkdirSync(killedProfile);
     writeFileSync(
@@ -1109,10 +1019,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("serves documents in which each reference resolves", async function () {
-    // Each `$ref` of the served documents: the schemas, the shared
-    // responses of the operations and the parameters. The JSON leaves out
-    // the Zotero routes, so a component that only they used must still be
-    // there or its reference must be gone with them.
     for (const served of ["/openapi.yaml", "/openapi.json"]) {
       const response = await httpRequest("GET", served);
       const document = (
@@ -1127,13 +1033,12 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
 
   it("GET /help and /v1/help serve Markdown and JSON help documentation", async function () {
     const rawHelp = HELP_DOCUMENT;
-    // The served guide is HELP.md with the theorem-family table filled in.
+
     assert.ok(
       rawHelp.startsWith(readFileSync(path.join(__dirname, "../HELP.md"), "utf8").split("<!--")[0]),
     );
     assert.ok(rawHelp.includes("| Lemma | `.lemma` | `#lem:key` |"));
 
-    // Markdown by default
     const mdHelp = await httpRequest("GET", "/help");
     assert.equal(mdHelp.status, 200);
     assert.ok(mdHelp.headers["content-type"]?.includes("text/markdown"));
@@ -1144,26 +1049,18 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.ok(mdV1Help.headers["content-type"]?.includes("text/markdown"));
     assert.equal(mdV1Help.body, rawHelp);
 
-    // JSON format via Accept header
     const jsonHelp = await httpRequest("GET", "/help", {
       headers: { accept: "application/json" },
     });
     assert.equal(jsonHelp.status, 200);
     assert.equal(parseAs(jsonHelp.body, "HelpResponse").help, rawHelp);
 
-    // JSON format via query parameter
     const queryJson = await httpRequest("GET", "/v1/help?format=json");
     assert.equal(queryJson.status, 200);
     assert.equal(parseAs(queryJson.body, "HelpResponse").help, rawHelp);
   });
 
   it("serves a parsable specification for a Host header that is not a YAML scalar", async function () {
-    // The origin the caller reached is written into the served document. Any
-    // header value is legal input here — `Host: example.com: x` arrives intact
-    // — and spliced into the document's text it produced YAML that no longer
-    // parsed. /openapi.json parsed it back, in a request callback on the
-    // Electron main process, with the 200 already on the wire: one anonymous
-    // request ended the editor for the user working in it.
     const hostileHost = "zettlr.example.com: x";
     const asJson = await httpRequest("GET", "/openapi.json", {
       headers: { host: hostileHost },
@@ -1181,13 +1078,8 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       "the served YAML must parse, and to the same document as the JSON",
     );
 
-    // And the editor is still running to answer the next caller.
     assert.equal((await httpRequest("GET", "/v1/ping")).status, 200);
 
-    // That next caller gets the committed document, not this one's origin. The
-    // rewrite happens on a per-request copy; on the shared one, a caller that
-    // sends no Host at all — legal in HTTP/1.0, so anyone may — would be handed
-    // whichever origin the previous caller claimed.
     const withoutHost = await new Promise<string>((resolve, reject) => {
       const socket = net.connect(httpPort, "127.0.0.1", () => {
         socket.write("GET /openapi.json HTTP/1.0\r\n\r\n");
@@ -1206,11 +1098,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("serves a document the Custom GPT Action importer accepts", async function () {
-    // The importer's checks run against the served bytes, because those are
-    // what the builder fetches. It refuses the whole document on any finding,
-    // so a description written past 300 characters in openapi.yaml makes the
-    // API uninstallable rather than merely verbose. There is one document:
-    // every route it declares is one an Action can call.
     const document = JSON.parse((await httpRequest("GET", "/openapi.json")).body) as JsonValue;
     assert.deepEqual(auditAsGptAction(document), []);
 
@@ -1260,9 +1147,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("reproduces each import finding on a document that breaks the rules", function () {
-    // Without this, the empty findings above would also be what a checker
-    // that inspects nothing reports. Each rule is violated once, in the shape
-    // the real document uses.
     const broken: JsonValue = {
       openapi: "3.1.0",
       paths: {
@@ -1292,11 +1176,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("publishes no adjudication operation in the served document", async function () {
-    // The product boundary: an agent submits revisions and may comment on
-    // them; disposing of a chunk is the reviewer's, through the editor. A
-    // Custom GPT builds its callable surface from this document alone, so
-    // the absence of these operationIds is what makes adjudication
-    // inexpressible to it — not a refusal it could retry.
     const adjudication = [
       "acceptReviewChunk",
       "rejectReviewChunk",
@@ -1309,8 +1188,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     const declared = Object.values(document.paths).flatMap((methods) =>
       Object.values(methods).map((operation) => operation.operationId),
     );
-    // Submission and comment prove the enumeration reads real operationIds:
-    // a selector that found nothing would pass the absence check alone.
+
     assert.ok(declared.includes("submitProposal"));
     assert.ok(declared.includes("addReviewComment"));
     for (const operationId of adjudication) {
@@ -1350,10 +1228,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("answers a request target that is not a URL as a refused request", async function () {
-    // Absolute-form request targets are legal HTTP/1.1 and Node hands them to
-    // the handler verbatim, so `new URL(req.url, ...)` refuses input that the
-    // wire is entitled to send. A throw anywhere in the request callback is an
-    // uncaught exception in the main process, not a failed request.
     const raw = await new Promise<string>((resolve, reject) => {
       const socket = net.connect(httpPort, "127.0.0.1", () => {
         socket.write(
@@ -1375,10 +1249,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("answers a path whose percent-encoding is not UTF-8 as a refused request (#57)", async function () {
-    // decodeURIComponent refuses each of these paths: a `%` without two hex
-    // digits, a truncated three-byte sequence, and a lead byte that a byte
-    // outside 0x80-0xBF follows. The fault is in the request, so the caller
-    // gets 400.
     for (const target of [
       "/v1/documents/%E0%A4%A",
       "/v1/documents/%E0%A4",
@@ -1451,11 +1321,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     }
   });
 
-  /**
-   * The workspace listings of a workspace that the real FSAL holds, for each
-   * `include` that lists the paths of a workspace.
-   */
-  /** The listing of each `include` that names files: its status, its body and its files. */
   async function listingsOfFsalWorkspace(root: string): Promise<
     Array<{
       status: number;
@@ -1488,8 +1353,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   }
 
   it("names a workspace whose folder the filesystem does not let it examine (#210)", async function () {
-    // The parent has no search permission: a failed mount looks the same.
-    // The workspace stays open, and the FSAL holds it as missing (§24).
     const parent = path.join(scratch, "mount");
     const root = path.join(parent, "notes");
     mkdirSync(root, { recursive: true });
@@ -1509,7 +1372,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("lists no file of a workspace whose rules file it cannot read (#210)", async function () {
-    // The unknown rules may hide any path: the listing gives none of them.
     const root = path.join(scratch, "notes");
     mkdirSync(path.join(root, "drafts"), { recursive: true });
     writeFileSync(path.join(root, "genus.md"), "# Genus\n", "utf8");
@@ -1552,9 +1414,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("GET /v1/context names no focused view and no focused document while no document is open (#57)", async function () {
-    // The schema of a focused view requires the id of a document. Without a
-    // document in a pane, the answer has no focused view: not a view with an
-    // empty id.
     const response = await httpRequest("GET", "/v1/context");
     assert.equal(response.status, 200);
     const body = parseAs(response.body, "EditorContext");
@@ -1660,8 +1519,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("POST /v1/documents/{id}/search stops a pattern that does not end, and the server answers the next request (#57)", async function () {
-    // The pattern backtracks 2^40 times on this line. The search runs on the
-    // thread of the main process, so only its own deadline ends it.
     const docId = await openFile(path.join(scratch, "stall-document.md"), `${"a".repeat(40)}!\n`);
     const stalled = await httpRequest("POST", `/v1/documents/${docId}/search`, {
       body: JSON.stringify({ literal: "/(a+)+$/", context: 0 }),
@@ -1695,7 +1552,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         "SearchDocumentResponse",
       );
 
-    // Two hits on one line: the search goes on after the first.
     const repeated = await search(
       await openFile(path.join(scratch, "repeated-hits.md"), "alpha beta alpha gamma\n"),
     );
@@ -1708,7 +1564,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     );
     assert.equal(repeated.truncated, false);
 
-    // Exactly the limit is every hit; one more is a truncated answer.
     const lines = (count: number) => Array.from({ length: count }, () => "alpha").join("\n");
     const full = await search(
       await openFile(path.join(scratch, "full-hits.md"), lines(MAX_SEARCH_HITS)),
@@ -1796,9 +1651,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     );
     assert.equal(capped.matchCount, 2);
     assert.equal(capped.truncated, true);
-    // The limit can end at the last match of one file, before a file that
-    // holds more matches. Each listed file holds a match, whichever file
-    // comes first (#57).
+
     for (const limit of [1, 2]) {
       const limited = parseAs(
         (await httpRequest("GET", `/v1/workspace/search?text=lattice&maxMatches=${limit}`)).body,
@@ -1816,8 +1669,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       assert.equal(limited.truncated, true);
     }
 
-    // A workspace inside another workspace: its files belong to it, so an
-    // include pattern is relative to it and it is the workspace of each hit.
     const inner = path.join(scratch, "zeta");
     const innerPath = path.join(inner, "foundations", "unimodular.md");
     mkdirSync(path.dirname(innerPath), { recursive: true });
@@ -1837,8 +1688,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(invalid.status, 400);
     assert.equal(parseAs(invalid.body, "AgentErrorResponse").error.code, "INVALID_PARAMS");
 
-    // A catastrophic pattern is stopped at the per-file deadline, and the
-    // refusal names the file it could not finish.
     const stallPath = path.join(scratch, "stall.md");
     writeFileSync(stallPath, `${"a".repeat(40)}!\n`);
     const stalled = await httpRequest(
@@ -1918,17 +1767,15 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(response.status, 200);
     const body = parseAs(response.body, "ReadDocumentResponse");
     assert.ok(body.content.includes("alpha"));
-    // The revision hash is the whole external identity a proposal sends back.
+
     assert.equal(body.revision.sha256, sha256Text("alpha\nbeta\n"));
-    // ETag must be present
+
     const etag = response.headers["etag"];
     assert.ok(etag !== undefined, "ETag header must be present");
     assert.ok(etag.includes("sha256:"));
   });
 
   it("reads an open document whose file was removed outside the app", async function () {
-    // The document has unsaved text, so it stays open after the removal
-    // of its file (§14); the caller reads the text that the author has.
     const filePath = path.join(scratch, "removed.md");
     const docId = await openInPane(filePath, "alpha\n");
     await provider.applyWorkspaceTextEdits([
@@ -1944,8 +1791,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("answers the metadata of a closed workspace document", async function () {
-    // The workspace listing gives the id of a closed file; its metadata
-    // describes the text that a read of the same id gives.
     const filePath = path.join(scratch, "closed-metadata.md");
     writeFileSync(filePath, "alpha\nbeta\n", "utf8");
     const docId = provider.ensureDocumentId(filePath);
@@ -2046,7 +1891,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       citeproc = undefined;
     });
 
-    /** Starts the API again, with a citation provider whose main library is `mainLibrary`. */
     async function startWithMainLibrary(mainLibrary: string): Promise<CiteprocProvider> {
       const started = new CiteprocProvider(
         new LogProvider(),
@@ -2080,7 +1924,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       return started;
     }
 
-    /** The error of the system for a read of a file that is not there. */
     async function readFailure(file: string): Promise<string> {
       const error: Error = await access(file, fsConstants.R_OK).then(
         () => new Error(`${file} is readable`),
@@ -2195,7 +2038,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   describe("the token of a caller (#72)", function () {
-    /** The providers that a test of this group made itself. */
     const started: AgentHTTPProvider[] = [];
 
     afterEach(async function () {
@@ -2353,9 +2195,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("sends nothing from the external CLI when no baseline of the patch is given (#57)", async function () {
-    // The request of a proposal requires the hash of the text that the patch
-    // was made from. A command without it has no value to send: it must not
-    // read the working text itself and send the hash of that read.
     let requestCount = 0;
     const peer = http.createServer((_request, response) => {
       requestCount += 1;
@@ -2397,9 +2236,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("opens no review through the external CLI for a patch of another text than the working text (#57)", async function () {
-    // The author changed the document after the producer of the patch read
-    // it. The patch still applies to the changed text, so only the baseline
-    // tells the editor that the patch was made from another text.
     const filePath = path.join(scratch, "cli-stale-baseline.md");
     const read = "first line\nsecond line\n";
     const working = "first line\nsecond line\nA line that the author added.\n";
@@ -2503,9 +2339,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     const chunks = await httpRequest("GET", `/v1/reviews/${submitted.reviewId}?view=chunks`);
     assert.equal(chunks.status, 200);
     const chunkBody = parseAs(chunks.body, "ReviewChunksResponse");
-    // The reviewer reads the chunk as text, so the change is reported the way
-    // it reads -- one replaced word -- rather than as the letters a character
-    // diff happens to share between "before" and "after".
+
     assert.deepEqual(
       chunkBody.chunks.map((chunk) => chunk.workingText),
       ["after"],
@@ -2561,9 +2395,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("names each transport failure of the external CLI once, with its own code (#57)", async function () {
-    // A script reads the code of the one refusal line on stderr. A lost
-    // connection, a body that stops, and a body that is no JSON are three
-    // different failures, at any request of the CLI.
     const servedVersion = openApiDocument.info.version;
     const filePath = path.join(scratch, "transport.md");
     const patchPath = path.join(scratch, "transport.diff");
@@ -2716,7 +2547,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     saveDialogResponse = 0;
     assert.equal(await provider.closeFile(windowId, leafId, reviewedPath), true);
 
-    // Another document's sidecar, as a later version of the app writes it.
     const laterPath = path.join(scratch, "later.md");
     const laterId = await openInPane(laterPath, "Written by a later version.\n");
     const annotated = await provider.createAnnotation(laterId, "owner", 0, 7, "Later.", 0);
@@ -2737,13 +2567,10 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     );
     caseSidecars.push(laterSidecar);
 
-    // The review lives in its own file; a file of another document does not
-    // decide whether it can be read.
     const chunks = await httpRequest("GET", `/v1/reviews/${submitted.reviewId}?view=chunks`);
     assert.equal(chunks.status, 200, chunks.body);
     assert.equal(parseAs(chunks.body, "ReviewChunksResponse").chunks.length, 1);
 
-    // A review that no readable file holds can be in the unreadable one.
     const unknown = await httpRequest("GET", `/v1/reviews/${randomUUID()}`);
     assert.equal(unknown.status, 409, unknown.body);
     assert.equal(
@@ -2763,7 +2590,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       true,
     );
 
-    // The sidecars of 3000 closed documents, as an earlier session left them.
     const sidecarDirectory = path.join(userData, "review-sidecars");
     const template: { documentPath: string } = JSON.parse(
       readFileSync(collaborationSidecarFilePath(sidecarDirectory, annotatedPath), "utf8"),
@@ -2784,8 +2610,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       return elapsed;
     }
 
-    // The first lookup of the session reads the directory. A later lookup
-    // costs the request, not the number of sidecars.
     const first = await unknownLookupMs();
     const later: number[] = [];
     for (let index = 0; index < 5; index++) {
@@ -3060,7 +2884,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       true,
     );
 
-    // Another document's sidecar, as a later version of the app writes it.
     const laterPath = path.join(scratch, "later-retraction.md");
     const laterId = await openInPane(laterPath, "Written by a later version.\n");
     const annotated = await provider.createAnnotation(laterId, "owner", 0, 7, "Later.", 0);
@@ -3092,14 +2915,12 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       });
     }
 
-    // The packet of the closed review names its review and the cause.
     const closed = await retract(submitted.packetIds[0]);
     assert.equal(closed.status, 409, closed.body);
     const closedError = parseAs(closed.body, "AgentErrorResponse").error;
     assert.equal(closedError.code, "DOCUMENT_CLOSED");
     assert.equal(closedError.reviewId, submitted.reviewId);
 
-    // The file that cannot be read can hold an unknown packet.
     const unknownPacket = randomUUID();
     const undecided = await retract(unknownPacket);
     assert.equal(undecided.status, 409, undecided.body);
@@ -3108,7 +2929,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       "COLLABORATION_STATE_UNREADABLE",
     );
 
-    // When each file can be read, no review holds it, and the refusal names none.
     writeFileSync(laterSidecar, JSON.stringify(written), "utf8");
     const unknown = await retract(unknownPacket);
     assert.equal(unknown.status, 404, unknown.body);
@@ -3147,7 +2967,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     });
 
     assert.equal(answer.status, 200, answer.body);
-    // The contract declares this body for the operation (ReviewCommentResponse).
+
     const body = parseAs(answer.body, "ReviewCommentResponse");
     assert.deepEqual(
       {
@@ -3223,8 +3043,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       assert.equal(parseAs(response.body, "AgentErrorResponse").error.code, "PERSISTENCE_FAILED");
     }
     const after = parseAs((await httpRequest("GET", reviewPath)).body, "ReviewDetailResponse");
-    // The review and the working text are as they were: no packet retracted,
-    // no comment, no new generation.
+
     assert.deepEqual(after, before);
     assert.equal(after.packetCount, 1);
   });
@@ -3253,7 +3072,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     const events = (after: number, waitSeconds: number): string =>
       `/v1/reviews/${encodeURIComponent(submitted.reviewId)}/events?afterGeneration=${after}&waitSeconds=${waitSeconds}`;
 
-    // A generation that the caller has not seen answers without a wait.
     const behind = parseAs(
       (await httpRequest("GET", events(generation - 1, 30))).body,
       "ReviewEventsResponse",
@@ -3261,7 +3079,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(behind.status?.generation, generation);
     assert.deepEqual(behind.events, []);
 
-    // A wait at the current generation answers with the event of the next one.
     const waiting = httpRequest("GET", events(generation, 30));
     await new Promise((resolve) => setTimeout(resolve, 200));
     const comment = await provider.addReviewComment(submitted.reviewId, "a note", generation);
@@ -3274,7 +3091,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(woken.events?.[0].reviewGeneration, comment.reviewGeneration);
     assert.equal(woken.status?.generation, comment.reviewGeneration);
 
-    // A wait with no change answers at its limit.
     const quiet = parseAs(
       (await httpRequest("GET", events(comment.reviewGeneration, 1))).body,
       "ReviewEventsResponse",
@@ -3282,7 +3098,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(quiet.timedOut, true);
     assert.equal(quiet.status?.generation, comment.reviewGeneration);
 
-    // A caller that closes its connection leaves no listener behind.
     const listeners = provider.agentEvents.listenerCount("*");
     const left = http.request({
       hostname: "127.0.0.1",
@@ -3296,7 +3111,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.equal(provider.agentEvents.listenerCount("*"), listeners + 1);
     left.destroy();
-    // The client ends a request that has no answer: Node reports the hang-up.
+
     assert.equal((await hungUp).code, "ECONNRESET");
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.equal(provider.agentEvents.listenerCount("*"), listeners);
@@ -3428,7 +3243,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   it("creates files and folders inside a workspace and refuses a duplicate or a traversal", async function () {
     mkdirSync(path.join(scratch, "notes"), { recursive: true });
 
-    // Relative path with an explicit workspaceId.
     const file = await httpRequest("POST", "/v1/workspace/entries", {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -3445,7 +3259,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(created.workspaceId, scratch);
     assert.equal(readFileSync(path.join(scratch, "notes", "new.md"), "utf8"), "# New\n");
 
-    // Absolute path with a folder kind.
     const folder = await httpRequest("POST", "/v1/workspace/entries", {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -3456,7 +3269,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(folder.status, 201, folder.body);
     assert.equal(statSync(path.join(scratch, "notes", "projects")).isDirectory(), true);
 
-    // A second create at the same path is a conflict, never a silent replace.
     const duplicate = await httpRequest("POST", "/v1/workspace/entries", {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -3473,7 +3285,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     );
     assert.equal(readFileSync(path.join(scratch, "notes", "new.md"), "utf8"), "# New\n");
 
-    // `..` escapes are refused, not followed.
     const escape = await httpRequest("POST", "/v1/workspace/entries", {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -3487,7 +3298,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(parseAs(escape.body, "AgentErrorResponse").error.code, "WORKSPACE_OUTSIDE_SCOPE");
     assert.equal(existsSync(path.join(path.dirname(scratch), "outside.md")), false);
 
-    // An absolute target outside every workspace is refused too.
     const outside = await httpRequest("POST", "/v1/workspace/entries", {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -3500,7 +3310,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(parseAs(outside.body, "AgentErrorResponse").error.code, "WORKSPACE_OUTSIDE_SCOPE");
     assert.equal(existsSync(path.join(authoringHome, "elsewhere.md")), false);
 
-    // A missing destination folder and a file without content are both 400.
     const missingParent = await httpRequest("POST", "/v1/workspace/entries", {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -3525,7 +3334,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(parseAs(noContent.body, "AgentErrorResponse").error.code, "INVALID_PARAMS");
     assert.equal(existsSync(path.join(scratch, "notes", "empty.md")), false);
 
-    // The created entries are visible through the directory listing.
     const listing = parseAs(
       (
         await httpRequest(
@@ -3942,7 +3750,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     );
     assert.equal(workspace.status, 200, workspace.body);
     const workspacePayload = parseAs(workspace.body, "LintResponse");
-    // Every document was linted above, so the workspace reads them all from the cache.
+
     assert.deepEqual(workspacePayload.pending, []);
     assert.deepEqual(workspacePayload.failed, []);
     assert.equal(workspacePayload.queueStopped, undefined);
@@ -3977,11 +3785,10 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   it("names each workspace document that Flowmark could not lint, with the kind of the failure", async function () {
     const unlintedPath = path.join(scratch, "lint-unlinted.md");
     writeFileSync(unlintedPath, "???\n", "utf8");
-    // No Flowmark process ends in this time.
+
     flowmarkTimeoutMs = 1;
     const route = `/v1/lint?scope=workspace&workspaceId=${encodeURIComponent(scratch)}`;
 
-    // The first request puts the document into the queue of the linter.
     const queued = await httpRequest("GET", route);
     assert.equal(queued.status, 200, queued.body);
     const deadline = Date.now() + 60_000;
@@ -4060,9 +3867,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   describe("request body lifecycle", function () {
-    // Short enough for a test, long enough that a loopback client actually
-    // transmitting never trips it. The production default (tens of seconds)
-    // takes the same code path; only the constant differs.
     const DEADLINE_MS = 300;
     let lifecyclePort: number;
     let lifecycle: AgentHTTPProvider;
@@ -4112,16 +3916,11 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       await lifecycleLog.shutdown();
     });
 
-    /**
-     * Flushes the production logger and returns the byte boundary after which
-     * the next request's records must appear.
-     */
     async function markLogBoundary(): Promise<number> {
       await lifecycleLog.shutdown();
       return statSync(lifecycleLogPath).size;
     }
 
-    /** Reads production log bytes emitted after a previously flushed boundary. */
     function readLogAfter(byteOffset: number): string {
       const logBytes = readFileSync(lifecycleLogPath);
       assert.ok(
@@ -4131,7 +3930,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       return logBytes.subarray(byteOffset).toString("utf8");
     }
 
-    /** Opens a raw TCP connection to the lifecycle server. */
     async function connect(): Promise<net.Socket> {
       const socket = net.connect(lifecyclePort, "127.0.0.1");
       await new Promise<void>((resolve, reject) => {
@@ -4141,27 +3939,18 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       return socket;
     }
 
-    /**
-     * Collects everything the server sends until it closes the connection.
-     * Resolving at all is therefore itself the close assertion: a server
-     * that answers but holds the socket open times the test out here.
-     */
     async function readUntilClose(socket: net.Socket): Promise<string> {
       return await new Promise((resolve) => {
         let data = "";
         socket.on("data", (chunk: Buffer) => {
           data += chunk.toString("utf8");
         });
-        // A reset after the response still ends the exchange; the bytes
-        // already received are the answer.
+
         socket.on("error", () => {});
         socket.on("close", () => resolve(data));
       });
     }
 
-    // Promises 64 body bytes and delivers a fragment, then goes quiet. The
-    // route is any that reads a body: the refusal happens in the read, before
-    // the handler ever sees a request.
     const STALLED_REQUEST =
       "POST /v1/documents/doc-lifecycle/proposals HTTP/1.1\r\n" +
       "Host: 127.0.0.1\r\n" +
@@ -4254,14 +4043,10 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       const logBoundary = await markLogBoundary();
       const socket = await connect();
       socket.write(STALLED_REQUEST);
-      // Let the server take the headers and begin the body read, then vanish.
+
       await new Promise((resolve) => setTimeout(resolve, 50));
       socket.destroy();
 
-      // Wait out the deadline too: the abandoned read's timer must have been
-      // cleared with its listeners, and the disconnect must not be booked as
-      // a failure — before the fix this path logged an unhandled error and
-      // wrote a 500 into the dead socket.
       await new Promise((resolve) => setTimeout(resolve, DEADLINE_MS + 100));
       await lifecycleLog.shutdown();
       const lines = readLogAfter(logBoundary).split("\n");
@@ -4270,9 +4055,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         false,
         "An abandoned request must not emit an error record into the production logfile.",
       );
-      // The operator sees the request that lost its body and the cause that
-      // the transport gave: Node reports a client that hangs up mid-body as
-      // the stream error "aborted" (ECONNRESET).
+
       const abandoned = lines.filter(
         (line) =>
           line.includes("[Warning]") &&
@@ -4285,7 +4068,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         `One warning names the abandoned request and its cause. Log:\n${lines.join("\n")}`,
       );
 
-      // And the server is still answering.
       const check = await connect();
       check.write(
         `GET /v1/ping HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${API_TOKEN}\r\nConnection: close\r\n\r\n`,
@@ -4295,13 +4077,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     });
   });
 
-  // ==========================================================================
-  // ==========================================================================
-
   it("gives a view the same focus and the same active document in both view listings (#57)", async function () {
-    // A view of the document listing says whether the document is the active
-    // tab of the view. The view listing names that tab in documentId; no
-    // field of it says "active" with another meaning.
     const backgroundId = await openInPane(path.join(scratch, "views-background.md"), "Behind.\n");
     const activeId = await openInPane(path.join(scratch, "views-active.md"), "In front.\n");
     const windowId = provider.windowKeys()[0];
@@ -4343,7 +4119,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
 
   describe("live OpenAPI response conformance", function () {
     it("serves the remaining declared bodies matching their schemas", async function () {
-      // Keep this boundary check limited to response shapes.
       const health = await httpRequest("GET", "/health");
       assert.equal(health.status, 200);
       parseAs(health.body, "PingResponse");

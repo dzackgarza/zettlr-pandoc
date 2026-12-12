@@ -41,9 +41,7 @@ import {
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-reference-unsaved-text-e2e-latest");
 const LAUNCHER = "[data-command-launcher]";
 
-/** The open document: it defines the label. */
 const FORMS = "# Forms {#sec:forms}\n\nA form is even when each of its values is even.\n";
-/** A file that no pane shows: it cites the label two times. */
 const USES = "See @sec:forms for the definition, and @sec:forms again.\n";
 
 type EditorContentElement = HTMLElement & { cmTile?: { root: { view: EditorView } } };
@@ -61,7 +59,6 @@ describe("assembled app: workspace references against closed files and unsaved t
   const rendererEvents: string[] = [];
   const screenshots = new Map<string, Buffer>();
 
-  /** The text of the editor and the line of its cursor, from 1. */
   async function editorState(activePage: Page): Promise<{ text: string; cursorLine: number }> {
     return await activePage.evaluate(() => {
       const view = document.querySelector<EditorContentElement>(".cm-content")?.cmTile?.root.view;
@@ -75,25 +72,37 @@ describe("assembled app: workspace references against closed files and unsaved t
     });
   }
 
-  /** The count that the badge of a label shows, once it is the expected one. */
   async function citingCount(activePage: Page, key: string, expected: number): Promise<string> {
-    const badge = activePage.locator(`.reference-count-badge[data-reference-key="${key}"]`);
-    await badge.first().waitFor({ state: "attached", timeout: 30_000 });
-    const deadline = Date.now() + 30_000;
-    let shown = await badge.first().getAttribute("data-citing-count");
-    while (shown !== String(expected) && Date.now() < deadline) {
-      await delay(200);
-      shown = await badge.first().getAttribute("data-citing-count");
+    const shown = await activePage.waitForFunction(
+      ({ key, expected }) => {
+        const badge = document.querySelector<HTMLElement>(
+          `.reference-count-badge[data-reference-key="${CSS.escape(key)}"]`,
+        );
+        if (
+          badge === null ||
+          badge.dataset.citingCount !== String(expected) ||
+          getComputedStyle(badge).visibility !== "visible" ||
+          badge.getClientRects().length === 0
+        ) {
+          return false;
+        }
+        return `${badge.dataset.citingCount}: ${badge.innerText.trim()}`;
+      },
+      { key, expected },
+      { timeout: 30_000 },
+    );
+    try {
+      const value = await shown.jsonValue();
+      assert(typeof value === "string", "the visible badge snapshot is a string");
+      return value;
+    } finally {
+      await shown.dispose();
     }
-    return `${shown}: ${(await badge.first().innerText()).trim()}`;
   }
 
-  /** Types a text at the end of the document, as an author does. */
   async function typeAtEnd(activePage: Page, text: string): Promise<void> {
     await activePage.locator(".cm-content").click({ position: { x: 4, y: 4 } });
     await activePage.keyboard.press("Control+End");
-    // The text arrives as one insertion, as a paste does: the editor closes
-    // a brace that an author types, which is no part of this journey.
     await activePage.keyboard.insertText(text);
   }
 
@@ -177,14 +186,12 @@ describe("assembled app: workspace references against closed files and unsaved t
   it("completes a label that the author typed and did not save", async function () {
     const activePage = requireInitialized(page, "The editor page must be initialized");
     await typeAtEnd(activePage, "\n## Ranks {#sec:ranks}\n\nRefer:");
-    // The references of the unsaved text reach the editor after a pause.
     await citingCount(activePage, "sec:ranks", 0);
 
     await activePage.keyboard.type(" @sec:ra", { delay: 30 });
     await activePage.keyboard.press("Control+Space");
     const popup = activePage.locator(".cm-tooltip-autocomplete");
     await popup.waitFor({ state: "visible", timeout: 20_000 });
-    // The editor takes no choice in the first 75 ms of a list.
     await activePage.waitForTimeout(300);
     await popup.locator("li", { hasText: "sec:ranks" }).click();
 
@@ -201,7 +208,6 @@ describe("assembled app: workspace references against closed files and unsaved t
 
   it("follows the reference to the label of the unsaved text with the key of Follow link", async function () {
     const activePage = requireInitialized(page, "The editor page must be initialized");
-    // The caret is at the end of the reference that the completion wrote.
     await activePage.keyboard.press("ArrowLeft");
 
     await activePage.keyboard.press("F12");
@@ -251,7 +257,6 @@ describe("assembled app: workspace references against closed files and unsaved t
 
     await shutdown(browser, appProcess);
     outputs.push(getOutput());
-    // The quit writes what the app knows of each file to its cache.
     assert.ok(
       (await readAppLog(requireInitialized(fixtureRoot, "the fixture exists"))).includes(
         "[FSAL Cache]",

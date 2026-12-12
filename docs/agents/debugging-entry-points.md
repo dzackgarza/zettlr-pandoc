@@ -42,7 +42,8 @@
   Every Flowmark rule has a stable rule id and must be runnable from the
   Flowmark CLI. Rule enablement/severity/options belong to Flowmark config.
   Zettlr supplies only context data (`source/app/util/flowmark-lint-context.ts`:
-  macro source paths, active packages, workspace reference resolutions,
+  macro source paths, the retired-name map `~/.pandoc/styles/shortcuts.json`
+  (`tex.macro_aliases`), active packages, workspace reference resolutions,
   bibliography file paths (`document-bibliographies.ts`: the files that the
   linted text names, by the rules of citeproc; the Project comes from the folder
   of the document, so an open document whose file was removed keeps it),
@@ -56,7 +57,7 @@
   document text hash and a digest of every other input Flowmark reads: the
   fixed vocabulary that the app sends (`FLOWMARK_HOST_VOCABULARY`), the
   Flowmark install (PEP 610 `commit_id`, `flowmarkInstallIdentity`),
-  the content hashes of the macro tree, `mathjax-macros.json`, the TikZ
+  the content hashes of the macro tree, `mathjax-macros.json`, `shortcuts.json`, the TikZ
   template graph, the bibliographies and the Flowmark config files,
   `TEXINPUTS`, and the
   reference resolutions that Flowmark receives for the document

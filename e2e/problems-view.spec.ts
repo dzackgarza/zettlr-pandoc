@@ -24,6 +24,7 @@ async function inspectWorkspaceLintProgress(
     hasText: "Linting workspace documents",
   });
   await running.waitFor({ state: "visible", timeout: 20_000 });
+  await running.locator(".percentage").waitFor({ state: "visible", timeout: 20_000 });
   assert.match(await running.innerText(), /\d+%/, "the active lint reports completion");
   await running.locator("progress").waitFor({ state: "visible" });
   screenshots.set("workspace-lint-progress.png", await page.screenshot());
@@ -32,6 +33,7 @@ async function inspectWorkspaceLintProgress(
     hasText: "Linting workspace documents",
   });
   await task.waitFor({ state: "visible" });
+  await task.filter({ hasText: /\d+ of \d+ documents[\s\S]*\d+%/ }).waitFor({ state: "visible" });
   assert.match(await task.innerText(), /\d+ of \d+ documents[\s\S]*\d+%/);
   const taskBox = await task.boundingBox();
   const viewport = page.viewportSize();
