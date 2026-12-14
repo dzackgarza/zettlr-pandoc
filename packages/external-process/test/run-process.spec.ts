@@ -1,20 +1,3 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        runProcess and probeTool
- * CVM-Role:        TESTING
- * License:         GNU GPL v3
- *
- * Description:     A run ends with no process of its group left when its time
- *                  limit passes; a run that waits for its group ends after
- *                  the last process that the program started; the cause of a
- *                  failed start tells an absent program, a program without
- *                  the execute bit and a missing working folder apart; a
- *                  probe that found its tool starts the tool one time.
- *
- * END HEADER
- */
 
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
@@ -25,12 +8,6 @@ import path from "node:path";
 import { probeTool } from "../src/probe-tool";
 import { runProcess } from "../src/run-process";
 
-/**
- * Whether a process with this pid has not ended. A process in state Z has
- * ended; its entry stays until its parent collects it, and kill(2) still
- * finds it (https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html).
- * `ps` exits 1 for a pid that has no entry.
- */
 function running(pid: number): boolean {
   const listed = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
   assert.ok(listed.status === 0 || listed.status === 1, `ps failed: ${listed.stderr}`);
@@ -59,8 +36,6 @@ describe("runProcess", function () {
   it("stops each process of the group at the time limit", async function () {
     this.timeout(15_000);
     const pidFile = path.join(dir, "grandchild.pid");
-    // The program starts a process that holds no output of the program, so
-    // only a signal to the group reaches it.
     const program = await script(
       dir,
       "hang",
@@ -78,9 +53,6 @@ describe("runProcess", function () {
     assert.equal(outcome.ended, "timeout");
     assert.ok(Date.now() - started < 5_000, "the run ends soon after its limit");
     const grandchild = Number(readFileSync(pidFile, "utf8"));
-    // kill(2) returns when the signal is sent, before the process ends. A
-    // process that got SIGKILL ends within a moment; one that got no signal
-    // sleeps for a minute.
     const deadline = Date.now() + 1_000;
     while (running(grandchild) && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -106,6 +78,54 @@ describe("runProcess", function () {
     });
     assert.deepEqual(outcome, { ended: "exit", code: 0, stdout: "", stderr: "" });
     assert.ok(existsSync(marker), "the process that the program left ran to its end first");
+  });
+
+  for (const leaderExits of [false, true]) {
+    it(`supervises a TERM-resistant group even when its leader ${leaderExits ? "exits first" : "also resists TERM"}`, async function () {
+      this.timeout(15_000);
+      const pidFile = path.join(dir, "child.pid");
+      const groupFile = path.join(dir, "group.pid");
+      const program = await script(
+        dir,
+        "resist",
+        `echo $$ > "${groupFile}"; trap '' TERM; sleep 60 </dev/null >/dev/null 2>&1 3>&- & echo $! > "${pidFile}"; ${leaderExits ? "exit 0" : "wait"}`,
+        0o755,
+      );
+      const started = Date.now();
+      try {
+        const outcome = await runProcess({
+          command: program,
+          args: [],
+          env: process.env,
+          timeLimitMs: 500,
+          waitForGroup: true,
+        });
+        assert.equal(outcome.ended, "timeout");
+        assert.ok(Date.now() - started < 5_000, "teardown is bounded");
+        assert.equal(running(Number(readFileSync(pidFile, "utf8"))), false,
+          "the child with no inherited descriptors is no longer live at return");
+      } finally {
+        if (existsSync(groupFile)) {
+          try {
+            process.kill(-Number(readFileSync(groupFile, "utf8")), "SIGKILL");
+          } catch (error) {
+            if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+          }
+        }
+      }
+    });
+  }
+
+  it("waits for a finite descendant that closes all inherited descriptors", async function () {
+    this.timeout(15_000);
+    const marker = path.join(dir, "finished");
+    const program = await script(dir, "finite",
+      `(sleep 1; echo done > "${marker}") </dev/null >/dev/null 2>&1 3>&- & exit 0`, 0o755);
+    const outcome = await runProcess({
+      command: program, args: [], env: process.env, timeLimitMs: 10_000, waitForGroup: true,
+    });
+    assert.deepEqual(outcome, { ended: "exit", code: 0, stdout: "", stderr: "" });
+    assert.ok(existsSync(marker), "success follows the finite descendant's work");
   });
 
   it("gives the text on standard input and the outputs of the program", async function () {
