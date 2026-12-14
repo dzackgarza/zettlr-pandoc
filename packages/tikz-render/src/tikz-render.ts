@@ -1,17 +1,17 @@
-import { describeProbe, probeTool } from "@dzack/external-process/probe-tool";
-import { describeOutcome, runProcess } from "@dzack/external-process/run-process";
-import { Semaphore } from "async-mutex";
-import { createHash } from "crypto";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "fs";
-import { mkdir, mkdtemp, rm, writeFile } from "fs/promises";
-import { tmpdir } from "os";
-import path from "path";
-import { maskTexComments, texCommandDeclarationEntries } from "./tex-command-declarations";
+import { describeProbe, probeTool, type ToolProbe } from '@dzack/external-process/probe-tool';
+import { describeOutcome, runProcess } from '@dzack/external-process/run-process';
+import { Semaphore } from 'async-mutex';
+import { createHash } from 'crypto';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import path from 'path';
+import { maskTexComments, texCommandDeclarationEntries } from './tex-command-declarations';
 
-const TIKZ_FILTER = "filters/tikzcd.lua";
+const TIKZ_FILTER = 'filters/tikzcd.lua';
 
 export const TIKZ_RENDER_PROTOCOL = 3;
-const TIKZ_RENDER_PROTOCOL_LINE_RE = /^local ZETTLR_TIKZ_RENDER_PROTOCOL = (\d+)$/;
+const TIKZ_RENDER_PROTOCOL_LINE_RE = /^(?:local|--) ZETTLR_TIKZ_RENDER_PROTOCOL[ \t]*=[ \t]*(\d+)[ \t]*\r?$/m;
 
 function hasTikzFilter(dataDir: string): boolean {
   return existsSync(path.join(dataDir, TIKZ_FILTER));
@@ -22,8 +22,7 @@ export function tikzRenderProtocolVersion(dataDir: string): number | undefined {
   if (!existsSync(filterPath)) {
     return undefined;
   }
-  const firstLine = readFileSync(filterPath, "utf8").split("\n", 1)[0];
-  const match = TIKZ_RENDER_PROTOCOL_LINE_RE.exec(firstLine);
+  const match = TIKZ_RENDER_PROTOCOL_LINE_RE.exec(readFileSync(filterPath, 'utf8'));
   return match === null ? undefined : Number(match[1]);
 }
 
@@ -34,36 +33,36 @@ function assertSupportedTikzDataDir(dataDir: string, label: string): void {
   const protocol = tikzRenderProtocolVersion(dataDir);
   if (protocol !== TIKZ_RENDER_PROTOCOL) {
     throw new Error(
-      `${label} ${dataDir} uses TikZ renderer protocol ${protocol === undefined ? "unknown" : protocol}, ` +
+      `${label} ${dataDir} uses TikZ renderer protocol ${protocol === undefined ? 'unknown' : protocol}, ` +
         `but the TikZ renderer requires protocol ${TIKZ_RENDER_PROTOCOL}. Update the TikZ filter in that directory.`,
     );
   }
 }
 
 export function resolveTikzDataDir(configuredDir: string, homeDir: string): string {
-  if (configuredDir !== "") {
-    assertSupportedTikzDataDir(configuredDir, "Configured TikZ data directory");
+  if (configuredDir !== '') {
+    assertSupportedTikzDataDir(configuredDir, 'Configured TikZ data directory');
     return configuredDir;
   }
 
-  const userPandocDir = path.join(homeDir, ".pandoc");
+  const userPandocDir = path.join(homeDir, '.pandoc');
   if (hasTikzFilter(userPandocDir)) {
-    assertSupportedTikzDataDir(userPandocDir, "Shared Pandoc data tree");
+    assertSupportedTikzDataDir(userPandocDir, 'Shared Pandoc data tree');
     return userPandocDir;
   }
 
   throw new Error(
     `TikZ rendering requires the shared Pandoc data tree ${userPandocDir} to contain ${TIKZ_FILTER}` +
-      "; the renderer does not substitute a private filter copy for missing shared Pandoc configuration.",
+      '; the renderer does not substitute a private filter copy for missing shared Pandoc configuration.',
   );
 }
 
 export function resolveTikzTemplatePath(homeDir: string): string {
-  const templatePath = path.join(homeDir, ".pandoc", "templates", "standalone-tikz.tex");
+  const templatePath = path.join(homeDir, '.pandoc', 'templates', 'standalone-tikz.tex');
   if (!existsSync(templatePath)) {
     throw new Error(
       `TikZ live preview requires the owned template ${templatePath}; ` +
-        "create/restore ~/.pandoc/templates/standalone-tikz.tex so packages and user macros have one source of truth.",
+        'create/restore ~/.pandoc/templates/standalone-tikz.tex so packages and user macros have one source of truth.',
     );
   }
   return templatePath;
@@ -71,6 +70,9 @@ export function resolveTikzTemplatePath(homeDir: string): string {
 
 const TEX_INPUT_RE = /\\(?:input|include)\s*\{([^}]+)\}/gu;
 const TEX_PACKAGE_RE = /\\(?:usepackage|RequirePackage)(?:\[[^\]]*\])?\s*\{([^}]+)\}/gu;
+
+const QUIVER_SIMPLE_COMMAND_RE = /^\\(?:newcommand|renewcommand|providecommand)\*?\s*(?:\{\s*)?\\([A-Za-z@]+)\s*\}?\s*(?:\[(\d+)\])?\s*\{(.*)\}\s*$/u;
+const QUIVER_SIMPLE_OPERATOR_RE = /^\\DeclareMathOperator(\*?)\s*(?:\{\s*)?\\([A-Za-z@]+)\s*\}?\s*\{(.*)\}\s*$/u;
 
 function localTexFileIndex(root: string): string[] {
   const result: string[] = [];
@@ -91,30 +93,23 @@ function localTexFileIndex(root: string): string[] {
   return result;
 }
 
-function resolveLocalTexReference(
-  reference: string,
-  extension: ".tex" | ".sty",
-  currentDirectory: string,
-  roots: string[],
-  index: string[],
-): string[] {
+function resolveLocalTexReference(reference: string, extension: '.tex' | '.sty', currentDirectory: string, roots: string[], index: string[]): string[] {
   const normalized = reference.trim();
-  if (normalized === "" || normalized.includes("$")) {
+  if (normalized === '' || normalized.includes('$')) {
     return [];
   }
-  const withExtension = path.extname(normalized) === "" ? `${normalized}${extension}` : normalized;
-  const direct = [
-    path.resolve(currentDirectory, withExtension),
-    ...roots.map((root) => path.resolve(root, withExtension)),
-  ].filter((candidate) => existsSync(candidate) && statSync(candidate).isFile());
+  const withExtension = path.extname(normalized) === '' ? `${normalized}${extension}` : normalized;
+  const direct = [path.resolve(currentDirectory, withExtension), ...roots.map((root) => path.resolve(root, withExtension))].filter(
+    (candidate) => existsSync(candidate) && statSync(candidate).isFile(),
+  );
   if (direct.length > 0) {
     return [...new Set(direct)];
   }
 
-  const suffix = withExtension.replaceAll("\\", "/").replace(/^\.\//u, "");
+  const suffix = withExtension.replaceAll('\\', '/').replace(/^\.\//u, '');
   const basename = path.basename(withExtension);
   return index.filter((candidate) => {
-    const unix = candidate.replaceAll("\\", "/");
+    const unix = candidate.replaceAll('\\', '/');
     return unix.endsWith(`/${suffix}`) || path.basename(candidate) === basename;
   });
 }
@@ -126,7 +121,7 @@ interface TikzTemplateSource {
 
 function tikzTemplateSources(templatePath: string): TikzTemplateSource[] {
   const pandocRoot = path.dirname(path.dirname(templatePath));
-  const stylesRoot = path.join(pandocRoot, "styles");
+  const stylesRoot = path.join(pandocRoot, 'styles');
   const templatesRoot = path.dirname(templatePath);
   const roots = [stylesRoot, templatesRoot];
   const index = [...localTexFileIndex(stylesRoot), ...localTexFileIndex(templatesRoot)];
@@ -141,29 +136,19 @@ function tikzTemplateSources(templatePath: string): TikzTemplateSource[] {
       continue;
     }
     visited.add(resolvedFile);
-    const source = readFileSync(resolvedFile, "utf8");
+    const source = readFileSync(resolvedFile, 'utf8');
     sources.push({ filePath: resolvedFile, source });
 
     const visible = maskTexComments(source);
     for (const match of visible.matchAll(TEX_INPUT_RE)) {
-      queue.push(
-        ...resolveLocalTexReference(match[1], ".tex", path.dirname(resolvedFile), roots, index),
-      );
+      queue.push(...resolveLocalTexReference(match[1], '.tex', path.dirname(resolvedFile), roots, index));
     }
     for (const match of visible.matchAll(TEX_PACKAGE_RE)) {
       for (const packageName of match[1]
-        .split(",")
+        .split(',')
         .map((name) => name.trim())
         .filter(Boolean)) {
-        queue.push(
-          ...resolveLocalTexReference(
-            packageName,
-            ".sty",
-            path.dirname(resolvedFile),
-            roots,
-            index,
-          ),
-        );
+        queue.push(...resolveLocalTexReference(packageName, '.sty', path.dirname(resolvedFile), roots, index));
       }
     }
   }
@@ -175,19 +160,19 @@ export function tikzTemplateDependencyHash(templatePath: string): string {
   const pandocRoot = path.dirname(path.dirname(templatePath));
   const sources = tikzTemplateSources(templatePath)
     .map(({ filePath, source }) => ({
-      relativePath: path.relative(pandocRoot, filePath).replaceAll(path.sep, "/"),
+      relativePath: path.relative(pandocRoot, filePath).replaceAll(path.sep, '/'),
       source,
     }))
     .sort((a, b) => a.relativePath.localeCompare(b.relativePath));
 
-  const hash = createHash("sha1");
+  const hash = createHash('sha1');
   for (const entry of sources) {
     hash.update(entry.relativePath);
-    hash.update("\0");
+    hash.update('\0');
     hash.update(entry.source);
-    hash.update("\0");
+    hash.update('\0');
   }
-  return hash.digest("hex");
+  return hash.digest('hex');
 }
 
 export function tikzTemplateCommands(templatePath: string): string[] {
@@ -215,7 +200,7 @@ export function tikzTemplateCompletions(templatePath: string): TikzTemplateCompl
       completions.set(entry.name, {
         label: entry.name,
         argumentCount: entry.argumentCount,
-        declaration: entry.declaration === "" ? undefined : entry.declaration,
+        declaration: entry.declaration === '' ? undefined : entry.declaration,
         sourceFile: filePath,
       });
     }
@@ -223,14 +208,37 @@ export function tikzTemplateCompletions(templatePath: string): TikzTemplateCompl
   return [...completions.values()].sort((a, b) => a.label.localeCompare(b.label));
 }
 
+export function tikzTemplateQuiverMacros(templatePath: string): Record<string, string> {
+  const macros: Record<string, string> = {};
+  for (const { source } of tikzTemplateSources(templatePath)) {
+    const declarations = texCommandDeclarationEntries(maskTexComments(source));
+    for (const declaration of declarations) {
+      if (declarations.filter((other) => other.line === declaration.line).length !== 1) continue;
+      const line = declaration.declaration;
+
+      const command = QUIVER_SIMPLE_COMMAND_RE.exec(line);
+      if (command !== null && declaration.name === '\\' + command[1]) {
+        macros[`\\${command[1]}`] = command[3];
+        continue;
+      }
+
+      const operator = QUIVER_SIMPLE_OPERATOR_RE.exec(line);
+      if (operator !== null && declaration.name === '\\' + operator[2]) {
+        macros[`\\${operator[2]}`] = `\\operatorname${operator[1]}{${operator[3]}}`;
+      }
+    }
+  }
+  return macros;
+}
+
 export type TikzCompletionIPCResponse = ReturnType<typeof tikzTemplateCompletions>;
 
 export interface TikzRenderRequest {
   source: string;
-  kind: "raw" | "fence";
-  language: "tikz" | "tikzcd";
+  kind: 'raw' | 'fence';
+  language: 'tikz' | 'tikzcd';
   docPath: string;
-  cachePolicy?: "use" | "refresh";
+  cachePolicy?: 'use' | 'refresh';
 }
 
 export interface TikzRenderConfig {
@@ -242,7 +250,7 @@ export interface TikzRenderConfig {
   env: NodeJS.ProcessEnv;
 }
 
-export type TikzRenderPriority = "preview" | "background";
+export type TikzRenderPriority = 'preview' | 'background';
 
 const RENDER_PRIORITY: Record<TikzRenderPriority, number> = { preview: 1, background: 0 };
 
@@ -258,7 +266,7 @@ export function latexBaseFontSizePt(latexSource: string): number {
     return 10;
   }
   const pointSize = documentClass[1]
-    ?.split(",")
+    ?.split(',')
     .map((option) => option.trim())
     .find((option) => /^\d+(?:\.\d+)?pt$/.test(option));
   if (pointSize === undefined) {
@@ -269,12 +277,8 @@ export function latexBaseFontSizePt(latexSource: string): number {
 }
 
 function requestBaseFontSizePt(request: TikzRenderRequest, config: TikzRenderConfig): number {
-  const isFullDocument =
-    request.kind === "fence" &&
-    request.language === "tikz" &&
-    /\\documentclass/.test(request.source) &&
-    /\\begin\s*\{document\}/.test(request.source);
-  const latexSource = isFullDocument ? request.source : readFileSync(config.templatePath, "utf8");
+  const isFullDocument = request.kind === 'fence' && request.language === 'tikz' && /\\documentclass/.test(request.source) && /\\begin\s*\{document\}/.test(request.source);
+  const latexSource = isFullDocument ? request.source : readFileSync(config.templatePath, 'utf8');
   return latexBaseFontSizePt(latexSource);
 }
 
@@ -286,20 +290,20 @@ export type TikzRenderResult =
       svgPath: string;
       texFontSizePt: number;
     }
-  | { ok: false; kind: "missing-tools"; missing: string[] }
-  | { ok: false; kind: "toolchain-probe-failed"; tool: string; cause: string }
-  | { ok: false; kind: "compile-error"; errors: TikzCompileError[]; log: string }
-  | { ok: false; kind: "pandoc-error"; log: string }
-  | { ok: false; kind: "render-terminated"; signal: NodeJS.Signals; log: string }
-  | { ok: false; kind: "render-timeout"; timeoutMs: number; log: string };
+  | { ok: false; kind: 'missing-tools'; missing: string[] }
+  | { ok: false; kind: 'toolchain-probe-failed'; tool: string; cause: string; probe: Exclude<ToolProbe, { status: 'available' }>; code?: string }
+  | { ok: false; kind: 'compile-error'; errors: TikzCompileError[]; log: string }
+  | { ok: false; kind: 'pandoc-error'; log: string }
+  | { ok: false; kind: 'render-terminated'; signal: NodeJS.Signals; log: string }
+  | { ok: false; kind: 'render-timeout'; timeoutMs: number; log: string };
 
-const REQUIRED_TOOLS = ["pandoc", "pdflatex", "pdf2svg"];
+const REQUIRED_TOOLS = ['pandoc', 'pdflatex', 'pdf2svg'];
 
 const ERROR_MARKER_RE = /^\[tikzcd-figure-error\] (\d+)\|([^|]*)\|(.*)$/;
 
 const activeScratchDirs = new Set<string>();
 
-process.on("exit", () => {
+process.on('exit', () => {
   for (const scratchDir of activeScratchDirs) {
     rmSync(scratchDir, { recursive: true, maxRetries: 5, retryDelay: 20 });
   }
@@ -307,22 +311,11 @@ process.on("exit", () => {
 
 const renderTurns = new Semaphore(1);
 
-export async function renderTikz(
-  request: TikzRenderRequest,
-  config: TikzRenderConfig,
-  priority: TikzRenderPriority,
-): Promise<TikzRenderResult> {
-  return await renderTurns.runExclusive(
-    async () => await renderOneFigure(request, config),
-    1,
-    RENDER_PRIORITY[priority],
-  );
+export async function renderTikz(request: TikzRenderRequest, config: TikzRenderConfig, priority: TikzRenderPriority): Promise<TikzRenderResult> {
+  return await renderTurns.runExclusive(async () => await renderOneFigure(request, config), 1, RENDER_PRIORITY[priority]);
 }
 
-async function renderOneFigure(
-  request: TikzRenderRequest,
-  config: TikzRenderConfig,
-): Promise<TikzRenderResult> {
+async function renderOneFigure(request: TikzRenderRequest, config: TikzRenderConfig): Promise<TikzRenderResult> {
   const env = config.env;
   const texFontSizePt = requestBaseFontSizePt(request, config);
   const renderContextHash = tikzTemplateDependencyHash(config.templatePath);
@@ -330,51 +323,49 @@ async function renderOneFigure(
   const missing: string[] = [];
   for (const tool of REQUIRED_TOOLS) {
     const probe = await probeTool(tool, env);
-    if (probe.status === "available") {
+    if (probe.status === 'available') {
       continue;
     }
-    if (probe.status === "not-started" && probe.reason === "absent") {
+    if (probe.status === 'not-started' && probe.reason === 'absent') {
       missing.push(tool);
       continue;
     }
-    return { ok: false, kind: "toolchain-probe-failed", tool, cause: describeProbe(tool, probe) };
+    const code = probe.status === 'not-started' ? (probe.reason === 'not-executable' ? 'EACCES' : probe.reason === 'failed' ? probe.code : undefined) : undefined;
+    return { ok: false, kind: 'toolchain-probe-failed', tool, cause: describeProbe(tool, probe), probe, code };
   }
   if (missing.length > 0) {
-    return { ok: false, kind: "missing-tools", missing };
+    return { ok: false, kind: 'missing-tools', missing };
   }
 
   await mkdir(config.cacheDir, { recursive: true });
 
   const markdown =
-    request.kind === "raw"
+    request.kind === 'raw'
       ? `${request.source.trim()}\n`
-      : request.language === "tikzcd"
+      : request.language === 'tikzcd'
         ? `\\begin{tikzcd}\n${request.source}\n\\end{tikzcd}\n`
         : `\`\`\`tikz\n${request.source}\n\`\`\`\n`;
 
-  const filterPath = path.join(config.tikzAssetDir, "filters/tikzcd.lua");
-  const scratchDir = await mkdtemp(path.join(tmpdir(), "tikz-render-"));
+  const filterPath = path.join(config.tikzAssetDir, 'filters/tikzcd.lua');
+  const scratchDir = await mkdtemp(path.join(tmpdir(), 'tikz-render-'));
   activeScratchDirs.add(scratchDir);
   const renderEnv: NodeJS.ProcessEnv = {
     ...env,
     TMPDIR: scratchDir,
     PANDOC_DIR: config.tikzAssetDir,
     FIGURE_TEMPLATE_FILE: config.templatePath,
-    FIGURE_STYLES_DIR: path.join(path.dirname(path.dirname(config.templatePath)), "styles"),
-    FIGURES_SOURCE_DIR:
-      config.figuresSourceDir ??
-      env.FIGURES_SOURCE_DIR ??
-      path.join(path.dirname(path.dirname(config.templatePath)), "figures"),
+    FIGURE_STYLES_DIR: path.join(path.dirname(path.dirname(config.templatePath)), 'styles'),
+    FIGURES_SOURCE_DIR: config.figuresSourceDir ?? env.FIGURES_SOURCE_DIR ?? path.join(path.dirname(path.dirname(config.templatePath)), 'figures'),
     SVG_DIR: config.cacheDir,
     FIGURES_DIR: config.cacheDir,
     PANDOC_DOC_PATH: request.docPath,
     TIKZ_RENDER_CONTEXT_HASH: renderContextHash,
-    TIKZ_FORCE_REBUILD: request.cachePolicy === "refresh" ? "1" : "0",
+    TIKZ_FORCE_REBUILD: request.cachePolicy === 'refresh' ? '1' : '0',
   };
 
   const outcome = await runProcess({
-    command: "pandoc",
-    args: ["-f", "markdown", "-t", "html", "--lua-filter", filterPath],
+    command: 'pandoc',
+    args: ['-f', 'markdown', '-t', 'html', '--lua-filter', filterPath],
     env: renderEnv,
     input: markdown,
     timeLimitMs: config.timeoutMs,
@@ -384,54 +375,49 @@ async function renderOneFigure(
     await rm(scratchDir, { recursive: true });
   });
 
-  if (outcome.ended === "not-started") {
-    throw new Error(`tikz-render: ${describeOutcome("pandoc", outcome)}`);
+  if (outcome.ended === 'not-started') {
+    throw new Error(`tikz-render: ${describeOutcome('pandoc', outcome)}`);
   }
 
-  if (outcome.ended === "timeout") {
+  if (outcome.ended === 'timeout') {
     return {
       ok: false,
-      kind: "render-timeout",
+      kind: 'render-timeout',
       timeoutMs: config.timeoutMs,
       log: outcome.stderr,
     };
   }
 
-  if (outcome.ended === "signal") {
-    return { ok: false, kind: "render-terminated", signal: outcome.signal, log: outcome.stderr };
+  if (outcome.ended === 'signal') {
+    return { ok: false, kind: 'render-terminated', signal: outcome.signal, log: outcome.stderr };
   }
 
   const errors: TikzCompileError[] = [];
-  for (const line of outcome.stderr.split("\n")) {
+  for (const line of outcome.stderr.split('\n')) {
     const match = ERROR_MARKER_RE.exec(line);
     if (match !== null) {
       const reportedLine = Number(match[1]);
-      const line =
-        request.kind === "fence" && request.language === "tikzcd"
-          ? Math.max(1, reportedLine - 1)
-          : reportedLine;
+      const line = request.kind === 'fence' && request.language === 'tikzcd' ? Math.max(1, reportedLine - 1) : reportedLine;
       errors.push({ line, message: match[2], sourceLine: match[3] });
     }
   }
 
   if (errors.length > 0) {
-    return { ok: false, kind: "compile-error", errors, log: outcome.stderr };
+    return { ok: false, kind: 'compile-error', errors, log: outcome.stderr };
   }
 
   if (outcome.code !== 0) {
-    return { ok: false, kind: "pandoc-error", log: outcome.stderr };
+    return { ok: false, kind: 'pandoc-error', log: outcome.stderr };
   }
 
   const svgMarkup = outcome.stdout.match(/<svg[\s\S]*?<\/svg>/)?.[0];
   if (svgMarkup === undefined) {
-    return { ok: false, kind: "compile-error", errors: [], log: outcome.stderr };
+    return { ok: false, kind: 'compile-error', errors: [], log: outcome.stderr };
   }
 
-  const requestHash = createHash("sha1")
-    .update(
-      `${request.kind}\0${request.language}\0${request.docPath}\0${request.source}\0${renderContextHash}\0${svgMarkup}`,
-    )
-    .digest("hex");
+  const requestHash = createHash('sha1')
+    .update(`${request.kind}\0${request.language}\0${request.docPath}\0${request.source}\0${renderContextHash}\0${svgMarkup}`)
+    .digest('hex');
   const svgPath = path.join(config.cacheDir, `lightbox-${requestHash}.svg`);
   await writeFile(svgPath, `<?xml version="1.0" encoding="UTF-8"?>\n${svgMarkup}\n`);
 

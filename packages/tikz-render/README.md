@@ -40,8 +40,8 @@ process and no file in the temporary directory.
 - **The protocol line.** The first line of the filter is
   `local ZETTLR_TIKZ_RENDER_PROTOCOL = <n>` (the contract of
   `dzackgarza/pandoc-config`, section "The `tikzcd.lua` filter contract" of
-  its `AGENTS.md`). `tikzRenderProtocolVersion` reads the number from that
-  line only. A filter whose number is not `TIKZ_RENDER_PROTOCOL` is refused
+  its `AGENTS.md`). The shared reader also accepts a legacy standalone
+  `-- ZETTLR_TIKZ_RENDER_PROTOCOL = <n>` declaration and spacing/CRLF variants. A filter whose number is not `TIKZ_RENDER_PROTOCOL` is refused
   by `resolveTikzDataDir` and by the start preflight. Raise both numbers
   when the application needs a behaviour of the filter that an older
   filter does not have.
@@ -84,3 +84,15 @@ Zettlr, through IPC in the main process), `figureUrl` gives the URL of a
 rendered figure, and `reportError` takes an error for the application log.
 
 Run the tests of the package with `just test-file packages/tikz-render/test/<file>`.
+
+## Consumer releases
+
+Both workspace packages are versioned together for the standalone editor. From
+a committed revision, run `scripts/package-tikz-render.sh OUTPUT_DIRECTORY`
+and publish the two resulting npm tarballs on a GitHub release named
+`tikz-render-v<VERSION>` (not the latest desktop application release). The
+renderer archive declares the matching external-process archive as its runtime
+dependency. Consumers pin the renderer release asset in their manifests and
+lockfiles; they do not need a Zettlr checkout or a private Pandoc tree.
+The optional `LOCAL` argument creates a local-only pair of archives for testing
+before publication; never commit a consumer dependency on those archives.

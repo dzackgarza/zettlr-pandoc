@@ -17,7 +17,8 @@ Zettlr starts it on one diagram.
   line `local ZETTLR_TIKZ_RENDER_PROTOCOL = <n>`, and the number must be
   `TIKZ_RENDER_PROTOCOL` (`tikz-render.ts`). The start preflight
   (`tikzFilterCompatibilityFailure`, §5) and `resolveTikzDataDir` refuse
-  another number, a comment and a line below the first. The filter loads no
+  another number. The shared parser also accepts the historical standalone
+  comment declaration and spacing/CRLF variants. The filter loads no
   other Lua file. A change of the protocol changes both repositories, and
   `pandoc-config` lands first: the hosted run clones its `main`. Proof:
   `packages/tikz-render/test/tikz-render.spec.ts`.
