@@ -139,6 +139,7 @@ A \arrow[r, "f"] & B
 ````
 
 A shared diagram file is included with `\input{diagrams/example.tikz}`.
+For formulas containing diagrams and for centered file inputs, see [Standalone TikZ figures](https://github.com/dzackgarza/pandoc-config/blob/main/AUTHORING_STYLE.md#standalone-tikz-figures).
 
 ## Equations
 
