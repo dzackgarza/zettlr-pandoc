@@ -1,9 +1,3 @@
-/**
- * Renderer-neutral TikZ source recognition. The CodeMirror renderer and the
- * main-process lint engine both consume these rules so they cannot disagree
- * about which authored blocks are compilable figures.
- */
-
 import { markdownToAST } from "@common/modules/markdown-utils";
 import { type ASTNode, childNodes } from "@common/modules/markdown-utils/markdown-ast";
 import {
@@ -15,7 +9,8 @@ import {
 export const INPUT_TIKZ_RE = /^\s*\\input\s*\{\s*([^}]+?\.(?:tikz|tikzcd))\s*\}\s*$/u;
 
 export function rawTikzInput(paragraphText: string): string | null {
-  const match = INPUT_TIKZ_RE.exec(paragraphText);
+  const centered = /^\s*\\begin\{center\}([\s\S]*?)\\end\{center\}\s*$/u.exec(paragraphText);
+  const match = INPUT_TIKZ_RE.exec(centered?.[1] ?? paragraphText);
   return match !== null ? match[1] : null;
 }
 
@@ -51,7 +46,6 @@ function fencedSourceOffset(markdown: string, node: ASTNode & { source: string }
   return relative < 0 ? node.from : node.from + relative;
 }
 
-/** Every supported TikZ block in source order. */
 export function tikzSourceBlocksInMarkdown(markdown: string): TikzSourceBlock[] {
   const blocks: TikzSourceBlock[] = [];
   walkAST(markdownToAST(markdown), (node) => {

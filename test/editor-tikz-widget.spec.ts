@@ -600,6 +600,18 @@ describe('TikZ editor widgets (issue #14)', function () {
     assert.strictEqual(activeTikzBlock(proseView.state), null, 'ordinary prose does not open a TikZ live preview');
   });
 
+  it('renders a centered TikZ input as one figure', async function () {
+    const source = '\\begin{center}\n\\input{figures/universal-family.tikz}\n\\end{center}';
+    const doc = 'Introduction.\n\n' + source;
+    respond = { ok: true, html: FIGURE_HTML, svg: SVG_OK, svgPath: '/cache/family.svg', texFontSizePt: 10 };
+    const state = EditorState.create({ doc, extensions: [markdownParser(), configField, renderTikzFigures] });
+    const view = new EditorView({ state, parent: document.body });
+    views.push(view);
+    assert.ok(forceParsing(view, doc.length, 5000));
+    await waitFor(() => view.dom.querySelectorAll('.tikz-figure svg').length === 1, 'the centered figure');
+    assert.deepEqual(invocations.map(call => call.payload.source), [source]);
+  });
+
   it('renders a standalone \\input with a .tikz or .tikzcd extension as a raw figure widget', async function () {
     respond = {
       ok: true,
