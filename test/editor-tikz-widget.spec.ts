@@ -1,4 +1,5 @@
 import { forceParsing } from '@codemirror/language';
+import { setDiagnostics } from '@codemirror/lint';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import markdownParser from '@dzack/pandoc-editor/parser/markdown-parser';
@@ -460,6 +461,33 @@ describe('TikZ editor widgets (issue #14)', function () {
     edit.click();
     assert.ok(view.state.selection.main.to > view.state.selection.main.from);
     assert.match(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to), /\\begin\{tikzcd\}/u);
+  });
+
+  it('keeps the failed figure actions clickable while lint is active', async function () {
+    const log = 'Undefined control sequence.';
+    respond = { ok: false, kind: 'compile-error', errors: [], log };
+    const view = createEditor();
+    const from = DOC.indexOf(RAW_BLOCK);
+    view.dispatch(setDiagnostics(view.state, [{ from, to: from + RAW_BLOCK.length, severity: 'error', message: log }]));
+    await waitFor(() => view.dom.querySelector('.tikz-error') !== null, 'the failed figure');
+    const box = view.dom.querySelector('.tikz-error')!;
+    const clipboard = navigator.clipboard;
+    const originalWrite = clipboard.writeText;
+    let copied = '';
+    clipboard.writeText = async text => { copied = text; };
+    try {
+      for (const label of ['Copy diagnostics', 'Edit source']) {
+        const button = Array.from(box.querySelectorAll('button')).find(item => item.textContent === label)!;
+        button.dispatchEvent(new window.MouseEvent('mousemove', { bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 450));
+        assert.equal(view.dom.querySelector('.cm-tooltip-lint'), null, label);
+        button.click();
+      }
+      assert.equal(copied, log);
+      assert.equal(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to), RAW_BLOCK);
+    } finally {
+      clipboard.writeText = originalWrite;
+    }
   });
 
   it('names the missing tools when the toolchain is absent', async function () {

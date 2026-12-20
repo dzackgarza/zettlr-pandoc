@@ -1,30 +1,3 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        TikzRenderer
- * CVM-Role:        View
- * License:         GNU GPL v3
- *
- * Description:     Renders TikZ figures inline (issue #14): raw
- *                  \begin{tikzcd}/\begin{tikzpicture} blocks and ```tikz/```tikzcd
- *                  code fences become async figure widgets. Compilation
- *                  happens in the main process (pdflatex + pdf2svg behind
- *                  the shared Pandoc filter's content-addressed cache),
- *                  so rendering never blocks typing; a cache hit lands
- *                  immediately. A figure that fails to compile shows the
- *                  filter's LaTeX bang-error diagnostic mapped to the tikz
- *                  source line; a machine without the toolchain names the
- *                  missing tools; a toolchain check that failed for a reason
- *                  other than absence names the tool and the errno instead of
- *                  telling the user to install it; a render killed by a signal
- *                  names the signal. Clicking a rendered figure follows the
- *                  editor's ordinary edit-first semantics and reveals its
- *                  source. Overlay controls rebuild the figure or open it
- *                  in Visual TikZ Editor, a separate application.
- *
- * END HEADER
- */
 
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
@@ -43,32 +16,11 @@ import { EDIT_IN_VISUAL_TIKZ_EDITOR, editTikzInVisualEditor } from "../tikz-edit
 import { requestTikzRender } from "../tikz-render-client";
 import { configField } from "../util/configuration";
 
-/**
- * One in-flight render per figure source. Settled requests are removed: the
- * main process/filter own the durable content-addressed cache, and keeping a
- * second settled cache here would make the live preview's explicit Force
- * rerender invisible when the caret later leaves the block and this inline
- * widget returns.
- */
 export { __resetTikzRenderMemoForTests } from "../tikz-render-client";
 
-/**
- * Turns the render service's figure markup into the nodes to mount.
- *
- * The filter emits the figure as Para(RawInline(html)), so pandoc's HTML
- * writer wraps it in a <p>; the browser splits <p><div> and leaves a stray
- * empty paragraph whose margins push the figure around. Unwrapping every
- * paragraph into its own children removes that wrapper for good: the
- * transformation is total, so there is no "could not find the figure" case for
- * the mount to fall back from.
- */
 function figureNodes(html: string): Node[] {
   const fragment = sanitizedFragment(html, "graphic");
 
-  // An ok result is only issued after the service confirmed the pandoc output
-  // carries an <svg>…</svg>; markup without one means service and widget
-  // disagree about what a successful render is, which no presentation can
-  // repair.
   if (fragment.querySelector("svg") === null) {
     throw new Error(
       "render-tikz: the render service reported a successful figure whose markup carries no <svg> element. " +
@@ -103,11 +55,6 @@ function normalizeSvgTypography(
     return;
   }
 
-  // pdf2svg records the TeX page box in points. Express that width in editor
-  // ems instead of CSS points: a 10pt TeX label then lands at one editor em,
-  // matching body-math scale while preserving every relative distance chosen
-  // by TikZ. This is uniform typography normalization, never density-based
-  // enlargement; max-width below still shrinks genuinely oversized diagrams.
   frame.style.width = `${widthEm}em`;
   svg.style.width = "100%";
 }
@@ -151,10 +98,6 @@ function populate(
       summary = `TikZ rendering requires tools that were not found: ${result.missing.join(", ")}`;
       break;
     case "toolchain-probe-failed":
-      // Deliberately not "install this tool": the tool may well be installed.
-      // The cause is the whole diagnosis (a permission bit, a tool that does
-      // not answer), and telling the user to install something instead would
-      // send them after the wrong problem.
       summary = `TikZ cannot use ${result.tool}: ${result.cause}`;
       break;
     case "compile-error": {
@@ -195,9 +138,6 @@ function populate(
       break;
     }
     case "render-terminated": {
-      // Naming the signal is the point: a killed render is not pandoc
-      // reporting anything about the figure, and the user needs to know the
-      // difference to act on it.
       summary = `TikZ render was killed by ${result.signal} before it finished`;
       diagnosticText = result.log;
       const log = document.createElement("pre");
@@ -206,8 +146,6 @@ function populate(
       break;
     }
     case "render-timeout": {
-      // The limit is the point: the author learns that TeX did not end, not
-      // that TeX reported something about the figure.
       summary = `TikZ render did not finish in ${String(result.timeoutMs / 1000)} s and was stopped`;
       diagnosticText = result.log;
       const log = document.createElement("pre");
@@ -247,13 +185,6 @@ function populate(
 }
 
 class TikzWidget extends WidgetType {
-  /**
-   * The widget holds the figure and the length of the authored block, not the
-   * position of the block: an edit before the figure moves the block and keeps
-   * this widget. `authored` is the range of the diagram source relative to the
-   * start of the block, or null when that source is not one range of the
-   * document (a diagram inside a blockquote or a list item).
-   */
   constructor(
     readonly source: string,
     readonly kind: TikzSourceBlock["kind"],
@@ -282,11 +213,12 @@ class TikzWidget extends WidgetType {
     elem.dataset.tikzKind = this.kind;
     elem.textContent = "Rendering TikZ figure…";
     const block = document.createElement("div");
+    block.addEventListener("mousemove", (event) => {
+      if (elem.querySelector(".tikz-error") !== null) {
+        event.stopPropagation();
+      }
+    });
 
-    // The configuration carries the buffer's path, using the empty string for
-    // a buffer that has none — the same value the request field is declared
-    // against. This renderer is only ever installed alongside configField, so
-    // its absence is a wiring defect and reads as one.
     const docPath = view.state.field(configField).metadata.path;
     const editTitle = "Click to edit TikZ source";
     const editSource = (): void => {
@@ -311,10 +243,6 @@ class TikzWidget extends WidgetType {
           }
           populate(elem, result, editTitle, editSource, actions);
         },
-        // Only the IPC round-trip is handled here. A failure to reach the main
-        // process is a render failure the user must see; a failure raised by
-        // populate is a broken service/widget contract and must not be dressed
-        // up as one of the render service's outcomes.
         (err: unknown) => {
           if (version !== renderVersion) {
             return;
@@ -377,8 +305,6 @@ class TikzWidget extends WidgetType {
     elem.append(actions);
     render("use");
 
-    // A click on the figure selects its authored source. The overlay buttons
-    // have their own actions and do not enter source editing.
     elem.addEventListener("click", (event) => {
       const target = event.target;
       if (target instanceof Element && target.closest("button, .tikz-error") !== null) {
@@ -389,19 +315,17 @@ class TikzWidget extends WidgetType {
       editSource();
     });
 
-    // CodeMirror measures a block widget by its border box, so the space
-    // around the figure is padding on this root, never a margin on the figure.
     block.classList.add("tikz-figure-block");
     block.append(elem);
     return block;
   }
 
   updateDOM(_dom: HTMLElement, _view: EditorView): boolean {
-    return false; // Source changed: rebuild and re-render.
+    return false;
   }
 
   ignoreEvent(_event: Event): boolean {
-    return true; // The widget owns edit activation and its explicit expand control.
+    return true;
   }
 }
 
@@ -460,14 +384,7 @@ export const renderTikzFigures = [
       cursor: "default",
     },
     ".tikz-figure.tikz-rendered": {
-      // Rendered Pandoc divs use a low-opacity semantic surface plus an
-      // accent edge. TikZ is not a semantic container, so keep the same visual
-      // vocabulary at much lower contrast: just enough to show the complete
-      // click-to-edit target without turning every diagram into a card.
       boxSizing: "border-box",
-      // Keep the original figure measure exactly: the delineation must not
-      // steal horizontal space from a wide diagram. An inset stroke is visual
-      // only, unlike a border plus horizontal padding.
       padding: "1.8em 0 0.4em",
       borderRadius: "0.35em",
       boxShadow: "inset 0 0 0 1px color-mix(in srgb, currentColor 13%, transparent)",
@@ -482,10 +399,6 @@ export const renderTikzFigures = [
     ".tikz-rendered-frame": {
       position: "relative",
       display: "inline-block",
-      // TeX already chose a physical box for the diagram. Match textbook and
-      // reference-site behaviour by preserving that natural box; only shrink
-      // when it would overflow the editor measure. Never enlarge a diagram to
-      // fill a semantic width bucket.
       maxWidth: "min(96%, 68rem)",
       verticalAlign: "top",
     },
@@ -497,8 +410,6 @@ export const renderTikzFigures = [
       margin: "0 auto",
       maxHeight: "34rem",
     },
-    // pdflatex output is black-on-transparent; invert it for dark themes
-    // (the TikZ analog of mermaid's dark-theme reinitialization).
     "&dark .tikz-rendered-frame svg": {
       filter: "invert(0.85) hue-rotate(180deg)",
     },
