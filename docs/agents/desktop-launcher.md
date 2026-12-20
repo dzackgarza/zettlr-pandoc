@@ -33,7 +33,9 @@ terminal. The start is ready only when the app reports a completed boot.
    identity: the script starts the binary as
    it is. Another stamp, or no build, starts `just package`, which takes the
    fingerprint before the build and refuses to stamp a build whose inputs
-   changed before completion. The launcher sets `ZETTLR_LOCAL_PACKAGE=1`: the build is a
+   changed before completion. Packaging runs the pinned Electron package's
+   installer. It reuses a matching executable or obtains that release
+   before Forge packages the app. The launcher sets `ZETTLR_LOCAL_PACKAGE=1`: the build is a
    local artifact, not a release, and it does not minify the JavaScript of
    the 14 renderer entry points. `just launch-desktop` is the development
    start with hot reload.

@@ -83,15 +83,18 @@ def xdg_cache_home() -> pathlib.Path:
 
 def electron_packager_zip_dir() -> pathlib.Path:
 
-    if not ELECTRON_PACKAGE.is_file() or not ELECTRON_DIST.is_dir():
-        fail(
-            "the installed Electron runtime is missing; run the dependency install first"
-        )
+    if not ELECTRON_PACKAGE.is_file():
+        fail(f"Electron package manifest is missing: {ELECTRON_PACKAGE}")
 
     package = json.loads(ELECTRON_PACKAGE.read_text())
     version = package.get("version")
     if not isinstance(version, str) or not version:
         fail(f"could not read an Electron version from {ELECTRON_PACKAGE}")
+
+    installer = ELECTRON_PACKAGE.with_name("install.js")
+    result = subprocess.run(["node", str(installer)], cwd=REPO)
+    if result.returncode != 0:
+        fail(f"Electron {version} installer {installer} exited with status {result.returncode}")
 
     dist_version_path = ELECTRON_DIST / "version"
     binary = ELECTRON_DIST / "electron"
