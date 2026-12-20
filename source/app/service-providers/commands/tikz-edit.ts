@@ -1,19 +1,3 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        TikzEdit command
- * CVM-Role:        Controller
- * License:         GNU GPL v3
- *
- * Description:     Opens one diagram of a document in the installed Visual
- *                  TikZ Editor and sends each save of that editor to the
- *                  windows on the `tikz-edit` channel. The editor is a
- *                  separate application; this command owns only its launch.
- *
- * END HEADER
- */
-
 import path from "node:path";
 import { trans } from "@common/i18n-main";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
@@ -22,26 +6,19 @@ import { app } from "electron";
 import { type AppServiceContainer } from "../../app-service-container";
 import { canonicalMathJaxMacrosPath } from "../../util/load-mathjax-macros";
 import { type TikzEditOpenOutcome, TikzEditSessions } from "../../util/tikz-edit-session";
+import { createTextFile } from "../fsal/util/write-text-file";
 import ZettlrCommand from "./zettlr-command";
 
 export interface TikzEditOpenRequest {
-  /** The session id, chosen by the window that holds the diagram. */
   id: string;
-  /** The path of the Markdown document; "" for a buffer without a file. */
   docPath: string;
   language: "tikz" | "tikzcd";
-  /** The authored source of the diagram, as the document holds it. */
   source: string;
 }
 
 export type TikzEditOutcome =
-  | TikzEditOpenOutcome
-  /** The diagram is a file that the document reads with \input; the editor saves to that file. */
-  | { outcome: "file-opened" }
-  /** An \input path of a buffer without a file names no file. */
-  | { outcome: "document-unsaved" };
+  TikzEditOpenOutcome | { outcome: "file-opened" } | { outcome: "document-unsaved" };
 
-/** What the main process sends on the `tikz-edit` channel. */
 export type TikzEditEvent =
   | { type: "source"; id: string; source: string }
   | { type: "ended"; id: string; code: number | null };
@@ -60,12 +37,21 @@ export default class TikzEdit extends ZettlrCommand {
     super(app);
   }
 
-  /** Stops the editor of the session with the id. */
   close(id: string): void {
     this.sessions.close(id);
   }
 
-  /** Starts the external editor on one diagram. */
+  async extract(request: { docPath: string; source: string }): Promise<string | null> {
+    if (!path.isAbsolute(request.docPath))
+      throw new Error("Save the manuscript before extracting a diagram.");
+    const dir = path.dirname(request.docPath);
+    const file = await this._app.windows.saveFile(path.join(dir, "diagram.tikz"));
+    if (file === undefined) return null;
+    if (!/\.(tikz|tikzcd)$/u.test(file)) throw new Error("Choose a .tikz or .tikzcd filename.");
+    await createTextFile(file, request.source);
+    return path.relative(dir, file).split(path.sep).join("/");
+  }
+
   async open(arg: TikzEditOpenRequest): Promise<TikzEditOutcome> {
     const context = {
       editorCommand: this._app.config.get().tikz.visualEditorCommand,

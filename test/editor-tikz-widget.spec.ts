@@ -8,6 +8,7 @@ import { strict as assert } from 'assert';
 import { collectTikzCompilerFindings } from 'source/app/util/tikz-compiler-findings';
 import { __resetTikzRenderMemoForTests, renderTikzFigures } from 'source/common/modules/markdown-editor/renderers/render-tikz';
 import { activeTikzBlock } from 'source/common/modules/markdown-editor/tikz-block';
+import { renderImages } from 'source/common/modules/markdown-editor/renderers/render-images';
 import { requestTikzRender } from 'source/common/modules/markdown-editor/tikz-render-client';
 import { configField, type EditorConfiguration, getDefaultConfig } from 'source/common/modules/markdown-editor/util/configuration';
 
@@ -638,6 +639,35 @@ describe('TikZ editor widgets (issue #14)', function () {
     assert.ok(forceParsing(view, doc.length, 5000));
     await waitFor(() => view.dom.querySelectorAll('.tikz-figure svg').length === 1, 'the centered figure');
     assert.deepEqual(invocations.map(call => call.payload.source), [source]);
+  });
+
+  it('extracts a labeled diagram and keeps its caption and ID at the occurrence', async function () {
+    const config = getDefaultConfig();
+    config.metadata.path = '/work/chapter.md';
+    const doc = 'Introduction.\n\n~~~{#fig:square .tikzcd caption="The square."}\nA & B\n~~~\n';
+    let saved = '';
+    Object.defineProperty(window, 'ipc', { configurable: true, value: {
+      ...window.ipc,
+      invoke: async (_channel: string, msg: {command: string; payload: {source: string}}) => {
+        if (msg.command === 'tikz-extract') {
+          saved = msg.payload.source;
+          return 'figures/the square.tikz';
+        }
+        return { ok: true, html: FIGURE_HTML, svg: SVG_OK, svgPath: '/cache/square.svg', texFontSizePt: 10 };
+      },
+    } });
+    const state = EditorState.create({ doc, extensions: [markdownParser(), configField.init(() => config), renderTikzFigures, renderImages] });
+    const view = new EditorView({ state, parent: document.body });
+    views.push(view);
+    await waitFor(() => view.dom.querySelector('.tikz-rendered') !== null, 'the inline diagram');
+    const button = Array.from(view.dom.querySelectorAll('button')).find(b => b.textContent === 'Extract for reuse');
+    assert.ok(button);
+    button.click();
+    await waitFor(() => view.state.doc.toString().includes('figures/the%20square.tikz'), 'the extracted occurrence');
+    assert.equal(saved, '\\begin{tikzcd}\nA & B\n\\end{tikzcd}\n');
+    assert.equal(view.state.doc.toString(), 'Introduction.\n\n![The square.](figures/the%20square.tikz){#fig:square}\n');
+    await waitFor(() => Boolean(view.dom.querySelector('figure.image-preview img[src^="data:image/svg+xml"]')), 'the captioned shared image');
+    assert.equal(view.dom.querySelector('figure.image-preview figcaption')?.textContent, 'The square.');
   });
 
   it('renders a standalone \\input with a .tikz or .tikzcd extension as a raw figure widget', async function () {

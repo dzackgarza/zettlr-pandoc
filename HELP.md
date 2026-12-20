@@ -139,6 +139,7 @@ A \arrow[r, "f"] & B
 ````
 
 A shared diagram file is included with `\input{diagrams/example.tikz}`.
+In a saved manuscript, choose **Extract for reuse** on an inline diagram and name the shared file. To caption and label an occurrence, write `![The universal family.](figures/family.tikz){#fig:family}`.
 For formulas containing diagrams and for centered file inputs, see [TikZ figure policy](https://github.com/dzackgarza/pandoc-config/blob/main/POLICY_INDEX.md#tikz-figures).
 
 ## Equations

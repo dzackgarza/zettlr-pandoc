@@ -1,18 +1,3 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        Command loader
- * CVM-Role:        Utility Function
- * Maintainer:      Hendrik Erz
- * License:         GNU GPL v3
- *
- * Description:     This file simply imports all commands, and exports them in
- *                  a unified object for easy instantiation by zettlr.ts.
- *
- * END HEADER
- */
-
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import type {
@@ -120,16 +105,6 @@ import WorkspaceEditCommand from "./workspace-edit";
 import WorkspaceSort from "./ws-sort";
 import type ZettlrCommand from "./zettlr-command";
 
-/**
- * The wire contract of the 'application' ipc channel: every command that
- * CommandProvider.run() runs, with its payload and the response that running
- * it resolves to. This map is the single owner of the channel's request AND
- * response shape. The renderer's invoke type is composed from it, and the
- * handler map of CommandProvider (`ApplicationHandlers`) has one handler for
- * each command, so a wrong command, payload or response fails to compile at
- * the call site and at the handler. A new command goes here and into the
- * handler map.
- */
 export type ApplicationIPCContract = {
   "list-workspace-lint": {
     request: { payload: ListProblemsRequest };
@@ -139,24 +114,18 @@ export type ApplicationIPCContract = {
     request: { payload: ApplyProblemFixRequest };
     response: FixAllOutcome;
   };
-  // Applies the proposal that the main process sent to the window
-  // (`CommandProvider.propose`), and answers true when each document has
-  // the edit on disk. A conflict, a failed write and a refused save reject.
   "apply-workspace-edit": {
     request: { payload: { id: string } };
     response: boolean;
   };
-  // Drops a proposal that the author did not apply.
   "discard-workspace-edit": {
     request: { payload: { id: string } };
     response: undefined;
   };
-  // False when the rule was ignored before.
   "add-language-tool-ignore-rule": {
     request: { payload: LanguageToolIgnoredRuleEntry };
     response: boolean;
   };
-  // Counts one more finished pomodoro in the statistics.
   "add-pomodoro": {
     request: { payload?: undefined };
     response: undefined;
@@ -173,7 +142,6 @@ export type ApplicationIPCContract = {
     request: { payload: DirBindQuartoManifestAPI };
     response: DirBindQuartoManifestOutcome;
   };
-  // False when the author did not confirm or a document stayed open.
   "dir-delete": {
     request: { payload: { path: string } };
     response: boolean;
@@ -186,7 +154,6 @@ export type ApplicationIPCContract = {
     request: { payload: { path: string } };
     response: undefined;
   };
-  // False when a profile did not export; an error window names each cause.
   "dir-project-export": {
     request: { payload: string };
     response: boolean;
@@ -215,7 +182,6 @@ export type ApplicationIPCContract = {
     request: { payload: FindFileAndReturnMetadataRequest };
     response: FindFileAndReturnMetadataResult;
   };
-  // False when the author did not confirm or the document stayed open.
   "file-delete": {
     request: { payload: { path: string } };
     response: boolean;
@@ -248,36 +214,26 @@ export type ApplicationIPCContract = {
     request: { payload: FormatDocumentRequest };
     response: FormatResult;
   };
-  // Answered in the handler map: enumDictFiles().map(elem => elem.tag).
   "get-available-dictionaries": {
     request: { payload?: undefined };
     response: string[];
   };
-  // Answered in the handler map: enumLangFiles().map(elem => elem.tag).
   "get-available-languages": {
     request: { payload?: undefined };
     response: string[];
   };
-  // Answered in the handler map: documents.readDocumentText(), Promise<string>.
   "get-document-text": {
     request: { payload: string };
     response: string;
   };
-  // Answered in the handler map: the citation database of the document at the
-  // path, from its buffer text or its file (`documentBibliography`), after
-  // the reads of its libraries ended.
   "get-document-bibliography": {
     request: { payload: string };
     response: CitationDatabase;
   };
-  // Answered in the handler map: the cross-reference system that renders the
-  // document at the path (`documentCrossReferenceSystem`).
   "get-cross-reference-system": {
     request: { payload: string };
     response: CrossReferenceSystem;
   };
-  // Answered in the handler map: Flowmark's TeXstudio command index and the
-  // packages that the `tex` lint context loads (`readTexCommandVocabulary`).
   "tex-command-vocabulary": {
     request: { payload?: undefined };
     response: TexCommandVocabulary;
@@ -286,20 +242,14 @@ export type ApplicationIPCContract = {
     request: { payload: { citekey: string; filePath: string } };
     response: boolean;
   };
-  // Answered in the handler map: the clipboard takes the image of the file that
-  // the URI names. A file that is no image rejects.
   "copy-img-to-clipboard": {
     request: { payload: string };
     response: void;
   };
-  // Answered in the handler map: the desktop opens the path with the
-  // application of its type (`openPath`). A refusal rejects.
   "open-desktop-path": {
     request: { payload: string };
     response: void;
   };
-  // Answered in the handler map: the desktop shows a folder, or the folder of a
-  // file, in its file browser (`revealPath`). A refusal rejects.
   "reveal-path": {
     request: { payload: { path: string } | { uri: string } };
     response: void;
@@ -312,7 +262,6 @@ export type ApplicationIPCContract = {
     request: { payload: string[] };
     response: JustfileListing;
   };
-  // Answered in the handler map: the recently opened and recently edited files.
   "list-recent-files": {
     request: { payload?: undefined };
     response: RecentFiles;
@@ -321,30 +270,22 @@ export type ApplicationIPCContract = {
     request: { payload: { window: ProgrammaticallyOpenableWindows; hash?: string } };
     response: boolean;
   };
-  // Answered in the handler map: opens the file filter dialog in the last
-  // active main window, the one editor of the ignore rules.
   "edit-ignore-rules": {
     request: { payload?: undefined };
     response: boolean;
   };
-  // Answered in the handler map: shows the window, then returns true.
   "open-preferences": {
     request: { payload?: PreferenceNavigationTarget };
     response: boolean;
   };
-  // Answered in the handler map: shows the window and falls through without
-  // returning, so invoke() resolves to undefined.
   "open-project-preferences": {
     request: { payload: string };
     response: undefined;
   };
-  // Answered in the handler map: shows the window, then returns true.
   "open-stats-window": {
     request: { payload?: undefined };
     response: boolean;
   };
-  // Answered in the handler map: launches the laptop's configured terminal
-  // program for this integration and reports an empty string on success.
   "open-terminal-here": {
     request: { payload: string };
     response: string;
@@ -353,8 +294,6 @@ export type ApplicationIPCContract = {
     request: { payload: RunJustRecipeRequest };
     response: string;
   };
-  // Answered in the handler map: shows the window and falls through without
-  // returning, so invoke() resolves to undefined.
   "open-update-window": {
     request: { payload?: undefined };
     response: undefined;
@@ -387,7 +326,6 @@ export type ApplicationIPCContract = {
     request: { payload: QuartoBookEditRequest };
     response: ProjectSettings;
   };
-  // True when a file has the tag; the window then shows the edit.
   "rename-tag": {
     request: { payload: { oldName: string; newName: string } };
     response: boolean;
@@ -436,6 +374,10 @@ export type ApplicationIPCContract = {
     request: { payload: string };
     response: undefined;
   };
+  "tikz-extract": {
+    request: { payload: { docPath: string; source: string } };
+    response: string | null;
+  };
   "tikz-edit-open": {
     request: { payload: TikzEditOpenRequest };
     response: TikzEditOutcome;
@@ -452,7 +394,6 @@ export type ApplicationIPCContract = {
     request: { payload: { path: string; properties: ProjectSettings } };
     response: undefined;
   };
-  // Replaces the words of the user dictionary; false for a payload that is no list.
   "update-user-dictionary": {
     request: { payload: string[] };
     response: boolean;
@@ -461,25 +402,11 @@ export type ApplicationIPCContract = {
 
 export type ApplicationIPCAPI = IPCMessage<ApplicationIPCContract>;
 
-/** A command that a caller runs through `CommandProvider.run`. */
 export type ApplicationCommand = keyof ApplicationIPCContract;
 
-/**
- * The payload of a command, as the contract states it. The handler of the
- * command takes this type, so the contract, the callers and the handler
- * cannot name different fields.
- */
 export type ApplicationPayload<K extends ApplicationCommand> =
   ApplicationIPCContract[K]["request"]["payload"];
 
-/**
- * Commands that a window runs on its own, not on an action of the author: a
- * lint pass, a figure render, a hover preview, a refresh of the Problems view.
- * The caller shows a failure of these in its own place (the tooltip, the
- * figure, the view). A message in the window for each one would repeat with
- * each keystroke or pointer move. The preview of a reference rename is here
- * because its one caller shows each failure of the rename protocol.
- */
 const CALLER_SHOWS_FAILURE: ReadonlySet<string> = new Set([
   "fetch-link-preview",
   "file-find-and-return-meta-data",
@@ -489,19 +416,11 @@ const CALLER_SHOWS_FAILURE: ReadonlySet<string> = new Set([
   "tikz-render",
 ]);
 
-/** The response that the contract declares for a command. */
 export type ApplicationResponse<K extends ApplicationCommand> =
   ApplicationIPCContract[K]["response"];
 
-/** What the handler of a command answers: the response of the contract. */
 export type ApplicationAnswer<K extends ApplicationCommand> = Answer<ApplicationResponse<K>>;
 
-/**
- * The handlers of the `application` channel: one for each command of the
- * contract. A map without a command of the contract, with a command that the
- * contract does not name, or with a handler whose answer is not the response
- * of its command does not compile.
- */
 export type ApplicationHandlers = {
   [K in ApplicationCommand]: (
     payload: ApplicationPayload<K>,
@@ -509,23 +428,12 @@ export type ApplicationHandlers = {
 };
 
 export default class CommandProvider extends ProviderContract {
-  /** The handler of each command of the contract. */
   private readonly _handlers: ApplicationHandlers;
-  /** The commands that the provider made; each one stops at the shutdown. */
   private readonly _commands: Array<Pick<ZettlrCommand, "shutdown">>;
-  /** The errors that a window already shows: a command can run a command. */
   private readonly _shownFailures = new WeakSet<Error>();
-  /**
-   * The window whose renderer started the command that runs. A command that
-   * a command runs has the window of the first one.
-   */
   private readonly _startedBy = new AsyncLocalStorage<WebContents>();
-  /** The proposals that wait for the author, by id. */
   private readonly _proposals = new Map<string, WorkspaceEditProposal>();
 
-  // TODO: Right now this just injects the full service container into the
-  // commands, but it mayt be better to only provide those which are actually
-  // required.
   constructor(private readonly _app: AppServiceContainer) {
     super();
     const addLanguageToolIgnoreRule = new AddLanguageToolIgnoreRule(_app);
@@ -627,7 +535,6 @@ export default class CommandProvider extends ProviderContract {
       "copy-img-to-clipboard": (uri) => {
         const imagePath = filePathOfUri(uri);
         const image = nativeImage.createFromPath(imagePath);
-        // Electron gives an empty image for a file that it cannot read or decode.
         if (image.isEmpty()) {
           throw new Error(trans("%s is not an image that can be copied.", imagePath));
         }
@@ -685,8 +592,6 @@ export default class CommandProvider extends ProviderContract {
       "get-document-bibliography": async (filePath) => {
         const text = await this._app.documents.readDocumentText(filePath);
         const { database } = await documentBibliography(this._app.fsal, filePath, text);
-        // The answer comes after the reads of its libraries, so a window that
-        // renders the citations once renders them from the loaded libraries.
         await this._app.citeproc.loadDatabases(database);
         return database;
       },
@@ -760,6 +665,7 @@ export default class CommandProvider extends ProviderContract {
         tikzEdit.close(sessionId);
       },
       "tikz-edit-open": async (request) => await tikzEdit.open(request),
+      "tikz-extract": async (request) => await tikzEdit.extract(request),
       "tikz-render": async (request) => await tikzRender.run("tikz-render", request),
       "tutorial-open": async () => {
         await tutorialOpen.run("tutorial-open", undefined);
@@ -772,11 +678,6 @@ export default class CommandProvider extends ProviderContract {
         await updateUserDictionary.run("update-user-dictionary", words),
     };
 
-    // Electron types the message of a window as `any`. The call of the
-    // window is typed by the same contract (IpcInvoke), so the message is one
-    // of the channel; `run` examines its command before a handler gets it.
-    // The channel does not go through handleInvokeChannel: main-process code
-    // runs the same handlers through `run`, without an IPC event.
     ipcMain.handle(
       "application",
       async (event, message: InvokeMessage<"application", ApplicationCommand>) => {
@@ -791,18 +692,6 @@ export default class CommandProvider extends ProviderContract {
     );
   }
 
-  /**
-   * Runs a command through the application pipeline. A command that throws
-   * rejects: its caller receives the value of the contract or the error, never
-   * a substitute. Most callers only log a rejection, so one window shows the
-   * cause of each failure once. A command that the contract does not name
-   * rejects with an error that names it.
-   *
-   * @param   {ApplicationCommand}  command  The command to run
-   * @param   {ApplicationPayload}  payload  The payload of the contract
-   *
-   * @return  {Promise<ApplicationAnswer>}  The response of the contract
-   */
   async run<K extends ApplicationCommand>(
     command: K,
     payload: ApplicationPayload<K>,
@@ -825,12 +714,6 @@ export default class CommandProvider extends ProviderContract {
     }
   }
 
-  /**
-   * Sends a failure to the one window that shows it: the window that started
-   * the command. The main window shows the failure of a command that the
-   * application started (a menu item, a second instance) and of a command
-   * whose window is gone.
-   */
   private _showFailure(failure: CommandFailedBroadcast): void {
     const window = this._startingWindow();
     if (window !== undefined) {
@@ -838,11 +721,6 @@ export default class CommandProvider extends ProviderContract {
     }
   }
 
-  /**
-   * The window that answers for the command that runs: the window that
-   * started it, or the main window for a command that the application
-   * started and for a command whose window is gone.
-   */
   private _startingWindow(): WebContents | undefined {
     const candidates = [
       this._startedBy.getStore(),
@@ -853,12 +731,6 @@ export default class CommandProvider extends ProviderContract {
     );
   }
 
-  /**
-   * Shows a proposal in the window that started the command that runs (see
-   * `_startingWindow`). The proposal waits there until the author applies
-   * or discards it (`takeProposal`); it goes away with its window. Nothing
-   * changes before that.
-   */
   propose(proposal: WorkspaceEditProposal): void {
     const window = this._startingWindow();
     if (window === undefined) {
@@ -869,7 +741,6 @@ export default class CommandProvider extends ProviderContract {
     sendIPCMessage(window, WORKSPACE_EDIT_PROPOSAL_CHANNEL, proposal);
   }
 
-  /** The proposal with the id, which no other call can take after this one. */
   takeProposal(id: string): WorkspaceEditProposal {
     const proposal = this._proposals.get(id);
     if (proposal === undefined) {

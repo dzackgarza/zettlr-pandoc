@@ -1,8 +1,13 @@
-
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
+import {
+  formatPandocAttributes,
+  parsePandocAttributes,
+} from "@common/pandoc-util/parse-pandoc-attributes";
 import { reportError } from "@common/util/error-reporting";
 import { sanitizedFragment } from "@common/util/sanitize-html";
+import showToast from "@common/util/show-toast";
+import { rawTikzInput } from "@common/util/tikz-source-blocks";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
 import {
   type TikzSourceBlock,
@@ -302,6 +307,59 @@ class TikzWidget extends WidgetType {
       });
     }
     actions.append(refresh, visual);
+    if (authored !== null && rawTikzInput(this.source) === null && docPath !== "") {
+      const extract = document.createElement("button");
+      extract.type = "button";
+      extract.className = "tikz-figure-action";
+      extract.textContent = "Extract for reuse";
+      extract.onclick = async () => {
+        extract.disabled = true;
+        try {
+          const from = view.posAtDOM(block);
+          const original = view.state.sliceDoc(from, from + this.blockLength);
+          const source =
+            this.kind === "fence" && this.language === "tikzcd"
+              ? "\\begin{tikzcd}\n" + this.source + "\n\\end{tikzcd}\n"
+              : this.source;
+          const file = await window.ipc.invoke("application", {
+            command: "tikz-extract",
+            payload: { docPath, source },
+          });
+          if (file === null) return;
+          if (!block.isConnected)
+            throw new Error("The diagram changed while the file was being saved: " + file);
+          const start = view.posAtDOM(block);
+          if (view.state.sliceDoc(start, start + original.length) !== original)
+            throw new Error("The diagram changed while saving " + file);
+          const info =
+            this.kind === "fence"
+              ? original.split("\n", 1)[0].replace(/^\s*(?:\x60+|~+)\s*/, "")
+              : "";
+          const attrs = parsePandocAttributes(info);
+          attrs.classes = attrs.classes?.filter((c) => c !== "tikz" && c !== "tikzcd");
+          const caption = attrs.properties?.caption ?? "";
+          if (attrs.properties) delete attrs.properties.caption;
+          const metadata = formatPandocAttributes(attrs).trim();
+          const target = file
+            .split("/")
+            .map((s) =>
+              encodeURIComponent(s).replace(/[()]/g, (c) => "%" + c.charCodeAt(0).toString(16)),
+            )
+            .join("/");
+          const insert =
+            caption || metadata || /[{}\n%]/u.test(file)
+              ? "![" + caption + "](" + target + ")" + (metadata ? "{" + metadata + "}" : "")
+              : "\\input{" + file + "}";
+          view.dispatch({ changes: { from: start, to: start + original.length, insert } });
+        } catch (error) {
+          reportError("Could not extract TikZ figure", error);
+          showToast(String(error), "error", 12000);
+        } finally {
+          extract.disabled = false;
+        }
+      };
+      actions.append(extract);
+    }
     elem.append(actions);
     render("use");
 
