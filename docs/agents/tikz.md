@@ -19,8 +19,10 @@ Zettlr starts it on one diagram.
   (`tikzFilterCompatibilityFailure`, §5) and `resolveTikzDataDir` refuse
   another number. The shared parser also accepts the historical standalone
   comment declaration and spacing/CRLF variants. The filter loads no
-  other Lua file. A change of the protocol changes both repositories, and
-  `pandoc-config` lands first: the hosted run clones its `main`. Proof:
+  other Lua file. A change of the protocol changes `pandoc-config`, this
+  repository and Visual TikZ Editor, which pins a release of the package
+  (`packages/tikz-render/README.md`, Consumer releases). `pandoc-config`
+  lands first: the hosted run clones its `main`. Proof:
   `packages/tikz-render/test/tikz-render.spec.ts`.
 - **A render owns its processes and its scratch files.** The pandoc process
   of a render leads a process group; the shell and the TeX that the filter
@@ -39,16 +41,16 @@ Zettlr starts it on one diagram.
   goes before the lint renders that wait. A new caller gives its priority and
   holds no lock of its own. Proof: `test/tikz-compile-bound.spec.ts`.
 - **A figure that was rendered starts no process.** `renderTikz` keeps the
-  HTML of each good render of a source without `\input` in the cache
-  directory and answers the same request from it, before the render turn. A
-  source with an `\input` goes to the filter each time: the filter owns the
-  lookup of the file and the hash of its content, and Zettlr holds no copy
-  of either. A block that is one `\input` of a file beside the document
-  is the exception: `tikzInputFile` (`source/app/util/tikz-input-file.ts`)
-  names that file, as the edit command does, and its content is part of the
-  key. A file that the filter finds in the central figures directory, or
-  that holds an `\input` of its own, goes to the filter. Rebuild reads no
-  stored render. Details:
+  HTML of each good render in the cache directory and answers the same
+  request from it, before the render turn. The filter owns the lookup of an
+  `\input` file, and Zettlr holds no copy of it: the filter writes each step
+  of the lookup to the file that `TIKZ_INPUT_LOOKUPS_FILE` names (each path
+  that it tests, each directory that it lists, each file that it reads with
+  the SHA-1 of the content), and `renderTikz` keeps that record beside the
+  HTML. A stored render is used only while each step still has the same
+  result, so a changed file, and a new file that the filter would find
+  first, each start a render. The directory given as `FIGURES_SOURCE_DIR`
+  is part of the key. Rebuild reads no stored render. Details:
   `packages/tikz-render/README.md`. Proof:
   `packages/tikz-render/test/tikz-render.spec.ts`.
 - **Markdown detection stays in Zettlr:** `markdown-editor/tikz-block.ts` and

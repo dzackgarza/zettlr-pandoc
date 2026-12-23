@@ -18,7 +18,6 @@ import {
 import { renderTikz, type TikzRenderConfig } from "@dzack/tikz-render/tikz-render";
 import type { WorkspaceReferenceState } from "@providers/references/reference-index";
 import { collectTikzCompilerFindings } from "./tikz-compiler-findings";
-import { tikzInputFile } from "./tikz-input-file";
 
 export interface FlowmarkLintContextSource {
   homeDirectory: string;
@@ -198,12 +197,7 @@ export async function buildFlowmarkLintContext(
   const tikzCompileDiagnostics = await collectTikzCompilerFindings(
     text,
     documentPath,
-    async (request) =>
-      await renderTikz(
-        { ...request, inputFile: tikzInputFile(request.source, request.docPath) },
-        source.tikzRenderConfig,
-        "background",
-      ),
+    async (request) => await renderTikz(request, source.tikzRenderConfig, "background"),
   );
 
   return {

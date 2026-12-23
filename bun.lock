@@ -164,7 +164,7 @@
     },
     "packages/external-process": {
       "name": "@dzack/external-process",
-      "version": "0.2.0",
+      "version": "0.3.0",
     },
     "packages/pandoc-editor": {
       "name": "@dzack/pandoc-editor",
@@ -210,12 +210,13 @@
     },
     "packages/tikz-render": {
       "name": "@dzack/tikz-render",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@dzack/external-process": "workspace:*",
         "async-mutex": "^0.5.0",
         "viewerjs": "1.14.0",
         "vue": "^3.5.43",
+        "zod": "^4.6.5",
       },
     },
   },

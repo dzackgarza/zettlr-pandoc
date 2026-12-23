@@ -1,6 +1,6 @@
 {
   "name": "@dzack/tikz-render",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "license": "GPL-3.0",
   "exports": {
@@ -11,7 +11,8 @@
     "viewerjs": "1.14.0",
     "vue": "^3.5.43",
     "async-mutex": "^0.5.0",
-    "@dzack/external-process": "workspace:*"
+    "@dzack/external-process": "workspace:*",
+    "zod": "^4.6.5"
   },
   "files": [
     "src",

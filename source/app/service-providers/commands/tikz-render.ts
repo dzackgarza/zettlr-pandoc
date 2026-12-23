@@ -6,7 +6,6 @@ import {
 import { app } from "electron";
 import { type AppServiceContainer } from "../../app-service-container";
 import { resolveTikzRenderConfig } from "../../util/resolve-tikz-render-config";
-import { tikzInputFile } from "../../util/tikz-input-file";
 import ZettlrCommand from "./zettlr-command";
 
 export default class TikzRender extends ZettlrCommand {
@@ -18,7 +17,7 @@ export default class TikzRender extends ZettlrCommand {
     const config = this._app.config.get().tikz;
 
     return await renderTikz(
-      { ...arg, inputFile: tikzInputFile(arg.source, arg.docPath) },
+      arg,
       resolveTikzRenderConfig(
         config.dataDir,
         config.figuresDir,

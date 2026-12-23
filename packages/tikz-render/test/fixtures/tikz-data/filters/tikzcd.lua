@@ -1,4 +1,4 @@
-local ZETTLR_TIKZ_RENDER_PROTOCOL = 3
+local ZETTLR_TIKZ_RENDER_PROTOCOL = 4
 local system = require 'pandoc.system'
 local pandoc_dir_env = os.getenv("PANDOC_DIR")
 assert(pandoc_dir_env and pandoc_dir_env ~= "",
@@ -19,6 +19,16 @@ end
 local pandoc_dir = os.getenv("PANDOC_DIR")
 local figures_dir = os.getenv("FIGURES_DIR") or (pandoc_dir .. "/figures")
 local svg_dir = os.getenv("SVG_DIR")
+local lookups_file = os.getenv("TIKZ_INPUT_LOOKUPS_FILE")
+
+local function record_lookup(entry)
+  if not lookups_file or lookups_file == "" then
+    return
+  end
+  local file = assert(io.open(lookups_file, "a"))
+  file:write(pandoc.json.encode(entry), "\n")
+  file:close()
+end
 
 local function figure_template()
   local template_path = os.getenv("FIGURE_TEMPLATE_FILE")
@@ -157,6 +167,7 @@ end
 
 local function try_open_file(candidate)
   local f = io.open(candidate, "r")
+  record_lookup({ lookup = "file", path = candidate, exists = f ~= nil })
   if f then
     f:close()
     return candidate
@@ -202,6 +213,12 @@ local function find_input_file(filename, base_dir, figures_dir)
     for _, parent_name in ipairs({"tikz", "tikzcd", ""}) do
       local search_root = parent_name ~= "" and (figures_dir .. "/" .. parent_name) or figures_dir
       local ok, entries = pcall(pandoc.system.list_directory, search_root)
+      record_lookup({
+        lookup = "directory",
+        path = search_root,
+        exists = ok,
+        entries = ok and table.concat(entries, "/") or "",
+      })
       if ok and entries then
         for _, entry in ipairs(entries) do
           local candidate = search_root .. "/" .. entry .. "/" .. sub_filename
@@ -239,6 +256,7 @@ local function resolve_inputs(text, base_dir, depth)
 
     local content = file:read("*a")
     file:close()
+    record_lookup({ lookup = "read", path = full_path, sha1 = pandoc.sha1(content) })
     return resolve_inputs(content, base_dir, depth + 1)
   end)
 end

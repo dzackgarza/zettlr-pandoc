@@ -6,11 +6,12 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
+import { z } from "zod";
 import { maskTexComments, texCommandDeclarationEntries } from "./tex-command-declarations";
 
 const TIKZ_FILTER = "filters/tikzcd.lua";
 
-export const TIKZ_RENDER_PROTOCOL = 3;
+export const TIKZ_RENDER_PROTOCOL = 4;
 const TIKZ_RENDER_PROTOCOL_LINE_RE =
   /^(?:local|--) ZETTLR_TIKZ_RENDER_PROTOCOL[ \t]*=[ \t]*(\d+)[ \t]*\r?$/m;
 
@@ -259,7 +260,6 @@ export interface TikzRenderRequest {
   language: "tikz" | "tikzcd";
   docPath: string;
   cachePolicy?: "use" | "refresh";
-  inputFile?: string;
 }
 
 export interface TikzRenderConfig {
@@ -343,31 +343,77 @@ process.on("exit", () => {
 
 const renderTurns = new Semaphore(1);
 
+function figuresSourceDir(config: TikzRenderConfig): string {
+  return (
+    config.figuresSourceDir ??
+    config.env.FIGURES_SOURCE_DIR ??
+    path.join(path.dirname(path.dirname(config.templatePath)), "figures")
+  );
+}
+
 function storedRenderPath(
   request: TikzRenderRequest,
   config: TikzRenderConfig,
   renderContextHash: string,
-): string | undefined {
-  let input = "";
-  if (request.inputFile === undefined) {
-    if (request.source.includes("\\input")) {
-      return undefined;
-    }
-  } else {
-    if (!existsSync(request.inputFile)) {
-      return undefined;
-    }
-    input = readFileSync(request.inputFile, "utf8");
-    if (input.includes("\\input")) {
-      return undefined;
-    }
-  }
+): string {
   const key = createHash("sha1")
     .update(
-      `${TIKZ_RENDER_PROTOCOL}\0${request.kind}\0${request.language}\0${path.dirname(request.docPath)}\0${request.source}\0${input}\0${renderContextHash}`,
+      `${TIKZ_RENDER_PROTOCOL}\0${request.kind}\0${request.language}\0${path.dirname(request.docPath)}\0${request.source}\0${figuresSourceDir(config)}\0${renderContextHash}`,
     )
     .digest("hex");
   return path.join(config.cacheDir, `render-${key}.html`);
+}
+
+function storedLookupsPath(storedPath: string): string {
+  return storedPath.replace(/\.html$/u, ".lookups.jsonl");
+}
+
+const inputLookupSchema = z.discriminatedUnion("lookup", [
+  z.object({ lookup: z.literal("file"), path: z.string(), exists: z.boolean() }),
+  z.object({
+    lookup: z.literal("directory"),
+    path: z.string(),
+    exists: z.boolean(),
+    entries: z.string(),
+  }),
+  z.object({ lookup: z.literal("read"), path: z.string(), sha1: z.string() }),
+]);
+
+type InputLookup = z.infer<typeof inputLookupSchema>;
+
+function inputLookupHolds(lookup: InputLookup): boolean {
+  const found = statSync(lookup.path, { throwIfNoEntry: false });
+  if (lookup.lookup === "file") {
+    return (found?.isFile() ?? false) === lookup.exists;
+  }
+  if (lookup.lookup === "read") {
+    return (
+      found?.isFile() === true &&
+      createHash("sha1").update(readFileSync(lookup.path)).digest("hex") === lookup.sha1
+    );
+  }
+  if (found?.isDirectory() !== true) {
+    return !lookup.exists;
+  }
+  const recorded = lookup.entries === "" ? [] : lookup.entries.split("/");
+  const entries = new Set(readdirSync(lookup.path));
+  return (
+    lookup.exists &&
+    recorded.length === entries.size &&
+    recorded.every((entry) => entries.has(entry))
+  );
+}
+
+async function storedRender(storedPath: string): Promise<string | undefined> {
+  const lookupsPath = storedLookupsPath(storedPath);
+  if (!existsSync(storedPath) || !existsSync(lookupsPath)) {
+    return undefined;
+  }
+  const lookups = (await readFile(lookupsPath, "utf8"))
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => inputLookupSchema.parse(JSON.parse(line)));
+  return lookups.every(inputLookupHolds) ? await readFile(storedPath, "utf8") : undefined;
 }
 
 async function figureFromHtml(
@@ -403,13 +449,9 @@ export async function renderTikz(
 ): Promise<TikzRenderResult> {
   const renderContextHash = tikzTemplateDependencyHash(config.templatePath);
   const storedPath = storedRenderPath(request, config, renderContextHash);
-  if (storedPath !== undefined && request.cachePolicy !== "refresh" && existsSync(storedPath)) {
-    const stored = await figureFromHtml(
-      await readFile(storedPath, "utf8"),
-      request,
-      config,
-      renderContextHash,
-    );
+  const storedHtml = request.cachePolicy === "refresh" ? undefined : await storedRender(storedPath);
+  if (storedHtml !== undefined) {
+    const stored = await figureFromHtml(storedHtml, request, config, renderContextHash);
     if (stored === undefined) {
       throw new Error(
         `The stored TikZ render ${storedPath} holds no figure. Rebuild the figure to replace it.`,
@@ -417,22 +459,28 @@ export async function renderTikz(
     }
     return stored;
   }
-  const result = await renderTurns.runExclusive(
+  const { result, lookups } = await renderTurns.runExclusive(
     async () => await renderOneFigure(request, config, renderContextHash),
     1,
     RENDER_PRIORITY[priority],
   );
-  if (result.ok && storedPath !== undefined) {
+  if (result.ok) {
+    await writeFile(storedLookupsPath(storedPath), lookups);
     await writeFile(storedPath, result.html);
   }
   return result;
+}
+
+interface FigureRender {
+  result: TikzRenderResult;
+  lookups: string;
 }
 
 async function renderOneFigure(
   request: TikzRenderRequest,
   config: TikzRenderConfig,
   renderContextHash: string,
-): Promise<TikzRenderResult> {
+): Promise<FigureRender> {
   const env = config.env;
 
   const missing: string[] = [];
@@ -454,16 +502,19 @@ async function renderOneFigure(
             : undefined
         : undefined;
     return {
-      ok: false,
-      kind: "toolchain-probe-failed",
-      tool,
-      cause: describeProbe(tool, probe),
-      probe,
-      code,
+      result: {
+        ok: false,
+        kind: "toolchain-probe-failed",
+        tool,
+        cause: describeProbe(tool, probe),
+        probe,
+        code,
+      },
+      lookups: "",
     };
   }
   if (missing.length > 0) {
-    return { ok: false, kind: "missing-tools", missing };
+    return { result: { ok: false, kind: "missing-tools", missing }, lookups: "" };
   }
 
   await mkdir(config.cacheDir, { recursive: true });
@@ -478,23 +529,23 @@ async function renderOneFigure(
   const filterPath = path.join(config.tikzAssetDir, "filters/tikzcd.lua");
   const scratchDir = await mkdtemp(path.join(tmpdir(), "tikz-render-"));
   activeScratchDirs.add(scratchDir);
+  const lookupsFile = path.join(scratchDir, "input-lookups.jsonl");
   const renderEnv: NodeJS.ProcessEnv = {
     ...env,
     TMPDIR: scratchDir,
     PANDOC_DIR: config.tikzAssetDir,
     FIGURE_TEMPLATE_FILE: config.templatePath,
     FIGURE_STYLES_DIR: path.join(path.dirname(path.dirname(config.templatePath)), "styles"),
-    FIGURES_SOURCE_DIR:
-      config.figuresSourceDir ??
-      env.FIGURES_SOURCE_DIR ??
-      path.join(path.dirname(path.dirname(config.templatePath)), "figures"),
+    FIGURES_SOURCE_DIR: figuresSourceDir(config),
     SVG_DIR: config.cacheDir,
     FIGURES_DIR: config.cacheDir,
     PANDOC_DOC_PATH: request.docPath,
     TIKZ_RENDER_CONTEXT_HASH: renderContextHash,
     TIKZ_FORCE_REBUILD: request.cachePolicy === "refresh" ? "1" : "0",
+    TIKZ_INPUT_LOOKUPS_FILE: lookupsFile,
   };
 
+  let lookups = "";
   const outcome = await runProcess({
     command: "pandoc",
     args: ["-f", "markdown", "-t", "html", "--lua-filter", filterPath],
@@ -502,10 +553,15 @@ async function renderOneFigure(
     input: markdown,
     timeLimitMs: config.timeoutMs,
     waitForGroup: true,
-  }).finally(async () => {
-    activeScratchDirs.delete(scratchDir);
-    await rm(scratchDir, { recursive: true });
-  });
+  })
+    .then(async (ended) => {
+      lookups = existsSync(lookupsFile) ? await readFile(lookupsFile, "utf8") : "";
+      return ended;
+    })
+    .finally(async () => {
+      activeScratchDirs.delete(scratchDir);
+      await rm(scratchDir, { recursive: true });
+    });
 
   if (outcome.ended === "not-started") {
     throw new Error(`tikz-render: ${describeOutcome("pandoc", outcome)}`);
@@ -513,15 +569,26 @@ async function renderOneFigure(
 
   if (outcome.ended === "timeout") {
     return {
-      ok: false,
-      kind: "render-timeout",
-      timeoutMs: config.timeoutMs,
-      log: outcome.stderr,
+      result: {
+        ok: false,
+        kind: "render-timeout",
+        timeoutMs: config.timeoutMs,
+        log: outcome.stderr,
+      },
+      lookups,
     };
   }
 
   if (outcome.ended === "signal") {
-    return { ok: false, kind: "render-terminated", signal: outcome.signal, log: outcome.stderr };
+    return {
+      result: {
+        ok: false,
+        kind: "render-terminated",
+        signal: outcome.signal,
+        log: outcome.stderr,
+      },
+      lookups,
+    };
   }
 
   const errors: TikzCompileError[] = [];
@@ -538,19 +605,20 @@ async function renderOneFigure(
   }
 
   if (errors.length > 0) {
-    return { ok: false, kind: "compile-error", errors, log: outcome.stderr };
+    return { result: { ok: false, kind: "compile-error", errors, log: outcome.stderr }, lookups };
   }
 
   if (outcome.code !== 0) {
-    return { ok: false, kind: "pandoc-error", log: outcome.stderr };
+    return { result: { ok: false, kind: "pandoc-error", log: outcome.stderr }, lookups };
   }
 
-  return (
-    (await figureFromHtml(outcome.stdout, request, config, renderContextHash)) ?? {
+  return {
+    result: (await figureFromHtml(outcome.stdout, request, config, renderContextHash)) ?? {
       ok: false,
       kind: "compile-error",
       errors: [],
       log: outcome.stderr,
-    }
-  );
+    },
+    lookups,
+  };
 }

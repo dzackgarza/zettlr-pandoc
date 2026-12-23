@@ -67,19 +67,22 @@ process and no file in the temporary directory.
   the HTML is a `compile-error`. The path of the lightbox SVG holds a hash
   of the SVG, so a figure that a rebuild changed reaches a viewer that
   shows the old one.
-- **Stored renders.** A render of a figure whose source holds no `\input`
-  writes the HTML of the filter to `render-<key>.html` in `cacheDir`. The
-  key holds the protocol number, the kind, the language, the directory of
-  `docPath`, the source and the hash of the template graph. A later request
-  with the same key gets its result from that file: it starts no process and
-  does not wait for a render turn. `cachePolicy: 'refresh'` reads no stored
-  render and replaces it. A source that holds an `\input` goes to the
-  filter each time, because the filter alone resolves the file and reads
-  its content; the package does not copy that lookup. The one exception is
-  a request with `inputFile`: the caller says that the source is one
-  `\input` and names its file. When that file is there and holds no
-  `\input` of its own, its content is part of the key, so the stored
-  render is used until the file changes.
+- **Stored renders.** A good render writes the HTML of the filter to
+  `render-<key>.html` in `cacheDir`, and the lookup record of the filter to
+  `render-<key>.lookups.jsonl`. The key holds the protocol number, the kind,
+  the language, the directory of `docPath`, the source, the figures source
+  directory and the hash of the template graph. The record is what the
+  filter wrote to `TIKZ_INPUT_LOOKUPS_FILE` during the render, one JSON
+  object in each line: `file` (a path that the filter tested, and whether a
+  file was there), `directory` (a directory that it listed, whether it was
+  there, and its entries joined with `/`; their order has no meaning) and
+  `read` (an input file that it read, with the SHA-1 of that content). A
+  source without an `\input` has an empty record. A later request with the
+  same key gets its result from the stored HTML when each step of the
+  record still has the same result: it starts no process and does not wait
+  for a render turn. The package puts no hash of its own into the record,
+  so a file that changes while its figure compiles does not match it.
+  `cachePolicy: 'refresh'` reads no stored render and replaces it.
 - **Scratch directories.** Each render has a temporary directory of its
   own, which the render removes. At the exit of the application the package
   removes each directory of a render that did not end; the exit listener of

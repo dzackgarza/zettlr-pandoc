@@ -502,7 +502,6 @@ describe("TikZ render service (issue #14)", function () {
       kind: "raw",
       language: "tikz",
       docPath: path.join(workDir, "test.md"),
-      inputFile,
     } as const;
     const config = {
       tikzAssetDir: TIKZ_ASSET_DIR,
@@ -565,6 +564,8 @@ describe("TikZ render service (issue #14)", function () {
     };
     try {
       await mkdir(path.dirname(centralFile), { recursive: true });
+      await mkdir(path.join(centralFiguresDir, "tikz", "another-subfolder"));
+      await mkdir(path.join(centralFiguresDir, "tikz", "zz-subfolder"));
       await writeFile(centralFile, picture("(0,0) -- (1,1)"));
       const first = await renderTikz(request, config, "preview");
       if (!toolchainPresent) {
@@ -656,10 +657,12 @@ describe("TikZ render service (issue #14)", function () {
     if (!toolchainPresent) this.skip();
     const sessionBin = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-session-"));
     try {
-      await writeFile(
-        path.join(sessionBin, "diagram.tikz"),
-        "\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n",
-      );
+      for (let render = 0; render < 3; render++) {
+        await writeFile(
+          path.join(sessionBin, `diagram-${render}.tikz`),
+          "\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n",
+        );
+      }
       const docPath = path.join(sessionBin, "test.md");
       const config = {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -673,7 +676,12 @@ describe("TikZ render service (issue #14)", function () {
         for (let render = 0; render < 3; render++) {
           results.push(
             await renderTikz(
-              { source: "\\input{diagram.tikz}", kind: "raw", language: "tikz", docPath },
+              {
+                source: `\\input{diagram-${render}.tikz}`,
+                kind: "raw",
+                language: "tikz",
+                docPath,
+              },
               config,
               "preview",
             ),
@@ -1381,7 +1389,7 @@ describe("TikZ render service (issue #14)", function () {
     await mkdir(path.join(configuredDir, "filters"), { recursive: true });
     await writeFile(
       path.join(configuredDir, "filters/tikzcd.lua"),
-      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 3\nreturn {}\n",
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4\nreturn {}\n",
     );
 
     assert.strictEqual(
@@ -1396,16 +1404,16 @@ describe("TikZ render service (issue #14)", function () {
     await mkdir(path.join(configuredDir, "filters"), { recursive: true });
     const filter = path.join(configuredDir, "filters", "tikzcd.lua");
     for (const declaration of [
-      "-- ZETTLR_TIKZ_RENDER_PROTOCOL=3",
-      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 3",
-      "local ZETTLR_TIKZ_RENDER_PROTOCOL\t=\t3  ",
+      "-- ZETTLR_TIKZ_RENDER_PROTOCOL=4",
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4",
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL\t=\t4  ",
     ]) {
       await writeFile(filter, "-- filter\r\n" + declaration + "\r\nreturn {}\r\n");
       assert.equal(resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")), configuredDir);
-      await writeFile(filter, declaration.replace(/3(\s*)$/, "4$1") + "\r\n");
+      await writeFile(filter, declaration.replace(/4(\s*)$/, "5$1") + "\r\n");
       assert.throws(
         () => resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
-        /protocol 4.*protocol 3/,
+        /protocol 5.*protocol 4/,
       );
     }
   });
@@ -1417,7 +1425,7 @@ describe("TikZ render service (issue #14)", function () {
     await mkdir(path.join(userPandocDir, "templates"), { recursive: true });
     await writeFile(
       path.join(userPandocDir, "filters/tikzcd.lua"),
-      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 3\nreturn {}\n",
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4\nreturn {}\n",
     );
     await writeFile(
       path.join(userPandocDir, "templates/standalone-tikz.tex"),
