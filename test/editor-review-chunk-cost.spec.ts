@@ -19,6 +19,7 @@ import {
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
 import { mapSuggestionThroughChanges } from "source/common/util/review-suggestion-anchors";
+import { withParserTimePassed, withParserTimeStopped } from "./parser-clock";
 
 class MathMarker extends WidgetType {
   constructor(readonly source: string) {
@@ -108,7 +109,9 @@ describe("A review with many chunks", function () {
     decorations: number;
   }
 
-  function typedCharacterCost(every: number): TypedCharacterCost {
+  type ParserTime = <T>(run: () => T) => T;
+
+  function typedCharacterCost(every: number, withParserTime: ParserTime): TypedCharacterCost {
     const doc = paragraphs(PARAGRAPHS);
     let made = 0;
     const counted = renderBlockWidgets(
@@ -133,18 +136,27 @@ describe("A review with many chunks", function () {
     );
     const position = farFromEachChunk(doc);
     made = 0;
-    const typed = state.update({
-      changes: { from: position, insert: "x" },
-      selection: { anchor: position + 1 },
-    }).state;
+    const typed = withParserTime(
+      () =>
+        state.update({
+          changes: { from: position, insert: "x" },
+          selection: { anchor: position + 1 },
+        }).state,
+    );
     return { widgets: made, decorations: newDecorations(state, typed) };
   }
 
-  it("costs the same for a typed character far from each chunk with two and with a thousand chunks", function () {
-    const few = typedCharacterCost(PARAGRAPHS / 2);
-    const many = typedCharacterCost(2);
-    assert.deepEqual(many, few);
-  });
+  const parserTimes: ReadonlyArray<[string, ParserTime]> = [
+    ["ends its work in the edit", withParserTimeStopped],
+    ["is behind after the edit", withParserTimePassed],
+  ];
+  for (const [parser, withParserTime] of parserTimes) {
+    it(`costs the same for a typed character far from each chunk with two and with a thousand chunks when the parser ${parser}`, function () {
+      const few = typedCharacterCost(PARAGRAPHS / 2, withParserTime);
+      const many = typedCharacterCost(2, withParserTime);
+      assert.deepEqual(many, few);
+    });
+  }
 
   async function broadcastCost(every: number): Promise<number> {
     const path = "/tmp/review-chunk-cost.md";

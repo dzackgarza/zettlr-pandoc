@@ -49,7 +49,7 @@ from the tree follows the tree:
   decorate it, so the later tree decorates it.
 
 Proof: `test/editor-incremental-rendering.spec.ts`. `withParserTimePassed`
-of that file sets the clock of the parser, so the parser stops after one
+of `test/parser-clock.ts` sets the clock of the parser, so the parser stops after one
 step; "... when the parser is behind after each edit" compares an edited
 editor with a new one for each renderer of the production set, and a new
 renderer is covered by it. A spec that counts the work of an edit makes

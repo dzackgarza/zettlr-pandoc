@@ -192,8 +192,25 @@ async function startedProcesses(work: () => Promise<void>): Promise<string[][]> 
   return started.map((child) => child.spawnargs);
 }
 
-function newTemporaryEntries(before: ReadonlySet<string>): string[] {
-  return readdirSync(tmpdir()).filter((entry) => !before.has(entry));
+interface OwnTemporaryDirectory {
+  entries: () => string[];
+  leave: () => Promise<void>;
+}
+
+async function enterOwnTemporaryDirectory(): Promise<OwnTemporaryDirectory> {
+  const outer = process.env.TMPDIR;
+  if (outer === undefined) {
+    throw new Error("The run has no TMPDIR");
+  }
+  const own = await mkdtemp(path.join(outer, "zettlr-tikz-scratch-"));
+  process.env.TMPDIR = own;
+  return {
+    entries: () => readdirSync(own),
+    leave: async () => {
+      process.env.TMPDIR = outer;
+      await rm(own, { recursive: true, force: true });
+    },
+  };
 }
 
 interface MarkedProcess {
@@ -1189,62 +1206,66 @@ describe("TikZ render service (issue #14)", function () {
       return;
     }
 
-    const temporaryBefore = new Set(readdirSync(tmpdir()));
-    const runningBefore = new Set(filterProcessPids());
-    const pending = renderTikz(
-      {
-        source: uncachedTikzcd("A \\arrow[r] & B"),
-        kind: "raw",
-        language: "tikzcd",
-        docPath: NO_DOC_PATH,
-      },
-      {
-        tikzAssetDir: TIKZ_ASSET_DIR,
-        timeoutMs: TIME_LIMIT_MS,
-        templatePath: TIKZ_TEMPLATE,
-        cacheDir,
-        env: process.env,
-      },
-      "preview",
-    );
-
-    let signalled = 0;
-    for (let round = 0; round < 2000 && signalled === 0; round++) {
-      for (const pid of filterProcessPids().filter((pid) => !runningBefore.has(pid))) {
-        process.kill(pid, "SIGTERM");
-        signalled++;
-      }
-      if (signalled === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-    }
-    assert.ok(
-      signalled > 0,
-      "the render must actually spawn a pandoc process for this proof to mean anything",
-    );
-
-    const result = await pending;
-
-    assert.deepStrictEqual(
-      newTemporaryEntries(temporaryBefore),
-      [],
-      "the scratch files of the stopped render are gone",
-    );
-
-    assert.ok(!result.ok, "a killed render never produced a figure");
-    if (!result.ok) {
-      assert.strictEqual(
-        result.kind,
-        "render-terminated",
-        `a signal kill is its own outcome, got ${JSON.stringify(result).slice(0, 400)}`,
+    const temporary = await enterOwnTemporaryDirectory();
+    try {
+      const runningBefore = new Set(filterProcessPids());
+      const pending = renderTikz(
+        {
+          source: uncachedTikzcd("A \\arrow[r] & B"),
+          kind: "raw",
+          language: "tikzcd",
+          docPath: NO_DOC_PATH,
+        },
+        {
+          tikzAssetDir: TIKZ_ASSET_DIR,
+          timeoutMs: TIME_LIMIT_MS,
+          templatePath: TIKZ_TEMPLATE,
+          cacheDir,
+          env: process.env,
+        },
+        "preview",
       );
-      if (result.kind === "render-terminated") {
-        assert.strictEqual(
-          result.signal,
-          "SIGTERM",
-          "the signal that ended the render is carried, not discarded",
-        );
+
+      let signalled = 0;
+      for (let round = 0; round < 2000 && signalled === 0; round++) {
+        for (const pid of filterProcessPids().filter((pid) => !runningBefore.has(pid))) {
+          process.kill(pid, "SIGTERM");
+          signalled++;
+        }
+        if (signalled === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
       }
+      assert.ok(
+        signalled > 0,
+        "the render must actually spawn a pandoc process for this proof to mean anything",
+      );
+
+      const result = await pending;
+
+      assert.deepStrictEqual(
+        temporary.entries(),
+        [],
+        "the scratch files of the stopped render are gone",
+      );
+
+      assert.ok(!result.ok, "a killed render never produced a figure");
+      if (!result.ok) {
+        assert.strictEqual(
+          result.kind,
+          "render-terminated",
+          `a signal kill is its own outcome, got ${JSON.stringify(result).slice(0, 400)}`,
+        );
+        if (result.kind === "render-terminated") {
+          assert.strictEqual(
+            result.signal,
+            "SIGTERM",
+            "the signal that ended the render is carried, not discarded",
+          );
+        }
+      }
+    } finally {
+      await temporary.leave();
     }
   });
   it("uses an explicitly configured TikZ data directory", async function () {
@@ -1334,13 +1355,13 @@ describe("TikZ render process lifetime (issue #208)", function () {
   let marker: string;
   let markerValue: string;
   let cacheDir: string;
-  let temporaryBefore: Set<string>;
+  let temporary: OwnTemporaryDirectory;
 
   beforeEach(async function () {
     markerValue = randomBytes(8).toString("hex");
     marker = `${MARKER_NAME}=${markerValue}`;
     cacheDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-lifetime-"));
-    temporaryBefore = new Set(readdirSync(tmpdir()));
+    temporary = await enterOwnTemporaryDirectory();
   });
 
   afterEach(async function () {
@@ -1348,9 +1369,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
     if (left.length > 0) {
       spawnSync("kill", ["-KILL", ...left]);
     }
-    for (const entry of newTemporaryEntries(temporaryBefore)) {
-      await rm(path.join(tmpdir(), entry), { recursive: true, force: true });
-    }
+    await temporary.leave();
     await rm(cacheDir, { recursive: true, force: true });
   });
 
@@ -1399,7 +1418,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
         limit:
           result?.ok === false && result.kind === "render-timeout" ? result.timeoutMs : undefined,
         processes: commandsWithMarker(marker),
-        temporaryEntries: newTemporaryEntries(temporaryBefore),
+        temporaryEntries: temporary.entries(),
       },
       { outcome: "render-timeout", limit: 5000, processes: [], temporaryEntries: [] },
     );
@@ -1452,7 +1471,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
         signal:
           result?.ok === false && result.kind === "render-terminated" ? result.signal : undefined,
         processes: commandsWithMarker(marker),
-        temporaryEntries: newTemporaryEntries(temporaryBefore),
+        temporaryEntries: temporary.entries(),
       },
       { outcome: "render-terminated", signal: "SIGTERM", processes: [], temporaryEntries: [] },
     );
@@ -1529,7 +1548,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
       {
         exitCode,
         processes: await survivingCommands(marker),
-        temporaryEntries: newTemporaryEntries(temporaryBefore),
+        temporaryEntries: temporary.entries(),
       },
       { exitCode: 0, processes: [], temporaryEntries: [] },
     );

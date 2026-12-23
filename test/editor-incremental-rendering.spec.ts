@@ -20,6 +20,7 @@ import {
 import { extractReferences } from "source/common/pandoc-util/extract-references";
 import { resolveWorkspace } from "source/common/pandoc-util/resolve-references";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import { withParserTimePassed, withParserTimeStopped } from "./parser-clock";
 
 class MathMarker extends WidgetType {
   constructor(readonly source: string) {
@@ -48,28 +49,6 @@ function parsed(state: EditorState): EditorState {
     "the document must parse",
   );
   return state.update({}).state;
-}
-
-function withClockStep<T>(step: number, run: () => T): T {
-  const realNow = Date.now;
-  let now = realNow.call(Date);
-  Date.now = () => {
-    now += step;
-    return now;
-  };
-  try {
-    return run();
-  } finally {
-    Date.now = realNow;
-  }
-}
-
-function withParserTimePassed<T>(run: () => T): T {
-  return withClockStep(1000, run);
-}
-
-function withParserTimeStopped<T>(run: () => T): T {
-  return withClockStep(0, run);
 }
 
 function countedEditor(doc: string, anchor: number): CountedEditor {
