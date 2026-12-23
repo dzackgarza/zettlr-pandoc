@@ -543,6 +543,114 @@ describe("TikZ render service (issue #14)", function () {
     }
   });
 
+  it("answers a repeat render of an \\input figure of the central figures directory from the stored result until a lookup of the filter changes", async function () {
+    this.timeout(240000);
+    const centralFiguresDir = await mkdtemp(path.join(tmpdir(), "zettlr-central-figures-"));
+    const workDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-input-"));
+    const centralFile = path.join(centralFiguresDir, "tikz", "subfolder", "shared-diagram.tikz");
+    const picture = (draw: string): string =>
+      `\\begin{tikzpicture}\n\\draw ${draw};\n\\end{tikzpicture}\n`;
+    const request = {
+      source: "\\input{shared-diagram.tikz}",
+      kind: "raw",
+      language: "tikz",
+      docPath: path.join(workDir, "test.md"),
+    } as const;
+    const config = {
+      tikzAssetDir: TIKZ_ASSET_DIR,
+      timeoutMs: TIME_LIMIT_MS,
+      templatePath: TIKZ_TEMPLATE,
+      cacheDir,
+      env: { ...process.env, FIGURES_SOURCE_DIR: centralFiguresDir },
+    };
+    try {
+      await mkdir(path.dirname(centralFile), { recursive: true });
+      await writeFile(centralFile, picture("(0,0) -- (1,1)"));
+      const first = await renderTikz(request, config, "preview");
+      if (!toolchainPresent) {
+        assert.ok(!first.ok && first.kind === "missing-tools");
+        return;
+      }
+      assert.ok(first.ok, `the first render succeeds, got ${JSON.stringify(first).slice(0, 400)}`);
+      const repeats: TikzRenderResult[] = [];
+      const started = await startedProcesses(async () => {
+        repeats.push(await renderTikz(request, config, "preview"));
+      });
+      assert.deepStrictEqual(started, [], "the repeat render starts no process");
+      assert.deepStrictEqual(repeats, [first], "the repeat render gives the first result");
+
+      await writeFile(centralFile, picture("(0,0) -- (4,1) -- (2,3)"));
+      const changed = await renderTikz(request, config, "preview");
+      assert.ok(
+        changed.ok,
+        `the render of the changed file succeeds, got ${JSON.stringify(changed).slice(0, 400)}`,
+      );
+      assert.notStrictEqual(changed.svg, first.svg, "the figure shows the changed central file");
+
+      await writeFile(path.join(workDir, "shared-diagram.tikz"), picture("(0,0) circle (2)"));
+      const beside = await renderTikz(request, config, "preview");
+      assert.ok(
+        beside.ok,
+        `the render of the file beside the document succeeds, got ${JSON.stringify(beside).slice(0, 400)}`,
+      );
+      assert.notStrictEqual(
+        beside.svg,
+        changed.svg,
+        "the figure shows the new file beside the document, which the filter finds first",
+      );
+    } finally {
+      await rm(centralFiguresDir, { recursive: true, force: true });
+      await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
+  it("answers a repeat render of a figure whose input file holds an \\input from the stored result until the inner file changes", async function () {
+    this.timeout(180000);
+    const workDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-input-"));
+    const request = {
+      source: "\\input{outer.tikz}",
+      kind: "raw",
+      language: "tikz",
+      docPath: path.join(workDir, "test.md"),
+    } as const;
+    const config = {
+      tikzAssetDir: TIKZ_ASSET_DIR,
+      timeoutMs: TIME_LIMIT_MS,
+      templatePath: TIKZ_TEMPLATE,
+      cacheDir,
+      env: process.env,
+    };
+    try {
+      await writeFile(
+        path.join(workDir, "outer.tikz"),
+        "\\begin{tikzpicture}\n\\input{inner.tex}\n\\end{tikzpicture}\n",
+      );
+      await writeFile(path.join(workDir, "inner.tex"), "\\draw (0,0) -- (1,1);\n");
+      const first = await renderTikz(request, config, "preview");
+      if (!toolchainPresent) {
+        assert.ok(!first.ok && first.kind === "missing-tools");
+        return;
+      }
+      assert.ok(first.ok, `the first render succeeds, got ${JSON.stringify(first).slice(0, 400)}`);
+      const repeats: TikzRenderResult[] = [];
+      const started = await startedProcesses(async () => {
+        repeats.push(await renderTikz(request, config, "preview"));
+      });
+      assert.deepStrictEqual(started, [], "the repeat render starts no process");
+      assert.deepStrictEqual(repeats, [first], "the repeat render gives the first result");
+
+      await writeFile(path.join(workDir, "inner.tex"), "\\draw (0,0) -- (4,1) -- (2,3);\n");
+      const changed = await renderTikz(request, config, "preview");
+      assert.ok(
+        changed.ok,
+        `the render of the changed file succeeds, got ${JSON.stringify(changed).slice(0, 400)}`,
+      );
+      assert.notStrictEqual(changed.svg, first.svg, "the figure shows the changed inner file");
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
   it("probes each tool one time for all renders of a session", async function () {
     this.timeout(120000);
     if (!toolchainPresent) this.skip();
