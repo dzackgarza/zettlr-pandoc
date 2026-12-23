@@ -67,6 +67,15 @@ process and no file in the temporary directory.
   the HTML is a `compile-error`. The path of the lightbox SVG holds a hash
   of the SVG, so a figure that a rebuild changed reaches a viewer that
   shows the old one.
+- **Stored renders.** A render of a figure whose source holds no `\input`
+  writes the HTML of the filter to `render-<key>.html` in `cacheDir`. The
+  key holds the protocol number, the kind, the language, the directory of
+  `docPath`, the source and the hash of the template graph. A later request
+  with the same key gets its result from that file: it starts no process and
+  does not wait for a render turn. `cachePolicy: 'refresh'` reads no stored
+  render and replaces it. A source that holds an `\input` goes to the
+  filter each time, because the filter alone resolves the file and reads
+  its content; the package does not copy that lookup.
 - **Scratch directories.** Each render has a temporary directory of its
   own, which the render removes. At the exit of the application the package
   removes each directory of a render that did not end; the exit listener of

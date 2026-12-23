@@ -1,13 +1,13 @@
-import { strict as assert } from 'assert';
-import { ChildProcess, spawn, spawnSync } from 'child_process';
-import { randomBytes } from 'crypto';
-import { subscribe, unsubscribe } from 'diagnostics_channel';
-import { once } from 'events';
-import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'fs/promises';
-import { tmpdir, userInfo } from 'os';
-import path from 'path';
-import { setTimeout as sleep } from 'timers/promises';
+import { strict as assert } from "assert";
+import { ChildProcess, spawn, spawnSync } from "child_process";
+import { randomBytes } from "crypto";
+import { subscribe, unsubscribe } from "diagnostics_channel";
+import { once } from "events";
+import { existsSync, readdirSync, readFileSync, statSync } from "fs";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "fs/promises";
+import { tmpdir, userInfo } from "os";
+import path from "path";
+import { setTimeout as sleep } from "timers/promises";
 import {
   latexBaseFontSizePt,
   renderTikz,
@@ -17,104 +17,133 @@ import {
   tikzTemplateCommands,
   tikzTemplateCompletions,
   tikzTemplateDependencyHash,
-} from '../src/tikz-render';
+} from "../src/tikz-render";
 
-const TIKZ_ASSET_DIR = path.join(__dirname, 'fixtures', 'tikz-data');
-const TIKZ_TEMPLATE = path.join(TIKZ_ASSET_DIR, 'templates/standalone-tikz.tex');
+const TIKZ_ASSET_DIR = path.join(__dirname, "fixtures", "tikz-data");
+const TIKZ_TEMPLATE = path.join(TIKZ_ASSET_DIR, "templates/standalone-tikz.tex");
 
-const NO_DOC_PATH = '';
+const NO_DOC_PATH = "";
 
 function pathOfTheRun(): string {
   const value = process.env.PATH;
   if (value === undefined) {
-    throw new Error('The run has no PATH');
+    throw new Error("The run has no PATH");
   }
   return value;
 }
 
 const TIME_LIMIT_MS = 30000;
 
-const TIKZCD_OK = '\\begin{tikzcd}\nA \\arrow[r] & B\n\\end{tikzcd}';
-const TIKZCD_BROKEN = '\\begin{tikzcd}\nA \\arrow[r] & B \\thisMacroDoesNotExist\n\\end{tikzcd}';
+const TIKZCD_OK = "\\begin{tikzcd}\nA \\arrow[r] & B\n\\end{tikzcd}";
+const TIKZCD_BROKEN = "\\begin{tikzcd}\nA \\arrow[r] & B \\thisMacroDoesNotExist\n\\end{tikzcd}";
 
-describe('TikZ TeX typography metadata', function () {
-  it('reads the documentclass point size and defaults ordinary standalone documents to 10pt', function () {
-    assert.strictEqual(latexBaseFontSizePt('\\documentclass{standalone}\n'), 10);
-    assert.strictEqual(latexBaseFontSizePt('\\documentclass[tikz,border=2pt,11pt]{standalone}\n'), 11);
-    assert.strictEqual(latexBaseFontSizePt('\\documentclass[12pt]{article}\n'), 12);
+describe("TikZ TeX typography metadata", function () {
+  it("reads the documentclass point size and defaults ordinary standalone documents to 10pt", function () {
+    assert.strictEqual(latexBaseFontSizePt("\\documentclass{standalone}\n"), 10);
+    assert.strictEqual(
+      latexBaseFontSizePt("\\documentclass[tikz,border=2pt,11pt]{standalone}\n"),
+      11,
+    );
+    assert.strictEqual(latexBaseFontSizePt("\\documentclass[12pt]{article}\n"), 12);
   });
 
-  it('indexes macros from the owned template and its local package/input graph', async function () {
-    const root = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-macros-'));
+  it("indexes macros from the owned template and its local package/input graph", async function () {
+    const root = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-macros-"));
     try {
-      const templates = path.join(root, 'templates');
-      const styles = path.join(root, 'styles');
-      await mkdir(path.join(styles, 'macros'), { recursive: true });
+      const templates = path.join(root, "templates");
+      const styles = path.join(root, "styles");
+      await mkdir(path.join(styles, "macros"), { recursive: true });
       await mkdir(templates, { recursive: true });
-      const template = path.join(templates, 'standalone-tikz.tex');
-      await writeFile(template, '\\documentclass{standalone}\n\\usepackage{owned}\n\\begin{document}\n<>\n\\end{document}\n');
-      await writeFile(path.join(styles, 'owned.sty'), '\\newcommand{\\TemplateOnly}[1]{#1}\n\\input{macros/more}\n\\usepackage{graphicx}\n');
-      const nestedMacros = path.join(styles, 'macros', 'more.tex');
-      await writeFile(nestedMacros, '\\providecommand\\NestedMacro{nested}\n\\def\\DefinedMacro#1{#1}\n');
+      const template = path.join(templates, "standalone-tikz.tex");
+      await writeFile(
+        template,
+        "\\documentclass{standalone}\n\\usepackage{owned}\n\\begin{document}\n<>\n\\end{document}\n",
+      );
+      await writeFile(
+        path.join(styles, "owned.sty"),
+        "\\newcommand{\\TemplateOnly}[1]{#1}\n\\input{macros/more}\n\\usepackage{graphicx}\n",
+      );
+      const nestedMacros = path.join(styles, "macros", "more.tex");
+      await writeFile(
+        nestedMacros,
+        "\\providecommand\\NestedMacro{nested}\n\\def\\DefinedMacro#1{#1}\n",
+      );
 
       const commands = tikzTemplateCommands(template);
-      assert.ok(commands.includes('\\TemplateOnly'));
-      assert.ok(commands.includes('\\NestedMacro'));
-      assert.ok(commands.includes('\\DefinedMacro'));
-      assert.ok(!commands.includes('\\includegraphics'), 'system-package commands belong to the standard LaTeX catalogue, not local template scanning');
+      assert.ok(commands.includes("\\TemplateOnly"));
+      assert.ok(commands.includes("\\NestedMacro"));
+      assert.ok(commands.includes("\\DefinedMacro"));
+      assert.ok(
+        !commands.includes("\\includegraphics"),
+        "system-package commands belong to the standard LaTeX catalogue, not local template scanning",
+      );
 
       const completions = tikzTemplateCompletions(template);
       assert.deepEqual(
-        completions.find((entry) => entry.label === '\\TemplateOnly'),
+        completions.find((entry) => entry.label === "\\TemplateOnly"),
         {
-          label: '\\TemplateOnly',
+          label: "\\TemplateOnly",
           argumentCount: 1,
-          declaration: '\\newcommand{\\TemplateOnly}[1]{#1}',
-          sourceFile: path.join(styles, 'owned.sty'),
+          declaration: "\\newcommand{\\TemplateOnly}[1]{#1}",
+          sourceFile: path.join(styles, "owned.sty"),
         },
       );
-      assert.equal(completions.find((entry) => entry.label === '\\DefinedMacro')?.argumentCount, 1);
+      assert.equal(completions.find((entry) => entry.label === "\\DefinedMacro")?.argumentCount, 1);
 
       const before = tikzTemplateDependencyHash(template);
-      await writeFile(nestedMacros, '\\providecommand\\NestedMacro{changed-definition}\n\\def\\DefinedMacro#1{#1}\n');
+      await writeFile(
+        nestedMacros,
+        "\\providecommand\\NestedMacro{changed-definition}\n\\def\\DefinedMacro#1{#1}\n",
+      );
       const after = tikzTemplateDependencyHash(template);
-      assert.notStrictEqual(after, before, 'editing a transitive macro file changes the render-context fingerprint');
-      assert.strictEqual(tikzTemplateDependencyHash(template), after, 'the dependency fingerprint is deterministic for an unchanged graph');
+      assert.notStrictEqual(
+        after,
+        before,
+        "editing a transitive macro file changes the render-context fingerprint",
+      );
+      assert.strictEqual(
+        tikzTemplateDependencyHash(template),
+        after,
+        "the dependency fingerprint is deterministic for an unchanged graph",
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
 
-  it('offers the macros that TeX reads, with the arguments that TeX reads', async function () {
-    const root = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-macros-'));
+  it("offers the macros that TeX reads, with the arguments that TeX reads", async function () {
+    const root = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-macros-"));
     try {
-      const templates = path.join(root, 'templates');
-      const styles = path.join(root, 'styles');
+      const templates = path.join(root, "templates");
+      const styles = path.join(root, "styles");
       await mkdir(templates, { recursive: true });
       await mkdir(styles, { recursive: true });
-      const template = path.join(templates, 'standalone-tikz.tex');
-      await writeFile(template, '\\documentclass{standalone}\n\\usepackage{owned}\n\\begin{document}\n<>\n\\end{document}\n');
+      const template = path.join(templates, "standalone-tikz.tex");
       await writeFile(
-        path.join(styles, 'owned.sty'),
-        [
-          '%\\input{retired}',
-          '%\\renewcommand{\\labelitemiii}{$\\diamondsuit$}',
-          '\\DeclarePairedDelimiter\\qty{(}{)}',
-          '\\newcommand{\\dqty}[1]{\\left( \\left( {#1} \\right) \\right)}',
-          '',
-        ].join('\n'),
+        template,
+        "\\documentclass{standalone}\n\\usepackage{owned}\n\\begin{document}\n<>\n\\end{document}\n",
       );
-      await writeFile(path.join(styles, 'retired.tex'), '\\newcommand{\\Retired}{x}\n');
+      await writeFile(
+        path.join(styles, "owned.sty"),
+        [
+          "%\\input{retired}",
+          "%\\renewcommand{\\labelitemiii}{$\\diamondsuit$}",
+          "\\DeclarePairedDelimiter\\qty{(}{)}",
+          "\\newcommand{\\dqty}[1]{\\left( \\left( {#1} \\right) \\right)}",
+          "",
+        ].join("\n"),
+      );
+      await writeFile(path.join(styles, "retired.tex"), "\\newcommand{\\Retired}{x}\n");
 
       const completions = tikzTemplateCompletions(template);
       assert.deepEqual(
         completions.map((entry) => [entry.label, entry.argumentCount]),
         [
-          ['\\dqty', 1],
-          ['\\qty', 1],
+          ["\\dqty", 1],
+          ["\\qty", 1],
         ],
       );
-      assert.deepEqual(tikzTemplateCommands(template), ['\\dqty', '\\qty']);
+      assert.deepEqual(tikzTemplateCommands(template), ["\\dqty", "\\qty"]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -122,25 +151,25 @@ describe('TikZ TeX typography metadata', function () {
 });
 
 function toolPresent(tool: string): boolean {
-  return spawnSync('which', [tool]).status === 0;
+  return spawnSync("which", [tool]).status === 0;
 }
 
-const toolchainPresent = toolPresent('pdflatex') && toolPresent('pdf2svg');
+const toolchainPresent = toolPresent("pdflatex") && toolPresent("pdf2svg");
 
 function hostToolPath(tool: string): string {
-  const found = spawnSync('which', [tool], { encoding: 'utf8' });
+  const found = spawnSync("which", [tool], { encoding: "utf8" });
   assert.strictEqual(found.status, 0, `${tool} is on the PATH of the test process`);
   return found.stdout.trim();
 }
 
 function uncachedTikzcd(body: string): string {
-  return `\\begin{tikzcd}\n% ${randomBytes(8).toString('hex')}\n${body}\n\\end{tikzcd}`;
+  return `\\begin{tikzcd}\n% ${randomBytes(8).toString("hex")}\n${body}\n\\end{tikzcd}`;
 }
 
 function filterProcessPids(): number[] {
-  const found = spawnSync('pgrep', ['-f', 'lua-filter.*tikzcd\\.lua'], { encoding: 'utf8' });
+  const found = spawnSync("pgrep", ["-f", "lua-filter.*tikzcd\\.lua"], { encoding: "utf8" });
   return found.stdout
-    .split('\n')
+    .split("\n")
     .map((line) => Number(line.trim()))
     .filter((pid) => Number.isInteger(pid) && pid > 0);
 }
@@ -150,15 +179,15 @@ type ChannelMessage = Parameters<Parameters<typeof subscribe>[1]>[0];
 async function startedProcesses(work: () => Promise<void>): Promise<string[][]> {
   const started: ChildProcess[] = [];
   const record = (message: ChannelMessage): void => {
-    assert.ok(typeof message === 'object' && message !== null && 'process' in message);
+    assert.ok(typeof message === "object" && message !== null && "process" in message);
     assert.ok(message.process instanceof ChildProcess);
     started.push(message.process);
   };
-  subscribe('child_process', record);
+  subscribe("child_process", record);
   try {
     await work();
   } finally {
-    unsubscribe('child_process', record);
+    unsubscribe("child_process", record);
   }
   return started.map((child) => child.spawnargs);
 }
@@ -173,16 +202,16 @@ interface MarkedProcess {
 }
 
 function processesWithMarker(marker: string): MarkedProcess[] {
-  const listed = spawnSync('ps', ['eww', '-u', String(userInfo().uid), '-o', 'pid=,stat=,args='], {
-    encoding: 'utf8',
+  const listed = spawnSync("ps", ["eww", "-u", String(userInfo().uid), "-o", "pid=,stat=,args="], {
+    encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
   });
-  assert.strictEqual(listed.status, 0, 'ps lists the processes of this user');
+  assert.strictEqual(listed.status, 0, "ps lists the processes of this user");
   return listed.stdout
-    .split('\n')
+    .split("\n")
     .filter((line) => line.includes(marker))
     .map((line) => line.trim().split(/\s+/))
-    .filter(([, state]) => !state.startsWith('Z'))
+    .filter(([, state]) => !state.startsWith("Z"))
     .map(([pid, , command]) => ({ pid: Number(pid), command: path.basename(command) }));
 }
 
@@ -200,38 +229,44 @@ async function survivingCommands(marker: string): Promise<string[]> {
   return alive;
 }
 
-async function resultWithin(pending: Promise<TikzRenderResult>, limitMs: number): Promise<TikzRenderResult | undefined> {
-  return await Promise.race([pending, sleep(limitMs, undefined, { ref: false }).then(() => undefined)]);
+async function resultWithin(
+  pending: Promise<TikzRenderResult>,
+  limitMs: number,
+): Promise<TikzRenderResult | undefined> {
+  return await Promise.race([
+    pending,
+    sleep(limitMs, undefined, { ref: false }).then(() => undefined),
+  ]);
 }
 
 function outcomeOf(result: TikzRenderResult | undefined): string {
   if (result === undefined) {
-    return 'no result';
+    return "no result";
   }
-  return result.ok ? 'ok' : result.kind;
+  return result.ok ? "ok" : result.kind;
 }
 
 function endlessTikzpicture(): string {
-  return `\\begin{tikzpicture}\n% ${randomBytes(8).toString('hex')}\n\\loop\\iftrue\\repeat\n\\end{tikzpicture}`;
+  return `\\begin{tikzpicture}\n% ${randomBytes(8).toString("hex")}\n\\loop\\iftrue\\repeat\n\\end{tikzpicture}`;
 }
 
-describe('TikZ render service (issue #14)', function () {
+describe("TikZ render service (issue #14)", function () {
   let cacheDir: string;
 
   before(async function () {
-    cacheDir = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-render-'));
+    cacheDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-render-"));
   });
 
   after(async function () {
     await rm(cacheDir, { recursive: true, force: true });
   });
 
-  it('reports missing pdflatex/pdf2svg as a typed result, never silence', async function () {
+  it("reports missing pdflatex/pdf2svg as a typed result, never silence", async function () {
     this.timeout(60000);
-    const emptyBin = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-nobin-'));
+    const emptyBin = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-nobin-"));
     try {
       const result = await renderTikz(
-        { source: TIKZCD_OK, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH },
+        { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
           timeoutMs: TIME_LIMIT_MS,
@@ -239,26 +274,29 @@ describe('TikZ render service (issue #14)', function () {
           cacheDir,
           env: { ...process.env, PATH: emptyBin },
         },
-        'preview',
+        "preview",
       );
       assert.strictEqual(result.ok, false);
-      assert.ok(!result.ok && result.kind === 'missing-tools', `expected missing-tools, got ${JSON.stringify(result).slice(0, 200)}`);
-      if (!result.ok && result.kind === 'missing-tools') {
-        assert.ok(result.missing.includes('pdflatex'), 'pdflatex must be named missing');
-        assert.ok(result.missing.includes('pdf2svg'), 'pdf2svg must be named missing');
+      assert.ok(
+        !result.ok && result.kind === "missing-tools",
+        `expected missing-tools, got ${JSON.stringify(result).slice(0, 200)}`,
+      );
+      if (!result.ok && result.kind === "missing-tools") {
+        assert.ok(result.missing.includes("pdflatex"), "pdflatex must be named missing");
+        assert.ok(result.missing.includes("pdf2svg"), "pdf2svg must be named missing");
       }
     } finally {
       await rm(emptyBin, { recursive: true, force: true });
     }
   });
 
-  it('distinguishes a toolchain probe that failed from a tool that is absent', async function () {
+  it("distinguishes a toolchain probe that failed from a tool that is absent", async function () {
     this.timeout(60000);
-    const binDir = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-noexec-'));
+    const binDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-noexec-"));
     try {
-      await writeFile(path.join(binDir, 'pandoc'), '#!/bin/sh\nexit 0\n', { mode: 0o644 });
+      await writeFile(path.join(binDir, "pandoc"), "#!/bin/sh\nexit 0\n", { mode: 0o644 });
       const result = await renderTikz(
-        { source: TIKZCD_OK, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH },
+        { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
           timeoutMs: TIME_LIMIT_MS,
@@ -266,23 +304,34 @@ describe('TikZ render service (issue #14)', function () {
           cacheDir,
           env: { ...process.env, PATH: binDir },
         },
-        'preview',
+        "preview",
       );
-      assert.ok(!result.ok, 'a render whose toolchain could not be checked did not produce a figure');
-      assert.strictEqual(result.kind, 'toolchain-probe-failed', `a probe that failed is its own outcome, not absence, got ${JSON.stringify(result).slice(0, 200)}`);
-      if (result.kind === 'toolchain-probe-failed') {
-        assert.strictEqual(result.tool, 'pandoc', 'the tool whose probe failed is named');
-        assert.match(result.cause, /^pandoc is on the PATH but not executable$/, 'the cause that distinguishes this failure from absence is carried');
+      assert.ok(
+        !result.ok,
+        "a render whose toolchain could not be checked did not produce a figure",
+      );
+      assert.strictEqual(
+        result.kind,
+        "toolchain-probe-failed",
+        `a probe that failed is its own outcome, not absence, got ${JSON.stringify(result).slice(0, 200)}`,
+      );
+      if (result.kind === "toolchain-probe-failed") {
+        assert.strictEqual(result.tool, "pandoc", "the tool whose probe failed is named");
+        assert.match(
+          result.cause,
+          /^pandoc is on the PATH but not executable$/,
+          "the cause that distinguishes this failure from absence is carried",
+        );
       }
     } finally {
       await rm(binDir, { recursive: true, force: true });
     }
   });
 
-  it('renders a tikzcd snippet to namespaced inline SVG plus a lightbox file, or reports the toolchain', async function () {
+  it("renders a tikzcd snippet to namespaced inline SVG plus a lightbox file, or reports the toolchain", async function () {
     this.timeout(120000);
     const result: TikzRenderResult = await renderTikz(
-      { source: TIKZCD_OK, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH },
+      { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -290,33 +339,48 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
 
     if (!toolchainPresent) {
-      assert.ok(!result.ok && result.kind === 'missing-tools', 'without the toolchain the typed missing-tools result is required');
+      assert.ok(
+        !result.ok && result.kind === "missing-tools",
+        "without the toolchain the typed missing-tools result is required",
+      );
       return;
     }
 
-    assert.ok(result.ok, `expected a successful render, got ${JSON.stringify(result).slice(0, 400)}`);
+    assert.ok(
+      result.ok,
+      `expected a successful render, got ${JSON.stringify(result).slice(0, 400)}`,
+    );
     if (result.ok) {
-      assert.ok(result.html.includes('<svg'), 'the result embeds inline SVG');
+      assert.ok(result.html.includes("<svg"), "the result embeds inline SVG");
       const idMatch = result.html.match(/id="([0-9a-f]{8})-/);
       if (idMatch === null) {
-        assert.fail('SVG element ids carry the content-hash namespace prefix');
+        assert.fail("SVG element ids carry the content-hash namespace prefix");
       }
-      assert.ok(result.html.includes(`xlink:href="#${idMatch[1]}-`), 'use references are namespaced with the same prefix');
-      assert.ok(existsSync(result.svgPath), 'a lightbox-servable SVG file exists');
-      assert.ok(readFileSync(result.svgPath, 'utf8').includes('<svg'), 'the lightbox file is an SVG document');
-      assert.ok(result.svgPath.startsWith(cacheDir), 'the SVG file lives in the app-owned cache dir');
+      assert.ok(
+        result.html.includes(`xlink:href="#${idMatch[1]}-`),
+        "use references are namespaced with the same prefix",
+      );
+      assert.ok(existsSync(result.svgPath), "a lightbox-servable SVG file exists");
+      assert.ok(
+        readFileSync(result.svgPath, "utf8").includes("<svg"),
+        "the lightbox file is an SVG document",
+      );
+      assert.ok(
+        result.svgPath.startsWith(cacheDir),
+        "the SVG file lives in the app-owned cache dir",
+      );
     }
   });
 
-  it('renders a fenced tikzcd body through the owned template rather than treating it as a standalone TeX document', async function () {
+  it("renders a fenced tikzcd body through the owned template rather than treating it as a standalone TeX document", async function () {
     this.timeout(120000);
-    const body = `A \\arrow[r, "f-${randomBytes(4).toString('hex')}"] & B`;
+    const body = `A \\arrow[r, "f-${randomBytes(4).toString("hex")}"] & B`;
     const result = await renderTikz(
-      { source: body, kind: 'fence', language: 'tikzcd', docPath: NO_DOC_PATH },
+      { source: body, kind: "fence", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -324,25 +388,31 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
 
     if (!toolchainPresent) {
-      assert.ok(!result.ok && result.kind === 'missing-tools');
+      assert.ok(!result.ok && result.kind === "missing-tools");
       return;
     }
 
-    assert.ok(result.ok, `fenced tikzcd must compile as a template-owned snippet: ${JSON.stringify(result).slice(0, 400)}`);
+    assert.ok(
+      result.ok,
+      `fenced tikzcd must compile as a template-owned snippet: ${JSON.stringify(result).slice(0, 400)}`,
+    );
     if (result.ok) {
       assert.match(result.svg, /<svg/);
-      assert.strictEqual(result.texFontSizePt, latexBaseFontSizePt(readFileSync(TIKZ_TEMPLATE, 'utf8')));
+      assert.strictEqual(
+        result.texFontSizePt,
+        latexBaseFontSizePt(readFileSync(TIKZ_TEMPLATE, "utf8")),
+      );
     }
   });
 
-  it('serves a repeat render from the content-addressed cache', async function () {
+  it("serves a repeat render from the content-addressed cache", async function () {
     this.timeout(120000);
     const first = await renderTikz(
-      { source: TIKZCD_OK, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH },
+      { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -350,15 +420,15 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
     if (!toolchainPresent) {
-      assert.ok(!first.ok && first.kind === 'missing-tools');
+      assert.ok(!first.ok && first.kind === "missing-tools");
       return;
     }
     const started = Date.now();
     const second = await renderTikz(
-      { source: TIKZCD_OK, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH },
+      { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -366,18 +436,99 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
     const elapsed = Date.now() - started;
-    assert.ok(second.ok, 'the repeat render succeeds');
+    assert.ok(second.ok, "the repeat render succeeds");
     assert.ok(elapsed < 5000, `a cache hit must not re-run pdflatex (took ${elapsed}ms)`);
   });
 
-  it('probes each tool one time for all renders of a session', async function () {
+  it("answers a repeat render of a figure without an \\input from the stored result and starts no process", async function () {
+    this.timeout(120000);
+    const request = {
+      source: uncachedTikzcd("A \\arrow[r] & B"),
+      kind: "raw",
+      language: "tikzcd",
+      docPath: NO_DOC_PATH,
+    } as const;
+    const config = {
+      tikzAssetDir: TIKZ_ASSET_DIR,
+      timeoutMs: TIME_LIMIT_MS,
+      templatePath: TIKZ_TEMPLATE,
+      cacheDir,
+      env: process.env,
+    };
+    const first = await renderTikz(request, config, "preview");
+    if (!toolchainPresent) {
+      assert.ok(!first.ok && first.kind === "missing-tools");
+      return;
+    }
+    assert.ok(first.ok, `the first render succeeds, got ${JSON.stringify(first).slice(0, 400)}`);
+    const repeats: TikzRenderResult[] = [];
+    const started = await startedProcesses(async () => {
+      repeats.push(await renderTikz(request, config, "preview"));
+    });
+    assert.deepStrictEqual(started, [], "the repeat render starts no process");
+    assert.deepStrictEqual(
+      repeats,
+      [first],
+      "the repeat render gives the result of the first render",
+    );
+  });
+
+  it("gives a figure with an \\input to the filter again, so a changed input file changes the figure", async function () {
+    this.timeout(180000);
+    const workDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-input-"));
+    const inputFile = path.join(workDir, "diagram.tikz");
+    const request = {
+      source: "\\input{diagram.tikz}",
+      kind: "raw",
+      language: "tikz",
+      docPath: path.join(workDir, "test.md"),
+    } as const;
+    const config = {
+      tikzAssetDir: TIKZ_ASSET_DIR,
+      timeoutMs: TIME_LIMIT_MS,
+      templatePath: TIKZ_TEMPLATE,
+      cacheDir,
+      env: process.env,
+    };
+    try {
+      await writeFile(
+        inputFile,
+        "\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n",
+      );
+      const first = await renderTikz(request, config, "preview");
+      if (!toolchainPresent) {
+        assert.ok(!first.ok && first.kind === "missing-tools");
+        return;
+      }
+      assert.ok(first.ok, `the first render succeeds, got ${JSON.stringify(first).slice(0, 400)}`);
+      await writeFile(
+        inputFile,
+        "\\begin{tikzpicture}\n\\draw (0,0) -- (4,1) -- (2,3);\n\\end{tikzpicture}\n",
+      );
+      const second = await renderTikz(request, config, "preview");
+      assert.ok(
+        second.ok,
+        `the second render succeeds, got ${JSON.stringify(second).slice(0, 400)}`,
+      );
+      assert.notStrictEqual(second.svg, first.svg, "the figure shows the changed input file");
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
+  it("probes each tool one time for all renders of a session", async function () {
     this.timeout(120000);
     if (!toolchainPresent) this.skip();
-    const sessionBin = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-session-'));
+    const sessionBin = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-session-"));
     try {
+      await writeFile(
+        path.join(sessionBin, "diagram.tikz"),
+        "\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n",
+      );
+      const docPath = path.join(sessionBin, "test.md");
       const config = {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -388,7 +539,13 @@ describe('TikZ render service (issue #14)', function () {
       const results: TikzRenderResult[] = [];
       const started = await startedProcesses(async () => {
         for (let render = 0; render < 3; render++) {
-          results.push(await renderTikz({ source: TIKZCD_OK, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH }, config, 'preview'));
+          results.push(
+            await renderTikz(
+              { source: "\\input{diagram.tikz}", kind: "raw", language: "tikz", docPath },
+              config,
+              "preview",
+            ),
+          );
         }
       });
 
@@ -398,32 +555,36 @@ describe('TikZ render service (issue #14)', function () {
         `each render succeeds: ${JSON.stringify(results).slice(0, 400)}`,
       );
       assert.deepEqual(
-        started.filter((args) => args[1] === '--version'),
+        started.filter((args) => args[1] === "--version"),
         [
-          ['pandoc', '--version'],
-          ['pdflatex', '--version'],
-          ['pdf2svg', '--version'],
+          ["pandoc", "--version"],
+          ["pdflatex", "--version"],
+          ["pdf2svg", "--version"],
         ],
-        'three renders probe each tool one time',
+        "three renders probe each tool one time",
       );
-      assert.strictEqual(started.filter((args) => args[0] === 'pandoc' && args.includes('--lua-filter')).length, 3, 'each render runs the filter');
+      assert.strictEqual(
+        started.filter((args) => args[0] === "pandoc" && args.includes("--lua-filter")).length,
+        3,
+        "each render runs the filter",
+      );
     } finally {
       await rm(sessionBin, { recursive: true, force: true });
     }
   });
 
-  it('finds a tool that the author installs while the session runs', async function () {
+  it("finds a tool that the author installs while the session runs", async function () {
     this.timeout(120000);
     if (!toolchainPresent) this.skip();
-    const binDir = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-install-'));
+    const binDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-install-"));
     try {
-      for (const tool of ['pandoc', 'pdflatex']) {
+      for (const tool of ["pandoc", "pdflatex"]) {
         await symlink(hostToolPath(tool), path.join(binDir, tool));
       }
       const request = {
-        source: TIKZCD_OK,
-        kind: 'raw' as const,
-        language: 'tikzcd' as const,
+        source: uncachedTikzcd("A \\arrow[r] & B"),
+        kind: "raw" as const,
+        language: "tikzcd" as const,
         docPath: NO_DOC_PATH,
       };
       const config = {
@@ -434,38 +595,46 @@ describe('TikZ render service (issue #14)', function () {
         env: { ...process.env, PATH: binDir },
       };
 
-      const before = await renderTikz(request, config, 'preview');
-      assert.deepEqual(before, { ok: false, kind: 'missing-tools', missing: ['pdf2svg'] });
+      const before = await renderTikz(request, config, "preview");
+      assert.deepEqual(before, { ok: false, kind: "missing-tools", missing: ["pdf2svg"] });
 
-      await symlink(hostToolPath('pdf2svg'), path.join(binDir, 'pdf2svg'));
-      const after = await renderTikz(request, config, 'preview');
-      assert.ok(after.ok, `the render uses the installed tool: ${JSON.stringify(after).slice(0, 400)}`);
+      await symlink(hostToolPath("pdf2svg"), path.join(binDir, "pdf2svg"));
+      const after = await renderTikz(request, config, "preview");
+      assert.ok(
+        after.ok,
+        `the render uses the installed tool: ${JSON.stringify(after).slice(0, 400)}`,
+      );
     } finally {
       await rm(binDir, { recursive: true, force: true });
     }
   });
 
-  it('invalidates identical figure source when a transitive template macro definition changes', async function () {
+  it("invalidates identical figure source when a transitive template macro definition changes", async function () {
     this.timeout(180000);
-    const root = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-context-'));
+    const root = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-context-"));
     try {
-      const templates = path.join(root, 'templates');
-      const styles = path.join(root, 'styles');
+      const templates = path.join(root, "templates");
+      const styles = path.join(root, "styles");
       await mkdir(templates, { recursive: true });
       await mkdir(styles, { recursive: true });
-      const template = path.join(templates, 'standalone-tikz.tex');
-      const packagePath = path.join(styles, 'owned.sty');
-      await writeFile(template, '\\documentclass[tikz,border=2pt]{standalone}\n\\usepackage{owned}\n\\begin{document}\n<>\n\\end{document}\n');
-      await writeFile(packagePath, '\\ProvidesPackage{owned}\n\\newcommand{\\CacheMacro}{A}\n');
+      const template = path.join(templates, "standalone-tikz.tex");
+      const packagePath = path.join(styles, "owned.sty");
+      await writeFile(
+        template,
+        "\\documentclass[tikz,border=2pt]{standalone}\n\\usepackage{owned}\n\\begin{document}\n<>\n\\end{document}\n",
+      );
+      await writeFile(packagePath, "\\ProvidesPackage{owned}\n\\newcommand{\\CacheMacro}{A}\n");
 
-      const source = `\\begin{tikzpicture}\n% ${randomBytes(8).toString('hex')}\n\\node {\\CacheMacro};\n\\end{tikzpicture}`;
+      const source = `\\begin{tikzpicture}\n% ${randomBytes(8).toString("hex")}\n\\node {\\CacheMacro};\n\\end{tikzpicture}`;
       const request = {
         source,
-        kind: 'raw' as const,
-        language: 'tikz' as const,
+        kind: "raw" as const,
+        language: "tikz" as const,
         docPath: NO_DOC_PATH,
       };
-      const beforeFiles = new Set(readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name)));
+      const beforeFiles = new Set(
+        readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name)),
+      );
       const first = await renderTikz(
         request,
         {
@@ -475,18 +644,25 @@ describe('TikZ render service (issue #14)', function () {
           cacheDir,
           env: process.env,
         },
-        'preview',
+        "preview",
       );
       if (!toolchainPresent) {
-        assert.ok(!first.ok && first.kind === 'missing-tools');
+        assert.ok(!first.ok && first.kind === "missing-tools");
         return;
       }
-      assert.ok(first.ok, `initial macro-backed render must succeed: ${JSON.stringify(first).slice(0, 400)}`);
+      assert.ok(
+        first.ok,
+        `initial macro-backed render must succeed: ${JSON.stringify(first).slice(0, 400)}`,
+      );
       const firstContext = tikzTemplateDependencyHash(template);
 
-      await writeFile(packagePath, '\\ProvidesPackage{owned}\n\\newcommand{\\CacheMacro}{BBBB}\n');
+      await writeFile(packagePath, "\\ProvidesPackage{owned}\n\\newcommand{\\CacheMacro}{BBBB}\n");
       const secondContext = tikzTemplateDependencyHash(template);
-      assert.notStrictEqual(secondContext, firstContext, 'the package edit changes the app-side render context');
+      assert.notStrictEqual(
+        secondContext,
+        firstContext,
+        "the package edit changes the app-side render context",
+      );
 
       const second = await renderTikz(
         request,
@@ -497,27 +673,44 @@ describe('TikZ render service (issue #14)', function () {
           cacheDir,
           env: process.env,
         },
-        'preview',
+        "preview",
       );
-      assert.ok(second.ok, `same source must recompile under the changed macro graph: ${JSON.stringify(second).slice(0, 400)}`);
+      assert.ok(
+        second.ok,
+        `same source must recompile under the changed macro graph: ${JSON.stringify(second).slice(0, 400)}`,
+      );
       if (first.ok && second.ok) {
-        assert.notStrictEqual(second.svg, first.svg, 'the changed macro definition reaches pdflatex output');
-        assert.notStrictEqual(second.svgPath, first.svgPath, 'Viewer.js receives a changed artifact path for changed output');
+        assert.notStrictEqual(
+          second.svg,
+          first.svg,
+          "the changed macro definition reaches pdflatex output",
+        );
+        assert.notStrictEqual(
+          second.svgPath,
+          first.svgPath,
+          "Viewer.js receives a changed artifact path for changed output",
+        );
       }
 
-      const generated = readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name) && !beforeFiles.has(name));
-      assert.strictEqual(generated.length, 2, 'the unchanged figure source occupies a new persistent cache entry after the macro dependency changes');
+      const generated = readdirSync(cacheDir).filter(
+        (name) => /^dzgtikz-.*\.svg$/.test(name) && !beforeFiles.has(name),
+      );
+      assert.strictEqual(
+        generated.length,
+        2,
+        "the unchanged figure source occupies a new persistent cache entry after the macro dependency changes",
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
 
-  it('force-render bypasses the filter cache and rewrites the generated SVG', async function () {
+  it("force-render bypasses the filter cache and rewrites the generated SVG", async function () {
     this.timeout(180000);
     const source = uncachedTikzcd('A \\arrow[r, "force"] & B');
     const before = new Set(readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name)));
     const first = await renderTikz(
-      { source, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH },
+      { source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -525,22 +718,28 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
     if (!toolchainPresent) {
-      assert.ok(!first.ok && first.kind === 'missing-tools');
+      assert.ok(!first.ok && first.kind === "missing-tools");
       return;
     }
     assert.ok(first.ok, `initial render must succeed, got ${JSON.stringify(first).slice(0, 400)}`);
 
-    const generated = readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name) && !before.has(name));
-    assert.strictEqual(generated.length, 1, 'this uncached source produces exactly one new filter-cache SVG');
+    const generated = readdirSync(cacheDir).filter(
+      (name) => /^dzgtikz-.*\.svg$/.test(name) && !before.has(name),
+    );
+    assert.strictEqual(
+      generated.length,
+      1,
+      "this uncached source produces exactly one new filter-cache SVG",
+    );
     const cachedSvg = path.join(cacheDir, generated[0]);
     const initialMtime = statSync(cachedSvg).mtimeMs;
 
     await new Promise((resolve) => setTimeout(resolve, 25));
     const cached = await renderTikz(
-      { source, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH },
+      { source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -548,14 +747,18 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
-    assert.ok(cached.ok, 'ordinary repeat render succeeds from cache');
-    assert.strictEqual(statSync(cachedSvg).mtimeMs, initialMtime, 'ordinary repeat render leaves the filter cache file untouched');
+    assert.ok(cached.ok, "ordinary repeat render succeeds from cache");
+    assert.strictEqual(
+      statSync(cachedSvg).mtimeMs,
+      initialMtime,
+      "ordinary repeat render leaves the filter cache file untouched",
+    );
 
     await new Promise((resolve) => setTimeout(resolve, 25));
     const forced = await renderTikz(
-      { source, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH, cachePolicy: 'refresh' },
+      { source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH, cachePolicy: "refresh" },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -563,18 +766,21 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
-    assert.ok(forced.ok, 'forced rerender succeeds');
-    assert.ok(statSync(cachedSvg).mtimeMs > initialMtime, 'forced rerender rewrites the filter-cache SVG instead of serving the previous artifact');
+    assert.ok(forced.ok, "forced rerender succeeds");
+    assert.ok(
+      statSync(cachedSvg).mtimeMs > initialMtime,
+      "forced rerender rewrites the filter-cache SVG instead of serving the previous artifact",
+    );
   });
 
-  it('keeps the last-good cached SVG when a forced refresh fails during conversion', async function () {
+  it("keeps the last-good cached SVG when a forced refresh fails during conversion", async function () {
     this.timeout(180000);
     const source = uncachedTikzcd('A \\arrow[r, "preserve"] & B');
     const before = new Set(readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name)));
     const first = await renderTikz(
-      { source, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH },
+      { source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -582,27 +788,33 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
     if (!toolchainPresent) {
-      assert.ok(!first.ok && first.kind === 'missing-tools');
+      assert.ok(!first.ok && first.kind === "missing-tools");
       return;
     }
     assert.ok(first.ok, `initial render must succeed, got ${JSON.stringify(first).slice(0, 400)}`);
 
-    const generated = readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name) && !before.has(name));
-    assert.strictEqual(generated.length, 1, 'this uncached source produces exactly one new filter-cache SVG');
+    const generated = readdirSync(cacheDir).filter(
+      (name) => /^dzgtikz-.*\.svg$/.test(name) && !before.has(name),
+    );
+    assert.strictEqual(
+      generated.length,
+      1,
+      "this uncached source produces exactly one new filter-cache SVG",
+    );
     const cachedSvg = path.join(cacheDir, generated[0]);
     const goodBytes = readFileSync(cachedSvg);
 
-    const failingBin = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-bad-pdf2svg-'));
+    const failingBin = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-bad-pdf2svg-"));
     try {
-      const shim = path.join(failingBin, 'pdf2svg');
+      const shim = path.join(failingBin, "pdf2svg");
       await writeFile(shim, '#!/bin/sh\nif [ "$1" = "--version" ]; then exit 0; fi\nexit 1\n', {
         mode: 0o755,
       });
       const failed = await renderTikz(
-        { source, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH, cachePolicy: 'refresh' },
+        { source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH, cachePolicy: "refresh" },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
           timeoutMs: TIME_LIMIT_MS,
@@ -610,19 +822,23 @@ describe('TikZ render service (issue #14)', function () {
           cacheDir,
           env: { ...process.env, PATH: `${failingBin}:${pathOfTheRun()}` },
         },
-        'preview',
+        "preview",
       );
-      assert.ok(!failed.ok, 'a forced refresh whose converter fails cannot report success');
-      assert.deepStrictEqual(readFileSync(cachedSvg), goodBytes, 'the converter failure leaves the previous cache/lightbox SVG byte-identical');
+      assert.ok(!failed.ok, "a forced refresh whose converter fails cannot report success");
+      assert.deepStrictEqual(
+        readFileSync(cachedSvg),
+        goodBytes,
+        "the converter failure leaves the previous cache/lightbox SVG byte-identical",
+      );
     } finally {
       await rm(failingBin, { recursive: true, force: true });
     }
   });
 
-  it('maps a figure-compile failure back to the tikz source line', async function () {
+  it("maps a figure-compile failure back to the tikz source line", async function () {
     this.timeout(120000);
     const result = await renderTikz(
-      { source: TIKZCD_BROKEN, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH },
+      { source: TIKZCD_BROKEN, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -630,35 +846,57 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
     if (!toolchainPresent) {
-      assert.ok(!result.ok && result.kind === 'missing-tools');
+      assert.ok(!result.ok && result.kind === "missing-tools");
       return;
     }
-    assert.ok(!result.ok, 'a broken figure must not report success');
+    assert.ok(!result.ok, "a broken figure must not report success");
     if (!result.ok) {
-      assert.strictEqual(result.kind, 'compile-error', `expected compile-error, got ${JSON.stringify(result).slice(0, 400)}`);
-      if (result.kind === 'compile-error') {
-        assert.ok(result.errors.length > 0, 'the bang-error diagnostic is surfaced');
+      assert.strictEqual(
+        result.kind,
+        "compile-error",
+        `expected compile-error, got ${JSON.stringify(result).slice(0, 400)}`,
+      );
+      if (result.kind === "compile-error") {
+        assert.ok(result.errors.length > 0, "the bang-error diagnostic is surfaced");
         const error = result.errors[0];
-        assert.ok(error.message.toLowerCase().includes('undefined control sequence'), `the LaTeX message is carried: ${error.message}`);
-        assert.ok(error.sourceLine.includes('\\thisMacroDoesNotExist'), `the verbatim source line is carried: ${error.sourceLine}`);
-        assert.strictEqual(error.line, 2, 'the line is mapped into the figure body, not the generated .tex');
-        assert.match(result.log, /This is pdfTeX|This is LuaHBTeX|This is XeTeX/u, 'the actual compiler transcript is carried, not only the mapped marker');
-        assert.match(result.log, /Undefined control sequence/u, 'the compiler transcript preserves the TeX error text');
+        assert.ok(
+          error.message.toLowerCase().includes("undefined control sequence"),
+          `the LaTeX message is carried: ${error.message}`,
+        );
+        assert.ok(
+          error.sourceLine.includes("\\thisMacroDoesNotExist"),
+          `the verbatim source line is carried: ${error.sourceLine}`,
+        );
+        assert.strictEqual(
+          error.line,
+          2,
+          "the line is mapped into the figure body, not the generated .tex",
+        );
+        assert.match(
+          result.log,
+          /This is pdfTeX|This is LuaHBTeX|This is XeTeX/u,
+          "the actual compiler transcript is carried, not only the mapped marker",
+        );
+        assert.match(
+          result.log,
+          /Undefined control sequence/u,
+          "the compiler transcript preserves the TeX error text",
+        );
       }
     }
   });
 
-  it('preserves the compiler error for concurrent renders of the same figure', async function () {
+  it("preserves the compiler error for concurrent renders of the same figure", async function () {
     this.timeout(120000);
     if (!toolchainPresent) this.skip();
-    const source = uncachedTikzcd('\\concurrentUndefinedCommand');
+    const source = uncachedTikzcd("\\concurrentUndefinedCommand");
     const request = {
       source,
-      kind: 'raw' as const,
-      language: 'tikzcd' as const,
+      kind: "raw" as const,
+      language: "tikzcd" as const,
       docPath: NO_DOC_PATH,
     };
     const options = {
@@ -668,28 +906,35 @@ describe('TikZ render service (issue #14)', function () {
       cacheDir,
       env: process.env,
     };
-    const results = await Promise.all(Array.from({ length: 4 }, () => renderTikz(request, options, 'preview')));
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => renderTikz(request, options, "preview")),
+    );
     for (const result of results) {
       assert.equal(result.ok, false);
-      assert.equal(result.kind, 'compile-error');
-      if (!result.ok && result.kind === 'compile-error') {
+      assert.equal(result.kind, "compile-error");
+      if (!result.ok && result.kind === "compile-error") {
         assert.match(result.log, /Undefined control sequence/u);
-        assert.ok(result.errors.some((error) => error.sourceLine.includes('\\concurrentUndefinedCommand')));
+        assert.ok(
+          result.errors.some((error) => error.sourceLine.includes("\\concurrentUndefinedCommand")),
+        );
       }
     }
   });
 
-  it('resolves the figure \\input against the document the request names', async function () {
+  it("resolves the figure \\input against the document the request names", async function () {
     this.timeout(240000);
-    const firstDir = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-doc-'));
-    const secondDir = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-doc-'));
-    const stamp = randomBytes(4).toString('hex');
-    await writeFile(path.join(firstDir, 'figbody.tikz'), `A \\arrow[r, "f${stamp}"] & B`);
-    await writeFile(path.join(secondDir, 'figbody.tikz'), `X \\arrow[r, "g${stamp}"] & Y \\arrow[r, "h${stamp}"] & Z`);
-    const source = uncachedTikzcd('\\input{figbody.tikz}');
+    const firstDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-doc-"));
+    const secondDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-doc-"));
+    const stamp = randomBytes(4).toString("hex");
+    await writeFile(path.join(firstDir, "figbody.tikz"), `A \\arrow[r, "f${stamp}"] & B`);
+    await writeFile(
+      path.join(secondDir, "figbody.tikz"),
+      `X \\arrow[r, "g${stamp}"] & Y \\arrow[r, "h${stamp}"] & Z`,
+    );
+    const source = uncachedTikzcd("\\input{figbody.tikz}");
 
     const fromFirst = await renderTikz(
-      { source, kind: 'raw', language: 'tikzcd', docPath: path.join(firstDir, 'figures.md') },
+      { source, kind: "raw", language: "tikzcd", docPath: path.join(firstDir, "figures.md") },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -697,10 +942,10 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
     const fromSecond = await renderTikz(
-      { source, kind: 'raw', language: 'tikzcd', docPath: path.join(secondDir, 'notes.md') },
+      { source, kind: "raw", language: "tikzcd", docPath: path.join(secondDir, "notes.md") },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
         timeoutMs: TIME_LIMIT_MS,
@@ -708,36 +953,52 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
     await rm(firstDir, { recursive: true, force: true });
     await rm(secondDir, { recursive: true, force: true });
 
     if (!toolchainPresent) {
-      assert.ok(!fromFirst.ok && fromFirst.kind === 'missing-tools');
-      assert.ok(!fromSecond.ok && fromSecond.kind === 'missing-tools');
+      assert.ok(!fromFirst.ok && fromFirst.kind === "missing-tools");
+      assert.ok(!fromSecond.ok && fromSecond.kind === "missing-tools");
       return;
     }
 
-    assert.ok(fromFirst.ok, `the first document's include resolves, got ${JSON.stringify(fromFirst).slice(0, 400)}`);
-    assert.ok(fromSecond.ok, `the second document's include resolves, got ${JSON.stringify(fromSecond).slice(0, 400)}`);
+    assert.ok(
+      fromFirst.ok,
+      `the first document's include resolves, got ${JSON.stringify(fromFirst).slice(0, 400)}`,
+    );
+    assert.ok(
+      fromSecond.ok,
+      `the second document's include resolves, got ${JSON.stringify(fromSecond).slice(0, 400)}`,
+    );
     if (fromFirst.ok && fromSecond.ok) {
       const firstPrefix = fromFirst.html.match(/id="([0-9a-f]{8})-/)?.[1];
       const secondPrefix = fromSecond.html.match(/id="([0-9a-f]{8})-/)?.[1];
-      assert.ok(firstPrefix !== undefined && secondPrefix !== undefined, 'both renders carry content-hash namespaced ids');
-      assert.notStrictEqual(firstPrefix, secondPrefix, 'each document contributed its own figure body, so the two renders are different figures');
+      assert.ok(
+        firstPrefix !== undefined && secondPrefix !== undefined,
+        "both renders carry content-hash namespaced ids",
+      );
+      assert.notStrictEqual(
+        firstPrefix,
+        secondPrefix,
+        "each document contributed its own figure body, so the two renders are different figures",
+      );
     }
   });
 
-  it('renders a standalone \\input with a .tikz extension', async function () {
+  it("renders a standalone \\input with a .tikz extension", async function () {
     this.timeout(180000);
-    const workDir = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-input-'));
-    const stamp = randomBytes(4).toString('hex');
-    await writeFile(path.join(workDir, 'diagram.tikz'), `\\begin{tikzpicture}\n\\draw (0,0) -- (1,1) node[midway] {${stamp}};\n\\end{tikzpicture}\n`);
-    const docPath = path.join(workDir, 'test.md');
+    const workDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-input-"));
+    const stamp = randomBytes(4).toString("hex");
+    await writeFile(
+      path.join(workDir, "diagram.tikz"),
+      `\\begin{tikzpicture}\n\\draw (0,0) -- (1,1) node[midway] {${stamp}};\n\\end{tikzpicture}\n`,
+    );
+    const docPath = path.join(workDir, "test.md");
     try {
       const res = await renderTikz(
-        { source: '\\input{diagram.tikz}', kind: 'raw', language: 'tikz', docPath },
+        { source: "\\input{diagram.tikz}", kind: "raw", language: "tikz", docPath },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
           timeoutMs: TIME_LIMIT_MS,
@@ -745,26 +1006,29 @@ describe('TikZ render service (issue #14)', function () {
           cacheDir,
           env: process.env,
         },
-        'preview',
+        "preview",
       );
       if (!toolchainPresent) {
-        assert.ok(!res.ok && res.kind === 'missing-tools');
+        assert.ok(!res.ok && res.kind === "missing-tools");
         return;
       }
-      assert.ok(res.ok, `standalone \\input{.tikz} renders, got ${JSON.stringify(res).slice(0, 400)}`);
-      assert.ok(res.svg.includes('<svg'), 'result contains SVG markup');
+      assert.ok(
+        res.ok,
+        `standalone \\input{.tikz} renders, got ${JSON.stringify(res).slice(0, 400)}`,
+      );
+      assert.ok(res.svg.includes("<svg"), "result contains SVG markup");
     } finally {
       await rm(workDir, { recursive: true, force: true });
     }
   });
 
-  it('fails loud and immediately when a referenced \\input file is missing', async function () {
+  it("fails loud and immediately when a referenced \\input file is missing", async function () {
     this.timeout(10000);
     const result = await renderTikz(
       {
-        source: '\\input{nonexistent-missing-file.tikz}',
-        kind: 'raw',
-        language: 'tikz',
+        source: "\\input{nonexistent-missing-file.tikz}",
+        kind: "raw",
+        language: "tikz",
         docPath: NO_DOC_PATH,
       },
       {
@@ -774,36 +1038,46 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
     if (!toolchainPresent) {
-      assert.ok(!result.ok && result.kind === 'missing-tools');
+      assert.ok(!result.ok && result.kind === "missing-tools");
       return;
     }
-    assert.strictEqual(result.ok, false, 'missing input file must fail');
+    assert.strictEqual(result.ok, false, "missing input file must fail");
     if (!result.ok) {
-      assert.strictEqual(result.kind, 'compile-error', `expected compile-error, got ${JSON.stringify(result)}`);
-      if (result.kind === 'compile-error') {
-        assert.ok(result.errors.length > 0, 'surfaces the missing input file diagnostic');
-        assert.ok(result.errors[0].message.includes('Input file not found'), `message cites missing file: ${result.errors[0].message}`);
+      assert.strictEqual(
+        result.kind,
+        "compile-error",
+        `expected compile-error, got ${JSON.stringify(result)}`,
+      );
+      if (result.kind === "compile-error") {
+        assert.ok(result.errors.length > 0, "surfaces the missing input file diagnostic");
+        assert.ok(
+          result.errors[0].message.includes("Input file not found"),
+          `message cites missing file: ${result.errors[0].message}`,
+        );
         assert.strictEqual(result.errors[0].line, 1);
       }
     }
   });
 
-  it('resolves a standalone \\input against the central figures directory', async function () {
+  it("resolves a standalone \\input against the central figures directory", async function () {
     this.timeout(180000);
-    const centralFiguresDir = await mkdtemp(path.join(tmpdir(), 'zettlr-central-figures-'));
-    const stamp = randomBytes(4).toString('hex');
-    const subDir = path.join(centralFiguresDir, 'tikz', 'subfolder');
+    const centralFiguresDir = await mkdtemp(path.join(tmpdir(), "zettlr-central-figures-"));
+    const stamp = randomBytes(4).toString("hex");
+    const subDir = path.join(centralFiguresDir, "tikz", "subfolder");
     await mkdir(subDir, { recursive: true });
-    await writeFile(path.join(subDir, 'shared-diagram.tikz'), `\\begin{tikzpicture}\n\\draw (0,0) -- (2,2) node[midway] {${stamp}};\n\\end{tikzpicture}\n`);
+    await writeFile(
+      path.join(subDir, "shared-diagram.tikz"),
+      `\\begin{tikzpicture}\n\\draw (0,0) -- (2,2) node[midway] {${stamp}};\n\\end{tikzpicture}\n`,
+    );
     try {
       const res = await renderTikz(
         {
-          source: '\\input{tikz/shared-diagram.tikz}',
-          kind: 'raw',
-          language: 'tikz',
+          source: "\\input{tikz/shared-diagram.tikz}",
+          kind: "raw",
+          language: "tikz",
           docPath: NO_DOC_PATH,
         },
         {
@@ -813,28 +1087,31 @@ describe('TikZ render service (issue #14)', function () {
           cacheDir,
           env: { ...process.env, FIGURES_SOURCE_DIR: centralFiguresDir },
         },
-        'preview',
+        "preview",
       );
       if (!toolchainPresent) {
-        assert.ok(!res.ok && res.kind === 'missing-tools');
+        assert.ok(!res.ok && res.kind === "missing-tools");
         return;
       }
-      assert.ok(res.ok, `central figures \\input renders, got ${JSON.stringify(res).slice(0, 400)}`);
-      assert.ok(res.svg.includes('<svg'), 'result contains SVG markup');
+      assert.ok(
+        res.ok,
+        `central figures \\input renders, got ${JSON.stringify(res).slice(0, 400)}`,
+      );
+      assert.ok(res.svg.includes("<svg"), "result contains SVG markup");
     } finally {
       await rm(centralFiguresDir, { recursive: true, force: true });
     }
   });
 
-  it('keeps identical source in different document roots in distinct filter-cache entries', async function () {
+  it("keeps identical source in different document roots in distinct filter-cache entries", async function () {
     this.timeout(180000);
-    const firstDir = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-cache-root-'));
-    const secondDir = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-cache-root-'));
+    const firstDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-cache-root-"));
+    const secondDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-cache-root-"));
     const source = uncachedTikzcd('A \\arrow[r, "same-source"] & B');
     const before = new Set(readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name)));
     try {
       const first = await renderTikz(
-        { source, kind: 'raw', language: 'tikzcd', docPath: path.join(firstDir, 'notes.md') },
+        { source, kind: "raw", language: "tikzcd", docPath: path.join(firstDir, "notes.md") },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
           timeoutMs: TIME_LIMIT_MS,
@@ -842,10 +1119,10 @@ describe('TikZ render service (issue #14)', function () {
           cacheDir,
           env: process.env,
         },
-        'preview',
+        "preview",
       );
       const second = await renderTikz(
-        { source, kind: 'raw', language: 'tikzcd', docPath: path.join(secondDir, 'notes.md') },
+        { source, kind: "raw", language: "tikzcd", docPath: path.join(secondDir, "notes.md") },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
           timeoutMs: TIME_LIMIT_MS,
@@ -853,27 +1130,33 @@ describe('TikZ render service (issue #14)', function () {
           cacheDir,
           env: process.env,
         },
-        'preview',
+        "preview",
       );
       if (!toolchainPresent) {
-        assert.ok(!first.ok && first.kind === 'missing-tools');
-        assert.ok(!second.ok && second.kind === 'missing-tools');
+        assert.ok(!first.ok && first.kind === "missing-tools");
+        assert.ok(!second.ok && second.kind === "missing-tools");
         return;
       }
-      assert.ok(first.ok && second.ok, 'both document-root renders succeed');
-      const generated = readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name) && !before.has(name));
-      assert.strictEqual(generated.length, 2, 'docPath contributes to the filter cache because unresolved relative TeX assets resolve from that root');
+      assert.ok(first.ok && second.ok, "both document-root renders succeed");
+      const generated = readdirSync(cacheDir).filter(
+        (name) => /^dzgtikz-.*\.svg$/.test(name) && !before.has(name),
+      );
+      assert.strictEqual(
+        generated.length,
+        2,
+        "docPath contributes to the filter cache because unresolved relative TeX assets resolve from that root",
+      );
     } finally {
       await rm(firstDir, { recursive: true, force: true });
       await rm(secondDir, { recursive: true, force: true });
     }
   });
 
-  it('reports a render killed by a signal as its own outcome naming the signal, not as a pandoc diagnostic', async function () {
+  it("reports a render killed by a signal as its own outcome naming the signal, not as a pandoc diagnostic", async function () {
     this.timeout(240000);
     if (!toolchainPresent) {
       const result = await renderTikz(
-        { source: TIKZCD_OK, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH },
+        { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
           timeoutMs: TIME_LIMIT_MS,
@@ -881,9 +1164,12 @@ describe('TikZ render service (issue #14)', function () {
           cacheDir,
           env: process.env,
         },
-        'preview',
+        "preview",
       );
-      assert.ok(!result.ok && result.kind === 'missing-tools', 'without the toolchain the typed missing-tools result is required');
+      assert.ok(
+        !result.ok && result.kind === "missing-tools",
+        "without the toolchain the typed missing-tools result is required",
+      );
       return;
     }
 
@@ -891,9 +1177,9 @@ describe('TikZ render service (issue #14)', function () {
     const runningBefore = new Set(filterProcessPids());
     const pending = renderTikz(
       {
-        source: uncachedTikzcd('A \\arrow[r] & B'),
-        kind: 'raw',
-        language: 'tikzcd',
+        source: uncachedTikzcd("A \\arrow[r] & B"),
+        kind: "raw",
+        language: "tikzcd",
         docPath: NO_DOC_PATH,
       },
       {
@@ -903,113 +1189,148 @@ describe('TikZ render service (issue #14)', function () {
         cacheDir,
         env: process.env,
       },
-      'preview',
+      "preview",
     );
 
     let signalled = 0;
     for (let round = 0; round < 2000 && signalled === 0; round++) {
       for (const pid of filterProcessPids().filter((pid) => !runningBefore.has(pid))) {
-        process.kill(pid, 'SIGTERM');
+        process.kill(pid, "SIGTERM");
         signalled++;
       }
       if (signalled === 0) {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
     }
-    assert.ok(signalled > 0, 'the render must actually spawn a pandoc process for this proof to mean anything');
+    assert.ok(
+      signalled > 0,
+      "the render must actually spawn a pandoc process for this proof to mean anything",
+    );
 
     const result = await pending;
 
-    assert.deepStrictEqual(newTemporaryEntries(temporaryBefore), [], 'the scratch files of the stopped render are gone');
+    assert.deepStrictEqual(
+      newTemporaryEntries(temporaryBefore),
+      [],
+      "the scratch files of the stopped render are gone",
+    );
 
-    assert.ok(!result.ok, 'a killed render never produced a figure');
+    assert.ok(!result.ok, "a killed render never produced a figure");
     if (!result.ok) {
-      assert.strictEqual(result.kind, 'render-terminated', `a signal kill is its own outcome, got ${JSON.stringify(result).slice(0, 400)}`);
-      if (result.kind === 'render-terminated') {
-        assert.strictEqual(result.signal, 'SIGTERM', 'the signal that ended the render is carried, not discarded');
+      assert.strictEqual(
+        result.kind,
+        "render-terminated",
+        `a signal kill is its own outcome, got ${JSON.stringify(result).slice(0, 400)}`,
+      );
+      if (result.kind === "render-terminated") {
+        assert.strictEqual(
+          result.signal,
+          "SIGTERM",
+          "the signal that ended the render is carried, not discarded",
+        );
       }
     }
   });
-  it('uses an explicitly configured TikZ data directory', async function () {
-    const configuredDir = path.join(cacheDir, 'configured-pandoc');
-    await mkdir(path.join(configuredDir, 'filters'), { recursive: true });
-    await writeFile(path.join(configuredDir, 'filters/tikzcd.lua'), 'local ZETTLR_TIKZ_RENDER_PROTOCOL = 3\nreturn {}\n');
+  it("uses an explicitly configured TikZ data directory", async function () {
+    const configuredDir = path.join(cacheDir, "configured-pandoc");
+    await mkdir(path.join(configuredDir, "filters"), { recursive: true });
+    await writeFile(
+      path.join(configuredDir, "filters/tikzcd.lua"),
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 3\nreturn {}\n",
+    );
 
     assert.strictEqual(
-      resolveTikzDataDir(configuredDir, path.join(cacheDir, 'home')),
+      resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
       configuredDir,
-      'an explicit filter tree needs no duplicate standalone template and no other Lua file',
+      "an explicit filter tree needs no duplicate standalone template and no other Lua file",
     );
   });
 
-  it('accepts both the legacy comment and executable protocol declarations with CRLF and spacing', async function () {
-    const configuredDir = path.join(cacheDir, 'compatible-protocol-pandoc');
-    await mkdir(path.join(configuredDir, 'filters'), { recursive: true });
-    const filter = path.join(configuredDir, 'filters', 'tikzcd.lua');
-    for (const declaration of ['-- ZETTLR_TIKZ_RENDER_PROTOCOL=3', 'local ZETTLR_TIKZ_RENDER_PROTOCOL = 3', 'local ZETTLR_TIKZ_RENDER_PROTOCOL\t=\t3  ']) {
-      await writeFile(filter, '-- filter\r\n' + declaration + '\r\nreturn {}\r\n');
-      assert.equal(resolveTikzDataDir(configuredDir, path.join(cacheDir, 'home')), configuredDir);
-      await writeFile(filter, declaration.replace(/3(\s*)$/, '4$1') + '\r\n');
-      assert.throws(() => resolveTikzDataDir(configuredDir, path.join(cacheDir, 'home')), /protocol 4.*protocol 3/);
+  it("accepts both the legacy comment and executable protocol declarations with CRLF and spacing", async function () {
+    const configuredDir = path.join(cacheDir, "compatible-protocol-pandoc");
+    await mkdir(path.join(configuredDir, "filters"), { recursive: true });
+    const filter = path.join(configuredDir, "filters", "tikzcd.lua");
+    for (const declaration of [
+      "-- ZETTLR_TIKZ_RENDER_PROTOCOL=3",
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 3",
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL\t=\t3  ",
+    ]) {
+      await writeFile(filter, "-- filter\r\n" + declaration + "\r\nreturn {}\r\n");
+      assert.equal(resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")), configuredDir);
+      await writeFile(filter, declaration.replace(/3(\s*)$/, "4$1") + "\r\n");
+      assert.throws(
+        () => resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
+        /protocol 4.*protocol 3/,
+      );
     }
   });
 
-  it('defaults to the live ~/.pandoc tree when it carries the TikZ assets', async function () {
-    const homeDir = path.join(cacheDir, 'home');
-    const userPandocDir = path.join(homeDir, '.pandoc');
-    await mkdir(path.join(userPandocDir, 'filters'), { recursive: true });
-    await mkdir(path.join(userPandocDir, 'templates'), { recursive: true });
-    await writeFile(path.join(userPandocDir, 'filters/tikzcd.lua'), 'local ZETTLR_TIKZ_RENDER_PROTOCOL = 3\nreturn {}\n');
-    await writeFile(path.join(userPandocDir, 'templates/standalone-tikz.tex'), '% live user template\n');
+  it("defaults to the live ~/.pandoc tree when it carries the TikZ assets", async function () {
+    const homeDir = path.join(cacheDir, "home");
+    const userPandocDir = path.join(homeDir, ".pandoc");
+    await mkdir(path.join(userPandocDir, "filters"), { recursive: true });
+    await mkdir(path.join(userPandocDir, "templates"), { recursive: true });
+    await writeFile(
+      path.join(userPandocDir, "filters/tikzcd.lua"),
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 3\nreturn {}\n",
+    );
+    await writeFile(
+      path.join(userPandocDir, "templates/standalone-tikz.tex"),
+      "% live user template\n",
+    );
 
-    assert.strictEqual(resolveTikzDataDir('', homeDir), userPandocDir, 'the maintained user checkout wins without copying it into the application');
+    assert.strictEqual(
+      resolveTikzDataDir("", homeDir),
+      userPandocDir,
+      "the maintained user checkout wins without copying it into the application",
+    );
   });
 
-  it('requires the user-owned ~/.pandoc standalone template for live preview', async function () {
-    const homeDir = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-template-home-'));
+  it("requires the user-owned ~/.pandoc standalone template for live preview", async function () {
+    const homeDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-template-home-"));
     try {
       assert.throws(
         () => resolveTikzTemplatePath(homeDir),
         /\.pandoc.*standalone-tikz\.tex/,
-        'the preview does not silently substitute a bundled preamble when the owned template is absent',
+        "the preview does not silently substitute a bundled preamble when the owned template is absent",
       );
 
-      const template = path.join(homeDir, '.pandoc', 'templates', 'standalone-tikz.tex');
+      const template = path.join(homeDir, ".pandoc", "templates", "standalone-tikz.tex");
       await mkdir(path.dirname(template), { recursive: true });
-      await writeFile(template, '% owned template\n<>\n');
+      await writeFile(template, "% owned template\n<>\n");
       assert.strictEqual(resolveTikzTemplatePath(homeDir), template);
     } finally {
       await rm(homeDir, { recursive: true, force: true });
     }
   });
 
-  it('fails loudly instead of substituting a bundled TikZ filter when the shared data tree is absent', function () {
+  it("fails loudly instead of substituting a bundled TikZ filter when the shared data tree is absent", function () {
     assert.throws(
-      () => resolveTikzDataDir('', path.join(cacheDir, 'home-without-pandoc')),
+      () => resolveTikzDataDir("", path.join(cacheDir, "home-without-pandoc")),
       /shared Pandoc data tree.*filters\/tikzcd\.lua/,
-      'missing shared Pandoc machinery is a startup/configuration defect, not a cue to fork filter behavior',
+      "missing shared Pandoc machinery is a startup/configuration defect, not a cue to fork filter behavior",
     );
   });
 });
 
-describe('TikZ render process lifetime (issue #208)', function () {
-  const MARKER_NAME = 'ZETTLR_TIKZ_RENDER_PROOF';
+describe("TikZ render process lifetime (issue #208)", function () {
+  const MARKER_NAME = "ZETTLR_TIKZ_RENDER_PROOF";
   let marker: string;
   let markerValue: string;
   let cacheDir: string;
   let temporaryBefore: Set<string>;
 
   beforeEach(async function () {
-    markerValue = randomBytes(8).toString('hex');
+    markerValue = randomBytes(8).toString("hex");
     marker = `${MARKER_NAME}=${markerValue}`;
-    cacheDir = await mkdtemp(path.join(tmpdir(), 'zettlr-tikz-lifetime-'));
+    cacheDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-lifetime-"));
     temporaryBefore = new Set(readdirSync(tmpdir()));
   });
 
   afterEach(async function () {
     const left = processesWithMarker(marker).map((found) => String(found.pid));
     if (left.length > 0) {
-      spawnSync('kill', ['-KILL', ...left]);
+      spawnSync("kill", ["-KILL", ...left]);
     }
     for (const entry of newTemporaryEntries(temporaryBefore)) {
       await rm(path.join(tmpdir(), entry), { recursive: true, force: true });
@@ -1017,7 +1338,7 @@ describe('TikZ render process lifetime (issue #208)', function () {
     await rm(cacheDir, { recursive: true, force: true });
   });
 
-  it('stops each process of a render that passes its time limit and removes its scratch files', async function () {
+  it("stops each process of a render that passes its time limit and removes its scratch files", async function () {
     this.timeout(120000);
     const config = {
       tikzAssetDir: TIKZ_ASSET_DIR,
@@ -1028,17 +1349,20 @@ describe('TikZ render process lifetime (issue #208)', function () {
     };
     const request = {
       source: endlessTikzpicture(),
-      kind: 'raw',
-      language: 'tikz',
+      kind: "raw",
+      language: "tikz",
       docPath: NO_DOC_PATH,
     } as const;
     if (!toolchainPresent) {
-      const result = await renderTikz(request, config, 'preview');
-      assert.ok(!result.ok && result.kind === 'missing-tools', 'without the toolchain the typed missing-tools result is required');
+      const result = await renderTikz(request, config, "preview");
+      assert.ok(
+        !result.ok && result.kind === "missing-tools",
+        "without the toolchain the typed missing-tools result is required",
+      );
       return;
     }
 
-    const pending = renderTikz(request, config, 'preview');
+    const pending = renderTikz(request, config, "preview");
     const deadline = Date.now() + 40000;
     const started = new Set<string>();
     let result: TikzRenderResult | undefined;
@@ -1049,19 +1373,23 @@ describe('TikZ render process lifetime (issue #208)', function () {
       result = await resultWithin(pending, 50);
     }
 
-    assert.ok(started.has('pdflatex'), `the render must reach TeX for this proof to mean anything, saw ${[...started].join(', ')}`);
+    assert.ok(
+      started.has("pdflatex"),
+      `the render must reach TeX for this proof to mean anything, saw ${[...started].join(", ")}`,
+    );
     assert.deepStrictEqual(
       {
         outcome: outcomeOf(result),
-        limit: result?.ok === false && result.kind === 'render-timeout' ? result.timeoutMs : undefined,
+        limit:
+          result?.ok === false && result.kind === "render-timeout" ? result.timeoutMs : undefined,
         processes: commandsWithMarker(marker),
         temporaryEntries: newTemporaryEntries(temporaryBefore),
       },
-      { outcome: 'render-timeout', limit: 5000, processes: [], temporaryEntries: [] },
+      { outcome: "render-timeout", limit: 5000, processes: [], temporaryEntries: [] },
     );
   });
 
-  it('stops TeX and removes the scratch files when a signal ends the pandoc process of a render', async function () {
+  it("stops TeX and removes the scratch files when a signal ends the pandoc process of a render", async function () {
     this.timeout(120000);
     const config = {
       tikzAssetDir: TIKZ_ASSET_DIR,
@@ -1072,45 +1400,53 @@ describe('TikZ render process lifetime (issue #208)', function () {
     };
     const request = {
       source: endlessTikzpicture(),
-      kind: 'raw',
-      language: 'tikz',
+      kind: "raw",
+      language: "tikz",
       docPath: NO_DOC_PATH,
     } as const;
     if (!toolchainPresent) {
-      const result = await renderTikz(request, config, 'preview');
-      assert.ok(!result.ok && result.kind === 'missing-tools', 'without the toolchain the typed missing-tools result is required');
+      const result = await renderTikz(request, config, "preview");
+      assert.ok(
+        !result.ok && result.kind === "missing-tools",
+        "without the toolchain the typed missing-tools result is required",
+      );
       return;
     }
 
-    const pending = renderTikz(request, config, 'preview');
+    const pending = renderTikz(request, config, "preview");
     const deadline = Date.now() + 60000;
     let running = processesWithMarker(marker);
-    while (!running.some((found) => found.command === 'pdflatex') && Date.now() < deadline) {
+    while (!running.some((found) => found.command === "pdflatex") && Date.now() < deadline) {
       await sleep(50);
       running = processesWithMarker(marker);
     }
-    assert.deepStrictEqual(running.map((found) => found.command).sort(), ['pandoc', 'pdflatex', 'sh'], 'the render runs TeX below one pandoc process');
-    for (const found of running.filter((found) => found.command === 'pandoc')) {
-      process.kill(found.pid, 'SIGTERM');
+    assert.deepStrictEqual(
+      running.map((found) => found.command).sort(),
+      ["pandoc", "pdflatex", "sh"],
+      "the render runs TeX below one pandoc process",
+    );
+    for (const found of running.filter((found) => found.command === "pandoc")) {
+      process.kill(found.pid, "SIGTERM");
     }
 
     const result = await resultWithin(pending, 20000);
     assert.deepStrictEqual(
       {
         outcome: outcomeOf(result),
-        signal: result?.ok === false && result.kind === 'render-terminated' ? result.signal : undefined,
+        signal:
+          result?.ok === false && result.kind === "render-terminated" ? result.signal : undefined,
         processes: commandsWithMarker(marker),
         temporaryEntries: newTemporaryEntries(temporaryBefore),
       },
-      { outcome: 'render-terminated', signal: 'SIGTERM', processes: [], temporaryEntries: [] },
+      { outcome: "render-terminated", signal: "SIGTERM", processes: [], temporaryEntries: [] },
     );
   });
 
-  it('leaves no process and no scratch file of a render that is active when the app exits', async function () {
+  it("leaves no process and no scratch file of a render that is active when the app exits", async function () {
     this.timeout(120000);
     if (!toolchainPresent) {
       const result = await renderTikz(
-        { source: TIKZCD_OK, kind: 'raw', language: 'tikzcd', docPath: NO_DOC_PATH },
+        { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
           templatePath: TIKZ_TEMPLATE,
@@ -1118,32 +1454,35 @@ describe('TikZ render process lifetime (issue #208)', function () {
           timeoutMs: 5000,
           env: process.env,
         },
-        'preview',
+        "preview",
       );
-      assert.ok(!result.ok && result.kind === 'missing-tools', 'without the toolchain the typed missing-tools result is required');
+      assert.ok(
+        !result.ok && result.kind === "missing-tools",
+        "without the toolchain the typed missing-tools result is required",
+      );
       return;
     }
 
     const app = spawn(
       process.execPath,
       [
-        '--import',
-        'tsx',
-        '--input-type=module',
-        '--eval',
+        "--import",
+        "tsx",
+        "--input-type=module",
+        "--eval",
         [
-          `import { renderTikz } from ${JSON.stringify(path.resolve(__dirname, '../src/tikz-render.ts'))};`,
-          'const [request, config] = process.argv.slice(-2).map((value) => JSON.parse(value));',
+          `import { renderTikz } from ${JSON.stringify(path.resolve(__dirname, "../src/tikz-render.ts"))};`,
+          "const [request, config] = process.argv.slice(-2).map((value) => JSON.parse(value));",
           'void renderTikz(request, { ...config, env: process.env }, "preview");',
           'process.stdin.once("end", () => {',
-          '  process.exit(0);',
-          '});',
-          'process.stdin.resume();',
-        ].join('\n'),
+          "  process.exit(0);",
+          "});",
+          "process.stdin.resume();",
+        ].join("\n"),
         JSON.stringify({
           source: endlessTikzpicture(),
-          kind: 'raw',
-          language: 'tikz',
+          kind: "raw",
+          language: "tikz",
           docPath: NO_DOC_PATH,
         }),
         JSON.stringify({
@@ -1154,18 +1493,18 @@ describe('TikZ render process lifetime (issue #208)', function () {
         }),
       ],
       {
-        env: { ...process.env, [MARKER_NAME]: markerValue, TSX_DISABLE_CACHE: '1' },
-        stdio: ['pipe', 'inherit', 'inherit'],
+        env: { ...process.env, [MARKER_NAME]: markerValue, TSX_DISABLE_CACHE: "1" },
+        stdio: ["pipe", "inherit", "inherit"],
       },
     );
-    const exited = once(app, 'exit');
+    const exited = once(app, "exit");
 
     let reachedTeX = false;
     while (!reachedTeX && app.exitCode === null && app.signalCode === null) {
-      reachedTeX = commandsWithMarker(marker).includes('pdflatex');
+      reachedTeX = commandsWithMarker(marker).includes("pdflatex");
       await sleep(50);
     }
-    assert.ok(reachedTeX, 'the render must reach TeX for this proof to mean anything');
+    assert.ok(reachedTeX, "the render must reach TeX for this proof to mean anything");
 
     app.stdin.end();
     const [exitCode] = await exited;

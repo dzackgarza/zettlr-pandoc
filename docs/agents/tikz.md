@@ -38,6 +38,14 @@ Zettlr starts it on one diagram.
   asks for while it compiles is a cache hit for that caller, and a preview
   goes before the lint renders that wait. A new caller gives its priority and
   holds no lock of its own. Proof: `test/tikz-compile-bound.spec.ts`.
+- **A figure that was rendered starts no process.** `renderTikz` keeps the
+  HTML of each good render of a source without `\input` in the cache
+  directory and answers the same request from it, before the render turn. A
+  source with an `\input` goes to the filter each time: the filter owns the
+  lookup of the file and the hash of its content, and Zettlr holds no copy
+  of either. Rebuild reads no stored render. Details:
+  `packages/tikz-render/README.md`. Proof:
+  `packages/tikz-render/test/tikz-render.spec.ts`.
 - **Markdown detection stays in Zettlr:** `markdown-editor/tikz-block.ts` and
   `common/util/tikz-source-blocks.ts` turn Markdown into a `TikzSourceBlock`.
 - **Controls:** `render-tikz.ts` places a rebuild button and an "Edit in Visual
