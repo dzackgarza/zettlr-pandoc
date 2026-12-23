@@ -721,8 +721,10 @@ describe("TikZ render service (issue #14)", function () {
       for (const tool of ["pandoc", "pdflatex"]) {
         await symlink(hostToolPath(tool), path.join(binDir, tool));
       }
+      const figuresDir = path.join(binDir, "figures");
+      await mkdir(path.join(figuresDir, "tikz", "shapes"), { recursive: true });
       await writeFile(
-        path.join(binDir, "diagram.tikz"),
+        path.join(figuresDir, "tikz", "shapes", "diagram.tikz"),
         "\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n",
       );
       const request = {
@@ -736,6 +738,7 @@ describe("TikZ render service (issue #14)", function () {
         timeoutMs: TIME_LIMIT_MS,
         templatePath: TIKZ_TEMPLATE,
         cacheDir,
+        figuresSourceDir: figuresDir,
         env: { ...process.env, PATH: binDir },
       };
       const compiled = await renderTikz(request, { ...config, env: process.env }, "preview");
@@ -743,6 +746,7 @@ describe("TikZ render service (issue #14)", function () {
         compiled.ok,
         `the figure compiles with each tool: ${JSON.stringify(compiled).slice(0, 400)}`,
       );
+      await mkdir(path.join(figuresDir, "tikz", "later"));
 
       const before = await renderTikz(request, config, "preview");
       assert.deepEqual(before, { ok: false, kind: "missing-tools", missing: ["pdf2svg"] });
