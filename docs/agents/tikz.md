@@ -43,7 +43,12 @@ Zettlr starts it on one diagram.
   directory and answers the same request from it, before the render turn. A
   source with an `\input` goes to the filter each time: the filter owns the
   lookup of the file and the hash of its content, and Zettlr holds no copy
-  of either. Rebuild reads no stored render. Details:
+  of either. A block that is one `\input` of a file beside the document
+  is the exception: `tikzInputFile` (`source/app/util/tikz-input-file.ts`)
+  names that file, as the edit command does, and its content is part of the
+  key. A file that the filter finds in the central figures directory, or
+  that holds an `\input` of its own, goes to the filter. Rebuild reads no
+  stored render. Details:
   `packages/tikz-render/README.md`. Proof:
   `packages/tikz-render/test/tikz-render.spec.ts`.
 - **Markdown detection stays in Zettlr:** `markdown-editor/tikz-block.ts` and

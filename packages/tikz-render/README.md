@@ -75,7 +75,11 @@ process and no file in the temporary directory.
   does not wait for a render turn. `cachePolicy: 'refresh'` reads no stored
   render and replaces it. A source that holds an `\input` goes to the
   filter each time, because the filter alone resolves the file and reads
-  its content; the package does not copy that lookup.
+  its content; the package does not copy that lookup. The one exception is
+  a request with `inputFile`: the caller says that the source is one
+  `\input` and names its file. When that file is there and holds no
+  `\input` of its own, its content is part of the key, so the stored
+  render is used until the file changes.
 - **Scratch directories.** Each render has a temporary directory of its
   own, which the render removes. At the exit of the application the package
   removes each directory of a render that did not end; the exit listener of

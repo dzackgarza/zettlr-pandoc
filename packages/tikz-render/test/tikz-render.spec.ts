@@ -476,7 +476,7 @@ describe("TikZ render service (issue #14)", function () {
     );
   });
 
-  it("gives a figure with an \\input to the filter again, so a changed input file changes the figure", async function () {
+  it("answers a repeat render of an \\input figure from the stored result until the named input file changes", async function () {
     this.timeout(180000);
     const workDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-input-"));
     const inputFile = path.join(workDir, "diagram.tikz");
@@ -485,6 +485,7 @@ describe("TikZ render service (issue #14)", function () {
       kind: "raw",
       language: "tikz",
       docPath: path.join(workDir, "test.md"),
+      inputFile,
     } as const;
     const config = {
       tikzAssetDir: TIKZ_ASSET_DIR,
@@ -504,16 +505,22 @@ describe("TikZ render service (issue #14)", function () {
         return;
       }
       assert.ok(first.ok, `the first render succeeds, got ${JSON.stringify(first).slice(0, 400)}`);
+      const repeats: TikzRenderResult[] = [];
+      const started = await startedProcesses(async () => {
+        repeats.push(await renderTikz(request, config, "preview"));
+      });
+      assert.deepStrictEqual(started, [], "the repeat render starts no process");
+      assert.deepStrictEqual(repeats, [first], "the repeat render gives the first result");
       await writeFile(
         inputFile,
         "\\begin{tikzpicture}\n\\draw (0,0) -- (4,1) -- (2,3);\n\\end{tikzpicture}\n",
       );
-      const second = await renderTikz(request, config, "preview");
+      const changed = await renderTikz(request, config, "preview");
       assert.ok(
-        second.ok,
-        `the second render succeeds, got ${JSON.stringify(second).slice(0, 400)}`,
+        changed.ok,
+        `the render of the changed file succeeds, got ${JSON.stringify(changed).slice(0, 400)}`,
       );
-      assert.notStrictEqual(second.svg, first.svg, "the figure shows the changed input file");
+      assert.notStrictEqual(changed.svg, first.svg, "the figure shows the changed input file");
     } finally {
       await rm(workDir, { recursive: true, force: true });
     }

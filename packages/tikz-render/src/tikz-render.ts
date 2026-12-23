@@ -259,6 +259,7 @@ export interface TikzRenderRequest {
   language: "tikz" | "tikzcd";
   docPath: string;
   cachePolicy?: "use" | "refresh";
+  inputFile?: string;
 }
 
 export interface TikzRenderConfig {
@@ -347,12 +348,23 @@ function storedRenderPath(
   config: TikzRenderConfig,
   renderContextHash: string,
 ): string | undefined {
-  if (request.source.includes("\\input")) {
-    return undefined;
+  let input = "";
+  if (request.inputFile === undefined) {
+    if (request.source.includes("\\input")) {
+      return undefined;
+    }
+  } else {
+    if (!existsSync(request.inputFile)) {
+      return undefined;
+    }
+    input = readFileSync(request.inputFile, "utf8");
+    if (input.includes("\\input")) {
+      return undefined;
+    }
   }
   const key = createHash("sha1")
     .update(
-      `${TIKZ_RENDER_PROTOCOL}\0${request.kind}\0${request.language}\0${path.dirname(request.docPath)}\0${request.source}\0${renderContextHash}`,
+      `${TIKZ_RENDER_PROTOCOL}\0${request.kind}\0${request.language}\0${path.dirname(request.docPath)}\0${request.source}\0${input}\0${renderContextHash}`,
     )
     .digest("hex");
   return path.join(config.cacheDir, `render-${key}.html`);
