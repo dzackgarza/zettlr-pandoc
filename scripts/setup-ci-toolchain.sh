@@ -66,7 +66,9 @@ fetch() {
 }
 
 sudo apt-get update
-sudo apt-get install --yes dbus-bin dbus-daemon imagemagick pdf2svg poppler-utils xdotool xvfb
+# xprop (x11-utils) reads the type of an X window: the e2e suite finds a
+# native dialog that no test answered with it (e2e/support/native-dialog.ts).
+sudo apt-get install --yes dbus-bin dbus-daemon imagemagick pdf2svg poppler-utils x11-utils xdotool xvfb
 
 # An e2e run has a network namespace of its own (`_e2e-run` in the
 # justfile). The AppArmor policy of the hosted Ubuntu runner gives a user

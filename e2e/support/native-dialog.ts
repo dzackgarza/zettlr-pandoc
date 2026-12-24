@@ -73,22 +73,39 @@ export interface NativeDialogWindow {
  * `_NET_WM_WINDOW_TYPE` is dialog and that has no `WM_WINDOW_ROLE`. A window
  * of a page has the role `browser-window` and the type normal (read with
  * `xprop` on Electron 43.7.7, 2026-12-24).
+ *
+ * A dialog that a test answered closes while this reads: `xprop` then
+ * stops with `BadWindow`, and the window is no dialog on the screen.
  */
 export async function nativeDialogsOnDisplay(): Promise<NativeDialogWindow[]> {
   const dialogs: NativeDialogWindow[] = [];
   for (const window of await searchWindows(["--name", ""])) {
-    const { stdout: properties } = await run("xprop", [
+    const properties = await run("xprop", [
       "-id",
       window,
       "_NET_WM_WINDOW_TYPE",
       "WM_WINDOW_ROLE",
-    ]);
+      "_NET_WM_NAME",
+    ]).then(
+      (read) => read.stdout,
+      (error: unknown) => {
+        if (
+          error instanceof Error &&
+          "stderr" in error &&
+          String(error.stderr).includes("BadWindow")
+        ) {
+          return undefined;
+        }
+        throw error;
+      },
+    );
     if (
-      properties.includes("_NET_WM_WINDOW_TYPE_DIALOG") &&
+      properties?.includes("_NET_WM_WINDOW_TYPE_DIALOG") === true &&
       !properties.includes('"browser-window"')
     ) {
-      const { stdout: title } = await run("xdotool", ["getwindowname", window]);
-      dialogs.push({ window, title: title.trim() });
+      const title = /^_NET_WM_NAME\(UTF8_STRING\) = "(.*)"$/m.exec(properties);
+      assert.ok(title !== null, `the dialog ${window} has a title: ${properties}`);
+      dialogs.push({ window, title: title[1] });
     }
   }
   return dialogs;
