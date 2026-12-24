@@ -1,0 +1,436 @@
+import { strict as assert } from "node:assert";
+import type { ChildProcess } from "node:child_process";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import type { EditorView } from "@codemirror/view";
+import type { Browser, JSHandle, Locator, Page } from "playwright";
+import type { z } from "zod";
+import cases from "../../packages/pandoc-editor/comparison/cases.json";
+import {
+  type ComparisonCase,
+  type ComparisonResult,
+  type ComparisonStep,
+  type ComparisonTarget,
+  comparisonSet,
+} from "../../packages/pandoc-editor/comparison/schema";
+import { hoverText } from "./editor-hover";
+import {
+  assertCleanExit,
+  attach,
+  createWorkspaceFixture,
+  delay,
+  findEditorPage,
+  preserveArtifacts,
+  REPO_ROOT,
+  requireInitialized,
+  shutdown,
+} from "./electron-app";
+import { leafIds, openInLeaf } from "./panes";
+
+type EditorContentElement = HTMLElement & { cmTile?: { root: { view: EditorView } } };
+type SettingValue = z.infer<ReturnType<typeof z.json>>;
+
+const TEXTS_DIRECTORY = path.join(REPO_ROOT, "packages/pandoc-editor/comparison/texts");
+const MENU = ".application-menu";
+const READABILITY_ON = '[data-statusbar-item="readability"][aria-pressed="true"]';
+const UNFOLD_ALL_KEY = "Control+Alt+BracketRight";
+const MODE_MENU_ITEMS: Record<string, string> = {
+  "ControlOrMeta+Alt+t": "menu.toggle_typewriter_mode",
+  "ControlOrMeta+j": "menu.toggle_distraction_free",
+};
+const ACTION_TIMEOUT_MS = 3000;
+const RESULT_TIMEOUT_MS = 2500;
+
+async function editorView(page: Page): Promise<JSHandle<EditorView>> {
+  return await page.evaluateHandle(() => {
+    const view = [
+      ...document.querySelectorAll<EditorContentElement>(".main-editor-wrapper .cm-content"),
+    ].find((element) => element.checkVisibility())?.cmTile?.root.view;
+    if (view === undefined) {
+      throw new Error("The window shows no editor");
+    }
+    return view;
+  });
+}
+
+async function readSource(page: Page): Promise<string> {
+  return await (await editorView(page)).evaluate((view) => view.state.doc.toString());
+}
+
+async function nextFrames(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+}
+
+async function placeCaret(page: Page, line: number, column: number): Promise<void> {
+  await (await editorView(page)).evaluate(
+    (view, place) => {
+      view.dispatch({
+        selection: { anchor: view.state.doc.line(place.line).from + place.column - 1 },
+        scrollIntoView: true,
+      });
+      view.focus();
+    },
+    { line, column },
+  );
+  await nextFrames(page);
+}
+
+function locate(page: Page, target: ComparisonTarget): Locator {
+  if ("role" in target) {
+    return page.getByRole(target.role, { name: target.name, exact: true });
+  }
+  if ("text" in target) {
+    return page.locator(".cm-content .cm-line", { hasText: target.text });
+  }
+  return page.locator(target.css);
+}
+
+async function pointAt(page: Page, target: ComparisonTarget): Promise<void> {
+  if ("text" in target) {
+    await hoverText(page, target.text);
+  } else {
+    await locate(page, target).filter({ visible: true }).first().hover();
+  }
+}
+
+async function pressMouse(page: Page, button: "left" | "right"): Promise<void> {
+  await page.mouse.down({ button });
+  await page.mouse.up({ button });
+}
+
+async function chooseItem(page: Page, item: string): Promise<void> {
+  const entry = page
+    .locator(`${MENU} .menu-item:has(.label:text-is(${JSON.stringify(item)}))`)
+    .last();
+  await entry.hover();
+  if (!(await entry.evaluate((element) => element.classList.contains("submenu")))) {
+    await entry.click();
+  }
+}
+
+async function pressKey(page: Page, key: string): Promise<void> {
+  const item = MODE_MENU_ITEMS[key];
+  if (item === undefined) {
+    await page.keyboard.press(key);
+    return;
+  }
+  await page.evaluate((payload) => {
+    window.ipc.send("menu-provider", { command: "click-menu-item", payload });
+  }, item);
+}
+
+async function perform(page: Page, step: ComparisonStep): Promise<void> {
+  switch (step.do) {
+    case "caret":
+      await placeCaret(page, step.line, step.column);
+      break;
+    case "hover":
+      await pointAt(page, step.target);
+      break;
+    case "click":
+      await pointAt(page, step.target);
+      await pressMouse(page, "left");
+      break;
+    case "context-menu":
+      await pointAt(page, step.target);
+      await pressMouse(page, "right");
+      await page.locator(MENU).first().waitFor({ state: "visible" });
+      break;
+    case "mod-click":
+    case "shift-click": {
+      const modifier = step.do === "mod-click" ? "ControlOrMeta" : "Shift";
+      await pointAt(page, step.target);
+      await page.keyboard.down(modifier);
+      await pressMouse(page, "left");
+      await page.keyboard.up(modifier);
+      break;
+    }
+    case "key":
+      await pressKey(page, step.key);
+      break;
+    case "type":
+      await page.keyboard.type(step.text);
+      break;
+    case "choose":
+      await chooseItem(page, step.item);
+      break;
+  }
+}
+
+async function setOption(page: Page, key: string, value: SettingValue): Promise<SettingValue> {
+  const change = await page.evaluate(
+    ([name, next]) => ({
+      previous: window.ipc.sendSync<SettingValue>("config-provider", {
+        command: "get-config",
+        payload: { key: name },
+      }),
+      refusal: window.ipc.sendSync<string | null>("config-provider", {
+        command: "set-config-single",
+        payload: { key: name, val: JSON.parse(next) as SettingValue },
+      }),
+    }),
+    [key, JSON.stringify(value)],
+  );
+  assert.equal(change.refusal, null, `the application takes ${key}`);
+  return change.previous;
+}
+
+async function expectState<Value>(
+  name: string,
+  read: () => Promise<Value>,
+  expected: Value,
+): Promise<void> {
+  const deadline = Date.now() + RESULT_TIMEOUT_MS;
+  let seen = await read();
+  while (!isDeepStrictEqual(seen, expected) && Date.now() < deadline) {
+    await delay(50);
+    seen = await read();
+  }
+  assert.deepEqual(seen, expected, `${name}: ${JSON.stringify(seen)}`);
+}
+
+async function targetsWithVisibility(
+  page: Page,
+  targets: ComparisonTarget[],
+  visible: boolean,
+): Promise<ComparisonTarget[]> {
+  const shown = await Promise.all(
+    targets.map(
+      async (target) => (await locate(page, target).filter({ visible: true }).count()) > 0,
+    ),
+  );
+  return targets.filter((_target, index) => shown[index] === visible);
+}
+
+async function expectResult(
+  page: Page,
+  expected: ComparisonResult,
+  workspace: string,
+  addressLog: string,
+): Promise<void> {
+  const { shows, hides, tooltip, menu, notice, source, opened, clipboard } = expected;
+  if (shows !== undefined) {
+    await expectState("not shown", () => targetsWithVisibility(page, shows, false), []);
+  }
+  if (hides !== undefined) {
+    await expectState("not hidden", () => targetsWithVisibility(page, hides, true), []);
+  }
+  if (tooltip !== undefined) {
+    await page
+      .locator(".cm-tooltip", { hasText: tooltip })
+      .filter({ visible: true })
+      .first()
+      .waitFor();
+  }
+  if (menu !== undefined) {
+    const labels = page.locator(MENU).last().locator(".menu-item:not(.separator) .label");
+    await expectState("menu", () => labels.allInnerTexts(), menu);
+  }
+  if (notice !== undefined) {
+    await page
+      .locator("#zettlr-toast-container .zettlr-toast", { hasText: notice })
+      .first()
+      .waitFor();
+  }
+  if (source !== undefined) {
+    await expectState("source", () => readSource(page), source);
+  }
+  if (opened !== undefined) {
+    if (URL.canParse(opened)) {
+      await expectState("opened", () => readFile(addressLog, "utf8"), `${opened}\n`);
+    } else {
+      const tab = page.locator('[role="tab"].active');
+      const active = path.join(workspace, opened);
+      await expectState("opened", () => tab.getAttribute("data-path"), active);
+    }
+  }
+  if (clipboard !== undefined) {
+    const read = () => page.evaluate(() => navigator.clipboard.readText());
+    await expectState("clipboard", read, clipboard);
+  }
+}
+
+async function closeDocument(page: Page, leafId: string, documentPath: string): Promise<void> {
+  await page.evaluate(
+    async ([leaf, pathInPage]) => {
+      const windowId = new URLSearchParams(location.search).get("window_id");
+      if (windowId === null) {
+        throw new Error("The main window carries no window_id");
+      }
+      await window.ipc.invoke("documents-provider", {
+        command: "close-file",
+        payload: { windowId, leafId: leaf, path: pathInPage },
+      });
+    },
+    [leafId, documentPath],
+  );
+}
+
+async function restoreText(page: Page, text: string): Promise<void> {
+  await placeCaret(page, 1, 1);
+  await (await editorView(page)).evaluate((view, original) => {
+    if (view.state.doc.toString() !== original) {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: original } });
+    }
+  }, text);
+  await page.keyboard.press(UNFOLD_ALL_KEY);
+  await nextFrames(page);
+}
+
+async function unsavedTabs(page: Page): Promise<number> {
+  const session = await page.context().newCDPSession(page);
+  const { result } = await session.send("Runtime.evaluate", {
+    expression: "document.querySelectorAll('[role=\"tab\"].modified').length",
+    returnByValue: true,
+  });
+  await session.detach();
+  return result.value;
+}
+
+export function describeComparison(contractFile: ComparisonCase["contract"]["file"]): void {
+  const contractCases = comparisonSet
+    .parse(cases)
+    .filter((entry) => entry.contract.file === contractFile && entry.access === "edit");
+  const artifactDirectory = path.join(tmpdir(), `zettlr-comparison-${contractFile}-e2e-latest`);
+
+  describe(`comparison ${contractFile}`, function () {
+    let appProcess: ChildProcess | undefined;
+    let browser: Browser | undefined;
+    let editorPage: Page | undefined;
+    let fixtureRoot = "";
+    let workspace = "";
+    let addressLog = "";
+    let leafId = "";
+    let openText = contractCases[0].text;
+    let changedOptions: [string, SettingValue][] = [];
+    let pressedModeKeys: string[] = [];
+    let openedDocument: string | undefined;
+    let getOutput: () => string = () => "";
+    const rendererEvents: string[] = [];
+    const screenshots = new Map<string, Buffer>();
+
+    before(async function () {
+      const fixture = await createWorkspaceFixture(`zettlr-comparison-${contractFile}-`, {
+        workspaceSource: TEXTS_DIRECTORY,
+        activeDocument: openText,
+        config: { editor: { autoSave: "immediately" } },
+      });
+      fixtureRoot = fixture.root;
+      workspace = path.dirname(fixture.documentPath);
+      addressLog = path.join(fixtureRoot, "opened-addresses");
+      const bin = path.join(fixtureRoot, "bin");
+      const xdgOpen = path.join(bin, "xdg-open");
+      await mkdir(bin);
+      await writeFile(xdgOpen, `#!/bin/sh\nprintf '%s\\n' "$1" >> "${addressLog}"\n`, "utf8");
+      await chmod(xdgOpen, 0o755);
+      await writeFile(addressLog, "", "utf8");
+
+      const app = await attach(fixture.configDirectory, rendererEvents, {
+        environment: { PATH: `${bin}:${process.env.PATH}` },
+      });
+      appProcess = app.appProcess;
+      browser = app.browser;
+      getOutput = app.getOutput;
+      editorPage = await findEditorPage(app.browser, this.timeout());
+      editorPage.setDefaultTimeout(ACTION_TIMEOUT_MS);
+      await editorPage.evaluate(() => document.fonts.ready.then(() => undefined));
+      [leafId] = await leafIds(editorPage);
+    });
+
+    after(async function () {
+      const page = requireInitialized(editorPage, "The editor page must be initialized");
+      await expectState("unsaved documents", () => unsavedTabs(page), 0);
+      await shutdown(browser, appProcess);
+      await preserveArtifacts(
+        artifactDirectory,
+        fixtureRoot,
+        getOutput(),
+        rendererEvents,
+        screenshots,
+      );
+      await rm(fixtureRoot, { recursive: true, force: true });
+      console.log(`E2E artifacts: ${artifactDirectory}`);
+      assertCleanExit(getOutput());
+    });
+
+    async function readText(name: string): Promise<string> {
+      return await readFile(path.join(TEXTS_DIRECTORY, name), "utf8");
+    }
+
+    async function leaveCase(page: Page): Promise<void> {
+      await page.mouse.move(0, 0);
+      if ((await page.locator(MENU).count()) > 0) {
+        await page.keyboard.press("Escape");
+        await page.locator(MENU).first().waitFor({ state: "detached" });
+      }
+      if (openedDocument !== undefined) {
+        await closeDocument(page, leafId, openedDocument);
+        await openInLeaf(page, leafId, path.join(workspace, openText));
+        openedDocument = undefined;
+      }
+      await restoreText(page, await readText(openText));
+      for (const key of pressedModeKeys) {
+        await pressKey(page, key);
+      }
+      pressedModeKeys = [];
+      for (const button of await page.locator(READABILITY_ON).all()) {
+        await button.click();
+      }
+      for (const [key, value] of changedOptions) {
+        await setOption(page, key, value);
+      }
+      if (changedOptions.length > 0) {
+        await page.waitForTimeout(150);
+      }
+      changedOptions = [];
+    }
+
+    async function enterCase(page: Page, entry: ComparisonCase): Promise<void> {
+      if (entry.text !== openText) {
+        await openInLeaf(page, leafId, path.join(workspace, entry.text));
+        openText = entry.text;
+      }
+      const text = await readText(entry.text);
+      await expectState("text", () => readSource(page), text);
+      const options: [string, SettingValue][] = Object.entries(entry.settings ?? {});
+      if (entry.mode === "raw") {
+        options.push(["display.renderingMode", "raw"]);
+      }
+      for (const [key, value] of options) {
+        changedOptions.push([key, await setOption(page, key, value)]);
+      }
+      if (options.length > 0) {
+        await page.waitForTimeout(150);
+      }
+      await placeCaret(page, 1, 1);
+    }
+
+    for (const entry of contractCases) {
+      it(entry.id, async function () {
+        const page = requireInitialized(editorPage, "The editor page must be initialized");
+        await leaveCase(page);
+        await enterCase(page, entry);
+        if (entry.expect.opened !== undefined && !URL.canParse(entry.expect.opened)) {
+          openedDocument = path.join(workspace, entry.expect.opened);
+        }
+        for (const step of entry.steps) {
+          await perform(page, step);
+          if (step.do === "key" && step.key in MODE_MENU_ITEMS) {
+            pressedModeKeys.push(step.key);
+          }
+          if (step !== entry.steps.at(-1)) {
+            await nextFrames(page);
+          }
+        }
+        await expectResult(page, entry.expect, workspace, addressLog);
+      });
+    }
+  });
+}

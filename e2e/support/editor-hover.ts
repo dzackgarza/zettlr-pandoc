@@ -18,10 +18,14 @@ import type { Page } from "playwright";
 
 /**
  * Moves the mouse onto the second character of the first occurrence of a
- * text in the lines of the editor.
+ * text in the visible lines of the editor. The editors of the other tabs stay
+ * in the window, and their lines are hidden.
  */
 export async function hoverText(page: Page, text: string): Promise<void> {
-  const target = page.locator(".cm-content .cm-line", { hasText: text }).first();
+  const target = page
+    .locator(".cm-content .cm-line", { hasText: text })
+    .filter({ visible: true })
+    .first();
   await target.waitFor({ state: "visible", timeout: 20_000 });
   // CodeMirror splits a token over the text nodes of its syntax spans, so
   // the second character of the text is found by its offset in the line.

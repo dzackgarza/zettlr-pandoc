@@ -20,11 +20,11 @@ Focused preparation: just test-prepare desktop
 
 Budget: 4h
 
-- [ ] T001 id = "T001"
+- [x] T001 id = "T001"
     order = 0
     prerequisites = []
     requirements = ["FR-004","FR-090","FR-091"]
-    evidence = {"pending":"The task is not started."}
+    evidence = {"set":"just test-file test/comparison-set.spec.ts: 7 of 7 pass","app":"just test-file e2e/comparison-text-and-tables.spec.ts on the packaged app: 159 of 159 pass in 53.7 s"}
     goals = []
     description = "Comparison set: form, check, interpreter `e2e/support/comparison.ts`, texts and cases of contracts/text-and-tables.md. Expected results come from the application at the reference revision."
     acceptance = "test/comparison-set.spec.ts (new), the schema check of the set; e2e comparison-text-and-tables (new)"
