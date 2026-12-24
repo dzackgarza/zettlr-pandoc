@@ -354,6 +354,30 @@ native runner and its children also end when the invoking `just` is killed.
   A failure that has none of these shapes is a defect of the app until its
   cause says otherwise. A spec is not run many times to see whether it
   fails again: one run with its log kept is read for the cause.
+- **A failure that depends on when a tool answers is reproduced by setting
+  that time, in one run.** The app starts each tool Python from the folder
+  that `uv tool dir` names, so a run with `UV_TOOL_DIR=<folder>` gets
+  `<folder>/flowmark/bin/python`. A script there that waits for a gate file
+  when its argument is `language_tool.py`, and then starts the real Python,
+  holds the late linter of a lint run until the journey opens the gate. This
+  gave the failure of #229 line for line on the build without its repair
+  (gate 150 ms after the hover: the tooltip showed at 343 ms and went away
+  at 455 ms, between two looks of Playwright), and a pass on the build with
+  it. The patch and both logs are on that issue. `just test-e2e-file` ends a
+  file at 60 s, before Mocha prints the failures of a run with a failed 20 s
+  wait; such a run calls the runner with a limit of its own
+  (`just _e2e-run node --import tsx e2e/support/run-lanes.ts
+  --file-limit-seconds 180 <spec>`).
+- **The screenshots of a whole run are read as contact sheets.** Each file
+  keeps its screenshots in `/tmp/zettlr-<name>-e2e-latest`. ImageMagick
+  `montage` with six screenshots a sheet (`-tile 3x2 -geometry 640x420`,
+  each labelled with its folder and file) gave 69 sheets for the 412
+  screenshots of the run of 2026-12-24; a reader opens the original where a
+  thumbnail does not show enough. The error lines of the app logs are
+  grouped by message and by file (`grep "\[Error\]"
+  /tmp/zettlr-*-e2e-latest/app-logs/*.log`): on that run 344 lines in 115
+  kinds, each of which the subject of its file or the machine explains
+  (#47).
 - **Shared helpers.** `e2e/support/native-dialog.ts` finds, captures and
   answers a native window. `e2e/support/panes.ts` gives the panes of a
   window and opens a document in one.

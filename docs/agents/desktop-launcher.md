@@ -145,4 +145,21 @@ A story that reads the windows of Hyprland needs a live Hyprland and does
 not run this way: `installed-launcher-delivery` and
 `launcher-profile-instance`, the two stories that call `hyprctl`. They are
 the proof of `zettlr-pandoc-boot`, which waits for a window through
-`hyprctl`. Ubuntu 24.04 has no Hyprland package.
+`hyprctl`.
+
+Hyprland needs a kernel with a DRM device, so a container without one
+cannot run these stories (tried 2026-12-24 with Hyprland 0.57.2 from Nix:
+`nix-build '<nixpkgs>' -A hyprland`). Its backend library makes its one
+allocator from a DRM device. Its headless backend has none, and its nested
+backend takes the device from `zwp_linux_dmabuf_v1` of the parent, which a
+weston without a GPU does not offer. Both starts stop with
+`Cannot open backend: no allocator available`. Check the kernel first:
+with `# CONFIG_DRM is not set` in `/proc/config.gz` and no `/dev/dri`
+there is nothing to install that helps. A software device (`vkms`) on a
+kernel that loads modules was not tried.
+
+So a change of `zettlr-pandoc-boot` or of `zettlr-pandoc-dev` has no proof
+in such a container. One change is open for that reason (#57): with a
+development instance and no `out/`, a start from the desktop entry still
+stops at the packaged binary that is not there, because the boot script
+starts that binary and does not call the hand-off script.
