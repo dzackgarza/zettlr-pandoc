@@ -41,7 +41,7 @@ Budget: 4h
     order = 1
     prerequisites = ["T001"]
     requirements = ["FR-004","FR-090","FR-091"]
-    evidence = {"set":"just test-file test/comparison-set.spec.ts: 9 of 9 pass","app":"just test-file on the packaged app: e2e/comparison-blocks.spec.ts 87 of 87 in 53.6 s, e2e/comparison-links.spec.ts 90 of 90 in 40.4 s, e2e/comparison-text-and-tables.spec.ts 159 of 159 in 55.3 s"}
+    evidence = {"set":"just test-file test/comparison-set.spec.ts: 9 of 9 pass","app":"just test-file on the packaged app: e2e/comparison-blocks.spec.ts 87 of 87 in 53.6 s, e2e/comparison-links.spec.ts 90 of 90 in 40.4 s, e2e/comparison-text-and-tables.spec.ts 159 of 159 in 55.3 s","repeat":"the three comparison files on the packaged app at 91ab6be3b, with the code of T003, T004, T007 and T010, three lanes at once: 336 of 336 pass in each of three runs"}
     goals = []
     description = "Texts and cases of contracts/blocks.md and contracts/links.md, with the open points of the three contracts."
     acceptance = "e2e comparison-blocks (new), comparison-links (new)"
@@ -124,7 +124,7 @@ Budget: 3h
     order = 6
     prerequisites = ["T003"]
     requirements = ["FR-040","FR-042","FR-043"]
-    evidence = {"unit":"settings.spec.ts, config-validation, safe-assign and editor-configuration-ownership: 20 of 20 pass","types":"vue-tsc --noEmit: exit 0","pending":"e2e preferences-refused-value runs with the package of milestone 1.1"}
+    evidence = {"unit":"settings.spec.ts, config-validation, safe-assign and editor-configuration-ownership: 20 of 20 pass","types":"vue-tsc --noEmit: exit 0","app":"e2e preferences-refused-value on the packaged app at 91ab6be3b: 1 of 1 passes"}
     goals = []
     description = "`PE/settings.ts`: schema, defaults, checks. The configuration of Zettlr takes these defaults and checks from it."
     acceptance = "config-validation, safe-assign, editor-configuration-ownership; e2e preferences-refused-value; settings.spec.ts (new)"
@@ -158,7 +158,7 @@ Budget: 4h
     order = 8
     prerequisites = ["T004"]
     requirements = ["FR-026","FR-027"]
-    evidence = {"unit":"compute-reference-edits, extract-references, resolve-references, reference-create-label, workspace-edit-proposal, snapshot-of-part (new) and the specs that name a moved module: 109 of 109 pass","types":"vue-tsc --noEmit: exit 0","pending":"e2e reference-rename-preview runs with the package of milestone 1.1"}
+    evidence = {"unit":"compute-reference-edits, extract-references, resolve-references, reference-create-label, workspace-edit-proposal, snapshot-of-part (new) and the specs that name a moved module: 109 of 109 pass","types":"vue-tsc --noEmit: exit 0","app":"e2e reference-rename-preview on the packaged app at 91ab6be3b: 3 of 3 pass"}
     goals = []
     description = "Index of references, rename, preview of a rename and `snapshotOfPart` move into PE/references. The rename offer stays in ME until T040."
     acceptance = "compute-reference-edits, extract-references, resolve-references, reference-create-label, workspace-edit-proposal; e2e reference-rename-preview"
