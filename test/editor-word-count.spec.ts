@@ -8,7 +8,9 @@
  *
  * Description:     The editor counts a document block by block. These tests
  *                  state that its counts are the counts of the document and
- *                  of a selection, before and after edits.
+ *                  of a selection, before and after edits. Each test runs
+ *                  with a parser that ends within its time and with a parser
+ *                  that is behind when the state is made (#229).
  *
  * END HEADER
  */
@@ -20,6 +22,7 @@ import { strict as assert } from "assert";
 import { countDocument, countRange } from "source/common/modules/markdown-editor/util/word-count";
 import { markdownToAST } from "source/common/modules/markdown-utils";
 import { countAll } from "source/common/util/counter";
+import { withParserTimePassed, withParserTimeStopped } from "./parser-clock";
 
 const DOC = `---
 title: "A title"
@@ -51,8 +54,10 @@ Every statement of the theorem has words.
 The last paragraph.
 `;
 
-function parsed(doc: string): EditorState {
-  const state = EditorState.create({ doc, extensions: [markdownParser()] });
+type ParserClock = <T>(run: () => T) => T;
+
+function parsed(doc: string, clock: ParserClock): EditorState {
+  const state = clock(() => EditorState.create({ doc, extensions: [markdownParser()] }));
   assert.ok(
     ensureSyntaxTree(state, doc.length, 5000) !== null,
     "the syntax tree must be fully parsed",
@@ -60,8 +65,14 @@ function parsed(doc: string): EditorState {
   return state;
 }
 
-function afterChange(state: EditorState, from: number, to: number, insert: string): EditorState {
-  const next = state.update({ changes: { from, to, insert } }).state;
+function afterChange(
+  state: EditorState,
+  from: number,
+  to: number,
+  insert: string,
+  clock: ParserClock,
+): EditorState {
+  const next = clock(() => state.update({ changes: { from, to, insert } }).state);
   assert.ok(
     ensureSyntaxTree(next, next.doc.length, 5000) !== null,
     "the syntax tree must be fully parsed",
@@ -69,42 +80,55 @@ function afterChange(state: EditorState, from: number, to: number, insert: strin
   return next;
 }
 
-describe("Editor word count", function () {
-  it("counts the words and characters of the document", function () {
-    const state = parsed(DOC);
-    assert.deepEqual(countDocument(state, "en"), countAll(markdownToAST(DOC), "en"));
-    assert.ok(countDocument(state, "en").words > 40);
-  });
+const PARSERS: Array<[string, ParserClock]> = [
+  ["a parser that ends within its time", withParserTimeStopped],
+  ["a parser that is behind when the state is made", withParserTimePassed],
+];
 
-  it("counts the document that an edit made", function () {
-    let state = parsed(DOC);
-    countDocument(state, "en");
+for (const [parser, clock] of PARSERS) {
+  describe(`Editor word count with ${parser}`, function () {
+    it("counts the words and characters of the document", function () {
+      const state = parsed(DOC, clock);
+      assert.deepEqual(countDocument(state, "en"), countAll(markdownToAST(DOC), "en"));
+      assert.ok(countDocument(state, "en").words > 40);
+    });
 
-    const paragraph = DOC.indexOf("A paragraph");
-    state = afterChange(state, paragraph, paragraph, "Three new words. ");
-    const item = state.sliceDoc().indexOf("* another item");
-    state = afterChange(state, item, item + "* another item".length, "* item");
-    state = afterChange(state, state.doc.length, state.doc.length, "\nOne more paragraph.\n");
+    it("counts the document that an edit made", function () {
+      let state = parsed(DOC, clock);
+      countDocument(state, "en");
 
-    assert.deepEqual(countDocument(state, "en"), countAll(markdownToAST(state.sliceDoc()), "en"));
-  });
-
-  it("counts a selection", function () {
-    const state = parsed(DOC);
-    const ranges: Array<[number, number]> = [
-      [0, DOC.length],
-      [DOC.indexOf("paragraph"), DOC.indexOf("emphasis") + 3],
-      [DOC.indexOf("with *emphasis*"), DOC.indexOf("strong words") + 6],
-      [DOC.indexOf("# First heading"), DOC.indexOf("## Second heading")],
-      [DOC.indexOf("alpha"), DOC.indexOf("two lines") + 3],
-      [DOC.indexOf("The last"), DOC.length],
-    ];
-    for (const [from, to] of ranges) {
-      assert.deepEqual(
-        countRange(state, "en", from, to),
-        countAll(markdownToAST(DOC), "en", from, to),
-        `the counts of ${from}-${to}`,
+      const paragraph = DOC.indexOf("A paragraph");
+      state = afterChange(state, paragraph, paragraph, "Three new words. ", clock);
+      const item = state.sliceDoc().indexOf("* another item");
+      state = afterChange(state, item, item + "* another item".length, "* item", clock);
+      state = afterChange(
+        state,
+        state.doc.length,
+        state.doc.length,
+        "\nOne more paragraph.\n",
+        clock,
       );
-    }
+
+      assert.deepEqual(countDocument(state, "en"), countAll(markdownToAST(state.sliceDoc()), "en"));
+    });
+
+    it("counts a selection", function () {
+      const state = parsed(DOC, clock);
+      const ranges: Array<[number, number]> = [
+        [0, DOC.length],
+        [DOC.indexOf("paragraph"), DOC.indexOf("emphasis") + 3],
+        [DOC.indexOf("with *emphasis*"), DOC.indexOf("strong words") + 6],
+        [DOC.indexOf("# First heading"), DOC.indexOf("## Second heading")],
+        [DOC.indexOf("alpha"), DOC.indexOf("two lines") + 3],
+        [DOC.indexOf("The last"), DOC.length],
+      ];
+      for (const [from, to] of ranges) {
+        assert.deepEqual(
+          countRange(state, "en", from, to),
+          countAll(markdownToAST(DOC), "en", from, to),
+          `the counts of ${from}-${to}`,
+        );
+      }
+    });
   });
-});
+}
