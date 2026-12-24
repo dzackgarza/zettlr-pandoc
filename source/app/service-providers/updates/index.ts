@@ -12,9 +12,7 @@ import path from "path";
 import semver from "semver";
 import { openPath } from "source/app/util/open-path";
 import { handleInvokeChannel } from "../../util/handle-ipc-channel";
-import {
-  loadCanonicalMathJaxMacros,
-} from "../../util/load-mathjax-macros";
+import { loadCanonicalMathJaxMacros } from "../../util/load-mathjax-macros";
 import type LogProvider from "../log";
 import ProviderContract from "../provider-contract";
 import type WindowProvider from "../windows";
@@ -153,6 +151,8 @@ export function releaseLocations(homepage: string): ReleaseLocations {
 }
 
 const UPDATE_CHECK_INTERVAL = 1000 * 60 * 60;
+/** The time limit of each request of an update check, in milliseconds. */
+const REQUEST_LIMIT = 5000;
 
 function getUpdateState(releasePage: string): UpdateState {
   return {
@@ -185,6 +185,7 @@ export default class UpdateProvider extends ProviderContract {
     private readonly _config: ConfigProvider,
     private readonly _windows: Pick<WindowProvider, "showUpdateWindow">,
     private readonly _releases: ReleaseLocations,
+    private readonly _requestLimit: number = REQUEST_LIMIT,
   ) {
     super();
     this._logger.verbose("Update provider booting up ...");
@@ -277,7 +278,7 @@ export default class UpdateProvider extends ProviderContract {
       }
 
       const response: Response<JsonValue> = await got(this._releases.releasesApi, {
-        timeout: { request: 5000 },
+        timeout: { request: this._requestLimit },
         method: "GET",
         responseType: "json",
         headers: {
@@ -433,7 +434,7 @@ export default class UpdateProvider extends ProviderContract {
     try {
       const response = await got(this._updateState.checksumFile.browser_download_url, {
         method: "GET",
-        timeout: { request: 5000 },
+        timeout: { request: this._requestLimit },
       });
 
       response.body
@@ -624,9 +625,7 @@ export default class UpdateProvider extends ProviderContract {
 
   async boot(): Promise<void> {
     const home = app.getPath("home");
-    await initializeMathJax(
-      await loadCanonicalMathJaxMacros(home),
-    );
+    await initializeMathJax(await loadCanonicalMathJaxMacros(home));
     this._registerIpcHandler();
 
     this._checkInterval = setInterval(() => {
