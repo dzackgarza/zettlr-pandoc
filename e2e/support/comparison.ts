@@ -159,6 +159,9 @@ async function perform(page: Page, step: ComparisonStep): Promise<void> {
       await pressKey(page, step.key);
       break;
     case "type":
+      await page.waitForFunction(
+        () => document.activeElement?.matches("[contenteditable=true], input, textarea") === true,
+      );
       await page.keyboard.type(step.text);
       break;
     case "choose":
