@@ -27,8 +27,8 @@
 import { loadData } from "@common/i18n-main";
 import type LogProvider from "@providers/log";
 import type { IPCMessage } from "@providers/provider-contract";
-import { BrowserWindow, type BrowserWindowConstructorOptions, ipcMain } from "electron";
-import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
+import { BrowserWindow, type BrowserWindowConstructorOptions } from "electron";
+import { handleInvokeChannel, onSendChannel } from "source/app/util/handle-ipc-channel";
 import attachLogger from "../windows/attach-logger";
 import setWindowChrome from "../windows/set-window-chrome";
 import type ConfigProvider from ".";
@@ -47,9 +47,8 @@ export type OnboardingIPCContract = {
 
 export type OnboardingIPCSetAppLangMessage = IPCMessage<OnboardingIPCContract>;
 
-// 'close' rides ipcMain.on, not invoke, so it is not part of the invoke
-// contract above.
-export type OnboardingIPCMessage = OnboardingIPCCloseMessage | OnboardingIPCSetAppLangMessage;
+// 'close' is sent (onSendChannel), not invoked, so it is not part of the invoke
+// contract above: OnboardingIPCCloseMessage is its message.
 
 /**
  * Shows the onboarding window for Zettlr. This function will block until the
@@ -105,7 +104,7 @@ export async function showOnboardingWindow(
 
   return await new Promise((resolve, reject) => {
     // Synchronous messages
-    ipcMain.on("onboarding", (event, payload: OnboardingIPCMessage) => {
+    onSendChannel("onboarding", (_event, payload) => {
       if (payload.command === "close") {
         onboardingWindow.destroy();
       }

@@ -131,7 +131,7 @@
 
 <script setup lang="ts">
 import { DateTime } from "luxon";
-import type { OnboardingIPCMessage } from "source/app/service-providers/config/onboarding-window";
+import type { OnboardingIPCCloseMessage } from "source/app/service-providers/config/onboarding-window";
 import { trans } from "source/common/i18n-renderer";
 import { useConfigStore } from "source/pinia";
 import { computed, ref } from "vue";
@@ -254,7 +254,7 @@ function close() {
   sendMessage({ command: "close" });
 }
 
-function sendMessage(payload: OnboardingIPCMessage) {
+function sendMessage(payload: OnboardingIPCCloseMessage) {
   ipcRenderer.send("onboarding", payload);
 }
 

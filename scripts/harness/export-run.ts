@@ -23,6 +23,7 @@ import { WikilinkIndex } from '../../source/common/util/wikilink-resolution'
 import { hasMarkdownExt } from '../../source/common/util/file-extention-checks'
 import { parse as parseDirectory } from '../../source/app/service-providers/fsal/fsal-directory'
 import { copyExportMathJax } from '../export-mathjax.js'
+import { copyExportRevealJs } from '../export-revealjs.js'
 
 function stderr (message: string): void {
   process.stderr.write(`${message}\n`)
@@ -92,8 +93,12 @@ async function main (): Promise<void> {
   // beside the output.
   const exportMathJaxDirectory = path.join(targetDir, 'mathjax')
   await copyExportMathJax(exportMathJaxDirectory)
+  // Pandoc reads reveal.js from this folder when it exports a deck.
+  const exportRevealJsDirectory = path.join(targetDir, 'revealjs')
+  await copyExportRevealJs(exportRevealJsDirectory)
   const assets: any = {
     exportMathJaxDirectory,
+    exportRevealJsDirectory,
     getDefaultsFile: async (filename: string) => YAML.parse(readFileSync(path.join(defaultsDir, filename), 'utf8')),
     listDefaults: async () => defaultsProfiles
   }

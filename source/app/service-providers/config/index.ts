@@ -25,11 +25,12 @@ import { ignorePath } from "@common/util/ignore-path";
 import isDir from "@common/util/is-dir";
 import isFile from "@common/util/is-file";
 import safeAssign from "@common/util/safe-assign";
-import { app, dialog, ipcMain } from "electron";
+import { app, dialog } from "electron";
 import EventEmitter from "events";
 import { realpathSync } from "fs";
 import { DateTime } from "luxon";
 import path from "path";
+import { onSendSyncChannel } from "source/app/util/handle-ipc-channel";
 import type LogProvider from "../log";
 import ProviderContract from "../provider-contract";
 import { type ConfigJsonValue, type ValidationRule, validationRules } from "./config-validation";
@@ -128,6 +129,23 @@ const guardOptions = {
 export type ConfigProviderBroadcast = { command: "update"; payload: string | undefined };
 
 /**
+ * The `config-provider` commands that a window sends and waits for
+ * (`window.ipc.sendSync`). `get-config` without a payload gives the whole
+ * configuration, and with a key the value at that dotted path.
+ * `set-config-single` gives null for a saved value, else the reason of the
+ * refusal.
+ */
+export type ConfigProviderSyncContract = {
+  "get-config":
+    | { request: { payload?: undefined }; response: ConfigOptions }
+    | { request: { payload: { key: string } }; response: ConfigJsonValue };
+  "set-config-single": {
+    request: { payload: { key: string; val: ConfigJsonValue } };
+    response: string | null;
+  };
+};
+
+/**
  * This class represents the configuration of Zettlr, represented by the
  * config.json file in the user's data directory as well as some environment
  * variables. Basically, this class tells Zettlr what the user wants and what
@@ -197,32 +215,30 @@ export default class ConfigProvider extends ProviderContract {
     this._container = new PersistentDataContainer(this.configFile, "json", onWriteFailure);
 
     // Listen for renderer events. These must be synchronous.
-    ipcMain.on("config-provider", (event, message) => {
-      const { command, payload } = message;
-
-      if (command === "get-config") {
+    onSendSyncChannel("config-provider", {
+      "get-config": (_event, { payload }) => {
         if (payload === undefined) {
-          event.returnValue = this.get();
-          return;
+          return this.get();
         }
         const key: string = payload.key;
         assertConfigPath(this.config, key);
-        event.returnValue = this.get(key);
-      } else if (command === "set-config-single") {
+        return this.get(key);
+      },
+      "set-config-single": (_event, { payload }) => {
         // A synchronous sender waits for a return value, so a refusal goes
         // back to it as the reason instead of as an exception in this process.
         try {
           const key: string = payload.key;
           assertConfigPath(this.config, key);
-          this.set(key, payload.val);
-          event.returnValue = null;
+          this.setValue(key, payload.val, false);
+          return null;
         } catch (err) {
           if (!(err instanceof Error)) {
             throw err;
           }
-          event.returnValue = err.message;
+          return err.message;
         }
-      }
+      },
     });
   }
 
@@ -537,8 +553,15 @@ export default class ConfigProvider extends ProviderContract {
    * @param  {boolean}  skipChecks  For internal use only. Do not use.
    * @throws {Error}                If the option does not exist or its rule refuses the value.
    */
-  set<P extends ConfigPath>(option: P, value: ConfigValue<P>, skipChecks?: boolean): void;
-  set(option: string, value: ConfigJsonValue, skipChecks = false): void {
+  set<P extends ConfigPath>(option: P, value: ConfigValue<P>, skipChecks = false): void {
+    this.setValue(option, value, skipChecks);
+  }
+
+  /**
+   * Sets an option to a value whose type no caller states: the value that a
+   * window sent for the path. The rule of the option checks it at run time.
+   */
+  private setValue(option: ConfigPath, value: ConfigJsonValue, skipChecks: boolean): void {
     const { holder, key } = locateOption(this.config, option);
     const rule = this._rules.find((candidate) => candidate.getKey() === option);
     if (rule !== undefined && !rule.validate(value)) {

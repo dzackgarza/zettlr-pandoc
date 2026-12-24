@@ -59,10 +59,18 @@ describe("Pipeline-integrated export scripts", function () {
         const profile = YAML.parse(
           await readFile(`static/defaults/${profileName}`, { encoding: "utf8" }),
         ) as Record<string, unknown>;
-        return await writeDefaults(profile, overrides, config, [], directory, {
-          mathJaxDirectory: path.join(directory, "unused-mathjax"),
-          pandocDirectory: MACRO_TREE,
-        });
+        return await writeDefaults(
+          profile,
+          overrides,
+          config,
+          [],
+          directory,
+          {
+            mathJaxDirectory: path.join(directory, "unused-mathjax"),
+            pandocDirectory: MACRO_TREE,
+          },
+          path.join(directory, "unused-revealjs"),
+        );
       },
     };
 

@@ -50,6 +50,21 @@
   a CodeMirror linter of its own. Macro-sensitive rules load the declared macro
   sources themselves, so the same checks run from `flowmark-lint`; do not
   precompute a GUI-owned macro inventory for linting.
+- **Lint tooltip and a late linter:** the linters of the editor (Flowmark,
+  spellcheck, LanguageTool) answer one run at different times. CodeMirror
+  does not wait for a late one: 200 ms after an answer it sets the
+  diagnostics that it has, and sets them again when the next linter answers
+  (`batchResults` of `@codemirror/lint`), and it hides the tooltip of a lint
+  mark on each transaction that sets diagnostics. A pointer that rests gets
+  no tooltip again. `lintTooltipHideOn` of `external-linter-adapter.ts` is
+  the `hideOn` of each linter: the tooltip stays when the diagnostics of its
+  range are the same objects before and after the transaction, and goes away
+  as CodeMirror decides for each other transaction (a new run gives new
+  objects). Do not wait for all linters before the first marks, and do not
+  copy diagnostics between the sets of one run: the actions of a tooltip
+  find their diagnostic by its object. Proof:
+  `test/editor-lint-tooltip.spec.ts`, `e2e/lint-tooltip-late-linter.spec.ts`
+  (a LanguageTool server of the spec that keeps its answer).
 - **Document lint cache:** every Flowmark lint, from the editor or the agent
   API, goes through `DocumentLintProvider`
   (`source/app/service-providers/document-lint/`). It keys a result by the

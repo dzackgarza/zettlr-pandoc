@@ -69,6 +69,11 @@ native runner and its children also end when the invoking `just` is killed.
 - **A failed test keeps its windows.** The hook after each test takes a
   screenshot of each open window when the test failed; `preserveArtifacts`
   writes them as `failure-<test>-window-<n>.png` with `failures.txt`.
+- **A hook that failed before a test keeps its windows too.** Mocha runs no
+  hook after each test for a failed "before all" or "before each" hook, so
+  `shutdown` takes the screenshots: it reads the hooks of the file
+  (`watchHooksOf` of the root hooks) while the windows are open. A spec ends
+  its app with `shutdown`, in its last hook.
 - **A spec that connects itself is under the gate too.** `observeRenderer`
   puts the array of its first page under the gate, and `observeBrowser`
   observes each window of a connection: a spec that calls
@@ -79,6 +84,15 @@ native runner and its children also end when the invoking `just` is killed.
   the logs) in its artifacts. A file that keeps no artifacts itself gets
   `/tmp/zettlr-<file>-failures-e2e-latest` from the root hooks. The hosted
   run uploads `/tmp/zettlr-*-e2e-latest`.
+- **The runner keeps the record of each failed file.** The lanes runner
+  copies the record of a failed file (`output.log`: the whole output and the
+  outcome) to `/tmp/zettlr-<file>-runner-e2e-latest`, which the hosted run
+  uploads. A file that the runner ends at its time limit runs no hook, so
+  the runner keeps its fixtures in that record (`fixture-<n>/`, with the log
+  files of the app) and the log says that there is no screenshot.
+  `createFixture` and `createWorkspaceFixture` name each fixture in the
+  record (`e2e/support/file-record.ts`); a spec that makes a directory for
+  an app another way names it there too.
 - **No exclusive and no skipped test passes.** mocha runs with
   `--forbid-only` in the lanes runner and in `scripts/run-unit-tests.sh`,
   and with `--forbid-pending` and `--fail-zero` in the lanes runner: a file

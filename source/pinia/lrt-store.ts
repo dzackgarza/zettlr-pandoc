@@ -1,6 +1,5 @@
 import { reportError } from "@common/util/error-reporting";
 import { defineStore } from "pinia";
-import type { LRTIPCSyncMessage } from "source/app/service-providers/long-running-tasks";
 import type { LRT_JSON } from "source/app/service-providers/long-running-tasks/task";
 import { ref } from "vue";
 
@@ -89,7 +88,7 @@ export const useLRTStore = defineStore("lrt", () => {
     ipcRenderer.send("lrt-provider", {
       command: "abort-task",
       payload: { id },
-    } as LRTIPCSyncMessage);
+    });
   }
 
   function deleteTask(id: string) {

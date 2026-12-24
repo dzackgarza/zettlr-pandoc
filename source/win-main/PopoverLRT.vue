@@ -55,7 +55,6 @@
 </template>
 
 <script setup lang="ts">
-import type { LRTIPCSyncMessage } from "source/app/service-providers/long-running-tasks";
 import type { LRT_JSON } from "source/app/service-providers/long-running-tasks/task";
 import { trans } from "source/common/i18n-renderer";
 import ButtonControl from "source/common/vue/form/elements/ButtonControl.vue";
@@ -104,7 +103,7 @@ function interactTask(id: string) {
   ipcRenderer.send("lrt-provider", {
     command: "interact-task",
     payload: { id },
-  } as LRTIPCSyncMessage);
+  });
 }
 </script>
 

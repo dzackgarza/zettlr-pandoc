@@ -151,24 +151,21 @@ declare interface Window {
   ) => (citations: CiteItem[], composite: boolean) => string | undefined;
   ipc: {
     /**
-     * Sends a message to main (fire-and-forget)
-     *
-     * @param   {string}     channel  The channel to send upon
-     * @param   {unknown[]}  args     Arguments to provide
-     *
+     * Sends a message to main and waits for no answer. Each channel and the
+     * arguments of its message are declared in IpcSendContracts
+     * (source/types/renderer/ipc-bridge.ts), which imports each type from
+     * the listener of its channel; an unknown channel or another message is
+     * a compile error at the call site.
      */
-    send: (channel: string, ...args: unknown[]) => void;
+    send: ZettlrIpcSend;
     /**
-     * Sends a synchronous message and returns the response immediately. The
-     * caller states the expected response type through T (or handles the
-     * default unknown).
-     *
-     * @param   {string}     event  The channel to send upon
-     * @param   {unknown[]}  args   Arguments for that call
-     *
-     * @return  {T}                 Whichever this call returns from main
+     * Sends a command to main and blocks until main answers. Each channel,
+     * its commands and their responses are declared in IpcSendSyncContracts
+     * and IpcSendSyncBareContracts (source/types/renderer/ipc-bridge.ts); an
+     * unknown channel, command or payload is a compile error at the call
+     * site, and the response has the type that the table declares.
      */
-    sendSync: <T = unknown>(event: string, ...args: unknown[]) => T;
+    sendSync: ZettlrIpcSendSync;
     /**
      * Sends a message to main and returns a promise which fulfills with the
      * response from main. Every channel's request and response type lives

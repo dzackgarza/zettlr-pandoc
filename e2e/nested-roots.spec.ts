@@ -20,7 +20,6 @@ import { strict as assert } from "node:assert";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ConfigOptions } from "@providers/config/get-config-template";
 import type { Page } from "playwright";
 import {
   assertCleanExit,
@@ -182,7 +181,7 @@ describe("a book inside a book, and a file beside the workspace", function () {
     );
     screenshots.set("file-beside-workspace.png", await activePage.screenshot());
     const roots = await activePage.evaluate(() => {
-      const { app: appConfig } = window.ipc.sendSync<ConfigOptions>("config-provider", {
+      const { app: appConfig } = window.ipc.sendSync("config-provider", {
         command: "get-config",
       });
       return { openFiles: appConfig.openFiles, openWorkspaces: appConfig.openWorkspaces };

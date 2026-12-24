@@ -38,6 +38,7 @@ import { plugin as DefaultExporter } from "./default-exporter";
 // Exporters
 import type { ExportItem } from "./export-items";
 import { type ExportMath, setMathPlaces } from "./export-math";
+import { setRevealJsPlace } from "./export-revealjs";
 import { runRecipeExport } from "./recipe-exporter";
 import {
   type DeclaredDefaults,
@@ -182,6 +183,7 @@ export async function makeExport(
         filters,
         app.getPath("temp"),
         math,
+        assets.exportRevealJsDirectory,
         options.defaultsOverride,
       );
     },
@@ -265,6 +267,8 @@ export async function writeDefaults(
   filters: string[],
   temporaryDirectory: string,
   math: ExportMath,
+  /** The folder of the reveal.js that the application brings (`export-revealjs.ts`). */
+  revealJsDirectory: string,
   defaultsOverride?: DefaultsOverride,
 ): Promise<string> {
   const defaultsFile = path.join(temporaryDirectory, "defaults.yml");
@@ -422,6 +426,8 @@ export async function writeDefaults(
   // The template owns the math. The application names the MathJax that it
   // brings and where its fonts are (`export-math.ts`).
   setMathPlaces(defaults as Record<string, unknown>, math);
+  // The template of a deck reads reveal.js from the copy of the application.
+  setRevealJsPlace(defaults as Record<string, unknown>, revealJsDirectory);
 
   const YAMLOptions = {
     indent: 4,

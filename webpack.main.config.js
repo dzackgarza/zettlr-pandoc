@@ -4,6 +4,7 @@ const path = require("path");
 const rules = require("./webpack.rules");
 const { gitCommitHash } = require("./scripts/get-git-hash.js");
 const { EXPORT_MATHJAX_FILES } = require("./scripts/export-mathjax.js");
+const { EXPORT_REVEALJS_FILES } = require("./scripts/export-revealjs.js");
 const isLocalPackage = process.env.ZETTLR_LOCAL_PACKAGE === "1";
 
 const config = {
@@ -38,6 +39,7 @@ const config = {
         { from: "static/defaults", to: "assets/defaults" },
         { from: "static/completions", to: "assets/completions" },
         ...EXPORT_MATHJAX_FILES.map(({ from, to }) => ({ from, to: `assets/mathjax/${to}` })),
+        ...EXPORT_REVEALJS_FILES.map(({ from, to }) => ({ from, to: `assets/revealjs/${to}` })),
         { from: "static/lua-filter", to: "assets/lua-filter" },
         // The vendored TikZ pipeline (issue #14): filter, per-figure
         // template, and the styles tree the template \usepackage's.

@@ -23,3 +23,14 @@ export type MenuProviderIPCContract = {
     response: string | undefined;
   };
 };
+
+/**
+ * A `menu-provider` message that a window sends and waits for no answer
+ * (`window.ipc.send`): it asks for the application menu or for one of its
+ * submenus, which the provider gives in a `menu-provider` broadcast, or it
+ * clicks the item of the application menu with that id.
+ */
+export type MenuProviderSendMessage =
+  | { command: "get-application-menu" }
+  | { command: "get-application-submenu"; payload: string }
+  | { command: "click-menu-item"; payload: string };

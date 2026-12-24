@@ -16,7 +16,12 @@
  *                  of the document as typeset math: a formula between \( and
  *                  \) (#199), a macro of ~/.pandoc, and a command of a
  *                  MathJax extension. The page asks no other machine for
- *                  anything.
+ *                  anything, starts no worker and has no error. The
+ *                  Reveal.js row of the export launcher exports the same
+ *                  document to a deck: Pandoc embeds the reveal.js of the
+ *                  application, and the deck, opened with each request to
+ *                  another machine refused, shows its slides and the
+ *                  typeset macro (#232).
  *
  * END HEADER
  */
@@ -24,7 +29,7 @@
 import { strict as assert } from "node:assert";
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -45,6 +50,9 @@ import {
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-html-export-packaged-e2e-latest");
 const PROFILE = "HTML.yaml";
+const DECK_PROFILE = "Reveal.js.yaml";
+const LAUNCHER = "[data-command-launcher]";
+const STATUSBAR = "#main-statusbar";
 // `\ZZ` is a macro of ~/.pandoc; `\ce` is of a MathJax extension that the
 // page loads when it meets the command.
 const DOCUMENT =
@@ -54,6 +62,71 @@ const DOCUMENT =
 interface Scene {
   page: Page;
   close: () => Promise<void>;
+}
+
+/** What a page of a file did while it was open. */
+interface PageRecord {
+  /** Each request of the page to another machine. */
+  requestsToOtherMachines: string[];
+  /** The address of each worker that the page started. */
+  workers: string[];
+  /** Each exception that no script caught and each error line of the console. */
+  errors: string[];
+}
+
+/**
+ * Records what the page does from now on, and refuses each request to
+ * another machine. A file, data of the page and a blob that a script of the
+ * page made are the page's own.
+ */
+async function recordPage(scenePage: Page): Promise<PageRecord> {
+  const record: PageRecord = { requestsToOtherMachines: [], workers: [], errors: [] };
+  await scenePage.route("**/*", async (route) => {
+    const url = route.request().url();
+    if (["file:", "data:", "about:", "blob:"].some((scheme) => url.startsWith(scheme))) {
+      await route.continue();
+      return;
+    }
+    record.requestsToOtherMachines.push(url);
+    await route.abort();
+  });
+  // MathJax 4 starts its speech worker from a blob. A browser refuses the
+  // script of that worker to a page of a file, so the template starts none
+  // on such a page.
+  scenePage.on("worker", (worker) => {
+    record.workers.push(worker.url());
+  });
+  scenePage.on("pageerror", (error) => {
+    record.errors.push(`uncaught: ${error.message}`);
+  });
+  scenePage.on("console", (message) => {
+    if (message.type() === "error") {
+      record.errors.push(`console: ${message.text()}`);
+    }
+  });
+  return record;
+}
+
+/** The typeset formulas of the page below `selector`. */
+async function typesetFormulas(
+  scenePage: Page,
+  selector: string,
+): Promise<Array<{ latex: string | null | undefined; errors: number; shownAsText: boolean }>> {
+  return await scenePage.evaluate(
+    (formulas) =>
+      [...document.querySelectorAll(formulas)].map((math) => {
+        const latex = math.querySelector("[data-latex]")?.getAttribute("data-latex");
+        return {
+          latex,
+          errors: math.querySelectorAll("mjx-merror").length,
+          // MathJax shows a command that it does not know as its own text.
+          shownAsText: [...math.querySelectorAll("mjx-mtext[data-latex]")].some(
+            (text) => text.getAttribute("data-latex") === latex,
+          ),
+        };
+      }),
+    selector,
+  );
 }
 
 describe("packaged app: an HTML export typesets its math", function () {
@@ -141,15 +214,7 @@ describe("packaged app: an HTML export typesets its math", function () {
       height: 600,
       userData: path.join(requireInitialized(fixtureRoot, "The fixture exists"), "scene"),
     });
-    // Each request of the page that goes to another machine. A file, data of
-    // the page and a blob that a script of the page made are the page's own.
-    const requestsToOtherMachines: string[] = [];
-    scene.page.on("request", (request) => {
-      const url = request.url();
-      if (!["file:", "data:", "about:", "blob:"].some((scheme) => url.startsWith(scheme))) {
-        requestsToOtherMachines.push(url);
-      }
-    });
+    const record = await recordPage(scene.page);
     await scene.page.goto(pathToFileURL(exported).href);
     await scene.page.waitForFunction(
       () => document.querySelectorAll("mjx-container").length === 4,
@@ -157,19 +222,7 @@ describe("packaged app: an HTML export typesets its math", function () {
       { timeout: 30_000 },
     );
     screenshots.set("exported-html.png", await scene.page.screenshot());
-    const typeset = await scene.page.evaluate(() =>
-      [...document.querySelectorAll("mjx-container")].map((math) => {
-        const latex = math.querySelector("[data-latex]")?.getAttribute("data-latex");
-        return {
-          latex,
-          errors: math.querySelectorAll("mjx-merror").length,
-          // MathJax shows a command that it does not know as its own text.
-          shownAsText: [...math.querySelectorAll("mjx-mtext[data-latex]")].some(
-            (text) => text.getAttribute("data-latex") === latex,
-          ),
-        };
-      }),
-    );
+    const typeset = await typesetFormulas(scene.page, "mjx-container");
     await scene.close();
     assert.deepEqual(typeset, [
       { latex: "\\mathbb{R}", errors: 0, shownAsText: false },
@@ -178,9 +231,87 @@ describe("packaged app: an HTML export typesets its math", function () {
       { latex: "\\ce{H2O}", errors: 0, shownAsText: false },
     ]);
     assert.deepEqual(
-      requestsToOtherMachines,
+      record.requestsToOtherMachines,
       [],
       "the exported page asks no other machine for anything",
     );
+    assert.deepEqual(record.workers, [], "the exported page starts no worker");
+    assert.deepEqual(record.errors, [], "the exported page has no error");
+  });
+
+  it("exports the document to a deck from the launcher, and the deck shows its slides and the macro without the network", async function () {
+    const editorPage = requireInitialized(page, "The editor page must be initialized");
+    const exported = path.join(path.dirname(documentPath), "genus.reveal.js.html");
+
+    await editorPage.evaluate(() => {
+      window.ipc.send("menu-provider", { command: "click-menu-item", payload: "menu.export" });
+    });
+    const profileRow = editorPage.locator(
+      `${LAUNCHER} [data-launcher-row][data-export-item=${JSON.stringify(DECK_PROFILE)}]`,
+    );
+    await profileRow.waitFor({ state: "visible", timeout: 10_000 });
+    screenshots.set("export-launcher.png", await editorPage.screenshot());
+    await profileRow.click();
+    await editorPage.locator(LAUNCHER).waitFor({ state: "detached", timeout: 10_000 });
+
+    // The export is done when its task is a finished row of the task list.
+    // The HTML export of the test before left the first such row.
+    await editorPage.locator(`${STATUSBAR} [data-statusbar-item="tasks"]`).click();
+    await editorPage
+      .locator("#lrt-wrapper .lrt.interactable", { hasText: "genus.md has been exported" })
+      .nth(1)
+      .waitFor({ state: "visible", timeout: 60_000 });
+    await editorPage.keyboard.press("Escape");
+    assert.equal(existsSync(exported), true, "the document was exported to a deck");
+
+    // Pandoc embedded reveal.js: the deck names no file of the application
+    // for it, and no server.
+    const deck = await readFile(exported, "utf8");
+    assert.ok(!deck.includes("unpkg.com"), "the deck names no reveal.js of the network");
+    assert.ok(
+      !deck.includes("/dist/reveal.js"),
+      "the deck holds reveal.js and names no file of it",
+    );
+
+    const { openScene }: { openScene: (options: object) => Promise<Scene> } = await import(
+      "../test/visual/scene.mjs"
+    );
+    const scene = await openScene({
+      width: 800,
+      height: 600,
+      userData: path.join(requireInitialized(fixtureRoot, "The fixture exists"), "deck-scene"),
+    });
+    const record = await recordPage(scene.page);
+    await scene.page.goto(pathToFileURL(exported).href);
+    // reveal.js marks the deck as ready after it laid the slides out. The
+    // slides hold the four formulas; reveal.js keeps a copy of the text of
+    // the present slide for a screen reader outside them.
+    const slideFormulas = ".reveal.ready .slides mjx-container";
+    await scene.page.waitForFunction(
+      (selector) => document.querySelectorAll(selector).length === 4,
+      slideFormulas,
+      { timeout: 30_000 },
+    );
+    screenshots.set("exported-deck.png", await scene.page.screenshot());
+    const typeset = await typesetFormulas(scene.page, slideFormulas);
+    const slides = await scene.page.evaluate(() => ({
+      present: document.querySelectorAll(".reveal .slides section.present").length,
+      heading: document.querySelector(".reveal .slides section.present h1")?.textContent,
+    }));
+    await scene.close();
+    assert.deepEqual(slides, { present: 1, heading: "Genus" }, "reveal.js shows the slide");
+    assert.deepEqual(typeset, [
+      { latex: "\\mathbb{R}", errors: 0, shownAsText: false },
+      { latex: "x", errors: 0, shownAsText: false },
+      { latex: "\\ZZ", errors: 0, shownAsText: false },
+      { latex: "\\ce{H2O}", errors: 0, shownAsText: false },
+    ]);
+    assert.deepEqual(
+      record.requestsToOtherMachines,
+      [],
+      "the deck asks no other machine for anything",
+    );
+    assert.deepEqual(record.workers, [], "the deck starts no worker");
+    assert.deepEqual(record.errors, [], "the deck has no error");
   });
 });
