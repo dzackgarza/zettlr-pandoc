@@ -1283,7 +1283,7 @@ export default class DocumentManager
       }
       this._quitPromptOpen = true;
 
-      this._settleDocumentsBeforeQuit(parked, unsaved)
+      this._settleDocumentsBeforeQuit(parked)
         .then((mayQuit) => {
           this._quitPromptOpen = false;
           if (mayQuit) {
@@ -1326,6 +1326,21 @@ export default class DocumentManager
       const state = this._reviewApplication.getStatus(document.documentId)?.state;
       return state !== "invalidated" || shown.has(document.filePath);
     });
+  }
+
+  /**
+   * Resolves when no save of `documents` runs any more. A document reads as
+   * modified until its save has ended, also when the file already has its
+   * text. A question about unsaved text waits for this and then looks again,
+   * so it does not name text that a running save writes. A save that fails
+   * leaves its document modified, and the question names it.
+   */
+  private async _savesEnded(documents: readonly Document[]): Promise<void> {
+    await Promise.all(
+      documents.map((document) =>
+        this._reviewApplication.withDocumentLock(document.documentId, async () => {}),
+      ),
+    );
   }
 
   /**
@@ -1399,10 +1414,7 @@ export default class DocumentManager
    * name. Resolves true when the quit may proceed. A detach or save that
    * fails keeps the app open and announces why, as a window close does.
    */
-  private async _settleDocumentsBeforeQuit(
-    parked: Document[],
-    unsaved: Document[],
-  ): Promise<boolean> {
+  private async _settleDocumentsBeforeQuit(parked: Document[]): Promise<boolean> {
     for (const document of parked) {
       const detached = await this._detachForClose(
         document.documentId,
@@ -1420,6 +1432,8 @@ export default class DocumentManager
     if (parked.length > 0) {
       this.syncWatchedFilePaths();
     }
+    await this._savesEnded(this._documentsToAskAbout(this.documents));
+    const unsaved = this._documentsToAskAbout(this.documents);
     if (unsaved.length === 0) {
       return true;
     }
@@ -1502,6 +1516,7 @@ export default class DocumentManager
 
     // A document that holds an undecided proposal is neither saved nor
     // discarded here: closeWindow puts its text and its review in the sidecar.
+    await this._savesEnded(this._documentsToAskAbout(this._windowExclusiveDocuments(windowId)));
     const asked = this._documentsToAskAbout(this._windowExclusiveDocuments(windowId));
     if (asked.length === 0) {
       return await this.closeWindow(windowId, closeAgain);
@@ -2461,6 +2476,9 @@ current contents from the editor somewhere else, and restart the application.`,
       openFile !== undefined &&
       (await this._detachForClose(openFile.documentId, filePath, repeatClose, "close", windowId));
     if (openFile !== undefined && this.isModified(filePath) && numOpenInstances === 1) {
+      await this._savesEnded([openFile]);
+    }
+    if (openFile !== undefined && this.isModified(filePath) && numOpenInstances === 1) {
       const detail = trans("File: %s", openFile.descriptor.name);
       const result = await this._app.windows.askSaveChanges(detail);
       // 0 = Save, 1 = Don't save, 2 = Cancel
@@ -2773,6 +2791,7 @@ current contents from the editor somewhere else, and restart the application.`,
       rootPaths.some((root) => isAtOrInsideRoot(filePath, root)) &&
       !otherRoots.some((root) => isAtOrInsideRoot(filePath, root));
     const loaded = this.documents.filter((document) => inside(document.filePath));
+    await this._savesEnded(this._documentsToAskAbout(loaded));
     const asked = this._documentsToAskAbout(loaded);
     if (asked.length > 0) {
       const detail = asked

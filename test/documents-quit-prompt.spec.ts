@@ -183,4 +183,56 @@ describe("Documents-provider quit prompt", function () {
     assert.equal(readFileSync(shownPath, "utf-8"), SHOWN_SOURCE);
     assert.equal(readFileSync(proposedPath, "utf-8"), PROPOSED_SOURCE);
   });
+
+  it("waits for a save that is still running, and does not ask about the text it writes", async function () {
+    await provider.getDocument(shownPath);
+    assert.equal(await provider.openFile(windowId, leafId, shownPath), true);
+    await provider.applyWorkspaceTextEdits([
+      { documentPath: shownPath, range: { from: 0, to: 0 }, insert: "Draft: " },
+    ]);
+    messageBoxes.answer = CANCEL;
+
+    const save = provider.saveFile(shownPath);
+    assert.equal(
+      provider.settlesBeforeQuit(),
+      true,
+      "the last window stays open until the save has ended",
+    );
+    const event = await requestQuit();
+
+    assert.equal(event.prevented, true, "the process may not exit before the save has ended");
+    assert.deepEqual(messageBoxes.shown, []);
+    assert.equal(appQuitRequests.length, 1);
+    assert.equal(readFileSync(shownPath, "utf-8"), `Draft: ${SHOWN_SOURCE}`);
+    assert.deepEqual(await save, { ok: true });
+    assert.equal(provider.isModified(shownPath), false);
+  });
+
+  it("closes a window without a question while a save of its document is still running", async function () {
+    await provider.getDocument(shownPath);
+    assert.equal(await provider.openFile(windowId, leafId, shownPath), true);
+    await provider.applyWorkspaceTextEdits([
+      { documentPath: shownPath, range: { from: 0, to: 0 }, insert: "Draft: " },
+    ]);
+
+    const save = provider.saveFile(shownPath);
+    assert.equal(await provider.askUserToCloseWindow(windowId, async () => {}), true);
+
+    assert.deepEqual(await save, { ok: true });
+    assert.equal(readFileSync(shownPath, "utf-8"), `Draft: ${SHOWN_SOURCE}`);
+  });
+
+  it("closes a tab without a question while a save of its document is still running", async function () {
+    await provider.getDocument(shownPath);
+    assert.equal(await provider.openFile(windowId, leafId, shownPath), true);
+    await provider.applyWorkspaceTextEdits([
+      { documentPath: shownPath, range: { from: 0, to: 0 }, insert: "Draft: " },
+    ]);
+
+    const save = provider.saveFile(shownPath);
+    assert.equal(await provider.closeFile(windowId, leafId, shownPath), true);
+
+    assert.deepEqual(await save, { ok: true });
+    assert.equal(readFileSync(shownPath, "utf-8"), `Draft: ${SHOWN_SOURCE}`);
+  });
 });
