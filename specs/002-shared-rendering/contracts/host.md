@@ -7,12 +7,13 @@ Each member enters the interface with the task that has its first caller; the in
 ## 1. Interface
 
 ```ts
+import type { Completion, CompletionContext, CompletionSource } from "@codemirror/autocomplete";
 import type { EditorState } from "@codemirror/state";
 import type { EditorView, KeyBinding } from "@codemirror/view";
 import type { CiteItem } from "./parser/citation-parser";
 import type { CitationDatabase } from "./references/citation-database";
 import type { CreateReferenceLabelRequest } from "./plugins/create-reference-label";
-import type { DocumentLocation, SourceRange } from "./references/types";
+import type { DocumentLocation, ReferenceLabel, SourceRange } from "./references/types";
 import type { EditorWorkspaceReferences } from "./plugins/workspace-references-field";
 import type { WikilinkResolution, WikilinkResolutions } from "./plugins/wikilink-resolutions-field";
 import type { MarkdownParserConfig } from "./parser/markdown-parser";
@@ -87,6 +88,12 @@ export interface EditorHost {
   documents: {
     references(documentPath: string, publish: (references: EditorWorkspaceReferences) => void): Unsubscribe;
     wikilinks(documentPath: string, publish: (resolutions: WikilinkResolutions) => void): Unsubscribe;
+    labels(documentPath: string, publish: (labels: ReferenceLabel[]) => void): Unsubscribe;
+  };
+  completion: {
+    citations(context: CompletionContext, query: string): Completion[];
+    label(label: ReferenceLabel): { insertable: boolean; inserted(): void; panelActions: { name: string; run(view: EditorView): void }[] };
+    sources: readonly CompletionSource[];
   };
   references: {
     open(view: EditorView, target: ReferenceTarget, source: DocumentLocation): Promise<void>;
@@ -158,6 +165,10 @@ export interface MarkdownEditorOptions {
 | citations.onChanged | ME/renderers/render-citations.ts:59 |
 | documents.references | ME/plugins/workspace-references-field.ts:55, :75; feed ME/index.ts:1142 |
 | documents.wikilinks | ME/plugins/wikilink-resolutions-field.ts:22, :24; feed ME/index.ts:1167 |
+| documents.labels | ME/autocomplete/at-symbols.ts:71, :73; feed ME/index.ts:1112, :1150. `ReferenceLabel` is `ReferenceCompletionEntry` without the two fields on the Project (Z/source/types/common/references.ts:322-334). |
+| completion.citations | ME/autocomplete/citations.ts:153: the options before the labels in the list for `@`. Cards return an empty list. |
+| completion.label | ME/autocomplete/at-symbols.ts:236-262 (insertion by the status of the Project), :131-146 (button of the panel). On a card each label is insertable, `inserted` does nothing, and the panel has no action (FR-022). |
+| completion.sources | ME/autocomplete/index.ts:180-194 without the source for `@`. Cards return an empty list. |
 | references.open | ME/util/reference-navigation.ts:335-347 |
 | references.showUses | ME/renderers/render-reference-definitions.ts:263; ME/index.ts:459 |
 | references.createLabel | ME/plugins/create-reference-label.ts:64, :508; ME/index.ts:473 |
@@ -219,6 +230,7 @@ Review suggestions, annotations and their controls enter through feed functions 
 | images | `safe-file` protocol | `image-source.ts` with the workspace |
 | links, wikilinks, tags | system browser, tabs, search sidebar | Tauri opener, deck navigation, search dialog |
 | frames | setting `system.iframeWhitelist` | the same setting and the hosts of the view state |
+| completion | citations, status of the Project, the other sources | no citation, no other source |
 | tables | shortcuts of the application in a cell | save and undo keys of the card app |
 | checks | `document-lint` and `dictionary` providers | `check-host` |
 

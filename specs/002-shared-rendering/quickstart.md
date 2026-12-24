@@ -45,6 +45,7 @@ Use the deck of the comparison set in the card app.
 | 11. Write a reference to a label that no deck defines | The mark, the gutter marker and the message of Flowmark show. The line of the label shows the count. |
 | 12. Start the app with a settings file that turns one render preference off, then with an invalid value | The construct shows its source. Then the fields show the file, the setting and the cause. The file has the same bytes after both runs. |
 | 13. Choose **Raw**, turn readability on, start the app again | Both fields keep the two choices. |
+| 14. Type `@` and a part of a label of another deck | The list shows the label with its kind and title. The panel shows the definition rendered. Tab inserts the key. |
 
 ## 4. Figures
 

@@ -22,7 +22,7 @@ The settings that FR-040 lists, with the nested keys of `config.json`. One schem
 
 | Rule | Source |
 | --- | --- |
-| An absent setting takes its default | FR-042 |
+| An absent setting takes its default | FR-041 |
 | A setting that FR-040 does not list is not read | FR-040 |
 | A value outside the schema makes the reading "refused". The result names the setting, the value and the permitted values | FR-042 |
 | Both apps use the same schema and the same defaults | FR-040, FR-043 |
@@ -83,7 +83,8 @@ States on a card:
 | State | Shows | Next |
 | --- | --- | --- |
 | Compiled | The SVG | An edit of the source gives "not compiled" |
-| Not compiled | The source and the text of FR-050 | The diagram job gives "compiled" or "failed" |
+| Requested | `Loading diagram…`, while the first request for the figure runs | The answer gives one of the other states |
+| Not compiled | The text of FR-050 for a figure with no compiled result | The diagram job gives "compiled" or "failed" |
 | Failed | The message and the compiler log | An edit, or **Rebuild**, gives "not compiled" |
 
 A figure in the preview pane is not in this table. It has no key and no place in a store.
@@ -95,7 +96,7 @@ An **edit session** has an identity, a document, a language and the command of t
 | Entity | Fields | Rule |
 | --- | --- | --- |
 | Check request | check, text, context, language | Two requests with equal text and settings share one run |
-| Finding | range, severity, message, source, rule, replacements | The range is in the text that was checked. The card app maps it to the field; a finding outside the two fields does not show (FR-083) |
+| Finding | range, severity, message, source, rule, replacements | The range is in the text that was checked. The card app maps it to the field; a finding outside the two fields does not show (FR-084) |
 | Failure | check, cause | One entry at the start of the field; for LanguageTool the text in the label line (FR-085) |
 
 - The checked text of a card is the text of its deck with the present text of both fields.

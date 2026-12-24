@@ -11,7 +11,7 @@ Read-only surveys of the code on 2026-12-24: this repository at `4080d325f`, mat
 | SP | Z/source/app/service-providers |
 | MF | C/desktop |
 
-Task numbers are those of [plan.md](plan.md); T121 to T161 are in the [task list of the card app](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md).
+Task numbers are those of [plan.md](plan.md); T121 to T162 are in the [task list of the card app](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md).
 
 **Links between packages.** C links a package of Z with `file:`. A `workspace:*` dependency does not resolve below such a link: `bun install` stops at `@dzack/external-process`, which `@dzack/tikz-render` needs. It resolves only when C also declares and overrides that package. So no package that C links has a `workspace:*` dependency. A package that needs types of PE names PE as a peer dependency, as PE does with `@lezer/markdown`.
 

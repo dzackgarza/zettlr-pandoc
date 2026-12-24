@@ -95,6 +95,8 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | context-menu/transform-items.ts:36 | T053 | Items of **Transform**. |
 | context-menu/menu-accelerator.ts:41 (`editorMenuAccelerator`), keymaps/shortcuts.ts:25 | T053 | Accelerator of a command: the names of the commands, their default keys, and the shortcut that the settings give. `cmShortcutToElectron` of Z/source/common/util/shortcuts.ts moves with them. Z/source/common/commands/command-registry.ts imports the names and the default keys from the package. |
 | util/copy-paste-cut.ts:30 | T050 (paste without style), T053 (copy as HTML) | Clipboard commands. Citations come from `citations.render`. |
+| autocomplete/at-symbols.ts:178 | T066 | The options for the labels of references, with the panel that shows the rendered definition (:113-130). ME keeps the append to a Project (:193-228) and the button **Pandoc quick reference…** in the host file. |
+| autocomplete/completion-presentation.ts:130 | T066 | Icon, source column and panel of an option. The sources that stay import them from the package. |
 | keymaps/index.ts:55, default.ts:178 | T050 | The bindings of the commands of the package, with the user shortcuts of the settings. The application keeps a list of its own bindings (completion, search, panes, quick TeX) and gives them before and after the list of the package, so the present order stays. |
 | diagnostics/* (3 files), statusbar/diagnostics.ts:22 | T044 | Presentation of the checks (FR-083). |
 | plugins/reference-key-edit-prompt.ts:47 | T040 | Rename offer (FR-026); the dialog stays in the host. |
@@ -104,7 +106,7 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 
 | File in ME | Reason |
 | --- | --- |
-| autocomplete/* (16 files) | Completion while the user types. It renders no document content. |
+| autocomplete/*, except at-symbols.ts and completion-presentation.ts | Completion while the user types. The options and the panels show plain text and render no source (completion-presentation.ts:130-181 writes each part as text). |
 | commands/autocorrect.ts:41 | Text command that changes the source. |
 | commands/format-document-ipc.ts:34 | Electron IPC of the formatter. |
 | commands/format-document.ts:29 | Text command that changes the source. |
@@ -235,7 +237,7 @@ Layout of the application window (Z/source/win-main/MainEditor.vue:2073-2170) st
 | `source/common/util/show-toast` | service | `ui.notify` | renderers/render-tikz:9, tikz-edit-client:20 |
 | `window.config` | service | `frames` (render-iframes.ts:82, :106), `images.open` (render-images.ts:182), `ui.formatDate` and `wikilinks.offersNewTab` (file-preview.ts:159, :187); dark mode is a field of the rendering configuration (render-mermaid.ts:39). | renderers/render-iframes:82, renderers/render-iframes:84, renderers/render-iframes:106, renderers/render-images:182, renderers/render-mermaid:39, tooltips/file-preview:159, tooltips/file-preview:187 |
 | `window.getCitationCallback` | service | Awaited `citations.render`. The synchronous form goes. | renderers/render-citations:249, tooltips/file-preview:135, tooltips/footnotes:107, context-menu/citation-menu:43, util/reference-preview:59 |
-| `window.ipc` | service | See host.md, section 3. | renderers/render-citations:56, renderers/render-citations:59, renderers/render-citations:113, renderers/render-citations:245, renderers/render-images:19, renderers/render-mermaid:36, renderers/render-tikz:324, tikz-edit-client:62, tikz-edit-client:135, tikz-edit-client:147, tikz-render-client:19, tooltips/citations:33, tooltips/file-preview:34, tooltips/hyperlinks:27, context-menu/citation-menu:26, context-menu/link-image-menu:32, util/open-markdown-link:25, util/reference-navigation:335, util/reference-navigation:376 |
+| `window.ipc` | service | See host.md, section 2. | renderers/render-citations:56, renderers/render-citations:59, renderers/render-citations:113, renderers/render-citations:245, renderers/render-images:19, renderers/render-mermaid:36, renderers/render-tikz:324, tikz-edit-client:62, tikz-edit-client:135, tikz-edit-client:147, tikz-render-client:19, tooltips/citations:33, tooltips/file-preview:34, tooltips/hyperlinks:27, context-menu/citation-menu:26, context-menu/link-image-menu:32, util/open-markdown-link:25, util/reference-navigation:335, util/reference-navigation:376 |
 | `window.location` | service | `links.open`, `images.open` | renderers/render-images:190, context-menu/link-image-menu:162, util/open-markdown-link:68, util/open-markdown-link:93 |
 | `navigator.clipboard` | stays in package | Web API in both hosts, for text only. | renderers/render-tikz:175, context-menu/equation-menu:47, context-menu/link-image-menu:121 |
 | `entities` | npm | Dependency of the package. | plugins/toc-field:22 |

@@ -1,6 +1,6 @@
 # Tasks for [shared rendering with the card app](https://github.com/dzackgarza/zettlr-pandoc/issues/254)
 
-The plan is [plan.md](plan.md). PE is `packages/pandoc-editor/src` and ME is `source/common/modules/markdown-editor`. "(new)" marks a test that the task writes. The tasks of the card app, T121 to T161, are in its own [task list](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md).
+The plan is [plan.md](plan.md). PE is `packages/pandoc-editor/src` and ME is `source/common/modules/markdown-editor`. "(new)" marks a test that the task writes. The tasks of the card app, T121 to T162, are in its own [task list](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md).
 
 <!-- itree-task-document:v1:start -->
 
@@ -27,7 +27,7 @@ Budget: 4h
     evidence = {"pending":"The task is not started."}
     goals = []
     description = "Comparison set: form, check, interpreter `e2e/support/comparison.ts`, texts and cases of contracts/text-and-tables.md. Expected results come from the application at the reference revision."
-    acceptance = "schema check of the set (new); e2e comparison-text-and-tables (new)"
+    acceptance = "test/comparison-set.spec.ts (new), the schema check of the set; e2e comparison-text-and-tables (new)"
 
 ### Unit 2: T002
 
@@ -510,7 +510,7 @@ Deliverable: Citations, references, footnotes, wikilinks, tags, frames and the m
 
 Inspect: Run `just test-e2e-file e2e/cross-reference-hover.spec.ts`, then `e2e/wikilinks.spec.ts` and `e2e/lint-failure.spec.ts`. Then point at a citation and follow a wikilink.
 
-Acceptance: `just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 18 hours.
+Acceptance: `just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 21 hours.
 
 ### Unit 29: T061
 
@@ -561,7 +561,24 @@ Budget: 4h
     description = "Link affordance, reference chips, tooltips of references and footnotes, hover closing, navigation; `references.open`."
     acceptance = "editor-reference-chips, reference-hover, reference-hover-project-status, editor-hover-outside; e2e cross-reference-hover"
 
-### Unit 32: T037
+### Unit 32: T066
+
+Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, source/win-main/MainEditor.vue, test/**, docs/agents/**
+
+Focused preparation: just test-prepare desktop
+
+Budget: 3h
+
+- [ ] T066 id = "T066"
+    order = 31
+    prerequisites = ["T004","T007","T036","T061"]
+    requirements = ["FR-001","FR-022"]
+    evidence = {"pending":"The task is not started."}
+    goals = []
+    description = "Completion of the labels: the source for `@`, its panel with the rendered definition, the presentation of the options and the keys of the list; `documents.labels` and group `completion`. Zettlr gives its citations and its other sources."
+    acceptance = "editor-reference-completion, editor-reference-completion-help, editor-reference-completion-project-status, completion-presentation; e2e reference-completion, autocomplete-language-sources"
+
+### Unit 33: T037
 
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, test/**, docs/agents/**
 
@@ -570,7 +587,7 @@ Focused preparation: just test-prepare desktop
 Budget: 4h
 
 - [ ] T037 id = "T037"
-    order = 31
+    order = 32
     prerequisites = ["T004","T020","T035","T036"]
     requirements = ["FR-001","FR-024","FR-025"]
     evidence = {"pending":"The task is not started."}
@@ -578,7 +595,7 @@ Budget: 4h
     description = "Wikilinks, tags, file preview, click listeners; `documents.wikilinks`, `wikilinks`, `tags`."
     acceptance = "wikilink-reading; e2e wikilinks, chip-link-affordance, follow-link-key, shift-click-widgets"
 
-### Unit 33: T038
+### Unit 34: T038
 
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, test/**, docs/agents/**
 
@@ -587,7 +604,7 @@ Focused preparation: just test-prepare desktop
 Budget: 2h
 
 - [ ] T038 id = "T038"
-    order = 32
+    order = 33
     prerequisites = ["T019","T061"]
     requirements = ["FR-001","FR-045","FR-056"]
     evidence = {"pending":"The task is not started."}
@@ -595,7 +612,7 @@ Budget: 2h
     description = "Frames; group `frames` with the hosts of the settings."
     acceptance = "editor-iframe-widget.spec.ts (new)"
 
-### Unit 34: T044
+### Unit 35: T044
 
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, source/common/diagnostics/**, test/**, docs/agents/**
 
@@ -604,7 +621,7 @@ Focused preparation: just test-prepare desktop
 Budget: 4h
 
 - [ ] T044 id = "T044"
-    order = 33
+    order = 34
     prerequisites = ["T007","T019"]
     requirements = ["FR-083","FR-085"]
     evidence = {"pending":"The task is not started."}
@@ -620,14 +637,14 @@ Inspect: Run `just test-e2e-file e2e/reference-rename-preview.spec.ts` and `just
 
 Acceptance: `just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 16 hours.
 
-### Unit 35: T062
+### Unit 36: T062
 
 Paths: specs/002-shared-rendering/plan.md
 
 Budget: 1h
 
 - [ ] T062 id = "T062"
-    order = 34
+    order = 35
     prerequisites = []
     requirements = ["FR-003"]
     evidence = {"pending":"The task is not started."}
@@ -635,16 +652,16 @@ Budget: 1h
     description = "Card milestone 1.5 is delivered: [milestone 1.5](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app."
     acceptance = "The commits of card milestone 1.5 are on `main` of the card app, and the record of its `just install` shows that it passed."
 
-### Unit 36: T040
+### Unit 37: T040
 
-Paths: packages/pandoc-editor/**, source/win-main/MainEditor.vue, test/**
+Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, source/win-main/MainEditor.vue, test/**
 
 Focused preparation: just test-prepare desktop
 
 Budget: 3h
 
 - [ ] T040 id = "T040"
-    order = 35
+    order = 36
     prerequisites = ["T010","T012","T062"]
     requirements = ["FR-026"]
     evidence = {"pending":"The task is not started."}
@@ -652,7 +669,7 @@ Budget: 3h
     description = "The rename offer moves into PE; `references.renameKey`. The dialog stays in the host."
     acceptance = "reference-rename-atomicity, reference-rename-authority, reference-create-label; e2e reference-rename-preview"
 
-### Unit 37: T042
+### Unit 38: T042
 
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, test/**, docs/agents/**, source/win-main/editor-collaboration/**
 
@@ -661,7 +678,7 @@ Focused preparation: just test-prepare desktop
 Budget: 4h
 
 - [ ] T042 id = "T042"
-    order = 36
+    order = 37
     prerequisites = ["T004","T009"]
     requirements = ["FR-001","FR-070"]
     evidence = {"pending":"The task is not started."}
@@ -669,7 +686,7 @@ Budget: 4h
     description = "Review chunks, annotations and collaboration controls with their feed functions."
     acceptance = "editor-review-diff, editor-review-ready, editor-review-chunk-cost, editor-annotations, editor-collaboration-controls; e2e review-diff-composite, annotation-panel"
 
-### Unit 38: T043
+### Unit 39: T043
 
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, webpack.rules.js, test/**
 
@@ -678,7 +695,7 @@ Focused preparation: just test-prepare desktop
 Budget: 2h
 
 - [ ] T043 id = "T043"
-    order = 37
+    order = 38
     prerequisites = ["T004"]
     requirements = ["FR-001","FR-005"]
     evidence = {"pending":"The task is not started."}
@@ -686,7 +703,7 @@ Budget: 2h
     description = "Table commands, offsets, widget DOM, transaction exchange, document text; SVG icons as strings."
     acceptance = "editor-table-widget, editor-word-count"
 
-### Unit 39: T045
+### Unit 40: T045
 
 Paths: packages/pandoc-editor/**, source/app/util/**, source/app/service-providers/document-lint/**, test/**
 
@@ -695,15 +712,15 @@ Focused preparation: just test-prepare desktop
 Budget: 3h
 
 - [ ] T045 id = "T045"
-    order = 38
-    prerequisites = ["T010","T026","T034","T037","T044"]
+    order = 39
+    prerequisites = ["T004","T010","T034","T044"]
     requirements = ["FR-083","FR-087"]
     evidence = {"pending":"The task is not started."}
     goals = []
     description = "Flowmark context, check of its output, positions and TikZ findings with a lookup in PE/checks/flowmark."
     acceptance = "flowmark-lint-service, document-lint, tikz-compile-lint-raw-block"
 
-### Unit 40: T048
+### Unit 41: T048
 
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, test/**, docs/agents/**
 
@@ -712,7 +729,7 @@ Focused preparation: just test-prepare desktop
 Budget: 3h
 
 - [ ] T048 id = "T048"
-    order = 39
+    order = 40
     prerequisites = ["T044","T045","T062"]
     requirements = ["FR-083","FR-084","FR-085","FR-087"]
     evidence = {"pending":"The task is not started."}
@@ -728,14 +745,14 @@ Inspect: Run the four journeys `e2e/comparison-text-and-tables.spec.ts`, `e2e/co
 
 Acceptance: `just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 18 hours.
 
-### Unit 41: T063
+### Unit 42: T063
 
 Paths: specs/002-shared-rendering/plan.md
 
 Budget: 1h
 
 - [ ] T063 id = "T063"
-    order = 40
+    order = 41
     prerequisites = []
     requirements = ["FR-003"]
     evidence = {"pending":"The task is not started."}
@@ -743,7 +760,7 @@ Budget: 1h
     description = "Card milestone 1.6 is delivered: [milestone 1.6](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app."
     acceptance = "The commits of card milestone 1.6 are on `main` of the card app, and the record of its `just install` shows that it passed."
 
-### Unit 42: T053
+### Unit 43: T053
 
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, test/**, docs/agents/**, source/win-main/**, source/common/commands/**, source/common/util/shortcuts.ts
 
@@ -752,7 +769,7 @@ Focused preparation: just test-prepare desktop
 Budget: 4h
 
 - [ ] T053 id = "T053"
-    order = 41
+    order = 42
     prerequisites = ["T004","T007","T035"]
     requirements = ["FR-081"]
     evidence = {"pending":"The task is not started."}
@@ -760,7 +777,7 @@ Budget: 4h
     description = "The transform commands, the items of **Transform**, and copy as HTML move into PE, with the names, default keys and accelerators of the commands that these items show."
     acceptance = "each file of the directory test/transform-selected-text, navigation-shortcut-config; e2e preview-citation-failure"
 
-### Unit 43: T050
+### Unit 44: T050
 
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, source/common/commands/**, test/**, docs/agents/**
 
@@ -769,7 +786,7 @@ Focused preparation: just test-prepare desktop
 Budget: 4h
 
 - [ ] T050 id = "T050"
-    order = 42
+    order = 43
     prerequisites = ["T013","T016","T020","T035","T036","T037","T043","T048","T053","T063"]
     requirements = ["FR-040","FR-080","FR-081","FR-082"]
     evidence = {"pending":"The task is not started."}
@@ -777,7 +794,7 @@ Budget: 4h
     description = "Handler of the content menus, text menu with the formats, insertions, clipboard items and suggestions, text commands, key bindings with the shortcuts of the settings; `menus.textItems`, `checks.suggest`."
     acceptance = "prose-completion-context-menu, annotation-context-menu; e2e editor-context-menu (with the entries of **Transform** and copy as HTML), user-dictionary-write-refused"
 
-### Unit 44: T051
+### Unit 45: T051
 
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, test/**, docs/agents/**
 
@@ -786,7 +803,7 @@ Focused preparation: just test-prepare desktop
 Budget: 4h
 
 - [ ] T051 id = "T051"
-    order = 43
+    order = 44
     prerequisites = ["T019","T035","T036","T037","T042","T043","T050","T053"]
     requirements = ["FR-001","FR-060","FR-080"]
     evidence = {"pending":"The task is not started."}
@@ -794,7 +811,7 @@ Budget: 4h
     description = "Table widget, cell editor, keys and menu; `tables.cellBindings`. The table in a read-only field."
     acceptance = "editor-table-widget, editor-table-cell-render, editor-widget-dom-reuse, editor-read-only-widgets"
 
-### Unit 45: T054
+### Unit 46: T054
 
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, test/**, docs/agents/**
 
@@ -803,7 +820,7 @@ Focused preparation: just test-prepare desktop
 Budget: 2h
 
 - [ ] T054 id = "T054"
-    order = 44
+    order = 45
     prerequisites = ["T014","T015","T018","T023","T027","T035","T036","T037","T038","T042","T051"]
     requirements = ["FR-001","FR-002"]
     evidence = {"pending":"The task is not started."}
@@ -811,7 +828,7 @@ Budget: 2h
     description = "The option `renderers` and ME/renderers/index.ts go."
     acceptance = "editor-incremental-rendering, editor-widget-indent"
 
-### Unit 46: T055
+### Unit 47: T055
 
 Paths: packages/pandoc-editor/comparison/**, e2e/comparison-checks.spec.ts
 
@@ -820,8 +837,8 @@ Focused preparation: just test-prepare desktop
 Budget: 3h
 
 - [ ] T055 id = "T055"
-    order = 45
-    prerequisites = ["T002","T048"]
+    order = 46
+    prerequisites = ["T002"]
     requirements = ["FR-090","FR-091"]
     evidence = {"pending":"The task is not started."}
     goals = []
@@ -836,14 +853,14 @@ Inspect: Follow [quickstart.md](quickstart.md) in both installed apps.
 
 Acceptance: `just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 4 hours.
 
-### Unit 47: T064
+### Unit 48: T064
 
 Paths: specs/002-shared-rendering/plan.md
 
 Budget: 1h
 
 - [ ] T064 id = "T064"
-    order = 46
+    order = 47
     prerequisites = []
     requirements = ["FR-004"]
     evidence = {"pending":"The task is not started."}
@@ -851,19 +868,19 @@ Budget: 1h
     description = "Card milestone 1.7 is delivered: [milestone 1.7](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app."
     acceptance = "The commits of card milestone 1.7 are on `main` of the card app, and the record of its `just install` shows that it passed."
 
-### Unit 48: T056
+### Unit 49: T056
 
 Paths: docs/agents/**, packages/pandoc-editor/README.md
 
 Budget: 3h
 
 - [ ] T056 id = "T056"
-    order = 47
+    order = 48
     prerequisites = ["T054","T055","T064"]
-    requirements = ["FR-100","FR-102"]
+    requirements = ["FR-100"]
     evidence = {"pending":"The task is not started."}
     goals = []
-    description = "Final state of the documents of this repository that FR-100 and FR-102 name."
-    acceptance = "reading of the diff"
+    description = "Final state of the documents of this repository that FR-100 names."
+    acceptance = "reading of the diff; SC-005: each entry of inventory.md, sections 1.1 to 1.3, is read in the source, and the shared editor holds its one implementation (quickstart.md, part 7)"
 
 <!-- itree-task-document:v1:end -->

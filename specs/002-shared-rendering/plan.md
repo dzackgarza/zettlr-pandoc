@@ -132,7 +132,7 @@ math-flashcards
 
 ## Rules for each task
 
-1. This repository and the card app each have their own task list, and a task is one commit in one repository. The tasks of the card app are T121 to T161 of its [task list](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md), with milestones 1.0 to 1.7. Card milestone 1.0 is the work of its issue 13 and uses the package as it is now. From 1.1 on, card milestone 1.n uses the package as Zettlr milestone 1.n leaves it. The card app links the package from this checkout, `just install` updates that link (`bun update`, justfile of the card app :77), and the host has no optional member. A new member here thus stops the type check of an undelivered card milestone. For this reason each task that adds the first members of a milestone needs the task that takes the result of the card milestone before it. A card task that installs a package renews the link too, so it comes after the task that updates the dependency on the package in the same milestone. The card app installs the package as a copy (`--backend=copyfile`), so an edit in this checkout does not reach it before that.
+1. This repository and the card app each have their own task list, and a task is one commit in one repository. The tasks of the card app are T121 to T162 of its [task list](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md), with milestones 1.0 to 1.7. Card milestone 1.0 is the work of its issue 13 and uses the package as it is now. From 1.1 on, card milestone 1.n uses the package as Zettlr milestone 1.n leaves it. The card app links the package from this checkout, `just install` updates that link (`bun update`, justfile of the card app :77), and the host has no optional member. A new member here thus stops the type check of an undelivered card milestone. For this reason each task that adds the first members of a milestone needs the task that takes the result of the card milestone before it. A card task that installs a package renews the link too, so it comes after the task that updates the dependency on the package in the same milestone. The card app installs the package as a copy (`--backend=copyfile`), so an edit in this checkout does not reach it before that.
 2. In each milestone the card app updates its dependency on the package in one task, and that task gives every host member that the milestone added. Logic that a card task needs before that task moves into a package in an earlier Zettlr milestone.
 3. A renderer that moves is composed in `markdownEditor()` and leaves the list of ME in the same commit. There is one implementation at each point. The option `renderers` goes in T054, when its list is empty.
 4. Until T140 the card app shows its `tikzcd` figures with the widget of its issue 13, and `previewSuppression` keeps the renderers of the package out of those ranges. So no diagram shows twice.
@@ -154,7 +154,7 @@ math-flashcards
 
 | Task | Hours | Work | Needs | Acceptance |
 | --- | --- | --- | --- | --- |
-| T001 | 4 | Comparison set: form, check, interpreter `e2e/support/comparison.ts`, texts and cases of contracts/text-and-tables.md. Expected results come from the application at the reference revision. | - | schema check of the set (new); e2e comparison-text-and-tables (new) |
+| T001 | 4 | Comparison set: form, check, interpreter `e2e/support/comparison.ts`, texts and cases of contracts/text-and-tables.md. Expected results come from the application at the reference revision. | - | comparison-set.spec.ts (new), the schema check of the set; e2e comparison-text-and-tables (new) |
 | T002 | 4 | Texts and cases of contracts/blocks.md and contracts/links.md, with the open points of the three contracts. | T001 | e2e comparison-blocks (new), comparison-links (new) |
 | T003 | 3 | `markdown-utils` (without `plain-link-highlighter`), `parse-pandoc-attributes`, `raw-latex-block`, `sanitize-html`, `css-safe-string`, `shorten-url-visually` and `sha256` move into PE. `md2html` gets its mathematics as an argument. | - | editor-math-environments, nested-inlines, editor-latex-delimiters, mathtex-to-html |
 | T004 | 4 | Reference types and logic, `pandoc-div-model`, `resolve-references`, `wikilink-target`, `unrendered-preview`, citation, review and annotation types, TikZ source blocks and types move into PE. The whole of `wikilink-resolution` moves too (`WikilinkIndex`, `fragmentHeadingIndex`), with `hasMarkdownExt`; its path functions come from `path-browserify`, so it runs in a web view. The packing script of tikz-render packs what the archive needs. | T003 | extract-references, resolve-references, wikilink-resolution, wikilink-export, pandoc-quick-reference-lst, tikz-live-preview |
@@ -222,13 +222,14 @@ math-flashcards
 
 **Inspect**: Run `just test-e2e-file e2e/cross-reference-hover.spec.ts`, then `e2e/wikilinks.spec.ts` and `e2e/lint-failure.spec.ts`. Then point at a citation and follow a wikilink.
 
-**Acceptance**: `just test-e2e`. **Budget**: 18 hours.
+**Acceptance**: `just test-e2e`. **Budget**: 21 hours.
 
 | Task | Hours | Work | Needs | Acceptance |
 | --- | --- | --- | --- | --- |
 | T061 | 1 | Card milestone 1.4 is delivered: [milestone 1.4](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app. | - | The commits of card milestone 1.4 are on `main` of the card app, and the record of its `just install` shows that it passed. |
 | T035 | 3 | Citation widget, tooltip and menu; group `citations`. `md2html` waits for its citations. | T013, T019, T032, T034, T061 | editor-citation-async, editor-citation-locator-prefix; e2e citation-tooltip-unknown-key, preview-citation-failure |
 | T036 | 4 | Link affordance, reference chips, tooltips of references and footnotes, hover closing, navigation; `references.open`. | T012, T019, T023, T035 | editor-reference-chips, reference-hover, reference-hover-project-status, editor-hover-outside; e2e cross-reference-hover |
+| T066 | 3 | Completion of the labels: the source for `@`, its panel with the rendered definition, the presentation of the options and the keys of the list; `documents.labels` and group `completion`. Zettlr gives its citations and its other sources. | T004, T007, T036, T061 | editor-reference-completion, editor-reference-completion-help, editor-reference-completion-project-status, completion-presentation; e2e reference-completion, autocomplete-language-sources |
 | T037 | 4 | Wikilinks, tags, file preview, click listeners; `documents.wikilinks`, `wikilinks`, `tags`. | T004, T020, T035, T036 | wikilink-reading; e2e wikilinks, chip-link-affordance, follow-link-key, shift-click-widgets |
 | T038 | 2 | Frames; group `frames` with the hosts of the settings. | T019, T061 | editor-iframe-widget.spec.ts (new) |
 | T044 | 4 | Presentation of the checks in PE: marks, gutter, tooltip, panel, counts, state of LanguageTool. Zettlr composes it with its checks. | T007, T019 | external-linter-adapter, external-linter-registry, markdown-diagnostic-plugin-registry, document-lint; e2e lint-failure, reference-diagnostics |
@@ -247,7 +248,7 @@ math-flashcards
 | T040 | 3 | The rename offer moves into PE; `references.renameKey`. The dialog stays in the host. | T010, T012, T062 | reference-rename-atomicity, reference-rename-authority, reference-create-label; e2e reference-rename-preview |
 | T042 | 4 | Review chunks, annotations and collaboration controls with their feed functions. | T004, T009 | editor-review-diff, editor-review-ready, editor-review-chunk-cost, editor-annotations, editor-collaboration-controls; e2e review-diff-composite, annotation-panel |
 | T043 | 2 | Table commands, offsets, widget DOM, transaction exchange, document text; SVG icons as strings. | T004 | editor-table-widget, editor-word-count |
-| T045 | 3 | Flowmark context, check of its output, positions and TikZ findings with a lookup in PE/checks/flowmark. | T010, T026, T034, T037, T044 | flowmark-lint-service, document-lint, tikz-compile-lint-raw-block |
+| T045 | 3 | Flowmark context, check of its output, positions and TikZ findings with a lookup in PE/checks/flowmark. | T004, T010, T034, T044 | flowmark-lint-service, document-lint, tikz-compile-lint-raw-block |
 | T048 | 3 | Group `checks` in the host interface; `markdownEditor` composes the checks. | T044, T045, T062 | external-linter-adapter, editor-incremental-rendering |
 
 ### Milestone 1.7. Tables and menus in the package, with one route
@@ -265,7 +266,7 @@ math-flashcards
 | T050 | 4 | Handler of the content menus, text menu with the formats, insertions, clipboard items and suggestions, text commands, key bindings with the shortcuts of the settings; `menus.textItems`, `checks.suggest`. | T013, T016, T020, T035, T036, T037, T043, T048, T053, T063 | prose-completion-context-menu, annotation-context-menu; e2e editor-context-menu (with the entries of **Transform** and copy as HTML), user-dictionary-write-refused |
 | T051 | 4 | Table widget, cell editor, keys and menu; `tables.cellBindings`. The table in a read-only field. | T019, T035, T036, T037, T042, T043, T050, T053 | editor-table-widget, editor-table-cell-render, editor-widget-dom-reuse, editor-read-only-widgets |
 | T054 | 2 | The option `renderers` and ME/renderers/index.ts go. | T014, T015, T018, T023, T027, T035, T036, T037, T038, T042, T051 | editor-incremental-rendering, editor-widget-indent |
-| T055 | 3 | Cases of contracts/checks.md in the comparison set, with its open points and the words for the two Hunspell versions. | T002, T048 | e2e comparison-checks (new) |
+| T055 | 3 | Cases of contracts/checks.md in the comparison set, with its open points and the words for the two Hunspell versions. | T002 | e2e comparison-checks (new) |
 
 ### Milestone 1.8. Both apps on one rendering
 
@@ -278,7 +279,7 @@ math-flashcards
 | Task | Hours | Work | Needs | Acceptance |
 | --- | --- | --- | --- | --- |
 | T064 | 1 | Card milestone 1.7 is delivered: [milestone 1.7](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app. | - | The commits of card milestone 1.7 are on `main` of the card app, and the record of its `just install` shows that it passed. |
-| T056 | 3 | Final state of the documents of this repository that FR-100 and FR-102 name. | T054, T055, T064 | reading of the diff |
+| T056 | 3 | Final state of the documents of this repository that FR-100 names. | T054, T055, T064 | reading of the diff; inspection of each entry of inventory.md, sections 1.1 to 1.3 (SC-005) |
 
 ### Milestones of the card app
 
@@ -291,7 +292,7 @@ The [specification](https://github.com/dzackgarza/math-flashcards/blob/main/spec
 | 1.2 | Document structure, labels and view modes on cards | 15 | T059 |
 | 1.3 | Links, images and Study | 14 | T060 |
 | 1.4 | Figures inside the field, and the preview pane | 24 | T061 |
-| 1.5 | Citations, references, wikilinks and frames on cards | 21 | T062 |
+| 1.5 | Citations, references, wikilinks and frames on cards | 23 | T062 |
 | 1.6 | Rename and checks on cards | 19 | T063 |
 | 1.7 | Tables and menus on cards, installed | 17 | T064 |
 
@@ -303,14 +304,17 @@ Each entry gives a capability that a task uses, and what provides it. The column
 | --- | --- | --- |
 | T005 | An editor that both apps compose, with a mathematics widget | Present: `markdownEditor()` in PE, imported by `MF/src/editor.tsx` |
 | T005 | A package whose interface may change, because the card app has delivered the last work that uses the present one | T065 |
-| T012, T019, T026, T035, T038, T040, T048, T050 | A package whose required host members may change, because the card app has delivered the milestone before | T058 to T063 |
+| T012, T019, T026, T035, T038, T066, T040, T048, T050 | A package whose required host members may change, because the card app has delivered the milestone before | T058 to T063 |
 | T012 | The index behind the reference data field | T010 |
 | T023 | The render client that the image widget calls (ME/renderers/render-images.ts:16) | Same task: `tikz.render` |
 | T034 | The front matter of a document and the formatter | T014, T032 |
 | T036 | `images.htmlSource` for a figure in a tooltip | T023 |
 | T037 | `WikilinkIndex` in a web view | T004 |
 | T040 | The reference data field that the rename offer reads (ME/plugins/reference-key-edit-prompt.ts:41) | T012 |
-| T045 | The context of a document: references, bibliographies, wikilinks, TikZ | T010, T034, T037, T026 |
+| T045 | The context of a document: references, bibliographies | T010, T034 |
+| T045 | `wikilink-target`, `wikilink-resolution` and the TikZ source blocks, which the Flowmark context and the TikZ findings import (`source/app/util/flowmark-lint-context.ts:10-11`, `tikz-compiler-findings.ts:1`) | T004 |
+| T066 | `renderReferencePreview`, which the panel of a label calls (ME/autocomplete/at-symbols.ts:129) | T036 |
+| T050 | `navigateHistoryBack` and `navigateHistoryForward`, which ME/keymaps/default.ts:168 binds | T036 |
 | T053 | `editorMenuAccelerator` and `EditorShortcutName`, which the items of **Transform** import (ME/context-menu/transform-items.ts), with `getCustomShortcut` and `cmShortcutToElectron` below them | Same task |
 | T053 | The user shortcuts in the settings of the package | T007 |
 | T050 | The toggle of readability, which ME/commands/editor-commands.ts imports | T016 |

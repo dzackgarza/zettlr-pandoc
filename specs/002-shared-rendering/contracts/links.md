@@ -563,6 +563,17 @@ Opening the PDF (CMD/open-attachment.ts):
 - test/editor-reference-chips.spec.ts:213. test/reference-navigation.spec.ts:214, 239, 261, 283, 308, 334, 374, 403. test/reference-hover.spec.ts:87. test/reference-hover-project-status.spec.ts:147. test/reference-numbering.spec.ts:50. test/extract-references.spec.ts. test/editor-reference-completion.spec.ts.
 - e2e/cross-reference-hover.spec.ts:108, 123. e2e/reference-diagnostics.spec.ts:140, 155, 187. e2e/reference-unsaved-text.spec.ts:202. e2e/preview-citation-failure.spec.ts:144. e2e/chip-link-affordance.spec.ts:207. e2e/shift-click-widgets.spec.ts:178.
 
+### 8.11 Completion of a label
+
+- The list opens while the author types after `@`: at the start of a line, or after a space, `[`, `(` or `-` (M/autocomplete/citations.ts:132-151). It has the citations of the library, then the labels of the workspace (M/autocomplete/at-symbols.ts:277-313).
+- An option has an icon, the key, the detail, and the column `[Ref]` (M/autocomplete/completion-presentation.ts:215-240). The detail is the name of the family, " — " and the title, or the name alone without a title (M/autocomplete/at-symbols.ts:160-164).
+- The typed text selects an option if the key or the detail contains it, without regard to case (M/autocomplete/at-symbols.ts:303-310).
+- The panel beside the selected option has the detail, then the excerpt of the definition as in section 8.5, item 4, then the button "Pandoc quick reference…" (M/autocomplete/at-symbols.ts:113-147). The excerpt that cannot be rendered: section 8.5.
+- The choice puts the key in place of the typed text. It adds no bracket (M/autocomplete/at-symbols.ts:171-179).
+- Keys: Tab accepts if `editor.autocompleteWithTab` is on, Enter if `editor.autocompleteWithEnter` is on; the shortcuts `autocomplete-invoke` and `autocomplete-accept` open the list and accept (M/keymaps/default.ts:187-214, 403-404).
+- A label of another Project shows and cannot be inserted. The insertion of a label whose file the active Project does not list adds that file to the Project and says so in a toast (M/autocomplete/at-symbols.ts:187-262).
+- Tests: test/editor-reference-completion.spec.ts, test/editor-reference-completion-help.spec.ts, test/editor-reference-completion-project-status.spec.ts, test/completion-presentation.spec.ts, e2e/reference-completion.spec.ts:213, 225, 238, 259.
+
 ## 9. Reference definitions and their badges
 
 ### 9.1 Syntax
