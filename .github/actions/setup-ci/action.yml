@@ -22,17 +22,22 @@ runs:
     # `just setup-ci` installs Flowmark from its main branch as a uv tool.
     - name: Setup uv
       uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+    # The key and the paths are those that `_qc.yml` of ai-review-ci gives the
+    # same toolchain for qc.yml, so the first scheduled QC run of a week fills
+    # the cache of check.yml and build.yml too.
     - name: Key the CI toolchain cache by the week
-      id: toolchain-week
+      id: toolchain-key
       shell: bash
-      run: echo "week=$(date --utc +%G-W%V)" >> "$GITHUB_OUTPUT"
+      run: |
+        digest="$(sha256sum -- scripts/setup-ci-toolchain.sh scripts/pandoc-reference.json | sha256sum | cut --delimiter " " --fields 1)"
+        echo "key=qc-setup-${RUNNER_OS}-setup-ci-$(date --utc +%G-W%V)-${digest}" >> "$GITHUB_OUTPUT"
     - name: Restore the CI toolchain
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/texlive
           ~/ci-downloads
-        key: ci-toolchain-${{ steps.toolchain-week.outputs.week }}-${{ hashFiles('scripts/setup-ci-toolchain.sh', 'scripts/pandoc-reference.json') }}
+        key: ${{ steps.toolchain-key.outputs.key }}
       id: toolchain-cache
     - name: Provision real export toolchain
       shell: bash
