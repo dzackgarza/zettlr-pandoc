@@ -119,6 +119,53 @@ export function defaultEditorSettings(): EditorSettings {
   return editorSettingsSchema.parse({});
 }
 
+/** The part of the settings that decides which constructs are drawn, and how. */
+export interface RenderingConfiguration {
+  renderingMode: EditorSettings["display"]["renderingMode"];
+  previewModeShowSyntaxWhenCursorIsAdjacent: boolean;
+  renderCitations: boolean;
+  renderIframes: boolean;
+  renderImages: boolean;
+  renderLinks: boolean;
+  renderMath: boolean;
+  renderTasks: boolean;
+  renderHeadings: boolean;
+  renderTables: boolean;
+  renderEmphasis: boolean;
+  renderPandoc: boolean;
+  renderHorizontalRules: boolean;
+  imagePreviewWidth: number;
+  imagePreviewHeight: number;
+  theme: EditorSettings["display"]["theme"];
+}
+
+export function renderingConfiguration({
+  display,
+  editor,
+}: {
+  display: EditorSettings["display"];
+  editor: Pick<EditorSettings["editor"], "enableTableHelper">;
+}): RenderingConfiguration {
+  return {
+    renderingMode: display.renderingMode,
+    previewModeShowSyntaxWhenCursorIsAdjacent: display.previewModeShowSyntaxWhenCursorIsAdjacent,
+    renderCitations: display.renderCitations,
+    renderIframes: display.renderIframes,
+    renderImages: display.renderImages,
+    renderLinks: display.renderLinks,
+    renderMath: display.renderMath,
+    renderTasks: display.renderTasks,
+    renderHeadings: display.renderHTags,
+    renderTables: editor.enableTableHelper,
+    renderEmphasis: display.renderEmphasis,
+    renderPandoc: display.renderPandoc,
+    renderHorizontalRules: display.renderHorizontalRules,
+    imagePreviewWidth: display.imageWidth,
+    imagePreviewHeight: display.imageHeight,
+    theme: display.theme,
+  };
+}
+
 export type SettingsReading =
   | { status: "read"; settings: EditorSettings }
   | { status: "refused"; setting: string; value: JsonValue; cause: string };

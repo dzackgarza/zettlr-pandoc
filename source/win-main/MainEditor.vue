@@ -165,6 +165,7 @@ import type {
   SourceRange,
 } from "@dzack/pandoc-editor/references/types";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
+import { renderingConfiguration } from "@dzack/pandoc-editor/settings";
 import {
   type TikzSourceBlock,
   tikzBlockHasContiguousSource,
@@ -825,6 +826,7 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
   // even if we incur a performance penalty, it won't be noticed that much.
   const { appLang, editor, display, zkn, darkMode, shortcuts, darkModeEditor } = configStore.config;
   return {
+    ...renderingConfiguration({ display, editor }),
     appLang,
     indentUnit: editor.indentUnit,
     indentWithTabs: editor.indentWithTabs,
@@ -842,8 +844,6 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
     autocompleteSuggestEmojis: editor.autocompleteSuggestEmojis,
     autocompleteWithEnter: editor.autocompleteWithEnter,
     autocompleteWithTab: editor.autocompleteWithTab,
-    imagePreviewWidth: display.imageWidth,
-    imagePreviewHeight: display.imageHeight,
     boldFormatting: editor.boldFormatting,
     italicFormatting: editor.italicFormatting,
     highlightFormatting: editor.highlightFormatting,
@@ -852,19 +852,6 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
     readabilityAlgorithm: editor.readabilityAlgorithm,
     idRE: zkn.idRE,
     idGen: zkn.idGen,
-    previewModeShowSyntaxWhenCursorIsAdjacent: display.previewModeShowSyntaxWhenCursorIsAdjacent,
-    renderCitations: display.renderCitations,
-    renderingMode: display.renderingMode,
-    renderIframes: display.renderIframes,
-    renderImages: display.renderImages,
-    renderLinks: display.renderLinks,
-    renderMath: display.renderMath,
-    renderTasks: display.renderTasks,
-    renderHeadings: display.renderHTags,
-    renderTables: editor.enableTableHelper,
-    renderEmphasis: display.renderEmphasis,
-    renderPandoc: display.renderPandoc,
-    renderHorizontalRules: display.renderHorizontalRules,
     zknLinkFormat: zkn.linkFormat,
     zknAddFileTitle: zkn.linkAddFileTitle,
     linkWithIDIfPossible: zkn.linkWithIDIfPossible,
@@ -874,7 +861,6 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
     distractionFree: props.distractionFree.valueOf(),
     darkMode,
     darkModeEditor,
-    theme: display.theme,
     highlightWhitespace: editor.showWhitespace,
     showMarkdownLineNumbers: editor.showMarkdownLineNumbers,
     countChars: editor.countChars,

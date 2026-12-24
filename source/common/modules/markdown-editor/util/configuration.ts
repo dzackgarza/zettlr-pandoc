@@ -16,13 +16,18 @@
  * END HEADER
  */
 
-import { StateEffect, StateField } from "@codemirror/state";
+import { EditorState, StateEffect, StateField } from "@codemirror/state";
 import { editorHost } from "@dzack/pandoc-editor/host";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { equationMenus } from "@dzack/pandoc-editor/renderers/render-math";
-import { previewConfig } from "@dzack/pandoc-editor/util/configuration";
-import { type MarkdownTheme } from "@providers/config/get-config-template";
+import {
+  defaultEditorSettings,
+  type EditorSettings,
+  type RenderingConfiguration,
+  renderingConfiguration,
+} from "@dzack/pandoc-editor/settings";
+import { renderingField, renderingUpdateEffect } from "@dzack/pandoc-editor/util/configuration";
 import _ from "underscore";
 import { equationMenu } from "../context-menu/equation-menu";
 import { type CustomEditorShortcut } from "../keymaps/shortcuts";
@@ -35,28 +40,13 @@ export interface AutocorrectOptions {
   replacements: Array<{ key: string; value: string }>;
 }
 
-export interface EditorConfiguration {
+export interface EditorConfiguration extends RenderingConfiguration {
   appLang: string;
   autocompleteSuggestEmojis: boolean;
   autocompleteWithEnter: boolean;
   autocompleteWithTab: boolean;
   autocorrect: AutocorrectOptions;
   autoCloseBrackets: boolean;
-  renderingMode: "preview" | "raw";
-  previewModeShowSyntaxWhenCursorIsAdjacent: boolean;
-  renderCitations: boolean;
-  renderIframes: boolean;
-  renderImages: boolean;
-  renderLinks: boolean;
-  renderMath: boolean;
-  renderTasks: boolean;
-  renderHeadings: boolean;
-  renderTables: boolean;
-  renderEmphasis: boolean;
-  renderPandoc: boolean;
-  renderHorizontalRules: boolean;
-  imagePreviewWidth: number;
-  imagePreviewHeight: number;
   idRE: string;
   idGen: string;
   indentUnit: number;
@@ -84,7 +74,6 @@ export interface EditorConfiguration {
   lintLanguageTool: boolean;
   darkMode: boolean;
   darkModeEditor: "match" | "light" | "dark";
-  theme: MarkdownTheme;
   margins: "S" | "M" | "L";
   highlightWhitespace: boolean;
   showMarkdownLineNumbers: boolean;
@@ -188,10 +177,50 @@ export type EditorWindowConfiguration = Omit<
   "metadata" | "readabilityMode" | "typewriterMode" | "linkPreference" | "margins"
 >;
 
+function renderingOf(config: EditorConfiguration): RenderingConfiguration {
+  return renderingConfiguration(editorSettingsOf(config));
+}
+
+/** The settings that the shared editor takes, from the configuration of a Zettlr editor. */
+export function editorSettingsOf(config: EditorConfiguration): EditorSettings {
+  const defaults = defaultEditorSettings();
+  return {
+    ...defaults,
+    display: {
+      ...defaults.display,
+      renderingMode: config.renderingMode,
+      previewModeShowSyntaxWhenCursorIsAdjacent: config.previewModeShowSyntaxWhenCursorIsAdjacent,
+      renderCitations: config.renderCitations,
+      renderIframes: config.renderIframes,
+      renderImages: config.renderImages,
+      renderLinks: config.renderLinks,
+      renderMath: config.renderMath,
+      renderTasks: config.renderTasks,
+      renderHTags: config.renderHeadings,
+      renderEmphasis: config.renderEmphasis,
+      renderPandoc: config.renderPandoc,
+      renderHorizontalRules: config.renderHorizontalRules,
+      imageWidth: config.imagePreviewWidth,
+      imageHeight: config.imagePreviewHeight,
+      theme: config.theme,
+    },
+    editor: { ...defaults.editor, enableTableHelper: config.renderTables },
+    zkn: { linkFormat: config.zknLinkFormat },
+  };
+}
+
 export const configUpdateEffect = StateEffect.define<EditorConfiguration>();
 export const configField = StateField.define<EditorConfiguration>({
   provide: (field) => [
-    previewConfig.from(field),
+    renderingField.init((state) => renderingOf(state.field(field))),
+    // The renderers of the shared editor read their own state, which follows
+    // the configuration in the same transaction.
+    EditorState.transactionFilter.of((transaction) => {
+      const rendering = transaction.effects
+        .filter((effect) => effect.is(configUpdateEffect))
+        .map((effect) => renderingUpdateEffect.of(renderingOf(effect.value)));
+      return rendering.length === 0 ? transaction : [transaction, { effects: rendering }];
+    }),
     editorHost.of(zettlrHost),
     equationMenus.of(equationMenu),
   ],

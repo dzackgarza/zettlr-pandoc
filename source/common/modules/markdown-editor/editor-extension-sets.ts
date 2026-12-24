@@ -45,22 +45,7 @@ import {
   yamlDiagnosticProvider,
 } from "@common/diagnostics/providers/structured-data";
 import { markdownEditor } from "@dzack/pandoc-editor";
-import { headingGutter } from "@dzack/pandoc-editor/renderers/render-headings";
-import {
-  darkMode,
-  mainThemes,
-  themeBerlinDark,
-  themeBerlinLight,
-  themeBielefeldDark,
-  themeBielefeldLight,
-  themeBordeauxDark,
-  themeBordeauxLight,
-  themeFrankfurtDark,
-  themeFrankfurtLight,
-  themeKarlMarxStadtDark,
-  themeKarlMarxStadtLight,
-  useDarkModeEditor,
-} from "@dzack/pandoc-editor/theme/index";
+import { themed, useDarkModeEditor } from "@dzack/pandoc-editor/theme/index";
 import { codeSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
 import { emacs } from "@replit/codemirror-emacs";
 import { autocomplete } from "./autocomplete";
@@ -98,13 +83,13 @@ import { vimPlugin } from "./plugins/vim-mode";
 import { wikilinkOpener, wikilinkResolutionsField } from "./plugins/wikilink-resolutions-field";
 import { workspaceReferencesField } from "./plugins/workspace-references-field";
 import { quickTexField } from "./quicktex";
-import { renderers } from "./renderers";
+import { zettlrRenderers } from "./renderers";
 import { tikzEditSessions } from "./tikz-edit-client";
 import { filePreview, footnoteHover, urlHover } from "./tooltips";
 import { citationTooltips } from "./tooltips/citations";
 import { closeHoverOutsideEditor } from "./tooltips/close-hover-outside-editor";
 import { referenceTooltips } from "./tooltips/references";
-import { configField, type EditorConfiguration } from "./util/configuration";
+import { configField, type EditorConfiguration, editorSettingsOf } from "./util/configuration";
 import { zettlrHost } from "./zettlr-host";
 
 /**
@@ -142,32 +127,8 @@ export interface CoreExtensionOptions {
  */
 export const inputModeCompartment = new Compartment();
 
-export function getMainEditorThemes(): Record<
-  EditorConfiguration["theme"],
-  { lightThemes: Extension[]; darkThemes: Extension[] }
-> {
-  return {
-    berlin: {
-      lightThemes: [mainThemes, themeBerlinLight],
-      darkThemes: [mainThemes, themeBerlinDark],
-    },
-    bielefeld: {
-      lightThemes: [mainThemes, themeBielefeldLight],
-      darkThemes: [mainThemes, themeBielefeldDark],
-    },
-    bordeaux: {
-      lightThemes: [mainThemes, themeBordeauxLight],
-      darkThemes: [mainThemes, themeBordeauxDark],
-    },
-    frankfurt: {
-      lightThemes: [mainThemes, themeFrankfurtLight],
-      darkThemes: [mainThemes, themeFrankfurtDark],
-    },
-    "karl-marx-stadt": {
-      lightThemes: [mainThemes, themeKarlMarxStadtLight],
-      darkThemes: [mainThemes, themeKarlMarxStadtDark],
-    },
-  };
+function isDark(config: EditorConfiguration): boolean {
+  return useDarkModeEditor(config.darkMode, config.darkModeEditor);
 }
 
 /**
@@ -205,8 +166,6 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     autoCloseBracketsConfig.push(closeBrackets());
   }
 
-  const themes = getMainEditorThemes();
-
   return [
     EditorView.cursorScrollMargin.of({ x: 50, y: 50 }), // Corresponds to the padding set to the MainEditor.vue for now
     // Both vim and emacs modes need to be included first, before any other
@@ -214,13 +173,6 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     inputModeCompartment.of(inputMode),
     // Then, include the default keymap
     zettlrKeymap(options.initialConfig.shortcuts, options.initialConfig),
-    darkMode({
-      darkMode: useDarkModeEditor(
-        options.initialConfig.darkMode,
-        options.initialConfig.darkModeEditor,
-      ),
-      ...themes[options.initialConfig.theme],
-    }),
     // CODE FOLDING
     codeFolding(),
     Prec.low(foldGutter()), // The fold gutter should appear next to the text content
@@ -283,6 +235,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
 function getGenericCodeExtensions(options: CoreExtensionOptions): Extension[] {
   return [
     ...getCoreExtensions(options),
+    themed(options.initialConfig.theme, isDark(options.initialConfig)),
     lineNumbers(),
     bracketMatching(),
     indentOnInput(),
@@ -316,21 +269,17 @@ function getGenericCodeExtensions(options: CoreExtensionOptions): Extension[] {
  * @return  {Extension[]}                    An array of Markdown extensions
  */
 export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[] {
-  const diagnosticExtensions = markdownDiagnosticExtensions();
-
   // The gutter is presentation-only. Provider semantics and configuration do
   // not live in the editor.
-  diagnosticExtensions.push(
-    lintGutter({
-      markerFilter(diagnostics) {
-        // Show any linter warnings and errors in the gutter *except* wrongly
-        // spelled words, since that would be weird.
-        return diagnostics.filter(
-          (d) => d.source !== "spellcheck" && d.source?.startsWith("language-tool") === false,
-        );
-      },
-    }),
-  );
+  const diagnosticGutter = lintGutter({
+    markerFilter(diagnostics) {
+      // Show any linter warnings and errors in the gutter *except* wrongly
+      // spelled words, since that would be weird.
+      return diagnostics.filter(
+        (d) => d.source !== "spellcheck" && d.source?.startsWith("language-tool") === false,
+      );
+    },
+  });
 
   return [
     ...getCoreExtensions(options),
@@ -340,17 +289,20 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
     EditorView.domEventHandlers(mdPasteDropHandlers),
     // We need our custom keymaps first
     // The parser generates the AST for the document ...
+    // The gutters show from the left in the order of this list.
+    showLineNumbers(options.initialConfig.showMarkdownLineNumbers),
+    diagnosticGutter,
     markdownEditor({
       host: zettlrHost,
-      language: { zknLinkParserConfig: { format: options.initialConfig.zknLinkFormat } },
-      renderers: renderers(options.initialConfig),
-      theme: [],
+      settings: editorSettingsOf(options.initialConfig),
+      view: {
+        renderingMode: options.initialConfig.renderingMode,
+        dark: isDark(options.initialConfig),
+      },
+      hostRenderers: zettlrRenderers,
     }),
     texKnowledgeExtensions("markdown"),
-    // ... which can then be styled with a highlighter
-    showLineNumbers(options.initialConfig.showMarkdownLineNumbers),
-    diagnosticExtensions,
-    headingGutter,
+    markdownDiagnosticExtensions(),
     // Some statistics we need for Markdown documents
     countPlugin,
     countField,

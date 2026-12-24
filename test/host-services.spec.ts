@@ -1,6 +1,6 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { markdownEditor, previewConfig } from "@dzack/pandoc-editor";
+import { markdownEditor } from "@dzack/pandoc-editor";
 import {
   type EditorHost,
   editorHost,
@@ -10,6 +10,8 @@ import {
   type MenuPosition,
   requireEditorHost,
 } from "@dzack/pandoc-editor/host";
+import { defaultEditorSettings } from "@dzack/pandoc-editor/settings";
+import { setRenderingMode } from "@dzack/pandoc-editor/view-mode";
 import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import { equationMenu } from "source/common/modules/markdown-editor/context-menu/equation-menu";
@@ -79,11 +81,14 @@ describe("The services of the editor host", function () {
 
   it("draws each equation through the host that the editor is given", function () {
     const { host, calls } = recordingHost();
+    const settings = defaultEditorSettings();
+    settings.display.previewModeShowSyntaxWhenCursorIsAdjacent = false;
     const view = open({
-      extensions: [
-        markdownEditor({ host }),
-        previewConfig.of({ previewModeShowSyntaxWhenCursorIsAdjacent: false }),
-      ],
+      extensions: markdownEditor({
+        host,
+        settings,
+        view: { renderingMode: "preview", dark: false },
+      }),
     });
     assert.deepEqual(calls.drawn, [
       { equation: "x^2", mode: "inline" },
@@ -93,6 +98,36 @@ describe("The services of the editor host", function () {
       [...view.dom.querySelectorAll(".preview-math")].map((element) => element.textContent),
       ["drawn x^2", "drawn \ny\n"],
     );
+  });
+
+  it("draws no equation in raw mode, and draws them again in preview mode", function () {
+    const view = open({
+      extensions: markdownEditor({
+        host: recordingHost().host,
+        settings: defaultEditorSettings(),
+        view: { renderingMode: "raw", dark: false },
+      }),
+    });
+    const drawn = (): number => view.dom.querySelectorAll(".preview-math").length;
+    assert.equal(drawn(), 0);
+    setRenderingMode(view, "preview");
+    assert.equal(drawn(), 2);
+    setRenderingMode(view, "raw");
+    assert.equal(drawn(), 0);
+  });
+
+  it("draws only the constructs that the settings switch on", function () {
+    const settings = defaultEditorSettings();
+    settings.display.renderMath = false;
+    const { host, calls } = recordingHost();
+    open({
+      extensions: markdownEditor({
+        host,
+        settings,
+        view: { renderingMode: "preview", dark: false },
+      }),
+    });
+    assert.deepEqual(calls.drawn, []);
   });
 
   it("shows the menu of an equation through the host, in the words of the host", function () {
@@ -123,7 +158,7 @@ describe("The services of the editor host", function () {
 
   it("gives the editors of Zettlr the host of Zettlr", function () {
     const state = EditorState.create({
-      extensions: [markdownEditor({ host: zettlrHost }), configField],
+      extensions: [editorHost.of(zettlrHost), configField],
     });
     assert.equal(requireEditorHost(state), zettlrHost);
   });

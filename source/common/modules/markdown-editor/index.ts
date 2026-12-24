@@ -49,6 +49,7 @@ import {
   type SourceRange,
 } from "@dzack/pandoc-editor/references/types";
 import { darkModeEffect, useDarkModeEditor } from "@dzack/pandoc-editor/theme/dark-mode";
+import { editorThemes } from "@dzack/pandoc-editor/theme/index";
 import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
 import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
 import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
@@ -84,7 +85,6 @@ import { languageToolState, updateLTState } from "./diagnostics/language-tool-st
 import {
   type CoreExtensionOptions,
   getJSONExtensions,
-  getMainEditorThemes,
   getMarkdownExtensions,
   getTexExtensions,
   getYAMLExtensions,
@@ -939,12 +939,10 @@ export default class MarkdownEditor extends EventEmitter {
 
     // Fourth: Switch theme, if applicable
     if (darkModeChanged || editorModeChanged || themeChanged) {
-      const themes = getMainEditorThemes();
-
       this._instance.dispatch({
         effects: darkModeEffect.of({
           darkMode: useDarkModeEditor(newConfig.darkMode, newConfig.darkModeEditor),
-          ...themes[newConfig.theme],
+          ...editorThemes[newConfig.theme],
         }),
       });
     }

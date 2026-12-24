@@ -2,78 +2,57 @@ import { markdownKeymap } from "@codemirror/lang-markdown";
 import type { Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { type EditorHost, editorHost } from "./host";
-import markdownParser, { type MarkdownParserConfig } from "./parser/markdown-parser";
+import markdownParser from "./parser/markdown-parser";
 import { backgroundLayers } from "./plugins/code-background";
 import { softwrapVisualIndent } from "./plugins/visual-indent";
-import { renderBlockquotes } from "./renderers/render-blockquotes";
-import { renderCode } from "./renderers/render-code";
-import { renderEmphasis } from "./renderers/render-emphasis";
-import { renderHeadings } from "./renderers/render-headings";
-import { renderHorizontalRules } from "./renderers/render-hr";
-import { renderLinks } from "./renderers/render-links";
-import { renderMath } from "./renderers/render-math";
-import { renderTasks } from "./renderers/render-tasks";
-import { mainThemes, themeBerlinLight } from "./theme";
+import { markdownRenderers, type RendererSet, switchedRenderers } from "./renderers";
+import { headingGutter } from "./renderers/render-headings";
+import { type EditorSettings, renderingConfiguration } from "./settings";
+import { themed } from "./theme";
 import { markdownSyntaxHighlighter } from "./theme/syntax";
+import { renderingField } from "./util/configuration";
+import type { ViewModeState } from "./view-mode";
 
 export type { EditorHost } from "./host";
 export { default as markdownParser } from "./parser/markdown-parser";
-export { previewConfig } from "./util/configuration";
 export {
   type PreviewSuppression,
   previewSuppression,
   type SourceRange,
 } from "./util/range-in-preview-suppression";
 
-export interface MarkdownRendering {
-  renderingMode: "preview" | "raw";
-  renderLinks: boolean;
-  renderTasks: boolean;
-  renderHeadings: boolean;
-  renderEmphasis: boolean;
-  renderHorizontalRules: boolean;
-}
-
-export const defaultRendering: MarkdownRendering = {
-  renderingMode: "preview",
-  renderLinks: true,
-  renderTasks: true,
-  renderHeadings: true,
-  renderEmphasis: true,
-  renderHorizontalRules: true,
-};
-
-/** The standard renderers shared by document editors and embedded fields. */
-export function markdownRenderers(config: MarkdownRendering = defaultRendering): Extension[] {
-  const extensions: Extension[] = [renderCode];
-  if (config.renderingMode === "raw") return extensions;
-  if (config.renderLinks) extensions.push(renderLinks);
-  if (config.renderTasks) extensions.push(renderTasks);
-  if (config.renderHeadings) extensions.push(renderHeadings);
-  if (config.renderEmphasis) extensions.push(renderEmphasis, renderBlockquotes);
-  if (config.renderHorizontalRules) extensions.push(renderHorizontalRules);
-  return extensions;
-}
-
 export interface MarkdownEditorOptions {
   host: EditorHost;
-  language?: MarkdownParserConfig;
-  renderers?: Extension;
-  theme?: Extension;
+  settings: EditorSettings;
+  view: ViewModeState;
+  /** The renderers that Zettlr has outside the package until each one moves. */
+  hostRenderers?: RendererSet;
 }
 
-/** The host gives the services; parsing and editor presentation stay shared. */
-export function markdownEditor(options: MarkdownEditorOptions): Extension[] {
+export function markdownEditor({
+  host,
+  settings,
+  view,
+  hostRenderers,
+}: MarkdownEditorOptions): Extension[] {
+  const rendering = {
+    ...renderingConfiguration(settings),
+    renderingMode: view.renderingMode,
+  };
   return [
-    editorHost.of(options.host),
-    markdownParser(options.language),
+    editorHost.of(host),
+    renderingField.init(() => rendering),
+    themed(rendering.theme, view.dark),
+    markdownParser({ zknLinkParserConfig: { format: settings.zkn.linkFormat } }),
     markdownSyntaxHighlighter(),
-    mainThemes,
-    options.theme ?? themeBerlinLight,
     EditorView.lineWrapping,
     keymap.of(markdownKeymap),
     backgroundLayers,
     softwrapVisualIndent,
-    options.renderers ?? [markdownRenderers(), renderMath],
+    headingGutter,
+    switchedRenderers(rendering, (configuration) => [
+      ...markdownRenderers(configuration),
+      ...(hostRenderers?.(configuration) ?? []),
+    ]),
   ];
 }
