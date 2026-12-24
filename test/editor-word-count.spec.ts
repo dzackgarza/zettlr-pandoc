@@ -62,7 +62,10 @@ function parsed(doc: string, clock: ParserClock): EditorState {
     ensureSyntaxTree(state, doc.length, 5000) !== null,
     "the syntax tree must be fully parsed",
   );
-  return state;
+  // ensureSyntaxTree completes the parse in the parse context of the state;
+  // syntaxTree(state) is the tree of the 20 ms of the new state until a
+  // transaction takes the tree of the context.
+  return state.update({}).state;
 }
 
 function afterChange(
@@ -77,7 +80,7 @@ function afterChange(
     ensureSyntaxTree(next, next.doc.length, 5000) !== null,
     "the syntax tree must be fully parsed",
   );
-  return next;
+  return next.update({}).state;
 }
 
 const PARSERS: Array<[string, ParserClock]> = [
