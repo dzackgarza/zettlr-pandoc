@@ -34,7 +34,7 @@ mac:
   category: "public.app-category.productivity"
   target:
     - dmg
-  artifactName: "Zettlr-${version}-${arch}.${ext}"
+  artifactName: "Zettlr-Pandoc-${version}-${arch}.${ext}"
   icon: "./resources/icons/icon.icns"
   darkModeSupport: true
   hardenedRuntime: true
@@ -47,7 +47,7 @@ mac:
 win:
   target:
     - nsis
-  artifactName: "Zettlr-${version}-${arch}.${ext}"
+  artifactName: "Zettlr-Pandoc-${version}-${arch}.${ext}"
   icon: "./resources/icons/icon.ico"
   # New signing options for use with Azure Trusted Signing
   azureSignOptions:
