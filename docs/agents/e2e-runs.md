@@ -66,6 +66,29 @@ native runner and its children also end when the invoking `just` is killed.
   the message that it causes with `provokesRendererEvents(/…/)`; a pattern
   names that one message, never a class of errors. A console error of a
   resource that did not load names the resource.
+- **A native dialog that no test answered fails its test.** A message box
+  or a file dialog of the main process is no window of a page, so the gate
+  of window errors does not see it, and it failed a test only through a
+  time limit that named no cause. The hook after each test
+  (`e2e/support/root-hooks.ts`) reads the dialogs of the display of the
+  lane (`nativeDialogsOnDisplay`, `e2e/support/native-dialog.ts`): the
+  visible X windows whose `_NET_WM_WINDOW_TYPE` is dialog and that have no
+  `WM_WINDOW_ROLE`. A window of a page has the role `browser-window` and
+  the type normal (read with `xprop` on Electron 43.7.7). A dialog that is
+  on the screen 3 s after a test fails the test; `failures.txt` of the file
+  names its title and the test, with a picture of the dialog. A file whose
+  test leaves a dialog for a later test declares the title with
+  `leavesNativeDialogs`. The read needs `xprop` (package `x11-utils`,
+  `scripts/setup-ci-toolchain.sh`). Proof: `test/e2e-run-lanes.spec.ts`.
+- **An editor without text for a file with text fails its test.** The same
+  hook reads each pane of each window of the apps of the file
+  (`paneEditorsOf`, `e2e/support/electron-app.ts`): the file of the active
+  tab and the length of the text of the visible editor. A file with text
+  whose editor has none and no unsaved change, 3 s after the test, fails
+  the test and is named. This is the empty buffer of #44 as a rule of each
+  journey, also of one that reads no editor. Proof:
+  `test/e2e-run-lanes.spec.ts` (a window that stands for the main window)
+  and `e2e/document-open.spec.ts` (the pane of the real window).
 - **A failed test keeps its windows.** The hook after each test takes a
   screenshot of each open window when the test failed; `preserveArtifacts`
   writes them as `failure-<test>-window-<n>.png` with `failures.txt`.
