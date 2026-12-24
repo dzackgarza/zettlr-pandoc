@@ -36,7 +36,7 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | `ME/renderers/render-citations.ts:46` | Citation widget, render cache and data revision (:38-140, :285-312). IPC :56-59, :113 and the synchronous call :249 become `citations`. |
 | `ME/renderers/render-iframes.ts:142` | Placeholder with the two buttons and the frame. The allow-list read and write (:82-84, :106) become `frames`. |
 | `ME/renderers/render-images.ts:316` | Image widget, caption edit, size, `.tikz` images (:83-169, :245-314). Open action :176-192 becomes `images.open`; URL resolution :26-28 becomes `images.load`. |
-| `ME/renderers/render-mermaid.ts:162` | Diagram widget. Dark mode is read from the rendering field in place of `window.config` (:36-45). |
+| `ME/renderers/render-mermaid.ts:162` | Diagram widget. Dark mode is read from the rendering configuration of the view in place of `window.config` (:36-45). |
 | `ME/renderers/render-pandoc-attributes.ts:107` | Attribute block decoration. |
 | `ME/renderers/render-pandoc-div-span.ts:649` | Fenced div and span widgets. Equation in a title (:204) goes through `math`. |
 | `ME/renderers/render-reference-chips.ts:273` | Reference chips. |
@@ -79,8 +79,8 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | `ME/keymaps/table-editor.ts:53` | Moves. `zettlrKeymap(...)` :147 becomes `tables.cellBindings`; the shortcuts come from the settings. |
 | `ME/plugins/default-context-menu.ts:29` | Moves. Cut: `resolveAnnotateSelectionMenuItem` :60 comes through `menus.textItems`. |
 | `ME/table-editor/context-menu.ts:33` | Moves, with the text items :43-56, whose definitions are in the package after T050. |
-| `ME/table-editor/subview.ts:196` | Moves: cell editor, hidden spans, boundary filter (:196-350). Cut: `getMainEditorThemes` (:285) is replaced by the theme of the rendering field, and `cfg.shortcuts` (:299) by the settings. |
-| `ME/util/configuration.ts:30` | Moves: the rendering keys and their field (list in section 3). Cut: `EditorConfiguration` :37-92 keeps the host keys and extends the package type; `mathHost` and `previewConfig` provision :193-194 goes. |
+| `ME/table-editor/subview.ts:196` | Moves: cell editor, hidden spans, boundary filter (:196-350). Cut: `getMainEditorThemes` (:285) is replaced by the theme of the rendering configuration, and `cfg.shortcuts` (:299) by the settings. |
+| `ME/util/configuration.ts:30` | Moves: the keys that a moved renderer reads, as the rendering configuration (values in data-model.md, section 2). Cut: `EditorConfiguration` :37-92 keeps the host keys and extends the package type; `mathHost` and `previewConfig` provision :193-194 goes. |
 | `ME/util/open-markdown-link.ts:52` | Moves: jump to a heading of the document (:53-61). Cut: the rest (:63-94) is the implementation of `links.open` in Zettlr. |
 | `ME/util/reference-navigation.ts:51` | Moves: intent resolution and the jump in the same document (:51-128, :300-328). Cut: the IPC :335-347 is `references.open`; `navigatePaneHistory` :363-382 stays (keymaps/default.ts:168, App.vue:215). |
 
