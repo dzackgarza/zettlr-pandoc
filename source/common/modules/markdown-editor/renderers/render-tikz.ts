@@ -417,6 +417,7 @@ export const renderTikzFigures = [
       position: "absolute",
       bottom: "100%",
       right: "0",
+      width: "max-content",
       display: "flex",
       gap: "0.3em",
       opacity: "0.42",
