@@ -61,6 +61,85 @@ export async function nativeDialog(title: string, timeoutMs: number): Promise<st
   return windows[0];
 }
 
+/** A native dialog on the display of the run: its X window and its title. */
+export interface NativeDialogWindow {
+  window: string;
+  title: string;
+}
+
+/**
+ * The native dialogs on the display of the run. A message box or a file
+ * dialog of the main process is a visible X window whose
+ * `_NET_WM_WINDOW_TYPE` is dialog and that has no `WM_WINDOW_ROLE`. A window
+ * of a page has the role `browser-window` and the type normal (read with
+ * `xprop` on Electron 43.7.7, 2026-12-24).
+ *
+ * A dialog that a test answered closes while this reads: `xprop` then
+ * stops with `BadWindow`, and the window is no dialog on the screen.
+ */
+export async function nativeDialogsOnDisplay(): Promise<NativeDialogWindow[]> {
+  const dialogs: NativeDialogWindow[] = [];
+  for (const window of await searchWindows(["--name", ""])) {
+    const properties = await run("xprop", [
+      "-id",
+      window,
+      "_NET_WM_WINDOW_TYPE",
+      "WM_WINDOW_ROLE",
+      "_NET_WM_NAME",
+    ]).then(
+      (read) => read.stdout,
+      (error: unknown) => {
+        if (
+          error instanceof Error &&
+          "stderr" in error &&
+          String(error.stderr).includes("BadWindow")
+        ) {
+          return undefined;
+        }
+        throw error;
+      },
+    );
+    if (
+      properties?.includes("_NET_WM_WINDOW_TYPE_DIALOG") === true &&
+      !properties.includes('"browser-window"')
+    ) {
+      const title = /^_NET_WM_NAME\(UTF8_STRING\) = "(.*)"$/m.exec(properties);
+      assert.ok(title !== null, `the dialog ${window} has a title: ${properties}`);
+      dialogs.push({ window, title: title[1] });
+    }
+  }
+  return dialogs;
+}
+
+/** The titles of the native dialogs that a test of the file leaves for a later test. */
+const leftDialogs: RegExp[] = [];
+
+/**
+ * Declares the native dialogs that a test of this file leaves on the screen
+ * for a later test of the file, by their titles.
+ */
+export function leavesNativeDialogs(...titles: RegExp[]): void {
+  leftDialogs.push(...titles);
+}
+
+/**
+ * The native dialogs that are on the screen after a test and that the file
+ * does not declare (`leavesNativeDialogs`). A dialog that a test answered
+ * closes a moment later, so the read waits up to 3 s for none.
+ */
+export async function unansweredNativeDialogs(): Promise<NativeDialogWindow[]> {
+  const deadline = Date.now() + 3_000;
+  for (;;) {
+    const dialogs = (await nativeDialogsOnDisplay()).filter(
+      (dialog) => !leftDialogs.some((title) => title.test(dialog.title)),
+    );
+    if (dialogs.length === 0 || Date.now() > deadline) {
+      return dialogs;
+    }
+    await delay(100);
+  }
+}
+
 /** A PNG of one X window; `root` is the whole display. */
 export async function captureWindow(window: string): Promise<Buffer> {
   const { stdout } = await run("import", ["-window", window, "png:-"], {

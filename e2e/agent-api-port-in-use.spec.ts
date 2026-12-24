@@ -44,6 +44,7 @@ import {
   requireInitialized,
   startDeadline,
   stopProcess,
+  terminateProcess,
 } from "./support/electron-app";
 import { captureWindow, nativeDialog, pressKey } from "./support/native-dialog";
 
@@ -101,6 +102,7 @@ describe("assembled app: an Agent API port that another process holds (#215)", f
   let holder: Server | undefined;
   let fixture: Fixture | undefined;
   let attachFixture: Fixture | undefined;
+  let endedFixture: Fixture | undefined;
   let appProcess: ChildProcess | undefined;
   let output = "";
   const screenshots = new Map<string, Buffer>();
@@ -114,7 +116,7 @@ describe("assembled app: an Agent API port that another process holds (#215)", f
   after(async function () {
     await stopProcess(appProcess);
     await preserveArtifacts(ARTIFACT_DIRECTORY, fixture?.root, output, [], screenshots);
-    for (const created of [fixture, attachFixture]) {
+    for (const created of [fixture, attachFixture, endedFixture]) {
       if (created !== undefined) {
         await rm(created.root, { recursive: true, force: true });
       }
@@ -176,6 +178,34 @@ describe("assembled app: an Agent API port that another process holds (#215)", f
       await processesLeft(attachFixture.configDirectory),
       [],
       "no process of the app is left after the failed attach",
+    );
+  });
+
+  it("ends the crash handler of the app with its process group", async function () {
+    // Chromium starts `chrome_crashpad_handler` in a session of its own, and
+    // the handler names the data directory (`--database`). A signal to the
+    // process group of the app does not reach it. The end of a start is the
+    // end of each process of the start, so no later wait is part of the test.
+    const address = requireInitialized(holder, "the holder listens").address();
+    assert.ok(address !== null && typeof address === "object", "the holder has a port");
+
+    endedFixture = await createFixture("zettlr-agent-api-ended-start-e2e-", {
+      documentName: "note.md",
+      documentContents: "# Note\n",
+      config: { agentApi: { enabled: true, port: address.port } },
+    });
+    const started = await launchElectron(endedFixture.configDirectory);
+    await nativeDialog(ERROR_BOX_TITLE, 150_000);
+    const handlers = (await processesNaming(endedFixture.configDirectory)).filter((named) =>
+      named.includes("chrome_crashpad_handler"),
+    );
+    assert.equal(handlers.length, 1, `the app has one crash handler: ${handlers.join("; ")}`);
+
+    await terminateProcess(started);
+    assert.deepEqual(
+      await processesNaming(endedFixture.configDirectory),
+      [],
+      "no process of the app is left when the end of the start returns",
     );
   });
 });

@@ -12,6 +12,7 @@ import {
   findEditorPage,
   makeUnreadableAndNewer,
   outputTail,
+  paneEditorsOf,
   preserveArtifacts,
   readAppLog,
   requireInitialized,
@@ -193,6 +194,13 @@ describe("opening a Markdown document", function () {
       editorDocument,
       diskDocument,
       "The active CodeMirror document must exactly equal the bytes read from disk.",
+    );
+    // The rule of each file of the suite (`emptyEditorsOfFilesWithText`,
+    // `root-hooks.ts`) reads the panes of the window this way.
+    assert.deepEqual(
+      await paneEditorsOf(page),
+      [{ path: diskDocumentPath, length: diskDocument.length }],
+      "the pane of the window names the file of its tab and the length of its text",
     );
     assert.ok(
       renderedText.includes(MARKER),

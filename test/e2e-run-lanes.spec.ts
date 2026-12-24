@@ -181,6 +181,60 @@ it("fails, and does not run beside an exclusive test", function () {
   throw new Error("this test ran");
 });
 `;
+const BOX_TITLE = "Box of the runner proof";
+// A plain Electron process that shows a native message box: the box is an
+// X window of type dialog, as each box of the main process of the app is.
+const BOX_MAIN_SOURCE = `
+const { app, dialog } = require("electron");
+app.whenReady().then(() =>
+  dialog.showMessageBox({ type: "info", title: ${JSON.stringify(BOX_TITLE)}, message: "No test answers this box." }),
+);
+`;
+function boxSpecSource(mainFile: string, declaration: string): string {
+  return `
+const { spawn } = require("node:child_process");
+const path = require("node:path");
+const electron = require(path.join(process.cwd(), "node_modules", "electron"));
+const { leavesNativeDialogs, nativeDialog } = require(
+  path.join(process.cwd(), "e2e", "support", "native-dialog.ts"),
+);
+${declaration}
+let app;
+after(function () {
+  app.kill("SIGKILL");
+});
+it("passes while a native dialog is on the screen", async function () {
+  app = spawn(
+    electron,
+    [
+      "--ozone-platform=x11",
+      "--disable-hardware-acceleration",
+      "--user-data-dir=" + path.join(path.dirname(${JSON.stringify(mainFile)}), "profile"),
+      ${JSON.stringify(mainFile)},
+    ],
+    { stdio: "ignore" },
+  );
+  await nativeDialog(${JSON.stringify(BOX_TITLE)}, 30000);
+});
+`;
+}
+// A window that stands for the main window of an app: one pane whose tab
+// names the file and whose visible editor has the text of the given length.
+function paneEditorSpecSource(file: string, length: number): string {
+  return `
+const path = require("node:path");
+const { watchRendererEvents } = require(path.join(process.cwd(), "e2e", "support", "electron-app.ts"));
+
+const window = {
+  isClosed: () => false,
+  url: () => "probe://the-main-window",
+  evaluate: async () => [{ path: ${JSON.stringify(file)}, length: ${length} }],
+};
+watchRendererEvents([], () => [window]);
+
+it("passes", function () {});
+`;
+}
 async function connectOutcome(socketPath: string): Promise<string> {
   const client = connect(socketPath);
   const outcome = await new Promise<string>((resolve) => {
@@ -496,6 +550,69 @@ it("only one literalXYZ", function () {
     const log = /^Full log: (.+)$/m.exec(run.stdout)?.[1];
     assert.ok(log, "the run names its retained complete output");
     assert.ok((await readFile(log, "utf8")).includes("the literal case executed"));
+  });
+  it("fails a test that leaves a native dialog that no test answered (#47)", async function () {
+    const main = path.join(directory, "box-main.cjs");
+    const file = path.join(directory, "leaves-a-native-dialog.cjs");
+    await writeFile(main, BOX_MAIN_SOURCE, "utf8");
+    await writeFile(file, boxSpecSource(main, ""), "utf8");
+    const artifacts = path.join(tmpdir(), "zettlr-leaves-a-native-dialog.cjs-failures-e2e-latest");
+    await rm(artifacts, { recursive: true, force: true });
+    const run = runLanes([file], 60, 80000);
+    assert.notEqual(run.status, 0, `the run fails: ${run.stdout}${run.stderr}`);
+    assert.match(run.stdout, /1 passing/, "the test of the file passed");
+    assert.ok(
+      run.stdout.includes(
+        "a native dialog that no test of this file answered is on the screen after the test",
+      ),
+      `the run names the gate: ${run.stdout}`,
+    );
+    assert.ok(run.stdout.includes(BOX_TITLE), `the run names the dialog: ${run.stdout}`);
+    assert.equal(
+      await readFile(path.join(artifacts, "failures.txt"), "utf8"),
+      `native dialog 1: "${BOX_TITLE}" after "passes while a native dialog is on the screen" (unanswered-dialog-1.png)\n`,
+    );
+    const picture = await readFile(path.join(artifacts, "unanswered-dialog-1.png"));
+    assert.equal(
+      picture.subarray(1, 4).toString(),
+      "PNG",
+      "the record has a picture of the dialog",
+    );
+    await rm(artifacts, { recursive: true, force: true });
+  });
+  it("passes a file that declares the native dialog that its test leaves (#47)", async function () {
+    const main = path.join(directory, "box-main.cjs");
+    const file = path.join(directory, "declares-a-native-dialog.cjs");
+    await writeFile(main, BOX_MAIN_SOURCE, "utf8");
+    await writeFile(file, boxSpecSource(main, `leavesNativeDialogs(/^${BOX_TITLE}$/);`), "utf8");
+    const run = runLanes([file], 60, 80000);
+    assert.equal(run.status, 0, `the run passes: ${run.stdout}${run.stderr}`);
+  });
+  it("fails a test after which an editor is empty while its file has text (#44, #47)", async function () {
+    const document = path.join(directory, "has-text.md");
+    const file = path.join(directory, "shows-an-empty-editor.cjs");
+    await writeFile(document, "# A file with text\n", "utf8");
+    await writeFile(file, paneEditorSpecSource(document, 0), "utf8");
+    const run = runLanes([file], 60, 60000);
+    assert.notEqual(run.status, 0, `the run fails: ${run.stdout}${run.stderr}`);
+    assert.match(run.stdout, /1 passing/, "the test of the file passed");
+    assert.ok(
+      run.stdout.includes("a visible editor has no text while its file has text"),
+      `the run names the gate: ${run.stdout}`,
+    );
+    assert.ok(run.stdout.includes(document), `the run names the file: ${run.stdout}`);
+  });
+  it("passes a file whose editors show the text of their files, or the nothing of an empty file (#47)", async function () {
+    const document = path.join(directory, "has-text.md");
+    const empty = path.join(directory, "has-no-text.md");
+    const shown = path.join(directory, "shows-the-text.cjs");
+    const nothing = path.join(directory, "shows-an-empty-file.cjs");
+    await writeFile(document, "# A file with text\n", "utf8");
+    await writeFile(empty, "", "utf8");
+    await writeFile(shown, paneEditorSpecSource(document, 19), "utf8");
+    await writeFile(nothing, paneEditorSpecSource(empty, 0), "utf8");
+    const run = runLanes([shown, nothing], 60, 60000);
+    assert.equal(run.status, 0, `the run passes: ${run.stdout}${run.stderr}`);
   });
   it("names each fixture of a file in the record of the runner (#47)", async function () {
     const variable = "E2E_RECORD_DIRECTORY";

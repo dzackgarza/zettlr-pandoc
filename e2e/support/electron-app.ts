@@ -14,6 +14,7 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -290,16 +291,92 @@ export async function stopProcess(appProcess: ChildProcess | undefined): Promise
  * Ends the process group of an app that nothing asked to quit: SIGTERM, and
  * SIGKILL for a group that is still alive 5 s later.
  */
+/** The argument of a start that names its data directory (`launchElectron`). */
+const DATA_DIRECTORY_ARGUMENT = "--data-dir=";
+
+/**
+ * The crash handlers of a start. Chromium starts `chrome_crashpad_handler`
+ * in a session of its own, so the handler is no member of the process group
+ * of the app, and its `--database` is the folder `Crashpad` of the data
+ * directory of the app. After a quit of the app the handler ends at once.
+ * After a process group that a signal ended it stays for seconds: at least
+ * 3 s in five starts, between 3 s and 7 s in the one read to its end
+ * (2026-12-24).
+ */
+async function crashHandlersOf(appProcess: ChildProcess): Promise<number[]> {
+  const argument = appProcess.spawnargs.find((value) => value.startsWith(DATA_DIRECTORY_ARGUMENT));
+  if (argument === undefined) {
+    throw new Error(`The start names no data directory: ${appProcess.spawnargs.join(" ")}`);
+  }
+  const database = `--database=${path.join(argument.slice(DATA_DIRECTORY_ARGUMENT.length), "Crashpad")}`;
+  const handlers: number[] = [];
+  for (const entry of await readdir("/proc")) {
+    if (!/^\d+$/.test(entry)) {
+      continue;
+    }
+    const commandLine = await readFile(`/proc/${entry}/cmdline`, "utf8").catch(
+      (error: NodeJS.ErrnoException) => {
+        // The process ended between the list and the read.
+        if (error.code === "ENOENT" || error.code === "ESRCH") {
+          return "";
+        }
+        throw error;
+      },
+    );
+    const values = commandLine.split("\0");
+    if (path.basename(values[0]) === "chrome_crashpad_handler" && values.includes(database)) {
+      handlers.push(Number(entry));
+    }
+  }
+  return handlers;
+}
+
+/**
+ * Ends the crash handlers of a start whose process group is gone: no
+ * process of the app is left that the handler could report on.
+ */
+async function endCrashHandlers(appProcess: ChildProcess): Promise<void> {
+  let handlers = await crashHandlersOf(appProcess);
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    for (const handler of handlers) {
+      try {
+        process.kill(handler, signal);
+      } catch (error) {
+        // The handler ended between the list and the signal.
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) {
+          throw error;
+        }
+      }
+    }
+    const deadline = Date.now() + 5_000;
+    while (handlers.length > 0 && Date.now() < deadline) {
+      await delay(50);
+      handlers = await crashHandlersOf(appProcess);
+    }
+    if (handlers.length === 0) {
+      return;
+    }
+  }
+  throw new Error(`The crash handler of the app did not end: process ${handlers.join(", ")}`);
+}
+
+/**
+ * Ends each process of a start: the process group of the app, and the crash
+ * handler of Chromium, which is outside that group.
+ */
 export async function terminateProcess(appProcess: ChildProcess | undefined): Promise<void> {
-  if (appProcess?.pid === undefined || !processGroupIsAlive(appProcess.pid)) {
+  if (appProcess?.pid === undefined) {
     return;
   }
 
-  process.kill(-appProcess.pid, "SIGTERM");
-  if (!(await waitForProcessGroupExit(appProcess.pid, 5_000))) {
-    process.kill(-appProcess.pid, "SIGKILL");
-    await waitForProcessGroupExit(appProcess.pid, 5_000);
+  if (processGroupIsAlive(appProcess.pid)) {
+    process.kill(-appProcess.pid, "SIGTERM");
+    if (!(await waitForProcessGroupExit(appProcess.pid, 5_000))) {
+      process.kill(-appProcess.pid, "SIGKILL");
+      await waitForProcessGroupExit(appProcess.pid, 5_000);
+    }
   }
+  await endCrashHandlers(appProcess);
 }
 
 export async function readAppLog(fixtureRoot: string): Promise<string> {
@@ -878,6 +955,114 @@ export async function captureFailedTest(title: string): Promise<void> {
       );
     }
   }
+}
+
+/** The visible editor of one pane: the file of the active tab and the length of the text. */
+export interface PaneEditor {
+  path: string;
+  length: number;
+}
+
+/**
+ * The visible editor of each pane of a window whose active tab has no
+ * unsaved change. A window without panes (each window but the main one)
+ * has none.
+ */
+export async function paneEditorsOf(page: Page): Promise<PaneEditor[]> {
+  const read = await page.evaluate(() =>
+    Array.from(document.querySelectorAll(".editor-pane")).flatMap((pane) => {
+      const tab = pane.querySelector('div[role="tab"].active:not(.modified)');
+      const content = Array.from(pane.querySelectorAll(".main-editor-wrapper .cm-content")).find(
+        (element) => element.checkVisibility(),
+      );
+      if (tab === null || content === undefined) {
+        return [];
+      }
+      const tile = (
+        content as HTMLElement & {
+          cmTile?: { root?: { view?: { state?: { doc?: { length: number } } } } };
+        }
+      ).cmTile;
+      const length = tile?.root?.view?.state?.doc?.length;
+      return [
+        { path: tab.getAttribute("data-path"), length: length === undefined ? null : length },
+      ];
+    }),
+  );
+  return read.map(({ path: file, length }) => {
+    if (file === null || length === null) {
+      throw new Error(`A pane of ${page.url()} gave no file or no editor text: ${file}, ${length}`);
+    }
+    return { path: file, length };
+  });
+}
+
+/** The files with text whose visible editor has none and no unsaved change, now. */
+async function emptyEditorsNow(): Promise<string[]> {
+  const empty: string[] = [];
+  for (const page of watchedApps.flatMap((app) => app.pages())) {
+    if (page.isClosed()) {
+      continue;
+    }
+    const editors = await paneEditorsOf(page).catch((error: unknown) => {
+      // The window closed between the list and the read: it shows no editor.
+      if (page.isClosed()) {
+        return [] as PaneEditor[];
+      }
+      throw error;
+    });
+    for (const editor of editors) {
+      if (editor.length > 0) {
+        continue;
+      }
+      const size = await stat(editor.path).then(
+        (found) => found.size,
+        (error: NodeJS.ErrnoException) => {
+          // The test removed the file of the tab.
+          if (error.code === "ENOENT") {
+            return 0;
+          }
+          throw error;
+        },
+      );
+      if (size > 0) {
+        empty.push(`${editor.path} (${size} bytes)`);
+      }
+    }
+  }
+  return empty;
+}
+
+/**
+ * The files with text whose visible editor has none and no unsaved change,
+ * in the windows of the apps of the file: the empty buffer of #44. An
+ * editor gets its text a moment after its tab opens, so the read waits up
+ * to 3 s for none.
+ */
+export async function emptyEditorsOfFilesWithText(): Promise<string[]> {
+  const deadline = Date.now() + 3_000;
+  for (;;) {
+    const empty = await emptyEditorsNow();
+    if (empty.length === 0 || Date.now() > deadline) {
+      return empty;
+    }
+    await delay(100);
+  }
+}
+
+/**
+ * Keeps the picture of a native dialog that was on the screen after a test
+ * and that no test answered, in the artifacts of the file.
+ */
+export function keepUnansweredDialog(
+  testTitle: string,
+  dialogTitle: string,
+  picture: Buffer,
+): void {
+  const dialog = failureNotes.filter((note) => note.startsWith("native dialog ")).length + 1;
+  const name = `unanswered-dialog-${dialog}.png`;
+  failureScreenshots.set(name, picture);
+  failureNotes.push(`native dialog ${dialog}: "${dialogTitle}" after "${testTitle}" (${name})`);
 }
 
 /**

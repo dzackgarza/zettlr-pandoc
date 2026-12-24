@@ -66,6 +66,29 @@ native runner and its children also end when the invoking `just` is killed.
   the message that it causes with `provokesRendererEvents(/…/)`; a pattern
   names that one message, never a class of errors. A console error of a
   resource that did not load names the resource.
+- **A native dialog that no test answered fails its test.** A message box
+  or a file dialog of the main process is no window of a page, so the gate
+  of window errors does not see it, and it failed a test only through a
+  time limit that named no cause. The hook after each test
+  (`e2e/support/root-hooks.ts`) reads the dialogs of the display of the
+  lane (`nativeDialogsOnDisplay`, `e2e/support/native-dialog.ts`): the
+  visible X windows whose `_NET_WM_WINDOW_TYPE` is dialog and that have no
+  `WM_WINDOW_ROLE`. A window of a page has the role `browser-window` and
+  the type normal (read with `xprop` on Electron 43.7.7). A dialog that is
+  on the screen 3 s after a test fails the test; `failures.txt` of the file
+  names its title and the test, with a picture of the dialog. A file whose
+  test leaves a dialog for a later test declares the title with
+  `leavesNativeDialogs`. The read needs `xprop` (package `x11-utils`,
+  `scripts/setup-ci-toolchain.sh`). Proof: `test/e2e-run-lanes.spec.ts`.
+- **An editor without text for a file with text fails its test.** The same
+  hook reads each pane of each window of the apps of the file
+  (`paneEditorsOf`, `e2e/support/electron-app.ts`): the file of the active
+  tab and the length of the text of the visible editor. A file with text
+  whose editor has none and no unsaved change, 3 s after the test, fails
+  the test and is named. This is the empty buffer of #44 as a rule of each
+  journey, also of one that reads no editor. Proof:
+  `test/e2e-run-lanes.spec.ts` (a window that stands for the main window)
+  and `e2e/document-open.spec.ts` (the pane of the real window).
 - **A failed test keeps its windows.** The hook after each test takes a
   screenshot of each open window when the test failed; `preserveArtifacts`
   writes them as `failure-<test>-window-<n>.png` with `failures.txt`.
@@ -230,6 +253,19 @@ native runner and its children also end when the invoking `just` is killed.
   the daily run and before a build. Both use `scripts/run-unit-tests.sh`,
   which gives the run its own `TMPDIR`: a spec that reads `TMPDIR` had passed
   under coverage only when another spec had set it in the same worker.
+- **The forced end of a start ends the crash handler too.** Chromium starts
+  `chrome_crashpad_handler` in a session of its own, so the handler is no
+  member of the process group of the app, and its `--database` argument
+  names the data directory. After a quit of the app the handler ends at
+  once. After a process group that SIGTERM ended (gone within 100 ms) the
+  handler stays: at least 3 s in five starts, and between 3 s and 7 s in
+  the one start that was read to its end (2026-12-24).
+  `terminateProcess` ends the group and then the handlers of the data
+  directory of the start (`e2e/support/electron-app.ts`). A spec that lists
+  the processes of an app right after its end found the handler before
+  that. Proof: `e2e/agent-api-port-in-use.spec.ts`. Not explained: in 3 of
+  the 10 probe starts that `terminateProcess` ended, the group stayed until
+  the SIGKILL at 5 s, and the handler was gone by then.
 - **A provider that cannot start is in the log before its error box.** The
   native box of `_informativeBoot` stops the main process, and the app exits
   after it; the log has the cause first (`LogProvider.flush`). Proof:
@@ -318,6 +354,30 @@ native runner and its children also end when the invoking `just` is killed.
   A failure that has none of these shapes is a defect of the app until its
   cause says otherwise. A spec is not run many times to see whether it
   fails again: one run with its log kept is read for the cause.
+- **A failure that depends on when a tool answers is reproduced by setting
+  that time, in one run.** The app starts each tool Python from the folder
+  that `uv tool dir` names, so a run with `UV_TOOL_DIR=<folder>` gets
+  `<folder>/flowmark/bin/python`. A script there that waits for a gate file
+  when its argument is `language_tool.py`, and then starts the real Python,
+  holds the late linter of a lint run until the journey opens the gate. This
+  gave the failure of #229 line for line on the build without its repair
+  (gate 150 ms after the hover: the tooltip showed at 343 ms and went away
+  at 455 ms, between two looks of Playwright), and a pass on the build with
+  it. The patch and both logs are on that issue. `just test-e2e-file` ends a
+  file at 60 s, before Mocha prints the failures of a run with a failed 20 s
+  wait; such a run calls the runner with a limit of its own
+  (`just _e2e-run node --import tsx e2e/support/run-lanes.ts
+  --file-limit-seconds 180 <spec>`).
+- **The screenshots of a whole run are read as contact sheets.** Each file
+  keeps its screenshots in `/tmp/zettlr-<name>-e2e-latest`. ImageMagick
+  `montage` with six screenshots a sheet (`-tile 3x2 -geometry 640x420`,
+  each labelled with its folder and file) gave 69 sheets for the 412
+  screenshots of the run of 2026-12-24; a reader opens the original where a
+  thumbnail does not show enough. The error lines of the app logs are
+  grouped by message and by file (`grep "\[Error\]"
+  /tmp/zettlr-*-e2e-latest/app-logs/*.log`): on that run 344 lines in 115
+  kinds, each of which the subject of its file or the machine explains
+  (#47).
 - **Shared helpers.** `e2e/support/native-dialog.ts` finds, captures and
   answers a native window. `e2e/support/panes.ts` gives the panes of a
   window and opens a document in one.
