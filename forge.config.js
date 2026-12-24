@@ -140,30 +140,20 @@ module.exports = {
     // Linux binary.
     name: "Zettlr-Pandoc",
     executableName: "zettlr-pandoc",
-    // The certificate is written to the default keychain during CI build.
-    // See ./scripts/add-osx-cert.sh
+    // This fork has no Apple Developer ID, so the app gets an ad-hoc signature
+    // and is not notarized. Apple silicon starts no app without a valid
+    // signature. The hardened runtime is off, because its library validation
+    // refuses the frameworks of an app that no developer team has signed.
     osxSign: {
-      identity: "Developer ID Application: Hendrik Erz (QS52BN8W68)",
-      "hardened-runtime": true,
-      "gatekeeper-assess": false,
-      entitlements: "scripts/assets/entitlements.plist",
-      "entitlements-inherit": "scripts/assets/entitlements.plist",
-      "signature-flags": "library",
+      identity: "-",
+      identityValidation: false, // "-" is in no keychain
+      continueOnError: false,
+      optionsForFile: () => ({
+        entitlements: "scripts/assets/entitlements.plist",
+        hardenedRuntime: false,
+        timestamp: "none", // Apple's timestamp server serves only Developer IDs
+      }),
     },
-    // Since electron-notarize 1.1.0 it will throw instead of simply print a
-    // warning to the console, so we have to actively check if we should
-    // notarize or not. We do so by checking for the necessary environment
-    // variables and set the osxNotarize option to false otherwise to prevent
-    // notarization.
-    osxNotarize:
-      "APPLE_ID" in process.env && "APPLE_ID_PASS" in process.env
-        ? {
-            tool: "notarytool",
-            appleId: process.env.APPLE_ID,
-            appleIdPassword: process.env.APPLE_ID_PASS,
-            teamId: process.env.APPLE_TEAM_ID,
-          }
-        : false,
     // On macOS, we need to provide the app icon so that it gets copied into the
     // resources directory.
     extraResource: [

@@ -22,8 +22,8 @@ name: Build
 #    VM, and a macOS VM. All three are tasked with building all releases that #
 #    we offer for the given platform. The Ubuntu VM builds the most since we  #
 #    have many more Linux releases. Windows and macOS only build one x64 and  #
-#    one ARM release. However, they also perform code signing (and            #
-#    notarization in case of the macOS VM), which the Ubuntu VM doesn't do.   #
+#    one ARM release. This fork has no code-signing identity: the Windows     #
+#    installer is unsigned and the macOS app is signed ad hoc.                #
 # 2. Each VM uploads all resulting artifacts into their respective artifact   #
 #    space, named "linux", "darwin", and "win32" respectively (analogous to   #
 #    node.js's process.platform-variable).                                    #
@@ -31,8 +31,8 @@ name: Build
 #    indicating successful builds, another Ubuntu VM will be started. That    #
 #    one is tasked with downloading all releases from the three artifact      #
 #    spaces, calculate the SHA-256 checksums for every file and afterwards    #
-#    upload all files: In case of a nightly to the Zettlr server, where they  #
-#    can be downloaded from nightly.zettlr.com, or, in case of a regular      #
+#    upload them: In case of a nightly to the artifacts of the run, where the #
+#    installers already are, or, in case of a regular                         #
 #    release, to a newly created release draft here on GitHub.                #
 #                                                                             #
 # THINGS TO NOTE:                                                             #
@@ -41,11 +41,6 @@ name: Build
 #   a somewhat weird-looking command. This is necessary to make finding the   #
 #   releases easier which are being produced by electron-forge and electron-  #
 #   builder.                                                                  #
-# * Especially the macOS runner can often produce problems, because there     #
-#   have been rumors that apparently even the macOS server operating systems  #
-#   tend to open modal windows -- even though they're running headless. This  #
-#   means that in case the macOS runners seem to hang it's likely we again    #
-#   need to update the add-osx-cert.sh script.                                #
 # * Everything is being run on Bash. Although PowerShell can do a lot, this   #
 #   way all steps are within one language, making it easier to maintain.      #
 #                                                                             #
@@ -149,12 +144,6 @@ jobs:
         run: echo "version=$(cat package.json | jq -r '.version')" >> $GITHUB_ENV
       - name: Package & Release
         run: bun run package:win-x64 && bun run release:win-x64
-        shell: pwsh # Run this using Powershell because it requires that for CodeSigning
-        env:
-          # Use OpenID Authentication flow
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
       # Electron builder unfortunately, after all these years, still swallows
       # build information from the nightlies, and keeps only the non-nightly
       # version string to name the file. With this small step, we rename the
@@ -205,19 +194,8 @@ jobs:
       - name: Retrieve tag version
         id: ref
         run: echo "version=$(cat package.json | jq -r '.version')" >> $GITHUB_ENV
-      # Save the macOS certificate on this runner for forge to access it in the
-      # next step below.
-      - name: Retrieve code signing certificate
-        run: ./scripts/add-osx-cert.sh
-        env:
-          MACOS_CERT: ${{ secrets.MACOS_CERT_2030_01_14 }}
-          MACOS_CERT_PASS: ${{ secrets.MACOS_CERT_PASS_2030_01_14 }}
       - name: Package
         run: bun run package:mac-x64
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_ID_PASS: ${{ secrets.APPLE_ID_PASS }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - name: Release
         run: bun run release:mac-x64
       - name: Rename image file
@@ -259,19 +237,8 @@ jobs:
       - name: Retrieve tag version
         id: ref
         run: echo "version=$(cat package.json | jq -r '.version')" >> $GITHUB_ENV
-      # Save the macOS certificate on this runner for forge to access it in the
-      # next step below.
-      - name: Retrieve code signing certificate
-        run: ./scripts/add-osx-cert.sh
-        env:
-          MACOS_CERT: ${{ secrets.MACOS_CERT_2030_01_14 }}
-          MACOS_CERT_PASS: ${{ secrets.MACOS_CERT_PASS_2030_01_14 }}
       - name: Package
         run: bun run package:mac-arm
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_ID_PASS: ${{ secrets.APPLE_ID_PASS }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - name: Release
         run: bun run release:mac-arm
       - name: Rename image file
@@ -401,8 +368,8 @@ jobs:
   # After the three builds, this job downloads all assets, creates and verifies
   # SHA256 checksums, and finally creates a release draft and uploads all
   # assets to it. NOTE: If the workflow detects a nightly is being built, this
-  # step rather uploads the binaries to the Zettlr server instead of creating
-  # a release draft.
+  # step rather uploads the checksums to the run instead of creating a release
+  # draft.
   prepare_release:
     name: Prepare release draft
     # Make sure (and wait until) the checks and the builds have succeeded
@@ -484,26 +451,14 @@ jobs:
           cd ./release
           sha256sum -c SHA256SUMS.txt
           cd ..
-      # IF WE BUILD A NIGHTLY, AT THIS POINT JUST UPLOAD TO THE SERVER.
-      # We must make sure to copy the three additional files
-      # to the release folder because of the --delete flag in rsync below.
-      - name: Copy Nightly Static Files
+      # The installers of a nightly stay with the run, in the artifacts of the
+      # build jobs. This adds their checksums.
+      - name: Upload the checksums of a nightly
         if: ${{ github.ref_name == env.NIGHTLY_BRANCH }}
-        run: |
-          cp ./scripts/assets/nightly-index.php ./release/index.php
-          cp ./scripts/assets/nightly-sm_preview.png ./release/sm_preview.png
-          cp ./resources/icons/png/512x512.png ./release/logo.png
-      - name: Upload nightlies to the server
-        if: ${{ github.ref_name == env.NIGHTLY_BRANCH }}
-        uses: easingthemes/ssh-deploy@ece05a22752e524363164bfb2f69a5ba4f8ded0d
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.NIGHTLY_SSH_PRIVATE_KEY }}
-          # --delete so that no old releases remain on the server. Each iteration is approx. 1GB in size.
-          ARGS: "-vzhr --delete" # verbose, compress, human-readble, recursive, delete
-          SOURCE: "release/"
-          REMOTE_HOST: ${{ secrets.NIGHTLY_REMOTE_HOST }}
-          REMOTE_USER: ${{ secrets.NIGHTLY_REMOTE_USER }}
-          TARGET: ${{ secrets.NIGHTLY_TARGET }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: SHA256SUMS
+          path: ./release/SHA256SUMS.txt
       # OTHERWISE: Create a new release draft
       - name: Create release draft
         if: ${{ github.ref_name == env.RELEASE_BRANCH || github.ref_name == env.RC_BRANCH }}
