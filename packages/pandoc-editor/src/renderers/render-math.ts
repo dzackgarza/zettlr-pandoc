@@ -24,29 +24,18 @@ import { stripMathDelimiters } from "@dzack/pandoc-editor/util/math-delimiters";
 import { rangeInPreviewSuppression } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { pandocLatexMathEnvironmentAtStart } from "@lezer/markdown";
+import { type EditorHost, requireEditorHost } from "../host";
 import { previewConfiguration } from "../util/configuration";
 
-export interface MathHost {
-  render(equation: string, element: HTMLElement, mode: "display" | "inline"): void;
-  /**
-   * The context menu of a drawn equation. The position is the start of the
-   * source of the equation.
-   */
-  contextMenu?(
-    view: EditorView,
-    equation: string,
-    coordinates: { x: number; y: number },
-    position: number,
-  ): void;
-}
+/** Shows the context menu of a drawn equation, whose source starts at the position. */
+export type EquationMenu = (
+  view: EditorView,
+  equation: string,
+  coordinates: { x: number; y: number },
+  position: number,
+) => void;
 
-export const mathHost = Facet.define<MathHost>();
-
-function requireMathHost(state: EditorState): MathHost {
-  const hosts = state.facet(mathHost);
-  if (hosts.length === 0) throw new Error("Math rendering requires a host.");
-  return hosts[0];
-}
+export const equationMenus = Facet.define<EquationMenu>();
 
 class MathWidget extends WidgetType implements RowJoinedWidget {
   constructor(
@@ -68,18 +57,13 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
   toDOM(view: EditorView): HTMLElement {
     const elem = document.createElement("span");
     elem.classList.add("preview-math");
-    const host = requireMathHost(view.state);
-    this.draw(elem, host);
+    this.draw(elem, requireEditorHost(view.state));
     elem.addEventListener("mousedown", clickAndSelect(view));
-    if (host.contextMenu)
-      elem.addEventListener("contextmenu", (event) => {
-        host.contextMenu!(
-          view,
-          this.equation,
-          { x: event.clientX, y: event.clientY },
-          view.posAtDOM(elem),
-        );
-      });
+    elem.addEventListener("contextmenu", (event) => {
+      for (const showMenu of view.state.facet(equationMenus)) {
+        showMenu(view, this.equation, { x: event.clientX, y: event.clientY }, view.posAtDOM(elem));
+      }
+    });
     return elem;
   }
 
@@ -91,15 +75,15 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
       return true; // No need to update
     }
 
-    this.draw(dom, requireMathHost(view.state));
+    this.draw(dom, requireEditorHost(view.state));
     return true;
   }
 
-  private draw(dom: HTMLElement, host: MathHost): void {
+  private draw(dom: HTMLElement, host: EditorHost): void {
     const mode = this.displayMode ? "display" : "inline";
     dom.dataset.equation = this.equation;
     dom.dataset.mathMode = mode;
-    host.render(this.equation, dom, mode);
+    host.math.render(this.equation, dom, mode);
   }
 
   ignoreEvent(_event: Event): boolean {

@@ -11,15 +11,21 @@ Use one CodeMirror and Lezer instance throughout the host.
 ```ts
 import { markdownEditor } from "@dzack/pandoc-editor";
 import "@dzack/pandoc-editor/editor.css";
+import { host } from "./editor-host";
 
-const extensions = markdownEditor({
-  math: { render: renderEquation },
-});
+const extensions = markdownEditor({ host });
 ```
 
-`math.render` receives the equation, destination element, and display mode.
-The host owns its MathJax runtime and macros. It may also supply a math context
-menu. The package owns equation widgets and the interaction that reveals source.
+`host` is an `EditorHost` (`src/host.ts`), and each member is required.
+
+- `ui`: the translation of a text, a notice, the record of a failure, the format
+  of a date, and the platform.
+- `menus.show`: a context menu at a position.
+- `math`: an equation as a drawn element, and as HTML. The host owns its MathJax
+  runtime and macros.
+
+The package owns equation widgets and the interaction that reveals source.
+`equationMenus` (`src/renderers/render-math.ts`) takes the menu of a drawn equation.
 
 Zettlr adds document services through `renderers`: citations, resolved references,
 media, diagrams, tables, and Pandoc semantic containers. Its configuration field

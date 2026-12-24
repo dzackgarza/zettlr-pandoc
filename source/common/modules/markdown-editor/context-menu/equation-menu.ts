@@ -13,11 +13,7 @@
  */
 
 import { type EditorView } from "@codemirror/view";
-import { trans } from "@common/i18n-renderer";
-import showPopupMenu, {
-  type AnyMenuItem,
-} from "@common/modules/window-register/application-menu-helper";
-import { reportError } from "@common/util/error-reporting";
+import { type MenuItem, requireEditorHost } from "@dzack/pandoc-editor/host";
 import { referenceLabelItems } from "./reference-label-item";
 
 /**
@@ -34,20 +30,23 @@ export function equationMenu(
   coords: { x: number; y: number },
   position: number,
 ): void {
+  const { ui, menus } = requireEditorHost(view.state);
   // A display equation is a label target.
   const labelItems = referenceLabelItems(view, position);
-  const separator: AnyMenuItem[] = labelItems.length > 0 ? [{ type: "separator" }] : [];
-  const tpl: AnyMenuItem[] = [
+  const separator: MenuItem[] = labelItems.length > 0 ? [{ type: "separator" }] : [];
+  const tpl: MenuItem[] = [
     ...labelItems,
     ...separator,
     {
-      label: trans("Copy equation code"),
+      label: ui.translate("Copy equation code"),
       type: "normal",
       action() {
-        navigator.clipboard.writeText(equation).catch((err) => reportError(err));
+        navigator.clipboard.writeText(equation).catch((cause: Error) => {
+          ui.reportError("Could not copy the equation code", cause);
+        });
       },
     },
   ];
 
-  showPopupMenu(coords, tpl);
+  menus.show(coords, tpl);
 }

@@ -105,6 +105,7 @@ import { citationTooltips } from "./tooltips/citations";
 import { closeHoverOutsideEditor } from "./tooltips/close-hover-outside-editor";
 import { referenceTooltips } from "./tooltips/references";
 import { configField, type EditorConfiguration } from "./util/configuration";
+import { zettlrHost } from "./zettlr-host";
 
 /**
  * This interface describes the required properties which the extension sets
@@ -340,6 +341,7 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
     // We need our custom keymaps first
     // The parser generates the AST for the document ...
     markdownEditor({
+      host: zettlrHost,
       language: { zknLinkParserConfig: { format: options.initialConfig.zknLinkFormat } },
       renderers: renderers(options.initialConfig),
       theme: [],

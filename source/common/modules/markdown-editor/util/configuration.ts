@@ -17,15 +17,16 @@
  */
 
 import { StateEffect, StateField } from "@codemirror/state";
-import { mathJaxToElem } from "@common/util/mathtex-to-html";
+import { editorHost } from "@dzack/pandoc-editor/host";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
-import { mathHost } from "@dzack/pandoc-editor/renderers/render-math";
+import { equationMenus } from "@dzack/pandoc-editor/renderers/render-math";
 import { previewConfig } from "@dzack/pandoc-editor/util/configuration";
 import { type MarkdownTheme } from "@providers/config/get-config-template";
 import _ from "underscore";
 import { equationMenu } from "../context-menu/equation-menu";
 import { type CustomEditorShortcut } from "../keymaps/shortcuts";
+import { zettlrHost } from "../zettlr-host";
 
 export interface AutocorrectOptions {
   active: boolean;
@@ -191,7 +192,8 @@ export const configUpdateEffect = StateEffect.define<EditorConfiguration>();
 export const configField = StateField.define<EditorConfiguration>({
   provide: (field) => [
     previewConfig.from(field),
-    mathHost.of({ render: mathJaxToElem, contextMenu: equationMenu }),
+    editorHost.of(zettlrHost),
+    equationMenus.of(equationMenu),
   ],
   create(_state) {
     return getDefaultConfig();

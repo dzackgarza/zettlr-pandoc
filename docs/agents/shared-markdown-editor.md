@@ -2,8 +2,12 @@
 
 `packages/pandoc-editor` owns the reusable CodeMirror presentation and Pandoc parser.
 Both Zettlr and math-flashcards consume its `markdownEditor` factory. The package
-imports no application modules. Hosts supply math conversion, preview configuration,
-and ranges that must remain source text. Zettlr adds document-specific renderers
+imports no application modules. The factory requires a host (`EditorHost`,
+`packages/pandoc-editor/src/host.ts`), and each service of it is required: texts and
+failures (`ui`), context menus (`menus.show`) and mathematics (`math`). The host of
+Zettlr is `source/common/modules/markdown-editor/zettlr-host.ts`. An editor without a
+host, or with two, raises an error. Proof: `test/host-services.spec.ts`. Zettlr also
+gives its preview configuration and the ranges that must remain source text. Zettlr adds document-specific renderers
 through its renderer collection. See `packages/pandoc-editor/README.md`.
 
 A fenced div that the author did not close goes to the end of its

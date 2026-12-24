@@ -1,6 +1,7 @@
 import { markdownKeymap } from "@codemirror/lang-markdown";
 import type { Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import { type EditorHost, editorHost } from "./host";
 import markdownParser, { type MarkdownParserConfig } from "./parser/markdown-parser";
 import { backgroundLayers } from "./plugins/code-background";
 import { softwrapVisualIndent } from "./plugins/visual-indent";
@@ -10,11 +11,12 @@ import { renderEmphasis } from "./renderers/render-emphasis";
 import { renderHeadings } from "./renderers/render-headings";
 import { renderHorizontalRules } from "./renderers/render-hr";
 import { renderLinks } from "./renderers/render-links";
-import { type MathHost, mathHost, renderMath } from "./renderers/render-math";
+import { renderMath } from "./renderers/render-math";
 import { renderTasks } from "./renderers/render-tasks";
 import { mainThemes, themeBerlinLight } from "./theme";
 import { markdownSyntaxHighlighter } from "./theme/syntax";
 
+export type { EditorHost } from "./host";
 export { default as markdownParser } from "./parser/markdown-parser";
 export { previewConfig } from "./util/configuration";
 export {
@@ -53,16 +55,17 @@ export function markdownRenderers(config: MarkdownRendering = defaultRendering):
   return extensions;
 }
 
-/** Host services contribute renderers; parsing and editor presentation stay shared. */
-export function markdownEditor(
-  options: {
-    language?: MarkdownParserConfig;
-    renderers?: Extension;
-    theme?: Extension;
-    math?: MathHost;
-  } = {},
-): Extension[] {
+export interface MarkdownEditorOptions {
+  host: EditorHost;
+  language?: MarkdownParserConfig;
+  renderers?: Extension;
+  theme?: Extension;
+}
+
+/** The host gives the services; parsing and editor presentation stay shared. */
+export function markdownEditor(options: MarkdownEditorOptions): Extension[] {
   return [
+    editorHost.of(options.host),
     markdownParser(options.language),
     markdownSyntaxHighlighter(),
     mainThemes,
@@ -71,7 +74,6 @@ export function markdownEditor(
     keymap.of(markdownKeymap),
     backgroundLayers,
     softwrapVisualIndent,
-    options.renderers ?? markdownRenderers(),
-    ...(options.math ? [mathHost.of(options.math), renderMath] : []),
+    options.renderers ?? [markdownRenderers(), renderMath],
   ];
 }
