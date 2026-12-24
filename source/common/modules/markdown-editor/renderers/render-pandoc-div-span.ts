@@ -41,6 +41,11 @@ import {
   type SourceRange,
 } from "@dzack/pandoc-editor/util/incremental-node-decorations";
 import { MATH_DELIMITERS } from "@dzack/pandoc-editor/util/math-delimiters";
+import {
+  divIsUnclosed,
+  divModelFromNode,
+  type PandocDivModel,
+} from "@dzack/pandoc-editor/util/pandoc-div-model";
 import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import {
   rangeInPreviewSuppression,
@@ -48,11 +53,6 @@ import {
 } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
 import { rangeInSelection } from "@dzack/pandoc-editor/util/range-in-selection";
 import { visitVisibleSyntaxNodes } from "@dzack/pandoc-editor/util/visible-syntax-nodes";
-import {
-  divIsUnclosed,
-  divModelFromNode,
-  type PandocDivModel,
-} from "source/common/pandoc-util/pandoc-div-model";
 import { reportError } from "source/common/util/error-reporting";
 import { mathJaxToElem } from "source/common/util/mathtex-to-html";
 import { configField } from "../util/configuration";

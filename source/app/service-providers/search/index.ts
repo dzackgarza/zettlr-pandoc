@@ -21,16 +21,16 @@
  * END HEADER
  */
 
-import { hashDocumentSource } from "@common/pandoc-util/extract-references";
 import { editedText, type ProposedDocument, previewOf } from "@common/util/workspace-edit-preview";
 import type { UnsavedDocument } from "@dts/common/documents";
-import type { WorkspaceTextEdit } from "@dts/common/references";
 import type { WorkspaceEditDocumentPreview } from "@dts/common/workspace-edit";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
+import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import path from "path";
 import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
 import broadcastIPCMessage from "source/common/util/broadcast-ipc-message";
 import isErrnoException from "source/common/util/is-errno-exception";
-import { innermostRoot } from "source/common/util/renderer-path-polyfill";
 import vm from "vm";
 import type { ConfigOptions } from "../config/get-config-template";
 import type DocumentManager from "../documents";

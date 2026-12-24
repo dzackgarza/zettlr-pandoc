@@ -4,13 +4,13 @@ import { EditorView, WidgetType } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri, isDataUrl } from "@common/util/image-source-uri";
-import { pathDirname } from "@common/util/renderer-path-polyfill";
 import { renderInlineWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
 import {
   type ParsedPandocAttributes,
   parsePandocAttributes,
 } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
+import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { type SyntaxNode, type SyntaxNodeRef } from "@lezer/common";
 import { linkImageMenu } from "../context-menu/link-image-menu";
 import { requestTikzRender } from "../tikz-render-client";

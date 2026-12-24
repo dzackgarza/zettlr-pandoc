@@ -17,7 +17,7 @@ import { type EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import makeValidUri from "@common/util/make-valid-uri";
-import { pathDirname } from "@common/util/renderer-path-polyfill";
+import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { shortenUrlVisually } from "@dzack/pandoc-editor/util/shorten-url-visually";
 import _ from "underscore";
 import { configField } from "../util/configuration";

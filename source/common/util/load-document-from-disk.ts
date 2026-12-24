@@ -15,8 +15,8 @@
  */
 
 import { trans } from "@common/i18n-renderer";
-import { pathBasename } from "@common/util/renderer-path-polyfill";
 import showToast, { type ToastAction } from "@common/util/show-toast";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 
 /**
  * The action that replaces the editor text of the document at `filePath`

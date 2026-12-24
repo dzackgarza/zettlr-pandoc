@@ -29,8 +29,10 @@ import { collab } from "@codemirror/collab";
 import { codeFolding, foldEffect, foldedRanges } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { DocumentLocation, SourceRange } from "@dts/common/references";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
+import type { DocumentLocation, SourceRange } from "@dzack/pandoc-editor/references/types";
 import { defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
 import { clickListeners } from "source/common/modules/markdown-editor/plugins/click-listeners";
 import {
@@ -48,8 +50,6 @@ import {
   type ReferenceNavigationIntent,
   resolveReferenceNavigationIntent,
 } from "source/common/modules/markdown-editor/util/reference-navigation";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { resolveWorkspace } from "source/common/pandoc-util/resolve-references";
 
 interface ProbeDocument {
   path: string;

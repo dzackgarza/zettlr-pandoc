@@ -18,7 +18,7 @@ export function installCitationIpcFromCallback(): () => void {
       message?: {
         command?: string;
         payload?: {
-          database?: import("source/types/common/citeproc").CitationDatabase;
+          database?: import("@dzack/pandoc-editor/references/citation-database").CitationDatabase;
           citations?: CiteItem[];
           composite?: boolean;
         };

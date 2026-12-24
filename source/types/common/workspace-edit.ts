@@ -17,7 +17,7 @@
  * END HEADER
  */
 
-import type { WorkspaceTextEdit } from "./references";
+import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 
 /** The channel on which the main process sends a proposal to a window. */
 export const WORKSPACE_EDIT_PROPOSAL_CHANNEL = "workspace-edit-proposal";

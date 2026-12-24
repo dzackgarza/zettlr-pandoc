@@ -18,19 +18,19 @@
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import {
+  contiguousSourceLineRanges,
+  rawTikzEnvironment,
+  type TikzSourceBlock,
+} from "@dzack/pandoc-editor/tikz/source-block";
+import {
   rawTikzInput,
   tikzLanguageForFenceInfo,
   usesOwnedTikzTemplate,
-} from "@common/util/tikz-source-blocks";
+} from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
 import {
   rawBlockLineRangesFromNode,
   rawBlockSourceFromNode,
 } from "@dzack/pandoc-editor/util/raw-latex-block";
-import {
-  contiguousSourceLineRanges,
-  rawTikzEnvironment,
-  type TikzSourceBlock,
-} from "@dzack/tikz-render/source-block";
 import type { SyntaxNodeRef } from "@lezer/common";
 
 /**

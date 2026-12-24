@@ -12,7 +12,8 @@
     "vue": "^3.5.43",
     "async-mutex": "^0.5.0",
     "@dzack/external-process": "workspace:*",
-    "zod": "^4.6.5"
+    "zod": "^4.6.5",
+    "@dzack/pandoc-editor": "workspace:*"
   },
   "files": [
     "src",

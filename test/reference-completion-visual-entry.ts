@@ -33,10 +33,13 @@ import {
 } from "source/common/modules/markdown-editor/autocomplete";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import "@dzack/pandoc-editor/editor.css";
-import type { ProjectRootSpec, ReferenceCompletionEntry } from "@dts/common/references";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { annotateCompletionEntries } from "@dzack/pandoc-editor/references/project-reference-status";
+import type {
+  ProjectRootSpec,
+  ReferenceCompletionEntry,
+} from "@dzack/pandoc-editor/references/types";
 import loadIcons from "source/common/modules/window-register/load-icons";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { annotateCompletionEntries } from "source/common/pandoc-util/project-reference-status";
 
 declare global {
   interface Window {

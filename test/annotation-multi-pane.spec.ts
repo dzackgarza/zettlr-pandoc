@@ -36,12 +36,12 @@
 // Must be the first local import: it installs window.ipc as a side effect,
 // before the store below reads window.ipc at its own module top level.
 import "./document-collaboration-ipc-double";
-import type { TextAnnotation } from "@dts/common/annotation-domain";
 import type {
   DocumentCollaborationSession,
   WorkspaceCollaborationListing,
 } from "@dts/common/document-collaboration";
 import { DP_EVENTS } from "@dts/common/documents";
+import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { strict as assert } from "assert";
 import { createPinia, setActivePinia } from "pinia";
 import {

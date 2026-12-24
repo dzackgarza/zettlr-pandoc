@@ -14,7 +14,7 @@
  * END HEADER
  */
 
-import { pathDirname } from "@common/util/renderer-path-polyfill";
+import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { FSALEventPayload } from "source/app/service-providers/fsal";
 
 const ipcRenderer = window.ipc;

@@ -9,8 +9,8 @@
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { divModelFromNode } from "@dzack/pandoc-editor/util/pandoc-div-model";
 import { strict as assert } from "assert";
-import { divModelFromNode } from "source/common/pandoc-util/pandoc-div-model";
 import { execPandocReference } from "./pandoc-reference";
 
 interface OracleAttr {

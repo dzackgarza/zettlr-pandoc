@@ -29,6 +29,9 @@ import { forceParsing } from "@codemirror/language";
 import { EditorState, type Extension } from "@codemirror/state";
 import { type Decoration, EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
+import { type DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import CSL from "citeproc";
 import { readFileSync } from "fs";
@@ -46,9 +49,6 @@ import {
 } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { resolveWorkspace } from "source/common/pandoc-util/resolve-references";
-import { type DocumentReferenceSnapshot } from "source/types/common/references";
 import {
   installCitationIpcFromCallback,
   settleCitationWidgets,

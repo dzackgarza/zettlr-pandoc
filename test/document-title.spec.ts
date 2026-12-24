@@ -20,6 +20,7 @@
 
 // The harness must load before any provider module.
 import "./headless-electron-harness.cjs";
+import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { strict as assert } from "assert";
 import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import os from "os";
@@ -29,7 +30,6 @@ import FilePathFindMetaData, {
 } from "source/app/service-providers/commands/file-find-and-return-meta-data";
 import { parse as parseFile } from "source/app/service-providers/fsal/fsal-file";
 import getMarkdownFileParser from "source/app/service-providers/fsal/util/file-parser";
-import { WikilinkIndex } from "source/common/util/wikilink-resolution";
 import type { FileNameDisplay } from "source/types/common/fsal";
 
 describe("document title", function () {

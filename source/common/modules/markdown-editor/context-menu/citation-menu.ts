@@ -18,9 +18,9 @@ import showPopupMenu, {
 } from "@common/modules/window-register/application-menu-helper";
 import { reportError } from "@common/util/error-reporting";
 import { nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import type { SyntaxNode } from "@lezer/common";
 import { trans } from "source/common/i18n-renderer";
-import { CITEPROC_MAIN_DB } from "source/types/common/citeproc";
 import { configField } from "../util/configuration";
 
 const ipcRenderer = window.ipc;

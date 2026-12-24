@@ -13,7 +13,6 @@
  * END HEADER
  */
 
-import { extractReferencesFromAST } from "@common/pandoc-util/extract-references";
 import { countAll } from "@common/util/counter";
 import { documentFrontmatter } from "@common/util/document-frontmatter";
 import { documentTitleMetadataFromAST } from "@common/util/document-title-metadata";
@@ -29,6 +28,7 @@ import type {
   ZettelkastenLink,
   ZettelkastenTag,
 } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+import { extractReferencesFromAST } from "@dzack/pandoc-editor/references/extract-references";
 import { getAppServiceContainer, isAppServiceContainerReady } from "../../../app-service-container";
 import extractBOM from "./extract-bom";
 import extractFileId from "./extract-file-id";

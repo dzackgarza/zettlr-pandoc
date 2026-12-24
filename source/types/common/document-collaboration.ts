@@ -23,8 +23,8 @@
  * END HEADER
  */
 
-import type { AnnotationSet } from "./annotation-domain";
-import type { ReviewDiffSession } from "./review-diff";
+import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
+import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
 
 export interface DocumentCollaborationSession {
   documentId: string;

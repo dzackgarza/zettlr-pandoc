@@ -24,6 +24,7 @@
 // The harness must load before any provider module: the provider graph
 // imports 'electron' at module scope.
 import "./headless-electron-harness.cjs";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { strict as assert } from "assert";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import os from "os";
@@ -35,7 +36,6 @@ import CiteprocProvider, {
 } from "source/app/service-providers/citeproc";
 import type DocumentManager from "source/app/service-providers/documents";
 import LogProvider from "source/app/service-providers/log";
-import { CITEPROC_MAIN_DB } from "source/types/common/citeproc";
 import { setTimeout as sleep } from "timers/promises";
 import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
 import { bootDocumentManager } from "./documents-provider-seam";

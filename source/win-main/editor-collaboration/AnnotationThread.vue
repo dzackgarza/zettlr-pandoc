@@ -54,7 +54,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
-import type { AnnotationMessage } from "@dts/common/annotation-domain";
+import type { AnnotationMessage } from "@dzack/pandoc-editor/types/annotation-domain";
 import type { DateTime } from "luxon";
 import { AvatarFallback, AvatarRoot } from "reka-ui";
 import { computed } from "vue";

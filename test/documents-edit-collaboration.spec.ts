@@ -22,6 +22,8 @@
 // The harness must load before provider modules, which import Electron.
 import "./headless-electron-harness.cjs";
 import { ChangeSet } from "@codemirror/state";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import type { AnnotationAnchor } from "@dzack/pandoc-editor/types/annotation-domain";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { createPatch } from "diff";
@@ -35,8 +37,6 @@ import { collaborationSidecarFilePath } from "source/app/service-providers/docum
 import LogProvider from "source/app/service-providers/log";
 import ReferenceProvider from "source/app/service-providers/references";
 import { runWorkspaceEditTransaction } from "source/app/service-providers/references/workspace-edit-transaction";
-import { hashDocumentSource } from "source/common/pandoc-util/extract-references";
-import type { AnnotationAnchor } from "source/types/common/annotation-domain";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { appListeners, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";

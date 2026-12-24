@@ -19,9 +19,9 @@
 
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { ReviewSuggestionView } from "@dts/common/review-diff";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { renderLinks } from "@dzack/pandoc-editor/renderers/render-links";
+import type { ReviewSuggestionView } from "@dzack/pandoc-editor/types/review-diff";
 import { rangeInPreviewSuppression } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
 import { strict as assert } from "assert";
 import {

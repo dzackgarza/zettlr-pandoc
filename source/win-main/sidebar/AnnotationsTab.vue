@@ -288,10 +288,10 @@
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { remoteErrorMessage } from "@common/util/ipc-rejection";
-import { pathBasename } from "@common/util/renderer-path-polyfill";
 import { showRefusal } from "@common/util/show-refusal";
 import showToast from "@common/util/show-toast";
-import type { SourceRange } from "@dts/common/references";
+import type { SourceRange } from "@dzack/pandoc-editor/references/types";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
   AlertDialogAction,
   AlertDialogCancel,

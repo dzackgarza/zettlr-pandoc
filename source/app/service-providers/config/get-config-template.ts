@@ -17,9 +17,9 @@ import {
   type EditorCommandId,
   type WindowCommandId,
 } from "@common/commands/command-registry";
-import { MD_EXT } from "@common/util/file-extention-checks";
 import getLanguageFile from "@common/util/get-language-file";
 import type { SidebarSectionId, SidebarViewId } from "@dts/common/sidebar-views";
+import { MD_EXT } from "@dzack/pandoc-editor/util/file-extension";
 import * as bcp47 from "bcp-47";
 import { app, nativeTheme } from "electron";
 import path from "path";

@@ -16,11 +16,11 @@ import { syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { type EditorView, WidgetType } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
-import { isSupportedPandocCrossref } from "@common/util/pandoc-quick-reference";
-import type { CitationDatabase } from "@dts/common/citeproc";
-import { CITEPROC_MAIN_DB } from "@dts/common/citeproc";
-import { referenceFamilyOf } from "@dts/common/references";
 import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import { isSupportedPandocCrossref } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
+import { referenceFamilyOf } from "@dzack/pandoc-editor/references/types";
 import {
   type RowJoinedWidget,
   renderBlockWidgets,

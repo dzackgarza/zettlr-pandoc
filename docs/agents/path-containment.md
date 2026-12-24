@@ -1,7 +1,7 @@
 # 11. Path containment
 
-- **One owner.** `source/common/util/renderer-path-polyfill.ts` decides whether a
-  path is in a directory: `isInsideRoot` (strictly inside, at a path-segment
+- **One owner.** `packages/pandoc-editor/src/util/renderer-path-polyfill.ts`
+  decides whether a path is in a directory: `isInsideRoot` (strictly inside, at a path-segment
   boundary), `isAtOrInsideRoot`, and `innermostRoot` (of the directories that hold
   a path, the longest). `/notes/book-notes.md` is not in `/notes/book`.
 - **No `startsWith` on a path.** A new decision of the workspace, the Project or

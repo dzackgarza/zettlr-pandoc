@@ -26,6 +26,7 @@ import $RefParser, { type JSONSchema } from "@apidevtools/json-schema-ref-parser
 import type { ReapplyReviewRequest, ReviewMutationPrecondition } from "@dts/common/agent-api";
 import type { CodeFileDescriptor } from "@dts/common/fsal";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
+import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { strict as assert } from "assert";
@@ -75,7 +76,6 @@ import {
 import LogProvider from "source/app/service-providers/log";
 import { SearchProvider } from "source/app/service-providers/search";
 import { createIgnoreFilter, EVERY_FILE_TYPE } from "source/common/util/ignore-rules";
-import { WikilinkIndex } from "source/common/util/wikilink-resolution";
 import { parse as parseYaml } from "yaml";
 import { AGENT_API_ENVIRONMENT, readAgentApiPort } from "../e2e/support/electron-app";
 import {

@@ -85,7 +85,7 @@
   preview of Markdown through `md2html` (a cross-reference, a footnote, a
   wikilink, an outline entry, an annotation, the excerpt of a new
   annotation) that rejects shows `unrenderedPreviewHtml`
-  (`common/util/unrendered-preview.ts`): the source text and the cause. A
+  (`packages/pandoc-editor/src/util/unrendered-preview.ts`): the source text and the cause. A
   new preview does the same; it does not only log the rejection. Copy as
   HTML shows the cause in a message. Proof:
   `e2e/preview-citation-failure.spec.ts`.

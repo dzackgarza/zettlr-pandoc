@@ -26,8 +26,8 @@ import { type ChildProcess } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { type Browser, type Locator, type Page } from "playwright";
-import type { TextAnnotation } from "../source/types/common/annotation-domain";
 import type { DocumentCollaborationSession } from "../source/types/common/document-collaboration";
 import {
   assertCleanExit,

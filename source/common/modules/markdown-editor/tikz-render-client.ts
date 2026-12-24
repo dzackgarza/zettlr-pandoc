@@ -1,6 +1,7 @@
 /** Shared renderer-side TikZ request memo for widgets, lint, and preview consumers. */
 
-import type { TikzRenderRequest, TikzRenderResult } from "@dzack/tikz-render/tikz-render";
+import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 
 let renderMemo = new Map<string, Promise<TikzRenderResult>>();
 

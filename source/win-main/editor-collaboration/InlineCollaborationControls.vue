@@ -70,7 +70,7 @@ import { trans } from "@common/i18n-renderer";
 import type { CollaborationControl } from "@common/modules/markdown-editor/plugins/collaboration-controls";
 import { reportError } from "@common/util/error-reporting";
 import showToast from "@common/util/show-toast";
-import type { SourceRange } from "@dts/common/references";
+import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import type { ReviewFailure } from "source/app/service-providers/documents/document-collaboration-application-service";
 import { useDocumentCollaborationStore } from "source/pinia";
 import { computed, ref } from "vue";

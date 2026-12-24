@@ -15,9 +15,9 @@
  * END HEADER
  */
 
-import type { WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
-import path from "path";
-import { hasMarkdownExt } from "./file-extention-checks";
+import path from "path-browserify";
+import type { WikilinkFormat } from "../markdown-utils/index";
+import { hasMarkdownExt } from "./file-extension";
 import { splitWikilinkTarget } from "./wikilink-target";
 
 /** What a document is known by. */

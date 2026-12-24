@@ -16,13 +16,13 @@
  * END HEADER
  */
 
+import type { SyntaxNode } from "@lezer/common";
 import {
   THEOREM_CLASS_TO_PREFIX,
   type TheoremFamilyPrefix,
-} from "@common/util/pandoc-quick-reference";
-import { referenceFamilyDisplayName, referenceFamilyOf } from "@dts/common/references";
-import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
-import type { SyntaxNode } from "@lezer/common";
+} from "../references/pandoc-quick-reference";
+import { referenceFamilyDisplayName, referenceFamilyOf } from "../references/types";
+import { parsePandocAttributes } from "./parse-pandoc-attributes";
 
 export type PandocDivFamily =
   "result" | "definition" | "explanation" | "task" | "warning" | "proof" | "float" | "generic";

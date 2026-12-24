@@ -95,8 +95,8 @@ import {
   effectiveExplorerDisplayForDirectory,
   sortExplorerChildren,
 } from "@common/util/explorer-ordering";
-import { isAtOrInsideRoot } from "@common/util/renderer-path-polyfill";
 import type { AnyDescriptor } from "@dts/common/fsal";
+import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useConfigStore, useDocumentTreeStore, useWindowStateStore } from "source/pinia";
 import { useWorkspaceStore } from "source/pinia/workspace-store";
 import tippy, { type Instance } from "tippy.js";

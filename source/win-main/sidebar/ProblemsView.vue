@@ -221,7 +221,6 @@
 <script setup lang="ts">
 import { reportError } from "@common/util/error-reporting";
 import { remoteErrorMessage } from "@common/util/ipc-rejection";
-import { innermostRoot, pathBasename } from "@common/util/renderer-path-polyfill";
 import type {
   ProblemDocument,
   ProblemFinding,
@@ -229,6 +228,7 @@ import type {
   ProblemSeverity,
   WorkspaceProblems,
 } from "@dts/common/problems";
+import { innermostRoot, pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useDocumentTreeStore, useWorkspaceStore } from "source/pinia";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 

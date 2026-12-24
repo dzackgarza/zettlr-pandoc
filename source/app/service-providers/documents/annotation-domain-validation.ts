@@ -23,7 +23,7 @@ import type {
   AnnotationProposalAction,
   AnnotationSet,
   TextAnnotation,
-} from "@dts/common/annotation-domain";
+} from "@dzack/pandoc-editor/types/annotation-domain";
 import { Type } from "@sinclair/typebox";
 import Ajv from "ajv";
 

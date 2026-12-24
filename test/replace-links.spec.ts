@@ -1,6 +1,9 @@
 import { ChangeSet, Text } from "@codemirror/state";
 import { type PathMove, retargetLinks } from "@common/util/replace-links";
-import { type WikilinkDocument, WikilinkIndex } from "@common/util/wikilink-resolution";
+import {
+  type WikilinkDocument,
+  WikilinkIndex,
+} from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { strictEqual } from "assert";
 
 /**

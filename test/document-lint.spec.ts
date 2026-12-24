@@ -1,9 +1,9 @@
+import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { strict as assert } from "assert";
 import { mkdir, mkdtemp, rm, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 import { createDocumentLintContext, lintDocumentText } from "source/app/util/document-lint";
-import { WikilinkIndex } from "source/common/util/wikilink-resolution";
 
 describe("main-process document lint", function () {
   this.timeout(30_000);

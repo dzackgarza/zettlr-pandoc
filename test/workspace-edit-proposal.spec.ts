@@ -5,9 +5,9 @@
  */
 
 import { ChangeSet, Text } from "@codemirror/state";
-import { hashDocumentSource } from "@common/pandoc-util/extract-references";
 import { lineChanges } from "@common/util/workspace-edit-preview";
-import type { WorkspaceTextEdit } from "@dts/common/references";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import { deepStrictEqual, ok, strictEqual } from "assert";
 import { proposalOf } from "source/app/util/workspace-edit-proposal";
 

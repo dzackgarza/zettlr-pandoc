@@ -40,8 +40,8 @@
  * END HEADER
  */
 
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import makeValidUri from "source/common/util/make-valid-uri";
-import { pathBasename } from "source/common/util/renderer-path-polyfill";
 import type { OpenDocument } from "source/types/common/documents";
 import { ref } from "vue";
 import type { EditorCommands } from "../component-contracts";

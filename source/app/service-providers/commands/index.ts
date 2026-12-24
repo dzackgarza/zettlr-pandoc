@@ -15,26 +15,26 @@ import { sendIPCMessage } from "@common/util/broadcast-ipc-message";
 import enumDictFiles from "@common/util/enum-dict-files";
 import enumLangFiles from "@common/util/enum-lang-files";
 import type { LinkPreviewResult } from "@common/util/fetch-link-preview";
-import type { CitationDatabase } from "@dts/common/citeproc";
 import { COMMAND_FAILED_CHANNEL, type CommandFailedBroadcast } from "@dts/common/command-failure";
 import type { DocumentType } from "@dts/common/documents";
 import type { FixAllOutcome, FixAllPlan, FixAllRequest } from "@dts/common/fix-all";
 import type { ProjectSettings } from "@dts/common/fsal";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
 import type { PreferenceNavigationTarget } from "@dts/common/preferences";
-
 import type {
   ApplyProblemFixRequest,
   ListProblemsRequest,
   WorkspaceProblems,
 } from "@dts/common/problems";
-import type { CrossReferenceSystem } from "@dts/common/references";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import {
   WORKSPACE_EDIT_PROPOSAL_CHANNEL,
   type WorkspaceEditProposal,
 } from "@dts/common/workspace-edit";
-import type { TikzRenderRequest, TikzRenderResult } from "@dzack/tikz-render/tikz-render";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import type { CrossReferenceSystem } from "@dzack/pandoc-editor/references/types";
+import type { TikzEditOutcome, TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import ProviderContract, { type IPCMessage } from "@providers/provider-contract";
 import { clipboard, ipcMain, nativeImage, type WebContents } from "electron";
 import { type AppServiceContainer } from "source/app/app-service-container";
@@ -96,7 +96,7 @@ import RootOpen from "./root-open";
 import RunExternalLinter from "./run-external-linter";
 import type { SaveImageFromClipboardAPI } from "./save-image-from-clipboard";
 import SaveImageFromClipboard from "./save-image-from-clipboard";
-import TikzEdit, { type TikzEditOpenRequest, type TikzEditOutcome } from "./tikz-edit";
+import TikzEdit, { type TikzEditOpenRequest } from "./tikz-edit";
 import TikzRender from "./tikz-render";
 import TutorialOpen from "./tutorial-open";
 import UpdateProjectProperties from "./update-project-properties";

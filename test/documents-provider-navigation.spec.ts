@@ -34,7 +34,7 @@
 // imports 'electron' at module scope.
 import "./headless-electron-harness.cjs";
 import { DP_EVENTS } from "@dts/common/documents";
-import type { DocumentLocation } from "@dts/common/references";
+import type { DocumentLocation } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { mkdirSync, readFileSync, rmSync } from "fs";
 import path from "path";

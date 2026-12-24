@@ -25,8 +25,8 @@ import {
   nodeToCiteItem,
 } from "@dzack/pandoc-editor/parser/citation-parser";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { referenceFamilyOf } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
-import { referenceFamilyOf } from "source/types/common/references";
 
 function parseCitations(source: string): Citation[] {
   const state = EditorState.create({ doc: source, extensions: [markdownParser()] });

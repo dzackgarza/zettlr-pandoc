@@ -19,7 +19,7 @@
  */
 
 import { strict as assert } from "node:assert";
-import { THEOREM_DIV_EXAMPLES } from "source/common/util/pandoc-quick-reference";
+import { THEOREM_DIV_EXAMPLES } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
 
 /** What the quick help shows for each family: its name, its div and its reference. */
 const SHOWN: ReadonlyArray<readonly [name: string, label: string, reference: string]> = [

@@ -15,7 +15,7 @@
  * END HEADER
  */
 
-import { pathBasename, relativePath } from "@common/util/renderer-path-polyfill";
+import { pathBasename, relativePath } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { type SaveImageFromClipboardAPI } from "source/app/service-providers/commands/save-image-from-clipboard";
 
 const ipcRenderer = window.ipc;

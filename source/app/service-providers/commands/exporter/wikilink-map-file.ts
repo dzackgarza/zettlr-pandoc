@@ -15,7 +15,7 @@
  */
 
 import { type ExportInput, wikilinkExportMap } from "@common/util/wikilink-export";
-import type { WikilinkReading } from "@common/util/wikilink-resolution";
+import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";

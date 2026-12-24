@@ -218,7 +218,6 @@ import generateId from "@common/util/generate-id";
 import { loadFromDiskAction } from "@common/util/load-document-from-disk";
 import localiseNumber from "@common/util/localise-number";
 import { mainWindowId } from "@common/util/main-window-id";
-import { pathBasename } from "@common/util/renderer-path-polyfill";
 import { recordRendererError } from "@common/util/run-recoverably";
 import {
   saveCopyAction,
@@ -240,13 +239,14 @@ import {
   REMOTE_CHANGE_KEPT_CHANNEL,
   SAVE_REFUSED_CHANNEL,
 } from "@dts/common/documents";
-import { referenceLabelSeparator, type SourceRange } from "@dts/common/references";
 import {
   type EditorCommandName,
   isEditorCommandName,
   type ShortcutName,
 } from "@dts/common/shortcut-names";
 import { isSidebarViewId } from "@dts/common/sidebar-views";
+import { referenceLabelSeparator, type SourceRange } from "@dzack/pandoc-editor/references/types";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from "reka-ui";
 import type { ExportIPCAPI } from "source/app/service-providers/commands/export";
 import type { WorkspaceReferenceState } from "source/app/service-providers/references/reference-index";

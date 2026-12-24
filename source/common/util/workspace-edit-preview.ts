@@ -18,11 +18,11 @@
  */
 
 import { ChangeSet, Text } from "@codemirror/state";
-import type { WorkspaceTextEdit } from "@dts/common/references";
 import type {
   WorkspaceEditDocumentPreview,
   WorkspaceEditLineChange,
 } from "@dts/common/workspace-edit";
+import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import { diffLines } from "diff";
 
 /** One document of an edit: its text now and its text after the edit. */

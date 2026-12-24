@@ -142,39 +142,43 @@ import type {
   ReferenceRenameRejection,
   UndoRenameOutcome,
 } from "@common/pandoc-util/compute-reference-edits";
-import { annotateCompletionEntries } from "@common/pandoc-util/project-reference-status";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { documentTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
-import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import makeValidUri from "@common/util/make-valid-uri";
-import { pathBasename, pathDirname, resolvePath } from "@common/util/renderer-path-polyfill";
 import { runRecoverably } from "@common/util/run-recoverably";
 import showToast from "@common/util/show-toast";
-import { wikilinkTargetsIn } from "@common/util/wikilink-target";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
-import type { AnnotationSet } from "@dts/common/annotation-domain";
-import type { CitationDatabase } from "@dts/common/citeproc";
-import { CITEPROC_MAIN_DB } from "@dts/common/citeproc";
 import { DP_EVENTS, type OpenDocument } from "@dts/common/documents";
 import type { CodeFileDescriptor, DirDescriptor, MDFileDescriptor } from "@dts/common/fsal";
+import { isEditorCommandName } from "@dts/common/shortcut-names";
+import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
+import type { WorkspaceEditDocumentPreview } from "@dts/common/workspace-edit";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import { annotateCompletionEntries } from "@dzack/pandoc-editor/references/project-reference-status";
 import type {
   DocumentLocation,
   ProjectRootSpec,
   ReferenceCompletionEntry,
   SourceRange,
-} from "@dts/common/references";
-import type { ReviewDiffSession } from "@dts/common/review-diff";
-import { isEditorCommandName } from "@dts/common/shortcut-names";
-import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
-import type { WorkspaceEditDocumentPreview } from "@dts/common/workspace-edit";
-import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
-import type { TikzPreviewHost } from "@dzack/tikz-render/host";
-import type { TikzLivePreviewTarget } from "@dzack/tikz-render/live-preview";
+} from "@dzack/pandoc-editor/references/types";
 import {
   type TikzSourceBlock,
   tikzBlockHasContiguousSource,
-} from "@dzack/tikz-render/source-block";
+} from "@dzack/pandoc-editor/tikz/source-block";
+import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
+import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
+import {
+  pathBasename,
+  pathDirname,
+  resolvePath,
+} from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { wikilinkTargetsIn } from "@dzack/pandoc-editor/util/wikilink-target";
+import type { TikzPreviewHost } from "@dzack/tikz-render/host";
+import type { TikzLivePreviewTarget } from "@dzack/tikz-render/live-preview";
 import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
 import { storeToRefs } from "pinia";
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from "reka-ui";

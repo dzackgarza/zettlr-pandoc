@@ -14,10 +14,7 @@
  */
 
 import { Text } from "@codemirror/state";
-import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
-import { isAtOrInsideRoot } from "@common/util/renderer-path-polyfill";
-import type { WikilinkIndex } from "@common/util/wikilink-resolution";
 import type {
   AnnotationListResponse,
   AnnotationResponse,
@@ -38,9 +35,12 @@ import type {
   WorkspaceFileEntry,
   WorkspaceFilesResponse,
 } from "@dts/common/agent-api";
-import type { AnnotationSet, TextAnnotation } from "@dts/common/annotation-domain";
 import { DocumentType } from "@dts/common/documents";
+import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
+import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
+import type { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type DocumentManager from "@providers/documents";
 import type {
   CollaborationApplicationService,

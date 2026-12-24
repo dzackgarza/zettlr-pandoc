@@ -3,11 +3,11 @@
 // with the Pandoc AST on referenceable identity (range-independent), without
 // Pandoc ever becoming an authoring-time subprocess.
 
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { REFERENCE_FAMILIES } from "@dzack/pandoc-editor/references/types";
 import assert from "assert";
 import { readFileSync } from "fs";
 import path from "path";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { REFERENCE_FAMILIES } from "source/types/common/references";
 import { execPandocReference } from "./pandoc-reference";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");

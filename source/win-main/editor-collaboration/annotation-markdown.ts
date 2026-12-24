@@ -1,9 +1,10 @@
+import { trans } from "@common/i18n-renderer";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
-import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
+import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 import type { Directive } from "vue";
 
 /** Annotation Markdown and the document whose citations it uses (#198). */
@@ -29,7 +30,7 @@ function render(element: HTMLElement, value: AnnotationMarkdown): void {
     (html) => setSanitizedHTML(element, html, "document"),
     (failure: Error) => {
       reportError("Could not render annotation Markdown", failure);
-      setSanitizedHTML(element, unrenderedPreviewHtml(value.text, failure), "document");
+      setSanitizedHTML(element, unrenderedPreviewHtml(value.text, failure, trans), "document");
     },
   );
 }

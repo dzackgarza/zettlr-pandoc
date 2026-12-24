@@ -1,12 +1,12 @@
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
 import { loadDatabase } from "source/app/service-providers/citeproc/util/database-loader";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
 import { parseQuartoProject } from "source/app/util/quarto-project";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
 import { getBibliographyForDescriptor } from "source/common/util/get-bibliography-for-descriptor";
-import { CITEPROC_MAIN_DB } from "source/types/common/citeproc";
 import type { MDFileDescriptor } from "source/types/common/fsal";
 import { buildQuartoBookOutline } from "source/win-main/file-manager/quarto-book-outline";
 

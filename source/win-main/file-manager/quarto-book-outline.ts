@@ -1,5 +1,5 @@
-import { resolvePath } from "@common/util/renderer-path-polyfill";
 import type { ProjectNavigationItem } from "@dts/common/fsal";
+import { resolvePath } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 
 export interface QuartoBookChapter {
   path: string;

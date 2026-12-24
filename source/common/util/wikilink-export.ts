@@ -19,8 +19,11 @@ import type {
   Heading,
   ZettelkastenLink,
 } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
-import { fragmentHeadingIndex, type WikilinkReading } from "./wikilink-resolution";
-import { splitWikilinkTarget } from "./wikilink-target";
+import {
+  fragmentHeadingIndex,
+  type WikilinkReading,
+} from "@dzack/pandoc-editor/util/wikilink-resolution";
+import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 
 /** One file of the export, in the order pandoc reads it. */
 export interface ExportInput {

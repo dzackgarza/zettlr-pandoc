@@ -43,11 +43,7 @@
  * END HEADER
  */
 
-import { hashDocumentSource } from "@common/pandoc-util/extract-references";
-import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import isErrnoException from "@common/util/is-errno-exception";
-import { isAtOrInsideRoot } from "@common/util/renderer-path-polyfill";
-import type { WikilinkIndex, WikilinkReading } from "@common/util/wikilink-resolution";
 import type { FixAllEdit, FixAllPlan } from "@dts/common/fix-all";
 import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
 import type { DirDescriptor } from "@dts/common/fsal";
@@ -59,7 +55,11 @@ import type {
   WorkspaceProblems,
 } from "@dts/common/problems";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
+import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
+import type { WikilinkIndex, WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { tikzTemplateDependencyHash } from "@dzack/tikz-render/tikz-render";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 import type FSAL from "@providers/fsal";

@@ -16,6 +16,7 @@
  */
 
 import { reportError } from "@common/util/error-reporting";
+import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { defineStore } from "pinia";
 import {
   createIgnoreFilter,
@@ -23,7 +24,6 @@ import {
   type IgnoreFilter,
   type IgnoreRuleSources,
 } from "source/common/util/ignore-rules";
-import { innermostRoot } from "source/common/util/renderer-path-polyfill";
 import { computed, ref, shallowRef, watch } from "vue";
 import { useConfigStore } from "./config";
 

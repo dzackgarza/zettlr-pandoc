@@ -19,12 +19,12 @@
  * END HEADER
  */
 
-import { strict as assert } from "assert";
-import { classifyDiv } from "source/common/pandoc-util/pandoc-div-model";
 import {
   REFERENCEABLE_DIV_CLASSES,
   THEOREM_CLASS_TO_PREFIX,
-} from "source/common/util/pandoc-quick-reference";
+} from "@dzack/pandoc-editor/references/pandoc-quick-reference";
+import { classifyDiv } from "@dzack/pandoc-editor/util/pandoc-div-model";
+import { strict as assert } from "assert";
 
 describe("Div-class registry relation (issue #5, B23)", function () {
   it("no referenceable div class belongs to the proof family", function () {

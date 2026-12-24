@@ -34,6 +34,7 @@
  * END HEADER
  */
 
+import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { strict as assert } from "assert";
 import { copyFile, mkdir, mkdtemp, rm } from "fs/promises";
 import os from "os";
@@ -41,7 +42,6 @@ import path from "path";
 import { runRecipeExport } from "source/app/service-providers/commands/exporter/recipe-exporter";
 import type { ExporterOptions } from "source/app/service-providers/commands/exporter/types";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
-import { WikilinkIndex } from "source/common/util/wikilink-resolution";
 import { exportItem } from "./export-item-fixtures";
 import { installRecordingJust, type RecordingJust } from "./recording-just";
 

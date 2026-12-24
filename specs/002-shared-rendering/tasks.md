@@ -71,11 +71,11 @@ Focused preparation: just test-prepare desktop
 
 Budget: 4h
 
-- [ ] T004 id = "T004"
+- [x] T004 id = "T004"
     order = 3
     prerequisites = ["T003"]
     requirements = ["FR-001","FR-002","FR-005"]
-    evidence = {"pending":"The task is not started."}
+    evidence = {"unit":"extract-references, resolve-references, wikilink-resolution, wikilink-export, pandoc-quick-reference-lst and tikz-live-preview pass in the run of the specs that name a moved module","types":"vue-tsc --noEmit: exit 0","package":"scripts/package-tikz-render.sh OUTPUT LOCAL packs three archives; a project that installs the archive of tikz-render loads the source block, the live preview and the compiler"}
     goals = []
     description = "Reference types and logic, `pandoc-div-model`, `resolve-references`, `wikilink-target`, `unrendered-preview`, citation, review and annotation types, TikZ source blocks and types move into PE. The whole of `wikilink-resolution` moves too (`WikilinkIndex`, `fragmentHeadingIndex`), with `hasMarkdownExt`; its path functions come from `path-browserify`, so it runs in a web view. The packing script of tikz-render packs what the archive needs."
     acceptance = "extract-references, resolve-references, wikilink-resolution, wikilink-export, pandoc-quick-reference-lst, tikz-live-preview"

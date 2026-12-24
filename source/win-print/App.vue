@@ -36,13 +36,13 @@ import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri } from "@common/util/image-source-uri";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
-import { pathBasename, pathDirname } from "@common/util/renderer-path-polyfill";
 import { showRefusal } from "@common/util/show-refusal";
 import WindowChrome from "@common/vue/window/WindowChrome.vue";
 import { type ToolbarControl } from "@common/vue/window/WindowToolbar.vue";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import { pathBasename, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { documentCitationDatabase } from "source/common/util/document-citation-database";
-import type { CitationDatabase } from "source/types/common/citeproc";
 import { computed, onMounted, ref } from "vue";
 
 const ipcRenderer = window.ipc;

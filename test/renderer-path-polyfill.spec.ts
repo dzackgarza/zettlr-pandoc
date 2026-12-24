@@ -22,7 +22,7 @@ import {
   pathDirname,
   relativePath,
   resolvePath,
-} from "@common/util/renderer-path-polyfill";
+} from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { deepStrictEqual, strictEqual } from "assert";
 import path from "path";
 

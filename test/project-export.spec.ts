@@ -22,6 +22,7 @@ import { existsSync } from "node:fs";
 import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import AssetsProvider, { BUNDLED_EXPORT_MATHJAX } from "source/app/service-providers/assets";
 import {
   exportProject,
@@ -32,7 +33,6 @@ import ConfigProvider from "source/app/service-providers/config";
 import type FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
-import { WikilinkIndex } from "source/common/util/wikilink-resolution";
 import { bootFilteredFsal, bootFsal } from "./fsal-seam";
 import { home, messageBoxes, notifications, userData } from "./headless-electron-harness.cjs";
 import {

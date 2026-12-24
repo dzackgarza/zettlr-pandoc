@@ -341,10 +341,10 @@
 
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
-import { pathBasename, pathDirname } from "@common/util/renderer-path-polyfill";
 import { showUnsavedDocuments } from "@common/util/save-refusal-action";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
 import type { WorkspaceEditDocumentPreview } from "@dts/common/workspace-edit";
+import { pathBasename, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type {
   FileSearchResult,
   ReplaceTarget,

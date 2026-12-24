@@ -36,6 +36,7 @@ import {
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import AssetsProvider, { BUNDLED_EXPORT_MATHJAX } from "source/app/service-providers/assets";
 import {
   type DocumentExportServices,
@@ -46,7 +47,6 @@ import type DocumentManager from "source/app/service-providers/documents";
 import type FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
-import { WikilinkIndex } from "source/common/util/wikilink-resolution";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { bootFsal } from "./fsal-seam";
 import { home, notifications, userData } from "./headless-electron-harness.cjs";

@@ -48,21 +48,21 @@ import { type Completion } from "@codemirror/autocomplete";
 import { StateEffect, StateField } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
-import {
-  appendToastMessage,
-  applyAppendPlan,
-  type CompletionInsertionAffordance,
-  completionAffordanceFor,
-} from "@common/pandoc-util/project-reference-status";
+import { applyAppendPlan } from "@common/pandoc-util/apply-append-plan";
 import { reportError } from "@common/util/error-reporting";
 import { runRecoverably } from "@common/util/run-recoverably";
 import showToast from "@common/util/show-toast";
 import { type ProjectSettings } from "@dts/common/fsal";
 import {
+  appendToastMessage,
+  type CompletionInsertionAffordance,
+  completionAffordanceFor,
+} from "@dzack/pandoc-editor/references/project-reference-status";
+import {
   type AppendAndContinuePlan,
   type ReferenceCompletionEntry,
   referenceFamilyDisplayName,
-} from "@dts/common/references";
+} from "@dzack/pandoc-editor/references/types";
 import { requestPandocQuickHelp } from "../plugins/pandoc-quick-help-effect";
 import { configField } from "../util/configuration";
 import { renderReferencePreview } from "../util/reference-preview";

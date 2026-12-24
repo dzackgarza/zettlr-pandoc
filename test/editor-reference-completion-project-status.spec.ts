@@ -44,6 +44,13 @@ import { forceParsing } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { type CompletionInsertionAffordance } from "@dzack/pandoc-editor/references/project-reference-status";
+import {
+  type AppendAndContinuePlan,
+  type ProjectReferenceStatus,
+  type ReferenceCompletionEntry,
+} from "@dzack/pandoc-editor/references/types";
 import { readFileSync } from "fs";
 import path from "path";
 import { type AutocompletePlugin } from "source/common/modules/markdown-editor/autocomplete";
@@ -56,14 +63,7 @@ import {
   citekeyUpdate,
 } from "source/common/modules/markdown-editor/autocomplete/citations";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { type CompletionInsertionAffordance } from "source/common/pandoc-util/project-reference-status";
 import { dismissAllNotifications, notificationEntries } from "source/common/util/show-toast";
-import {
-  type AppendAndContinuePlan,
-  type ProjectReferenceStatus,
-  type ReferenceCompletionEntry,
-} from "source/types/common/references";
 
 /** A representative bibliography database, as MainEditor.vue would push it. */
 const CITATION_DB = [

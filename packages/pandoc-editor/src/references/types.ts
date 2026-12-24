@@ -2,14 +2,14 @@
 // (FSAL-owned saved snapshots) and the renderer (live CodeMirror
 // replacements). This is the typed model locked by issue #1.
 
-import type { Citation } from "@dzack/pandoc-editor/parser/citation-parser";
+import type { Citation } from "../parser/citation-parser";
 import {
   PANDOC_CROSS_REFERENCE_EXAMPLES,
   PANDOC_CROSSREF_PREFIXES,
   QUARTO_FAMILY_ALIASES,
   THEOREM_FAMILY_METADATA,
   type TheoremFamilyPrefix,
-} from "../../common/util/pandoc-quick-reference";
+} from "./pandoc-quick-reference";
 
 /**
  * The explicit pandoc-crossref label families supported at launch.
@@ -313,7 +313,7 @@ export interface AppendAndContinuePlan {
  *
  * Phase 7 contract (issue #1): the provider side computes `projectStatus`
  * for every entry (annotateCompletionEntries in
- * common/pandoc-util/project-reference-status.ts) and attaches `appendPlan`
+ * references/project-reference-status.ts) and attaches `appendPlan`
  * exactly on omitted-from-active-Project entries. Entries stay visible with
  * unchanged label/detail text regardless of status; the status feeds the
  * insertion affordance only (disabled / append-and-continue / export-unit

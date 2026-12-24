@@ -13,9 +13,9 @@
  * END HEADER
  */
 
-import type { CitationDatabase } from "@dts/common/citeproc";
-import { CITEPROC_MAIN_DB } from "@dts/common/citeproc";
 import type { AnyDescriptor, MDFileDescriptor, ProjectSettings } from "@dts/common/fsal";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 
 /**
  * Resolves the descriptor for a directory path, if it is known.

@@ -7,22 +7,24 @@
  * built-ins and no CodeMirror imports.
  */
 
-import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import { scanPandocAttributeList } from "@lezer/markdown";
+import { markdownToAST } from "../markdown-utils/index";
 import {
   type ASTNode,
   childNodes,
   type FencedCode,
   type Heading,
   type PandocDiv,
-} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+} from "../markdown-utils/markdown-ast/index";
+import { SEMANTIC_DIV_CLASSES } from "../util/pandoc-div-model";
 import {
   isPandocIdentifierToken,
   type ParsedPandocAttributes,
   pandocAttributesFromTokens,
   pandocClassesFromTokens,
-} from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
-import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
-import { scanPandocAttributeList } from "@lezer/markdown";
+} from "../util/parse-pandoc-attributes";
+import { sha256Text } from "../util/sha256";
+import { isReferenceableDivClass } from "./pandoc-quick-reference";
 import {
   CROSSREF_FAMILIES,
   type DocumentReferenceSnapshot,
@@ -32,9 +34,7 @@ import {
   referenceFamilyOf,
   type SourceRange,
   THEOREM_FAMILIES,
-} from "../../types/common/references";
-import { isReferenceableDivClass } from "../util/pandoc-quick-reference";
-import { SEMANTIC_DIV_CLASSES } from "./pandoc-div-model";
+} from "./types";
 
 /**
  * Computes the deterministic content hash used to key reference snapshots

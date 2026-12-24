@@ -24,14 +24,14 @@
  * END HEADER
  */
 
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
+import type { DocumentReferenceSnapshot, Resolution } from "@dzack/pandoc-editor/references/types";
 import assert from "assert";
 import { readFileSync } from "fs";
 import path from "path";
 import type { WorkspaceReferenceState } from "source/app/service-providers/references/reference-index";
 import { ReferenceIndex } from "source/app/service-providers/references/reference-index";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { resolveWorkspace } from "source/common/pandoc-util/resolve-references";
-import type { DocumentReferenceSnapshot, Resolution } from "source/types/common/references";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 

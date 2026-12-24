@@ -50,14 +50,14 @@ import type {
   AgentEventType,
   SubmitProposalResponse,
 } from "@dts/common/agent-api";
+import type { SerializedUpdate } from "@dts/common/documents";
+import type { ActiveReviewState } from "@dts/common/review-domain";
 import type {
   AnnotationActor,
   AnnotationMessage,
   AnnotationSet,
   TextAnnotation,
-} from "@dts/common/annotation-domain";
-import type { SerializedUpdate } from "@dts/common/documents";
-import type { ActiveReviewState } from "@dts/common/review-domain";
+} from "@dzack/pandoc-editor/types/annotation-domain";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { Mutex } from "async-mutex";
 import { AnnotationDomainValidationError } from "./annotation-domain-validation";

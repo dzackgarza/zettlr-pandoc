@@ -15,7 +15,7 @@
  */
 
 import type { OpenDocument } from "@dts/common/documents";
-import type { DocumentLocation } from "@dts/common/references";
+import type { DocumentLocation } from "@dzack/pandoc-editor/references/types";
 
 export interface TabManagerJSON {
   openFiles: OpenDocument[];

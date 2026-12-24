@@ -31,6 +31,11 @@ import { forceParsing } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import {
+  type ReferenceCompletionEntry,
+  referenceFamilyDisplayName,
+} from "@dzack/pandoc-editor/references/types";
 import { readFileSync } from "fs";
 import path from "path";
 import {
@@ -53,11 +58,6 @@ import { headings } from "source/common/modules/markdown-editor/autocomplete/hea
 import { snippets } from "source/common/modules/markdown-editor/autocomplete/snippets";
 import { tags } from "source/common/modules/markdown-editor/autocomplete/tags";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import {
-  type ReferenceCompletionEntry,
-  referenceFamilyDisplayName,
-} from "source/types/common/references";
 
 /** A representative bibliography database, as MainEditor.vue would push it. */
 const CITATION_DB = [

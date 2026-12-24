@@ -57,12 +57,12 @@
 
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
+import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
 import {
   type ReferenceFamily,
   referenceFamilyDisplayName,
   referenceFamilyOf,
-} from "@dts/common/references";
-import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
+} from "@dzack/pandoc-editor/references/types";
 import {
   ATOMIC_INLINE_JOINT_CLASS,
   type RowJoinedWidget,

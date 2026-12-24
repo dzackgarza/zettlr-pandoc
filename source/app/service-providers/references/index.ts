@@ -82,10 +82,16 @@ import {
   type ReferenceRenamePreview,
   type UndoRenameOutcome,
 } from "@common/pandoc-util/compute-reference-edits";
-import { extractReferences, hashDocumentSource } from "@common/pandoc-util/extract-references";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
 import { editedText, previewOf } from "@common/util/workspace-edit-preview";
-import type { WorkspaceReferenceEdit, WorkspaceTextEdit } from "@dts/common/references";
+import {
+  extractReferences,
+  hashDocumentSource,
+} from "@dzack/pandoc-editor/references/extract-references";
+import type {
+  WorkspaceReferenceEdit,
+  WorkspaceTextEdit,
+} from "@dzack/pandoc-editor/references/types";
 import type LogProvider from "@providers/log";
 import { readFile } from "fs/promises";
 import { handleInvokeChannel } from "../../util/handle-ipc-channel";

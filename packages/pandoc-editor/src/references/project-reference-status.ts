@@ -42,16 +42,6 @@
  *   target. Both are appended in one operation and both are named in one
  *   toast (appendToastMessage).
  *
- * applyAppendPlan(settings, plan):
- *
- * - Returns a NEW ProjectSettings whose `files` is the existing ordered list
- *   with plan.appendFiles appended at the end (existing order and every other
- *   property preserved; the input object is never mutated). The returned
- *   value is exactly the `properties` payload of the existing dir-settings
- *   surface — the 'update-project-properties' command, which calls
- *   FSAL.updateProject(dir, properties) — so appending never needs a new ipc
- *   channel or a dialog.
- *
  * annotateCompletionEntries(entries, activeDocumentPath, roots):
  *
  * - Returns new entries with `projectStatus` computed for every entry and
@@ -77,14 +67,13 @@
  * 'Another Project', 'Outside any Project', 'This file').
  */
 
-import type { ProjectSettings } from "../../types/common/fsal";
+import { innermostRoot } from "../util/renderer-path-polyfill";
 import type {
   AppendAndContinuePlan,
   ProjectReferenceStatus,
   ProjectRootSpec,
   ReferenceCompletionEntry,
-} from "../../types/common/references";
-import { innermostRoot } from "../util/renderer-path-polyfill";
+} from "./types";
 
 /**
  * How a status-carrying completion entry may be inserted: plainly, not at
@@ -212,26 +201,6 @@ export function computeAppendAndContinuePlan(
   appendFiles.push(projectRelativePath(targetDocumentPath, activeRoot.rootPath));
 
   return { rootPath: activeRoot.rootPath, appendFiles };
-}
-
-/**
- * Applies an append-and-continue plan to a ProjectSettings value, returning
- * the new settings object the 'update-project-properties' command consumes.
- * See the module contract.
- *
- * @param   {ProjectSettings}        settings  The current project settings
- * @param   {AppendAndContinuePlan}  plan      The plan to apply
- *
- * @return  {ProjectSettings}                  The new settings (input unmutated)
- */
-export function applyAppendPlan(
-  settings: ProjectSettings,
-  plan: AppendAndContinuePlan,
-): ProjectSettings {
-  return {
-    ...settings,
-    files: [...settings.files, ...plan.appendFiles],
-  };
 }
 
 /**

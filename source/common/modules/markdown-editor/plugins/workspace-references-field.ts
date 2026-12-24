@@ -38,14 +38,14 @@
  */
 
 import { StateEffect, StateField } from "@codemirror/state";
-import { referenceDisplayNumbers } from "@common/pandoc-util/reference-numbering";
+import type { Citation } from "@dzack/pandoc-editor/parser/citation-parser";
+import { referenceDisplayNumbers } from "@dzack/pandoc-editor/references/reference-numbering";
 import type {
   DocumentReferenceSnapshot,
   ProjectRootSpec,
   ReferenceOccurrence,
   Resolution,
-} from "@dts/common/references";
-import type { Citation } from "@dzack/pandoc-editor/parser/citation-parser";
+} from "@dzack/pandoc-editor/references/types";
 
 /**
  * The complete typed reference view one editor needs to present references:

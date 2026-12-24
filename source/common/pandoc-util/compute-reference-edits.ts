@@ -70,7 +70,7 @@ import {
   referenceFamilyOf,
   type WorkspaceReferenceEdit,
   type WorkspaceTextEdit,
-} from "../../types/common/references";
+} from "@dzack/pandoc-editor/references/types";
 import type { WorkspaceEditDocumentPreview } from "../../types/common/workspace-edit";
 
 /**

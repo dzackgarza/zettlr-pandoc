@@ -34,12 +34,12 @@
  */
 
 import { ChangeSet, Text } from "@codemirror/state";
-import { hashDocumentSource } from "@common/pandoc-util/extract-references";
 import isErrnoException from "@common/util/is-errno-exception";
 import { changesBetween } from "@common/util/text-changes";
 import { editedText } from "@common/util/workspace-edit-preview";
 import type { SaveFileResult, UnsavedDocument } from "@dts/common/documents";
-import type { WorkspaceTextEdit } from "@dts/common/references";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import { randomUUID } from "crypto";
 import { readFile, unlink } from "fs/promises";
 import path from "path";

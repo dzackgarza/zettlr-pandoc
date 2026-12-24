@@ -4,7 +4,7 @@
  * pure, renderer-independent policy that can be tested without Vue or Pinia.
  */
 
-import { pathDirname } from "@common/util/renderer-path-polyfill";
+import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 
 export interface DesktopPathDescriptor {
   path: string;

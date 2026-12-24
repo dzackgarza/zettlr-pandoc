@@ -24,7 +24,7 @@
 
 import { type ChangeDesc, ChangeSet } from "@codemirror/state";
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
-import type { AnnotationAnchor } from "@dts/common/annotation-domain";
+import type { AnnotationAnchor } from "@dzack/pandoc-editor/types/annotation-domain";
 import { strict as assert } from "assert";
 
 const DOC = "The quick brown fox jumps over the lazy dog.";

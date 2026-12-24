@@ -25,7 +25,7 @@ import type {
   AnnotationAnchor,
   AnnotationSet,
   TextAnnotation,
-} from "@dts/common/annotation-domain";
+} from "@dzack/pandoc-editor/types/annotation-domain";
 import { strict as assert } from "assert";
 import {
   clearAnnotationDraftEffect,

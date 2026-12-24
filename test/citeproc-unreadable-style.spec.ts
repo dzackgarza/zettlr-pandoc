@@ -20,6 +20,7 @@
 // The harness must load before any provider module: the provider graph
 // imports 'electron' at module scope.
 import "./headless-electron-harness.cjs";
+import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
 import { strict as assert } from "assert";
 import { BrowserWindow } from "electron";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
@@ -28,7 +29,6 @@ import os from "os";
 import path from "path";
 import CiteprocProvider, { CitationStyleError } from "source/app/service-providers/citeproc";
 import LogProvider from "source/app/service-providers/log";
-import type { CitationResourceProblem } from "source/types/common/citeproc";
 import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
 import { sentMessagesFor, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";

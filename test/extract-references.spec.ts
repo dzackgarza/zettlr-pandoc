@@ -1,11 +1,8 @@
-import assert from "assert";
-import { readFileSync } from "fs";
-import path from "path";
 import {
   extractReferences,
   hashDocumentSource,
-} from "source/common/pandoc-util/extract-references";
-import { theoremDivClass } from "source/common/util/pandoc-quick-reference";
+} from "@dzack/pandoc-editor/references/extract-references";
+import { theoremDivClass } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
 import {
   type ReferenceDefinition,
   type ReferenceFamily,
@@ -14,7 +11,10 @@ import {
   type SourceRange,
   THEOREM_FAMILIES,
   type TheoremFamily,
-} from "source/types/common/references";
+} from "@dzack/pandoc-editor/references/types";
+import assert from "assert";
+import { readFileSync } from "fs";
+import path from "path";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 

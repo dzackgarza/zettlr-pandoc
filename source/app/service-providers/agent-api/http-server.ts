@@ -21,9 +21,7 @@
  * END HEADER
  */
 
-import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import isErrnoException from "@common/util/is-errno-exception";
-import type { WikilinkIndex } from "@common/util/wikilink-resolution";
 import type {
   AddAnnotationMessageRequest,
   AgentApiOperations,
@@ -50,9 +48,12 @@ import type {
   SubmitProposalRequest,
   WorkspaceEntryCreateRequest,
 } from "@dts/common/agent-api";
-import type { AnnotationMessage as DomainAnnotationMessage } from "@dts/common/annotation-domain";
-import { CITEPROC_MAIN_DB } from "@dts/common/citeproc";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import type { AnnotationMessage as DomainAnnotationMessage } from "@dzack/pandoc-editor/types/annotation-domain";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
+import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
+import type { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type CiteprocProvider from "@providers/citeproc";
 import { CitationStyleError, CiteprocRenderInvariantError } from "@providers/citeproc";
 import type { AgentApiConfig, ConfigOptions } from "@providers/config/get-config-template";
@@ -89,7 +90,6 @@ import OpenAPIBackend, {
 } from "openapi-backend";
 import path from "path";
 import { workspaceLintRows } from "source/app/util/workspace-lint-results";
-import { innermostRoot } from "source/common/util/renderer-path-polyfill";
 import { fileURLToPath } from "url";
 import writeFileAtomic from "write-file-atomic";
 import { type Document, parseDocument } from "yaml";

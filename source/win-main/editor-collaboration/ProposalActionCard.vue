@@ -50,7 +50,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
-import type { AnnotationProposalAction } from "@dts/common/annotation-domain";
+import type { AnnotationProposalAction } from "@dzack/pandoc-editor/types/annotation-domain";
 import { computed } from "vue";
 import {
   type ProposalOutcome,

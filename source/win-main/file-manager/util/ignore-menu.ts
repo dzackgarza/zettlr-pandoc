@@ -18,8 +18,8 @@ import type { AnyMenuItem } from "@common/modules/window-register/application-me
 import { reportError } from "@common/util/error-reporting";
 import showToast from "@common/util/show-toast";
 import type { AnyDescriptor } from "@dts/common/fsal";
+import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { ruleForName } from "source/common/util/ignore-rules";
-import { innermostRoot } from "source/common/util/renderer-path-polyfill";
 import { useConfigStore, useIgnoreRulesStore } from "source/pinia";
 
 const ipcRenderer = window.ipc;

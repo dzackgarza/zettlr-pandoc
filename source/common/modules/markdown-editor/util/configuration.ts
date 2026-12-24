@@ -18,8 +18,8 @@
 
 import { StateEffect, StateField } from "@codemirror/state";
 import { mathJaxToElem } from "@common/util/mathtex-to-html";
-import type { CitationDatabase } from "@dts/common/citeproc";
-import { CITEPROC_MAIN_DB } from "@dts/common/citeproc";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { mathHost } from "@dzack/pandoc-editor/renderers/render-math";
 import { previewConfig } from "@dzack/pandoc-editor/util/configuration";
 import { type MarkdownTheme } from "@providers/config/get-config-template";

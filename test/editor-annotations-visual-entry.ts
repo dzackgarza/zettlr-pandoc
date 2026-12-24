@@ -1,13 +1,13 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { defaultDark, defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
+import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import {
   setActiveAnnotationEffect,
   setAnnotationSessionEffect,
   textAnnotationsExtension,
 } from "source/common/modules/markdown-editor/plugins/text-annotations";
 import loadIcons from "source/common/modules/window-register/load-icons";
-import type { AnnotationSet, TextAnnotation } from "source/types/common/annotation-domain";
 
 declare global {
   interface Window {

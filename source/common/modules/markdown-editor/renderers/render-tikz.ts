@@ -2,17 +2,17 @@ import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
 import showToast from "@common/util/show-toast";
-import { rawTikzInput } from "@common/util/tikz-source-blocks";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
+import {
+  type TikzSourceBlock,
+  tikzBlockHasContiguousSource,
+} from "@dzack/pandoc-editor/tikz/source-block";
+import { rawTikzInput } from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
 import {
   formatPandocAttributes,
   parsePandocAttributes,
 } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import { sanitizedFragment } from "@dzack/pandoc-editor/util/sanitize-html";
-import {
-  type TikzSourceBlock,
-  tikzBlockHasContiguousSource,
-} from "@dzack/tikz-render/source-block";
 import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { tikzBlockForNode } from "../tikz-block";

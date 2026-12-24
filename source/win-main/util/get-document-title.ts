@@ -14,8 +14,8 @@
  */
 
 import { documentTitle, listedDocumentName } from "@common/util/document-title";
-import { pathBasename } from "@common/util/renderer-path-polyfill";
 import type { OpenDocument } from "@dts/common/documents";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useConfigStore, useWorkspaceStore } from "source/pinia";
 import type { AnyDescriptor, FileNameDisplay } from "source/types/common/fsal";
 

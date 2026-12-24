@@ -40,7 +40,7 @@
  */
 
 import type { ChangeDesc } from "@codemirror/state";
-import type { AnnotationAnchor } from "@dts/common/annotation-domain";
+import type { AnnotationAnchor } from "@dzack/pandoc-editor/types/annotation-domain";
 
 export interface MappedAnnotationAnchor {
   anchor: AnnotationAnchor;

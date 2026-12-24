@@ -19,7 +19,8 @@
 // The harness must load before any provider module: LogProvider imports
 // 'electron' at module scope.
 import "./headless-electron-harness.cjs";
-import type { WorkspaceTextEdit } from "@dts/common/references";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import assert from "assert";
 import { BrowserWindow } from "electron";
 import EventEmitter from "events";
@@ -29,7 +30,6 @@ import ConfigProvider from "source/app/service-providers/config";
 import LogProvider from "source/app/service-providers/log";
 import ReferenceProvider from "source/app/service-providers/references";
 import type { WorkspaceReferenceState } from "source/app/service-providers/references/reference-index";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
 import type { MDFileDescriptor, OtherFileDescriptor } from "source/types/common/fsal";
 import { sentMessagesFor, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";

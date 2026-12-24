@@ -22,8 +22,8 @@ import {
 } from "@common/util/citation-problems";
 import { reportError } from "@common/util/error-reporting";
 import showToast from "@common/util/show-toast";
-import type { CitationResourceProblem } from "@dts/common/citeproc";
 import { type PreferenceNavigationTarget, PreferencesGroups } from "@dts/common/preferences";
+import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
 import { showStandingProblems } from "./standing-problem-toasts";
 
 /**

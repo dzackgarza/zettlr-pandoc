@@ -19,10 +19,10 @@ import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri } from "@common/util/image-source-uri";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
-import { pathDirname } from "@common/util/renderer-path-polyfill";
-import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
+import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
+import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 import { configField } from "../util/configuration";
 
 /**
@@ -113,7 +113,7 @@ function footnotesTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip 
         (tooltipContent) => setSanitizedHTML(content, tooltipContent, "document"),
         (failure: Error) => {
           reportError("Could not render the footnote", failure);
-          setSanitizedHTML(content, unrenderedPreviewHtml(source, failure), "document");
+          setSanitizedHTML(content, unrenderedPreviewHtml(source, failure, trans), "document");
         },
       );
 

@@ -44,7 +44,6 @@
  */
 
 import { reportError } from "@common/util/error-reporting";
-import type { AnnotationMessage, TextAnnotation } from "@dts/common/annotation-domain";
 import type {
   DocumentCollaborationSession,
   OwnerlessCollaborationFile,
@@ -52,6 +51,10 @@ import type {
   WorkspaceCollaborationListing,
 } from "@dts/common/document-collaboration";
 import { DP_EVENTS } from "@dts/common/documents";
+import type {
+  AnnotationMessage,
+  TextAnnotation,
+} from "@dzack/pandoc-editor/types/annotation-domain";
 import { defineStore } from "pinia";
 import type {
   AnnotationLifecycleIpcInput,
@@ -88,8 +91,7 @@ const ipcRenderer = window.ipc;
  * the main process, or the rejection of its request.
  */
 export type WorkspaceBulkOutcome<Result> =
-  | { path: string; result: Result }
-  | { path: string; rejection: Error };
+  { path: string; result: Result } | { path: string; rejection: Error };
 
 export const useDocumentCollaborationStore = defineStore("document-collaboration", () => {
   // A session is a snapshot of the main process: the store replaces it and

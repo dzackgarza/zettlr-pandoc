@@ -28,7 +28,7 @@
  * END HEADER
  */
 
-import type { AnnotationSet, TextAnnotation } from "@dts/common/annotation-domain";
+import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { createPatch } from "diff";

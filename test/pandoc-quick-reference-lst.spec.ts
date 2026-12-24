@@ -31,6 +31,14 @@ import { forceParsing } from "@codemirror/language";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import {
+  isSupportedPandocCrossref,
+  PANDOC_CROSS_REFERENCE_EXAMPLES,
+  PANDOC_CROSSREF_PREFIXES,
+} from "@dzack/pandoc-editor/references/pandoc-quick-reference";
+import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
+import { CROSSREF_FAMILIES } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
@@ -42,14 +50,6 @@ import {
 import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { resolveWorkspace } from "source/common/pandoc-util/resolve-references";
-import {
-  isSupportedPandocCrossref,
-  PANDOC_CROSS_REFERENCE_EXAMPLES,
-  PANDOC_CROSSREF_PREFIXES,
-} from "source/common/util/pandoc-quick-reference";
-import { CROSSREF_FAMILIES } from "source/types/common/references";
 
 const COBLE_PATH = path.join(
   "test",

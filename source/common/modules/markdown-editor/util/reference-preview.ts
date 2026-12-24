@@ -1,12 +1,13 @@
+import { trans } from "@common/i18n-renderer";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri } from "@common/util/image-source-uri";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
-import { pathDirname } from "@common/util/renderer-path-polyfill";
-import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
-import type { ReferenceDefinition } from "@dts/common/references";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
+import type { ReferenceDefinition } from "@dzack/pandoc-editor/references/types";
+import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
+import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 
 type PreviewSource = Pick<
   ReferenceDefinition,
@@ -66,7 +67,7 @@ export function renderReferencePreview(
       (html) => setSanitizedHTML(target, html, "document"),
       (failure: Error) => {
         reportError("Could not render the reference excerpt", failure);
-        setSanitizedHTML(target, unrenderedPreviewHtml(source, failure), "document");
+        setSanitizedHTML(target, unrenderedPreviewHtml(source, failure, trans), "document");
       },
     );
 }

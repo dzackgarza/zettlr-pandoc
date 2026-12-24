@@ -10,15 +10,15 @@
  */
 
 import { documentFrontmatter } from "@common/util/document-frontmatter";
-import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import {
   getBibliographyForDescriptor,
   resolveProjectContextForDirectory,
 } from "@common/util/get-bibliography-for-descriptor";
-import type { CitationDatabase } from "@dts/common/citeproc";
-import { CITEPROC_MAIN_DB } from "@dts/common/citeproc";
-import type { CrossReferenceSystem } from "@dts/common/references";
 import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import type { CrossReferenceSystem } from "@dzack/pandoc-editor/references/types";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import type FSAL from "@providers/fsal";
 import path from "path";
 

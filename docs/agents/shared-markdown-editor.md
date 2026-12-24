@@ -10,7 +10,7 @@ A fenced div that the author did not close goes to the end of its
 container, as Pandoc reads it. It is a state of the document: its source
 stays visible, Flowmark reports it (`pandoc/unclosed-fenced-div`), and the
 renderer records no application error for it (`divIsUnclosed`,
-`common/pandoc-util/pandoc-div-model.ts`). Proof:
+`packages/pandoc-editor/src/util/pandoc-div-model.ts`). Proof:
 `test/editor-pandoc-div-widget.spec.ts`.
 
 A click on a rendered widget selects its source through

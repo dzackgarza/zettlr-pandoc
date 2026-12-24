@@ -37,8 +37,14 @@ export interface CiteprocConfig {
 
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
 import isFile from "@common/util/is-file";
-import type { CitationDatabase, CitationResourceProblem } from "@dts/common/citeproc";
-import { CITEPROC_MAIN_DB, CITEPROC_PROBLEMS_CHANNEL } from "@dts/common/citeproc";
+import type {
+  CitationDatabase,
+  CitationResourceProblem,
+} from "@dzack/pandoc-editor/references/citation-database";
+import {
+  CITEPROC_MAIN_DB,
+  CITEPROC_PROBLEMS_CHANNEL,
+} from "@dzack/pandoc-editor/references/citation-database";
 import { loadDatabaseOnThread } from "./util/load-database-on-thread";
 import {
   type CslCitationFormat,
@@ -77,8 +83,7 @@ export type CiteprocIPCContract = {
 // get-citation-sync rides ipcMain.on/sendSync, not invoke, so it is not part
 // of the invoke contract above.
 export type CiteprocSyncCitationResponse =
-  | { ok: true; value: string | undefined }
-  | { ok: false; error: string };
+  { ok: true; value: string | undefined } | { ok: false; error: string };
 
 export type CiteprocProviderIPCAPI =
   | IPCMessage<CiteprocIPCContract>
@@ -137,9 +142,7 @@ export interface DatabaseNotLoaded {
  * request names the main library and the settings name none.
  */
 export type DatabaseAvailability =
-  | { state: "loaded" }
-  | { state: "not-configured" }
-  | ({ state: "not-loaded" } & DatabaseNotLoaded);
+  { state: "loaded" } | { state: "not-configured" } | ({ state: "not-loaded" } & DatabaseNotLoaded);
 
 /** A read of a database file that runs on a thread. */
 interface RunningLoad {

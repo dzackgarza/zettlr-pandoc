@@ -20,9 +20,9 @@
 
 // Installs process-wide test doubles; it must load before the modules that read them.
 import "./headless-electron-harness.cjs";
-import { WikilinkIndex } from "@common/util/wikilink-resolution";
 import type { CodeFileDescriptor } from "@dts/common/fsal";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
+import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
 import { createPatch } from "diff";

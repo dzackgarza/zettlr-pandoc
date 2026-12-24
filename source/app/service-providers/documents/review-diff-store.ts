@@ -25,15 +25,15 @@
  */
 
 import type { OutstandingChunk, ProposalPacket, ReviewState } from "@dts/common/agent-api";
-import type { AnnotationSet, TextAnnotation } from "@dts/common/annotation-domain";
 import type { DocumentCollaborationSession } from "@dts/common/document-collaboration";
-import type { ReviewDiffSession } from "@dts/common/review-diff";
 import type {
   ActiveReviewState,
   ChunkComment,
   ReviewPacket,
   ReviewSuggestion,
 } from "@dts/common/review-domain";
+import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
+import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { createPatch } from "diff";
 import { assertValidAnnotationSet } from "./annotation-domain-validation";

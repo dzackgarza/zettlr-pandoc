@@ -33,14 +33,14 @@
  */
 
 import broadcastIPCMessage from "@common/util/broadcast-ipc-message";
-import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import type { FixAllOutcome, FixAllPlan, FixAllRequest } from "@dts/common/fix-all";
 import type {
   ApplyProblemFixRequest,
   ListProblemsRequest,
   WorkspaceProblems,
 } from "@dts/common/problems";
-import type { WorkspaceTextEdit } from "@dts/common/references";
+import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { app } from "electron";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import { applyWorkspaceEdit } from "../../util/workspace-edit-proposal";

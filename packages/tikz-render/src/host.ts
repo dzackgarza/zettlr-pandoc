@@ -3,8 +3,9 @@
  * a TeX renderer, a URL for each rendered figure, and an error log.
  */
 
+import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import type { TikzRenderSuccess } from "./live-preview";
-import type { TikzRenderRequest, TikzRenderResult } from "./tikz-render";
+import type { TikzRenderResult } from "./tikz-render";
 
 export type TikzPreviewTheme = "light" | "dark";
 

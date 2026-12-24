@@ -1,6 +1,7 @@
 /** Raw-block compiler diagnostics map through parser-owned authored line ranges. */
 
-import type { TikzRenderRequest, TikzRenderResult } from "@dzack/tikz-render/tikz-render";
+import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import { strict as assert } from "assert";
 import { collectTikzCompilerFindings } from "source/app/util/tikz-compiler-findings";
 

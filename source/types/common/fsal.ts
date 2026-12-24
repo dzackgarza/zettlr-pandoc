@@ -1,6 +1,6 @@
 // FSAL types available in both main process and renderer process
 
-import type { DocumentReferenceSnapshot } from "./references";
+import type { DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
 
 /**
  * One item of a book's chapter list. A part has a title, or it names a file
@@ -262,8 +262,5 @@ export interface OtherFileDescriptor extends FSMetaInfo {
 }
 
 export type AnyDescriptor =
-  | DirDescriptor
-  | MDFileDescriptor
-  | CodeFileDescriptor
-  | OtherFileDescriptor;
+  DirDescriptor | MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor;
 export type MaybeRootDescriptor = DirDescriptor | MDFileDescriptor | CodeFileDescriptor;

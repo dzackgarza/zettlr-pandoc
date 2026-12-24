@@ -1,10 +1,10 @@
-import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
-import { type ASTNode, childNodes } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+import { markdownToAST } from "../markdown-utils/index";
+import { type ASTNode, childNodes } from "../markdown-utils/markdown-ast/index";
 import {
   contiguousSourceLineRanges,
   rawTikzEnvironment,
   type TikzSourceBlock,
-} from "@dzack/tikz-render/source-block";
+} from "./source-block";
 
 export const INPUT_TIKZ_RE = /^\s*\\input\s*\{\s*([^}]+?\.(?:tikz|tikzcd))\s*\}\s*$/u;
 

@@ -72,8 +72,7 @@ export interface AnnotationProposalAction {
  * the owner should inspect before resolving the annotation.
  */
 export type AnnotationAgentStatus =
-  | { state: "pending" }
-  | { state: "acted"; messageId: string; actedAt: string };
+  { state: "pending" } | { state: "acted"; messageId: string; actedAt: string };
 
 export interface TextAnnotation {
   annotationId: string;

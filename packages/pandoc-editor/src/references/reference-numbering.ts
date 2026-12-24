@@ -18,13 +18,8 @@
  * Renderer-safe: no Node built-ins, filesystem access, or CodeMirror imports.
  */
 
-import type {
-  ProjectRootSpec,
-  ReferenceDefinition,
-  ReferenceFamily,
-  Resolution,
-} from "../../types/common/references";
 import { containingRoot } from "./project-reference-status";
+import type { ProjectRootSpec, ReferenceDefinition, ReferenceFamily, Resolution } from "./types";
 
 function normalizedPath(value: string): string {
   const slashes = value.replace(/\\/g, "/").replace(/\/+$/g, "");

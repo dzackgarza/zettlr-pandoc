@@ -21,13 +21,13 @@
 import { syntaxTree } from "@codemirror/language";
 import { type EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
-import { referenceFamilyOf } from "@dts/common/references";
 import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import { referenceFamilyOf } from "@dzack/pandoc-editor/references/types";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { SyntaxNode } from "@lezer/common";
 import { trans } from "source/common/i18n-renderer";
-import type { CitationDatabase } from "source/types/common/citeproc";
-import { CITEPROC_MAIN_DB } from "source/types/common/citeproc";
 import { configField } from "../util/configuration";
 
 const ipcRenderer = window.ipc;

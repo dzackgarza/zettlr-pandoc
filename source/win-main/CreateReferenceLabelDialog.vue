@@ -83,7 +83,7 @@ export type { CreateReferenceLabelIntent } from "@common/modules/markdown-editor
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { trans } from '@common/i18n-renderer'
-import { referenceFamilyDisplayName, type ReferenceFamily } from '@dts/common/references'
+import { referenceFamilyDisplayName, type ReferenceFamily } from '@dzack/pandoc-editor/references/types'
 import type { CreateReferenceLabelIntent } from '@common/modules/markdown-editor/plugins/create-reference-label'
 
 const props = defineProps<{

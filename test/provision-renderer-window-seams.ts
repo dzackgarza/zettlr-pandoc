@@ -17,7 +17,7 @@
  * END HEADER
  */
 
-import type { CitationDatabase } from "source/types/common/citeproc";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 
 interface CitationRequest {
   command?: string;

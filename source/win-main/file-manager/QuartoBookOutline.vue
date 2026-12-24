@@ -172,8 +172,12 @@ import { trans } from "@common/i18n-renderer";
 import { documentTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
 import { projectRelativePath } from "@common/util/explorer-ordering";
-import { isInsideRoot, pathBasename, pathDirname } from "@common/util/renderer-path-polyfill";
 import type { MDFileDescriptor, ProjectNavigationItem } from "@dts/common/fsal";
+import {
+  isInsideRoot,
+  pathBasename,
+  pathDirname,
+} from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { QuartoBookEdit, QuartoChapterPlacement } from "source/app/util/quarto-book-editor";
 import { useWorkspaceStore } from "source/pinia";
 import { computed, ref, watch } from "vue";

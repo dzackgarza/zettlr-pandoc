@@ -41,7 +41,7 @@ manifest, render and numbering authority; Zettlr reads the authoring fields.
   project, "Create reference label…" makes a figure, table, section, equation
   or listing id with `-` (`sec-x`); a theorem-like id keeps `:` (`thm:x`), which
   the amsthm filters of the book number. `referenceLabelSeparator`
-  (`types/common/references.ts`) decides; the command
+  (`packages/pandoc-editor/src/references/types.ts`) decides; the command
   `get-cross-reference-system` gives the system of the document. Proof:
   `e2e/quarto-reference-label.spec.ts`.
 - **A Book edit changes the manifest on disk.** The command `quarto-book-edit`

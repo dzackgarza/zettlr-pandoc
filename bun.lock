@@ -201,11 +201,13 @@
         "@noble/hashes": "^2.4.0",
         "@replit/codemirror-lang-nix": "^6.0.1",
         "@tikz-editor/lang-tikz": "0.5.1",
+        "@types/path-browserify": "^1.0.3",
         "codemirror-lang-elixir": "^4.0.1",
         "codemirror-lang-hcl": "^0.1.0",
         "dompurify": "^3.4.16",
         "lang-criticmarkup": "^0.3.0",
         "lru-cache": "11.5.2",
+        "path-browserify": "^1.0.1",
         "underscore": "^1.13.8",
       },
       "peerDependencies": {
@@ -217,6 +219,7 @@
       "version": "0.3.0",
       "dependencies": {
         "@dzack/external-process": "workspace:*",
+        "@dzack/pandoc-editor": "workspace:*",
         "async-mutex": "^0.5.0",
         "viewerjs": "1.14.0",
         "vue": "^3.5.43",
@@ -579,7 +582,7 @@
 
     "@lezer/lr": ["@lezer/lr@1.4.10", "", { "dependencies": { "@lezer/common": "^1.0.0" } }, "sha512-rnCpTIBafOx4mRp43xOxDJbFipJm/c0cia/V5TiGlhmMa+wsSdoGmUN3w5Bqrks/09Q/D4tNAmWaT8p6NRi77A=="],
 
-    "@lezer/markdown": ["@lezer/markdown@file:vendor/lezer-markdown-pandoc", { "dependencies": { "@lezer/common": "^1.5.0", "@lezer/highlight": "^1.0.0", "entities": "^8.0.0" } }],
+    "@lezer/markdown": ["@lezer/markdown@file:vendor/lezer-markdown-pandoc", { "dependencies": { "@lezer/common": "^1.5.0", "@lezer/highlight": "^1.0.0", "entities": "^8.0.0" }, "hasInstallScript": true }],
 
     "@lezer/php": ["@lezer/php@1.0.6", "", { "dependencies": { "@lezer/common": "^1.2.0", "@lezer/highlight": "^1.0.0", "@lezer/lr": "^1.1.0" } }, "sha512-QJ2xNXPmsm/Z3IpThq8fnJrEIVpxhsIoj6GZBW0JYEd/l9zxpJZW216X4fzqQY4vgpdGIumypvI4uQjd4tnYtw=="],
 
@@ -796,6 +799,8 @@
     "@types/ms": ["@types/ms@2.1.0", "", {}, "sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA=="],
 
     "@types/node": ["@types/node@24.19.1", "", { "dependencies": { "undici-types": ">=7.24.0 <7.24.7" } }, "sha512-aS3/DG0oM05K0RIXXP+hKjinGG5IgSSVGzswZxW3O0sS3pH4/fycXundUC9XsszgKCk4gHXylTEK6hyFxVxnoQ=="],
+
+    "@types/path-browserify": ["@types/path-browserify@1.0.3", "", {}, "sha512-ZmHivEbNCBtAfcrFeBCiTjdIc2dey0l7oCGNGpSuRTy8jP6UVND7oUowlvDujBy8r2Hoa8bfFUOCiPWfmtkfxw=="],
 
     "@types/picomatch": ["@types/picomatch@4.0.3", "", {}, "sha512-iG0T6+nYJ9FAPmx9SsUlnwcq1ZVRuCXcVEvWnntoPlrOpwtSTKNDC9uVAxTsC3PUvJ+99n4RpAcNgBbHX3JSnQ=="],
 
@@ -2633,9 +2638,7 @@
 
     "@babel/helper-compilation-targets/semver": ["semver@6.3.1", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA=="],
 
-    "@codemirror/lang-markdown/@lezer/markdown": ["@lezer/markdown@file:vendor/lezer-markdown-pandoc", { "dependencies": { "@lezer/common": "^1.5.0", "@lezer/highlight": "^1.0.0", "entities": "^8.0.0" } }],
-
-    "@dzack/pandoc-editor/@lezer/markdown": ["@lezer/markdown@file:vendor/lezer-markdown-pandoc", { "dependencies": { "@lezer/common": "^1.5.0", "@lezer/highlight": "^1.0.0", "entities": "^8.0.0" } }],
+    "@codemirror/lang-markdown/@lezer/markdown": ["@lezer/markdown@file:vendor/lezer-markdown-pandoc", { "dependencies": { "@lezer/common": "^1.5.0", "@lezer/highlight": "^1.0.0", "entities": "^8.0.0" }, "hasInstallScript": true }],
 
     "@electron/asar/commander": ["commander@5.1.0", "", {}, "sha512-P0CysNDQ7rtVw4QIQtm+MRxV66vKFSvlsQvGYXZWR3qFU0jlMKHZZZgw8e+8DSah4UDKMqnknRDQz+xuQXQ/Zg=="],
 

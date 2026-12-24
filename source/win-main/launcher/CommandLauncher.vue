@@ -91,16 +91,16 @@ import {
 import { trans } from "@common/i18n-renderer";
 import { SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
 import { reportError } from "@common/util/error-reporting";
-import { pathBasename } from "@common/util/renderer-path-polyfill";
 import { cmShortcutToElectron } from "@common/util/shortcuts";
 import showToast from "@common/util/show-toast";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
+import type { SerializedMenuItem } from "@dts/common/serialized-menu";
 import type {
   ProjectRootSpec,
   ReferenceDefinition,
   ReferenceOccurrence,
-} from "@dts/common/references";
-import type { SerializedMenuItem } from "@dts/common/serialized-menu";
+} from "@dzack/pandoc-editor/references/types";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
   type ExportItem,
   type ExportItemEntry,

@@ -138,9 +138,12 @@ import { documentCitationDatabase } from "@common/util/document-citation-databas
 import { reportError } from "@common/util/error-reporting";
 import { remoteErrorMessage } from "@common/util/ipc-rejection";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
-import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
-import type { AnnotationAnchor, TextAnnotation } from "@dts/common/annotation-domain";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
+import type {
+  AnnotationAnchor,
+  TextAnnotation,
+} from "@dzack/pandoc-editor/types/annotation-domain";
+import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 import type { AnnotationFailure } from "source/app/service-providers/documents/document-collaboration-application-service";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
@@ -273,7 +276,7 @@ onMounted(() => {
       },
       (failure: Error) => {
         reportError("Could not render the annotation excerpt", failure);
-        excerptHtml.value = unrenderedPreviewHtml(props.quotedText, failure);
+        excerptHtml.value = unrenderedPreviewHtml(props.quotedText, failure, trans);
       },
     );
 

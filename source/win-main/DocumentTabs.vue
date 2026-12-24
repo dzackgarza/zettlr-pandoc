@@ -87,9 +87,9 @@
  */
 
 import { reportError } from "@common/util/error-reporting";
-import { pathBasename, pathDirname } from "@common/util/renderer-path-polyfill";
 import { revealInFileBrowser } from "@common/util/reveal-in-file-browser";
 import type { LeafNodeJSON, OpenDocument } from "@dts/common/documents";
+import { pathBasename, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { DocumentManagerIPCAPI } from "source/app/service-providers/documents";
 import { trans } from "source/common/i18n-renderer";
 import type { AnyMenuItem } from "source/common/modules/window-register/application-menu-helper";

@@ -1,11 +1,12 @@
 import path from "node:path";
 import { trans } from "@common/i18n-main";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
-import { rawTikzInput } from "@common/util/tikz-source-blocks";
+import { rawTikzInput } from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
+import type { TikzEditEvent, TikzEditOutcome } from "@dzack/pandoc-editor/tikz/types";
 import { app } from "electron";
 import { type AppServiceContainer } from "../../app-service-container";
 import { canonicalMathJaxMacrosPath } from "../../util/load-mathjax-macros";
-import { type TikzEditOpenOutcome, TikzEditSessions } from "../../util/tikz-edit-session";
+import { TikzEditSessions } from "../../util/tikz-edit-session";
 import { createTextFile } from "../fsal/util/write-text-file";
 import ZettlrCommand from "./zettlr-command";
 
@@ -15,13 +16,6 @@ export interface TikzEditOpenRequest {
   language: "tikz" | "tikzcd";
   source: string;
 }
-
-export type TikzEditOutcome =
-  TikzEditOpenOutcome | { outcome: "file-opened" } | { outcome: "document-unsaved" };
-
-export type TikzEditEvent =
-  | { type: "source"; id: string; source: string }
-  | { type: "ended"; id: string; code: number | null };
 
 export default class TikzEdit extends ZettlrCommand {
   private readonly sessions = new TikzEditSessions({

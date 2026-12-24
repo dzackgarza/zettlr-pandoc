@@ -1,7 +1,8 @@
-import { tikzSourceBlocksInMarkdown } from "@common/util/tikz-source-blocks";
+import type { TikzSourceBlock } from "@dzack/pandoc-editor/tikz/source-block";
+import { tikzSourceBlocksInMarkdown } from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
+import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { tikzCompilerLogHeadline } from "@dzack/tikz-render/compiler-log";
-import type { TikzSourceBlock } from "@dzack/tikz-render/source-block";
-import type { TikzRenderRequest, TikzRenderResult } from "@dzack/tikz-render/tikz-render";
+import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 
 export interface TikzCompilerFinding {
   from: number;

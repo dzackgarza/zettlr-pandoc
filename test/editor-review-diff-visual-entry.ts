@@ -1,8 +1,8 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { ReviewSuggestionView } from "@dts/common/review-diff";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { defaultDark, defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
+import type { ReviewSuggestionView } from "@dzack/pandoc-editor/types/review-diff";
 import {
   getReviewChunks,
   reviewChunksExtension,

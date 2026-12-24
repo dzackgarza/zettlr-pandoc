@@ -5,11 +5,7 @@
  * Renderer-safe: no Node built-ins and no CodeMirror imports.
  */
 
-import type {
-  DocumentReferenceSnapshot,
-  ReferenceDefinition,
-  Resolution,
-} from "../../types/common/references";
+import type { DocumentReferenceSnapshot, ReferenceDefinition, Resolution } from "./types";
 
 /**
  * Resolves the workspace: every key that is defined or referenced in any
