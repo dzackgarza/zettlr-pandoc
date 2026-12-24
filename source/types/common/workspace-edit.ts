@@ -18,23 +18,10 @@
  */
 
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
+import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 
 /** The channel on which the main process sends a proposal to a window. */
 export const WORKSPACE_EDIT_PROPOSAL_CHANNEL = "workspace-edit-proposal";
-
-/** One changed run of lines: the text before and after, without the last line end. */
-export interface WorkspaceEditLineChange {
-  /** The line of the document, from 1, where the run starts. */
-  line: number;
-  before: string;
-  after: string;
-}
-
-/** The changed lines of one document. */
-export interface WorkspaceEditDocumentPreview {
-  documentPath: string;
-  changes: WorkspaceEditLineChange[];
-}
 
 /** An edit of the workspace that waits for the author. */
 export interface WorkspaceEditProposal {

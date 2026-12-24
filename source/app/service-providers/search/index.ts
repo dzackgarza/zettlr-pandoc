@@ -21,11 +21,15 @@
  * END HEADER
  */
 
-import { editedText, type ProposedDocument, previewOf } from "@common/util/workspace-edit-preview";
 import type { UnsavedDocument } from "@dts/common/documents";
-import type { WorkspaceEditDocumentPreview } from "@dts/common/workspace-edit";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
+import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
+import {
+  editedText,
+  type ProposedDocument,
+  previewOf,
+} from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import path from "path";
 import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";

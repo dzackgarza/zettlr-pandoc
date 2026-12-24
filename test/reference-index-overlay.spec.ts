@@ -25,13 +25,13 @@
  */
 
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
+import { ReferenceIndex } from "@dzack/pandoc-editor/references/reference-index";
 import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import type { DocumentReferenceSnapshot, Resolution } from "@dzack/pandoc-editor/references/types";
 import assert from "assert";
 import { readFileSync } from "fs";
 import path from "path";
-import type { WorkspaceReferenceState } from "source/app/service-providers/references/reference-index";
-import { ReferenceIndex } from "source/app/service-providers/references/reference-index";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 

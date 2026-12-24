@@ -245,11 +245,11 @@ import {
   type ShortcutName,
 } from "@dts/common/shortcut-names";
 import { isSidebarViewId } from "@dts/common/sidebar-views";
+import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import { referenceLabelSeparator, type SourceRange } from "@dzack/pandoc-editor/references/types";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from "reka-ui";
 import type { ExportIPCAPI } from "source/app/service-providers/commands/export";
-import type { WorkspaceReferenceState } from "source/app/service-providers/references/reference-index";
 import {
   useConfigStore,
   useDocumentCollaborationStore,

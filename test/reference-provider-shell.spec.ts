@@ -20,6 +20,7 @@
 // 'electron' at module scope.
 import "./headless-electron-harness.cjs";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import assert from "assert";
 import { BrowserWindow } from "electron";
@@ -29,7 +30,6 @@ import path from "path";
 import ConfigProvider from "source/app/service-providers/config";
 import LogProvider from "source/app/service-providers/log";
 import ReferenceProvider from "source/app/service-providers/references";
-import type { WorkspaceReferenceState } from "source/app/service-providers/references/reference-index";
 import type { MDFileDescriptor, OtherFileDescriptor } from "source/types/common/fsal";
 import { sentMessagesFor, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";

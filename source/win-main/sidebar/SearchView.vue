@@ -343,7 +343,7 @@ import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { showUnsavedDocuments } from "@common/util/save-refusal-action";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
-import type { WorkspaceEditDocumentPreview } from "@dts/common/workspace-edit";
+import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { pathBasename, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type {
   FileSearchResult,

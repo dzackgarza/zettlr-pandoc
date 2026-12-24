@@ -51,7 +51,7 @@ import type {
   CommitRenameOutcome,
   IssuedReferenceRenamePreview,
   UndoRenameOutcome,
-} from "@common/pandoc-util/compute-reference-edits";
+} from "@dts/common/reference-rename";
 import type { WorkspaceReferenceEdit } from "@dzack/pandoc-editor/references/types";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import ZettlrCommand from "./zettlr-command";

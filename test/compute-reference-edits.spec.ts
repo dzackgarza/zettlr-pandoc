@@ -32,6 +32,10 @@
  */
 
 import {
+  previewReferenceRename,
+  type ReferenceRenameResult,
+} from "@dzack/pandoc-editor/references/compute-reference-edits";
+import {
   extractReferences,
   hashDocumentSource,
 } from "@dzack/pandoc-editor/references/extract-references";
@@ -43,10 +47,6 @@ import type {
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
-import {
-  previewReferenceRename,
-  type ReferenceRenameResult,
-} from "source/common/pandoc-util/compute-reference-edits";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const THEOREMS_PATH = path.join(FIXTURE_ROOT, "ProjectA", "Theorems.md");

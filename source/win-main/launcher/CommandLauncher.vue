@@ -95,6 +95,7 @@ import { cmShortcutToElectron } from "@common/util/shortcuts";
 import showToast from "@common/util/show-toast";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
 import type { SerializedMenuItem } from "@dts/common/serialized-menu";
+import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import type {
   ProjectRootSpec,
   ReferenceDefinition,
@@ -112,7 +113,6 @@ import {
 } from "@providers/commands/exporter/resolve-export";
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import type { RecentFiles } from "source/app/service-providers/recent-docs";
-import type { WorkspaceReferenceState } from "source/app/service-providers/references/reference-index";
 import { parseReaderWriter } from "source/common/pandoc-util/parse-reader-writer";
 import {
   useConfigStore,

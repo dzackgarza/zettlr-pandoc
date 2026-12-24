@@ -19,15 +19,15 @@
  * END HEADER
  */
 
-import {
-  changedDocuments,
-  type ProposedDocument,
-  previewOf,
-} from "@common/util/workspace-edit-preview";
 import type { SaveFileResult, UnsavedDocument } from "@dts/common/documents";
 import type { WorkspaceEditProposal } from "@dts/common/workspace-edit";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
+import {
+  changedDocuments,
+  type ProposedDocument,
+  previewOf,
+} from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { randomUUID } from "crypto";
 import {
   editsBetween,

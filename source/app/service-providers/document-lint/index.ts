@@ -56,6 +56,7 @@ import type {
 } from "@dts/common/problems";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
@@ -67,7 +68,6 @@ import type { FSALEventPayload } from "@providers/fsal";
 import type LogProvider from "@providers/log";
 import type LongRunningTaskProvider from "@providers/long-running-tasks";
 import type { LongRunningTask } from "@providers/long-running-tasks/task";
-import type { WorkspaceReferenceState } from "@providers/references/reference-index";
 import { createHash } from "crypto";
 import { readdir, readFile, stat } from "fs/promises";
 import { availableParallelism } from "os";

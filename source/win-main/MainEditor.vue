@@ -136,12 +136,6 @@ import { whenAuthoritySynced } from "@common/modules/markdown-editor/util/when-a
 import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
-import type {
-  CommitRenameOutcome,
-  IssuedReferenceRenamePreview,
-  ReferenceRenameRejection,
-  UndoRenameOutcome,
-} from "@common/pandoc-util/compute-reference-edits";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { documentTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
@@ -151,19 +145,26 @@ import showToast from "@common/util/show-toast";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
 import { DP_EVENTS, type OpenDocument } from "@dts/common/documents";
 import type { CodeFileDescriptor, DirDescriptor, MDFileDescriptor } from "@dts/common/fsal";
+import type {
+  CommitRenameOutcome,
+  IssuedReferenceRenamePreview,
+  UndoRenameOutcome,
+} from "@dts/common/reference-rename";
 import { isEditorCommandName } from "@dts/common/shortcut-names";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
-import type { WorkspaceEditDocumentPreview } from "@dts/common/workspace-edit";
 import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import type { ReferenceRenameRejection } from "@dzack/pandoc-editor/references/compute-reference-edits";
 import { annotateCompletionEntries } from "@dzack/pandoc-editor/references/project-reference-status";
+import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import type {
   DocumentLocation,
   ProjectRootSpec,
   ReferenceCompletionEntry,
   SourceRange,
 } from "@dzack/pandoc-editor/references/types";
+import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import {
   type TikzSourceBlock,
   tikzBlockHasContiguousSource,
@@ -183,7 +184,6 @@ import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
 import { storeToRefs } from "pinia";
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from "reka-ui";
 import type { WikilinkEdge } from "source/app/service-providers/links/ipc-contract";
-import type { WorkspaceReferenceState } from "source/app/service-providers/references/reference-index";
 import type { CustomEditorShortcut } from "source/common/modules/markdown-editor/keymaps/shortcuts";
 import type {
   ProjectInfo,

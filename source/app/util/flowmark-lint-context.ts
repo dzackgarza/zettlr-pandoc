@@ -9,6 +9,7 @@ import {
   THEOREM_CLASS_TO_PREFIX,
   THEOREM_FAMILY_METADATA,
 } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
+import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import {
   type DocumentReferenceSnapshot,
   REFERENCE_FAMILIES,
@@ -19,7 +20,6 @@ import { SEMANTIC_DIV_CLASSES } from "@dzack/pandoc-editor/util/pandoc-div-model
 import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { wikilinkTargetsIn } from "@dzack/pandoc-editor/util/wikilink-target";
 import { renderTikz, type TikzRenderConfig } from "@dzack/tikz-render/tikz-render";
-import type { WorkspaceReferenceState } from "@providers/references/reference-index";
 import { collectTikzCompilerFindings } from "./tikz-compiler-findings";
 
 export interface FlowmarkLintContextSource {

@@ -49,6 +49,7 @@ import type {
   WorkspaceEntryCreateRequest,
 } from "@dts/common/agent-api";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import type { AnnotationMessage as DomainAnnotationMessage } from "@dzack/pandoc-editor/types/annotation-domain";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -76,7 +77,6 @@ import type FSAL from "@providers/fsal";
 import type { DirectoryListing } from "@providers/fsal/util/read-directory";
 import type LogProvider from "@providers/log";
 import ProviderContract from "@providers/provider-contract";
-import type { WorkspaceReferenceState } from "@providers/references/reference-index";
 import type { SearchProvider } from "@providers/search";
 import { isUtf8 } from "buffer";
 import crypto from "crypto";

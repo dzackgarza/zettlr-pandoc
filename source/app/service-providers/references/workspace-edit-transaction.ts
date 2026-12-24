@@ -36,10 +36,10 @@
 import { ChangeSet, Text } from "@codemirror/state";
 import isErrnoException from "@common/util/is-errno-exception";
 import { changesBetween } from "@common/util/text-changes";
-import { editedText } from "@common/util/workspace-edit-preview";
 import type { SaveFileResult, UnsavedDocument } from "@dts/common/documents";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
+import { editedText } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { randomUUID } from "crypto";
 import { readFile, unlink } from "fs/promises";
 import path from "path";

@@ -8,7 +8,7 @@
  * License:         GNU GPL v3
  *
  * Description:     The Electron shell around the pure ReferenceIndex
- *                  (./reference-index.ts) for issue #1 Phase 3b, reworked
+ *                  (pandoc-editor/references/reference-index) for issue #1 Phase 3b, reworked
  *                  for issue #53: the live side of the merged view is
  *                  derived in MAIN from the document authority — the
  *                  renderer never reports document-derived state.
@@ -76,29 +76,31 @@
  */
 
 import { trans } from "@common/i18n-main";
+import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
+import type { CommitRenameOutcome, UndoRenameOutcome } from "@dts/common/reference-rename";
 import {
-  type CommitRenameOutcome,
   previewReferenceRename,
   type ReferenceRenamePreview,
-  type UndoRenameOutcome,
-} from "@common/pandoc-util/compute-reference-edits";
-import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
-import { editedText, previewOf } from "@common/util/workspace-edit-preview";
+} from "@dzack/pandoc-editor/references/compute-reference-edits";
 import {
   extractReferences,
   hashDocumentSource,
 } from "@dzack/pandoc-editor/references/extract-references";
+import {
+  ReferenceIndex,
+  type WorkspaceReferenceState,
+} from "@dzack/pandoc-editor/references/reference-index";
 import type {
   WorkspaceReferenceEdit,
   WorkspaceTextEdit,
 } from "@dzack/pandoc-editor/references/types";
+import { editedText, previewOf } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import type LogProvider from "@providers/log";
 import { readFile } from "fs/promises";
 import { handleInvokeChannel } from "../../util/handle-ipc-channel";
 import type { FSALEventPayload } from "../fsal";
 import ProviderContract from "../provider-contract";
 import { extractPandocCitations, knownPandocCitations } from "./pandoc-citations";
-import { ReferenceIndex, type WorkspaceReferenceState } from "./reference-index";
 import {
   type JournalRecoveryAuthority,
   recoverWorkspaceEditJournal,

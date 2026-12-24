@@ -154,11 +154,11 @@ Focused preparation: just test-prepare desktop
 
 Budget: 4h
 
-- [ ] T010 id = "T010"
+- [x] T010 id = "T010"
     order = 8
     prerequisites = ["T004"]
     requirements = ["FR-026","FR-027"]
-    evidence = {"pending":"The task is not started."}
+    evidence = {"unit":"compute-reference-edits, extract-references, resolve-references, reference-create-label, workspace-edit-proposal, snapshot-of-part (new) and the specs that name a moved module: 109 of 109 pass","types":"vue-tsc --noEmit: exit 0","pending":"e2e reference-rename-preview runs with the package of milestone 1.1"}
     goals = []
     description = "Index of references, rename, preview of a rename and `snapshotOfPart` move into PE/references. The rename offer stays in ME until T040."
     acceptance = "compute-reference-edits, extract-references, resolve-references, reference-create-label, workspace-edit-proposal; e2e reference-rename-preview"

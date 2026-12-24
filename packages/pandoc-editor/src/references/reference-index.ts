@@ -25,8 +25,8 @@
  * END HEADER
  */
 
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
-import type { DocumentReferenceSnapshot, Resolution } from "@dzack/pandoc-editor/references/types";
+import { resolveWorkspace } from "./resolve-references";
+import type { DocumentReferenceSnapshot, Resolution } from "./types";
 
 /**
  * The complete workspace reference state served to every consumer: exactly

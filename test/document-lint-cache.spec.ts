@@ -2,13 +2,13 @@
 // installs the headless Electron module shim that those imports consume.
 import "./headless-electron-harness.cjs";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { ReferenceIndex } from "@dzack/pandoc-editor/references/reference-index";
 import { strict as assert } from "assert";
 import { mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 import DocumentLintProvider from "source/app/service-providers/document-lint";
 import LogProvider from "source/app/service-providers/log";
-import { ReferenceIndex } from "source/app/service-providers/references/reference-index";
 
 /** The code of the system error that an error of the provider names as its cause. */
 function systemErrorCode(failure: unknown): unknown {

@@ -6,11 +6,6 @@ import type {
 } from "@common/diagnostics/external-linter";
 import { trans } from "@common/i18n-main";
 import type { FormatResult } from "@common/modules/markdown-editor/commands/format-document";
-import type {
-  CommitRenameOutcome,
-  IssuedReferenceRenamePreview,
-  UndoRenameOutcome,
-} from "@common/pandoc-util/compute-reference-edits";
 import { sendIPCMessage } from "@common/util/broadcast-ipc-message";
 import enumDictFiles from "@common/util/enum-dict-files";
 import enumLangFiles from "@common/util/enum-lang-files";
@@ -26,6 +21,11 @@ import type {
   ListProblemsRequest,
   WorkspaceProblems,
 } from "@dts/common/problems";
+import type {
+  CommitRenameOutcome,
+  IssuedReferenceRenamePreview,
+  UndoRenameOutcome,
+} from "@dts/common/reference-rename";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import {
   WORKSPACE_EDIT_PROPOSAL_CHANNEL,

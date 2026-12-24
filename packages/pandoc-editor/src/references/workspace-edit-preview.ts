@@ -18,12 +18,22 @@
  */
 
 import { ChangeSet, Text } from "@codemirror/state";
-import type {
-  WorkspaceEditDocumentPreview,
-  WorkspaceEditLineChange,
-} from "@dts/common/workspace-edit";
-import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import { diffLines } from "diff";
+import type { WorkspaceTextEdit } from "./types";
+
+/** One changed run of lines: the text before and after, without the last line end. */
+export interface WorkspaceEditLineChange {
+  /** The line of the document, from 1, where the run starts. */
+  line: number;
+  before: string;
+  after: string;
+}
+
+/** The changed lines of one document. */
+export interface WorkspaceEditDocumentPreview {
+  documentPath: string;
+  changes: WorkspaceEditLineChange[];
+}
 
 /** One document of an edit: its text now and its text after the edit. */
 export interface ProposedDocument {
