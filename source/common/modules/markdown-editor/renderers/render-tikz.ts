@@ -363,9 +363,15 @@ class TikzWidget extends WidgetType {
     elem.append(actions);
     render("use");
 
+    const isControl = ({ target }: Event): boolean =>
+      target instanceof Element && target.closest("button, .tikz-error") !== null;
+    elem.addEventListener("mousedown", (event) => {
+      if (event.button === 0 && !isControl(event)) {
+        event.preventDefault();
+      }
+    });
     elem.addEventListener("click", (event) => {
-      const target = event.target;
-      if (target instanceof Element && target.closest("button, .tikz-error") !== null) {
+      if (isControl(event)) {
         return;
       }
       event.preventDefault();
