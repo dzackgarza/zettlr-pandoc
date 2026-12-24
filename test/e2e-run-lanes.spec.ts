@@ -6,6 +6,7 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createFixture } from "../e2e/support/electron-app";
+import { filesOfShard } from "../e2e/support/shard";
 
 const REPOSITORY = path.resolve(__dirname, "..");
 const RUNNER = path.join(REPOSITORY, "e2e", "support", "run-lanes.ts");
@@ -56,12 +57,6 @@ it("starts a process and does not stop it", function (done) {
     stdio: ["ignore", "pipe", "pipe"],
   });
   left.stdout.once("data", () => done());
-});
-`;
-const ENDLESS_SPEC_SOURCE = `
-it("does not end", function (done) {
-  this.timeout(0);
-  setInterval(() => {}, 1000);
 });
 `;
 const ENDLESS_LISTENING_SPEC_SOURCE = `
@@ -255,6 +250,185 @@ async function untilConnectOutcome(
   }
   return last;
 }
+describe("The files of a shard", function () {
+  it("have each file of the run in one shard, in any order of the files", function () {
+    const files = ["a.cjs", "b.cjs", "c.cjs", "d.cjs", "e.cjs"];
+    for (const given of [files, [...files].reverse()]) {
+      assert.deepEqual(filesOfShard(given, "1/2"), ["a.cjs", "c.cjs", "e.cjs"]);
+      assert.deepEqual(filesOfShard(given, "2/2"), ["b.cjs", "d.cjs"]);
+    }
+  });
+});
+
+/**
+ * One run over files that each end in their own way. The start of the runner,
+ * of its displays and of Mocha is most of the time of a run, so the files
+ * share one run, and each test reads the part of the output that the runner
+ * writes for its file.
+ */
+describe("E2E lanes runner, over files that end in different ways", function () {
+  this.timeout(120000);
+  const names = {
+    absent: "no-such-file.cjs",
+    empty: "has-no-test.cjs",
+    skipped: "has-a-skipped-test.cjs",
+    exclusive: "has-an-exclusive-test.cjs",
+    windowError: "window-reports-an-error.cjs",
+    provokedError: "window-reports-a-provoked-error.cjs",
+    failedTest: "has-a-failed-test.cjs",
+    failedHook: "has-a-failed-hook.cjs",
+    sessionBus: "asks-the-session-bus.cjs",
+    leftProcess: "leaves-a-process.cjs",
+  };
+  const sources: Array<[string, string]> = [
+    [names.empty, "// A spec file without a test.\n"],
+    [names.skipped, SKIPPED_SPEC_SOURCE],
+    [names.exclusive, EXCLUSIVE_SPEC_SOURCE],
+    [names.windowError, WINDOW_ERROR_SPEC_SOURCE],
+    [names.provokedError, PROVOKED_WINDOW_ERROR_SPEC_SOURCE],
+    [names.failedTest, FAILED_SPEC_SOURCE],
+    [names.failedHook, FAILED_HOOK_SPEC_SOURCE],
+    [names.sessionBus, SESSION_BUS_SPEC_SOURCE],
+    [names.leftProcess, LEFT_PROCESS_SPEC_SOURCE],
+  ];
+  /** The limit is shorter than the 40 s that the left process runs. */
+  const FILE_LIMIT_SECONDS = 30;
+  let directory = "";
+  let run: SpawnSyncReturns<string>;
+
+  /** The directory for the artifacts of a file that keeps none itself. */
+  const artifactsOf = (name: string): string =>
+    path.join(tmpdir(), `zettlr-${name}-failures-e2e-latest`);
+
+  /** What the runner writes for a file: its outcome, then its output. */
+  function resultOf(name: string): { outcome: string; output: string } {
+    const file = path.join(directory, name);
+    const part = run.stdout.split(/^== /m).find((text) => text.startsWith(`${file} (`));
+    assert.ok(part !== undefined, `the run reports ${name}: ${run.stdout}${run.stderr}`);
+    const outcome = /^\S+ \(lane \d, [\d.]+ s, (.+)\)$/m.exec(part)?.[1];
+    assert.ok(outcome !== undefined, `the report of ${name} has its outcome: ${part}`);
+    return { outcome, output: part };
+  }
+
+  before(async function () {
+    directory = await mkdtemp(path.join(tmpdir(), "zettlr-run-lanes-"));
+    for (const [name, source] of sources) {
+      await writeFile(path.join(directory, name), source, "utf8");
+    }
+    for (const name of [names.failedTest, names.failedHook]) {
+      await rm(artifactsOf(name), { recursive: true, force: true });
+    }
+    const outerBus = `unix:path=${path.join(directory, "bus-of-the-environment")}`;
+    const runner = [process.execPath, "--import", "tsx", RUNNER];
+    const limit = ["--file-limit-seconds", String(FILE_LIMIT_SECONDS)];
+    const files = Object.values(names).map((name) => path.join(directory, name));
+    run = spawnSync("just", ["_e2e-run", ...runner, ...limit, ...files], {
+      cwd: REPOSITORY,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        DBUS_SESSION_BUS_ADDRESS: outerBus,
+        RUN_LANES_PROOF_DIRECTORY: directory,
+        RUN_LANES_PROOF_OUTER_BUS: outerBus,
+      },
+      timeout: 110000,
+    });
+  });
+  after(async function () {
+    for (const [pid, argv] of await processArguments()) {
+      if (argv.some((argument) => argument.startsWith(directory))) {
+        process.kill(pid, "SIGKILL");
+      }
+    }
+    for (const place of [directory, artifactsOf(names.failedTest), artifactsOf(names.failedHook)]) {
+      await rm(place, { recursive: true, force: true });
+    }
+  });
+
+  it("fails when a file of it failed, and names each failed file", function () {
+    assert.equal(run.status, 1, `the run fails (${String(run.error)}): ${run.stderr}`);
+    const failed = Array.from(run.stdout.matchAll(/^ {2}failed: (\S+) \(/gm), (match) =>
+      path.basename(match[1]),
+    );
+    assert.deepEqual(
+      failed.sort(),
+      [
+        names.absent,
+        names.empty,
+        names.skipped,
+        names.exclusive,
+        names.windowError,
+        names.failedTest,
+        names.failedHook,
+      ].sort(),
+    );
+  });
+  it("fails a file whose tests pass while a window reports an error (#47)", function () {
+    const { outcome, output } = resultOf(names.windowError);
+    assert.notEqual(outcome, "exit 0", output);
+    assert.match(output, /1 passing/, "the test of the file passed");
+    assert.ok(
+      output.includes("a window of the app reported an error that no test of this file provokes"),
+      `the run names the gate: ${output}`,
+    );
+    assert.ok(output.includes(WINDOW_ERROR), `the run names the error: ${output}`);
+  });
+  it("passes a file whose window reports the error that a test provokes (#47)", function () {
+    const { outcome, output } = resultOf(names.provokedError);
+    assert.equal(outcome, "exit 0", output);
+    assert.match(output, /1 passing/);
+  });
+  it("fails a file with an exclusive test (#47)", function () {
+    const { outcome, output } = resultOf(names.exclusive);
+    assert.notEqual(outcome, "exit 0", output);
+    assert.match(output, /\.only/, `the run names the exclusive test: ${output}`);
+  });
+  it("fails a file name that names no file, and a file without a test (#47)", function () {
+    for (const name of [names.absent, names.empty]) {
+      const { outcome, output } = resultOf(name);
+      assert.notEqual(outcome, "exit 0", output);
+    }
+  });
+  it("fails a file with a skipped test (#47)", function () {
+    const { outcome, output } = resultOf(names.skipped);
+    assert.notEqual(outcome, "exit 0", output);
+    assert.match(output, /Pending test forbidden/, `the run names the skipped test: ${output}`);
+  });
+  it("keeps the record of a failed test of a file that keeps no artifacts (#47)", async function () {
+    assert.equal(
+      await readFile(path.join(artifactsOf(names.failedTest), "failures.txt"), "utf8"),
+      "test 1: fails without artifacts of its own\n",
+    );
+  });
+  it("keeps a screenshot of each window for a hook that failed before a test (#47)", async function () {
+    assert.equal(
+      await readFile(path.join(artifactsOf(names.failedHook), "failures.txt"), "utf8"),
+      [
+        'test 1: a file whose hook fails "before all" hook for "does not run"',
+        "  failure-1-window-1.png: probe://the-window-of-the-failed-hook",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(
+      await readFile(path.join(artifactsOf(names.failedHook), "failure-1-window-1.png"), "utf8"),
+      FAILED_HOOK_SCREENSHOT,
+    );
+  });
+  it("gives the files of a run a session bus without services", function () {
+    const { outcome, output } = resultOf(names.sessionBus);
+    assert.equal(outcome, "exit 0", `the file gets an answer from a bus of the run: ${output}`);
+    assert.match(output, /1 passing/);
+  });
+  it("ends a file that left a process, and the process with it", async function () {
+    const { outcome, output } = resultOf(names.leftProcess);
+    assert.equal(outcome, "exit 0", `the file ends when its tests ended: ${output}`);
+    assert.equal(
+      await connectOutcome(path.join(directory, "left.sock")),
+      "ECONNREFUSED",
+      "the process that the file left does not run after the file",
+    );
+  });
+});
 describe("E2E lanes runner", function () {
   this.timeout(90000);
   let directory = "";
@@ -323,87 +497,6 @@ it("only one literalXYZ", function () {
     assert.ok(log, "the run names its retained complete output");
     assert.ok((await readFile(log, "utf8")).includes("the literal case executed"));
   });
-  it("fails a file whose tests pass while a window reports an error (#47)", async function () {
-    const file = path.join(directory, "window-reports-an-error.cjs");
-    await writeFile(file, WINDOW_ERROR_SPEC_SOURCE, "utf8");
-    const run = runLanes([file], 60, 60000);
-    assert.notEqual(run.status, 0, `the run fails: ${run.stdout}${run.stderr}`);
-    assert.match(run.stdout, /1 passing/, "the test of the file passed");
-    assert.ok(
-      run.stdout.includes(
-        "a window of the app reported an error that no test of this file provokes",
-      ),
-      `the run names the gate: ${run.stdout}`,
-    );
-    assert.ok(run.stdout.includes(WINDOW_ERROR), `the run names the error: ${run.stdout}`);
-  });
-  it("passes a file whose window reports the error that a test provokes (#47)", async function () {
-    const file = path.join(directory, "window-reports-a-provoked-error.cjs");
-    await writeFile(file, PROVOKED_WINDOW_ERROR_SPEC_SOURCE, "utf8");
-    const run = runLanes([file], 60, 60000);
-    assert.equal(run.status, 0, `the run passes: ${run.stdout}${run.stderr}`);
-  });
-  it("fails a file with an exclusive test (#47)", async function () {
-    const file = path.join(directory, "has-an-exclusive-test.cjs");
-    await writeFile(file, EXCLUSIVE_SPEC_SOURCE, "utf8");
-    const run = runLanes([file], 60, 60000);
-    assert.notEqual(run.status, 0, `the run fails: ${run.stdout}${run.stderr}`);
-    assert.match(run.stdout, /\.only/, `the run names the exclusive test: ${run.stdout}`);
-  });
-  it("fails a file name that names no file, and a file without a test (#47)", async function () {
-    const absent = path.join(directory, "no-such-file.cjs");
-    const empty = path.join(directory, "has-no-test.cjs");
-    await writeFile(empty, "// A spec file without a test.\n", "utf8");
-    for (const file of [absent, empty]) {
-      const run = runLanes([file], 60, 60000);
-      assert.notEqual(run.status, 0, `the run of ${file} fails: ${run.stdout}${run.stderr}`);
-    }
-  });
-  it("fails a file with a skipped test (#47)", async function () {
-    const file = path.join(directory, "has-a-skipped-test.cjs");
-    await writeFile(file, SKIPPED_SPEC_SOURCE, "utf8");
-    const run = runLanes([file], 60, 60000);
-    assert.notEqual(run.status, 0, `the run fails: ${run.stdout}${run.stderr}`);
-    assert.match(
-      run.stdout,
-      /Pending test forbidden/,
-      `the run names the skipped test: ${run.stdout}`,
-    );
-  });
-  it("keeps the record of a failed test of a file that keeps no artifacts (#47)", async function () {
-    const file = path.join(directory, "has-a-failed-test.cjs");
-    await writeFile(file, FAILED_SPEC_SOURCE, "utf8");
-    const artifacts = path.join(tmpdir(), "zettlr-has-a-failed-test.cjs-failures-e2e-latest");
-    await rm(artifacts, { recursive: true, force: true });
-    const run = runLanes([file], 60, 60000);
-    assert.notEqual(run.status, 0, `the run fails: ${run.stdout}${run.stderr}`);
-    assert.equal(
-      await readFile(path.join(artifacts, "failures.txt"), "utf8"),
-      "test 1: fails without artifacts of its own\n",
-    );
-    await rm(artifacts, { recursive: true, force: true });
-  });
-  it("keeps a screenshot of each window for a hook that failed before a test (#47)", async function () {
-    const file = path.join(directory, "has-a-failed-hook.cjs");
-    await writeFile(file, FAILED_HOOK_SPEC_SOURCE, "utf8");
-    const artifacts = path.join(tmpdir(), "zettlr-has-a-failed-hook.cjs-failures-e2e-latest");
-    await rm(artifacts, { recursive: true, force: true });
-    const run = runLanes([file], 60, 60000);
-    assert.notEqual(run.status, 0, `the run fails: ${run.stdout}${run.stderr}`);
-    assert.equal(
-      await readFile(path.join(artifacts, "failures.txt"), "utf8"),
-      [
-        'test 1: a file whose hook fails "before all" hook for "does not run"',
-        "  failure-1-window-1.png: probe://the-window-of-the-failed-hook",
-        "",
-      ].join("\n"),
-    );
-    assert.equal(
-      await readFile(path.join(artifacts, "failure-1-window-1.png"), "utf8"),
-      FAILED_HOOK_SCREENSHOT,
-    );
-    await rm(artifacts, { recursive: true, force: true });
-  });
   it("names each fixture of a file in the record of the runner (#47)", async function () {
     const variable = "E2E_RECORD_DIRECTORY";
     assert.equal(process.env[variable], undefined, "this suite runs under no lanes runner");
@@ -422,59 +515,6 @@ it("only one literalXYZ", function () {
       delete process.env[variable];
     }
   });
-  it("gives the files of a run a session bus without services", async function () {
-    const file = path.join(directory, "asks-the-session-bus.cjs");
-    await writeFile(file, SESSION_BUS_SPEC_SOURCE, "utf8");
-    const outerBus = `unix:path=${path.join(directory, "bus-of-the-environment")}`;
-    const runner = [process.execPath, "--import", "tsx", RUNNER, "--file-limit-seconds", "60"];
-    const run = spawnSync("just", ["_e2e-run", ...runner, file], {
-      cwd: REPOSITORY,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        DBUS_SESSION_BUS_ADDRESS: outerBus,
-        RUN_LANES_PROOF_OUTER_BUS: outerBus,
-      },
-      timeout: 60000,
-    });
-    assert.equal(
-      run.status,
-      0,
-      `the file gets an answer from a bus of the run (${String(run.error)}): ${run.stdout}${run.stderr}`,
-    );
-  });
-  it("ends a file that left a process, and the process with it", async function () {
-    const file = path.join(directory, "leaves-a-process.cjs");
-    await writeFile(file, LEFT_PROCESS_SPEC_SOURCE, "utf8");
-    const run = runLanes([file], 60, 20000);
-    assert.equal(
-      run.status,
-      0,
-      `the run ends when the tests of the file ended (${String(run.error)}): ${run.stdout}${run.stderr}`,
-    );
-    assert.equal(
-      await connectOutcome(path.join(directory, "left.sock")),
-      "ECONNREFUSED",
-      "the process that the file left does not run after the file",
-    );
-  });
-  it("runs each file in one shard of the run", async function () {
-    const names = ["a.cjs", "b.cjs", "c.cjs", "d.cjs", "e.cjs"];
-    const files = names.map((name) => path.join(directory, name));
-    for (const file of files) {
-      await writeFile(file, PASSING_SPEC_SOURCE, "utf8");
-    }
-    const given = [...files].reverse();
-    const filesOfShard = (shard: string): string[] => {
-      const run = runLanes(given, 60, 60000, ["--shard", shard]);
-      assert.equal(run.status, 0, `shard ${shard} passes: ${run.stdout}${run.stderr}`);
-      return Array.from(run.stdout.matchAll(/^== (\S+) \(/gm), (match) =>
-        path.basename(match[1]),
-      ).sort();
-    };
-    assert.deepEqual(filesOfShard("1/2"), ["a.cjs", "c.cjs", "e.cjs"]);
-    assert.deepEqual(filesOfShard("2/2"), ["b.cjs", "d.cjs"]);
-  });
   it("refuses a shard that the run does not have", async function () {
     const file = path.join(directory, "a.cjs");
     await writeFile(file, PASSING_SPEC_SOURCE, "utf8");
@@ -482,18 +522,7 @@ it("only one literalXYZ", function () {
     assert.notEqual(run.status, 0, `the run fails: ${run.stdout}${run.stderr}`);
     assert.match(run.stderr, /run-lanes: the shard 3\/2 is not one of 1\/2 to 2\/2/);
   });
-  it("ends a file at its time limit and reports it as failed", async function () {
-    const file = path.join(directory, "does-not-end.cjs");
-    await writeFile(file, ENDLESS_SPEC_SOURCE, "utf8");
-    const run = runLanes([file], 2, 30000);
-    assert.equal(
-      run.status,
-      1,
-      `the run ends and fails when a file passed its limit (${String(run.error)}): ${run.stdout}${run.stderr}`,
-    );
-    assert.match(run.stdout, /does-not-end\.cjs \(no end in 2 s\)/);
-  });
-  it("keeps the record and the fixture of a file that it ended at its time limit (#47)", async function () {
+  it("ends a file at its time limit, reports it as failed, and keeps its record and its fixture (#47)", async function () {
     const file = path.join(directory, "does-not-end-with-a-fixture.cjs");
     await writeFile(file, ENDLESS_WITH_FIXTURE_SPEC_SOURCE, "utf8");
     // The directory that the hosted workflow uploads (`check.yml`).
@@ -517,6 +546,7 @@ it("only one literalXYZ", function () {
     );
     assert.equal(existsSync(fixture[1]), false, "the fixture is not left behind");
     assert.match(run.stdout, new RegExp(`Record of the failed file: ${kept}`));
+    assert.match(run.stdout, /failed: \S+does-not-end-with-a-fixture\.cjs \(no end in 15 s\)/);
     await rm(kept, { recursive: true, force: true });
   });
   it("ends the file and the display of a runner that SIGKILL ended", async function () {

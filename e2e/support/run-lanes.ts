@@ -16,6 +16,7 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { parseArgs } from "node:util";
 import { FIXTURES_OF_RECORD, RECORD_DIRECTORY_VARIABLE } from "./file-record";
+import { filesOfShard } from "./shard";
 
 const LANES = 3;
 const MOCHA_ARGS = [
@@ -275,18 +276,6 @@ function printTable(results: FileResult[], wallSeconds: number): void {
   for (const row of failed) {
     console.log(`  failed: ${row.file} (${row.outcome})`);
   }
-}
-function filesOfShard(files: string[], shard: string): string[] {
-  const parts = /^(\d+)\/(\d+)$/.exec(shard);
-  if (parts === null) {
-    throw new Error(`run-lanes: give the shard as <index>/<count>, not ${shard}`);
-  }
-  const index = Number(parts[1]);
-  const count = Number(parts[2]);
-  if (count < 1 || index < 1 || index > count) {
-    throw new Error(`run-lanes: the shard ${shard} is not one of 1/${count} to ${count}/${count}`);
-  }
-  return [...files].sort().filter((_, position) => position % count === index - 1);
 }
 const queue: string[] = [];
 let stoppedBy: NodeJS.Signals | undefined;
