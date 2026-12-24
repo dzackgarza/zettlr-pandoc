@@ -11,7 +11,7 @@ Read-only surveys of the code on 2026-12-24: this repository at `4080d325f`, mat
 | SP | Z/source/app/service-providers |
 | MF | C/desktop |
 
-Task numbers (T001 to T057) are those of [plan.md](plan.md).
+Task numbers are those of [plan.md](plan.md); T121 to T161 are in the [task list of the card app](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md).
 
 **Links between packages.** C links a package of Z with `file:`. A `workspace:*` dependency does not resolve below such a link: `bun install` stops at `@dzack/external-process`, which `@dzack/tikz-render` needs. It resolves only when C also declares and overrides that package. So no package that C links has a `workspace:*` dependency. A package that needs types of PE names PE as a peer dependency, as PE does with `@lezer/markdown`.
 
@@ -133,7 +133,7 @@ export function locateAttachment(
 3. New MF/src/citations/worker.ts holds the formatter. New MF/src/citations/client.ts gives `citations` of `EditorHost`.
 4. The database of a deck: `documentFrontmatter` of the open source, `frontmatterBibliography`, each entry resolved against the folder of the deck, otherwise `MAIN_LIBRARY`. This is the rule of `documentBibliography` (Z/source/app/util/document-bibliographies.ts:44-68). The function itself needs `FSAL`, so only its pure parts are shared.
 5. Watch: plugin-fs `watch` on the folder of each library file. The scope holds only the workspace now (lib.rs, `allow_directory` after `list` and `manifest`). lib.rs must add the folder after `citation-source`. The browser build needs the same paths in `/api/watch` (MF/vite.config.ts:139-161).
-6. `worker-src 'self'` goes into the CSP, or the worker falls back to `script-src 'self'`. If WebKitGTK loads a module worker from the Tauri asset protocol is not checked. T033 finds it first.
+6. `worker-src 'self'` goes into the CSP, or the worker falls back to `script-src 'self'`. If WebKitGTK loads a module worker from the Tauri asset protocol is not checked. T143 finds it first.
 
 Attachment in C: `attachments()` gives the files. New backend action `attachment-access` tests files and sends the fixed Better BibTeX request `item.attachments` to `zotero.localServer`. The web view opens the result with `openPath` of plugin-opener. That needs `opener:allow-open-path` with a scope; the present permission is only `allow-reveal-item-in-dir`.
 
@@ -386,7 +386,7 @@ export function tikzPreviewTarget(state: EditorState, documentPath: string): Tik
 
 - `render_tikzcd_svg` (MF/backend.py:1068-1126) sets `SVG_DIR` to the store `tikz-images`. The filter reads its store only from `SVG_DIR` (MF/tikz-assets/tikzcd.lua:21).
 - New action `preview-diagram`: same environment, but `SVG_DIR` is a temporary directory. `TEXMFVAR` stays, because it is the font cache of TeX and not the store of figures.
-- The action returns the SVG text or the error form of T022. The directory is removed before the reply. `figureUrl` gives a `data:` URL; `img-src` permits it.
+- The action returns the SVG text or the error form of T132. The directory is removed before the reply. `figureUrl` gives a `data:` URL; `img-src` permits it.
 - An equal figure in the store is read only: the action can first look with `TIKZ_CACHE_ONLY=1` in the store. `refresh` (force) skips this look.
 - Queue: `diagram` has one slot and serves the figures of the fields. The pane needs its own slot, or a compile stops the figures.
 
@@ -444,11 +444,11 @@ export function locateInDeck(source: string, position: number): { cardId: string
 - Rename in C: restore the old key in the field, as MainEditor.vue does; `flush()`; compute from the saved sources; show the preview; `organize` with one `Change` for each deck, `expected` = its hash. A refusal or Cancel gives the typed key back.
 - Target in another card or deck: `guard`, `chooseDeck`, then the side and position. `chooseDeck` takes a card, not a side or a position. A new argument is necessary.
 - A target outside each card (front matter) does not occur in a definition, because a deck has only card sides after the front matter (MF/src/cards.ts:39-41).
-- Wikilinks and tags (FR-024, FR-025): deck paths and titles feed `resolveWikilink` (Z/source/common/util/wikilink-resolution.ts); a tag opens the present search of C. T037 has both.
+- Wikilinks and tags (FR-024, FR-025): deck paths and titles feed the `WikilinkIndex` of the package (now Z/source/common/util/wikilink-resolution.ts:76), which T004 moves with its path functions from `path-browserify`; a tag opens the present search of C. T145 and T146 have both.
 
 Files: Z PE/references/*, PE/plugins/reference-key-edit-prompt.ts, ME/editor-extension-sets.ts:84, :372, SP/references/index.ts, SP/commands/rename-reference.ts, app/util/workspace-edit-proposal.ts, MainEditor.vue, ReferenceSearchView.vue. C MF/src/references.ts, MF/src/reference-dialogs.tsx, MF/src/editor-host.ts, MF/src/App.tsx. MF/backend.py needs no change.
 Tests: Z compute-reference-edits, extract-references, resolve-references, reference-index-overlay, reference-create-label ("leaving an edited definition id emits exactly one workspace-rename prompt intent"), workspace-edit-proposal, reference-rename-atomicity, reference-rename-authority, reference-search-overlay, editor-reference-badges ("emits the Mod-P signal family keyed to the definition when the count badge is clicked"); e2e reference-rename-preview, reference-unsaved-text. C MF/tests/organization.py for the write path. New Z: `snapshotOfPart`. New C: tests/references.test.ts (two decks, offsets, live text); scenario `references` (target in another deck, invalid open deck stops the move, count and list, rename with preview, Cancel, Apply, undo).
-Risks: `organize` checks each changed deck with the exporter; a rename over many decks can take long. One invalid deck gives no text for the index; the present problem list names it. Extraction on the main thread can stop the UI; measure in T011.
+Risks: `organize` checks each changed deck with the exporter; a rename over many decks can take long. One invalid deck gives no text for the index; the present problem list names it. Extraction on the main thread can stop the UI; measure in T127.
 
 
 ## H. Study read-only (FR-060 to FR-064)
@@ -622,14 +622,14 @@ Risks: expected values must come from Z at `4080d325f` and not from the moved co
 
 | Key of the context | Source in C |
 | --- | --- |
-| `references` | index of T011, with the live text of the deck |
-| `references.bibliographies` | citation files of the deck (T033, T034) |
-| `wikilinks` | index of T037 and `zkn.linkFormat` |
-| `tex` | `settings` action (T008) also returns the home directory and `TEXINPUTS`; PE has the rule for the two macro sources (now document-lint.ts:87-97) |
+| `references` | index of T127, with the live text of the deck |
+| `references.bibliographies` | citation files of the deck (T143, T144) |
+| `wikilinks` | index of T145 and `zkn.linkFormat` |
+| `tex` | `settings` action (T123) also returns the home directory and `TEXINPUTS`; PE has the rule for the two macro sources (now document-lint.ts:87-97) |
 | `tex.project_roots` | absent, because a deck has no project |
 | `compiler.tikz.diagnostics` | results of the diagram job, below |
 
-**TikZ findings.** `collectTikzCompilerFindings` gets a lookup in place of the compile. The key is deck path, kind, language and source of a figure. A figure with no entry gives no finding, so a check never starts a compile. T022 must return the failed figures with source and compiler log; now `DiagramFailure` has only path and message (MF/backend.py:1180-1217). After a job ends, the Flowmark check becomes stale and runs again.
+**TikZ findings.** `collectTikzCompilerFindings` gets a lookup in place of the compile. The key is deck path, kind, language and source of a figure. A figure with no entry gives no finding, so a check never starts a compile. T132 must return the failed figures with source and compiler log; now `DiagramFailure` has only path and message (MF/backend.py:1180-1217). After a job ends, the Flowmark check becomes stale and runs again.
 
 **Command.** The installer gets `flowmark-lint` in its list of commands. The launcher `PATH` then has its directory, and an update of the tool keeps that directory (not checked). The browser build uses the `PATH` of the shell. LanguageTool uses the Python of the tool from `uv tool dir`, as Z does. C does not update the tool; Z does. An absent command gives the finding "This check did not run: CAUSE".
 
@@ -679,7 +679,7 @@ Limit: the two Hunspell versions differ. The comparison set (T055) has the word 
 
 ### Decision 4: runs and exit
 
-`check-host` is a long-lived process of the form of `tikz-edit-host` (T024): one JSON line for each request, one JSON line for each result, in any order. Rust and Vite use the event path of T025. The checks then take no slot of `foreground` or `background`, so they cannot delay a save.
+`check-host` is a long-lived process of the form of `tikz-edit-host` (T137): one JSON line for each request, one JSON line for each result, in any order. Rust and Vite use the event path of T138. The checks then take no slot of `foreground` or `background`, so they cannot delay a save.
 
 - Requests with an equal text and an equal configuration share one run, as in Z (SP/document-lint/index.ts:542-558). This also serves the two fields of a card with one run.
 - A run on an older text ends by itself. CodeMirror drops its result, as in Z. There is no rule for replacement, so there is no protocol to model.
@@ -804,7 +804,7 @@ The label line shows one button for each severity with a finding, with the icons
 
 ### Risks
 
-- The web view builds the context for the full deck at each run. The time for the largest deck is not measured; T048 measures it.
+- The web view builds the context for the full deck at each run. The time for the largest deck is not measured; T154 measures it.
 - A run on the largest deck takes 2.3 s. Marks of the last text stay until then, as in Z.
 - LanguageTool with a web service receives the full deck, not only the card. Z also sends the full document.
 - The command `languagetool` is not installed on this machine. A test of the local LanguageTool command is not possible here; the test uses a local server.

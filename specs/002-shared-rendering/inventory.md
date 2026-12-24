@@ -96,7 +96,7 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | util/copy-paste-cut.ts:30 | T050 (paste without style), T053 (copy as HTML) | Clipboard commands. Citations come from `citations.render`. |
 | keymaps/shortcuts.ts:25, index.ts:55, default.ts:178 | T050 | The bindings of the commands of the package, with the user shortcuts of the settings. The application keeps a list of its own bindings (completion, search, panes, quick TeX) and gives them before and after the list of the package, so the present order stays. |
 | diagnostics/* (3 files), statusbar/diagnostics.ts:22 | T044 | Presentation of the checks (FR-083). |
-| plugins/reference-key-edit-prompt.ts:47 | T010 | Rename offer (FR-026); the dialog stays in the host. |
+| plugins/reference-key-edit-prompt.ts:47 | T040 | Rename offer (FR-026); the dialog stays in the host. |
 | renderers/readability.ts:20 | T016 | Becomes PE/view-mode.ts. |
 
 ### 1.4 Files that stay
@@ -157,7 +157,7 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | 362, 365 | workspace references, wikilink resolutions | Moves. The data come through `documents`. |
 | 366, 367 | wikilink and tag openers | Facets go; `wikilinks.open` and `tags.open` replace them. |
 | 369 | `tikzEditSessions` | Moves. |
-| 372-375 | reference key prompt | Moves (T010); `references.renameKey` starts the dialog of the host. |
+| 372-375 | reference key prompt | Moves (T040); `references.renameKey` starts the dialog of the host. |
 | 376 | `markdownFolding` | Moves. It stays in front of the footnote gutter. |
 | 379, 380, 387 | footnote hover, gutter, background | Moves. |
 | 381 | text annotations | Moves. |
@@ -211,7 +211,7 @@ Layout of the application window (Z/source/win-main/MainEditor.vue:2073-2170) st
 | `source/common/util/shorten-url-visually` | moves | Pure logic. | tooltips/hyperlinks:21, context-menu/link-image-menu:23 |
 | `source/common/util/tikz-source-blocks` | moves | Pure logic. | renderers/render-tikz:10, tikz-block:25 |
 | `source/common/util/unrendered-preview` | moves | `trans` (:15) becomes an argument. | tooltips/file-preview:23, tooltips/footnotes:24, util/reference-preview:7 |
-| `source/common/util/wikilink-resolution` | moves | Only the type `WikilinkResolution` (:37-47) moves. The index imports Node `path` (:18) and stays. | plugins/wikilink-resolutions-field:19 |
+| `source/common/util/wikilink-resolution` | moves | The whole file moves (T004): the types, `fragmentHeadingIndex` and `WikilinkIndex`. Its path functions come from `path-browserify` in place of Node `path` (:18). `hasMarkdownExt` (source/common/util/file-extention-checks) moves with it. | plugins/wikilink-resolutions-field:19 |
 | `source/common/util/wikilink-target` | moves | Pure logic. | renderers/render-wikilinks:23, tooltips/file-preview:24 |
 | `source/types/common/annotation-domain` | moves | Type module. | plugins/text-annotations:47 |
 | `source/types/common/citeproc` | moves | `CitationDatabase`, `CITEPROC_MAIN_DB`. | renderers/render-citations:21, renderers/render-citations:22, util/configuration:21, util/configuration:22, table-editor/widget:26, tooltips/citations:29, tooltips/citations:30, context-menu/citation-menu:23 |
@@ -263,4 +263,4 @@ Each consumer of a moved module changes its import path in the same commit, and 
 
 ### 2.4 New dependencies of the package
 
-`@codemirror/lint` (T044), `zod` (T007), `dompurify` (Z/package.json:120), `entities` (:121), `lru-cache` (:130), `mermaid` (:133), `underscore` (:150), `yaml` (:157), `@cds/core` (:54). The package uses three icon shapes: ME/plugins/footnote-gutter.ts:27, ME/plugins/text-annotations.ts:138, ME/renderers/render-images.ts:194. It registers them itself; today Z/source/common/modules/window-register/load-icons.ts:15 does that for the application.
+`@codemirror/lint` (T044), `zod` (T007), `path-browserify` (T004), `dompurify` (Z/package.json:120), `entities` (:121), `lru-cache` (:130), `mermaid` (:133), `underscore` (:150), `yaml` (:157), `@cds/core` (:54). The package uses three icon shapes: ME/plugins/footnote-gutter.ts:27, ME/plugins/text-annotations.ts:138, ME/renderers/render-images.ts:194. It registers them itself; today Z/source/common/modules/window-register/load-icons.ts:15 does that for the application.
