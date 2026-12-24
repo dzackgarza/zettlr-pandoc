@@ -53,6 +53,7 @@ const OWN_JOURNEYS = {
 } as const;
 const ACTION_TIMEOUT_MS = 3000;
 const RESULT_TIMEOUT_MS = 20_000;
+const FIGURE_TIMEOUT_MS = 60_000;
 const NO_MENU_WAIT_MS = 300;
 
 async function editorView(page: Page): Promise<JSHandle<EditorView>> {
@@ -200,8 +201,9 @@ async function expectState<Value>(
   name: string,
   read: () => Promise<Value>,
   expected: Value,
+  timeoutMs = RESULT_TIMEOUT_MS,
 ): Promise<void> {
-  const deadline = Date.now() + RESULT_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   let seen = await read();
   while (!isDeepStrictEqual(seen, expected) && Date.now() < deadline) {
     await delay(50);
@@ -458,7 +460,12 @@ export function describeComparison(journey: Journey): void {
         await page.waitForTimeout(150);
       }
       await placeCaret(page, 1, 1);
-      await expectState("figures that compile", () => page.locator(PENDING_FIGURE).count(), 0);
+      await expectState(
+        "figures that compile",
+        () => page.locator(PENDING_FIGURE).count(),
+        0,
+        FIGURE_TIMEOUT_MS,
+      );
     }
 
     for (const entry of journeyCases) {

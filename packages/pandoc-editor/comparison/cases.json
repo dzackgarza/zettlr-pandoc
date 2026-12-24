@@ -8525,14 +8525,14 @@
       "file": "links",
       "section": "2.4"
     },
-    "text": "links.md",
+    "text": "link-click.md",
     "access": "edit",
     "mode": "preview",
     "steps": [
       {
         "do": "click",
         "target": {
-          "css": ".cm-preview-link:has-text(\"label text\")"
+          "css": ".cm-preview-link:has-text(\"noon\")"
         }
       },
       {
@@ -8541,7 +8541,7 @@
       }
     ],
     "expect": {
-      "source": "Links.\n\nThe [labelx text](https://example.org/genus) is inline.\n\nThe [named form][table] is a reference, and [](empty) has no text.\n\nThe file is [the lemma](linked.md) and the heading is [below](#sec-target).\n\n# Target {#sec-target}\n\ngenus\n\n[table]: https://example.org/table\n"
+      "source": "Click.\n\nThe [noxon](https://example.org/genus) is inline.\n"
     }
   },
   {
@@ -8550,7 +8550,7 @@
       "file": "links",
       "section": "2.4"
     },
-    "text": "links.md",
+    "text": "link-click.md",
     "access": "edit",
     "mode": "preview",
     "steps": [
@@ -8562,7 +8562,7 @@
       {
         "do": "shift-click",
         "target": {
-          "css": ".cm-preview-link:has-text(\"label text\")"
+          "css": ".cm-preview-link:has-text(\"noon\")"
         }
       },
       {
@@ -8571,7 +8571,7 @@
       }
     ],
     "expect": {
-      "source": "Links.\n\nx text](https://example.org/genus) is inline.\n\nThe [named form][table] is a reference, and [](empty) has no text.\n\nThe file is [the lemma](linked.md) and the heading is [below](#sec-target).\n\n# Target {#sec-target}\n\ngenus\n\n[table]: https://example.org/table\n"
+      "source": "Click.\n\nxon](https://example.org/genus) is inline.\n"
     }
   },
   {
