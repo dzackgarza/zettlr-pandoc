@@ -1364,6 +1364,222 @@
     }
   },
   {
+    "id": "tables.cell-redo",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2.8"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+a"
+      },
+      {
+        "do": "type",
+        "text": "F4"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+z"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+Shift+Z"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| F4 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.cell-control-enter",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2.8"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Control+Enter"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| xE8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.row-up-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2.8"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Alt+ArrowUp"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| E8 | eight | even |\n| A1 | one | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.column-left-move-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2.8"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Alt+ArrowLeft"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Rank | Name | Form |\n| :--- | :--: | ---: |\n| one | A1 | even |\n| eight | E8 | even |\n| lone | I1 | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.column-right-move-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2.8"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Alt+ArrowRight"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Form | Rank |\n| :--- | :--: | ---: |\n| A1 | even | one |\n| E8 | even | eight |\n| I1 | odd | lone |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.row-above-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2.8"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Alt+Shift+ArrowUp"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n|  |  |  |\n| E8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.row-below-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2.8"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Alt+Shift+ArrowDown"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8 | eight | even |\n|  |  |  |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.column-left-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2.8"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Alt+Shift+ArrowLeft"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name |  | Rank | Form |\n| :--- |--| :--: | ---: |\n| A1 |  | one | even |\n| E8 |  | eight | even |\n| I1 |  | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
     "id": "equations.rendered",
     "contract": {
       "file": "text-and-tables",
@@ -5313,6 +5529,30 @@
     "mode": "preview",
     "steps": [
       {
+        "do": "caret",
+        "line": 3,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "heavy"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Copy as HTML"
+      },
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
         "do": "context-menu",
         "target": {
           "text": "genus"
@@ -5320,12 +5560,11 @@
       },
       {
         "do": "choose",
-        "item": "Copy as HTML"
+        "item": "Paste"
       }
     ],
     "expect": {
-      "clipboard": "genus",
-      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\ngenus\n"
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\nThe _star_ and _line_ forms, the **bold** and **heavy** forms.\n\n"
     }
   },
   {
@@ -5339,24 +5578,33 @@
     "mode": "preview",
     "steps": [
       {
+        "do": "caret",
+        "line": 3,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
         "do": "context-menu",
         "target": {
-          "text": "genus"
+          "text": "heavy"
         }
       },
       {
         "do": "choose",
-        "item": "Copy"
+        "item": "Copy as HTML"
       },
       {
         "do": "caret",
-        "line": 1,
+        "line": 11,
         "column": 1
       },
       {
         "do": "context-menu",
         "target": {
-          "text": "literal"
+          "text": "genus"
         }
       },
       {
@@ -5365,7 +5613,7 @@
       }
     ],
     "expect": {
-      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA genus *a**b* stays.\n\ngenus\n"
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n"
     }
   },
   {

@@ -255,7 +255,7 @@ math-flashcards
 
 **Deliverable**: Tables and the text menu come from the package, and `markdownEditor` has no option for a renderer.
 
-**Inspect**: Run the four journeys `e2e/comparison-text-and-tables.spec.ts`, `e2e/comparison-blocks.spec.ts`, `e2e/comparison-links.spec.ts` and `e2e/comparison-checks.spec.ts` with `just test-e2e-file`. Then see that the directory ME/renderers does not exist.
+**Inspect**: Run each journey `e2e/comparison-*.spec.ts` with `just test-e2e-file`. Then see that the directory ME/renderers does not exist.
 
 **Acceptance**: `just test-e2e`. **Budget**: 18 hours.
 

@@ -30,6 +30,8 @@ import {
 import { leafIds, openInLeaf } from "./panes";
 
 type EditorContentElement = HTMLElement & { cmTile?: { root: { view: EditorView } } };
+type Journey =
+  ComparisonCase["contract"]["file"] | (typeof OWN_JOURNEYS)[keyof typeof OWN_JOURNEYS];
 type SettingValue = z.infer<ReturnType<typeof z.json>>;
 
 const TEXTS_DIRECTORY = path.join(REPO_ROOT, "packages/pandoc-editor/comparison/texts");
@@ -43,6 +45,12 @@ const MODE_MENU_ITEMS: Record<string, string> = {
   "ControlOrMeta+Alt+t": "menu.toggle_typewriter_mode",
   "ControlOrMeta+j": "menu.toggle_distraction_free",
 };
+const OWN_JOURNEYS = {
+  tables: "tables",
+  menu: "menu",
+  tikz: "diagrams",
+  mermaid: "diagrams",
+} as const;
 const ACTION_TIMEOUT_MS = 3000;
 const RESULT_TIMEOUT_MS = 20_000;
 const NO_MENU_WAIT_MS = 300;
@@ -315,13 +323,22 @@ async function unsavedTabs(page: Page): Promise<number> {
   return result.value;
 }
 
-export function describeComparison(contractFile: ComparisonCase["contract"]["file"]): void {
-  const contractCases = comparisonSet
-    .parse(cases)
-    .filter((entry) => entry.contract.file === contractFile && entry.access === "edit");
-  const artifactDirectory = path.join(tmpdir(), `zettlr-comparison-${contractFile}-e2e-latest`);
+function hasOwnJourney(family: string): family is keyof typeof OWN_JOURNEYS {
+  return family in OWN_JOURNEYS;
+}
 
-  describe(`comparison ${contractFile}`, function () {
+function journeyOf(entry: ComparisonCase): Journey {
+  const [family] = entry.id.split(".");
+  return hasOwnJourney(family) ? OWN_JOURNEYS[family] : entry.contract.file;
+}
+
+export function describeComparison(journey: Journey): void {
+  const journeyCases = comparisonSet
+    .parse(cases)
+    .filter((entry) => journeyOf(entry) === journey && entry.access === "edit");
+  const artifactDirectory = path.join(tmpdir(), `zettlr-comparison-${journey}-e2e-latest`);
+
+  describe(`comparison ${journey}`, function () {
     process.env.PLAYWRIGHT_SKIP_NAVIGATION_CHECK = "1";
     let appProcess: ChildProcess | undefined;
     let browser: Browser | undefined;
@@ -330,7 +347,7 @@ export function describeComparison(contractFile: ComparisonCase["contract"]["fil
     let workspace = "";
     let addressLog = "";
     let leafId = "";
-    let openText = contractCases[0].text;
+    let openText = journeyCases[0].text;
     let changedOptions: [string, SettingValue][] = [];
     let pressedModeKeys: string[] = [];
     let openedDocument: string | undefined;
@@ -339,7 +356,7 @@ export function describeComparison(contractFile: ComparisonCase["contract"]["fil
     const screenshots = new Map<string, Buffer>();
 
     before(async function () {
-      const fixture = await createWorkspaceFixture(`zettlr-comparison-${contractFile}-`, {
+      const fixture = await createWorkspaceFixture(`zettlr-comparison-${journey}-`, {
         workspaceSource: TEXTS_DIRECTORY,
         activeDocument: openText,
         config: { editor: { autoSave: "immediately" } },
@@ -444,7 +461,7 @@ export function describeComparison(contractFile: ComparisonCase["contract"]["fil
       await expectState("figures that compile", () => page.locator(PENDING_FIGURE).count(), 0);
     }
 
-    for (const entry of contractCases) {
+    for (const entry of journeyCases) {
       it(entry.id, async function () {
         const page = requireInitialized(editorPage, "The editor page must be initialized");
         await leaveCase(page);

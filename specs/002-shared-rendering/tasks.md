@@ -41,10 +41,10 @@ Budget: 4h
     order = 1
     prerequisites = ["T001"]
     requirements = ["FR-004","FR-090","FR-091"]
-    evidence = {"set":"just test-file test/comparison-set.spec.ts: 9 of 9 pass","app":"just test-file on the packaged app: e2e/comparison-blocks.spec.ts 87 of 87 in 53.6 s, e2e/comparison-links.spec.ts 90 of 90 in 40.4 s, e2e/comparison-text-and-tables.spec.ts 159 of 159 in 55.3 s","repeat":"the three comparison files on the packaged app at 91ab6be3b, with the code of T003, T004, T007 and T010, three lanes at once: 336 of 336 pass in each of three runs","forms":"with a text for each syntax form that the review of the set found absent: 365 of 365 pass on the packaged app"}
+    evidence = {"set":"just test-file test/comparison-set.spec.ts: 9 of 9 pass","app":"just test-file on the packaged app: e2e/comparison-blocks.spec.ts 87 of 87 in 53.6 s, e2e/comparison-links.spec.ts 90 of 90 in 40.4 s, e2e/comparison-text-and-tables.spec.ts 159 of 159 in 55.3 s","repeat":"the three comparison files on the packaged app at 91ab6be3b, with the code of T003, T004, T007 and T010, three lanes at once: 336 of 336 pass in each of three runs","forms":"with a text for each syntax form and a case for each table key that the reviews found absent, just test-file on the packaged app, 373 of 373 pass: comparison-text-and-tables 96 in 46 s, comparison-tables 55 in 30 s, comparison-menu 32 in 26 s, comparison-blocks 67 in 44 s, comparison-diagrams 24 in 51 s, comparison-links 99 in 53 s"}
     goals = []
     description = "Texts and cases of contracts/blocks.md and contracts/links.md, with the open points of the three contracts."
-    acceptance = "e2e comparison-blocks (new), comparison-links (new)"
+    acceptance = "e2e comparison-blocks (new), comparison-links (new), comparison-diagrams (new)"
 
 ### Unit 3: T003
 
@@ -741,7 +741,7 @@ Budget: 3h
 
 Deliverable: Tables and the text menu come from the package, and `markdownEditor` has no option for a renderer.
 
-Inspect: Run the four journeys `e2e/comparison-text-and-tables.spec.ts`, `e2e/comparison-blocks.spec.ts`, `e2e/comparison-links.spec.ts` and `e2e/comparison-checks.spec.ts` with `just test-e2e-file`. Then see that the directory ME/renderers does not exist.
+Inspect: Run each journey `e2e/comparison-*.spec.ts` with `just test-e2e-file`. Then see that the directory ME/renderers does not exist.
 
 Acceptance: `just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 18 hours.
 
