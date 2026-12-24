@@ -15,6 +15,7 @@ const MACRO_TREE = path.resolve("test", "fixtures", "pandoc-macros");
 // The folder of the MathJax of the application. These specs write defaults
 // and load no MathJax, so the folder has no file.
 const MATHJAX_DIRECTORY = path.resolve(os.tmpdir(), "zettlr-export-mathjax");
+const REVEALJS_DIRECTORY = path.resolve(os.tmpdir(), "zettlr-export-revealjs");
 
 const config = {
   export: {
@@ -56,7 +57,7 @@ describe("Declarative export filter chain", function () {
         mathJaxDirectory: MATHJAX_DIRECTORY,
         pandocDirectory: MACRO_TREE,
       },
-      "/revealjs",
+      REVEALJS_DIRECTORY,
     );
 
     // The written defaults must list the declared filter BEFORE the profile's
@@ -100,7 +101,7 @@ describe("The math of an export", function () {
       [],
       directory,
       { mathJaxDirectory: MATHJAX_DIRECTORY, pandocDirectory: MACRO_TREE },
-      "/revealjs",
+      REVEALJS_DIRECTORY,
     );
     return YAML.parse(
       await readFile(path.join(directory, "defaults.yml"), { encoding: "utf8" }),
@@ -133,10 +134,15 @@ describe("The math of an export", function () {
       written.template,
       path.join(MACRO_TREE, "templates", "pandoc_revealjs_template.html"),
     );
-    assert.deepEqual(written.variables, {
-      "mathjax-root": pathToFileURL(MATHJAX_DIRECTORY).href,
-      "mathjax-fonts": pathToFileURL(path.join(MATHJAX_DIRECTORY, "fonts")).href,
-    });
+    assert.deepEqual(
+      written.variables,
+      {
+        "mathjax-root": pathToFileURL(MATHJAX_DIRECTORY).href,
+        "mathjax-fonts": pathToFileURL(path.join(MATHJAX_DIRECTORY, "fonts")).href,
+        "revealjs-url": pathToFileURL(REVEALJS_DIRECTORY).href,
+      },
+      "the deck reads the reveal.js of the application",
+    );
   });
 
   it("gives a LaTeX export the template of ~/.pandoc, and no header and no MathJax", async function () {
@@ -166,7 +172,7 @@ describe("The math of an export", function () {
         [],
         directory,
         { mathJaxDirectory: MATHJAX_DIRECTORY, pandocDirectory: emptyPandocDirectory },
-        "/revealjs",
+        REVEALJS_DIRECTORY,
       ),
       (error: Error) =>
         error.message.includes(
@@ -209,7 +215,7 @@ describe("Export template defaults", function () {
         mathJaxDirectory: MATHJAX_DIRECTORY,
         pandocDirectory: MACRO_TREE,
       },
-      "/revealjs",
+      REVEALJS_DIRECTORY,
     );
     return YAML.parse(
       await readFile(path.join(directory, "defaults.yml"), { encoding: "utf8" }),
