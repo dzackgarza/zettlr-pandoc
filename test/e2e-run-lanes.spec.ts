@@ -1,9 +1,11 @@
 import { strict as assert } from "node:assert";
 import { type SpawnSyncReturns, spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createFixture } from "../e2e/support/electron-app";
 
 const REPOSITORY = path.resolve(__dirname, "..");
 const RUNNER = path.join(REPOSITORY, "e2e", "support", "run-lanes.ts");
@@ -94,6 +96,45 @@ it("has a session bus of the run, and the bus starts no service", function () {
   );
   const names = [...reply.matchAll(/string "([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(names, ["org.freedesktop.DBus"], "the bus starts no service but itself");
+});
+`;
+const ENDED_FILE_DOCUMENT = "The text of the file that did not end.\n";
+const ENDLESS_WITH_FIXTURE_SPEC_SOURCE = `
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "zettlr-does-not-end-e2e-"));
+fs.writeFileSync(path.join(fixture, "document.md"), ${JSON.stringify(ENDED_FILE_DOCUMENT)});
+fs.appendFileSync(path.join(process.env.E2E_RECORD_DIRECTORY, "fixtures.txt"), fixture + "\\n");
+
+it("does not end", function (done) {
+  this.timeout(0);
+  setInterval(() => {}, 1000);
+});
+`;
+const FAILED_HOOK_SCREENSHOT = "the screenshot of the window of the probe";
+const FAILED_HOOK_SPEC_SOURCE = `
+const path = require("node:path");
+const { shutdown, watchRendererEvents } = require(
+  path.join(process.cwd(), "e2e", "support", "electron-app.ts"),
+);
+
+// A window that stands for one of an app: the hook has no app to start.
+const window = {
+  url: () => "probe://the-window-of-the-failed-hook",
+  screenshot: async () => Buffer.from(${JSON.stringify(FAILED_HOOK_SCREENSHOT)}),
+};
+watchRendererEvents([], () => [window]);
+
+describe("a file whose hook fails", function () {
+  before(function () {
+    throw new Error("the hook failed");
+  });
+  after(async function () {
+    await shutdown(undefined, undefined);
+  });
+  it("does not run", function () {});
 });
 `;
 const PASSING_SPEC_SOURCE = `
@@ -342,6 +383,45 @@ it("only one literalXYZ", function () {
     );
     await rm(artifacts, { recursive: true, force: true });
   });
+  it("keeps a screenshot of each window for a hook that failed before a test (#47)", async function () {
+    const file = path.join(directory, "has-a-failed-hook.cjs");
+    await writeFile(file, FAILED_HOOK_SPEC_SOURCE, "utf8");
+    const artifacts = path.join(tmpdir(), "zettlr-has-a-failed-hook.cjs-failures-e2e-latest");
+    await rm(artifacts, { recursive: true, force: true });
+    const run = runLanes([file], 60, 60000);
+    assert.notEqual(run.status, 0, `the run fails: ${run.stdout}${run.stderr}`);
+    assert.equal(
+      await readFile(path.join(artifacts, "failures.txt"), "utf8"),
+      [
+        'test 1: a file whose hook fails "before all" hook for "does not run"',
+        "  failure-1-window-1.png: probe://the-window-of-the-failed-hook",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(
+      await readFile(path.join(artifacts, "failure-1-window-1.png"), "utf8"),
+      FAILED_HOOK_SCREENSHOT,
+    );
+    await rm(artifacts, { recursive: true, force: true });
+  });
+  it("names each fixture of a file in the record of the runner (#47)", async function () {
+    const variable = "E2E_RECORD_DIRECTORY";
+    assert.equal(process.env[variable], undefined, "this suite runs under no lanes runner");
+    process.env[variable] = directory;
+    try {
+      const fixture = await createFixture("zettlr-run-lanes-fixture-", {
+        documentName: "index.md",
+        documentContents: "Text.\n",
+      });
+      assert.equal(
+        await readFile(path.join(directory, "fixtures.txt"), "utf8"),
+        `${fixture.root}\n`,
+      );
+      await rm(fixture.root, { recursive: true, force: true });
+    } finally {
+      delete process.env[variable];
+    }
+  });
   it("gives the files of a run a session bus without services", async function () {
     const file = path.join(directory, "asks-the-session-bus.cjs");
     await writeFile(file, SESSION_BUS_SPEC_SOURCE, "utf8");
@@ -412,6 +492,32 @@ it("only one literalXYZ", function () {
       `the run ends and fails when a file passed its limit (${String(run.error)}): ${run.stdout}${run.stderr}`,
     );
     assert.match(run.stdout, /does-not-end\.cjs \(no end in 2 s\)/);
+  });
+  it("keeps the record and the fixture of a file that it ended at its time limit (#47)", async function () {
+    const file = path.join(directory, "does-not-end-with-a-fixture.cjs");
+    await writeFile(file, ENDLESS_WITH_FIXTURE_SPEC_SOURCE, "utf8");
+    // The directory that the hosted workflow uploads (`check.yml`).
+    const kept = path.join(tmpdir(), "zettlr-does-not-end-with-a-fixture.cjs-runner-e2e-latest");
+    await rm(kept, { recursive: true, force: true });
+    const run = runLanes([file], 15, 60000);
+    assert.equal(run.status, 1, `the run fails (${String(run.error)}): ${run.stdout}${run.stderr}`);
+    const log = await readFile(path.join(kept, "output.log"), "utf8");
+    assert.match(log, /^Result: no end in 15 s$/m, "the record has the outcome");
+    assert.match(
+      log,
+      /^No screenshot: the runner ended the file before a hook of it could take one\.$/m,
+      "the record says why it has no screenshot",
+    );
+    const fixture = /^Fixture kept: fixture-1 \(was (.+)\)$/m.exec(log);
+    assert.ok(fixture !== null, `the record names the fixture that it keeps: ${log}`);
+    assert.equal(
+      await readFile(path.join(kept, "fixture-1", "document.md"), "utf8"),
+      ENDED_FILE_DOCUMENT,
+      "the record has the document of the fixture",
+    );
+    assert.equal(existsSync(fixture[1]), false, "the fixture is not left behind");
+    assert.match(run.stdout, new RegExp(`Record of the failed file: ${kept}`));
+    await rm(kept, { recursive: true, force: true });
   });
   it("ends the file and the display of a runner that SIGKILL ended", async function () {
     const file = path.join(directory, "accepts-and-does-not-end.cjs");
