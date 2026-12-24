@@ -314,8 +314,8 @@ Each entry gives a capability that a task uses, and what provides it. The column
 | T045 | The context of a document: references, bibliographies | T010, T034 |
 | T045 | `wikilink-target`, `wikilink-resolution` and the TikZ source blocks, which the Flowmark context and the TikZ findings import (`source/app/util/flowmark-lint-context.ts:10-11`, `tikz-compiler-findings.ts:1`) | T004 |
 | T066 | `renderReferencePreview`, which the panel of a label calls (ME/autocomplete/at-symbols.ts:129) | T036 |
-| T053 | `editorMenuAccelerator` and `EditorShortcutName`, which the items of **Transform** import (ME/context-menu/transform-items.ts), with `cmShortcutToElectron` below them | Same task |
-| T053 | `getCustomShortcut`, which `editorMenuAccelerator` calls (ME/context-menu/menu-accelerator.ts:45) | T066 |
+| T053 | `editorMenuAccelerator`, which the items of **Transform** import (ME/context-menu/transform-items.ts), with `cmShortcutToElectron` below it | Same task |
+| T053 | `getCustomShortcut`, which `editorMenuAccelerator` calls (ME/context-menu/menu-accelerator.ts:45), and `EditorShortcutName` | T066 |
 | T066 | The user shortcuts in the settings of the package | T007 |
 | T053 | The user shortcuts in the settings of the package | T007 |
 | T050 | The toggle of readability, which ME/commands/editor-commands.ts imports | T016 |

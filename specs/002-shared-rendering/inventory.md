@@ -254,7 +254,7 @@ Layout of the application window (Z/source/win-main/MainEditor.vue:2073-2170) st
 | --- | --- |
 | ME/table-editor/subview.ts:44 to editor-extension-sets | theme of the package |
 | ME/table-editor/context-menu.ts:10, :11, :14 to menu-accelerator, transform-items, copy-paste-cut | They move first (T050, T053) |
-| ME/table-editor/context-menu.ts:12 and ME/keymaps/table-editor.ts:42 to shortcuts | They move first (T053) |
+| ME/table-editor/context-menu.ts:12 and ME/keymaps/table-editor.ts:42 to shortcuts | They move first (T066, T053) |
 | ME/keymaps/table-editor.ts:41 to keymaps/index | `tables.cellBindings` |
 | ME/plugins/default-context-menu.ts:23, :27 to default-menu, annotate-selection | default-menu moves with it (T050); `menus.textItems` |
 | ME/util/configuration.ts:28 to shortcuts | the settings of the package (T007) |
