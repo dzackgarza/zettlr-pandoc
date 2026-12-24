@@ -33,6 +33,7 @@ type EditorContentElement = HTMLElement & { cmTile?: { root: { view: EditorView 
 type SettingValue = z.infer<ReturnType<typeof z.json>>;
 
 const TEXTS_DIRECTORY = path.join(REPO_ROOT, "packages/pandoc-editor/comparison/texts");
+const PENDING_FIGURE = ".tikz-pending";
 const MENU = ".application-menu";
 const REFERENCE_SEARCH = ".reference-search-view";
 const DIALOG_CANCEL = '[role="dialog"] button:text-is("Cancel")';
@@ -437,6 +438,7 @@ export function describeComparison(contractFile: ComparisonCase["contract"]["fil
         await page.waitForTimeout(150);
       }
       await placeCaret(page, 1, 1);
+      await expectState("figures that compile", () => page.locator(PENDING_FIGURE).count(), 0);
     }
 
     for (const entry of contractCases) {
