@@ -14,6 +14,7 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -953,6 +954,99 @@ export async function captureFailedTest(title: string): Promise<void> {
         },
       );
     }
+  }
+}
+
+/** The visible editor of one pane: the file of the active tab and the length of the text. */
+export interface PaneEditor {
+  path: string;
+  length: number;
+}
+
+/**
+ * The visible editor of each pane of a window whose active tab has no
+ * unsaved change. A window without panes (each window but the main one)
+ * has none.
+ */
+export async function paneEditorsOf(page: Page): Promise<PaneEditor[]> {
+  const read = await page.evaluate(() =>
+    Array.from(document.querySelectorAll(".editor-pane")).flatMap((pane) => {
+      const tab = pane.querySelector('div[role="tab"].active:not(.modified)');
+      const content = Array.from(pane.querySelectorAll(".main-editor-wrapper .cm-content")).find(
+        (element) => element.checkVisibility(),
+      );
+      if (tab === null || content === undefined) {
+        return [];
+      }
+      const tile = (
+        content as HTMLElement & {
+          cmTile?: { root?: { view?: { state?: { doc?: { length: number } } } } };
+        }
+      ).cmTile;
+      const length = tile?.root?.view?.state?.doc?.length;
+      return [
+        { path: tab.getAttribute("data-path"), length: length === undefined ? null : length },
+      ];
+    }),
+  );
+  return read.map(({ path: file, length }) => {
+    if (file === null || length === null) {
+      throw new Error(`A pane of ${page.url()} gave no file or no editor text: ${file}, ${length}`);
+    }
+    return { path: file, length };
+  });
+}
+
+/** The files with text whose visible editor has none and no unsaved change, now. */
+async function emptyEditorsNow(): Promise<string[]> {
+  const empty: string[] = [];
+  for (const page of watchedApps.flatMap((app) => app.pages())) {
+    if (page.isClosed()) {
+      continue;
+    }
+    const editors = await paneEditorsOf(page).catch((error: unknown) => {
+      // The window closed between the list and the read: it shows no editor.
+      if (page.isClosed()) {
+        return [] as PaneEditor[];
+      }
+      throw error;
+    });
+    for (const editor of editors) {
+      if (editor.length > 0) {
+        continue;
+      }
+      const size = await stat(editor.path).then(
+        (found) => found.size,
+        (error: NodeJS.ErrnoException) => {
+          // The test removed the file of the tab.
+          if (error.code === "ENOENT") {
+            return 0;
+          }
+          throw error;
+        },
+      );
+      if (size > 0) {
+        empty.push(`${editor.path} (${size} bytes)`);
+      }
+    }
+  }
+  return empty;
+}
+
+/**
+ * The files with text whose visible editor has none and no unsaved change,
+ * in the windows of the apps of the file: the empty buffer of #44. An
+ * editor gets its text a moment after its tab opens, so the read waits up
+ * to 3 s for none.
+ */
+export async function emptyEditorsOfFilesWithText(): Promise<string[]> {
+  const deadline = Date.now() + 3_000;
+  for (;;) {
+    const empty = await emptyEditorsNow();
+    if (empty.length === 0 || Date.now() > deadline) {
+      return empty;
+    }
+    await delay(100);
   }
 }
 

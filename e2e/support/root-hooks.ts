@@ -27,12 +27,17 @@
  *              no test answered it. A file whose test leaves a dialog for
  *              a later test declares it with `leavesNativeDialogs`.
  *
+ *              A test fails too when a visible editor has no text and no
+ *              unsaved change while the file of its tab has text: the
+ *              empty buffer of #44.
+ *
  * END HEADER
  */
 
 import { strict as assert } from "node:assert";
 import {
   captureFailedTest,
+  emptyEditorsOfFilesWithText,
   keepUnansweredDialog,
   preserveUnwrittenFailures,
   unprovokedRendererEventsOfFile,
@@ -68,6 +73,11 @@ afterEach(async function () {
     dialogs.map((dialog) => dialog.title),
     [],
     "a native dialog that no test of this file answered is on the screen after the test",
+  );
+  assert.deepEqual(
+    await emptyEditorsOfFilesWithText(),
+    [],
+    "a visible editor has no text while its file has text, after the test",
   );
 });
 
