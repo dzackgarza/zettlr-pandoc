@@ -168,7 +168,7 @@ export interface MarkdownEditorOptions {
 | documents.labels | ME/autocomplete/at-symbols.ts:71, :73; feed ME/index.ts:1112, :1150. `ReferenceLabel` is `ReferenceCompletionEntry` without the two fields on the Project (Z/source/types/common/references.ts:322-334). |
 | completion.citations | ME/autocomplete/citations.ts:153: the options before the labels in the list for `@`. Cards return an empty list. |
 | completion.label | ME/autocomplete/at-symbols.ts:236-262 (insertion by the status of the Project), :131-146 (button of the panel). On a card each label is insertable, `inserted` does nothing, and the panel has no action (FR-022). |
-| completion.sources | ME/autocomplete/index.ts:180-194 without the source for `@`. Cards return an empty list. |
+| completion.sources | ME/autocomplete/index.ts:154-168 without the source for `@`. Cards return an empty list. |
 | references.open | ME/util/reference-navigation.ts:335-347 |
 | references.showUses | ME/renderers/render-reference-definitions.ts:263; ME/index.ts:459 |
 | references.createLabel | ME/plugins/create-reference-label.ts:64, :508; ME/index.ts:473 |

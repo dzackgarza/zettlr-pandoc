@@ -17,7 +17,7 @@ Task numbers are those of [plan.md](plan.md); T121 to T162 are in the [task list
 
 ## The place of the renderers
 
-**Decision**: every renderer moves into PE, and `markdownEditor()` composes all of them. A host gives fourteen groups of services, and each member is required. The inventory of files is in [inventory.md](inventory.md).
+**Decision**: every renderer moves into PE, and `markdownEditor()` composes all of them. A host gives fifteen groups of services, and each member is required. The inventory of files is in [inventory.md](inventory.md).
 
 **Rationale**: the cause of the present difference is that `markdownEditor()` composes only the standard constructs, and Zettlr adds the others from its own directory. A second renderer in C was the only way to show them there. With one composition and required services, a construct cannot be absent in one app.
 

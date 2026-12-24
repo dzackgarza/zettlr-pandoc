@@ -69,7 +69,7 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | `ME/util/document-text.ts:21` | Document text cache used by the table widget (widget.ts:33). `util/word-count.ts:24` imports it from the package. |
 | `ME/util/links.ts:31` | Link removal and reference lookup. |
 | `ME/util/node-in-selection.ts:30` | Node lookup. `commands/lists.ts:24`, `commands/markdown.ts:25` and `commands/autocorrect.ts:23` import it from the package. |
-| `ME/util/reference-preview.ts:16` | HTML preview of a definition. `autocomplete/at-symbols.ts:68` and `ReferenceSearchView.vue:150` import it from the package. |
+| `ME/util/reference-preview.ts:16` | HTML preview of a definition. `autocomplete/at-symbols.ts:68` calls it, and T066 moves that file into the package. `ReferenceSearchView.vue:150` imports it from the package. |
 | `ME/table-editor/icons/arrows.svg`, `plus.svg` | Strings in the package. The rule at webpack.rules.js:5-8 and :59-64 goes. |
 
 ### 1.2 Files that split
@@ -93,11 +93,12 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | commands/transforms/* (16 files, with support/delimit.ts) | T053 | The menu **Transform** (FR-081). |
 | context-menu/default-menu.ts:43, menu-accelerator.ts (all but `editorMenuAccelerator`) | T050 | Text menu and its items. Source for the labels: Z/source/common/commands/editing-menu-items.ts, which moves with them; Z/source/common/commands/command-registry.ts keeps the Preferences data and imports the defaults of the package. |
 | context-menu/transform-items.ts:36 | T053 | Items of **Transform**. |
-| context-menu/menu-accelerator.ts:41 (`editorMenuAccelerator`), keymaps/shortcuts.ts:25 | T053 | Accelerator of a command: the names of the commands, their default keys, and the shortcut that the settings give. `cmShortcutToElectron` of Z/source/common/util/shortcuts.ts moves with them. Z/source/common/commands/command-registry.ts imports the names and the default keys from the package. |
+| keymaps/shortcuts.ts:25 (`getCustomShortcut`) | T066 | The shortcut that the settings give for a command, with the names and the default keys of `autocomplete-invoke` and `autocomplete-accept` (Z/source/common/commands/command-registry.ts:76-91). |
+| context-menu/menu-accelerator.ts:41 (`editorMenuAccelerator`) | T053 | Accelerator of a command: the names and the default keys of the other commands that the package shows. `cmShortcutToElectron` of Z/source/common/util/shortcuts.ts moves with them. Z/source/common/commands/command-registry.ts imports the names and the default keys from the package. |
 | util/copy-paste-cut.ts:30 | T050 (paste without style), T053 (copy as HTML) | Clipboard commands. Citations come from `citations.render`. |
-| autocomplete/at-symbols.ts:178 | T066 | The options for the labels of references, with the panel that shows the rendered definition (:113-130). ME keeps the append to a Project (:193-228) and the button **Pandoc quick reference…** in the host file. |
+| autocomplete/at-symbols.ts:178 | T066 | The options for the labels of references, with the panel that shows the rendered definition (:113-130). ME keeps the append to a Project (:203-239) and the button **Pandoc quick reference…** in the host file. |
 | autocomplete/completion-presentation.ts:130 | T066 | Icon, source column and panel of an option. The sources that stay import them from the package. |
-| keymaps/index.ts:55, default.ts:178 | T050 | The bindings of the commands of the package, with the user shortcuts of the settings. The application keeps a list of its own bindings (completion, search, panes, quick TeX) and gives them before and after the list of the package, so the present order stays. |
+| keymaps/index.ts:55, default.ts:178 | T050 | The bindings of the commands of the package, with the user shortcuts of the settings. The bindings of the completion list come with T066. The application keeps a list of its own bindings (search, panes, quick TeX) and gives them before and after the list of the package, so the present order stays. |
 | diagnostics/* (3 files), statusbar/diagnostics.ts:22 | T044 | Presentation of the checks (FR-083). |
 | plugins/reference-key-edit-prompt.ts:47 | T040 | Rename offer (FR-026); the dialog stays in the host. |
 | renderers/readability.ts:20 | T016 | Becomes PE/view-mode.ts. |
@@ -106,7 +107,7 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 
 | File in ME | Reason |
 | --- | --- |
-| autocomplete/*, except at-symbols.ts and completion-presentation.ts | Completion while the user types. The options and the panels show plain text and render no source (completion-presentation.ts:130-181 writes each part as text). |
+| autocomplete/*, except at-symbols.ts and completion-presentation.ts | The other sources of the completion. The package composes the list (T066), and these files give it their sources. The options and the panels show plain text and render no source (completion-presentation.ts:130-181 writes each part as text). |
 | commands/autocorrect.ts:41 | Text command that changes the source. |
 | commands/format-document-ipc.ts:34 | Electron IPC of the formatter. |
 | commands/format-document.ts:29 | Text command that changes the source. |
@@ -151,7 +152,8 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | 318-332, 350 | diagnostics and lint gutter | Moves (T044). |
 | 339 | paste and drop | Stays: file import. |
 | 342-346 | `markdownEditor({ …, renderers })` | Becomes `markdownEditor({ host, settings, view, access, language })`. |
-| 347, 377 | TeX knowledge, autocomplete | Stays: text input. |
+| 347 | TeX knowledge | Stays: text input. |
+| 377 | autocomplete | The package composes the list (T066). The sources that stay come through `completion.sources`. |
 | 349 | line numbers | Moves. |
 | 351 | `headingGutter` | Already in the package. The composition of the package adds it. |
 | 353-354, 358 | counts, project info | Stays: status bar. |
@@ -266,4 +268,4 @@ Each consumer of a moved module changes its import path in the same commit, and 
 
 ### 2.4 New dependencies of the package
 
-`@codemirror/lint` (T044), `zod` (T007), `path-browserify` (T004), `dompurify` (Z/package.json:120), `entities` (:121), `lru-cache` (:130), `mermaid` (:133), `underscore` (:150), `yaml` (:157), `@cds/core` (:54). The package uses three icon shapes: ME/plugins/footnote-gutter.ts:27, ME/plugins/text-annotations.ts:138, ME/renderers/render-images.ts:194. It registers them itself; today Z/source/common/modules/window-register/load-icons.ts:15 does that for the application.
+`@codemirror/lint` (T044), `zod` (T007), `path-browserify` (T004), `dompurify` (Z/package.json:120), `entities` (:121), `lru-cache` (:130), `mermaid` (:133), `underscore` (:150), `yaml` (:157), `@cds/core` (:54). The package uses three icon shapes: ME/plugins/footnote-gutter.ts:27, ME/plugins/text-annotations.ts:138, ME/renderers/render-images.ts:194. With T066 it uses also the shapes of the options (ME/autocomplete/completion-presentation.ts:60). It registers them itself; today Z/source/common/modules/window-register/load-icons.ts:15 does that for the application.

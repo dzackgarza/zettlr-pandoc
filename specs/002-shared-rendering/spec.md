@@ -282,7 +282,7 @@ The owner starts the installed card app and has the behaviour of stories 1, 2, 4
 
 | Area | Result |
 | --- | --- |
-| Functional scope | Every construct of the contracts; the exclusions are the window layout of distraction-free mode (FR-047), and the actions that FR-081 and FR-086 name |
+| Functional scope | Every construct of the contracts; the exclusions are the completions that FR-022 keeps in Zettlr, the window layout of distraction-free mode (FR-047), and the actions that FR-081 and FR-086 name |
 | Data | FR-020 names the document. FR-041 and FR-045 name each file and its writer |
 | Interaction states | The contracts give loading, empty and failure states; FR-033, FR-042, FR-050 and FR-055 give those of the card app |
 | Quality attributes | No limit of time or size is requested, and none is set |

@@ -563,7 +563,7 @@ Budget: 4h
 
 ### Unit 32: T066
 
-Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, source/win-main/MainEditor.vue, test/**, docs/agents/**
+Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, source/win-main/MainEditor.vue, source/common/commands/**, source/common/util/shortcuts.ts, test/**, docs/agents/**
 
 Focused preparation: just test-prepare desktop
 
@@ -575,7 +575,7 @@ Budget: 3h
     requirements = ["FR-001","FR-022"]
     evidence = {"pending":"The task is not started."}
     goals = []
-    description = "Completion of the labels: the source for `@`, its panel with the rendered definition, the presentation of the options and the keys of the list; `documents.labels` and group `completion`. Zettlr gives its citations and its other sources."
+    description = "Completion of the labels: the source for `@`, its panel with the rendered definition, the presentation of the options and the keys of the list; `documents.labels` and group `completion`. The lookup of a shortcut in the settings, with the names and the default keys of the commands `autocomplete-invoke` and `autocomplete-accept`. Zettlr gives its citations and its other sources."
     acceptance = "editor-reference-completion, editor-reference-completion-help, editor-reference-completion-project-status, completion-presentation; e2e reference-completion, autocomplete-language-sources"
 
 ### Unit 33: T037
@@ -770,11 +770,11 @@ Budget: 4h
 
 - [ ] T053 id = "T053"
     order = 42
-    prerequisites = ["T004","T007","T035"]
+    prerequisites = ["T004","T007","T035","T066"]
     requirements = ["FR-081"]
     evidence = {"pending":"The task is not started."}
     goals = []
-    description = "The transform commands, the items of **Transform**, and copy as HTML move into PE, with the names, default keys and accelerators of the commands that these items show."
+    description = "The transform commands, the items of **Transform**, and copy as HTML move into PE, with the names, default keys and accelerators of the commands that these items show. They use the lookup of T066."
     acceptance = "each file of the directory test/transform-selected-text, navigation-shortcut-config; e2e preview-citation-failure"
 
 ### Unit 44: T050
@@ -787,7 +787,7 @@ Budget: 4h
 
 - [ ] T050 id = "T050"
     order = 43
-    prerequisites = ["T013","T016","T020","T035","T036","T037","T043","T048","T053","T063"]
+    prerequisites = ["T013","T016","T020","T035","T037","T043","T048","T053","T063"]
     requirements = ["FR-040","FR-080","FR-081","FR-082"]
     evidence = {"pending":"The task is not started."}
     goals = []
