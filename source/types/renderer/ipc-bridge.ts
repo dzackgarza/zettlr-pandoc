@@ -9,12 +9,24 @@ import type {
   AssetsProviderBroadcast,
   AssetsProviderIPCContract,
 } from "source/app/service-providers/assets";
-import type { CiteprocIPCContract } from "source/app/service-providers/citeproc";
+import type {
+  CiteprocIPCContract,
+  CiteprocSyncContract,
+} from "source/app/service-providers/citeproc";
 import type { ApplicationIPCContract } from "source/app/service-providers/commands";
-import type { PasteImageRetrieveDataIPCResponse } from "source/app/service-providers/commands/save-image-from-clipboard";
+import type {
+  PasteImageRetrieveDataIPCResponse,
+  PasteModalResult,
+} from "source/app/service-providers/commands/save-image-from-clipboard";
 import type { TikzEditEvent } from "source/app/service-providers/commands/tikz-edit";
-import type { ConfigProviderBroadcast } from "source/app/service-providers/config";
-import type { OnboardingIPCContract } from "source/app/service-providers/config/onboarding-window";
+import type {
+  ConfigProviderBroadcast,
+  ConfigProviderSyncContract,
+} from "source/app/service-providers/config";
+import type {
+  OnboardingIPCCloseMessage,
+  OnboardingIPCContract,
+} from "source/app/service-providers/config/onboarding-window";
 import type {
   CSSProviderBroadcast,
   CSSProviderIPCContract,
@@ -33,8 +45,15 @@ import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import type { FsalIPCContract } from "source/app/service-providers/fsal/ipc-contract";
 import type { LinkProviderIPCContract } from "source/app/service-providers/links/ipc-contract";
 import type { LogProviderIPCContract } from "source/app/service-providers/log/ipc-contract";
-import type { LRTBroadcast, LRTIPCContract } from "source/app/service-providers/long-running-tasks";
-import type { MenuProviderIPCContract } from "source/app/service-providers/menu/ipc-contract";
+import type {
+  LRTBroadcast,
+  LRTIPCContract,
+  LRTIPCSyncMessage,
+} from "source/app/service-providers/long-running-tasks";
+import type {
+  MenuProviderIPCContract,
+  MenuProviderSendMessage,
+} from "source/app/service-providers/menu/ipc-contract";
 import type { ReferenceProviderIPCContract } from "source/app/service-providers/references";
 import type {
   SearchProviderBroadcast,
@@ -60,6 +79,7 @@ import type {
   RequestDirIPCResponse,
   RequestFilesIPCContract,
   WindowControlsBroadcast,
+  WindowControlsIPCAPI,
 } from "source/app/service-providers/windows";
 import type { SplashStepBroadcast } from "source/app/util/splash-screen";
 import type { I18nIPCResponse } from "source/common/i18n-main";
@@ -86,6 +106,7 @@ import type {
   SAVE_REFUSED_CHANNEL,
   SaveRefusedBroadcast,
 } from "source/types/common/documents";
+import type { EnvironmentInfo } from "source/types/common/environment";
 import type { Cloneable } from "source/types/common/ipc";
 import type { PreferenceNavigationTarget } from "source/types/common/preferences";
 import type { MenuProviderMessage } from "source/types/common/serialized-menu";
@@ -198,8 +219,80 @@ export interface IpcOn {
   ): () => void;
 }
 
+/**
+ * The channels on which a window sends the main process a message and waits
+ * for no answer (`window.ipc.send`), with the arguments of the message. The
+ * table imports each type from the listener of its channel, which registers
+ * through `onSendChannel` or `onceSendChannel`
+ * (`source/app/util/handle-ipc-channel.ts`).
+ */
+export interface IpcSendContracts {
+  "window-controls": [message: WindowControlsIPCAPI];
+  "menu-provider": [message: MenuProviderSendMessage];
+  "lrt-provider": [message: LRTIPCSyncMessage];
+  onboarding: [message: OnboardingIPCCloseMessage];
+  "paste-image-ready": [result: PasteModalResult];
+}
+
+export type IpcSendArgs<C extends keyof IpcSendContracts> = CarriedByIpc<IpcSendContracts>[C];
+
+export interface IpcSend {
+  <C extends keyof IpcSendContracts>(channel: C, ...message: IpcSendArgs<C>): void;
+}
+
+/**
+ * The channels on which a window sends the main process a command and blocks
+ * until it answers (`window.ipc.sendSync`). A command names its request and
+ * its response as an invoke command does; a command with more than one
+ * request names each request with its response. The listener registers
+ * through `onSendSyncChannel`.
+ */
+export interface IpcSendSyncContracts {
+  "config-provider": ConfigProviderSyncContract;
+  "citeproc-provider": CiteprocSyncContract;
+}
+
+/** The channels of `window.ipc.sendSync` that take no message. */
+export interface IpcSendSyncBareContracts {
+  "environment-info": EnvironmentInfo;
+}
+
+/** One call signature for each request of the command K of the channel C. */
+type IpcSendSyncCall<C, K, E> = E extends { request: infer R; response: infer A }
+  ? (channel: C, message: { command: K } & R) => A
+  : never;
+
+/** The call signatures of the commands of the channel C. */
+type IpcSendSyncCalls<C extends keyof IpcSendSyncContracts> = {
+  [K in keyof IpcSendSyncContracts[C] & string]: IpcSendSyncCall<C, K, IpcSendSyncContracts[C][K]>;
+}[keyof IpcSendSyncContracts[C] & string];
+
+/** The call signature of a channel without a message. */
+type IpcSendSyncBareCalls = {
+  [C in keyof IpcSendSyncBareContracts]: (channel: C) => IpcSendSyncBareContracts[C];
+}[keyof IpcSendSyncBareContracts];
+
+/** The overloads that a union of call signatures states. */
+type Overloads<U> = (U extends unknown ? (call: U) => void : never) extends (call: infer I) => void
+  ? I
+  : never;
+
+/**
+ * `window.ipc.sendSync`: one overload for each request of each command, and
+ * one for each channel without a message. The answer of a call has the type
+ * of the response of its request.
+ */
+export type IpcSendSync = Overloads<
+  { [C in keyof IpcSendSyncContracts]: IpcSendSyncCalls<C> }[keyof IpcSendSyncContracts]
+> &
+  Overloads<IpcSendSyncBareCalls>;
+
 declare global {
   type ZettlrIpcOn = IpcOn;
+
+  type ZettlrIpcSend = IpcSend;
+
+  type ZettlrIpcSendSync = IpcSendSync;
 
   type ZettlrIpcInvoke = IpcEmitter<DocumentIpcHandlers>["invoke"] & IpcInvoke;
 }

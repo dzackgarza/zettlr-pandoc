@@ -16,12 +16,12 @@
 
 import { FSWatcher } from "chokidar";
 import CSL from "citeproc";
-import { app, ipcMain } from "electron";
+import { app } from "electron";
 import { constants as FS_CONSTANTS, promises as fs, readFileSync } from "fs";
 import path from "path";
-import { handleInvokeChannel } from "../../util/handle-ipc-channel";
+import { handleInvokeChannel, onSendSyncChannel } from "../../util/handle-ipc-channel";
 import type LogProvider from "../log";
-import ProviderContract, { type IPCMessage } from "../provider-contract";
+import ProviderContract from "../provider-contract";
 
 /**
  * The configuration surface this provider consumes: the update signal, and
@@ -74,18 +74,25 @@ export type CiteprocIPCContract = {
   };
 };
 
-// get-citation-sync rides ipcMain.on/sendSync, not invoke, so it is not part
+// get-citation-sync is a sendSync command (onSendSyncChannel), not invoke, so it is not part
 // of the invoke contract above.
 export type CiteprocSyncCitationResponse =
   | { ok: true; value: string | undefined }
   | { ok: false; error: string };
 
-export type CiteprocProviderIPCAPI =
-  | IPCMessage<CiteprocIPCContract>
-  | {
-      command: "get-citation-sync";
+/**
+ * The `citeproc-provider` command that a window sends and waits for
+ * (`window.ipc.sendSync`): the citation renderer of the editor cannot wait
+ * for a promise.
+ */
+export type CiteprocSyncContract = {
+  "get-citation-sync": {
+    request: {
       payload: { database: CitationDatabase; citations: CiteItem[]; composite: boolean };
     };
+    response: CiteprocSyncCitationResponse;
+  };
+};
 
 // The default style Zettlr ships with
 const DEFAULT_CHICAGO_STYLE = path.join(__dirname, "./assets/csl-styles/chicago-author-date.csl");
@@ -290,28 +297,24 @@ export default class CiteprocProvider extends ProviderContract {
     /**
      * Listen for events coming from the citation renderer of the MarkdownEditor
      */
-    ipcMain.on("citeproc-provider", (event, message: CiteprocProviderIPCAPI) => {
-      const { command, payload } = message;
-      if (command === "get-citation-sync") {
+    onSendSyncChannel("citeproc-provider", {
+      "get-citation-sync": (_event, { payload }): CiteprocSyncCitationResponse => {
         const { database, citations, composite } = payload;
         // This call cannot wait for a read. A window can ask before the
         // documents provider named the bibliography of a new document; the
         // read starts here, and the window draws again when it ends.
         this.startMissingLoads(database);
         try {
-          event.returnValue = {
-            ok: true,
-            value: this.getCitation(database, citations, composite),
-          } satisfies CiteprocSyncCitationResponse;
+          return { ok: true, value: this.getCitation(database, citations, composite) };
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           this._logger.error(
             `[Citeproc Provider] Synchronous citation rendering failed: ${message}`,
             error,
           );
-          event.returnValue = { ok: false, error: message } satisfies CiteprocSyncCitationResponse;
+          return { ok: false, error: message };
         }
-      }
+      },
     });
 
     /**

@@ -21,12 +21,11 @@ import type WindowProvider from "@providers/windows";
 import {
   app,
   BrowserWindow,
-  ipcMain,
   Menu,
   type MenuItemConstructorOptions,
   type WebFrameMain,
 } from "electron";
-import { handleInvokeChannel } from "../../util/handle-ipc-channel";
+import { handleInvokeChannel, onSendChannel } from "../../util/handle-ipc-channel";
 import type CommandProvider from "../commands";
 import type LogProvider from "../log";
 import ProviderContract from "../provider-contract";
@@ -89,7 +88,7 @@ export default class MenuProvider extends ProviderContract {
       });
     }
 
-    ipcMain.on("menu-provider", (event, message) => {
+    onSendChannel("menu-provider", (event, message) => {
       const { command } = message;
 
       if (command === "get-application-menu") {
@@ -98,7 +97,7 @@ export default class MenuProvider extends ProviderContract {
           payload: this.serializableApplicationMenu,
         });
       } else if (command === "get-application-submenu") {
-        const itemID = message.payload as string;
+        const itemID = message.payload;
         const appMenu = Menu.getApplicationMenu();
         if (appMenu === null) {
           // Cannot send submenu: No menu set
@@ -127,7 +126,7 @@ export default class MenuProvider extends ProviderContract {
           },
         });
       } else if (command === "click-menu-item") {
-        const itemID = message.payload as string;
+        const itemID = message.payload;
 
         const appMenu = Menu.getApplicationMenu();
         if (appMenu === null) {

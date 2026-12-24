@@ -31,8 +31,8 @@ export interface SaveImageFromClipboardAPI {
 export interface PasteModalResult {
   targetDir: string;
   name: string;
-  width: string;
-  height: string;
+  width: number;
+  height: number;
 }
 
 /**
@@ -126,8 +126,8 @@ export default class SaveImage extends ZettlrCommand {
     const imagePath = path.join(target.targetDir, targetFile);
 
     let size = image.getSize();
-    let resizeWidth = parseInt(target.width);
-    let resizeHeight = parseInt(target.height);
+    let resizeWidth = Math.trunc(target.width);
+    let resizeHeight = Math.trunc(target.height);
     let shouldResizeWidth = resizeWidth > 0 && resizeWidth !== size.width;
     let shouldResizeHeight = resizeHeight > 0 && resizeHeight !== size.height;
 

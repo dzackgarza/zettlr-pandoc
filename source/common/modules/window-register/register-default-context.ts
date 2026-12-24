@@ -64,6 +64,13 @@ export default function registerDefaultContextMenu(): void {
   });
 }
 
+/** The edit actions of the menu: each is a command of the window-controls channel. */
+const EDIT_COMMANDS = ["cut", "copy", "paste", "selectAll"] as const;
+
+function isEditCommand(id: string): id is (typeof EDIT_COMMANDS)[number] {
+  return EDIT_COMMANDS.some((command) => command === id);
+}
+
 function displayContextMenu(posX: number, posY: number, target: HTMLInputElement): void {
   // First build the menu
   const items: AnyMenuItem[] = [
@@ -100,7 +107,11 @@ function displayContextMenu(posX: number, posY: number, target: HTMLInputElement
 
   const point: Point = { x: posX, y: posY };
   currentCallback = showPopupMenu(point, items, (clickedID: string) => {
-    // In this easy instance, we can simply send the ID to main ...
+    // The id of an item of this menu is the window-controls command of its
+    // edit action.
+    if (!isEditCommand(clickedID)) {
+      throw new Error(`The context menu of a text field has no item ${clickedID}.`);
+    }
     ipcRenderer.send("window-controls", { command: clickedID });
     // ... and re-focus the input
     target.focus();

@@ -43,9 +43,7 @@ const UPDATES_PAGE = 2;
 const WRITING_MARKDOWN_PAGE = 4;
 
 function readConfig(page: Page): Promise<ConfigOptions> {
-  return page.evaluate(() =>
-    window.ipc.sendSync<ConfigOptions>("config-provider", { command: "get-config" }),
-  );
+  return page.evaluate(() => window.ipc.sendSync("config-provider", { command: "get-config" }));
 }
 
 /** A screenshot after the transitions of the controls (0.4 s) end. */

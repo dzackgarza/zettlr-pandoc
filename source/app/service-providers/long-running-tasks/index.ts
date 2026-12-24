@@ -69,17 +69,18 @@
  * END HEADER
  */
 
-import { ipcMain } from "electron";
-import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
+import { handleInvokeChannel, onSendChannel } from "source/app/util/handle-ipc-channel";
 import broadcastIPCMessage from "source/common/util/broadcast-ipc-message";
 import { v4 as uuid } from "uuid";
 import type LogProvider from "../log";
 import ProviderContract, { type IPCAPI } from "../provider-contract";
 import { LongRunningTask, type LRT_JSON, TaskStatus } from "./task";
 
+/**
+ * An `lrt-provider` message that a window sends and waits for no answer
+ * (`window.ipc.send`). `get-tasks` and `delete-task` are invoke commands.
+ */
 export type LRTIPCSyncMessage = IPCAPI<{
-  // Retrieve all tasks from main
-  "get-tasks": unknown;
   // Abort the provided task
   "abort-task": { id: string };
   // The user initiates an interaction with the task
@@ -118,7 +119,7 @@ export default class LongRunningTaskProvider extends ProviderContract {
     super();
     this.tasks = [];
 
-    ipcMain.on("lrt-provider", (event, message: LRTIPCSyncMessage) => {
+    onSendChannel("lrt-provider", (_event, message) => {
       if (message.command === "abort-task") {
         const task = this.tasks.find((t) => t.id === message.payload.id);
 
@@ -142,7 +143,7 @@ export default class LongRunningTaskProvider extends ProviderContract {
       }
     });
 
-    // abort-task and interact-task are sent, not invoked (ipcMain.on above).
+    // abort-task and interact-task are sent, not invoked (onSendChannel above).
     handleInvokeChannel("lrt-provider", {
       "get-tasks": () => this.tasks.map((task) => task.toJSON()),
       "delete-task": (_event, { payload }) => this.deleteTask(payload.id),
