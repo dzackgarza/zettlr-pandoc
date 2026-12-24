@@ -105,11 +105,32 @@ function locate(page: Page, target: ComparisonTarget): Locator {
   return page.locator(target.css);
 }
 
-async function pointAt(page: Page, target: ComparisonTarget): Promise<void> {
+async function hoverTarget(page: Page, target: ComparisonTarget): Promise<void> {
   if ("text" in target) {
     await hoverText(page, target.text);
   } else {
     await locate(page, target).filter({ visible: true }).first().hover();
+  }
+}
+
+/**
+ * The first hover scrolls to the target, and the lines that come into view load
+ * their images. An image that loads moves the lines below it, so the pointer goes
+ * to the target again after the images have their size.
+ */
+async function pointAt(page: Page, target: ComparisonTarget): Promise<void> {
+  await hoverTarget(page, target);
+  const loading = await page
+    .locator(".cm-content img")
+    .evaluateAll((images: HTMLImageElement[]) => images.filter((image) => !image.complete).length);
+  if (loading > 0) {
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll<HTMLImageElement>(".cm-content img")].every(
+        (image) => image.complete,
+      ),
+    );
+    await nextFrames(page);
+    await hoverTarget(page, target);
   }
 }
 
