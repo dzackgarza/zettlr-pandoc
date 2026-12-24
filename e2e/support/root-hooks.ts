@@ -13,7 +13,9 @@
  *              line in a spec.
  *
  *              A failed test gets a screenshot of each open window, which
- *              the artifacts of the file keep; a file that keeps no
+ *              the artifacts of the file keep, and so does a hook that
+ *              failed before a test (`shutdown` takes it, while the windows
+ *              are open); a file that keeps no
  *              artifacts itself gets a directory for them. A file fails when a window
  *              of an app that it started reported an error that no test
  *              of the file provokes: a console error, an uncaught
@@ -28,20 +30,26 @@ import {
   captureFailedTest,
   preserveUnwrittenFailures,
   unprovokedRendererEventsOfFile,
+  watchHooksOf,
 } from "./electron-app";
 
-/** The spec file of the tests that ran; mocha gives each test its file. */
+/** The spec file whose tests and suites the root suite has. */
 let specFile: string | undefined;
+
+before(function () {
+  const root = this.test?.parent;
+  assert.ok(root !== undefined, "the hook of the root suite has its suite");
+  watchHooksOf(root);
+  // This file adds hooks only, so each test and each suite of the root
+  // suite is of the spec file. A hook that fails before a test leaves no
+  // test to ask for its file.
+  specFile = [...root.tests, ...root.suites].find((entry) => entry.file !== undefined)?.file;
+  assert.ok(specFile !== undefined, "a test or a suite of the root suite names the spec file");
+});
 
 afterEach(async function () {
   const test = this.currentTest;
-  if (test === undefined) {
-    return;
-  }
-  if (test.file !== undefined) {
-    specFile = test.file;
-  }
-  if (test.state === "failed") {
+  if (test?.state === "failed") {
     await captureFailedTest(test.fullTitle());
   }
 });
