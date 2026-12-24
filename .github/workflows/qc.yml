@@ -27,6 +27,8 @@ jobs:
     with:
       tier: ${{ github.event_name == 'schedule' && 'ambient' || 'test-ci' }}
       profile: "bun"
+      # A failing test or syntax check fails the run; the debt findings are reported only.
+      enforcement: correctness
       setup_recipe: "setup-ci"
       infra_ref: "main"
       setup_cache_paths: |

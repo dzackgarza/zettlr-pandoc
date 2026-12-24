@@ -166,14 +166,6 @@ function uncachedTikzcd(body: string): string {
   return `\\begin{tikzcd}\n% ${randomBytes(8).toString("hex")}\n${body}\n\\end{tikzcd}`;
 }
 
-function filterProcessPids(): number[] {
-  const found = spawnSync("pgrep", ["-f", "lua-filter.*tikzcd\\.lua"], { encoding: "utf8" });
-  return found.stdout
-    .split("\n")
-    .map((line) => Number(line.trim()))
-    .filter((pid) => Number.isInteger(pid) && pid > 0);
-}
-
 type ChannelMessage = Parameters<Parameters<typeof subscribe>[1]>[0];
 
 async function startedProcesses(work: () => Promise<void>): Promise<string[][]> {
@@ -216,6 +208,7 @@ async function enterOwnTemporaryDirectory(): Promise<OwnTemporaryDirectory> {
 interface MarkedProcess {
   pid: number;
   command: string;
+  line: string;
 }
 
 function processesWithMarker(marker: string): MarkedProcess[] {
@@ -227,9 +220,19 @@ function processesWithMarker(marker: string): MarkedProcess[] {
   return listed.stdout
     .split("\n")
     .filter((line) => line.includes(marker))
-    .map((line) => line.trim().split(/\s+/))
-    .filter(([, state]) => !state.startsWith("Z"))
-    .map(([pid, , command]) => ({ pid: Number(pid), command: path.basename(command) }));
+    .map((line) => ({ line, fields: line.trim().split(/\s+/) }))
+    .filter(({ fields: [, state] }) => !state.startsWith("Z"))
+    .map(({ line, fields: [pid, , command] }) => ({
+      pid: Number(pid),
+      command: path.basename(command),
+      line,
+    }));
+}
+
+function filterProcessPids(marker: string): number[] {
+  return processesWithMarker(marker)
+    .filter((found) => /lua-filter.*tikzcd\.lua/.test(found.line))
+    .map((found) => found.pid);
 }
 
 function commandsWithMarker(marker: string): string[] {
@@ -1328,7 +1331,10 @@ describe("TikZ render service (issue #14)", function () {
 
     const temporary = await enterOwnTemporaryDirectory();
     try {
-      const runningBefore = new Set(filterProcessPids());
+      // Other workers of the suite run the same filter: only the processes of
+      // this render carry the marker.
+      const marker = `ZETTLR_TIKZ_SIGNAL_PROOF=${randomBytes(8).toString("hex")}`;
+      const [markerName, markerValue] = marker.split("=");
       const pending = renderTikz(
         {
           source: uncachedTikzcd("A \\arrow[r] & B"),
@@ -1341,25 +1347,24 @@ describe("TikZ render service (issue #14)", function () {
           timeoutMs: TIME_LIMIT_MS,
           templatePath: TIKZ_TEMPLATE,
           cacheDir,
-          env: process.env,
+          env: { ...process.env, [markerName]: markerValue },
         },
         "preview",
       );
 
-      let signalled = 0;
-      for (let round = 0; round < 2000 && signalled === 0; round++) {
-        for (const pid of filterProcessPids().filter((pid) => !runningBefore.has(pid))) {
-          process.kill(pid, "SIGTERM");
-          signalled++;
-        }
-        if (signalled === 0) {
+      // The first process is the one that the render started; a child of it can end with it.
+      let started: number | undefined;
+      for (let round = 0; round < 2000 && started === undefined; round++) {
+        [started] = filterProcessPids(marker);
+        if (started === undefined) {
           await new Promise((resolve) => setTimeout(resolve, 10));
         }
       }
       assert.ok(
-        signalled > 0,
+        started !== undefined,
         "the render must actually spawn a pandoc process for this proof to mean anything",
       );
+      process.kill(started, "SIGTERM");
 
       const result = await pending;
 

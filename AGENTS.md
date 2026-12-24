@@ -393,7 +393,7 @@ gh api graphql -f query='query { repository(owner:"dzackgarza", name:"zettlr-pan
 
 `thread-resolution` is red while any thread is unresolved, so a red `thread-resolution` says the triage loop has not been run. Triage every substantive thread through `pr-feedback-triage`: a disposition and its evidence on the thread itself, a commit behind any accepted finding, and no thread resolved on intent. Policy findings (`POLICY.FAIL_OPEN`, `POLICY.NO_ERROR_DISCARD`, `POLICY.RUNTIME_DEFAULT`, `POLICY.NO_HIDDEN_CONFIG`, `POLICY.NO_TYPE_ESCAPE`) are the global bridge-burning rules; they are not style notes and they are not waivable by a sentence in the PR body.
 
-The local commit hook exempts this fork from verification. The hosted check `Unit Tests / Lint` passes when the jobs `unit` and `e2e` passed; each `e2e` shard builds the packaged app and runs its part of the assembled-app suite on it ([§13](docs/agents/e2e-runs.md)). Neither a clean commit nor a green local run is evidence about the PR; the run over the branch head is.
+The local commit hook exempts this fork from verification. The hosted check `Unit Tests / Lint` passes when the jobs `unit` and `e2e` passed; `e2e` builds the packaged app and runs the journeys of the P1 stories on it, and the complete assembled-app suite runs daily and before a build of installers ([§13](docs/agents/e2e-runs.md)). Neither a clean commit nor a green local run is evidence about the PR; the run over the branch head is.
 
 ## When Acting on Review Feedback
 
