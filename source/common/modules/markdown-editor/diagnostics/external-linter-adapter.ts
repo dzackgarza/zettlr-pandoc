@@ -11,8 +11,14 @@
  * carries the cause.
  */
 
-import { type Action, type Diagnostic, linter } from "@codemirror/lint";
-import { type Extension, StateEffect } from "@codemirror/state";
+import {
+  type Action,
+  type Diagnostic,
+  forEachDiagnostic,
+  linter,
+  setDiagnosticsEffect,
+} from "@codemirror/lint";
+import { type EditorState, type Extension, StateEffect, type Transaction } from "@codemirror/state";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import type {
   ExternalDiagnostic,
@@ -94,6 +100,76 @@ export function externalDiagnosticToCodeMirror<Context, Metadata>(
   };
 }
 
+/** The diagnostics of a state that cover the range of a lint tooltip. */
+function diagnosticsOver(state: EditorState, from: number, to: number): Set<Diagnostic> {
+  const found = new Set<Diagnostic>();
+  forEachDiagnostic(state, (diagnostic, start, end) => {
+    if (start <= from && end >= to) {
+      found.add(diagnostic);
+    }
+  });
+  return found;
+}
+
+/**
+ * Whether a transaction sets the diagnostics again and leaves the ones of a
+ * lint tooltip as they are: the tooltip between `from` and `to` shows the
+ * same diagnostic objects before and after it.
+ *
+ * CodeMirror runs each linter of the editor in one run and sets the
+ * diagnostics when the last one answers. It does not wait for a late one:
+ * 200 ms after an answer it sets the diagnostics that it has, and sets them
+ * again when the next linter answers (`batchResults` of @codemirror/lint).
+ * The diagnostics of a linter that answered are the same objects in each of
+ * these sets. A diagnostic of a new run is a new object.
+ */
+export function keepsDiagnosticsOf(transaction: Transaction, from: number, to: number): boolean {
+  if (transaction.docChanged) {
+    return false;
+  }
+  if (!transaction.effects.some((effect) => effect.is(setDiagnosticsEffect))) {
+    return false;
+  }
+  const before = diagnosticsOver(transaction.startState, from, to);
+  const after = diagnosticsOver(transaction.state, from, to);
+  if (before.size === 0 || before.size !== after.size) {
+    return false;
+  }
+  for (const diagnostic of before) {
+    if (!after.has(diagnostic)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+type HideLintTooltip = NonNullable<ExternalLinterPresentationConfig["hideOn"]>;
+
+/**
+ * When the tooltip of a lint mark goes away. CodeMirror hides it on each
+ * transaction that sets diagnostics, also when the diagnostics of the
+ * tooltip stay: a pointer that rests on a mark then lost its tooltip when a
+ * late linter answered, and no tooltip came back before the pointer moved
+ * (#229). A tooltip whose diagnostics stay (`keepsDiagnosticsOf`) stays,
+ * with its actions: they find their diagnostic by its object. A linter that
+ * asks for the tooltip to go away (`hideOn` of its configuration) is
+ * obeyed; each other transaction has the behavior of CodeMirror.
+ */
+export function lintTooltipHideOn(ofLinter: HideLintTooltip | undefined): HideLintTooltip {
+  return (transaction, from, to) => {
+    if (ofLinter !== undefined) {
+      const asked = ofLinter(transaction, from, to);
+      if (asked !== null) {
+        return asked;
+      }
+    }
+    if (keepsDiagnosticsOf(transaction, from, to)) {
+      return false;
+    }
+    return null;
+  };
+}
+
 export function externalLinterExtension<Context, Metadata = undefined>(
   adapter: ExternalLinterAdapter<Context, Metadata>,
 ): Extension {
@@ -123,6 +199,7 @@ export function externalLinterExtension<Context, Metadata = undefined>(
     {
       ...adapter.config,
       needsRefresh: (update) => asksForLint(update) || needsRefresh?.(update) === true,
+      hideOn: lintTooltipHideOn(adapter.config?.hideOn),
     },
   );
 }
