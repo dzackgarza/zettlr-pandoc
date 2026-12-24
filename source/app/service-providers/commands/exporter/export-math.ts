@@ -45,7 +45,7 @@ export interface ExportMath {
 }
 
 /** The variables of a defaults file, as a record. */
-function variablesOf(defaults: Record<string, unknown>): Record<string, unknown> {
+export function variablesOf(defaults: Record<string, unknown>): Record<string, unknown> {
   const variables = defaults.variables;
   if (variables === undefined) {
     return {};

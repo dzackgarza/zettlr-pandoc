@@ -22,7 +22,10 @@ import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ZIP from "adm-zip";
-import AssetsProvider, { BUNDLED_EXPORT_MATHJAX } from "source/app/service-providers/assets";
+import AssetsProvider, {
+  BUNDLED_EXPORT_MATHJAX,
+  BUNDLED_EXPORT_REVEALJS,
+} from "source/app/service-providers/assets";
 import makeImport from "source/app/service-providers/commands/importer";
 import ConfigProvider from "source/app/service-providers/config";
 import type FSAL from "source/app/service-providers/fsal";
@@ -92,6 +95,7 @@ describe("File import", function () {
       log,
       new ConfigProvider(log, [path.resolve("static", "lang")], unexpectedStoreWriteFailure),
       BUNDLED_EXPORT_MATHJAX,
+      BUNDLED_EXPORT_REVEALJS,
     );
     fsal = await bootFsal(root);
   });

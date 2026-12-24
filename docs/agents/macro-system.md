@@ -138,6 +138,35 @@
   packaged app, with a macro of `~/.pandoc`), `test/export-math.spec.ts`
   (real Pandoc, the real templates, Chromium; the macro map and the places
   of each HTML writer of the list; pdflatex on a Beamer and a PDF export).
+- **A page of a file starts no speech worker.** The menu of MathJax 4
+  sets `enableSpeech` and `enableBraille` from its own settings
+  (`ui/menu/MenuHandler.js`), so these two options of a configuration have
+  no effect; each of them starts the speech worker, a blob that imports
+  `sre/speech-worker.js`. A browser refuses that script to a page that it
+  read from a file (Chromium: `Failed to execute 'importScripts'`). The
+  `startup.ready` function of `mathjax-config.html` and of the reveal.js
+  template sets `menuOptions.settings.speech` and `.braille` to `false`
+  for MathJax 4 on a page of a file. It does not set them for MathJax 3,
+  which warns about a setting that it does not know, nor for a page of a
+  server, where the worker loads. Proof: `test/export-math.spec.ts` and
+  `e2e/html-export-packaged.spec.ts` (the page and the deck start no
+  worker and have no error).
+- **Deck export:** the reveal.js template reads reveal.js, its styles, its
+  themes and its plugins under the Pandoc variable `revealjs-url`; without
+  it Pandoc names a server, and an export that embeds its resources reads
+  reveal.js from the network while it exports. The application brings
+  reveal.js as it brings MathJax: `scripts/export-revealjs.js` names the
+  files (`dist` and `plugin` of the package), webpack copies them to
+  `.webpack/main/assets/revealjs`, the package keeps that folder in
+  `app.asar.unpacked` (`BUNDLED_EXPORT_REVEALJS`,
+  `AssetsProvider.exportRevealJsDirectory`), and `setRevealJsPlace`
+  (`exporter/export-revealjs.ts`) gives a `revealjs` export the folder as
+  `revealjs-url`. The shipped profile embeds its resources, so the deck
+  holds reveal.js; it loads MathJax from the folder of the application at
+  run time, as an HTML page does. Proof:
+  `e2e/html-export-packaged.spec.ts` (the Reveal.js row of the launcher in
+  the packaged app; the deck with each request to another machine
+  refused), `test/export-math.spec.ts` (real Pandoc, Chromium).
 - **TeX export:** `research_draft.tex` loads the style of the macro tree, as
   it does for the PDF recipe. The exported `.tex` file needs the styles of
   `~/.pandoc` on the path of TeX. The MathJax projection is for MathJax

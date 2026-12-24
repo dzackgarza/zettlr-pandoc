@@ -56,6 +56,7 @@ describe("Declarative export filter chain", function () {
         mathJaxDirectory: MATHJAX_DIRECTORY,
         pandocDirectory: MACRO_TREE,
       },
+      "/revealjs",
     );
 
     // The written defaults must list the declared filter BEFORE the profile's
@@ -99,6 +100,7 @@ describe("The math of an export", function () {
       [],
       directory,
       { mathJaxDirectory: MATHJAX_DIRECTORY, pandocDirectory: MACRO_TREE },
+      "/revealjs",
     );
     return YAML.parse(
       await readFile(path.join(directory, "defaults.yml"), { encoding: "utf8" }),
@@ -164,6 +166,7 @@ describe("The math of an export", function () {
         [],
         directory,
         { mathJaxDirectory: MATHJAX_DIRECTORY, pandocDirectory: emptyPandocDirectory },
+        "/revealjs",
       ),
       (error: Error) =>
         error.message.includes(
@@ -206,6 +209,7 @@ describe("Export template defaults", function () {
         mathJaxDirectory: MATHJAX_DIRECTORY,
         pandocDirectory: MACRO_TREE,
       },
+      "/revealjs",
     );
     return YAML.parse(
       await readFile(path.join(directory, "defaults.yml"), { encoding: "utf8" }),
