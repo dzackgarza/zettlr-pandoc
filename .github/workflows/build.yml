@@ -77,7 +77,8 @@ concurrency:
 # releases on all three supported platforms, and a last one, which will
 # create the release draft.
 jobs:
-  # First, ensure that nothing breaks before attempting to build
+  # The checks run at the same time as the builds. prepare_release needs both, so
+  # a failed check publishes nothing.
   preflight:
     name: "Preflight"
     uses: ./.github/workflows/check.yml
@@ -120,7 +121,7 @@ jobs:
     name: Windows (x86_64)
     env:
       npm_config_arch: x64
-    needs: [preflight, verify_version]
+    needs: verify_version
     runs-on: windows-latest
     steps:
       - name: Checkout branch ${{ github.ref_name }}
@@ -177,7 +178,7 @@ jobs:
     name: macOS (x86_64)
     env:
       npm_config_arch: x64
-    needs: [preflight, verify_version]
+    needs: verify_version
     runs-on: macos-latest
     steps:
       # Check out master for a regular release, or develop branch for a nightly
@@ -232,7 +233,7 @@ jobs:
     name: macOS (arm64)
     env:
       npm_config_arch: arm64
-    needs: [preflight, verify_version]
+    needs: verify_version
     runs-on: macos-latest
     steps:
       - name: Checkout branch ${{ github.ref_name }}
@@ -293,7 +294,7 @@ jobs:
       npm_config_arch: x64
       CC: zig cc -target x86_64-linux-gnu
       CXX: zig c++ -target x86_64-linux-gnu
-    needs: [preflight, verify_version]
+    needs: verify_version
     runs-on: ubuntu-22.04
     steps:
       # Check out master for a regular release, or develop branch for a nightly
@@ -348,7 +349,7 @@ jobs:
       npm_config_arch: arm64
       CC: zig cc -target aarch64-linux-gnu
       CXX: zig c++ -target aarch64-linux-gnu
-    needs: [preflight, verify_version]
+    needs: verify_version
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout branch ${{ github.ref_name }}
@@ -404,8 +405,9 @@ jobs:
   # a release draft.
   prepare_release:
     name: Prepare release draft
-    # Make sure (and wait until) the builds have succeeded
+    # Make sure (and wait until) the checks and the builds have succeeded
     needs:
+      - preflight
       - build_win_x64
       # - build_win_arm64 # DEBUG: Disable win arm for now
       - build_macos_x64
