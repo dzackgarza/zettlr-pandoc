@@ -86,11 +86,11 @@ Paths: specs/002-shared-rendering/plan.md
 
 Budget: 1h
 
-- [ ] T065 id = "T065"
+- [x] T065 id = "T065"
     order = 4
     prerequisites = []
     requirements = ["FR-003"]
-    evidence = {"pending":"The task is not started."}
+    evidence = {"commit":"math-flashcards 15995aa5f, with the corrections up to 91b326197, is on main","install":"one just install at math-flashcards 02685a1f4 passes: 51 records in its test-history, 20261224T162940.896097Z-boundaries to 20261224T165501.508566Z-installed-study"}
     goals = []
     description = "Card milestone 1.0 is delivered: [milestone 1.0](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app, which delivers its [issue 13](https://github.com/dzackgarza/math-flashcards/issues/13)."
     acceptance = "The commit of card milestone 1.0 is on `main` of the card app, and the record of its `just install` shows that it passed."
