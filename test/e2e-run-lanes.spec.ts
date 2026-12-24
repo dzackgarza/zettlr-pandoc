@@ -218,6 +218,23 @@ it("passes while a native dialog is on the screen", async function () {
 });
 `;
 }
+// A window that stands for the main window of an app: one pane whose tab
+// names the file and whose visible editor has the text of the given length.
+function paneEditorSpecSource(file: string, length: number): string {
+  return `
+const path = require("node:path");
+const { watchRendererEvents } = require(path.join(process.cwd(), "e2e", "support", "electron-app.ts"));
+
+const window = {
+  isClosed: () => false,
+  url: () => "probe://the-main-window",
+  evaluate: async () => [{ path: ${JSON.stringify(file)}, length: ${length} }],
+};
+watchRendererEvents([], () => [window]);
+
+it("passes", function () {});
+`;
+}
 async function connectOutcome(socketPath: string): Promise<string> {
   const client = connect(socketPath);
   const outcome = await new Promise<string>((resolve) => {
@@ -569,6 +586,32 @@ it("only one literalXYZ", function () {
     await writeFile(main, BOX_MAIN_SOURCE, "utf8");
     await writeFile(file, boxSpecSource(main, `leavesNativeDialogs(/^${BOX_TITLE}$/);`), "utf8");
     const run = runLanes([file], 60, 80000);
+    assert.equal(run.status, 0, `the run passes: ${run.stdout}${run.stderr}`);
+  });
+  it("fails a test after which an editor is empty while its file has text (#44, #47)", async function () {
+    const document = path.join(directory, "has-text.md");
+    const file = path.join(directory, "shows-an-empty-editor.cjs");
+    await writeFile(document, "# A file with text\n", "utf8");
+    await writeFile(file, paneEditorSpecSource(document, 0), "utf8");
+    const run = runLanes([file], 60, 60000);
+    assert.notEqual(run.status, 0, `the run fails: ${run.stdout}${run.stderr}`);
+    assert.match(run.stdout, /1 passing/, "the test of the file passed");
+    assert.ok(
+      run.stdout.includes("a visible editor has no text while its file has text"),
+      `the run names the gate: ${run.stdout}`,
+    );
+    assert.ok(run.stdout.includes(document), `the run names the file: ${run.stdout}`);
+  });
+  it("passes a file whose editors show the text of their files, or the nothing of an empty file (#47)", async function () {
+    const document = path.join(directory, "has-text.md");
+    const empty = path.join(directory, "has-no-text.md");
+    const shown = path.join(directory, "shows-the-text.cjs");
+    const nothing = path.join(directory, "shows-an-empty-file.cjs");
+    await writeFile(document, "# A file with text\n", "utf8");
+    await writeFile(empty, "", "utf8");
+    await writeFile(shown, paneEditorSpecSource(document, 19), "utf8");
+    await writeFile(nothing, paneEditorSpecSource(empty, 0), "utf8");
+    const run = runLanes([shown, nothing], 60, 60000);
     assert.equal(run.status, 0, `the run passes: ${run.stdout}${run.stderr}`);
   });
   it("names each fixture of a file in the record of the runner (#47)", async function () {
