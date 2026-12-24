@@ -35,7 +35,7 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | `ME/renderers/index.ts:112` | Composition and preview/raw switch (renderCompartment :34, configureRenderers :53-78, modeSwitcher :84-103). It becomes the inside of `markdownEditor()`; the option `renderers` goes. |
 | `ME/renderers/render-citations.ts:46` | Citation widget, render cache and data revision (:38-140, :285-312). IPC :56-59, :113 and the synchronous call :249 become `citations`. |
 | `ME/renderers/render-iframes.ts:142` | Placeholder with the two buttons and the frame. The allow-list read and write (:82-84, :106) become `frames`. |
-| `ME/renderers/render-images.ts:316` | Image widget, caption edit, size, `.tikz` images (:83-169, :245-314). Open action :176-192 becomes `images.open`; URL resolution :26-28 becomes `images.load`. |
+| `ME/renderers/render-images.ts:316` | Image widget, caption edit, size, `.tikz` images (:83-169, :245-314). Open action :176-192 becomes `images.open`; URL resolution :26-28 becomes `images.source`. |
 | `ME/renderers/render-mermaid.ts:162` | Diagram widget. Dark mode is read from the rendering configuration of the view in place of `window.config` (:36-45). |
 | `ME/renderers/render-pandoc-attributes.ts:107` | Attribute block decoration. |
 | `ME/renderers/render-pandoc-div-span.ts:649` | Fenced div and span widgets. Equation in a title (:204) goes through `math`. |
@@ -91,10 +91,11 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | commands/markdown.ts, lists.ts, footnotes.ts | T050 | Commands that the text menu and the card keys run (FR-081, FR-040). |
 | commands/editor-commands.ts:71 | T050 | Splits: the commands of the package move; the application adds its own. |
 | commands/transforms/* (16 files, with support/delimit.ts) | T053 | The menu **Transform** (FR-081). |
-| context-menu/default-menu.ts:43, menu-accelerator.ts:41 | T050 | Text menu and accelerators. Source for the labels: Z/source/common/commands/editing-menu-items.ts, which moves with them; Z/source/common/commands/command-registry.ts keeps the Preferences data and imports the defaults of the package. |
+| context-menu/default-menu.ts:43, menu-accelerator.ts (all but `editorMenuAccelerator`) | T050 | Text menu and its items. Source for the labels: Z/source/common/commands/editing-menu-items.ts, which moves with them; Z/source/common/commands/command-registry.ts keeps the Preferences data and imports the defaults of the package. |
 | context-menu/transform-items.ts:36 | T053 | Items of **Transform**. |
+| context-menu/menu-accelerator.ts:41 (`editorMenuAccelerator`), keymaps/shortcuts.ts:25 | T053 | Accelerator of a command: the names of the commands, their default keys, and the shortcut that the settings give. `cmShortcutToElectron` of Z/source/common/util/shortcuts.ts moves with them. Z/source/common/commands/command-registry.ts imports the names and the default keys from the package. |
 | util/copy-paste-cut.ts:30 | T050 (paste without style), T053 (copy as HTML) | Clipboard commands. Citations come from `citations.render`. |
-| keymaps/shortcuts.ts:25, index.ts:55, default.ts:178 | T050 | The bindings of the commands of the package, with the user shortcuts of the settings. The application keeps a list of its own bindings (completion, search, panes, quick TeX) and gives them before and after the list of the package, so the present order stays. |
+| keymaps/index.ts:55, default.ts:178 | T050 | The bindings of the commands of the package, with the user shortcuts of the settings. The application keeps a list of its own bindings (completion, search, panes, quick TeX) and gives them before and after the list of the package, so the present order stays. |
 | diagnostics/* (3 files), statusbar/diagnostics.ts:22 | T044 | Presentation of the checks (FR-083). |
 | plugins/reference-key-edit-prompt.ts:47 | T040 | Rename offer (FR-026); the dialog stays in the host. |
 | renderers/readability.ts:20 | T016 | Becomes PE/view-mode.ts. |
@@ -191,7 +192,7 @@ Layout of the application window (Z/source/win-main/MainEditor.vue:2073-2170) st
 | `@dzack/tikz-render/source-block` | moves | To PE/tikz/source-block.ts. tikz-render cannot be a dependency through the `file:` link of the cards, because it needs the workspace package `@dzack/external-process`. | renderers/render-tikz:15, tikz-block:30 |
 | `@dzack/tikz-render/tikz-render` | moves | Types only. The module imports Node, so the request and result types move to PE/tikz/types.ts and tikz-render imports them. | renderers/render-tikz:16, tikz-render-client:3 |
 | `source/app/service-providers/commands/file-find-and-return-meta-data` | moves | Type of the answer moves to PE/host.ts; the command imports it. | tooltips/file-preview:25 |
-| `source/app/service-providers/commands/tikz-edit` | moves | Types `TikzEditOutcome`, `TikzEditEvent` (tikz-edit.ts:13-24) move to PE/host.ts; the command imports them. | tikz-edit-client:21 |
+| `source/app/service-providers/commands/tikz-edit` | moves | Types `TikzEditOutcome`, `TikzEditEvent` (tikz-edit.ts:13-24) move to PE/tikz/types.ts; the command and PE/host.ts import them. | tikz-edit-client:21 |
 | `source/app/service-providers/config/get-config-template` | moves | Only the type of the readability key is used. The package declares it. | util/configuration:25 |
 | `source/common/modules/markdown-utils` | moves | `index.ts`, `markdown-ast/*`, `markdown-to-html.ts` move. `plain-link-highlighter.ts` stays, because only CodeEditor-type hosts use it. `mathJaxToHTML` (markdown-to-html.ts:24) becomes an option, and `onCitation` (:74) returns a promise. | tooltips/footnotes:19, plugins/readability:24 |
 | `source/common/modules/markdown-utils/markdown-ast` | moves | `index.ts`, `markdown-ast/*`, `markdown-to-html.ts` move. `plain-link-highlighter.ts` stays, because only CodeEditor-type hosts use it. `mathJaxToHTML` (markdown-to-html.ts:24) becomes an option, and `onCitation` (:74) returns a promise. | table-editor/widget:27, table-editor/commands/util:20 |
@@ -249,7 +250,7 @@ Layout of the application window (Z/source/win-main/MainEditor.vue:2073-2170) st
 | --- | --- |
 | ME/table-editor/subview.ts:44 to editor-extension-sets | theme of the package |
 | ME/table-editor/context-menu.ts:10, :11, :14 to menu-accelerator, transform-items, copy-paste-cut | They move first (T050, T053) |
-| ME/table-editor/context-menu.ts:12 and ME/keymaps/table-editor.ts:42 to shortcuts | They move first (T050) |
+| ME/table-editor/context-menu.ts:12 and ME/keymaps/table-editor.ts:42 to shortcuts | They move first (T053) |
 | ME/keymaps/table-editor.ts:41 to keymaps/index | `tables.cellBindings` |
 | ME/plugins/default-context-menu.ts:23, :27 to default-menu, annotate-selection | default-menu moves with it (T050); `menus.textItems` |
 | ME/util/configuration.ts:28 to shortcuts | the settings of the package (T007) |

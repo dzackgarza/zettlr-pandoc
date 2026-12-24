@@ -132,14 +132,15 @@ math-flashcards
 
 ## Rules for each task
 
-1. This repository and the card app each have their own task list, and a task is one commit in one repository. The tasks of the card app are T121 to T161 of its [task list](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md), with milestones 1.1 to 1.7. Card milestone 1.n uses the package as Zettlr milestone 1.n leaves it. The card app links the package from this checkout, `just install` updates that link (`bun update`, justfile of the card app :77), and the host has no optional member. A new member here thus stops the type check of an undelivered card milestone. For this reason each task that adds the first members of a milestone needs the task that takes the result of the card milestone before it.
+1. This repository and the card app each have their own task list, and a task is one commit in one repository. The tasks of the card app are T121 to T161 of its [task list](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md), with milestones 1.0 to 1.7. Card milestone 1.0 is the work of its issue 13 and uses the package as it is now. From 1.1 on, card milestone 1.n uses the package as Zettlr milestone 1.n leaves it. The card app links the package from this checkout, `just install` updates that link (`bun update`, justfile of the card app :77), and the host has no optional member. A new member here thus stops the type check of an undelivered card milestone. For this reason each task that adds the first members of a milestone needs the task that takes the result of the card milestone before it.
 2. In each milestone the card app updates its dependency on the package in one task, and that task gives every host member that the milestone added. Logic that a card task needs before that task moves into a package in an earlier Zettlr milestone.
 3. A renderer that moves is composed in `markdownEditor()` and leaves the list of ME in the same commit. There is one implementation at each point. The option `renderers` goes in T054, when its list is empty.
 4. Until T140 the card app shows its `tikzcd` figures with the widget of its issue 13, and `previewSuppression` keeps the renderers of the package out of those ranges. So no diagram shows twice.
 5. The expected results of the comparison set come from Zettlr at `4080d325fa4e130389bb30911b8ce03689a26052`. A task does not change them. Where the assembled app at that revision shows something that a contract does not say, T001, T002 or T055 completes the contract.
 6. The tests in the column "Acceptance" are fixed before the work on the task. A name with "(new)" does not exist now. All others exist.
-7. The acceptance of a task here runs by `just test-file` and `just test-e2e-file`. The acceptance of a milestone is `just test-e2e`.
-8. A task that does not land in its hours returns to planning.
+7. The acceptance of a task here runs by `just test-file` and `just test-e2e-file`. The acceptance of a milestone is `just test-e2e`, which the workflow `check.yml` runs in four parts at the push of the milestone; its result is the record of the milestone. Each milestone of the card app has a delivery run of its own. That run ends with `just install`, and its result is the record of that milestone.
+8. A task that does not land in its hours returns to planning. The hours of T001 and T002 have no measured basis, because the number of cases is not known before the work.
+9. A construct comes to the cards in one milestone, and some of its gestures come later: the Mod-click with T037, the text menu and the command keys with T050. The [specification of the card app](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/spec.md), "Cases of the comparison set", says for each contract section and each gesture which card task runs its cases.
 
 ## Order of work
 
@@ -157,7 +158,7 @@ math-flashcards
 | T002 | 4 | Texts and cases of contracts/blocks.md and contracts/links.md, with the open points of the three contracts. | T001 | e2e comparison-blocks (new), comparison-links (new) |
 | T003 | 3 | `markdown-utils` (without `plain-link-highlighter`), `parse-pandoc-attributes`, `raw-latex-block`, `sanitize-html`, `css-safe-string`, `shorten-url-visually` and `sha256` move into PE. `md2html` gets its mathematics as an argument. | - | editor-math-environments, nested-inlines, editor-latex-delimiters, mathtex-to-html |
 | T004 | 4 | Reference types and logic, `pandoc-div-model`, `resolve-references`, `wikilink-target`, `unrendered-preview`, citation, review and annotation types, TikZ source blocks and types move into PE. The whole of `wikilink-resolution` moves too (`WikilinkIndex`, `fragmentHeadingIndex`), with `hasMarkdownExt`; its path functions come from `path-browserify`, so it runs in a web view. The packing script of tikz-render packs what the archive needs. | T003 | extract-references, resolve-references, wikilink-resolution, wikilink-export, pandoc-quick-reference-lst, tikz-live-preview |
-| T065 | 1 | The card app has one editor document for each field: [T121](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md), which delivers its [issue 13](https://github.com/dzackgarza/math-flashcards/issues/13). | - | The commit of T121 is on `main` of the card app, and its `just install` passed. |
+| T065 | 1 | Card milestone 1.0 is delivered: [milestone 1.0](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app, which delivers its [issue 13](https://github.com/dzackgarza/math-flashcards/issues/13). | - | The commit of card milestone 1.0 is on `main` of the card app, and the record of its `just install` shows that it passed. |
 | T005 | 3 | `PE/host.ts` with `ui`, `math` and `menus.show`, as a required argument. Host file in ME. | T003, T065 | editor-math-widget; e2e math-click-to-edit; host-services.spec.ts (new) |
 | T007 | 3 | `PE/settings.ts`: schema, defaults, checks. The configuration of Zettlr takes these defaults and checks from it. | T003 | config-validation, safe-assign, editor-configuration-ownership; e2e preferences-refused-value; settings.spec.ts (new) |
 | T009 | 3 | Rendering configuration, themes, preview and raw switch and heading gutter in PE. `previewConfig` goes. | T005, T007 | editor-configuration-ownership; e2e markdown-rendering, editor-theme-mode |
@@ -193,7 +194,7 @@ math-flashcards
 | --- | --- | --- | --- | --- |
 | T059 | 1 | Card milestone 1.2 is delivered: [milestone 1.2](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app. | - | The commits of card milestone 1.2 are on `main` of the card app, and the record of its `just install` shows that it passed. |
 | T019 | 3 | `access`: read-only field, filter of the menus, first the task box and the widgets of milestone 1.2. Each later task adds its construct to the read-only test. | T012, T013, T014, T015, T018, T059 | editor-read-only-widgets.spec.ts (new) |
-| T020 | 3 | Links: open, removal, tooltip, menu of links and images. `links.describe`, `links.open`; `images.open`, `copy`, `reveal`. | T005, T019 | editor-hyperlink-tooltip.spec.ts (new); e2e image-context-menu |
+| T020 | 3 | Links: open, removal, tooltip, menu of links and images. `links.describe`, `links.open`; `images.open`, `copy`, `reveal`. The handlers of the application call them until the click listener moves (T037) and the handler of the content menus moves (T050). | T005, T019 | editor-hyperlink-tooltip.spec.ts (new); e2e image-context-menu |
 | T021 | 3 | `fetchLinkPreview` in PE with the page fetch of the host; `links.preview`. | T020 | fetch-link-preview |
 | T023 | 4 | The TikZ render client moves into PE as `tikz.render`. Image widget with `images.source`, `htmlSource`; caption and size edits; `.tikz` images with `tikz.render`. | T004, T019, T020 | editor-image-widget.spec.ts (new), editor-tikz-widget; e2e preview-image-paths |
 
@@ -255,13 +256,13 @@ math-flashcards
 
 **Inspect**: Run the four journeys `e2e/comparison-text-and-tables.spec.ts`, `e2e/comparison-blocks.spec.ts`, `e2e/comparison-links.spec.ts` and `e2e/comparison-checks.spec.ts` with `just test-e2e-file`. Then see that the directory ME/renderers does not exist.
 
-**Acceptance**: `just test-e2e`. **Budget**: 17 hours.
+**Acceptance**: `just test-e2e`. **Budget**: 18 hours.
 
 | Task | Hours | Work | Needs | Acceptance |
 | --- | --- | --- | --- | --- |
 | T063 | 1 | Card milestone 1.6 is delivered: [milestone 1.6](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app. | - | The commits of card milestone 1.6 are on `main` of the card app, and the record of its `just install` shows that it passed. |
-| T053 | 3 | The transform commands, the items of **Transform**, and copy as HTML move into PE. | T004, T035 | the 14 files of test/transform-selected-text; e2e preview-citation-failure |
-| T050 | 4 | Handler of the content menus, text menu with the formats, insertions, clipboard items and suggestions, text commands, key bindings with the shortcuts of the settings; `menus.textItems`, `checks.suggest`. | T013, T020, T035, T036, T037, T048, T053, T063 | prose-completion-context-menu, annotation-context-menu; e2e editor-context-menu (with the entries of **Transform** and copy as HTML), user-dictionary-write-refused |
+| T053 | 4 | The transform commands, the items of **Transform**, and copy as HTML move into PE, with the names, default keys and accelerators of the commands that these items show. | T004, T007, T035 | each file of the directory test/transform-selected-text, navigation-shortcut-config; e2e preview-citation-failure |
+| T050 | 4 | Handler of the content menus, text menu with the formats, insertions, clipboard items and suggestions, text commands, key bindings with the shortcuts of the settings; `menus.textItems`, `checks.suggest`. | T013, T016, T020, T035, T036, T037, T043, T048, T053, T063 | prose-completion-context-menu, annotation-context-menu; e2e editor-context-menu (with the entries of **Transform** and copy as HTML), user-dictionary-write-refused |
 | T051 | 4 | Table widget, cell editor, keys and menu; `tables.cellBindings`. The table in a read-only field. | T019, T035, T036, T037, T042, T043, T050, T053 | editor-table-widget, editor-table-cell-render, editor-widget-dom-reuse, editor-read-only-widgets |
 | T054 | 2 | The option `renderers` and ME/renderers/index.ts go. | T014, T015, T018, T023, T027, T035, T036, T037, T038, T042, T051 | editor-incremental-rendering, editor-widget-indent |
 | T055 | 3 | Cases of contracts/checks.md in the comparison set, with its open points and the words for the two Hunspell versions. | T002, T048 | e2e comparison-checks (new) |
@@ -285,7 +286,8 @@ The [specification](https://github.com/dzackgarza/math-flashcards/blob/main/spec
 
 | Card milestone | Result | Hours | Taken by |
 | --- | --- | --- | --- |
-| 1.1 | Cards use the host and the settings of Zettlr | 15 | T058 |
+| 1.0 | One editor for each field | 4 | T065 |
+| 1.1 | Cards use the host and the settings of Zettlr | 11 | T058 |
 | 1.2 | Document structure, labels and view modes on cards | 15 | T059 |
 | 1.3 | Links, images and Study | 14 | T060 |
 | 1.4 | Figures inside the field, and the preview pane | 20 | T061 |
@@ -309,11 +311,15 @@ Each entry gives a capability that a task uses, and what provides it. The column
 | T037 | `WikilinkIndex` in a web view | T004 |
 | T040 | The reference data field that the rename offer reads (ME/plugins/reference-key-edit-prompt.ts:41) | T012 |
 | T045 | The context of a document: references, bibliographies, wikilinks, TikZ | T010, T034, T037, T026 |
+| T053 | `editorMenuAccelerator` and `EditorShortcutName`, which the items of **Transform** import (ME/context-menu/transform-items.ts), with `getCustomShortcut` and `cmShortcutToElectron` below them | Same task |
+| T053 | The user shortcuts in the settings of the package | T007 |
+| T050 | The toggle of readability, which ME/commands/editor-commands.ts imports | T016 |
+| T050 | The column, row and table commands, which ME/keymaps/default.ts binds | T043 |
 | T050 | `getTransformSubmenu` and `copyAsHTML`, which the text menu imports (ME/context-menu/default-menu.ts:31, :33) | T053 |
 | T050 | Suggestions for a misspelled word | T048 |
 | T051 | The text items in the menu of a table cell, and the same two functions (ME/table-editor/context-menu.ts:11, :14) | T050, T053 |
 | T054 | No renderer left in ME | The tasks that move one, in its column "Needs" |
-| T121 | The one editor document for each field that T124 and T140 use | Issue 13 of the card app, delivered as T121 |
+| T121 | The one editor document for each field that T124 and T140 use | Issue 13 of the card app, delivered as card milestone 1.0 |
 | T128, T134, T139, T146, T154, T157 | The host members of one milestone | The Zettlr milestone of the same number, through T126, T131, T136, T142, T150 and T156 |
 | T127, T145, T151 | Reference logic, `WikilinkIndex` and the computation of a rename | T004 and T010, through T122 |
 | T134 | The SVG of a `.tikz` image | T132, forms of `render-diagram` |

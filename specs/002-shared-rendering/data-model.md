@@ -83,7 +83,7 @@ States on a card:
 | State | Shows | Next |
 | --- | --- | --- |
 | Compiled | The SVG | An edit of the source gives "not compiled" |
-| Not compiled | The source and the text of FR-051 | The diagram job gives "compiled" or "failed" |
+| Not compiled | The source and the text of FR-050 | The diagram job gives "compiled" or "failed" |
 | Failed | The message and the compiler log | An edit, or **Rebuild**, gives "not compiled" |
 
 A figure in the preview pane is not in this table. It has no key and no place in a store.
@@ -115,3 +115,5 @@ An **edit session** has an identity, a document, a language and the command of t
 | `cards` | Only for a difference that a requirement states: the requirement and its result |
 
 Research, section I gives the type. The check of the set refuses a case with a `cards` field that names no requirement of FR-020 to FR-064 or FR-080 to FR-087.
+
+Sections 17 and 18 of text-and-tables.md have no case, because a case has no review session and no annotation. The journeys review-diff-composite and annotation-panel test them. A card has neither (FR-070).

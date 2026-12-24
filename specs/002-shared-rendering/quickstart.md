@@ -16,7 +16,7 @@ The same cases run in both apps.
 | App | Command |
 | --- | --- |
 | Zettlr | `just test-e2e-file e2e/comparison-NAME.spec.ts` for NAME `text-and-tables`, `blocks`, `links`, `checks` |
-| Card app | The scenario `comparison`, which has a selector for the sections of a contract |
+| Card app | The scenario `comparison`. It runs each case that `desktop/tests/comparison-waiting.json` of the card app does not name, and it has a selector for sections and cases |
 
 Expected: each case gives the result in `comparison/cases.json`. A case with a result of its own for cards names its requirement. (SC-001, SC-002)
 
