@@ -290,16 +290,92 @@ export async function stopProcess(appProcess: ChildProcess | undefined): Promise
  * Ends the process group of an app that nothing asked to quit: SIGTERM, and
  * SIGKILL for a group that is still alive 5 s later.
  */
+/** The argument of a start that names its data directory (`launchElectron`). */
+const DATA_DIRECTORY_ARGUMENT = "--data-dir=";
+
+/**
+ * The crash handlers of a start. Chromium starts `chrome_crashpad_handler`
+ * in a session of its own, so the handler is no member of the process group
+ * of the app, and its `--database` is the folder `Crashpad` of the data
+ * directory of the app. After a quit of the app the handler ends at once.
+ * After a process group that a signal ended it stays for seconds: at least
+ * 3 s in five starts, between 3 s and 7 s in the one read to its end
+ * (2026-12-24).
+ */
+async function crashHandlersOf(appProcess: ChildProcess): Promise<number[]> {
+  const argument = appProcess.spawnargs.find((value) => value.startsWith(DATA_DIRECTORY_ARGUMENT));
+  if (argument === undefined) {
+    throw new Error(`The start names no data directory: ${appProcess.spawnargs.join(" ")}`);
+  }
+  const database = `--database=${path.join(argument.slice(DATA_DIRECTORY_ARGUMENT.length), "Crashpad")}`;
+  const handlers: number[] = [];
+  for (const entry of await readdir("/proc")) {
+    if (!/^\d+$/.test(entry)) {
+      continue;
+    }
+    const commandLine = await readFile(`/proc/${entry}/cmdline`, "utf8").catch(
+      (error: NodeJS.ErrnoException) => {
+        // The process ended between the list and the read.
+        if (error.code === "ENOENT" || error.code === "ESRCH") {
+          return "";
+        }
+        throw error;
+      },
+    );
+    const values = commandLine.split("\0");
+    if (path.basename(values[0]) === "chrome_crashpad_handler" && values.includes(database)) {
+      handlers.push(Number(entry));
+    }
+  }
+  return handlers;
+}
+
+/**
+ * Ends the crash handlers of a start whose process group is gone: no
+ * process of the app is left that the handler could report on.
+ */
+async function endCrashHandlers(appProcess: ChildProcess): Promise<void> {
+  let handlers = await crashHandlersOf(appProcess);
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    for (const handler of handlers) {
+      try {
+        process.kill(handler, signal);
+      } catch (error) {
+        // The handler ended between the list and the signal.
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) {
+          throw error;
+        }
+      }
+    }
+    const deadline = Date.now() + 5_000;
+    while (handlers.length > 0 && Date.now() < deadline) {
+      await delay(50);
+      handlers = await crashHandlersOf(appProcess);
+    }
+    if (handlers.length === 0) {
+      return;
+    }
+  }
+  throw new Error(`The crash handler of the app did not end: process ${handlers.join(", ")}`);
+}
+
+/**
+ * Ends each process of a start: the process group of the app, and the crash
+ * handler of Chromium, which is outside that group.
+ */
 export async function terminateProcess(appProcess: ChildProcess | undefined): Promise<void> {
-  if (appProcess?.pid === undefined || !processGroupIsAlive(appProcess.pid)) {
+  if (appProcess?.pid === undefined) {
     return;
   }
 
-  process.kill(-appProcess.pid, "SIGTERM");
-  if (!(await waitForProcessGroupExit(appProcess.pid, 5_000))) {
-    process.kill(-appProcess.pid, "SIGKILL");
-    await waitForProcessGroupExit(appProcess.pid, 5_000);
+  if (processGroupIsAlive(appProcess.pid)) {
+    process.kill(-appProcess.pid, "SIGTERM");
+    if (!(await waitForProcessGroupExit(appProcess.pid, 5_000))) {
+      process.kill(-appProcess.pid, "SIGKILL");
+      await waitForProcessGroupExit(appProcess.pid, 5_000);
+    }
   }
+  await endCrashHandlers(appProcess);
 }
 
 export async function readAppLog(fixtureRoot: string): Promise<string> {

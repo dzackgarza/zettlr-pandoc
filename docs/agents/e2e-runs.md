@@ -230,6 +230,19 @@ native runner and its children also end when the invoking `just` is killed.
   the daily run and before a build. Both use `scripts/run-unit-tests.sh`,
   which gives the run its own `TMPDIR`: a spec that reads `TMPDIR` had passed
   under coverage only when another spec had set it in the same worker.
+- **The forced end of a start ends the crash handler too.** Chromium starts
+  `chrome_crashpad_handler` in a session of its own, so the handler is no
+  member of the process group of the app, and its `--database` argument
+  names the data directory. After a quit of the app the handler ends at
+  once. After a process group that SIGTERM ended (gone within 100 ms) the
+  handler stays: at least 3 s in five starts, and between 3 s and 7 s in
+  the one start that was read to its end (2026-12-24).
+  `terminateProcess` ends the group and then the handlers of the data
+  directory of the start (`e2e/support/electron-app.ts`). A spec that lists
+  the processes of an app right after its end found the handler before
+  that. Proof: `e2e/agent-api-port-in-use.spec.ts`. Not explained: in 3 of
+  the 10 probe starts that `terminateProcess` ended, the group stayed until
+  the SIGKILL at 5 s, and the handler was gone by then.
 - **A provider that cannot start is in the log before its error box.** The
   native box of `_informativeBoot` stops the main process, and the app exits
   after it; the log has the cause first (`LogProvider.flush`). Proof:
