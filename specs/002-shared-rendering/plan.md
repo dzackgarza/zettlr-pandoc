@@ -61,7 +61,7 @@ A Markdown construct on a card must look and act as it does in Zettlr. Today the
 | Z8, established tools | Pass. CodeMirror's lint and tooltip extensions, citeproc-js and the present parsers stay in use. |
 | E1 to E4 | Pass. The tasks name the focused recipes. Formatting covers changed code files only. |
 
-### Card app (constitution 3.3.1)
+### Card app (constitution 3.3.1, amended to 3.4.0)
 
 | Principle | Result |
 | --- | --- |
@@ -77,7 +77,7 @@ A Markdown construct on a card must look and act as it does in Zettlr. Today the
 | XI and XII, research and timing history | Pass. The research is in this directory. The scenarios write their evidence as now. |
 | Technical Constraints, no network | Amendment. A frame, a link preview and the web service of a check use the network when the card or a setting names them. |
 
-FR-101 requires both amendments. They are part of this planning work and are in the constitution of the card app before a task starts.
+FR-101 requires both amendments. They are in the constitution of the card app since its version 3.4.0.
 
 ### After Phase 1
 
