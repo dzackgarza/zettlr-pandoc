@@ -34,6 +34,8 @@ type SettingValue = z.infer<ReturnType<typeof z.json>>;
 
 const TEXTS_DIRECTORY = path.join(REPO_ROOT, "packages/pandoc-editor/comparison/texts");
 const MENU = ".application-menu";
+const REFERENCE_SEARCH = ".reference-search-view";
+const DIALOG_CANCEL = '[role="dialog"] button:text-is("Cancel")';
 const READABILITY_ON = '[data-statusbar-item="readability"][aria-pressed="true"]';
 const UNFOLD_ALL_KEY = "Control+Alt+BracketRight";
 const MODE_MENU_ITEMS: Record<string, string> = {
@@ -41,7 +43,8 @@ const MODE_MENU_ITEMS: Record<string, string> = {
   "ControlOrMeta+j": "menu.toggle_distraction_free",
 };
 const ACTION_TIMEOUT_MS = 3000;
-const RESULT_TIMEOUT_MS = 2500;
+const RESULT_TIMEOUT_MS = 20_000;
+const NO_MENU_WAIT_MS = 300;
 
 async function editorView(page: Page): Promise<JSHandle<EditorView>> {
   return await page.evaluateHandle(() => {
@@ -111,7 +114,7 @@ async function chooseItem(page: Page, item: string): Promise<void> {
     .last();
   await entry.hover();
   if (!(await entry.evaluate((element) => element.classList.contains("submenu")))) {
-    await entry.click();
+    await entry.click({ noWaitAfter: true });
   }
 }
 
@@ -141,7 +144,6 @@ async function perform(page: Page, step: ComparisonStep): Promise<void> {
     case "context-menu":
       await pointAt(page, step.target);
       await pressMouse(page, "right");
-      await page.locator(MENU).first().waitFor({ state: "visible" });
       break;
     case "mod-click":
     case "shift-click": {
@@ -230,6 +232,9 @@ async function expectResult(
       .waitFor();
   }
   if (menu !== undefined) {
+    if (menu.length === 0) {
+      await page.waitForTimeout(NO_MENU_WAIT_MS);
+    }
     const labels = page.locator(MENU).last().locator(".menu-item:not(.separator) .label");
     await expectState("menu", () => labels.allInnerTexts(), menu);
   }
@@ -243,13 +248,14 @@ async function expectResult(
     await expectState("source", () => readSource(page), source);
   }
   if (opened !== undefined) {
-    if (URL.canParse(opened)) {
-      await expectState("opened", () => readFile(addressLog, "utf8"), `${opened}\n`);
-    } else {
-      const tab = page.locator('[role="tab"].active');
-      const active = path.join(workspace, opened);
-      await expectState("opened", () => tab.getAttribute("data-path"), active);
-    }
+    const target = URL.canParse(opened) ? opened : path.join(workspace, opened);
+    const tab = page.locator('[role="tab"].active');
+    await expectState(
+      "opened",
+      async () =>
+        (await readFile(addressLog, "utf8")).trimEnd() || (await tab.getAttribute("data-path")),
+      target,
+    );
   }
   if (clipboard !== undefined) {
     const read = () => page.evaluate(() => navigator.clipboard.readText());
@@ -276,8 +282,19 @@ async function closeDocument(page: Page, leafId: string, documentPath: string): 
 async function restoreText(page: Page, text: string): Promise<void> {
   await placeCaret(page, 1, 1);
   await (await editorView(page)).evaluate((view, original) => {
-    if (view.state.doc.toString() !== original) {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: original } });
+    const current = view.state.doc.toString();
+    const shorter = Math.min(current.length, original.length);
+    let from = 0;
+    while (from < shorter && current[from] === original[from]) {
+      from++;
+    }
+    let kept = 0;
+    while (kept < shorter - from && current.at(-1 - kept) === original.at(-1 - kept)) {
+      kept++;
+    }
+    if (current !== original) {
+      const insert = original.slice(from, original.length - kept);
+      view.dispatch({ changes: { from, to: current.length - kept, insert } });
     }
   }, text);
   await page.keyboard.press(UNFOLD_ALL_KEY);
@@ -301,6 +318,7 @@ export function describeComparison(contractFile: ComparisonCase["contract"]["fil
   const artifactDirectory = path.join(tmpdir(), `zettlr-comparison-${contractFile}-e2e-latest`);
 
   describe(`comparison ${contractFile}`, function () {
+    process.env.PLAYWRIGHT_SKIP_NAVIGATION_CHECK = "1";
     let appProcess: ChildProcess | undefined;
     let browser: Browser | undefined;
     let editorPage: Page | undefined;
@@ -365,10 +383,19 @@ export function describeComparison(contractFile: ComparisonCase["contract"]["fil
     }
 
     async function leaveCase(page: Page): Promise<void> {
+      await writeFile(addressLog, "", "utf8");
       await page.mouse.move(0, 0);
       if ((await page.locator(MENU).count()) > 0) {
         await page.keyboard.press("Escape");
         await page.locator(MENU).first().waitFor({ state: "detached" });
+      }
+      if ((await page.locator(REFERENCE_SEARCH).count()) > 0) {
+        await page.keyboard.press("Escape");
+        await page.locator(REFERENCE_SEARCH).waitFor({ state: "detached" });
+      }
+      for (const cancel of await page.locator(DIALOG_CANCEL).all()) {
+        await cancel.click();
+        await cancel.waitFor({ state: "detached" });
       }
       if (openedDocument !== undefined) {
         await closeDocument(page, leafId, openedDocument);

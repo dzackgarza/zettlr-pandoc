@@ -37,11 +37,11 @@ Focused preparation: just test-prepare desktop
 
 Budget: 4h
 
-- [ ] T002 id = "T002"
+- [x] T002 id = "T002"
     order = 1
     prerequisites = ["T001"]
     requirements = ["FR-004","FR-090","FR-091"]
-    evidence = {"pending":"The task is not started."}
+    evidence = {"set":"just test-file test/comparison-set.spec.ts: 9 of 9 pass","app":"just test-file on the packaged app: e2e/comparison-blocks.spec.ts 87 of 87 in 53.6 s, e2e/comparison-links.spec.ts 90 of 90 in 40.4 s, e2e/comparison-text-and-tables.spec.ts 159 of 159 in 55.3 s"}
     goals = []
     description = "Texts and cases of contracts/blocks.md and contracts/links.md, with the open points of the three contracts."
     acceptance = "e2e comparison-blocks (new), comparison-links (new)"
