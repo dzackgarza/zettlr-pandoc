@@ -33,6 +33,7 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   attach,
   createFixture,
@@ -51,10 +52,10 @@ const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-agent-api-port-in-use-e2e
 // "Error"; the title argument of the call is the heading inside the box.
 const ERROR_BOX_TITLE = "Error";
 
-/** The ids of the processes whose command line names `text`. */
-async function processesNaming(text: string): Promise<number[]> {
+/** The id and the command line of each process whose command line names `text`. */
+async function processesNaming(text: string): Promise<string[]> {
   const pids = (await readdir("/proc")).filter((entry) => /^\d+$/.test(entry));
-  const named: number[] = [];
+  const named: string[] = [];
   for (const pid of pids) {
     // A process can end between the listing and the read of its command line.
     const commandLine = await readFile(`/proc/${pid}/cmdline`, "utf8").catch(
@@ -66,8 +67,23 @@ async function processesNaming(text: string): Promise<number[]> {
       },
     );
     if (commandLine.includes(text)) {
-      named.push(Number(pid));
+      named.push(`${pid} ${commandLine.replaceAll("\0", " ")}`);
     }
+  }
+  return named;
+}
+
+/**
+ * The processes that still name `text` after 5 s. The crash handler of
+ * Electron runs in a session of its own, outside the process group that the
+ * attach stops, and ends by itself when the app does.
+ */
+async function processesLeft(text: string): Promise<string[]> {
+  const deadline = Date.now() + 5_000;
+  let named = await processesNaming(text);
+  while (named.length > 0 && Date.now() < deadline) {
+    await delay(100);
+    named = await processesNaming(text);
   }
   return named;
 }
@@ -148,7 +164,7 @@ describe("assembled app: an Agent API port that another process holds (#215)", f
     });
     await assert.rejects(attach(attachFixture.configDirectory, [], options), Error);
     assert.deepEqual(
-      await processesNaming(attachFixture.configDirectory),
+      await processesLeft(attachFixture.configDirectory),
       [],
       "no process of the app is left after the failed attach",
     );
