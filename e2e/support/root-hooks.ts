@@ -22,16 +22,23 @@
  *              exception or a dialog. A spec of a failure declares what it
  *              provokes with `provokesRendererEvents`.
  *
+ *              A native dialog of the main process is no window of a page.
+ *              A test fails when such a dialog is on the screen after it:
+ *              no test answered it. A file whose test leaves a dialog for
+ *              a later test declares it with `leavesNativeDialogs`.
+ *
  * END HEADER
  */
 
 import { strict as assert } from "node:assert";
 import {
   captureFailedTest,
+  keepUnansweredDialog,
   preserveUnwrittenFailures,
   unprovokedRendererEventsOfFile,
   watchHooksOf,
 } from "./electron-app";
+import { captureWindow, unansweredNativeDialogs } from "./native-dialog";
 
 /** The spec file whose tests and suites the root suite has. */
 let specFile: string | undefined;
@@ -49,9 +56,19 @@ before(function () {
 
 afterEach(async function () {
   const test = this.currentTest;
-  if (test?.state === "failed") {
+  assert.ok(test !== undefined, "the hook after a test has its test");
+  if (test.state === "failed") {
     await captureFailedTest(test.fullTitle());
   }
+  const dialogs = await unansweredNativeDialogs();
+  for (const dialog of dialogs) {
+    keepUnansweredDialog(test.fullTitle(), dialog.title, await captureWindow(dialog.window));
+  }
+  assert.deepEqual(
+    dialogs.map((dialog) => dialog.title),
+    [],
+    "a native dialog that no test of this file answered is on the screen after the test",
+  );
 });
 
 after(async function () {
