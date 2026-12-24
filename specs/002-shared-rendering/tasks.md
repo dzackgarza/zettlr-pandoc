@@ -103,11 +103,11 @@ Focused preparation: just test-prepare desktop
 
 Budget: 3h
 
-- [ ] T005 id = "T005"
+- [x] T005 id = "T005"
     order = 5
     prerequisites = ["T003","T065"]
     requirements = ["FR-001","FR-002","FR-003"]
-    evidence = {"pending":"The task is not started."}
+    evidence = {"unit":"editor-math-widget and host-services.spec.ts pass; the three capture-scene specs that check.yml run 51617057070 at 1334ca85d failed pass at 3776cb0ea: 25 of 25","types":"vue-tsc --noEmit: exit 0","app":"check.yml run 51617057070 at 1334ca85d, complete e2e suite: pass, with math-click-to-edit"}
     goals = []
     description = "`PE/host.ts` with `ui`, `math` and `menus.show`, as a required argument. Host file in ME."
     acceptance = "editor-math-widget; e2e math-click-to-edit; host-services.spec.ts (new)"
@@ -137,11 +137,11 @@ Focused preparation: just test-prepare desktop
 
 Budget: 3h
 
-- [ ] T009 id = "T009"
+- [x] T009 id = "T009"
     order = 7
     prerequisites = ["T005","T007"]
     requirements = ["FR-001","FR-040","FR-048"]
-    evidence = {"pending":"The task is not started."}
+    evidence = {"unit":"editor-configuration-ownership and the 9 specs of the rendering configuration: 54 of 54 pass","types":"vue-tsc --noEmit: exit 0","app":"check.yml run 51617057070 at 1334ca85d, complete e2e suite: pass, with markdown-rendering and editor-theme-mode"}
     goals = []
     description = "Rendering configuration, themes, preview and raw switch and heading gutter in PE. `previewConfig` goes."
     acceptance = "editor-configuration-ownership; e2e markdown-rendering, editor-theme-mode"
