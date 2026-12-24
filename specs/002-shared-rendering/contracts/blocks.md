@@ -110,7 +110,7 @@ Source: M/context-menu/reference-label-item.ts:34-47; M/plugins/create-reference
 ### 0.9 Undo of edits made in place
 
 - The main editor uses `history()` with the CodeMirror defaults (M/editor-extension-sets.ts:227).
-- The in-place edits below are each one dispatch. They set no user event and no history annotation. Grouping with nearby edits follows the CodeMirror defaults. The observed grouping is not settled by reading (not run).
+- The in-place edits below are each one dispatch. They set no user event and no history annotation. Grouping with nearby edits follows the CodeMirror defaults. Each one is an undo step of its own.
 
 ### 0.10 Read-only state
 
@@ -181,7 +181,7 @@ Renderer: M/renderers/render-images.ts.
 
 - Loading: no text. The figure has the caption and an empty size text (:198-205).
 - Load failure: a placeholder picture replaces the image. The caption becomes "Image not found: <address as written>". The caption is then not editable (:117-121). The caption still shows only on hover or focus (:329-330). The placeholder then loads and runs the same `onload` code, so the size text, the button and the size rule apply to the placeholder (:123-146).
-- An empty address `![alt]()`: whether a `URL` node exists and what the browser does with the resolved address is not settled by reading.
+- An empty address `![alt]()` shows as a load failure. The caption is "Image not found: ".
 
 ### 1.6 Reference images
 
@@ -232,7 +232,8 @@ Source: M/context-menu/link-image-menu.ts. Order for an `Image` node (181-184):
 - The address stays as written (:166). The attribute block stays, because it is outside the node.
 - An empty caption writes `![](address "")` (:166).
 - Undo: one dispatch, see 0.9.
-- The two listeners are removed before the dispatch (:167-168). When the widget DOM is reused (:210-234) they are not added again. By the code, a second edit in a reused widget is then not written. The result in the app is not settled by reading (not run).
+- The two listeners are removed before the dispatch (:167-168). When the widget DOM is reused (:210-234) they are not added again. A second edit in a reused widget is then not written: the caption shows it and the source does not change.
+- Mod-A in the caption selects the whole document, not the caption.
 
 ### 1.10 Services and keys
 
@@ -252,7 +253,7 @@ Source: M/context-menu/link-image-menu.ts. Order for an `Image` node (181-184):
 - No size text, no "open externally" button, no native tooltip.
 - Source shows: touch rule (0.2).
 - Click, Shift-click: click-and-select, on the whole figure (:266). Mod-click: as click.
-- Right-click: no menu of the app. There is no handler and the editor ignores the event (:245-283; default `ignoreEvent`). What the platform shows is not settled by reading.
+- Right-click: no menu of the app. There is no handler and the editor ignores the event (:245-283; default `ignoreEvent`). The platform shows none.
 - Render: `\input{file}` with percent escapes decoded, language from the extension, document path from the editor (:267-273).
 - Loading: no text (an image with only its alt text) (:254-281).
 - Success: `img` gets an SVG data URL (:276).
@@ -299,7 +300,7 @@ Not recognised:
 
 Fence in a blockquote or an indented list item:
 
-- The parser makes a new `CodeText` node after each quote mark or indentation (L/markdown.ts:411-415, 488-494). The renderer reads only the first `CodeText` (tikz-block.ts:77-89). By the code, only the first content line is compiled. The result on screen is not settled by reading (not run; no test found).
+- The parser makes a new `CodeText` node after each quote mark or indentation (L/markdown.ts:411-415, 488-494). The renderer reads only the first `CodeText` (tikz-block.ts:77-89). Only the first content line is compiled, with its line end. A `tikzcd` body then fails and shows the error box of 2.8. A complete `tikzpicture` on that line shows as a figure.
 
 ### 2.2 Rendered
 
@@ -323,7 +324,7 @@ Fence in a blockquote or an indented list item:
 | Click on a button or in the error box | not a source click (:368) |
 | Hover on a rendered figure | native tooltip "Click to edit TikZ source" (:83, :228) |
 | Hover on an error | no tooltip (:91); mouse movement does not reach the editor (:221-225) |
-| Right-click | no menu of the app: no handler, and `ignoreEvent` is true (:385-387). What the platform shows is not settled by reading |
+| Right-click | no menu of the app: no handler, and `ignoreEvent` is true (:385-387). The platform shows none |
 
 ### 2.5 Action buttons, in order
 
@@ -435,14 +436,14 @@ Sources: M/tikz-edit-client.ts, M/tikz-edit-sessions.ts, CMD/tikz-edit.ts:55-89,
 Renderer: M/renderers/render-mermaid.ts.
 
 - **Syntax:** fenced code with the info string exactly `mermaid`, or an attribute block that matches `/^{.*\.mermaid.*}$/i` (:144). `Mermaid` without braces and `mermaid foo` are not recognised. With braces, case is ignored and `.mermaidx` also matches (:144). The first `CodeText` node is used (:148-154).
-- **Fence in a blockquote or an indented list item:** same parser rule as 2.1. By the code only the first content line is drawn. The result is not settled by reading (not run).
+- **Fence in a blockquote or an indented list item:** same parser rule as 2.1. Only the first content line is drawn. A line with only the chart type gives an empty drawing.
 - **Empty fence:** not rendered (:150-152). Fence marks and info string are hidden while not touched, when `renderEmphasis` is on (P/renderers/render-emphasis.ts:120-128).
 - **Rendered:** `span.mermaid-chart` with the sanitised SVG (:71-82).
 - **Theme:** the start theme is "default", also when the app is dark (:27-33, :46). A change of `darkMode` sets "dark" or "default" (:37-43) and redraws (:166).
 - **Source shows:** touch rule (0.2).
 - **Click, Shift-click:** click-and-select (:85). **Mod-click:** as click.
 - **Hover:** no tooltip.
-- **Right-click:** no menu of the app. The widget keeps mouse events (:106-111). What the platform shows is not settled by reading. On visible source: default menu with "Create reference label…" (0.7, 0.8).
+- **Right-click:** no menu of the app. The widget keeps mouse events (:106-111). The platform shows none. On visible source: default menu with "Create reference label…" (0.7, 0.8).
 - **Edits in place:** none.
 - **Loading:** "Rendering mermaid graph …" (:77, :95).
 - **Failure:** "Could not render Graph:", an empty line, and the message of the error; class `error`; log entry (:48-52). If the failure is not an `Error` object: "Could not render Graph." (:54), no log entry.
@@ -473,10 +474,10 @@ Renderer: M/renderers/render-iframes.ts.
 - **Click, Shift-click, Mod-click on the placeholder or its border:** no handler and the editor ignores mouse events (:117-123). The source does not open by a click. It opens when the selection reaches the block by other means, for example the keyboard.
 - **Click in the frame:** goes to the framed page.
 - **Hover:** no tooltip.
-- **Right-click:** no menu of the app (:117-123). What the platform shows is not settled by reading.
+- **Right-click:** no menu of the app (:117-123). The platform shows none.
 - **Edits in place:** none in the document.
-- **Loading:** no text. **Failure of the framed page:** no text of the app. What the frame shows is not settled by reading.
-- **Address that is not absolute or not valid:** `new URL` throws when the widget is drawn (:103). Nothing in the renderer catches it. What the editor then shows is not settled by reading.
+- **Loading:** no text. **Failure of the framed page:** no text of the app. The frame is empty.
+- **Address that is not absolute or not valid:** `new URL` throws when the widget is drawn (:103). Nothing in the renderer catches it. The document does not open, and a toast says `Could not load "<file>": Failed to construct 'URL': Invalid URL`.
 - **Address without a host name** (for example `data:`): the host is empty, so the placeholder shows with an empty name (:103-114).
 - **Service and keys:** `display.renderIframes`, `system.iframeWhitelist`; the host of the frame. Preferences: source/win-preferences/schema/advanced.ts:144, 186.
 - **Read-only:** not handled.
@@ -638,7 +639,7 @@ Renderer: M/renderers/render-yaml-frontmatter.ts.
 | Shift-click in the body | extends the selection of the nested editor (CodeMirror default) |
 | Mod-click in the body | CodeMirror default; no link action of the app (the nested extensions have none, :202-219) |
 | Hover | no tooltip |
-| Right-click | no menu of the app (:323-325; 0.4). What the platform shows is not settled by reading |
+| Right-click | no menu of the app (:323-325; 0.4). The platform shows none |
 
 - No click on the card shows the source.
 
@@ -662,7 +663,7 @@ Renderer: M/renderers/render-yaml-frontmatter.ts.
 
 - Loading: none.
 - Content with only a comment: valid, not a mapping, count "YAML" (:93-97).
-- Empty block (`---` directly followed by `---`): the code points to a card with an empty body (frontmatter.ts:62, 107-111; :361-372). That the empty node stays in the tree is not confirmed, so the display is not settled by reading. By the code, a write puts the draft directly before the closing `---`, with no line end (:188-194).
+- Empty block (`---` directly followed by `---`): a card with an empty body and the count "YAML" (frontmatter.ts:62, 107-111; :361-372). A write puts the draft directly before the closing `---`, with no line end (:188-194).
 - Invalid YAML: see 8.2. No other failure text.
 
 ### 8.7 Services, read-only, tests
@@ -684,13 +685,15 @@ Renderer: M/renderers/render-yaml-frontmatter.ts.
 
 ## 9. Points that the reading left open
 
-Rule for each item: the behaviour is what the assembled fork does at the revision named above. The comparison of the two apps (FR-091 of [spec.md](../spec.md)) reads it there, and the card editor must show the same.
+The packaged application settled each point. The case of [cases.json](../../../packages/pandoc-editor/comparison/cases.json) that holds the result is in the last column.
 
-1. Undo grouping seen by the user for the in-place writes (0.9).
-2. Platform context menu on a `.tikz` image, a TikZ figure, a Mermaid chart, an iframe placeholder and the YAML card (1.12, 2.4, 3, 4, 8.4).
-3. Image with an empty address (1.5).
-4. Second caption edit in a reused image widget: by the code it is not written (1.9).
-5. TikZ and Mermaid fences in a blockquote or an indented list item: by the code only the first content line is drawn (2.1, 3).
-6. Iframe with an address that `new URL` refuses (4).
-7. What a frame shows when its page does not load (4).
-8. Empty front matter block (8.6).
+| # | Point | Result in the application | Case |
+| --- | --- | --- | --- |
+| 1 | Undo grouping of the in-place writes (0.9) | Each write is one undo step of its own. Text typed at another place before it stays. | `images.caption-undo`, `front-matter.undo-outside` |
+| 2 | Right-click on a `.tikz` image, a TikZ figure, a Mermaid chart, an iframe placeholder and the YAML card (1.12, 2.4, 3, 4, 8.4) | No menu opens. | `images.tikz-file-menu`, `tikz.menu`, `mermaid.menu`, `frames.menu`, `front-matter.menu` |
+| 3 | Image with an empty address (1.5) | It shows as an image that does not load. The caption is "Image not found: " with no address after it. | `images.empty-address` |
+| 4 | Second caption edit in a reused image widget (1.9) | It is not written. The caption shows the new text and the source keeps the first edit. | `images.caption-twice` |
+| 5 | TikZ and Mermaid fences in a blockquote (2.1, 3) | Only the first content line is drawn. A `tikzcd` body fails, also when its first line is complete. A chart with only its type on that line shows as an empty drawing. | `tikz.quoted`, `mermaid.quoted` |
+| 6 | Iframe with an address that `new URL` refuses (4) | The document does not open. A toast says `Could not load "<file>": Failed to construct 'URL': Invalid URL`. | None: a case needs an open document |
+| 7 | Frame whose page does not load (4) | An empty frame, with no text. | `frames.allowed` |
+| 8 | Empty front matter block (8.6) | A card with the count "YAML" and an empty body. A write puts the draft and the closing `---` on one line, so the block has no end line. | `front-matter.empty`, `front-matter.empty-edit` |

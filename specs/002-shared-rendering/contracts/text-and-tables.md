@@ -291,10 +291,10 @@ The commands find the table at the head of each selection range (M/table-editor/
 ### 3.6 Loading, empty, failure
 
 - Loading: rendering is synchronous; no loading state in the widget. Empty: `$$$$` is not an equation. `$$ $$` with a space is an equation with blank content (V/pandoc/math.ts:93-106); the widget has no case for it.
-- TeX error: MathJax shows an error node with the first line of its own message (node_modules/@mathjax/src/mjs/input/tex.js:96-102). The texts belong to MathJax: not settled by reading here.
+- TeX error: MathJax shows an error node with the first line of its own message (node_modules/@mathjax/src/mjs/input/tex.js:96-102). Section 25 has the texts.
 - Unknown macro: shows its name, because the `noundefined` package is on (packages/tikz-render/src/mathjax-config.ts:4-13).
 - Errors raised by the host: `MathJax must be initialized before rendering` (source/common/util/mathtex-to-html.ts:243), `Browser MathJax renderer is unavailable` (208), `MathJax did not produce HTML` (221), `Math rendering requires a host.` (P/renderers/render-math.ts:47).
-- The widget does not catch these errors. CodeMirror calls the widget without a catch, so the error leaves the update (node_modules/@codemirror/view/dist/index.js:2155-2162,7995-8024). What the user then sees: not settled by reading.
+- The widget does not catch these errors. CodeMirror calls the widget without a catch, so the error leaves the update (node_modules/@codemirror/view/dist/index.js:2155-2162,7995-8024). No equation text provokes them in the packaged application (section 25).
 
 ### 3.7 Services and keys
 
@@ -793,10 +793,10 @@ Source: M/context-menu/transform-items.ts:43-165. They act on the selected text.
 
 ## 25. Points that the reading left open
 
-Rule for each item: the behaviour is what the assembled fork does at the revision named above. The comparison of the two apps (FR-091 of [spec.md](../spec.md)) reads it there, and the card editor must show the same.
+The packaged application settled the points as follows.
 
-1. The exact text that MathJax shows for each TeX error (3.6). The code shows the first line of the MathJax message.
-2. What the user sees when the equation renderer itself raises an error (3.6).
+1. Text of a TeX error (3.6): the first line of the MathJax message. The case `equations.errors` has `Missing close brace`, `Double exponent: use braces to clarify`, `Extra \left or missing \right`, `Misplaced &`, `Missing superscript or subscript argument`.
+2. An error that the equation renderer itself raises (3.6): no text provokes one, because these errors say that the host has no MathJax. The packaged application always has it. So there is no case.
 
 Conclusions from code that were not run: Setext fold ranges (20.1), no undo step for reject (17.6), readability colours after a toggle (23.3), the block quote mark that the commands do not remove (4.5, 8).
 

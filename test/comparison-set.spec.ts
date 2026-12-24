@@ -7,7 +7,11 @@ import { type ComparisonCase, comparisonSet } from "../packages/pandoc-editor/co
 const ROOT = path.join(import.meta.dirname, "..");
 const TEXTS = path.join(ROOT, "packages/pandoc-editor/comparison/texts");
 const CONTRACTS = path.join(ROOT, "specs/002-shared-rendering/contracts");
-const SECTIONS_WITHOUT_CASE = ["1", "17", "18", "19", "25"];
+const SECTIONS_WITHOUT_CASE = {
+  "text-and-tables": ["1", "17", "18", "19", "25"],
+  blocks: ["9"],
+  links: ["12", "14"],
+} as const;
 
 function contractSections(file: ComparisonCase["contract"]["file"]): string[] {
   const contract = readFileSync(path.join(CONTRACTS, `${file}.md`), "utf8");
@@ -55,15 +59,17 @@ describe("comparison set", function () {
     );
   });
 
-  it("has a case for each construct of the text and tables contract", function () {
-    const covered = set
-      .filter((entry) => entry.contract.file === "text-and-tables")
-      .map((entry) => entry.contract.section.split(".")[0]);
-    const uncovered = contractSections("text-and-tables").filter(
-      (section) => !section.includes(".") && !covered.includes(section),
-    );
-    assert.deepEqual(uncovered, SECTIONS_WITHOUT_CASE);
-  });
+  for (const file of ["text-and-tables", "blocks", "links"] as const) {
+    it(`has a case for each construct of the ${file} contract`, function () {
+      const covered = set
+        .filter((entry) => entry.contract.file === file)
+        .map((entry) => entry.contract.section.split(".")[0]);
+      const uncovered = contractSections(file).filter(
+        (section) => !section.includes(".") && !covered.includes(section),
+      );
+      assert.deepEqual(uncovered, SECTIONS_WITHOUT_CASE[file]);
+    });
+  }
 
   it("takes a difference of the cards only from a requirement that permits one", function () {
     const withDifference = (requirement: string) =>

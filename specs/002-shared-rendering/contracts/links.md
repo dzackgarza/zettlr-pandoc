@@ -12,7 +12,6 @@ Path abbreviations:
 
 "Mod" is Cmd on darwin and Ctrl elsewhere (M/plugins/click-listeners.ts:129-133).
 "Inference" marks a statement that follows from the grammar or from the code of a library and that no test covers.
-not settled by reading marks a point that the code did not settle.
 
 ## 1. Rules that all constructs share
 
@@ -54,7 +53,7 @@ not settled by reading marks a point that the code did not settle.
 
 - Mod-click acts at `mousedown`. A plain click is not handled here (M/plugins/click-listeners.ts:122-135).
 - The position under the pointer is resolved with side 0 (M/plugins/click-listeners.ts:136).
-- If no target is found, the event goes on to CodeMirror. If a target is found, the default action is prevented (M/plugins/click-listeners.ts:135-140).
+- If no target is found, the event goes on to CodeMirror, which adds a second caret there. If a target is found, the default action is prevented (M/plugins/click-listeners.ts:135-140).
 - Targets are tried in this order (M/plugins/click-listeners.ts:59-110):
   1. `URL` node: open the address (64-67).
   2. A wikilink node: open the wikilink (69-79).
@@ -176,7 +175,7 @@ What the main process does with a local file (source/app/service-providers/docum
 - When the IPC call fails: the log gets "Could not generate link preview for URL <address>". The tooltip stays "Fetching link preview…" (138-140).
 - `editor.showLinkPreviews` false: no preview, only the address (CMD/fetch-link-preview.ts:39-42). Default true (source/app/service-providers/config/get-config-template.ts:499).
 - `mailto:`: only the address (CMD/fetch-link-preview.ts:45-47).
-- Local file (CMD/fetch-link-preview.ts:52-107): the title is the file name. Code file: the first 10 lines. Markdown file: the `abstract` of the front matter, else up to 10 lines or 300 characters. PNG and JPEG: "WxHpx" and the image. Other file: the title only. Any error: only the address.
+- Local file (CMD/fetch-link-preview.ts:52-107): the title is the file name. A Markdown file with fewer than 10 lines gives only the address, because the read of its lines passes the end (77-86). Code file: the first 10 lines. Markdown file: the `abstract` of the front matter, else up to 10 lines or 300 characters. PNG and JPEG: "WxHpx" and the image. Other file: the title only. Any error: only the address.
 - Web page (source/common/util/fetch-link-preview.ts): only `text/html` (86-108). A page without a `<title>` is an error (147-152). Image from `og:image`, else `twitter:image` (171-175). Summary from `description`, `og:description`, `twitter:description` (189-190). A Wikipedia `/wiki/` address uses the MediaWiki API (178-186). A summary over 300 characters is cut at the last period and gets " […]" (193-200). An error goes to the log, and only the address shows (CMD/fetch-link-preview.ts:109-118).
 - External service: the linked web server, or the MediaWiki API.
 
@@ -277,7 +276,7 @@ Link menu, in order (M/context-menu/link-image-menu.ts):
 - Hover: as section 2.5. For an email address the tooltip shows only the address (CMD/fetch-link-preview.ts:45-47).
 - Right-click: the menu of section 2.6. The item is "Copy email address" only when the address starts with `mailto:` (M/context-menu/link-image-menu.ts:115-123).
 - Right-click on `<` or `>`: the default menu. The node there is not in the list of the link menu (M/plugins/default-context-menu.ts:41).
-- Edit: "Remove link" changes nothing. The `URL` node of an autolink does not contain `<` and `>` (V/markdown.ts:1690-1695), and an address without brackets gives an empty change (M/util/links.ts:35-46). Inference, not run. The code comment at M/context-menu/link-image-menu.ts:132 says that the item handles `<url>`.
+- Edit: "Remove link" changes nothing. The `URL` node of an autolink does not contain `<` and `>` (V/markdown.ts:1690-1695), and an address without brackets gives an empty change (M/util/links.ts:35-46).
 - Tests: none.
 
 ## 5. Wikilinks
@@ -291,7 +290,7 @@ Link menu, in order (M/context-menu/link-image-menu.ts):
 - Not a wikilink: a target with a newline, a carriage return, a form feed or a tab (V/pandoc/wikilinks.ts:89-91). Text in code is not a wikilink (source/common/util/wikilink-target.ts:33-37).
 - `[[|a]]`: the whole contents, with the pipe, are the target (V/pandoc/wikilinks.ts:97-107).
 - `[[a|]]`: the second part is empty (V/pandoc/wikilinks.ts:102).
-- `![[x]]`: no code handles it as an embed (V/pandoc/wikilinks.ts:44-115). Inference from V/markdown.ts:1739-1814: it reads as an image without an address. The image renderer then draws nothing and the source shows (M/renderers/render-images.ts:285-292). not settled by reading: the actual parse result; no test covers it.
+- `![[x]]`: no code handles it as an embed (V/pandoc/wikilinks.ts:44-115). The source shows.
 
 ### 5.2 Rendered
 
@@ -352,7 +351,7 @@ Link menu, in order (M/context-menu/link-image-menu.ts):
 ### 5.7 Right-click
 
 - On the source of a wikilink: the default menu. A wikilink is not a node of the link menu (M/plugins/default-context-menu.ts:41).
-- On a drawn chip: the widget has no listener for it and keeps mouse events from the editor (M/renderers/render-wikilinks.ts:63-85). The window handler acts only on inputs and text areas (source/common/modules/window-register/register-default-context.ts:36-57). So no menu opens. Inference, not run.
+- On a drawn chip: the widget has no listener for it and keeps mouse events from the editor (M/renderers/render-wikilinks.ts:63-85). The window handler acts only on inputs and text areas (source/common/modules/window-register/register-default-context.ts:36-57). So no menu opens.
 
 ### 5.8 Edits in place
 
@@ -411,7 +410,7 @@ A cluster with a cross-reference key (section 8.1) is not drawn as a citation (M
 
 - The text that the CSL style gives, with the class `citeproc-citation` (M/renderers/render-citations.ts:148-150, 238-240). No icon.
 - Pandoc's reading of the source text decides the items (M/renderers/render-citations.ts:308-311). If Pandoc does not read the text as a citation, the source shows (M/renderers/render-citations.ts:308-311).
-- A cluster whose keys are all a cross-reference prefix without a name, for example `[-@fig:]`, shows as text and does not use the library (M/renderers/render-citations.ts:196-234). Text for each item: "<prefix> #<label>" with a prefix, "#<label>" with a suppressed author, else "<type>. <label>". The items are divided by "; ".
+- A cluster whose keys are all a cross-reference prefix without a name, for example `[-@fig:]`, shows as text and does not use the library (M/renderers/render-citations.ts:196-234). The editor does not reach this code: Pandoc reads the key of `[-@fig:]` as `fig`, so it shows as an unknown key (7.4). Text for each item: "<prefix> #<label>" with a prefix, "#<label>" with a suppressed author, else "<type>. <label>". The items are divided by "; ".
 - Text that touches the citation stays on the same row (P/renderers/base-renderer.ts:72-97, 163-178).
 
 ### 7.3 When the source shows
@@ -460,7 +459,7 @@ Menu, in order (M/context-menu/citation-menu.ts:36-94):
 - The menu has no fixed label for "open PDF" on Linux and Windows (80).
 - The render fails: no menu. The log gets "Could not render citation context menu" (56-59).
 - The menu opens on the drawn citation (M/renderers/render-citations.ts:266-271) and on the source (M/plugins/default-context-menu.ts:48-54). A cross-reference cluster that shows its source also gets this menu (M/plugins/default-context-menu.ts:48-54).
-- On a drawn citation with a Pandoc error, or with cross-reference text, there is no listener (M/renderers/render-citations.ts:187-194, 210-234). So no menu opens. Inference, not run.
+- On a drawn citation with a Pandoc error, or with cross-reference text, there is no listener (M/renderers/render-citations.ts:187-194, 210-234). So no menu opens.
 
 Opening the PDF (CMD/open-attachment.ts):
 
@@ -505,7 +504,7 @@ Opening the PDF (CMD/open-attachment.ts):
 - The source text of the cluster without its brackets. A chip replaces each `@key` (M/renderers/render-reference-chips.ts:111-149). Prefixes, locators, suffixes, punctuation and the `-` of a suppressed author stay as text.
 - Chip label: "<Type> <number>", for example "Theorem 1.2.1" (M/renderers/render-reference-chips.ts:225). The number comes from the display numbers of the editor (M/plugins/workspace-references-field.ts:86-87, 119-129). It does not depend on the numbering of an export.
 - Classes and attributes: `reference-chip-cluster`, `reference-chip`, `data-reference-key`, `data-reference-family` (M/renderers/render-reference-chips.ts:109, 133-135). No icon.
-- A key in braces, `@{fig:key}`, has no `@fig:key` text. The loop then stops, and the rest of the cluster shows as text (M/renderers/render-reference-chips.ts:119-149). Inference, not run.
+- A key in braces, `@{fig:key}`, has no `@fig:key` text. The extraction of the references raises an error on it, so it is never drawn (section 14, point 4).
 
 ### 8.3 When the source shows
 
@@ -540,7 +539,7 @@ Opening the PDF (CMD/open-attachment.ts):
 ### 8.6 Right-click
 
 - On the source: the citation menu, section 7.7 (M/plugins/default-context-menu.ts:48-54).
-- On a drawn chip: no listener, and the widget keeps mouse events from the editor (M/renderers/render-reference-chips.ts:160-186). So no menu opens. Inference, not run.
+- On a drawn chip: no listener, and the widget keeps mouse events from the editor (M/renderers/render-reference-chips.ts:160-186). So no menu opens.
 
 ### 8.7 Edits in place
 
@@ -565,11 +564,12 @@ Opening the PDF (CMD/open-attachment.ts):
 
 ### 8.11 Completion of a label
 
-- The list opens while the author types after `@`: at the start of a line, or after a space, `[`, `(` or `-` (M/autocomplete/citations.ts:132-151). It has the citations of the library, then the labels of the workspace (M/autocomplete/at-symbols.ts:277-313).
+- The list opens while the author types after `@`: at the start of a line only while the caret is directly behind the `@`, or after a space, `[`, `(` or `-` (M/autocomplete/citations.ts:132-151). It has the citations of the library, then the labels of the workspace (M/autocomplete/at-symbols.ts:277-313).
 - An option has an icon, the key, the detail, and the column `[Ref]` (M/autocomplete/completion-presentation.ts:215-240). The detail is the name of the family, " — " and the title, or the name alone without a title (M/autocomplete/at-symbols.ts:160-164).
 - The typed text selects an option if the key or the detail contains it, without regard to case (M/autocomplete/at-symbols.ts:303-310).
 - The panel beside the selected option has the detail, then the excerpt of the definition as in section 8.5, item 4, then the button "Pandoc quick reference…" (M/autocomplete/at-symbols.ts:113-147). The excerpt that cannot be rendered: section 8.5.
 - The choice puts the key in place of the typed text. It adds no bracket (M/autocomplete/at-symbols.ts:171-179).
+- Words of the document can stand in the same list, with the column `[Buffer]`.
 - Keys: Tab accepts if `editor.autocompleteWithTab` is on, Enter if `editor.autocompleteWithEnter` is on; the shortcuts `autocomplete-invoke` and `autocomplete-accept` open the list and accept (M/keymaps/default.ts:187-214, 403-404).
 - A label of another Project shows and cannot be inserted. The insertion of a label whose file the active Project does not list adds that file to the Project and says so in a toast (M/autocomplete/at-symbols.ts:187-262).
 - Tests: test/editor-reference-completion.spec.ts, test/editor-reference-completion-help.spec.ts, test/editor-reference-completion-project-status.spec.ts, test/completion-presentation.spec.ts, e2e/reference-completion.spec.ts:213, 225, 238, 259.
@@ -741,10 +741,10 @@ Opening the PDF (CMD/open-attachment.ts):
 | Inline link | caret | opens the address | 1000 ms | link menu |
 | Reference-style link | caret | nothing | 1000 ms | link menu |
 | Autolink | caret | opens the address | 1000 ms | link menu |
-| Wikilink chip | selects the source | opens the target | 100 ms | no menu (inference) |
+| Wikilink chip | selects the source | opens the target | 100 ms | no menu |
 | Tag | caret | global search | none | default menu |
 | Citation | selects the source | selects the source | 500 ms | citation menu |
-| Reference chip | selects the source | goes to the definition | 500 ms | no menu (inference) |
+| Reference chip | selects the source | goes to the definition | 500 ms | no menu |
 | Count badge | overlay of uses | as click | none | none of its own |
 | Footnote reference | caret | goes to the body | 100 ms | default menu |
 
@@ -767,10 +767,14 @@ Tests: e2e/editor-context-menu.spec.ts:190, 211, 266, 308.
 
 ## 14. Points that the reading left open
 
-Rule for each item: the behaviour is what the assembled fork does at the revision named above. The comparison of the two apps (FR-091 of [spec.md](../spec.md)) reads it there, and the card editor must show the same.
+The packaged application settled each point that a text can show. The case of [cases.json](../../../packages/pandoc-editor/comparison/cases.json) that holds the result is in the last column.
 
-1. `![[x]]`: the parse result and the rendering follow from the grammar only. No test covers them (section 5.1).
-2. Right-click on a drawn wikilink chip, on a drawn reference chip, and on a citation that shows a Pandoc error or cross-reference text. The code opens no menu. No test covers it, and it was not run (sections 5.7, 7.7, 8.6).
-3. "Remove link" on an autolink. The code gives an empty change, and a code comment says something else. It was not run (section 4).
-4. A cluster with `@{fig:key}`. The code gives text without a chip. It was not run (section 8.2).
-5. The full text and the full set of the Flowmark findings on references. They are outside the repository (section 8.8).
+| # | Point | Result in the application | Case |
+| --- | --- | --- | --- |
+| 1 | `![[x]]` (5.1) | The source shows. No chip, no image. | `wikilinks.embed` |
+| 2 | Right-click on a drawn wikilink chip and on a drawn reference chip (5.7, 8.6) | No menu opens. | `wikilinks.menu-chip`, `references.menu-chip` |
+| 2 | Right-click on `[-@fig:]` (7.7) | It is drawn as an unknown key, so the citation menu opens: `[-@fig:]`, `fig`. | `citations.menu-type` |
+| 2 | Right-click on a citation with a Pandoc error (7.7) | No text gives this state, because Pandoc reads only the citations (source/app/service-providers/references/pandoc-citations.ts:97-133). | None |
+| 3 | "Remove link" on an autolink (4) | The text does not change. | `autolinks.remove` |
+| 4 | A cluster with `@{fig:key}` (8.2) | It is never drawn. A workspace that has a file with it does not start: `Inconsistent citation node: item "fig:key" not found in "…"` (source/common/pandoc-util/extract-references.ts:421-427). When the author types it in an open document, the window stops to answer. | None: the application does not run with it |
+| 5 | Text and set of the Flowmark findings on references (8.8) | They belong to the cases of [checks.md](checks.md). | None here |

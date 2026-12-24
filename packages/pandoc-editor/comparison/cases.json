@@ -4796,5 +4796,5221 @@
     "expect": {
       "opened": "https://example.org/genus"
     }
+  },
+  {
+    "id": "images.rendered",
+    "contract": {
+      "file": "blocks",
+      "section": "1.2"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".image-preview:has(figcaption:text-is(\"Plane curve\")) img"
+        },
+        {
+          "css": ".image-preview:has(figcaption:text-is(\"Plane curve\")) .image-size-info:text-is(\"400×300\")"
+        },
+        {
+          "css": ".image-preview:has(figcaption:text-is(\"Plane curve\")) .open-externally-button[title=\"Open image externally\"]"
+        },
+        {
+          "css": ".image-preview:has(figcaption:text-is(\"Wide form\")) img[title=\"Wide form (400x300px)\"]"
+        }
+      ],
+      "hides": [
+        {
+          "text": "![The curve]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "images.click",
+    "contract": {
+      "file": "blocks",
+      "section": "1.4"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Plane curve\")) img"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Images.\n\nx\n\nA second ![Wide form](images/figure.png) in a line.\n\nSmall ![Small form](images/figure.png){width=50px} here.\n\nLost ![Lost form](images/missing.png) file.\n\nBy label ![curve][figure] only.\n\nEmpty ![no address]() target.\n\n![Commutative square](images/square.tikzcd){#fig:square}\n\n[figure]: images/figure.png\n"
+    }
+  },
+  {
+    "id": "images.shift-click",
+    "contract": {
+      "file": "blocks",
+      "section": "1.4"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "shift-click",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Wide form\")) img"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Images.\n\n![The curve](images/figure.png \"Plane curve\")\n\nA second xBy label ![curve][figure] only.\n\nEmpty ![no address]() target.\n\n![Commutative square](images/square.tikzcd){#fig:square}\n\n[figure]: images/figure.png\n"
+    }
+  },
+  {
+    "id": "images.mod-click",
+    "contract": {
+      "file": "blocks",
+      "section": "1.4"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Plane curve\")) img"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Images.\n\nx\n\nA second ![Wide form](images/figure.png) in a line.\n\nSmall ![Small form](images/figure.png){width=50px} here.\n\nLost ![Lost form](images/missing.png) file.\n\nBy label ![curve][figure] only.\n\nEmpty ![no address]() target.\n\n![Commutative square](images/square.tikzcd){#fig:square}\n\n[figure]: images/figure.png\n"
+    }
+  },
+  {
+    "id": "images.open-externally",
+    "contract": {
+      "file": "blocks",
+      "section": "1.4"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Plane curve\")) .open-externally-button"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "images/figure.png"
+    }
+  },
+  {
+    "id": "images.open-in-zettlr",
+    "contract": {
+      "file": "blocks",
+      "section": "1.4"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "files.images.openWith": "zettlr"
+    },
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Plane curve\")) .open-externally-button"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "images/figure.png"
+    }
+  },
+  {
+    "id": "images.missing",
+    "contract": {
+      "file": "blocks",
+      "section": "1.5"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".image-preview figcaption:text-is(\"Image not found: images/missing.png\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "![Lost form]"
+        }
+      ]
+    },
+    "cards": {
+      "requirement": "FR-055",
+      "expect": {
+        "shows": [
+          {
+            "text": "Cannot load image: "
+          }
+        ],
+        "hides": [
+          {
+            "text": "![Lost form]"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "images.empty-address",
+    "contract": {
+      "file": "blocks",
+      "section": "1.5",
+      "open": 3
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-line:has-text(\"Empty\") .image-preview figcaption:text-is(\"Image not found: \")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "![no address]"
+        }
+      ]
+    },
+    "cards": {
+      "requirement": "FR-055",
+      "expect": {
+        "shows": [
+          {
+            "css": ".cm-line:has-text(\"Empty\"):has-text(\"Cannot load image: \")"
+          }
+        ],
+        "hides": [
+          {
+            "text": "![no address]"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "images.reference",
+    "contract": {
+      "file": "blocks",
+      "section": "1.6"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "![curve][figure]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "images.reference-menu",
+    "contract": {
+      "file": "blocks",
+      "section": "1.6"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "curve][figure"
+        }
+      }
+    ],
+    "expect": {
+      "menu": []
+    }
+  },
+  {
+    "id": "images.sized",
+    "contract": {
+      "file": "blocks",
+      "section": "1.7"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".image-preview img[style*=\"min(50px, 100%)\"]"
+        }
+      ],
+      "hides": [
+        {
+          "text": "{width=50px}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "images.menu",
+    "contract": {
+      "file": "blocks",
+      "section": "1.8"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Wide form\")) img"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Create reference label…",
+        "Copy image to clipboard",
+        "Open image",
+        "Open in File Browser"
+      ]
+    }
+  },
+  {
+    "id": "images.menu-source",
+    "contract": {
+      "file": "blocks",
+      "section": "1.8"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 5,
+        "column": 3
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Wide form\")) img"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Create reference label…",
+        "Copy image to clipboard",
+        "Open image",
+        "Open in File Browser"
+      ]
+    }
+  },
+  {
+    "id": "images.menu-address",
+    "contract": {
+      "file": "blocks",
+      "section": "1.8"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 5,
+        "column": 10
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "images/figure.png) in"
+        }
+      }
+    ],
+    "expect": {
+      "menu": ["images/figure.png", "Open link", "Copy link", "Remove link"]
+    }
+  },
+  {
+    "id": "images.menu-open",
+    "contract": {
+      "file": "blocks",
+      "section": "1.8"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Wide form\")) img"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Open image"
+      }
+    ],
+    "expect": {
+      "opened": "images/figure.png"
+    }
+  },
+  {
+    "id": "images.create-label",
+    "contract": {
+      "file": "blocks",
+      "section": "0.8"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Wide form\")) img"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Create reference label…"
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".create-reference-label-dialog input"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      }
+    ],
+    "expect": {
+      "source": "Images.\n\n![The curve](images/figure.png \"Plane curve\")\n\nA second ![Wide form](images/figure.png){#fig:wide-form} in a line.\n\nSmall ![Small form](images/figure.png){width=50px} here.\n\nLost ![Lost form](images/missing.png) file.\n\nBy label ![curve][figure] only.\n\nEmpty ![no address]() target.\n\n![Commutative square](images/square.tikzcd){#fig:square}\n\n[figure]: images/figure.png\n"
+    }
+  },
+  {
+    "id": "images.off",
+    "contract": {
+      "file": "blocks",
+      "section": "0.1"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderImages": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "![The curve](images/figure.png \"Plane curve\")"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".main-editor-wrapper .image-preview"
+        }
+      ]
+    }
+  },
+  {
+    "id": "images.raw",
+    "contract": {
+      "file": "blocks",
+      "section": "0.1"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "raw",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "![The curve](images/figure.png \"Plane curve\")"
+        },
+        {
+          "text": "{width=50px}"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".main-editor-wrapper .image-preview"
+        }
+      ]
+    }
+  },
+  {
+    "id": "images.tikz-file",
+    "contract": {
+      "file": "blocks",
+      "section": "1.12"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".image-preview#fig\\:square img[src^=\"data:image/svg+xml\"]"
+        },
+        {
+          "css": ".image-preview#fig\\:square figcaption:text-is(\"Commutative square\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "![Commutative square]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "images.tikz-file-click",
+    "contract": {
+      "file": "blocks",
+      "section": "1.12"
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".image-preview#fig\\:square"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Images.\n\n![The curve](images/figure.png \"Plane curve\")\n\nA second ![Wide form](images/figure.png) in a line.\n\nSmall ![Small form](images/figure.png){width=50px} here.\n\nLost ![Lost form](images/missing.png) file.\n\nBy label ![curve][figure] only.\n\nEmpty ![no address]() target.\n\nx{#fig:square}\n\n[figure]: images/figure.png\n"
+    }
+  },
+  {
+    "id": "images.tikz-file-menu",
+    "contract": {
+      "file": "blocks",
+      "section": "1.12",
+      "open": 2
+    },
+    "text": "images.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".image-preview#fig\\:square"
+        }
+      }
+    ],
+    "expect": {
+      "menu": []
+    }
+  },
+  {
+    "id": "images.caption-enter",
+    "contract": {
+      "file": "blocks",
+      "section": "1.9"
+    },
+    "text": "captions.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"First curve\")) figcaption"
+        }
+      },
+      {
+        "do": "key",
+        "key": "End"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Home"
+      },
+      {
+        "do": "type",
+        "text": "Quartic \"form\""
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      }
+    ],
+    "expect": {
+      "source": "Captions.\n\n![Quartic \\\"form\\\"](images/figure.png \"Quartic \\\"form\\\"\")\n\n![Second curve](images/figure.png)\n\n![Third curve](images/figure.png)\n\n![Fourth curve](images/figure.png)\n\nEnd of the captions.\n"
+    }
+  },
+  {
+    "id": "images.caption-blur",
+    "contract": {
+      "file": "blocks",
+      "section": "1.9"
+    },
+    "text": "captions.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Second curve\")) figcaption"
+        }
+      },
+      {
+        "do": "click",
+        "target": {
+          "text": "Captions."
+        }
+      }
+    ],
+    "expect": {
+      "source": "Captions.\n\n![One curve](images/figure.png \"First curve\")\n\n![Second curve](images/figure.png \"Second curve\")\n\n![Third curve](images/figure.png)\n\n![Fourth curve](images/figure.png)\n\nEnd of the captions.\n"
+    }
+  },
+  {
+    "id": "images.caption-twice",
+    "contract": {
+      "file": "blocks",
+      "section": "1.9",
+      "open": 4
+    },
+    "text": "captions.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Third curve\")) figcaption"
+        }
+      },
+      {
+        "do": "key",
+        "key": "End"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Home"
+      },
+      {
+        "do": "type",
+        "text": "Cubic"
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Cubic\")) figcaption"
+        }
+      },
+      {
+        "do": "key",
+        "key": "End"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Home"
+      },
+      {
+        "do": "type",
+        "text": "Quintic"
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      }
+    ],
+    "expect": {
+      "source": "Captions.\n\n![One curve](images/figure.png \"First curve\")\n\n![Second curve](images/figure.png)\n\n![Cubic](images/figure.png \"Cubic\")\n\n![Fourth curve](images/figure.png)\n\nEnd of the captions.\n"
+    }
+  },
+  {
+    "id": "images.caption-undo",
+    "contract": {
+      "file": "blocks",
+      "section": "0.9",
+      "open": 1
+    },
+    "text": "captions.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 1,
+        "column": 1
+      },
+      {
+        "do": "type",
+        "text": "x"
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".image-preview:has(figcaption:text-is(\"Fourth curve\")) figcaption"
+        }
+      },
+      {
+        "do": "key",
+        "key": "End"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Home"
+      },
+      {
+        "do": "type",
+        "text": "Quadric"
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      },
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+z"
+      }
+    ],
+    "expect": {
+      "source": "xCaptions.\n\n![One curve](images/figure.png \"First curve\")\n\n![Second curve](images/figure.png)\n\n![Third curve](images/figure.png)\n\n![Fourth curve](images/figure.png)\n\nEnd of the captions.\n"
+    }
+  },
+  {
+    "id": "tikz.rendered",
+    "contract": {
+      "file": "blocks",
+      "section": "2.2"
+    },
+    "text": "tikz.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".tikz-figure.tikz-rendered[title=\"Click to edit TikZ source\"] .tikz-rendered-frame svg, .tikz-figure.tikz-rendered[title=\"Click to edit TikZ source\"] .tikz-rendered-frame img"
+        }
+      ],
+      "hides": [
+        {
+          "text": "A \\arrow[r] & B"
+        },
+        {
+          "text": "C \\arrow[r] & D"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tikz.click",
+    "contract": {
+      "file": "blocks",
+      "section": "2.4"
+    },
+    "text": "tikz.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".tikz-rendered[data-tikz-kind=\"raw\"] .tikz-rendered-frame > :first-child"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Diagrams.\n\nx\n\n```{.tikzcd caption=\"Lower arrow\"}\nC \\arrow[r] & D\n```\n\n```tikz\n```\n\nEnd of the diagrams.\n"
+    }
+  },
+  {
+    "id": "tikz.shift-click",
+    "contract": {
+      "file": "blocks",
+      "section": "2.4"
+    },
+    "text": "tikz.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "shift-click",
+        "target": {
+          "css": ".tikz-rendered[data-tikz-kind=\"raw\"] .tikz-rendered-frame > :first-child"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Diagrams.\n\nx\n\n```{.tikzcd caption=\"Lower arrow\"}\nC \\arrow[r] & D\n```\n\n```tikz\n```\n\nEnd of the diagrams.\n"
+    }
+  },
+  {
+    "id": "tikz.menu",
+    "contract": {
+      "file": "blocks",
+      "section": "2.4",
+      "open": 2
+    },
+    "text": "tikz.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".tikz-rendered[data-tikz-kind=\"raw\"] .tikz-rendered-frame > :first-child"
+        }
+      }
+    ],
+    "expect": {
+      "menu": []
+    }
+  },
+  {
+    "id": "tikz.buttons",
+    "contract": {
+      "file": "blocks",
+      "section": "2.5"
+    },
+    "text": "tikz.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".tikz-rendered .tikz-figure-action:text-is(\"↻\")[title=\"Rebuild TikZ figure\"]"
+        },
+        {
+          "css": ".tikz-rendered .tikz-figure-action:text-is(\"✎\")[title=\"Edit in Visual TikZ Editor\"]:enabled"
+        },
+        {
+          "css": ".tikz-rendered .tikz-figure-action:text-is(\"Extract for reuse\")"
+        }
+      ]
+    },
+    "cards": {
+      "requirement": "FR-052",
+      "expect": {
+        "shows": [
+          {
+            "role": "button",
+            "name": "Rebuild TikZ figure"
+          },
+          {
+            "role": "button",
+            "name": "Edit in Quiver"
+          },
+          {
+            "role": "button",
+            "name": "Extract for reuse"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "tikz.empty",
+    "contract": {
+      "file": "blocks",
+      "section": "2.1"
+    },
+    "text": "tikz.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "End of the diagrams."
+        }
+      ],
+      "hides": [
+        {
+          "text": "```"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tikz.live-preview",
+    "contract": {
+      "file": "blocks",
+      "section": "2.9"
+    },
+    "text": "tikz.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 4,
+        "column": 3
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".tikz-live-preview"
+        },
+        {
+          "css": ".tikz-live-preview-status:has-text(\"Up to date\")"
+        },
+        {
+          "text": "\\begin{tikzcd}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tikz.create-label",
+    "contract": {
+      "file": "blocks",
+      "section": "0.8"
+    },
+    "text": "tikz.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 7,
+        "column": 22
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "Lower arrow"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Create reference label…"
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".create-reference-label-dialog input"
+        }
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+a"
+      },
+      {
+        "do": "type",
+        "text": "lower"
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      }
+    ],
+    "expect": {
+      "source": "Diagrams.\n\n\\begin{tikzcd}\nA \\arrow[r] & B\n\\end{tikzcd}\n\n```{.tikzcd caption=\"Lower arrow\" #lst:lower}\nC \\arrow[r] & D\n```\n\n```tikz\n```\n\nEnd of the diagrams.\n"
+    }
+  },
+  {
+    "id": "tikz.raw",
+    "contract": {
+      "file": "blocks",
+      "section": "2.3"
+    },
+    "text": "tikz.md",
+    "access": "edit",
+    "mode": "raw",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "A \\arrow[r] & B"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".tikz-figure"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tikz.error",
+    "contract": {
+      "file": "blocks",
+      "section": "2.8"
+    },
+    "text": "tikz-error.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".tikz-error:has-text(\"TikZ compilation failed\")"
+        },
+        {
+          "role": "button",
+          "name": "Copy diagnostics"
+        },
+        {
+          "role": "button",
+          "name": "Edit source"
+        },
+        {
+          "css": ".tikz-compiler-log:has-text(\"undefinedcommand\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tikz.error-edit",
+    "contract": {
+      "file": "blocks",
+      "section": "2.8"
+    },
+    "text": "tikz-error.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "role": "button",
+          "name": "Edit source"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Failed diagram.\n\nx\n\nEnd of the diagram.\n"
+    }
+  },
+  {
+    "id": "tikz.quoted",
+    "contract": {
+      "file": "blocks",
+      "section": "2.1",
+      "open": 5
+    },
+    "text": "tikz-quoted.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".tikz-figure.tikz-rendered"
+        }
+      ],
+      "hides": [
+        {
+          "text": "undefinedcommand"
+        },
+        {
+          "css": ".tikz-error"
+        }
+      ]
+    }
+  },
+  {
+    "id": "mermaid.rendered",
+    "contract": {
+      "file": "blocks",
+      "section": "3"
+    },
+    "text": "mermaid.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".mermaid-chart:has(.node:has-text(\"Start\")) svg"
+        },
+        {
+          "css": ".mermaid-chart .node:has-text(\"Upper\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "Start --> Finish"
+        },
+        {
+          "text": "Lower --> Upper"
+        }
+      ]
+    }
+  },
+  {
+    "id": "mermaid.click",
+    "contract": {
+      "file": "blocks",
+      "section": "3"
+    },
+    "text": "mermaid.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".mermaid-chart:has(.node:has-text(\"Start\")) svg"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Charts.\n\nx\n\n```{.mermaid}\ngraph LR\n  Lower --> Upper\n```\n\n```mermaid\nno such chart\n```\n\n```mermaid\n```\n\nEnd of the charts.\n"
+    }
+  },
+  {
+    "id": "mermaid.shift-click",
+    "contract": {
+      "file": "blocks",
+      "section": "3"
+    },
+    "text": "mermaid.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 1,
+        "column": 1
+      },
+      {
+        "do": "shift-click",
+        "target": {
+          "css": ".mermaid-chart:has(.node:has-text(\"Start\")) svg"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "x\n\n```{.mermaid}\ngraph LR\n  Lower --> Upper\n```\n\n```mermaid\nno such chart\n```\n\n```mermaid\n```\n\nEnd of the charts.\n"
+    }
+  },
+  {
+    "id": "mermaid.mod-click",
+    "contract": {
+      "file": "blocks",
+      "section": "3"
+    },
+    "text": "mermaid.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".mermaid-chart:has(.node:has-text(\"Start\")) svg"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Charts.\n\nx\n\n```{.mermaid}\ngraph LR\n  Lower --> Upper\n```\n\n```mermaid\nno such chart\n```\n\n```mermaid\n```\n\nEnd of the charts.\n"
+    }
+  },
+  {
+    "id": "mermaid.menu",
+    "contract": {
+      "file": "blocks",
+      "section": "3",
+      "open": 2
+    },
+    "text": "mermaid.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".mermaid-chart:has(.node:has-text(\"Start\")) svg"
+        }
+      }
+    ],
+    "expect": {
+      "menu": []
+    }
+  },
+  {
+    "id": "mermaid.error",
+    "contract": {
+      "file": "blocks",
+      "section": "3"
+    },
+    "text": "mermaid.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".mermaid-chart.error:has-text(\"Could not render Graph:\"):has-text(\"No diagram type detected matching given configuration for text: no such chart\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "mermaid.empty",
+    "contract": {
+      "file": "blocks",
+      "section": "3"
+    },
+    "text": "mermaid.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "End of the charts."
+        }
+      ],
+      "hides": [
+        {
+          "text": "```"
+        }
+      ]
+    }
+  },
+  {
+    "id": "mermaid.create-label",
+    "contract": {
+      "file": "blocks",
+      "section": "0.8"
+    },
+    "text": "mermaid.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 4,
+        "column": 1
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "```mermaid"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Create reference label…"
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".create-reference-label-dialog input"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      }
+    ],
+    "expect": {
+      "source": "Charts.\n\n```{.mermaid #lst:mermaid}\ngraph LR\n  Start --> Finish\n```\n\n```{.mermaid}\ngraph LR\n  Lower --> Upper\n```\n\n```mermaid\nno such chart\n```\n\n```mermaid\n```\n\nEnd of the charts.\n"
+    }
+  },
+  {
+    "id": "mermaid.raw",
+    "contract": {
+      "file": "blocks",
+      "section": "0.1"
+    },
+    "text": "mermaid.md",
+    "access": "edit",
+    "mode": "raw",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "Start --> Finish"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".main-editor-wrapper .mermaid-chart"
+        }
+      ]
+    }
+  },
+  {
+    "id": "mermaid.quoted",
+    "contract": {
+      "file": "blocks",
+      "section": "3",
+      "open": 5
+    },
+    "text": "mermaid-quoted.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".mermaid-chart svg"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".mermaid-chart .node"
+        },
+        {
+          "text": "graph LR"
+        }
+      ]
+    }
+  },
+  {
+    "id": "frames.placeholder",
+    "contract": {
+      "file": "blocks",
+      "section": "4"
+    },
+    "text": "frames.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".iframe-wrapper p:has-text(\"iFrame elements can contain harmful content. The hostname 127.0.0.1 is not yet marked as safe. Do you wish to render this iFrame?\")"
+        },
+        {
+          "role": "button",
+          "name": "Always allow content from 127.0.0.1"
+        },
+        {
+          "role": "button",
+          "name": "Render this time only"
+        },
+        {
+          "text": "src='http"
+        }
+      ],
+      "hides": [
+        {
+          "text": "src=\"http"
+        },
+        {
+          "css": ".iframe-wrapper iframe"
+        }
+      ]
+    }
+  },
+  {
+    "id": "frames.click",
+    "contract": {
+      "file": "blocks",
+      "section": "4"
+    },
+    "text": "frames.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".iframe-wrapper p"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Frames.\n\nx<iframe src=\"http://127.0.0.1:9/frame\" width=\"300\"></iframe>\n\n<iframe src='http://127.0.0.1:9/single'></iframe>\n\nEnd of the frames.\n"
+    }
+  },
+  {
+    "id": "frames.menu",
+    "contract": {
+      "file": "blocks",
+      "section": "4",
+      "open": 2
+    },
+    "text": "frames.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".iframe-wrapper p"
+        }
+      }
+    ],
+    "expect": {
+      "menu": []
+    }
+  },
+  {
+    "id": "frames.once",
+    "contract": {
+      "file": "blocks",
+      "section": "4"
+    },
+    "text": "frames.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "role": "button",
+          "name": "Render this time only"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".iframe-wrapper iframe[src=\"http://127.0.0.1:9/frame\"]"
+        }
+      ],
+      "hides": [
+        {
+          "role": "button",
+          "name": "Render this time only"
+        }
+      ]
+    }
+  },
+  {
+    "id": "frames.allowed",
+    "contract": {
+      "file": "blocks",
+      "section": "4",
+      "open": 7
+    },
+    "text": "frames.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "system.iframeWhitelist": ["127.0.0.1"]
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".iframe-wrapper iframe[src=\"http://127.0.0.1:9/frame\"]"
+        }
+      ],
+      "hides": [
+        {
+          "role": "button",
+          "name": "Render this time only"
+        }
+      ]
+    }
+  },
+  {
+    "id": "frames.source",
+    "contract": {
+      "file": "blocks",
+      "section": "4"
+    },
+    "text": "frames.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "<iframe src=\"http://127.0.0.1:9/frame\" width=\"300\"></iframe>"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".iframe-wrapper"
+        }
+      ]
+    }
+  },
+  {
+    "id": "frames.off",
+    "contract": {
+      "file": "blocks",
+      "section": "0.1"
+    },
+    "text": "frames.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderIframes": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "<iframe src=\"http://127.0.0.1:9/frame\" width=\"300\"></iframe>"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".iframe-wrapper"
+        }
+      ]
+    }
+  },
+  {
+    "id": "divs.rendered",
+    "contract": {
+      "file": "blocks",
+      "section": "5.3"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Theorem\")) .pandoc-div-header-title mjx-container"
+        },
+        {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Theorem\")) .reference-definition-badge, .reference-badge-group .reference-definition-badge:text-is(\"thm:genus\")"
+        },
+        {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Proof\"))"
+        },
+        {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Remark\"))"
+        },
+        {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Lemma\")) .pandoc-div-header-title:text-is(\"Small lemma\")"
+        },
+        {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\".own-class\"))"
+        },
+        {
+          "css": "[data-pandoc-div-family=\"result\"][data-pandoc-div-state=\"inactive\"]"
+        }
+      ],
+      "hides": [
+        {
+          "text": "#thm:genus"
+        },
+        {
+          "text": "::: {"
+        }
+      ]
+    }
+  },
+  {
+    "id": "divs.unclosed",
+    "contract": {
+      "file": "blocks",
+      "section": "5.1"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "::: theorem"
+        }
+      ]
+    }
+  },
+  {
+    "id": "divs.click-header",
+    "contract": {
+      "file": "blocks",
+      "section": "5.4"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Theorem\")) .pandoc-div-header-label"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Blocks.\n\nx::: {.theorem #thm:genus title=\"Genus of $C$\"}\nThe genus is finite, by [the lemma](linked.md).\n:::\n\n::: proof\nOuter body.\n\n::: {.remark}\nInner body.\n:::\n\nAfter the remark.\n:::\n\n::: {.lemma title=\"Small lemma\"}\nUnlabelled body.\n:::\n\n::: {.own-class}\nOwn body.\n:::\n\n::: theorem\nNot closed.\n"
+    }
+  },
+  {
+    "id": "divs.shift-click-header",
+    "contract": {
+      "file": "blocks",
+      "section": "5.4"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 1,
+        "column": 1
+      },
+      {
+        "do": "shift-click",
+        "target": {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Theorem\")) .pandoc-div-header-label"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "x::: {.theorem #thm:genus title=\"Genus of $C$\"}\nThe genus is finite, by [the lemma](linked.md).\n:::\n\n::: proof\nOuter body.\n\n::: {.remark}\nInner body.\n:::\n\nAfter the remark.\n:::\n\n::: {.lemma title=\"Small lemma\"}\nUnlabelled body.\n:::\n\n::: {.own-class}\nOwn body.\n:::\n\n::: theorem\nNot closed.\n"
+    }
+  },
+  {
+    "id": "divs.click-body",
+    "contract": {
+      "file": "blocks",
+      "section": "5.4"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "text": "Outer body"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Blocks.\n\n::: {.theorem #thm:genus title=\"Genus of $C$\"}\nThe genus is finite, by [the lemma](linked.md).\n:::\n\n::: proof\nOxuter body.\n\n::: {.remark}\nInner body.\n:::\n\nAfter the remark.\n:::\n\n::: {.lemma title=\"Small lemma\"}\nUnlabelled body.\n:::\n\n::: {.own-class}\nOwn body.\n:::\n\n::: theorem\nNot closed.\n"
+    }
+  },
+  {
+    "id": "divs.shift-click-body",
+    "contract": {
+      "file": "blocks",
+      "section": "5.4"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 8,
+        "column": 1
+      },
+      {
+        "do": "shift-click",
+        "target": {
+          "text": "body."
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Blocks.\n\n::: {.theorem #thm:genus title=\"Genus of $C$\"}\nThe genus is finite, by [the lemma](linked.md).\n:::\n\n::: proof\nxody.\n\n::: {.remark}\nInner body.\n:::\n\nAfter the remark.\n:::\n\n::: {.lemma title=\"Small lemma\"}\nUnlabelled body.\n:::\n\n::: {.own-class}\nOwn body.\n:::\n\n::: theorem\nNot closed.\n"
+    }
+  },
+  {
+    "id": "divs.mod-click-link",
+    "contract": {
+      "file": "blocks",
+      "section": "5.4"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"the lemma\")"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "::: {.theorem"
+        },
+        {
+          "text": "[the lemma](linked.md)"
+        }
+      ]
+    }
+  },
+  {
+    "id": "divs.mod-click-link-active",
+    "contract": {
+      "file": "blocks",
+      "section": "5.4"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 4,
+        "column": 1
+      },
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"the lemma\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "linked.md"
+    }
+  },
+  {
+    "id": "divs.active",
+    "contract": {
+      "file": "blocks",
+      "section": "5.2"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 8,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "::: proof"
+        },
+        {
+          "css": "[data-pandoc-div-state=\"active\"]"
+        },
+        {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Remark\"))"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Proof\"))"
+        }
+      ]
+    }
+  },
+  {
+    "id": "divs.ancestor",
+    "contract": {
+      "file": "blocks",
+      "section": "5.2"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "::: {.remark}"
+        },
+        {
+          "css": "[data-pandoc-div-state=\"ancestor\"]"
+        }
+      ],
+      "hides": [
+        {
+          "text": "::: proof"
+        },
+        {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Proof\"))"
+        }
+      ]
+    }
+  },
+  {
+    "id": "divs.tooltip",
+    "contract": {
+      "file": "blocks",
+      "section": "5.4"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": "[title=\"#thm:genus .theorem Genus of $C$\"]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "divs.menu",
+    "contract": {
+      "file": "blocks",
+      "section": "5.4"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Lemma\")) .pandoc-div-header-label"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Create reference label…",
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
+    }
+  },
+  {
+    "id": "divs.create-label",
+    "contract": {
+      "file": "blocks",
+      "section": "0.8"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".pandoc-div-header:has(.pandoc-div-header-label:text-is(\"Lemma\")) .pandoc-div-header-label"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Create reference label…"
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".create-reference-label-dialog input"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      }
+    ],
+    "expect": {
+      "source": "Blocks.\n\n::: {.theorem #thm:genus title=\"Genus of $C$\"}\nThe genus is finite, by [the lemma](linked.md).\n:::\n\n::: proof\nOuter body.\n\n::: {.remark}\nInner body.\n:::\n\nAfter the remark.\n:::\n\n::: {.lemma title=\"Small lemma\" #lem:small-lemma}\nUnlabelled body.\n:::\n\n::: {.own-class}\nOwn body.\n:::\n\n::: theorem\nNot closed.\n"
+    }
+  },
+  {
+    "id": "divs.off",
+    "contract": {
+      "file": "blocks",
+      "section": "0.1"
+    },
+    "text": "divs.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderPandoc": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "::: {.theorem #thm:genus"
+        },
+        {
+          "text": "::: proof"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".pandoc-div-header"
+        }
+      ]
+    }
+  },
+  {
+    "id": "pandoc-spans.rendered",
+    "contract": {
+      "file": "blocks",
+      "section": "6"
+    },
+    "text": "pandoc-spans.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-line .mark:has-text(\"marked word\")"
+        },
+        {
+          "css": ".cm-line .smallcaps#small[title=\"Small title\"]:has-text(\"small word\")"
+        },
+        {
+          "text": "[bare word]"
+        }
+      ],
+      "hides": [
+        {
+          "text": "{.mark}"
+        },
+        {
+          "text": "{.smallcaps"
+        },
+        {
+          "text": "[marked word]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "pandoc-spans.source",
+    "contract": {
+      "file": "blocks",
+      "section": "6"
+    },
+    "text": "pandoc-spans.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 4
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "[marked word]{.mark}"
+        },
+        {
+          "css": ".cm-line .smallcaps"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-line .mark:text-is(\"marked word\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "pandoc-spans.plain",
+    "contract": {
+      "file": "blocks",
+      "section": "6"
+    },
+    "text": "pandoc-spans.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderPandoc": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "A marked word, a small word and"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-line .smallcaps"
+        }
+      ]
+    }
+  },
+  {
+    "id": "pandoc-spans.marks",
+    "contract": {
+      "file": "blocks",
+      "section": "6"
+    },
+    "text": "pandoc-spans.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderEmphasis": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "[marked word]{.mark}"
+        },
+        {
+          "css": ".cm-line .mark"
+        }
+      ]
+    }
+  },
+  {
+    "id": "attributes.rendered",
+    "contract": {
+      "file": "blocks",
+      "section": "7"
+    },
+    "text": "attributes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "A block {of words} is text."
+        },
+        {
+          "text": "Heading"
+        }
+      ],
+      "hides": [
+        {
+          "text": "{#sec-attributes"
+        },
+        {
+          "text": "{width=40px}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "attributes.line",
+    "contract": {
+      "file": "blocks",
+      "section": "7"
+    },
+    "text": "attributes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 5,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "{width=40px}"
+        },
+        {
+          "css": ".image-preview figcaption:text-is(\"Tiny\"), .image-preview img[title^=\"Tiny\"]"
+        }
+      ],
+      "hides": [
+        {
+          "text": "{#sec-attributes"
+        }
+      ]
+    }
+  },
+  {
+    "id": "attributes.off",
+    "contract": {
+      "file": "blocks",
+      "section": "0.1"
+    },
+    "text": "attributes.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderPandoc": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "{#sec-attributes .unnumbered}"
+        },
+        {
+          "text": "{width=40px}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "front-matter.source-at-start",
+    "contract": {
+      "file": "blocks",
+      "section": "8.3"
+    },
+    "text": "front-matter.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "title: Curves"
+        }
+      ]
+    }
+  },
+  {
+    "id": "front-matter.rendered",
+    "contract": {
+      "file": "blocks",
+      "section": "8.2"
+    },
+    "text": "front-matter.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 6,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".yaml-frontmatter-card:has(.yaml-frontmatter-count:text-is(\"2\"))"
+        },
+        {
+          "css": ".yaml-frontmatter-card .yaml-frontmatter-heading:text-is(\"Properties\")"
+        },
+        {
+          "css": ".yaml-frontmatter-card:has(.yaml-frontmatter-count:text-is(\"1\")) .cm-content:has-text(\"other: value\")"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".yaml-frontmatter-card .yaml-frontmatter-status"
+        }
+      ]
+    }
+  },
+  {
+    "id": "front-matter.toggle",
+    "contract": {
+      "file": "blocks",
+      "section": "8.4"
+    },
+    "text": "front-matter.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 6,
+        "column": 1
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".yaml-frontmatter-card .yaml-frontmatter-header"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".yaml-frontmatter-card .yaml-frontmatter-header[aria-expanded=\"false\"]"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".yaml-frontmatter-card .cm-line:has-text(\"title: Curves\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "front-matter.edit",
+    "contract": {
+      "file": "blocks",
+      "section": "8.5"
+    },
+    "text": "front-matter.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 6,
+        "column": 1
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".yaml-frontmatter-card .cm-line:has-text(\"title: Curves\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "End"
+      },
+      {
+        "do": "type",
+        "text": " of genus 2"
+      }
+    ],
+    "expect": {
+      "source": "---\ntitle: Curves of genus 2\nauthor: A. Author\n---\n\nAfter the properties.\n\n---\nother: value\n---\n\nEnd of the text.\n"
+    }
+  },
+  {
+    "id": "front-matter.edit-key",
+    "contract": {
+      "file": "blocks",
+      "section": "8.5"
+    },
+    "text": "front-matter.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 6,
+        "column": 1
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".yaml-frontmatter-card .cm-line:has-text(\"title: Curves\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "End"
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      },
+      {
+        "do": "type",
+        "text": "date: 2026"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+Enter"
+      }
+    ],
+    "expect": {
+      "source": "---\ntitle: Curves\ndate: 2026\nauthor: A. Author\n---\n\nAfter the properties.\n\n---\nother: value\n---\n\nEnd of the text.\n",
+      "shows": [
+        {
+          "css": ".yaml-frontmatter-card .yaml-frontmatter-count:text-is(\"3\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "front-matter.undo-inside",
+    "contract": {
+      "file": "blocks",
+      "section": "8.5"
+    },
+    "text": "front-matter.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 6,
+        "column": 1
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".yaml-frontmatter-card .cm-line:has-text(\"title: Curves\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "End"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+Enter"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+z"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+Enter"
+      }
+    ],
+    "expect": {
+      "source": "---\ntitle: Curves\nauthor: A. Author\n---\n\nAfter the properties.\n\n---\nother: value\n---\n\nEnd of the text.\n"
+    }
+  },
+  {
+    "id": "front-matter.undo-outside",
+    "contract": {
+      "file": "blocks",
+      "section": "0.9",
+      "open": 1
+    },
+    "text": "front-matter.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 6,
+        "column": 1
+      },
+      {
+        "do": "type",
+        "text": "y"
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".yaml-frontmatter-card .cm-line:has-text(\"title: Curves\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "End"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+Enter"
+      },
+      {
+        "do": "click",
+        "target": {
+          "text": "End of the text."
+        }
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+z"
+      }
+    ],
+    "expect": {
+      "source": "---\ntitle: Curves\nauthor: A. Author\n---\n\nyAfter the properties.\n\n---\nother: value\n---\n\nEnd of the text.\n"
+    }
+  },
+  {
+    "id": "front-matter.menu",
+    "contract": {
+      "file": "blocks",
+      "section": "8.4",
+      "open": 2
+    },
+    "text": "front-matter.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 6,
+        "column": 1
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".yaml-frontmatter-card .cm-line:has-text(\"title: Curves\")"
+        }
+      }
+    ],
+    "expect": {
+      "menu": []
+    }
+  },
+  {
+    "id": "front-matter.raw",
+    "contract": {
+      "file": "blocks",
+      "section": "8.3"
+    },
+    "text": "front-matter.md",
+    "access": "edit",
+    "mode": "raw",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 6,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "title: Curves"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".yaml-frontmatter-card"
+        }
+      ]
+    }
+  },
+  {
+    "id": "front-matter.invalid",
+    "contract": {
+      "file": "blocks",
+      "section": "8.2"
+    },
+    "text": "front-matter-invalid.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 5,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".yaml-frontmatter-card.yaml-frontmatter-invalid .yaml-frontmatter-status:text-is(\"Invalid YAML\")"
+        },
+        {
+          "css": ".yaml-frontmatter-card .yaml-frontmatter-count:text-is(\"YAML\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "front-matter.empty",
+    "contract": {
+      "file": "blocks",
+      "section": "8.6",
+      "open": 8
+    },
+    "text": "front-matter-empty.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 4,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".yaml-frontmatter-card .yaml-frontmatter-count:text-is(\"YAML\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "front-matter.empty-edit",
+    "contract": {
+      "file": "blocks",
+      "section": "8.6",
+      "open": 8
+    },
+    "text": "front-matter-empty.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 4,
+        "column": 1
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".yaml-frontmatter-card .cm-content"
+        }
+      },
+      {
+        "do": "type",
+        "text": "a: b"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+Enter"
+      }
+    ],
+    "expect": {
+      "source": "---\na: b---\n\nAfter the empty block.\n"
+    }
+  },
+  {
+    "id": "inline-links.open-file",
+    "contract": {
+      "file": "links",
+      "section": "2.4"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"the lemma\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "linked.md"
+    }
+  },
+  {
+    "id": "inline-links.open-web",
+    "contract": {
+      "file": "links",
+      "section": "2.4"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"label text\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "https://example.org/genus"
+    }
+  },
+  {
+    "id": "inline-links.follow-key",
+    "contract": {
+      "file": "links",
+      "section": "1.4"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 7,
+        "column": 18
+      },
+      {
+        "do": "key",
+        "key": "F12"
+      }
+    ],
+    "expect": {
+      "opened": "linked.md"
+    }
+  },
+  {
+    "id": "inline-links.click",
+    "contract": {
+      "file": "links",
+      "section": "2.4"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"label text\")"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Links.\n\nThe [labelx text](https://example.org/genus) is inline.\n\nThe [named form][table] is a reference, and [](empty) has no text.\n\nThe file is [the lemma](linked.md) and the heading is [below](#sec-target).\n\n# Target {#sec-target}\n\ngenus\n\n[table]: https://example.org/table\n"
+    }
+  },
+  {
+    "id": "inline-links.shift-click",
+    "contract": {
+      "file": "links",
+      "section": "2.4"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 1
+      },
+      {
+        "do": "shift-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"label text\")"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Links.\n\nx text](https://example.org/genus) is inline.\n\nThe [named form][table] is a reference, and [](empty) has no text.\n\nThe file is [the lemma](linked.md) and the heading is [below](#sec-target).\n\n# Target {#sec-target}\n\ngenus\n\n[table]: https://example.org/table\n"
+    }
+  },
+  {
+    "id": "inline-links.tooltip-file",
+    "contract": {
+      "file": "links",
+      "section": "2.5"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"the lemma\")"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "/workspace/linked.md"
+    }
+  },
+  {
+    "id": "inline-links.menu",
+    "contract": {
+      "file": "links",
+      "section": "2.6"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"label text\")"
+        }
+      }
+    ],
+    "expect": {
+      "menu": ["https://example.org/genus", "Open link", "Copy link", "Remove link"]
+    }
+  },
+  {
+    "id": "inline-links.menu-open",
+    "contract": {
+      "file": "links",
+      "section": "2.6"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"the lemma\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Open link"
+      }
+    ],
+    "expect": {
+      "opened": "linked.md"
+    }
+  },
+  {
+    "id": "inline-links.menu-copy",
+    "contract": {
+      "file": "links",
+      "section": "2.6"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"label text\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Copy link"
+      }
+    ],
+    "expect": {
+      "clipboard": "https://example.org/genus"
+    }
+  },
+  {
+    "id": "inline-links.remove",
+    "contract": {
+      "file": "links",
+      "section": "2.7"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"label text\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Remove link"
+      }
+    ],
+    "expect": {
+      "source": "Links.\n\nThe label text is inline.\n\nThe [named form][table] is a reference, and [](empty) has no text.\n\nThe file is [the lemma](linked.md) and the heading is [below](#sec-target).\n\n# Target {#sec-target}\n\ngenus\n\n[table]: https://example.org/table\n"
+    }
+  },
+  {
+    "id": "inline-links.remove-undo",
+    "contract": {
+      "file": "links",
+      "section": "1.7"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 1,
+        "column": 1
+      },
+      {
+        "do": "type",
+        "text": "x"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"label text\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Remove link"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+z"
+      }
+    ],
+    "expect": {
+      "source": "xLinks.\n\nThe [label text](https://example.org/genus) is inline.\n\nThe [named form][table] is a reference, and [](empty) has no text.\n\nThe file is [the lemma](linked.md) and the heading is [below](#sec-target).\n\n# Target {#sec-target}\n\ngenus\n\n[table]: https://example.org/table\n"
+    }
+  },
+  {
+    "id": "inline-links.adjacent-off",
+    "contract": {
+      "file": "links",
+      "section": "1.2"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.previewModeShowSyntaxWhenCursorIsAdjacent": false
+    },
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 5
+      }
+    ],
+    "expect": {
+      "hides": [
+        {
+          "text": "[label text]"
+        }
+      ],
+      "shows": [
+        {
+          "css": ".cm-preview-link:has-text(\"label text\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "inline-links.adjacent-on",
+    "contract": {
+      "file": "links",
+      "section": "1.2"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 5
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "[label text]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "reference-links.rendered",
+    "contract": {
+      "file": "links",
+      "section": "3.2"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-preview-link:has-text(\"named form\")"
+        },
+        {
+          "css": ".cm-preview-link:has-text(\"collapsed\")"
+        },
+        {
+          "css": ".cm-preview-link:has-text(\"no definition\")"
+        },
+        {
+          "text": "[shortcut] form"
+        },
+        {
+          "text": "[table]: https://example.org/table \"Table\""
+        }
+      ],
+      "hides": [
+        {
+          "text": "[named form]"
+        },
+        {
+          "text": "[collapsed][]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "reference-links.mod-click",
+    "contract": {
+      "file": "links",
+      "section": "3.4"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"named form\")"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "xReference links.\n\nThe [namexd form][table], the [collapsed][] and the [shortcut] form.\n\nAgain [other text][table], one [single use][once] and [no definition][absent].\n\nThe [long file](divs.md) has more than ten lines.\n\n[table]: https://example.org/table \"Table\"\n\n[once]: <https://example.org/once>\n\n[collapsed]: https://example.org/collapsed\n\n[shortcut]: https://example.org/shortcut\n"
+    }
+  },
+  {
+    "id": "reference-links.mod-click-definition",
+    "contract": {
+      "file": "links",
+      "section": "3.4"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "text": "https://example.org/table"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "https://example.org/table"
+    }
+  },
+  {
+    "id": "reference-links.tooltip",
+    "contract": {
+      "file": "links",
+      "section": "3.5"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "editor.showLinkPreviews": false
+    },
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"named form\")"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "https://example.org/table"
+    }
+  },
+  {
+    "id": "reference-links.tooltip-absent",
+    "contract": {
+      "file": "links",
+      "section": "3.5"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "editor.showLinkPreviews": false
+    },
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"no definition\")"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "/workspace/[no%20definition][absent]"
+    }
+  },
+  {
+    "id": "inline-links.tooltip-long-file",
+    "contract": {
+      "file": "links",
+      "section": "2.5"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"long file\")"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "divs.md",
+      "shows": [
+        {
+          "css": ".cm-tooltip:has-text(\"Genus of\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "reference-links.menu",
+    "contract": {
+      "file": "links",
+      "section": "3.6"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"named form\")"
+        }
+      }
+    ],
+    "expect": {
+      "menu": ["https://example.org/table", "Open link", "Copy link", "Remove link"]
+    }
+  },
+  {
+    "id": "reference-links.menu-absent",
+    "contract": {
+      "file": "links",
+      "section": "3.6"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"no definition\")"
+        }
+      }
+    ],
+    "expect": {
+      "menu": []
+    }
+  },
+  {
+    "id": "reference-links.remove",
+    "contract": {
+      "file": "links",
+      "section": "2.7"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"named form\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Remove link"
+      }
+    ],
+    "expect": {
+      "source": "Reference links.\n\nThe named form, the [collapsed][] and the [shortcut] form.\n\nAgain [other text][table], one [single use][once] and [no definition][absent].\n\nThe [long file](divs.md) has more than ten lines.\n\n[table]: https://example.org/table \"Table\"\n\n[once]: <https://example.org/once>\n\n[collapsed]: https://example.org/collapsed\n\n[shortcut]: https://example.org/shortcut\n"
+    }
+  },
+  {
+    "id": "reference-links.remove-last",
+    "contract": {
+      "file": "links",
+      "section": "2.7"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"single use\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Remove link"
+      }
+    ],
+    "expect": {
+      "source": "Reference links.\n\nThe [named form][table], the [collapsed][] and the [shortcut] form.\n\nAgain [other text][table], one single use and [no definition][absent].\n\nThe [long file](divs.md) has more than ten lines.\n\n[table]: https://example.org/table \"Table\"\n\n\n\n[collapsed]: https://example.org/collapsed\n\n[shortcut]: https://example.org/shortcut\n"
+    }
+  },
+  {
+    "id": "reference-links.remove-definition",
+    "contract": {
+      "file": "links",
+      "section": "2.7"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "[table]:"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Remove link"
+      }
+    ],
+    "expect": {
+      "source": "Reference links.\n\nThe named form, the [collapsed][] and the [shortcut] form.\n\nAgain other text, one [single use][once] and [no definition][absent].\n\nThe [long file](divs.md) has more than ten lines.\n\n\n\n[once]: <https://example.org/once>\n\n[collapsed]: https://example.org/collapsed\n\n[shortcut]: https://example.org/shortcut\n"
+    }
+  },
+  {
+    "id": "reference-links.remove-brackets",
+    "contract": {
+      "file": "links",
+      "section": "2.7"
+    },
+    "text": "reference-links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "https://example.org/once"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Remove link"
+      }
+    ],
+    "expect": {
+      "source": "Reference links.\n\nThe [named form][table], the [collapsed][] and the [shortcut] form.\n\nAgain [other text][table], one [single use][once] and [no definition][absent].\n\nThe [long file](divs.md) has more than ten lines.\n\n[table]: https://example.org/table \"Table\"\n\n[once]: https://example.org/once\n\n[collapsed]: https://example.org/collapsed\n\n[shortcut]: https://example.org/shortcut\n"
+    }
+  },
+  {
+    "id": "autolinks.rendered",
+    "contract": {
+      "file": "links",
+      "section": "4"
+    },
+    "text": "autolinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "<https://example.org/auto>"
+        },
+        {
+          "text": "<name@example.org>"
+        },
+        {
+          "css": ".cm-url:has-text(\"https://example.org/auto\")"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-url:has-text(\"https://example.org/bare\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "autolinks.mod-click",
+    "contract": {
+      "file": "links",
+      "section": "4"
+    },
+    "text": "autolinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "text": "https://example.org/auto"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "https://example.org/auto"
+    }
+  },
+  {
+    "id": "autolinks.mod-click-email",
+    "contract": {
+      "file": "links",
+      "section": "4"
+    },
+    "text": "autolinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "text": "name@example.org"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "mailto:name@example.org"
+    }
+  },
+  {
+    "id": "autolinks.menu-email",
+    "contract": {
+      "file": "links",
+      "section": "4"
+    },
+    "text": "autolinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "name@example.org"
+        }
+      }
+    ],
+    "expect": {
+      "menu": ["name@example.org", "Open link", "Copy link", "Remove link"]
+    }
+  },
+  {
+    "id": "autolinks.remove",
+    "contract": {
+      "file": "links",
+      "section": "4",
+      "open": 3
+    },
+    "text": "autolinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "https://example.org/auto"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Remove link"
+      }
+    ],
+    "expect": {
+      "source": "Autolinks.\n\nSee <https://example.org/auto> and <name@example.org> here.\n\nA bare https://example.org/bare address.\n"
+    }
+  },
+  {
+    "id": "wikilinks.rendered",
+    "contract": {
+      "file": "links",
+      "section": "5.2"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".wikilink-chip:text-is(\"linked\")[data-wikilink-target=\"linked\"]"
+        },
+        {
+          "css": ".wikilink-chip:text-is(\"the lemma\")"
+        },
+        {
+          "css": ".wikilink-chip:text-is(\"wikilinks/curves › Genus\")"
+        },
+        {
+          "css": ".wikilink-chip:text-is(\"Own heading\")"
+        },
+        {
+          "text": "[[nowhere]]"
+        },
+        {
+          "text": "[[twice]]"
+        }
+      ],
+      "hides": [
+        {
+          "text": "[[linked]] and"
+        }
+      ]
+    }
+  },
+  {
+    "id": "wikilinks.click",
+    "contract": {
+      "file": "links",
+      "section": "5.5"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".wikilink-chip:text-is(\"the lemma\")"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Wikilinks.\n\nPlain [[linked]] and titled x forms.\n\nHeading [[wikilinks/curves#Genus]] and own [[#Own heading]] forms.\n\nMissing [[nowhere]] and ambiguous [[twice]] forms.\n\nEmbedded ![[linked]] form.\n\n# Own heading\n\nEnd of the wikilinks.\n"
+    }
+  },
+  {
+    "id": "wikilinks.shift-click",
+    "contract": {
+      "file": "links",
+      "section": "5.5"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 18
+      },
+      {
+        "do": "shift-click",
+        "target": {
+          "css": ".wikilink-chip:text-is(\"the lemma\")"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Wikilinks.\n\nPlain [[linked]] x forms.\n\nHeading [[wikilinks/curves#Genus]] and own [[#Own heading]] forms.\n\nMissing [[nowhere]] and ambiguous [[twice]] forms.\n\nEmbedded ![[linked]] form.\n\n# Own heading\n\nEnd of the wikilinks.\n"
+    }
+  },
+  {
+    "id": "wikilinks.mod-click",
+    "contract": {
+      "file": "links",
+      "section": "5.5"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".wikilink-chip:text-is(\"linked\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "linked.md"
+    }
+  },
+  {
+    "id": "wikilinks.mod-click-source",
+    "contract": {
+      "file": "links",
+      "section": "5.5"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 31
+      },
+      {
+        "do": "mod-click",
+        "target": {
+          "text": "linked|the lemma"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "linked.md"
+    }
+  },
+  {
+    "id": "wikilinks.mod-click-heading",
+    "contract": {
+      "file": "links",
+      "section": "5.5"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".wikilink-chip:text-is(\"wikilinks/curves › Genus\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "wikilinks/curves.md"
+    }
+  },
+  {
+    "id": "wikilinks.mod-click-missing",
+    "contract": {
+      "file": "links",
+      "section": "5.5"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "text": "nowhere"
+        }
+      }
+    ],
+    "expect": {
+      "source": "Wikilinks.\n\nPlain [[linked]] and titled [[linked|the lemma]] forms.\n\nHeading [[wikilinks/curves#Genus]] and own [[#Own heading]] forms.\n\nMissing [[nowhere]] and ambiguous [[twice]] forms.\n\nEmbedded ![[linked]] form.\n\n# Own heading\n\nEnd of the wikilinks.\n",
+      "shows": [
+        {
+          "css": ".wikilink-chip:text-is(\"linked\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "wikilinks.follow-key",
+    "contract": {
+      "file": "links",
+      "section": "5.5"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 31
+      },
+      {
+        "do": "key",
+        "key": "F12"
+      }
+    ],
+    "expect": {
+      "opened": "linked.md"
+    }
+  },
+  {
+    "id": "wikilinks.tooltip",
+    "contract": {
+      "file": "links",
+      "section": "5.6"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".wikilink-chip:text-is(\"linked\")"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "Ctrl+Click to open · Click to reveal source",
+      "shows": [
+        {
+          "css": ".editor-note-preview .note-content:has-text(\"The lemma of the links\")"
+        },
+        {
+          "css": ".editor-note-preview .metadata:has-text(\"Word count: \")"
+        },
+        {
+          "css": ".editor-note-preview button:text-is(\"Open\")"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".editor-note-preview button:text-is(\"Open in a new tab\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "wikilinks.tooltip-missing",
+    "contract": {
+      "file": "links",
+      "section": "5.6"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "text": "nowhere"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "File nowhere does not exist."
+    }
+  },
+  {
+    "id": "wikilinks.tooltip-ambiguous",
+    "contract": {
+      "file": "links",
+      "section": "5.6"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "text": "twice]]"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "twice names more than one document: "
+    }
+  },
+  {
+    "id": "wikilinks.menu-chip",
+    "contract": {
+      "file": "links",
+      "section": "5.7",
+      "open": 2
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".wikilink-chip:text-is(\"linked\")"
+        }
+      }
+    ],
+    "expect": {
+      "menu": []
+    }
+  },
+  {
+    "id": "wikilinks.menu-source",
+    "contract": {
+      "file": "links",
+      "section": "5.7"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "nowhere"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Add to prose completion dictionary",
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
+    },
+    "cards": {
+      "requirement": "FR-081",
+      "expect": {
+        "menu": [
+          "Bold",
+          "Italic",
+          "Link",
+          "Bullet list",
+          "Numbered list",
+          "Task list",
+          "Block quote",
+          "Table",
+          "Cut",
+          "Copy",
+          "Copy as HTML",
+          "Paste",
+          "Paste without style",
+          "Select all",
+          "Transform"
+        ]
+      }
+    }
+  },
+  {
+    "id": "wikilinks.embed",
+    "contract": {
+      "file": "links",
+      "section": "5.1",
+      "open": 1
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "![[linked]] form"
+        }
+      ]
+    }
+  },
+  {
+    "id": "wikilinks.off",
+    "contract": {
+      "file": "links",
+      "section": "1.1"
+    },
+    "text": "wikilinks.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderLinks": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "[[linked|the lemma]]"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".main-editor-wrapper .wikilink-chip"
+        }
+      ]
+    }
+  },
+  {
+    "id": "citations.rendered",
+    "contract": {
+      "file": "links",
+      "section": "7.2"
+    },
+    "text": "citations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".citeproc-citation:has-text(\"(Artin and Winters 1971)\")"
+        },
+        {
+          "css": ".citeproc-citation:has-text(\"Artin and Winters (1971, 373)\")"
+        },
+        {
+          "css": ".citeproc-citation:has-text(\"(see Artin and Winters 1971, 3; Deligne and Mumford 1969)\")"
+        },
+        {
+          "css": ".citeproc-citation.error:has-text(\"[-@fig:]\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "[@artin71]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "citations.unknown",
+    "contract": {
+      "file": "links",
+      "section": "7.4"
+    },
+    "text": "citations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".citeproc-citation.error:has-text(\"[@nobody99]\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "citations.click",
+    "contract": {
+      "file": "links",
+      "section": "7.5"
+    },
+    "text": "citations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".citeproc-citation:has-text(\"(Artin and Winters 1971)\")"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "---\nbibliography: citations/library.bib\n---\n\nThe fibers are in x.\n\nIn the text @artin71 [p. 373] and the year [-@artin71].\n\nTwo in [see @artin71, p. 3; @deligne69] and an unknown [@nobody99].\n\nA bare type [-@fig:] here.\n\nEnd of the citations.\n"
+    }
+  },
+  {
+    "id": "citations.mod-click",
+    "contract": {
+      "file": "links",
+      "section": "7.5"
+    },
+    "text": "citations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".citeproc-citation:has-text(\"(Artin and Winters 1971)\")"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "---\nbibliography: citations/library.bib\n---\n\nThe fibers are in x.\n\nIn the text @artin71 [p. 373] and the year [-@artin71].\n\nTwo in [see @artin71, p. 3; @deligne69] and an unknown [@nobody99].\n\nA bare type [-@fig:] here.\n\nEnd of the citations.\n"
+    }
+  },
+  {
+    "id": "citations.tooltip",
+    "contract": {
+      "file": "links",
+      "section": "7.6"
+    },
+    "text": "citations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".citeproc-citation:has-text(\"(Artin and Winters 1971)\")"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "Degenerate Fibers and Stable Reduction of Curves"
+    }
+  },
+  {
+    "id": "citations.tooltip-unknown",
+    "contract": {
+      "file": "links",
+      "section": "7.6"
+    },
+    "text": "citations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".citeproc-citation.error:has-text(\"@nobody99\")"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "The library holds no entry of this citation, or the library is not loaded."
+    }
+  },
+  {
+    "id": "citations.menu",
+    "contract": {
+      "file": "links",
+      "section": "7.7"
+    },
+    "text": "citations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".citeproc-citation:has-text(\"(see Artin\")"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "(see Artin and Winters 1971, 3; Deligne and Mumford 1969)",
+        "Artin and Winters (1971)",
+        "Deligne and Mumford (1969)"
+      ]
+    }
+  },
+  {
+    "id": "citations.menu-source",
+    "contract": {
+      "file": "links",
+      "section": "7.7"
+    },
+    "text": "citations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 5,
+        "column": 21
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "@artin71]."
+        }
+      }
+    ],
+    "expect": {
+      "menu": ["(Artin and Winters 1971)", "Artin and Winters (1971)"]
+    }
+  },
+  {
+    "id": "citations.menu-type",
+    "contract": {
+      "file": "links",
+      "section": "7.7",
+      "open": 2
+    },
+    "text": "citations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".citeproc-citation.error:has-text(\"[-@fig:]\")"
+        }
+      }
+    ],
+    "expect": {
+      "menu": ["[-@fig:]", "fig"]
+    }
+  },
+  {
+    "id": "citations.no-attachment",
+    "contract": {
+      "file": "links",
+      "section": "7.7"
+    },
+    "text": "citations.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "zotero.localServer": "http://127.0.0.1:9"
+    },
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".citeproc-citation:has-text(\"(see Artin\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Deligne and Mumford (1969)"
+      }
+    ],
+    "expect": {
+      "notice": "Could not open an attachment of deligne69: the library names no file for it, and Zotero did not answer at http://127.0.0.1:9"
+    }
+  },
+  {
+    "id": "citations.off",
+    "contract": {
+      "file": "links",
+      "section": "1.1"
+    },
+    "text": "citations.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderCitations": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "[@artin71]."
+        }
+      ],
+      "hides": [
+        {
+          "css": ".main-editor-wrapper .cm-line .citeproc-citation"
+        }
+      ]
+    }
+  },
+  {
+    "id": "references.rendered",
+    "contract": {
+      "file": "links",
+      "section": "8.2"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".reference-chip[data-reference-key=\"thm:finite\"]:text-matches(\"^Theorem [0-9.]+$\")"
+        },
+        {
+          "css": ".reference-chip-cluster:text-matches(\"see Theorem [0-9.]+, p\\\\. 2; -Lemma [0-9.]+\")"
+        },
+        {
+          "css": ".reference-chip[data-reference-key=\"thm:elsewhere\"]:text-matches(\"^Theorem [0-9.]+$\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "By @thm"
+        }
+      ]
+    }
+  },
+  {
+    "id": "references.source",
+    "contract": {
+      "file": "links",
+      "section": "8.3"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "@thm:absent"
+        },
+        {
+          "text": "@lem:twice"
+        },
+        {
+          "text": "[@thm:finite; @artin71]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "references.click",
+    "contract": {
+      "file": "links",
+      "section": "8.4"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-line:has-text(\"By \") .reference-chip"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "References.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma #lem:small}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nBy x the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @thm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds.\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
+    }
+  },
+  {
+    "id": "references.shift-click",
+    "contract": {
+      "file": "links",
+      "section": "8.4"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 15,
+        "column": 1
+      },
+      {
+        "do": "shift-click",
+        "target": {
+          "css": ".cm-line:has-text(\"By \") .reference-chip"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "References.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma #lem:small}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nx the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @thm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds.\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
+    }
+  },
+  {
+    "id": "references.mod-click",
+    "contract": {
+      "file": "links",
+      "section": "8.4"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".reference-chip-cluster:has-text(\"see\") .reference-chip[data-reference-key=\"lem:small\"]"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "References.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma x}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nBy @thm:finite the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @thm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds.\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
+    }
+  },
+  {
+    "id": "references.mod-click-file",
+    "contract": {
+      "file": "links",
+      "section": "8.4"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".reference-chip[data-reference-key=\"thm:elsewhere\"]"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "references/other.md"
+    }
+  },
+  {
+    "id": "references.follow-key",
+    "contract": {
+      "file": "links",
+      "section": "8.4"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 21,
+        "column": 14
+      },
+      {
+        "do": "key",
+        "key": "F12"
+      }
+    ],
+    "expect": {
+      "opened": "references/other.md"
+    }
+  },
+  {
+    "id": "references.mod-click-missing",
+    "contract": {
+      "file": "links",
+      "section": "8.4"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "text": "@thm:absent"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "xReferences.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma #lem:small}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nBy @thm:finite the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @xthm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds.\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
+    }
+  },
+  {
+    "id": "references.tooltip",
+    "contract": {
+      "file": "links",
+      "section": "8.5"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-line:has-text(\"By \") .reference-chip"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "Ctrl+Click to go to definition · Click to reveal source",
+      "shows": [
+        {
+          "css": ".reference-hover-preview [data-reference-type]:text-is(\"Theorem\")"
+        },
+        {
+          "css": ".reference-hover-preview [data-reference-key]:text-is(\"thm:finite\")"
+        },
+        {
+          "css": ".reference-hover-preview [data-reference-excerpt]:has-text(\"The genus is finite.\")"
+        },
+        {
+          "css": ".reference-hover-preview button:text-is(\"Expand\"), .reference-hover-preview .reference-hover-expand:text-is(\"Expand\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "references.menu-chip",
+    "contract": {
+      "file": "links",
+      "section": "8.6",
+      "open": 2
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-line:has-text(\"By \") .reference-chip"
+        }
+      }
+    ],
+    "expect": {
+      "menu": []
+    }
+  },
+  {
+    "id": "references.menu-source",
+    "contract": {
+      "file": "links",
+      "section": "8.6"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 15,
+        "column": 5
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "thm:finite the"
+        }
+      }
+    ],
+    "expect": {
+      "menu": ["@thm:finite", "thm:finite"]
+    }
+  },
+  {
+    "id": "references.completion",
+    "contract": {
+      "file": "links",
+      "section": "8.11"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 21,
+        "column": 32
+      },
+      {
+        "do": "type",
+        "text": " @thm:fin"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-tooltip-autocomplete li[aria-selected]:has-text(\"thm:finite\"):has-text(\"Theorem — Finite genus\")"
+        },
+        {
+          "css": ".cm-completionInfo:has-text(\"The genus is finite.\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "references.completion-accept",
+    "contract": {
+      "file": "links",
+      "section": "8.11"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "editor.autocompleteWithEnter": true
+    },
+    "steps": [
+      {
+        "do": "caret",
+        "line": 21,
+        "column": 32
+      },
+      {
+        "do": "type",
+        "text": " @thm:fin"
+      },
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-tooltip-autocomplete li:has-text(\"thm:finite\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      }
+    ],
+    "expect": {
+      "source": "References.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma #lem:small}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nBy @thm:finite the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @thm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds. @thm:finite\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
+    }
+  },
+  {
+    "id": "definitions.badges",
+    "contract": {
+      "file": "links",
+      "section": "9.2"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".reference-definition-badge[data-reference-key=\"thm:finite\"]:text-is(\"thm:finite\")"
+        },
+        {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"thm:finite\"]) .reference-count-badge:text-is(\"3 references\")"
+        },
+        {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"lem:small\"]) .reference-count-badge:text-is(\"1 reference\")"
+        },
+        {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"def:unused\"]) .reference-count-badge:text-is(\"0 references\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "definitions.uses",
+    "contract": {
+      "file": "links",
+      "section": "9.4"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"lem:small\"]) .reference-count-badge"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".reference-search-view .reference-row .key:text-is(\"[see @thm:finite, p. 2; -@lem:small]\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "definitions.no-uses",
+    "contract": {
+      "file": "links",
+      "section": "9.4"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"def:unused\"]) .reference-count-badge"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".reference-search-view .launcher-empty:has-text(\"No uses of this reference were found\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "definitions.badges-off",
+    "contract": {
+      "file": "links",
+      "section": "1.1"
+    },
+    "text": "references.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderCitations": false
+    },
+    "steps": [],
+    "expect": {
+      "hides": [
+        {
+          "css": ".main-editor-wrapper .reference-definition-badge"
+        },
+        {
+          "css": ".main-editor-wrapper .reference-chip"
+        }
+      ],
+      "shows": [
+        {
+          "text": "By @thm:finite"
+        }
+      ]
+    }
+  },
+  {
+    "id": "definitions.rename-keep",
+    "contract": {
+      "file": "links",
+      "section": "9.5"
+    },
+    "text": "renames.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 21
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "type",
+        "text": "first"
+      },
+      {
+        "do": "caret",
+        "line": 4,
+        "column": 1
+      },
+      {
+        "do": "choose",
+        "item": "Keep this edit only"
+      }
+    ],
+    "expect": {
+      "source": "Renames.\n\n::: {.lemma #lem:first}\nLemma one.\n:::\n\n::: {.lemma #lem:two}\nLemma two.\n:::\n\n::: {.lemma #lem:three}\nLemma three.\n:::\n\n::: {.lemma #lem:four}\nLemma four.\n:::\n\n::: {.lemma #lem:five}\nLemma five.\n:::\n\nUsed [@lem:one] and [@lem:three] and [@lem:five] here.\n"
+    }
+  },
+  {
+    "id": "definitions.rename-offer",
+    "contract": {
+      "file": "links",
+      "section": "9.5"
+    },
+    "text": "renames.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 7,
+        "column": 21
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "type",
+        "text": "second"
+      },
+      {
+        "do": "caret",
+        "line": 8,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "menu": ["Rename \"lem:two\" to \"lem:second\" across the workspace…", "Keep this edit only"]
+    }
+  },
+  {
+    "id": "definitions.rename-preview",
+    "contract": {
+      "file": "links",
+      "section": "9.5"
+    },
+    "text": "renames.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 23
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "type",
+        "text": "third"
+      },
+      {
+        "do": "caret",
+        "line": 12,
+        "column": 1
+      },
+      {
+        "do": "choose",
+        "item": "Rename \"lem:three\" to \"lem:third\" across the workspace…"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".workspace-edit-preview:has-text(\"Rename reference\"):has-text(\"Each use of the reference gets the new key. Nothing changes until you apply.\")"
+        },
+        {
+          "css": "[data-rename-old-key]:text-is(\"lem:three\")"
+        },
+        {
+          "css": "[data-rename-new-key]:text-is(\"lem:third\")"
+        },
+        {
+          "role": "button",
+          "name": "Cancel"
+        },
+        {
+          "role": "button",
+          "name": "Apply"
+        }
+      ]
+    }
+  },
+  {
+    "id": "definitions.rename-taken",
+    "contract": {
+      "file": "links",
+      "section": "9.5"
+    },
+    "text": "renames.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 15,
+        "column": 22
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "type",
+        "text": "two"
+      },
+      {
+        "do": "caret",
+        "line": 16,
+        "column": 1
+      },
+      {
+        "do": "choose",
+        "item": "Rename \"lem:four\" to \"lem:two\" across the workspace…"
+      }
+    ],
+    "expect": {
+      "notice": "Cannot rename: lem:two is already defined in "
+    }
+  },
+  {
+    "id": "definitions.rename-apply",
+    "contract": {
+      "file": "links",
+      "section": "9.5"
+    },
+    "text": "renames.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 19,
+        "column": 22
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "type",
+        "text": "fifth"
+      },
+      {
+        "do": "caret",
+        "line": 20,
+        "column": 1
+      },
+      {
+        "do": "choose",
+        "item": "Rename \"lem:five\" to \"lem:fifth\" across the workspace…"
+      },
+      {
+        "do": "click",
+        "target": {
+          "role": "button",
+          "name": "Apply"
+        }
+      }
+    ],
+    "expect": {
+      "source": "Renames.\n\n::: {.lemma #lem:one}\nLemma one.\n:::\n\n::: {.lemma #lem:two}\nLemma two.\n:::\n\n::: {.lemma #lem:three}\nLemma three.\n:::\n\n::: {.lemma #lem:four}\nLemma four.\n:::\n\n::: {.lemma #lem:fifth}\nLemma five.\n:::\n\nUsed [@lem:one] and [@lem:three] and [@lem:fifth] here.\n",
+      "notice": "Renamed lem:five to lem:fifth across 1 documents."
+    }
+  },
+  {
+    "id": "definitions.label-dialog",
+    "contract": {
+      "file": "links",
+      "section": "9.6"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "Setext second"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Create reference label…"
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".create-reference-label-dialog input"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".create-reference-label-dialog h2:text-is(\"Create Section label\")"
+        },
+        {
+          "css": ".create-reference-label-dialog [data-family-prefix]:text-is(\"sec:\")"
+        },
+        {
+          "css": ".create-reference-label-dialog .uniqueness:has-text(\"sec:setext-second is available\")"
+        },
+        {
+          "role": "button",
+          "name": "Cancel"
+        },
+        {
+          "role": "button",
+          "name": "Create label"
+        }
+      ]
+    }
+  },
+  {
+    "id": "definitions.label-created",
+    "contract": {
+      "file": "links",
+      "section": "9.6"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "Setext second"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Create reference label…"
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".create-reference-label-dialog input"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      }
+    ],
+    "expect": {
+      "source": "Headings.\n\n# One\n\nBelow one.\n\n## Two ##\n\nSetext first\n============\n\nSetext second {#sec:setext-second}\n-------------\n\n### Three {#sec-three}\n\nText.\n# Not a heading\n",
+      "clipboard": "@sec:setext-second",
+      "notice": "Created sec:setext-second — @sec:setext-second copied to the clipboard."
+    }
+  },
+  {
+    "id": "definitions.label-empty",
+    "contract": {
+      "file": "links",
+      "section": "9.6"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "Setext second"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Create reference label…"
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".create-reference-label-dialog input"
+        }
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+a"
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".create-reference-label-dialog .uniqueness:has-text(\"Enter a label key\")"
+        },
+        {
+          "css": ".create-reference-label-dialog [data-confirm]:disabled"
+        }
+      ]
+    }
+  },
+  {
+    "id": "headings.repeated-id",
+    "contract": {
+      "file": "links",
+      "section": "11"
+    },
+    "text": "repeated-headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"the second\")"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Repeated headings.\n\nGo to [the second](#same-1) or to [none](#nowhere).\n\n# Same\n\nOne.\n\nx\n\nTwo.\n"
+    }
+  },
+  {
+    "id": "headings.unknown-id",
+    "contract": {
+      "file": "links",
+      "section": "2.4"
+    },
+    "text": "repeated-headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"none\")"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "xRepeated headings.\n\nGo to [the second](#same-1) or to [none](#nowhere).\n\n# Same\n\nOne.\n\n# Same\n\nTwo.\n"
+    }
+  },
+  {
+    "id": "tags.menu",
+    "contract": {
+      "file": "links",
+      "section": "6"
+    },
+    "text": "tags.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "lattice"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Add to prose completion dictionary",
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
+    },
+    "cards": {
+      "requirement": "FR-081",
+      "expect": {
+        "menu": [
+          "Bold",
+          "Italic",
+          "Link",
+          "Bullet list",
+          "Numbered list",
+          "Task list",
+          "Block quote",
+          "Table",
+          "Cut",
+          "Copy",
+          "Copy as HTML",
+          "Paste",
+          "Paste without style",
+          "Select all",
+          "Transform"
+        ]
+      }
+    }
+  },
+  {
+    "id": "footnote-commands.rendered",
+    "contract": {
+      "file": "links",
+      "section": "10.2"
+    },
+    "text": "footnote-commands.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-line.cm-footnote-body-first:has-text(\"The second note\")"
+        },
+        {
+          "css": ".cm-line.cm-footnote-body-last:has-text(\"with a second line\")"
+        },
+        {
+          "css": "[title=\"Go to footnote reference\"]"
+        }
+      ],
+      "hides": [
+        {
+          "text": "[^1]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "footnote-commands.insert",
+    "contract": {
+      "file": "links",
+      "section": "10.7"
+    },
+    "text": "footnote-commands.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 12
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+Alt+f"
+      }
+    ],
+    "expect": {
+      "source": "Notes.\n\nA claim[^1][^2] and a gap here.\n\nA second[^3] claim.\n\n[^1]: The first note.\n\n[^2]: \n[^3]: The second note\n    with a second line.\n"
+    }
+  },
+  {
+    "id": "footnote-commands.backspace",
+    "contract": {
+      "file": "links",
+      "section": "10.7"
+    },
+    "text": "footnote-commands.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 12
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Notes.\n\nA claimx and a gap here.\n\nA second[^2] claim.\n\n[^1]: The first note.\n\n[^2]: The second note\n    with a second line.\n"
+    }
+  },
+  {
+    "id": "footnote-commands.follow-key",
+    "contract": {
+      "file": "links",
+      "section": "10.4"
+    },
+    "text": "footnote-commands.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 10
+      },
+      {
+        "do": "key",
+        "key": "F12"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Notes.\n\nA claim[^1] and a gap here.\n\nA second[^2] claim.\n\nx\n\n[^2]: The second note\n    with a second line.\n"
+    }
+  },
+  {
+    "id": "footnote-commands.menu",
+    "contract": {
+      "file": "links",
+      "section": "10.6"
+    },
+    "text": "footnote-commands.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 10
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "^1] and"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Add to prose completion dictionary",
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
+    },
+    "cards": {
+      "requirement": "FR-081",
+      "expect": {
+        "menu": [
+          "Bold",
+          "Italic",
+          "Link",
+          "Bullet list",
+          "Numbered list",
+          "Task list",
+          "Block quote",
+          "Table",
+          "Cut",
+          "Copy",
+          "Copy as HTML",
+          "Paste",
+          "Paste without style",
+          "Select all",
+          "Transform"
+        ]
+      }
+    }
+  },
+  {
+    "id": "default-menu.word",
+    "contract": {
+      "file": "links",
+      "section": "13"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "inline"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Add to prose completion dictionary",
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
+    },
+    "cards": {
+      "requirement": "FR-081",
+      "expect": {
+        "menu": [
+          "Bold",
+          "Italic",
+          "Link",
+          "Bullet list",
+          "Numbered list",
+          "Task list",
+          "Block quote",
+          "Table",
+          "Cut",
+          "Copy",
+          "Copy as HTML",
+          "Paste",
+          "Paste without style",
+          "Select all",
+          "Transform"
+        ]
+      }
+    }
   }
 ]

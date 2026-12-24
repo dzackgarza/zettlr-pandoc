@@ -69,7 +69,7 @@ const comparisonResult = z
     shows: z.array(comparisonTarget).min(1).optional(),
     hides: z.array(comparisonTarget).min(1).optional(),
     tooltip: z.string().min(1).optional(),
-    menu: z.array(z.string()).min(1).optional(),
+    menu: z.array(z.string()).optional(),
     notice: z.string().min(1).optional(),
     source: z.string().optional(),
     opened: z.string().min(1).optional(),
