@@ -37,7 +37,10 @@ import {
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
-import AssetsProvider, { BUNDLED_EXPORT_MATHJAX } from "source/app/service-providers/assets";
+import AssetsProvider, {
+  BUNDLED_EXPORT_MATHJAX,
+  BUNDLED_EXPORT_REVEALJS,
+} from "source/app/service-providers/assets";
 import {
   type DocumentExportServices,
   exportDocument,
@@ -171,7 +174,7 @@ describe("Export of one document", function () {
     config.set("export.items", [
       { name: WORKING_DIRECTORY, base: LATEX, command: script, extension: "txt" },
     ]);
-    assets = new AssetsProvider(log, config, BUNDLED_EXPORT_MATHJAX);
+    assets = new AssetsProvider(log, config, BUNDLED_EXPORT_MATHJAX, BUNDLED_EXPORT_REVEALJS);
   });
 
   beforeEach(async function () {

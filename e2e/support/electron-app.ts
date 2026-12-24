@@ -6,6 +6,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import {
+  appendFile,
   chmod,
   cp,
   mkdir,
@@ -25,6 +26,7 @@ import {
 } from "source/app/service-providers/agent-api/discovery-file";
 import type { components } from "source/types/generated/agent-api";
 import { stringify } from "yaml";
+import { FIXTURES_OF_RECORD, RECORD_DIRECTORY_VARIABLE } from "./file-record";
 
 type AgentApiSchemas = components["schemas"];
 
@@ -573,6 +575,21 @@ export interface WorkspaceFixtureOptions {
 }
 
 /**
+ * Makes the directory of a fixture. The lanes runner gives each spec file a
+ * record directory (`file-record.ts`, `run-lanes.ts`), and the fixture
+ * is named there: a file that the runner ends at its time limit runs no hook
+ * that keeps its fixture, so the runner keeps each named one (#47).
+ */
+async function fixtureRoot(prefix: string): Promise<string> {
+  const root = await mkdtemp(path.join(tmpdir(), prefix));
+  const record = process.env[RECORD_DIRECTORY_VARIABLE];
+  if (record !== undefined) {
+    await appendFile(path.join(record, FIXTURES_OF_RECORD), `${root}\n`, "utf8");
+  }
+  return root;
+}
+
+/**
  * A fixture whose workspace root is a copy of an existing directory, such as
  * a Quarto project.
  */
@@ -580,7 +597,7 @@ export async function createWorkspaceFixture(
   prefix: string,
   options: WorkspaceFixtureOptions,
 ): Promise<Fixture> {
-  const root = await mkdtemp(path.join(tmpdir(), prefix));
+  const root = await fixtureRoot(prefix);
   const configDirectory = path.join(root, "config");
   const workspaceDirectory = path.join(root, "workspace");
   const documentPath = path.join(workspaceDirectory, options.activeDocument);
@@ -599,7 +616,7 @@ export async function createWorkspaceFixture(
 }
 
 export async function createFixture(prefix: string, options: FixtureOptions): Promise<Fixture> {
-  const root = await mkdtemp(path.join(tmpdir(), prefix));
+  const root = await fixtureRoot(prefix);
   const configDirectory = path.join(root, "config");
   const workspaceDirectory = path.join(root, "workspace");
   const documentPath = path.join(workspaceDirectory, options.documentName);
@@ -863,6 +880,55 @@ export async function captureFailedTest(title: string): Promise<void> {
   }
 }
 
+/**
+ * The fields in which Mocha keeps the hooks of a suite. Its types declare
+ * them private; no public member gives the hooks.
+ */
+interface HooksOfSuite {
+  _beforeAll: Mocha.Hook[];
+  _beforeEach: Mocha.Hook[];
+}
+
+/** The root suite of the spec file; `root-hooks.ts` gives it. */
+let suiteOfFile: Mocha.Suite | undefined;
+
+/** The failed hooks whose windows have a screenshot. */
+const capturedHooks = new Set<Mocha.Hook>();
+
+/** Gives the harness the root suite of the spec file, whose hooks `shutdown` reads. */
+export function watchHooksOf(root: Mocha.Suite): void {
+  suiteOfFile = root;
+}
+
+function failedHooksOf(suite: Mocha.Suite): Mocha.Hook[] {
+  const hooks = suite as unknown as HooksOfSuite;
+  if (!Array.isArray(hooks._beforeAll) || !Array.isArray(hooks._beforeEach)) {
+    throw new Error(`Mocha keeps the hooks of the suite "${suite.fullTitle()}" in no known field`);
+  }
+  return [
+    ...[...hooks._beforeAll, ...hooks._beforeEach].filter((hook) => hook.state === "failed"),
+    ...suite.suites.flatMap(failedHooksOf),
+  ];
+}
+
+/**
+ * Takes a screenshot of each open window for each hook that failed before a
+ * test: Mocha runs no "after each" hook for it, so `captureFailedTest` of
+ * `root-hooks.ts` does not see it. `shutdown` calls this while the windows
+ * are open.
+ */
+async function captureFailedHooks(): Promise<void> {
+  if (suiteOfFile === undefined) {
+    return;
+  }
+  for (const hook of failedHooksOf(suiteOfFile)) {
+    if (!capturedHooks.has(hook)) {
+      capturedHooks.add(hook);
+      await captureFailedTest(hook.fullTitle());
+    }
+  }
+}
+
 /** The pages whose events go to one array of renderer events. */
 const observedPages = new Map<string[], Set<Page>>();
 
@@ -1042,6 +1108,7 @@ export async function shutdown(
   browser: Browser | undefined,
   appProcess: ChildProcess | undefined,
 ): Promise<void> {
+  await captureFailedHooks();
   const mainWindow = browser
     ?.contexts()
     .flatMap((context) => context.pages())

@@ -23,7 +23,10 @@ import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "no
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
-import AssetsProvider, { BUNDLED_EXPORT_MATHJAX } from "source/app/service-providers/assets";
+import AssetsProvider, {
+  BUNDLED_EXPORT_MATHJAX,
+  BUNDLED_EXPORT_REVEALJS,
+} from "source/app/service-providers/assets";
 import {
   exportProject,
   type ProjectExportServices,
@@ -249,7 +252,7 @@ describe("Project export", function () {
       { name: "Listing", base: "", command: listing, extension: "" },
     ];
     config.set("export.items", commandItems);
-    assets = new AssetsProvider(log, config, BUNDLED_EXPORT_MATHJAX);
+    assets = new AssetsProvider(log, config, BUNDLED_EXPORT_MATHJAX, BUNDLED_EXPORT_REVEALJS);
     fsal = await bootFsal(root);
 
     services = {

@@ -72,9 +72,9 @@ export interface RecipeContext {
  * the inputs and without repeats, apart by ':'. An empty value is an export
  * without a bibliography.
  */
-async function recipeBibliography(
+export async function recipeBibliography(
   inputs: Array<{ path: string; markdown: string }>,
-  context: RecipeContext,
+  context: Pick<RecipeContext, "fsal" | "mainLibrary">,
 ): Promise<string> {
   const files: string[] = [];
   for (const input of inputs) {

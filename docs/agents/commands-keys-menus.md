@@ -82,7 +82,7 @@
   goes into a table and registers through one of these functions;
   `CommandProvider` registers `application` itself, because main-process
   code runs the same handlers through `run`. A command that a provider
-  channel receives through `ipcMain.on` (`get-citation-sync`,
+  channel receives as a sent message (`get-citation-sync`,
   `abort-task`) is no invoke command, and the invoke handler of that
   channel throws for it. Proof: `e2e/file-duplicate.spec.ts`,
   `test/ipc-invoke-channels.contract.ts` and
@@ -99,6 +99,23 @@
   its messages; `insert-table` is a channel of its own, as a shortcut is
   its name only. Proof: `test/ipc-broadcast-channels.contract.ts` (the
   typecheck).
+- **The contract types each message that a window sends.**
+  `IpcSendContracts` (the same file) names each channel of
+  `window.ipc.send` with the arguments of its message.
+  `IpcSendSyncContracts` names each channel of `window.ipc.sendSync` with
+  its commands, the request and the response of each command;
+  `IpcSendSyncBareContracts` names each `sendSync` channel without a
+  message. The tables import each type from the listener of its channel.
+  `window.ipc.send` and `window.ipc.sendSync` check a channel and its
+  message against them, and `sendSync` gives the response of the request.
+  The main process registers such a listener with `onSendChannel`,
+  `onceSendChannel`, `onSendSyncChannel` or `onSendSyncBareChannel`
+  (`source/app/util/handle-ipc-channel.ts`), not with `ipcMain.on`: the
+  listener takes the message that the table declares, without an
+  annotation, and a `sendSync` handler returns the response of its
+  command. A `sendSync` command without a handler is an error that names
+  the channel and the command. Proof:
+  `test/ipc-send-channels.contract.ts` (the typecheck).
 - **A context menu has the width of its labels.** `.application-menu` has
   `width: max-content`; `positionMenu` reads that width to put the menu
   where it fits, also at the right edge of the window.

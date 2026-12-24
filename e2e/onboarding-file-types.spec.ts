@@ -34,7 +34,7 @@ describe("assembled app: first-start onboarding and the file type filters", func
 
   function readFileTypes(page: Page): Promise<{ images: FileTypeSetting; pdf: FileTypeSetting }> {
     return page.evaluate(() => {
-      const config = window.ipc.sendSync<ConfigOptions>("config-provider", {
+      const config = window.ipc.sendSync("config-provider", {
         command: "get-config",
       });
       return { images: config.files.images, pdf: config.files.pdf };
@@ -88,7 +88,7 @@ describe("assembled app: first-start onboarding and the file type filters", func
     // manager lists both, whatever the author chose for the previews.
     const main = await findEditorPage(browser, this.timeout());
     await main.evaluate(() => {
-      const config = window.ipc.sendSync<ConfigOptions>("config-provider", {
+      const config = window.ipc.sendSync("config-provider", {
         command: "get-config",
       });
       window.ipc.sendSync("config-provider", {

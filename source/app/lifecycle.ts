@@ -5,7 +5,7 @@ import {
   type TikzCompletionIPCResponse,
   tikzTemplateCompletions,
 } from "@dzack/tikz-render/tikz-render";
-import { app, ipcMain } from "electron";
+import { app } from "electron";
 import installExtension, { VUEJS_DEVTOOLS } from "electron-devtools-installer";
 import path from "path";
 import {
@@ -19,7 +19,7 @@ import { attachAppNavigationHandlers } from "./util/attach-app-navigation-handle
 import registerCustomProtocols from "./util/custom-protocols";
 import environmentCheck, { checkedEnvironment } from "./util/environment-check";
 import { updateFlowmark } from "./util/flowmark-update";
-import { handleBareChannel } from "./util/handle-ipc-channel";
+import { handleBareChannel, onSendSyncBareChannel } from "./util/handle-ipc-channel";
 import {
   loadCanonicalMathJaxMacros,
   loadCanonicalTexMacroCommands,
@@ -99,9 +99,7 @@ export async function bootApplication(): Promise<AppServiceContainer> {
     },
     tray: environment.tray,
   };
-  ipcMain.on("environment-info", (event) => {
-    event.returnValue = environmentInfo;
-  });
+  onSendSyncBareChannel("environment-info", () => environmentInfo);
 
   return appServiceContainer;
 }

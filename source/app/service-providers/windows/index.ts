@@ -27,11 +27,16 @@ import type DocumentManager from "@providers/documents";
 import type LogProvider from "@providers/log";
 import ProviderContract, { type IPCAPI } from "@providers/provider-contract";
 import * as bcp47 from "bcp-47";
-import { app, BrowserWindow, type FileFilter, ipcMain, screen } from "electron";
+import { app, BrowserWindow, type FileFilter, screen } from "electron";
 import EventEmitter from "events";
 import path from "path";
 import { checkedEnvironment } from "source/app/util/environment-check";
-import { handleBareChannel, handleFixedChannel } from "source/app/util/handle-ipc-channel";
+import {
+  handleBareChannel,
+  handleFixedChannel,
+  onceSendChannel,
+  onSendChannel,
+} from "source/app/util/handle-ipc-channel";
 import { showStoreWriteFailure } from "source/app/util/show-store-write-failure";
 import type { PasteModalResult } from "../commands/save-image-from-clipboard";
 import { closeWithDocuments } from "./close-with-documents";
@@ -193,7 +198,7 @@ export default class WindowProvider extends ProviderContract {
     }
 
     // Listen to window control commands
-    ipcMain.on("window-controls", (event, message: WindowControlsIPCAPI) => {
+    onSendChannel("window-controls", (event, message) => {
       const callingWindow = BrowserWindow.fromWebContents(event.sender);
       if (callingWindow === null) {
         return;
@@ -931,7 +936,7 @@ export default class WindowProvider extends ProviderContract {
       );
 
       let hasResolved = false;
-      ipcMain.once("paste-image-ready", (event, data: PasteModalResult) => {
+      const forgetResult = onceSendChannel("paste-image-ready", (_event, data) => {
         // Resolve now
         resolve(data);
         hasResolved = true;
@@ -940,7 +945,7 @@ export default class WindowProvider extends ProviderContract {
 
       // Dereference the modal as soon as it is closed.
       this._pasteImageModal.on("closed", () => {
-        ipcMain.removeAllListeners("paste-image-ready"); // Not to have a dangling listener hanging around
+        forgetResult(); // Not to have a dangling listener hanging around
         if (!hasResolved) {
           resolve(undefined); // Resolve with undefined to indicate that the user has aborted
         }

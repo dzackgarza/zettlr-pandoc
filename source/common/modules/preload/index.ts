@@ -15,12 +15,10 @@
  */
 
 import type { IpcValue } from "@dts/common/ipc";
+import type { IpcSend, IpcSendSync } from "@dts/renderer/ipc-bridge";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import type { ConfigJsonValue } from "@providers/config/config-validation";
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
-import type {
-  CiteprocProviderIPCAPI,
-  CiteprocSyncCitationResponse,
-} from "source/app/service-providers/citeproc";
 
 // PREPARATION: Since we have multiple editor panes and all of them need to
 // listen to a few events, we need to ramp up some of the channels' max
@@ -29,17 +27,18 @@ import type {
 // listeners across all windows
 ipcRenderer.setMaxListeners(100);
 
+// The channels of send and sendSync and their messages are those of the send
+// tables of source/types/renderer/ipc-bridge.ts (IpcSendContracts,
+// IpcSendSyncContracts, IpcSendSyncBareContracts). Electron types the answer
+// of sendSync as `any`; the table states it.
+const send: IpcSend = (channel, ...message) => ipcRenderer.send(channel, ...message);
+const sendSync: IpcSendSync = (channel: string, ...message: unknown[]) =>
+  ipcRenderer.sendSync(channel, ...message);
+
 // We need a few ipc methods
 contextBridge.exposeInMainWorld("ipc", {
-  // TODO: Instead of simply exposing the required IPC functions to the main
-  // context, we may want to create a dedicated (possibly much more type-safe)
-  // API object that JS in the renderer can call. This would get rid of the
-  // no-unsafe-argument problems we have here.
-
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-  send: (channel: string, ...args: IpcValue[]) => ipcRenderer.send(channel, ...args),
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-  sendSync: (event: string, ...args: IpcValue[]) => ipcRenderer.sendSync(event, ...args),
+  send,
+  sendSync,
   // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
   invoke: async (channel: string, ...args: IpcValue[]) =>
     await ipcRenderer.invoke(channel, ...args),
@@ -60,13 +59,13 @@ contextBridge.exposeInMainWorld("ipc", {
 
 contextBridge.exposeInMainWorld("config", {
   get: function (property?: string) {
-    return ipcRenderer.sendSync("config-provider", {
-      command: "get-config",
-      payload: { key: property },
-    });
+    if (property === undefined) {
+      return sendSync("config-provider", { command: "get-config" });
+    }
+    return sendSync("config-provider", { command: "get-config", payload: { key: property } });
   },
-  set: function (property: string, value: IpcValue) {
-    const refusal: string | null = ipcRenderer.sendSync("config-provider", {
+  set: function (property: string, value: ConfigJsonValue) {
+    const refusal = sendSync("config-provider", {
       command: "set-config-single",
       payload: { key: property, val: value },
     });
@@ -81,10 +80,10 @@ contextBridge.exposeInMainWorld("getCitationCallback", function (database: Citat
   composite: boolean,
 ) => string | undefined {
   return function (citations: CiteItem[], composite: boolean): string | undefined {
-    const response = ipcRenderer.sendSync("citeproc-provider", {
+    const response = sendSync("citeproc-provider", {
       command: "get-citation-sync",
       payload: { database, citations, composite },
-    } satisfies CiteprocProviderIPCAPI) as CiteprocSyncCitationResponse;
+    });
     if (!response.ok) {
       throw new Error(response.error);
     }

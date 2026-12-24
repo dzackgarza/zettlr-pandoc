@@ -2,16 +2,21 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   appendFileSync,
+  cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { userInfo } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { parseArgs } from "node:util";
+import { FIXTURES_OF_RECORD, RECORD_DIRECTORY_VARIABLE } from "./file-record";
+import { filesOfShard } from "./shard";
 
 const LANES = 3;
 const MOCHA_ARGS = [
@@ -165,6 +170,7 @@ async function runFile(
       DBUS_SESSION_BUS_ADDRESS: bus.address,
       E2E_LANE: String(lane),
       E2E_SOURCE_FINGERPRINT: sourceFingerprint,
+      [RECORD_DIRECTORY_VARIABLE]: path.dirname(log),
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -183,10 +189,57 @@ async function runFile(
   const ended = signal === null ? `exit ${code}` : signal;
   const outcome = passedLimit ? `no end in ${fileLimitSeconds} s` : ended;
   appendFileSync(log, `\nElapsed seconds: ${seconds.toFixed(2)}\nResult: ${outcome}\n`);
+  if (passedLimit) {
+    appendFileSync(log, keepFixturesOfEndedFile(path.dirname(log)));
+  }
+  if (code !== 0) {
+    appendFileSync(log, `Record of the failed file: ${keepRecordOfFailedFile(file, log)}\n`);
+  }
   process.stdout.write(
     `\n== ${file} (lane ${lane}, ${seconds.toFixed(1)} s, ${outcome})\n${readFileSync(log, "utf8")}`,
   );
   return { file, lane, seconds, outcome, failed: code !== 0 };
+}
+
+/**
+ * Keeps the fixtures of a file that the runner ended at its time limit, in
+ * the record of the file, and gives the lines for its log. The hooks of
+ * such a file do not run, so no hook kept the fixture and no hook took a
+ * screenshot; the fixture has the document, the workspace, the
+ * configuration and the log files of the app.
+ */
+function keepFixturesOfEndedFile(record: string): string {
+  const named = path.join(record, FIXTURES_OF_RECORD);
+  const fixtures = existsSync(named)
+    ? readFileSync(named, "utf8")
+        .split("\n")
+        .filter((line) => line !== "" && existsSync(line))
+    : [];
+  const lines = ["No screenshot: the runner ended the file before a hook of it could take one."];
+  if (fixtures.length === 0) {
+    lines.push("No fixture: the file had none when the runner ended it.");
+  }
+  fixtures.forEach((fixture, index) => {
+    const kept = `fixture-${index + 1}`;
+    cpSync(fixture, path.join(record, kept), { recursive: true, verbatimSymlinks: true });
+    rmSync(fixture, { recursive: true, force: true });
+    lines.push(`Fixture kept: ${kept} (was ${fixture})`);
+  });
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Copies the record of a failed file to the place of the artifacts of a
+ * run, `zettlr-<name>-runner-e2e-latest` in the directory for temporary
+ * files: the hosted workflow uploads the directories of that form
+ * (`check.yml`). Gives the directory.
+ */
+function keepRecordOfFailedFile(file: string, log: string): string {
+  const name = path.basename(file).replace(/\.spec\.[cm]?[jt]s$/, "");
+  const kept = path.join(tmpdir(), `zettlr-${name}-runner-e2e-latest`);
+  rmSync(kept, { recursive: true, force: true });
+  cpSync(path.dirname(log), kept, { recursive: true, verbatimSymlinks: true });
+  return kept;
 }
 async function runLane(
   lane: number,
@@ -223,18 +276,6 @@ function printTable(results: FileResult[], wallSeconds: number): void {
   for (const row of failed) {
     console.log(`  failed: ${row.file} (${row.outcome})`);
   }
-}
-function filesOfShard(files: string[], shard: string): string[] {
-  const parts = /^(\d+)\/(\d+)$/.exec(shard);
-  if (parts === null) {
-    throw new Error(`run-lanes: give the shard as <index>/<count>, not ${shard}`);
-  }
-  const index = Number(parts[1]);
-  const count = Number(parts[2]);
-  if (count < 1 || index < 1 || index > count) {
-    throw new Error(`run-lanes: the shard ${shard} is not one of 1/${count} to ${count}/${count}`);
-  }
-  return [...files].sort().filter((_, position) => position % count === index - 1);
 }
 const queue: string[] = [];
 let stoppedBy: NodeJS.Signals | undefined;

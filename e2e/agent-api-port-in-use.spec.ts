@@ -52,22 +52,31 @@ const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-agent-api-port-in-use-e2e
 // "Error"; the title argument of the call is the heading inside the box.
 const ERROR_BOX_TITLE = "Error";
 
-/** The id and the command line of each process whose command line names `text`. */
+/** A file of `/proc` of a process, or no text for a process that ended meanwhile. */
+async function ofProcess(pid: string, name: string): Promise<string> {
+  return await readFile(`/proc/${pid}/${name}`, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ESRCH") {
+      return "";
+    }
+    throw error;
+  });
+}
+
+/**
+ * The processes whose command line names `text`: the id, the state of the
+ * process (`R`, `S`, or `Z` for one that ended and that its parent did not
+ * collect yet) and the command line of each, so a failure says which
+ * process is left.
+ */
 async function processesNaming(text: string): Promise<string[]> {
   const pids = (await readdir("/proc")).filter((entry) => /^\d+$/.test(entry));
   const named: string[] = [];
   for (const pid of pids) {
-    // A process can end between the listing and the read of its command line.
-    const commandLine = await readFile(`/proc/${pid}/cmdline`, "utf8").catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT" || error.code === "ESRCH") {
-          return "";
-        }
-        throw error;
-      },
-    );
+    const commandLine = await ofProcess(pid, "cmdline");
     if (commandLine.includes(text)) {
-      named.push(`${pid} ${commandLine.replaceAll("\0", " ")}`);
+      const stat = await ofProcess(pid, "stat");
+      const state = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0];
+      named.push(`${pid} (${state}): ${commandLine.split("\0").join(" ").trim()}`);
     }
   }
   return named;

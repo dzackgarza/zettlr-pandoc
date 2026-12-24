@@ -21,7 +21,10 @@ import "./headless-electron-harness.cjs";
 import { strict as assert } from "node:assert";
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import AssetsProvider, { BUNDLED_EXPORT_MATHJAX } from "source/app/service-providers/assets";
+import AssetsProvider, {
+  BUNDLED_EXPORT_MATHJAX,
+  BUNDLED_EXPORT_REVEALJS,
+} from "source/app/service-providers/assets";
 import ConfigProvider from "source/app/service-providers/config";
 import CssProvider from "source/app/service-providers/css";
 import LogProvider from "source/app/service-providers/log";
@@ -64,6 +67,7 @@ describe("The files of the Assets window", function () {
       log,
       new ConfigProvider(log, [path.resolve("static", "lang")], unexpectedStoreWriteFailure),
       BUNDLED_EXPORT_MATHJAX,
+      BUNDLED_EXPORT_REVEALJS,
     );
     css = new CssProvider(log);
   });

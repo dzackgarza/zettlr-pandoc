@@ -151,6 +151,8 @@ export function releaseLocations(homepage: string): ReleaseLocations {
 }
 
 const UPDATE_CHECK_INTERVAL = 1000 * 60 * 60;
+/** The time limit of each request of an update check, in milliseconds. */
+const REQUEST_LIMIT = 5000;
 
 function getUpdateState(releasePage: string): UpdateState {
   return {
@@ -183,6 +185,7 @@ export default class UpdateProvider extends ProviderContract {
     private readonly _config: ConfigProvider,
     private readonly _windows: Pick<WindowProvider, "showUpdateWindow">,
     private readonly _releases: ReleaseLocations,
+    private readonly _requestLimit: number = REQUEST_LIMIT,
   ) {
     super();
     this._logger.verbose("Update provider booting up ...");
@@ -275,7 +278,7 @@ export default class UpdateProvider extends ProviderContract {
       }
 
       const response: Response<JsonValue> = await got(this._releases.releasesApi, {
-        timeout: { request: 5000 },
+        timeout: { request: this._requestLimit },
         method: "GET",
         responseType: "json",
         headers: {
@@ -432,7 +435,7 @@ export default class UpdateProvider extends ProviderContract {
     try {
       const response = await got(this._updateState.checksumFile.browser_download_url, {
         method: "GET",
-        timeout: { request: 5000 },
+        timeout: { request: this._requestLimit },
       });
 
       response.body

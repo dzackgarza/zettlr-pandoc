@@ -126,10 +126,11 @@ module.exports = {
       // is required on macOS for the Node process to properly load them.
       unpack: "*.{node,dll}",
       // Pandoc and the browser of an exported HTML file read the MathJax of
-      // an HTML export (scripts/export-mathjax.js). Neither is Electron, so
-      // neither reads a file inside the archive: the folder stays in
+      // an HTML export (scripts/export-mathjax.js) and the reveal.js of a
+      // deck (scripts/export-revealjs.js). Neither is Electron, so neither
+      // reads a file inside the archive: both folders stay in
       // app.asar.unpacked.
-      unpackDir: ".webpack/main/assets/mathjax",
+      unpackDir: ".webpack/main/assets/{mathjax,revealjs}",
     },
     darwinDarkModeSupport: "true",
     // Electron-forge automatically adds the file extension based on OS

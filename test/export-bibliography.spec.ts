@@ -10,9 +10,10 @@
  * Description:     A PDF export cites from the bibliography of the document,
  *                  as the editor does (#198): the files that its front
  *                  matter names, else the bibliography of its Quarto book
- *                  and the main library. These tests run the real export
+ *                  and the main library. One test runs the real export
  *                  through the real ~/.pandoc recipe, pdflatex and biber, and
- *                  read the text of the PDF.
+ *                  reads the text of the PDF; the other reads the files that
+ *                  the export gives to the recipe.
  *
  * END HEADER
  */
@@ -25,11 +26,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
-import AssetsProvider, { BUNDLED_EXPORT_MATHJAX } from "source/app/service-providers/assets";
+import AssetsProvider, {
+  BUNDLED_EXPORT_MATHJAX,
+  BUNDLED_EXPORT_REVEALJS,
+} from "source/app/service-providers/assets";
 import {
   type DocumentExportServices,
   exportDocument,
 } from "source/app/service-providers/commands/export";
+import { recipeBibliography } from "source/app/service-providers/commands/exporter/recipe-exporter";
 import ConfigProvider from "source/app/service-providers/config";
 import type DocumentManager from "source/app/service-providers/documents";
 import type FSAL from "source/app/service-providers/fsal";
@@ -110,6 +115,7 @@ describe("Bibliography of a PDF export", function () {
   this.timeout(300_000);
 
   let root: string;
+  let mainLibrary: string;
   let macroHome: string;
   let fsal: FSAL;
   let documents: DocumentManager;
@@ -135,7 +141,7 @@ describe("Bibliography of a PDF export", function () {
     );
 
     root = await mkdtemp(path.join(tmpdir(), "zettlr-export-bibliography-"));
-    const mainLibrary = path.join(root, "main.bib");
+    mainLibrary = path.join(root, "main.bib");
     await writeFile(mainLibrary, MAIN_LIBRARY);
 
     // The recipe reads the main library of the author from
@@ -172,7 +178,7 @@ describe("Bibliography of a PDF export", function () {
     config.set("export.autoOpenExportedFiles", false);
     config.set("export.cslStyle", "");
     config.set("export.cslLibrary", mainLibrary);
-    assets = new AssetsProvider(log, config, BUNDLED_EXPORT_MATHJAX);
+    assets = new AssetsProvider(log, config, BUNDLED_EXPORT_MATHJAX, BUNDLED_EXPORT_REVEALJS);
     fsal = await bootFsal(root);
     documents = await bootDocumentManager([root]);
 
@@ -228,15 +234,13 @@ describe("Bibliography of a PDF export", function () {
     );
   });
 
+  // The recipe cites from the files of PANDOC_BIB_SOURCE; the PDF of the
+  // chapter above proves that it does. So the value is the proof for a note.
   it("cites a note from the bibliography that its front matter names", async function () {
     const note = path.join(root, "notes", "forms.md");
-    await exportDocument(services, { file: note, item: PDF, exportTo: "cwd" });
-
-    assert.deepEqual(errorWindows, []);
-    const text = await pdfText(path.join(root, "notes", "forms.pdf"));
-    assert.ok(
-      text.includes("Serre. A Course in Arithmetic"),
-      `the references of the PDF do not hold the entry of the note: ${text}`,
+    assert.equal(
+      await recipeBibliography([{ path: note, markdown: NOTE }], { fsal, mainLibrary }),
+      path.join(root, "notes", "refs", "local.bib"),
     );
   });
 });

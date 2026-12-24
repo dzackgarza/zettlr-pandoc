@@ -306,6 +306,17 @@ export const BUNDLED_EXPORT_MATHJAX = path.join(
   "mathjax",
 );
 
+/**
+ * The reveal.js of a reveal.js export (`scripts/export-revealjs.js`). Pandoc
+ * and the browser of a deck read it, so it is beside the MathJax of an
+ * export in `app.asar.unpacked`.
+ */
+export const BUNDLED_EXPORT_REVEALJS = path.join(
+  __dirname.replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`),
+  "assets",
+  "revealjs",
+);
+
 export default class AssetsProvider extends ProviderContract {
   /**
    * Holds the path where defaults files can be found.
@@ -361,6 +372,8 @@ export default class AssetsProvider extends ProviderContract {
     private readonly _config: ConfigProvider,
     /** The folder of the MathJax of an HTML export (BUNDLED_EXPORT_MATHJAX in the app). */
     readonly exportMathJaxDirectory: string,
+    /** The folder of the reveal.js of a deck (BUNDLED_EXPORT_REVEALJS in the app). */
+    readonly exportRevealJsDirectory: string,
   ) {
     super();
 

@@ -24,7 +24,7 @@ import { electronBinary } from "../e2e/support/electron-app";
 import type { CheckTimeoutReport } from "./updater-check-timeout-entry";
 
 describe("An update check whose server does not answer", function () {
-  // The check has a time limit of 5 s for each of its requests.
+  // The start of the program loads the provider under the Node of Electron.
   this.timeout(90_000);
 
   it("is a timed-out check and leaves no unhandled failure", async function () {

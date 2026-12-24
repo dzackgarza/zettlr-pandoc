@@ -74,14 +74,102 @@ interface EditorContentElement extends HTMLElement {
   };
 }
 
+interface HoverTraceWindow extends Window {
+  lintHoverTrace?: { lines: string[]; stop: () => void };
+}
+
+/**
+ * Starts a record, in the window, of what the hover of a lint mark shows:
+ * each lint tooltip and each lint mark that is added or removed, and each
+ * move of the pointer with the element under it, with the time since the
+ * start. A wait for the tooltip that fails has the record in its error, so
+ * the failure says whether a tooltip opened and went away, whether the mark
+ * changed, and where the pointer was (#229).
+ */
+async function recordHover(page: Page): Promise<void> {
+  // The functions of the window are methods of one object: the loader of the
+  // specs wraps each function that a constant names in a helper of its own,
+  // which the window does not have.
+  await page.evaluate(() => {
+    const host = window as HoverTraceWindow;
+    host.lintHoverTrace?.stop();
+    const started = performance.now();
+    const watched = [
+      { selector: ".cm-tooltip-lint", name: "lint tooltip" },
+      { selector: ".cm-lintRange", name: "lint mark" },
+    ];
+    const record = {
+      lines: [] as string[],
+      note(what: string): void {
+        record.lines.push(`${Math.round(performance.now() - started)} ms: ${what}`);
+      },
+      noteChange(node: Node, change: string): void {
+        if (!(node instanceof Element)) {
+          return;
+        }
+        for (const { selector, name } of watched) {
+          const found = node.matches(selector) ? [node] : [...node.querySelectorAll(selector)];
+          for (const element of found) {
+            record.note(`${name} ${change}: ${element.className}`);
+          }
+        }
+      },
+      pointerMoved(event: MouseEvent): void {
+        const under = document.elementFromPoint(event.clientX, event.clientY);
+        const place = under === null ? "nothing" : `${under.tagName}.${under.className}`;
+        record.note(`pointer at ${event.clientX},${event.clientY} over ${place}`);
+      },
+      observer: new MutationObserver((changes) => {
+        for (const change of changes) {
+          for (const node of change.addedNodes) {
+            record.noteChange(node, "added");
+          }
+          for (const node of change.removedNodes) {
+            record.noteChange(node, "removed");
+          }
+        }
+      }),
+      stop(): void {
+        record.observer.disconnect();
+        document.removeEventListener("mousemove", record.pointerMoved, true);
+      },
+    };
+    record.observer.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("mousemove", record.pointerMoved, true);
+    host.lintHoverTrace = record;
+  });
+}
+
+/** The record of `recordHover` to this moment. */
+async function hoverRecord(page: Page): Promise<string[]> {
+  return await page.evaluate(() => {
+    const record = (window as HoverTraceWindow).lintHoverTrace;
+    if (record === undefined) {
+      throw new Error("the window has no record of a hover");
+    }
+    return record.lines;
+  });
+}
+
 /** The message of the error that the editor marks in its document. */
 async function editorErrorMessage(page: Page): Promise<string> {
   const mark = page.locator(EDITOR_ERROR).first();
   await mark.waitFor({ state: "visible", timeout: 60_000 });
+  await recordHover(page);
   await mark.hover();
   const diagnostic = page.locator(".cm-tooltip-lint .cm-diagnostic-error").first();
-  await diagnostic.waitFor({ state: "visible", timeout: 20_000 });
+  await diagnostic.waitFor({ state: "visible", timeout: 20_000 }).catch(async (error: unknown) => {
+    const record = await hoverRecord(page);
+    throw new Error(
+      `No lint tooltip showed after the hover. The window from the hover on:\n${record.join("\n")}`,
+      { cause: error },
+    );
+  });
   const message = await diagnostic.innerText();
+  assert.ok(
+    (await hoverRecord(page)).some((line) => line.includes("lint tooltip added")),
+    "the record of the hover has the tooltip that the journey read",
+  );
   // The pointer leaves the document, so the tooltip covers no later step.
   await page.mouse.move(0, 0);
   return message;

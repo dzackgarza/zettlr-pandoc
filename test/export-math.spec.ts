@@ -13,6 +13,7 @@ import { writeDefaults } from "source/app/service-providers/commands/exporter/in
 import { promisify } from "util";
 import YAML from "yaml";
 import { copyExportMathJax } from "../scripts/export-mathjax.js";
+import { copyExportRevealJs } from "../scripts/export-revealjs.js";
 import { runProbe } from "./visual/display-probe";
 
 const execFileAsync = promisify(execFile);
@@ -48,11 +49,24 @@ async function profileOf(
   return { ...profile, ...changes };
 }
 
+/** The reveal.js folder of an export whose writer reads no reveal.js. */
+const NO_REVEALJS = "/revealjs";
+
 async function exported(
   profile: Record<string, unknown>,
   source: string,
   outputName: string,
   mathJaxDirectory: string,
+): Promise<{ directory: string; outputFile: string; output: string }> {
+  return await exportedDeck(profile, source, outputName, mathJaxDirectory, NO_REVEALJS);
+}
+
+async function exportedDeck(
+  profile: Record<string, unknown>,
+  source: string,
+  outputName: string,
+  mathJaxDirectory: string,
+  revealJsDirectory: string,
 ): Promise<{ directory: string; outputFile: string; output: string }> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "zettlr-export-math-"));
   const inputFile = path.join(directory, "input.md");
@@ -65,6 +79,7 @@ async function exported(
     [],
     directory,
     { mathJaxDirectory, pandocDirectory: PANDOC_DIRECTORY },
+    revealJsDirectory,
   );
   await execFileAsync("pandoc", ["--defaults", defaultsFile], { env: TEX_ENVIRONMENT });
   if (outputName.endsWith(".pdf")) {
@@ -157,6 +172,8 @@ describe("The math of a Pandoc export", function () {
       outputFile,
       path.join(directory, "render.png"),
       rendered,
+      "mjx-container",
+      "3",
     ]);
     const html = await readFile(rendered, { encoding: "utf8" });
     assert.equal(html.split("<mjx-container").length - 1, 3, "three formulas are typeset");
@@ -173,17 +190,41 @@ describe("The math of a Pandoc export", function () {
       [],
       "the page asks no other machine for anything",
     );
+    // MathJax 4 starts its speech worker from a script that a browser
+    // refuses to a page of a file; the template starts none there (#232).
+    assert.deepEqual(
+      JSON.parse(await readFile(`${rendered}.workers.json`, { encoding: "utf8" })),
+      [],
+      "the page of a file starts no worker",
+    );
+    assert.deepEqual(
+      JSON.parse(await readFile(`${rendered}.errors.json`, { encoding: "utf8" })),
+      [],
+      "the page of a file has no error",
+    );
   });
 
   it("gives a reveal.js deck the macros of ~/.pandoc through the MathJax 3 plugin, with the MathJax of the application", async function () {
     this.timeout(60_000);
     const mathJax = path.join(os.tmpdir(), "zettlr-export-mathjax-of-a-deck");
+    const revealJs = path.join(os.tmpdir(), "zettlr-export-revealjs-of-a-deck");
     const profile = await profileOf("static/defaults/Reveal.js.yaml", {
       "embed-resources": false,
     });
 
-    const { output } = await exported(profile, "# Slide\n\n$\\ZZ$\n", "output.html", mathJax);
+    const { output } = await exportedDeck(
+      profile,
+      "# Slide\n\n$\\ZZ$\n",
+      "output.html",
+      mathJax,
+      revealJs,
+    );
 
+    assert.ok(
+      output.includes(`<script src="${pathToFileURL(revealJs).href}/dist/reveal.js"></script>`),
+      "the deck loads the reveal.js of the application",
+    );
+    assert.ok(!output.includes("unpkg.com"), "the deck names no reveal.js of the network");
     assert.ok(output.includes("RevealMath.MathJax3"), "the MathJax 3 plugin is a plugin");
     assert.ok(
       output.includes(`mathjax: '${pathToFileURL(path.join(mathJax, "tex-chtml.js")).href}'`),
@@ -198,6 +239,63 @@ describe("The math of a Pandoc export", function () {
       "the deck names the fonts of the application",
     );
     assert.ok(/macros: \{.*"ZZ":/.test(output), "the deck has the macros of ~/.pandoc");
+  });
+
+  it("exports a deck that embeds the reveal.js of the application and typesets a macro of ~/.pandoc, with no request to another machine", async function () {
+    this.timeout(60_000);
+    const mathJax = await mkdtemp(path.join(os.tmpdir(), "zettlr-export-mathjax-"));
+    await copyExportMathJax(mathJax);
+    const revealJs = await mkdtemp(path.join(os.tmpdir(), "zettlr-export-revealjs-"));
+    await copyExportRevealJs(revealJs);
+
+    // The profile as the application ships it: Pandoc embeds each resource
+    // of the deck, so it reads reveal.js while it exports.
+    const { directory, outputFile, output } = await exportedDeck(
+      await profileOf("static/defaults/Reveal.js.yaml", {}),
+      "# Integers\n\nThe integers are $\\ZZ$.\n\n# Water\n\n$$\\ce{H2O}$$\n",
+      "output.html",
+      mathJax,
+      revealJs,
+    );
+
+    assert.ok(!output.includes("unpkg.com"), "the deck names no reveal.js of the network");
+    assert.ok(
+      !output.includes(pathToFileURL(revealJs).href),
+      "the deck holds reveal.js and names no file of it",
+    );
+
+    const rendered = path.join(directory, "rendered.html");
+    await runProbe(path.join(process.cwd(), "test/pandoc-math-html-probe.mjs"), [
+      outputFile,
+      path.join(directory, "render.png"),
+      rendered,
+      ".reveal.ready .slides mjx-container",
+      "2",
+    ]);
+    const html = await readFile(rendered, { encoding: "utf8" });
+    for (const formula of ["\\ZZ", "\\ce{H2O}"]) {
+      assert.ok(html.includes(`<mjx-math data-latex="${formula}"`), `${formula} is a formula`);
+      assert.ok(
+        !html.includes(`<mjx-mtext data-latex="${formula}"`),
+        `${formula} is typeset, not shown as text`,
+      );
+    }
+    assert.ok(!html.includes("<mjx-merror"), "no formula has an error");
+    assert.deepEqual(
+      JSON.parse(await readFile(`${rendered}.requests.json`, { encoding: "utf8" })),
+      [],
+      "the deck asks no other machine for anything",
+    );
+    assert.deepEqual(
+      JSON.parse(await readFile(`${rendered}.workers.json`, { encoding: "utf8" })),
+      [],
+      "the deck of a file starts no worker",
+    );
+    assert.deepEqual(
+      JSON.parse(await readFile(`${rendered}.errors.json`, { encoding: "utf8" })),
+      [],
+      "the deck of a file has no error",
+    );
   });
 
   it("gives a LaTeX export the template of ~/.pandoc, which loads the macro style", async function () {
@@ -377,6 +475,7 @@ describe("The math of a Pandoc export", function () {
         [],
         directory,
         { mathJaxDirectory: "/mathjax", pandocDirectory: PANDOC_DIRECTORY },
+        "/revealjs",
       ),
       /The export reads commonmark_x\. The writer docx gets the macros of ~\/\.pandoc only from the reader markdown/,
     );
@@ -392,6 +491,7 @@ describe("The math of a Pandoc export", function () {
         [],
         pandocDirectory,
         { mathJaxDirectory: "/mathjax", pandocDirectory },
+        "/revealjs",
       ),
       (error: Error) =>
         error.message.includes(path.join(pandocDirectory, "templates/css/math-macros.md")),

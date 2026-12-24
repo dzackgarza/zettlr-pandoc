@@ -6,7 +6,6 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { EditorView } from "@codemirror/view";
 import type { Browser, JSHandle, Locator, Page } from "playwright";
-import type { z } from "zod";
 import cases from "../../packages/pandoc-editor/comparison/cases.json";
 import {
   type ComparisonCase,
@@ -15,6 +14,7 @@ import {
   type ComparisonTarget,
   comparisonSet,
 } from "../../packages/pandoc-editor/comparison/schema";
+import type { ConfigJsonValue } from "../../source/app/service-providers/config/config-validation";
 import { hoverText } from "./editor-hover";
 import {
   assertCleanExit,
@@ -32,7 +32,7 @@ import { leafIds, openInLeaf } from "./panes";
 type EditorContentElement = HTMLElement & { cmTile?: { root: { view: EditorView } } };
 type Journey =
   ComparisonCase["contract"]["file"] | (typeof OWN_JOURNEYS)[keyof typeof OWN_JOURNEYS];
-type SettingValue = z.infer<ReturnType<typeof z.json>>;
+type SettingValue = ConfigJsonValue;
 
 const TEXTS_DIRECTORY = path.join(REPO_ROOT, "packages/pandoc-editor/comparison/texts");
 const PENDING_FIGURE = ".tikz-pending";
@@ -203,11 +203,11 @@ async function perform(page: Page, step: ComparisonStep): Promise<void> {
 async function setOption(page: Page, key: string, value: SettingValue): Promise<SettingValue> {
   const change = await page.evaluate(
     ([name, next]) => ({
-      previous: window.ipc.sendSync<SettingValue>("config-provider", {
+      previous: window.ipc.sendSync("config-provider", {
         command: "get-config",
         payload: { key: name },
       }),
-      refusal: window.ipc.sendSync<string | null>("config-provider", {
+      refusal: window.ipc.sendSync("config-provider", {
         command: "set-config-single",
         payload: { key: name, val: JSON.parse(next) as SettingValue },
       }),

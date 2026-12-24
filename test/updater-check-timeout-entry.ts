@@ -15,6 +15,15 @@ export interface CheckTimeoutReport {
   uncaughtExceptions: string[];
 }
 
+/** The time limit of a request of the check, in milliseconds. */
+const REQUEST_LIMIT = 100;
+/**
+ * The time in which a failure after the check can come, in milliseconds: the
+ * HTTP client waits 1 s before it sends a request again, and the second
+ * request has the same time limit.
+ */
+const LATE_FAILURE_WAIT = 2_000;
+
 const unhandledRejections: string[] = [];
 const uncaughtExceptions: string[] = [];
 process.on("unhandledRejection", (reason) => {
@@ -51,11 +60,12 @@ async function main(): Promise<void> {
       releasePage: `${origin}/owner/app/releases`,
       releasesApi: `${origin}/repos/owner/app/releases`,
     },
+    REQUEST_LIMIT,
   );
   await provider.boot();
   await provider.check();
   const { lastErrorCode, lastErrorMessage } = provider.getUpdateState();
-  await new Promise((resolve) => setTimeout(resolve, 7_000));
+  await new Promise((resolve) => setTimeout(resolve, LATE_FAILURE_WAIT));
   const report: CheckTimeoutReport = {
     lastErrorCode,
     lastErrorMessage,
