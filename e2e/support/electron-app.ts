@@ -957,6 +957,21 @@ export async function captureFailedTest(title: string): Promise<void> {
 }
 
 /**
+ * Keeps the picture of a native dialog that was on the screen after a test
+ * and that no test answered, in the artifacts of the file.
+ */
+export function keepUnansweredDialog(
+  testTitle: string,
+  dialogTitle: string,
+  picture: Buffer,
+): void {
+  const dialog = failureNotes.filter((note) => note.startsWith("native dialog ")).length + 1;
+  const name = `unanswered-dialog-${dialog}.png`;
+  failureScreenshots.set(name, picture);
+  failureNotes.push(`native dialog ${dialog}: "${dialogTitle}" after "${testTitle}" (${name})`);
+}
+
+/**
  * The fields in which Mocha keeps the hooks of a suite. Its types declare
  * them private; no public member gives the hooks.
  */
