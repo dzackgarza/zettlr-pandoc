@@ -1331,6 +1331,39 @@
     }
   },
   {
+    "id": "tables.cell-undo",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+a"
+      },
+      {
+        "do": "type",
+        "text": "F4"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+z"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
     "id": "equations.rendered",
     "contract": {
       "file": "text-and-tables",
@@ -4777,6 +4810,565 @@
     }
   },
   {
+    "id": "menu.zap-gremlins",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "Zero­width sign"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "Zap gremlins"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZerowidth sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA \"quoted\" word\n\nA “curly” word\n\nA 'single' word\n\nOne—two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n\nLast line\n"
+    }
+  },
+  {
+    "id": "menu.strip-spaces",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 5,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "Two  spaces   here"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "Strip duplicate spaces"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZero­width sign\n\nTwo spaces here\n\nAn *italic* word\n\nA \"quoted\" word\n\nA “curly” word\n\nA 'single' word\n\nOne—two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n\nLast line\n"
+    }
+  },
+  {
+    "id": "menu.italics-to-quotes",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 7,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "An *italic* word"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "Italics to quotes"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn \"italic\" word\n\nA \"quoted\" word\n\nA “curly” word\n\nA 'single' word\n\nOne—two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n\nLast line\n"
+    }
+  },
+  {
+    "id": "menu.quotes-to-italics",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 9,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "A \"quoted\" word"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "Quotes to italics"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA _quoted_ word\n\nA “curly” word\n\nA 'single' word\n\nOne—two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n\nLast line\n"
+    }
+  },
+  {
+    "id": "menu.line-breaks",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 21,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+ArrowDown"
+      },
+      {
+        "do": "key",
+        "key": "Shift+ArrowDown"
+      },
+      {
+        "do": "key",
+        "key": "Shift+ArrowDown"
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "First line"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "Remove excess line breaks"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA \"quoted\" word\n\nA “curly” word\n\nA 'single' word\n\nOne—two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n Last line\n"
+    }
+  },
+  {
+    "id": "menu.straighten-quotes",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "A “curly” word"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "Straighten quotes"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA \"quoted\" word\n\nA \"curly\" word\n\nA 'single' word\n\nOne—two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n\nLast line\n"
+    }
+  },
+  {
+    "id": "menu.double-quotes",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 13,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "A 'single' word"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "Ensure double quotes"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA \"quoted\" word\n\nA “curly” word\n\nA \"single\" word\n\nOne—two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n\nLast line\n"
+    }
+  },
+  {
+    "id": "menu.double-to-single",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 9,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "A \"quoted\" word"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "Double quotes to single"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA 'quoted' word\n\nA “curly” word\n\nA 'single' word\n\nOne—two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n\nLast line\n"
+    }
+  },
+  {
+    "id": "menu.single-to-double",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 13,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "A 'single' word"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "Single quotes to double"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA \"quoted\" word\n\nA “curly” word\n\nA \"single\" word\n\nOne—two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n\nLast line\n"
+    }
+  },
+  {
+    "id": "menu.dash-spaces",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 15,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "One—two"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "Emdash — Add spaces around"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA \"quoted\" word\n\nA “curly” word\n\nA 'single' word\n\nOne — two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n\nLast line\n"
+    }
+  },
+  {
+    "id": "menu.dash-no-spaces",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 17,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "One — two"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "Emdash — Remove spaces around"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA \"quoted\" word\n\nA “curly” word\n\nA 'single' word\n\nOne—two\n\nOne—two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n\nLast line\n"
+    }
+  },
+  {
+    "id": "menu.sentence-case",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "transforms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 19,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "THE GENUS OF A CURVE"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "To sentence case"
+      }
+    ],
+    "expect": {
+      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA \"quoted\" word\n\nA “curly” word\n\nA 'single' word\n\nOne—two\n\nOne — two\n\nThe genus of a curve\n\nFirst line\n\n\nLast line\n"
+    }
+  },
+  {
+    "id": "menu.link",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Link"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n[genus]()\n"
+    }
+  },
+  {
+    "id": "menu.copy-html",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Copy as HTML"
+      }
+    ],
+    "expect": {
+      "clipboard": "genus",
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\ngenus\n"
+    }
+  },
+  {
+    "id": "menu.paste-plain",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Copy"
+      },
+      {
+        "do": "caret",
+        "line": 1,
+        "column": 1
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "literal"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Paste without style"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA genus *a**b* stays.\n\ngenus\n"
+    }
+  },
+  {
     "id": "links.web",
     "contract": {
       "file": "text-and-tables",
@@ -4795,6 +5387,131 @@
     ],
     "expect": {
       "opened": "https://example.org/genus"
+    }
+  },
+  {
+    "id": "links.forms",
+    "contract": {
+      "file": "links",
+      "section": "2.1"
+    },
+    "text": "link-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-preview-link:has-text(\"double quotes\")"
+        },
+        {
+          "css": ".cm-preview-link:has-text(\"single quotes\")"
+        },
+        {
+          "css": ".cm-preview-link:has-text(\"parentheses\")"
+        },
+        {
+          "css": ".cm-preview-link:has-text(\"a space\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "Double\""
+        },
+        {
+          "text": "Single'"
+        },
+        {
+          "text": "genus_(curve)"
+        },
+        {
+          "text": "two words"
+        }
+      ]
+    }
+  },
+  {
+    "id": "links.open-double",
+    "contract": {
+      "file": "links",
+      "section": "2.1"
+    },
+    "text": "link-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"double quotes\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "https://example.org/double"
+    }
+  },
+  {
+    "id": "links.open-single",
+    "contract": {
+      "file": "links",
+      "section": "2.1"
+    },
+    "text": "link-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"single quotes\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "https://example.org/single"
+    }
+  },
+  {
+    "id": "links.open-parentheses",
+    "contract": {
+      "file": "links",
+      "section": "2.1"
+    },
+    "text": "link-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"parentheses\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "https://example.org/genus_(curve)"
+    }
+  },
+  {
+    "id": "links.open-space",
+    "contract": {
+      "file": "links",
+      "section": "2.1"
+    },
+    "text": "link-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"a space\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "link forms/two words.md"
     }
   },
   {
@@ -5542,6 +6259,35 @@
     }
   },
   {
+    "id": "images.forms",
+    "contract": {
+      "file": "blocks",
+      "section": "1.1"
+    },
+    "text": "image-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".image-preview:has(figcaption:text-is(\"In single quotes\")) img"
+        },
+        {
+          "css": ".image-preview:has(figcaption:text-is(\"Angle address\")) img"
+        }
+      ],
+      "hides": [
+        {
+          "text": "![Single"
+        },
+        {
+          "text": "![Angle"
+        }
+      ]
+    }
+  },
+  {
     "id": "tikz.rendered",
     "contract": {
       "file": "blocks",
@@ -5881,6 +6627,58 @@
       "hides": [
         {
           "text": "undefinedcommand"
+        },
+        {
+          "css": ".tikz-error"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tikz.files",
+    "contract": {
+      "file": "blocks",
+      "section": "2.1"
+    },
+    "text": "tikz-files.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-content:has(.cm-line:has(.tikz-rendered) ~ .cm-line:has(.tikz-rendered))"
+        }
+      ],
+      "hides": [
+        {
+          "text": "input{"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tikz.fences",
+    "contract": {
+      "file": "blocks",
+      "section": "2.1"
+    },
+    "text": "tikz-fences.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-content:has(.cm-line:has(.tikz-rendered) ~ .cm-line:has(.tikz-rendered) ~ .cm-line:has(.tikz-rendered) ~ .cm-line:has(.tikz-rendered))"
+        }
+      ],
+      "hides": [
+        {
+          "text": "arrow"
+        },
+        {
+          "text": "draw"
         },
         {
           "css": ".tikz-error"
@@ -7379,6 +8177,35 @@
     }
   },
   {
+    "id": "front-matter.dots",
+    "contract": {
+      "file": "blocks",
+      "section": "8.1"
+    },
+    "text": "front-matter-dots.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 5,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".yaml-frontmatter-card:has(.yaml-frontmatter-count:text-is(\"1\"))"
+        }
+      ],
+      "hides": [
+        {
+          "text": "..."
+        }
+      ]
+    }
+  },
+  {
     "id": "inline-links.open-file",
     "contract": {
       "file": "links",
@@ -8546,6 +9373,32 @@
     }
   },
   {
+    "id": "wikilinks.forms",
+    "contract": {
+      "file": "links",
+      "section": "5.1"
+    },
+    "text": "wikilink-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".wikilink-chip[data-wikilink-target=\"linked\"]"
+        },
+        {
+          "text": "[[|linked]]"
+        }
+      ],
+      "hides": [
+        {
+          "text": "[[linked|]]"
+        }
+      ]
+    }
+  },
+  {
     "id": "citations.rendered",
     "contract": {
       "file": "links",
@@ -8810,6 +9663,33 @@
       "hides": [
         {
           "css": ".main-editor-wrapper .cm-line .citeproc-citation"
+        }
+      ]
+    }
+  },
+  {
+    "id": "citations.forms",
+    "contract": {
+      "file": "links",
+      "section": "7.1"
+    },
+    "text": "citation-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-line:has-text(\"A key\") .citeproc-citation:text-is(\"Artin and Winters (1971)\")"
+        },
+        {
+          "css": ".cm-line:has-text(\"A key\") .citeproc-citation:text-is(\"(Deligne and Mumford 1969)\")"
+        },
+        {
+          "css": ".cm-line:has-text(\"A locator in\") .citeproc-citation:text-is(\"(Artin and Winters 1971, 375, later)\")"
+        },
+        {
+          "css": ".cm-line:has-text(\"without a label\") .citeproc-citation:text-is(\"(Artin and Winters 1971, 376)\")"
         }
       ]
     }
@@ -9166,6 +10046,39 @@
     ],
     "expect": {
       "source": "References.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma #lem:small}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nBy @thm:finite the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @thm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds. @thm:finite\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
+    }
+  },
+  {
+    "id": "references.forms",
+    "contract": {
+      "file": "links",
+      "section": "8.1"
+    },
+    "text": "reference-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".reference-chip[data-reference-key=\"fig:quartic\"]:text-matches(\"^Figure [0-9.]+$\")"
+        },
+        {
+          "css": ".reference-chip[data-reference-key=\"tbl:fibers\"]:text-matches(\"^Table [0-9.]+$\")"
+        },
+        {
+          "css": ".reference-chip[data-reference-key=\"eq:cubic\"]:text-matches(\"^Equation [0-9.]+$\")"
+        },
+        {
+          "css": ".reference-chip[data-reference-key=\"sec:fibrations\"]:text-matches(\"^Section [0-9.]+$\")"
+        },
+        {
+          "css": ".reference-chip[data-reference-key=\"lst:loop\"]:text-matches(\"^Listing [0-9.]+$\")"
+        },
+        {
+          "css": ".reference-chip[data-reference-key=\"prp:rational\"]:text-matches(\"^Proposition [0-9.]+$\")"
+        }
+      ]
     }
   },
   {
@@ -9665,6 +10578,39 @@
         },
         {
           "css": ".create-reference-label-dialog [data-confirm]:disabled"
+        }
+      ]
+    }
+  },
+  {
+    "id": "definitions.forms",
+    "contract": {
+      "file": "links",
+      "section": "9.1"
+    },
+    "text": "reference-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"fig:quartic\"]) .reference-count-badge:text-is(\"1 reference\")"
+        },
+        {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"tbl:fibers\"]) .reference-count-badge:text-is(\"1 reference\")"
+        },
+        {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"eq:cubic\"]) .reference-count-badge:text-is(\"1 reference\")"
+        },
+        {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"sec:fibrations\"]) .reference-count-badge:text-is(\"1 reference\")"
+        },
+        {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"lst:loop\"]) .reference-count-badge:text-is(\"1 reference\")"
+        },
+        {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"prp:rational\"]) .reference-count-badge:text-is(\"1 reference\")"
         }
       ]
     }

@@ -1,5 +1,4 @@
-# Open minor findings
-
-| Finding | Source | Owner |
+| Finding | Location | Debt |
 | --- | --- | --- |
-| The tasks that accept a milestone of the other repository (T058 to T065 here, T122, T126, T131, T136, T142, T150 and T156 in the card app) have no prerequisite in their own list, although the work that they accept needs the earlier milestone of the other list. The order of the units gives the correct sequence. | Artifact analysis 1, O4 | The next change of either task list |
+| F2 of the review of T001 to T010 | `packages/pandoc-editor/comparison/cases.json`, section 24 of `contracts/text-and-tables.md` | "Convert quotes to Magic Quotes" has no case: with the default settings it changes no text, and the comparison set cannot name the setting of the quotes. |
+| F4 of the same review | `packages/pandoc-editor/src/settings.ts`, `packages/pandoc-editor/src/references/snapshot-of-part.ts` and the files that T003, T004, T007 and T010 moved | Comments that the code rule does not permit. |
