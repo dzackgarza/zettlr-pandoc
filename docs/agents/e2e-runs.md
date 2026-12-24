@@ -195,10 +195,11 @@ native runner and its children also end when the invoking `just` is killed.
   new step or runner that waits for a process states the limit of that
   wait.
 - **The hosted run is jobs that run at the same time.** `check.yml` has the
-  job `unit` (the typecheck and the unit suite) and four jobs `e2e`, each
-  with one shard of the spec files (`just test-e2e <index>/4`; the lanes
+  job `unit` (the typecheck and the unit suite) and eight jobs `e2e`, each
+  with one shard of the spec files (`just test-e2e <index>/8`; the lanes
   runner sorts the files and deals them to the shards in turn). Each job
-  sets up the toolchain through `.github/actions/setup-ci`, and each shard
+  sets up the toolchain through `.github/actions/setup-ci`, whose weekly
+  cache is that of `qc.yml`, and each shard
   builds the package itself. The job `Unit Tests / Lint` is the check that
   the protection of `develop` requires: it passes when each other job
   passed. A new part of the hosted run is a job of its own that this job
