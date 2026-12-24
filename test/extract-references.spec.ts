@@ -291,6 +291,25 @@ describe("extractReferences()", function () {
     ]);
   });
 
+  it("extracts a key in braces with the range of the whole token (#257)", function () {
+    const content =
+      "See @{fig:key} and [see @{fig:key}, p. 2; @fig:key; -@{sec:a}{p. 3}] and @{Ols04}.\n";
+    const { occurrences } = extractReferences("braces.md", content);
+    assert.deepStrictEqual(
+      occurrences.map(({ key, syntaxKind, range }) => [
+        key,
+        syntaxKind,
+        content.slice(range.from, range.to),
+      ]),
+      [
+        ["fig:key", "bare", "@{fig:key}"],
+        ["fig:key", "bracketed", "@{fig:key}"],
+        ["fig:key", "bracketed", "@fig:key"],
+        ["sec:a", "bracketed", "@{sec:a}"],
+      ],
+    );
+  });
+
   it("extracts bracketed reference clusters but never bibliography citations", function () {
     const fixture = loadFixture(path.join("ProjectA", "Halphen_Surfaces.md"));
     const occurrences = extractReferences(fixture.documentPath, fixture.content).occurrences;

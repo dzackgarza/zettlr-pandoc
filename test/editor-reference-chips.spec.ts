@@ -281,6 +281,22 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       assert.strictEqual(chips(view).length, 1);
     });
 
+    it("renders a key in braces as a chip (#257)", function () {
+      const doc = "See @{eq:intersection-form} and [see @{thm:torelli}, p. 3] here.";
+      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+
+      assert.deepStrictEqual(
+        [...view.dom.querySelectorAll(".reference-chip-cluster")].map((cluster) => [
+          cluster.textContent,
+          cluster.querySelectorAll(".reference-chip").length,
+        ]),
+        [
+          ["Equation 1.2.1", 1],
+          ["see Theorem 1.1.1, p. 3", 1],
+        ],
+      );
+    });
+
     it("takes over the supported-family cluster from render-citations", function () {
       // Today render-citations renders this via its textual crossref branch
       // as 'fig. root-diagram'. Under the NEW set the chips renderer owns it.

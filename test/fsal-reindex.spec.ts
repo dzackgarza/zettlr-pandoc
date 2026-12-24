@@ -79,4 +79,29 @@ describe("FSAL: the index of the workspaces", function () {
     const descriptor = await fsal.getDescriptorFor(kept);
     assert.equal(descriptor.type === "file" ? descriptor.firstHeading : null, "Lattice 0");
   });
+
+  it("reads the other files when it cannot read one of them (#257)", async function () {
+    const refused = path.join(root, "refused.md");
+    const other = path.join(root, "zariski.md");
+    await writeFile(refused, "# Refused\n");
+    await writeFile(other, "# Zariski\n");
+    const read = fsal.getDescriptorFor.bind(fsal);
+    const asked: string[] = [];
+    fsal.getDescriptorFor = async (absPath, avoidDiskAccess) => {
+      asked.push(absPath);
+      if (absPath === refused) {
+        throw new Error("The extraction refuses the file");
+      }
+      return await read(absPath, avoidDiskAccess);
+    };
+    try {
+      await fsal.reindexFiles(() => undefined);
+    } finally {
+      fsal.getDescriptorFor = read;
+    }
+    assert.deepEqual(
+      [refused, other].filter((note) => !asked.includes(note)),
+      [],
+    );
+  });
 });

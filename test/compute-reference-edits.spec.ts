@@ -230,6 +230,19 @@ describe("previewReferenceRename", function () {
     }
   });
 
+  it("keeps the braces of a key when it renames, and restores them (#257)", function () {
+    const documentPath = "braces.md";
+    const original = "# Fibers {#sec:a}\n\nSee @{sec:a} and @sec:a.\n";
+    const edit = editOf(
+      previewReferenceRename([extractReferences(documentPath, original)], "sec:a", "sec:b"),
+      "sec:a -> sec:b",
+    );
+
+    const applied = applyEdits(original, edit.edits);
+    assert.equal(applied, "# Fibers {#sec:b}\n\nSee @{sec:b} and @sec:b.\n");
+    assert.equal(applyEdits(applied, edit.undo), original);
+  });
+
   it("renames a colon-bearing key without touching the prefix-similar occurrence", function () {
     // lem:kodaira:embedding keeps its inner colon; Halphen authors the
     // DIFFERENT key @lem:embedding, which must remain untouched.
