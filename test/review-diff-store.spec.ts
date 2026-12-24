@@ -15,6 +15,7 @@
  */
 
 import { ChangeSet } from "@codemirror/state";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { createPatch } from "diff";
 import {
@@ -33,7 +34,6 @@ import {
   prepareWorkingTextEdit,
   type ReviewTransitionError,
 } from "source/app/service-providers/documents/review-transitions";
-import { sha256Text } from "source/common/util/sha256";
 
 const DOCUMENT_ID = "doc-test";
 const DOCUMENT_PATH = "/home/user/note.md";

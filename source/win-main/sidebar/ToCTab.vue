@@ -49,11 +49,12 @@
  * END HEADER
  */
 
-import { md2html } from "@common/modules/markdown-utils";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
 import { CITEPROC_MAIN_DB, type CitationDatabase } from "@dts/common/citeproc";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
 import { useConfigStore, useDocumentTreeStore, useWindowStateStore } from "source/pinia";
 import { computed, onMounted, ref, shallowRef, toRef, watch } from "vue";
 
@@ -143,6 +144,7 @@ function updateToCHTML() {
     async (entry) =>
       await md2html(entry.text, {
         onCitation: window.getCitationCallback(library.value),
+        mathToHTML: mathJaxToHTML,
         zknLinkFormat: configStore.config.zkn.linkFormat,
       }).then(
         (html) => html,

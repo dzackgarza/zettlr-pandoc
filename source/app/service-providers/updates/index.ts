@@ -1,8 +1,8 @@
 import { trans } from "@common/i18n-main";
-import { md2html } from "@common/modules/markdown-utils";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
-import { initializeMathJax } from "@common/util/mathtex-to-html";
+import { initializeMathJax, mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { showNativeNotification } from "@common/util/show-notification";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
 import type ConfigProvider from "@providers/config";
 import crypto from "crypto";
 import { app, net } from "electron";
@@ -12,9 +12,7 @@ import path from "path";
 import semver from "semver";
 import { openPath } from "source/app/util/open-path";
 import { handleInvokeChannel } from "../../util/handle-ipc-channel";
-import {
-  loadCanonicalMathJaxMacros,
-} from "../../util/load-mathjax-macros";
+import { loadCanonicalMathJaxMacros } from "../../util/load-mathjax-macros";
 import type LogProvider from "../log";
 import ProviderContract from "../provider-contract";
 import type WindowProvider from "../windows";
@@ -392,6 +390,7 @@ export default class UpdateProvider extends ProviderContract {
     state.tagName = parsedResponse.tag_name;
     state.changelog = await md2html(parsedResponse.body, {
       onCitation: (_c1, _c2) => undefined,
+      mathToHTML: mathJaxToHTML,
       zknLinkFormat: "link|title",
     });
     state.prerelease = parsedResponse.prerelease;
@@ -624,9 +623,7 @@ export default class UpdateProvider extends ProviderContract {
 
   async boot(): Promise<void> {
     const home = app.getPath("home");
-    await initializeMathJax(
-      await loadCanonicalMathJaxMacros(home),
-    );
+    await initializeMathJax(await loadCanonicalMathJaxMacros(home));
     this._registerIpcHandler();
 
     this._checkInterval = setInterval(() => {

@@ -21,7 +21,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
-import { extractTextnodes, markdownToAST } from "@common/modules/markdown-utils";
+import { extractTextnodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import { configField } from "../util/configuration";
 
 const scoreDecorations = [

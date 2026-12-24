@@ -14,8 +14,11 @@
  * END HEADER
  */
 
-import { extractASTNodes, markdownToAST } from "../modules/markdown-utils";
-import type { Heading, ZettelkastenLink } from "../modules/markdown-utils/markdown-ast";
+import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type {
+  Heading,
+  ZettelkastenLink,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { fragmentHeadingIndex, type WikilinkReading } from "./wikilink-resolution";
 import { splitWikilinkTarget } from "./wikilink-target";
 

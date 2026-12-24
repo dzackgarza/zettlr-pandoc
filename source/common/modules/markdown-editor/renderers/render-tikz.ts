@@ -1,14 +1,14 @@
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
-import {
-  formatPandocAttributes,
-  parsePandocAttributes,
-} from "@common/pandoc-util/parse-pandoc-attributes";
 import { reportError } from "@common/util/error-reporting";
-import { sanitizedFragment } from "@common/util/sanitize-html";
 import showToast from "@common/util/show-toast";
 import { rawTikzInput } from "@common/util/tikz-source-blocks";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
+import {
+  formatPandocAttributes,
+  parsePandocAttributes,
+} from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
+import { sanitizedFragment } from "@dzack/pandoc-editor/util/sanitize-html";
 import {
   type TikzSourceBlock,
   tikzBlockHasContiguousSource,

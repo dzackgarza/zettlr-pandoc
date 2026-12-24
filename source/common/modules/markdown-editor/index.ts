@@ -51,6 +51,7 @@ import type { EditorCommandName } from "@dts/common/shortcut-names";
 import type { UserSnippet } from "@dts/common/snippets";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import { darkModeEffect, useDarkModeEditor } from "@dzack/pandoc-editor/theme/dark-mode";
+import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import { type TagRecord } from "@providers/tags";
 // Keymaps/Input modes
 import { emacs } from "@replit/codemirror-emacs";
@@ -58,7 +59,6 @@ import { emacs } from "@replit/codemirror-emacs";
  * APIs
  */
 import EventEmitter from "events";
-import { parsePandocAttributes } from "source/common/pandoc-util/parse-pandoc-attributes";
 import _ from "underscore";
 import {
   citekeyUpdate,

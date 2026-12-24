@@ -12,8 +12,8 @@
  * END HEADER
  */
 
+import cssSafeString from "@dzack/pandoc-editor/util/css-safe-string";
 import { strictEqual } from "assert";
-import cssSafeString from "source/common/util/css-safe-string";
 
 const tests = [
   { input: "some arbitrary text", expected: "some-arbitrary-text" },

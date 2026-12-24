@@ -22,6 +22,7 @@
 
 // The harness must load before provider modules, which import Electron.
 import "./headless-electron-harness.cjs";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { createPatch } from "diff";
 import { BrowserWindow } from "electron";
@@ -40,7 +41,6 @@ import { tmpdir } from "os";
 import path from "path";
 import type DocumentManager from "source/app/service-providers/documents";
 import type { DocumentsUpdateContext } from "source/app/service-providers/documents";
-import { sha256Text } from "source/common/util/sha256";
 import {
   DP_EVENTS,
   FILE_REMOVED_KEPT_CHANNEL,

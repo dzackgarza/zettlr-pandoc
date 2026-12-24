@@ -20,9 +20,9 @@ import { strict as assert } from "node:assert";
 import type { ChildProcess } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { createPatch } from "diff";
 import type { Browser, Page } from "playwright";
-import { sha256Text } from "../source/common/util/sha256";
 import {
   agentClient,
   assertCleanExit,

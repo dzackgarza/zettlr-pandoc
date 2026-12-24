@@ -12,9 +12,9 @@
  * END HEADER
  */
 
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import { ASTNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { deepStrictEqual } from "assert";
-import { markdownToAST } from "source/common/modules/markdown-utils";
-import { ASTNode } from "source/common/modules/markdown-utils/markdown-ast";
 
 const TESTERS: Array<{ description: string; input: string; output: ASTNode }> = [
   {

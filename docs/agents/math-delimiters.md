@@ -19,9 +19,9 @@ they must be threaded through **four** layers:
   import nothing (no CodeMirror/lezer)** — `markdown-to-html` runs in the main
   process, and dragging the editor graph into that Node bundle breaks the webpack
   build.
-- **AST:** `source/common/modules/markdown-utils/markdown-ast/index.ts` (treats `\[`
+- **AST:** `packages/pandoc-editor/src/markdown-utils/markdown-ast/index.ts` (treats `\[`
   and `\(` code marks as math).
-- **HTML (`md2html`):** `source/common/modules/markdown-utils/markdown-to-html.ts`.
+- **HTML (`md2html`):** `packages/pandoc-editor/src/markdown-utils/markdown-to-html.ts`.
 - **Live editor widget:** `packages/pandoc-editor/src/renderers/render-math.ts`.
 - **Pandoc exports:** `writeDefaults` (`commands/exporter/index.ts`) gives a
   Markdown reader `tex_math_single_backslash`, as the PDF recipe does. Proof:

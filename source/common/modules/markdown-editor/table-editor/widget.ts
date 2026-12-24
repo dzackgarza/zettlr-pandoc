@@ -18,15 +18,20 @@ import type { EditorState, Range } from "@codemirror/state";
 import type { Rect } from "@codemirror/view";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
-import { setSanitizedHTML } from "@common/util/sanitize-html";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import type {
+  Table,
+  TableCell,
+  TableRow,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+import { parseTableNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/parse-table-node";
+import { nodeToHTML } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import { WIDGET_LINE_STYLE_RESET_CLASS } from "@dzack/pandoc-editor/renderers/base-renderer";
 import { incrementalNodeDecorations } from "@dzack/pandoc-editor/util/incremental-node-decorations";
 import { previewSuppressionChangedRanges } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { SyntaxNode } from "@lezer/common";
 import { CITEPROC_MAIN_DB } from "source/types/common/citeproc";
-import type { Table, TableCell, TableRow } from "../../markdown-utils/markdown-ast";
-import { parseTableNode } from "../../markdown-utils/markdown-ast/parse-table-node";
-import { nodeToHTML } from "../../markdown-utils/markdown-to-html";
 import { reviewSuggestionsInRange } from "../plugins/review-chunks";
 import { type CitationRequest, requestRenderedCitation } from "../renderers/render-citations";
 import { configField } from "../util/configuration";
@@ -429,6 +434,7 @@ function renderCellContent(
         citations.push({ items, composite });
         return undefined;
       },
+      mathToHTML: mathJaxToHTML,
       zknLinkFormat,
     },
     0,

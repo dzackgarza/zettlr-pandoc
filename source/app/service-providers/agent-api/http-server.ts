@@ -23,7 +23,6 @@
 
 import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import isErrnoException from "@common/util/is-errno-exception";
-import { sha256Text } from "@common/util/sha256";
 import type { WikilinkIndex } from "@common/util/wikilink-resolution";
 import type {
   AddAnnotationMessageRequest,
@@ -53,6 +52,7 @@ import type {
 } from "@dts/common/agent-api";
 import type { AnnotationMessage as DomainAnnotationMessage } from "@dts/common/annotation-domain";
 import { CITEPROC_MAIN_DB } from "@dts/common/citeproc";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import type CiteprocProvider from "@providers/citeproc";
 import { CitationStyleError, CiteprocRenderInvariantError } from "@providers/citeproc";
 import type { AgentApiConfig, ConfigOptions } from "@providers/config/get-config-template";
@@ -317,10 +317,7 @@ type DeclaredBody<
 
 /** The operations that the Agent API serves at /zotero/mcp. */
 type ZoteroOperation =
-  | "getZoteroExtractions"
-  | "importZoteroIdentifier"
-  | "importZoteroUrl"
-  | "searchZoteroItems";
+  "getZoteroExtractions" | "importZoteroIdentifier" | "importZoteroUrl" | "searchZoteroItems";
 
 declare const replyOperation: unique symbol;
 

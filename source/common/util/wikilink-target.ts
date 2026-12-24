@@ -15,8 +15,11 @@
  * END HEADER
  */
 
-import { extractASTNodes } from "../modules/markdown-utils";
-import type { ASTNode, ZettelkastenLink } from "../modules/markdown-utils/markdown-ast";
+import { extractASTNodes } from "@dzack/pandoc-editor/markdown-utils/index";
+import type {
+  ASTNode,
+  ZettelkastenLink,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 
 /**
  * Splits the text before a wikilink's `|` label into the document target and

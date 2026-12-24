@@ -13,9 +13,9 @@
  * END HEADER
  */
 
-import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { type Parser, type Tree } from "@lezer/common";
 import { LRUCache } from "lru-cache";
+import markdownParser from "../parser/markdown-parser";
 import {
   type ASTNode,
   type ASTNodeType,
@@ -23,7 +23,7 @@ import {
   type Document,
   parseNode,
   type TextNode,
-} from "./markdown-ast";
+} from "./markdown-ast/index";
 
 export { md2html } from "./markdown-to-html";
 

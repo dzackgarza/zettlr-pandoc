@@ -28,6 +28,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
+import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import {
   rangeInPreviewSuppression,
   reviewSuppressionChanged,
@@ -36,7 +37,6 @@ import {
   syntaxTreeChanged,
   visitVisibleSyntaxNodes,
 } from "@dzack/pandoc-editor/util/visible-syntax-nodes";
-import { parsePandocAttributes } from "source/common/pandoc-util/parse-pandoc-attributes";
 import { configField } from "../util/configuration";
 
 function hideAttributeBlocks(view: EditorView): DecorationSet {

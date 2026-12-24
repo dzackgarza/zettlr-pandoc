@@ -1,5 +1,5 @@
-import { extractASTNodes, markdownToAST } from "@common/modules/markdown-utils";
 import { requireSuccess, runProcess } from "@dzack/external-process/run-process";
+import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import {
   type Citation,
   type CiteItem,

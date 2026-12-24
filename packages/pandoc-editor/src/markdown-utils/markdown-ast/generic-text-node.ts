@@ -13,7 +13,7 @@
  * END HEADER
  */
 
-import { type TextNode } from "../markdown-ast";
+import { type TextNode } from "./index";
 
 /**
  * Creates a generic text node; this is used to represent textual contents of

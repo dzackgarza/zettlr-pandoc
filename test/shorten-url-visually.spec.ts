@@ -13,7 +13,7 @@
  * END HEADER
  */
 
-import { shortenUrlVisually } from "@common/util/shorten-url-visually";
+import { shortenUrlVisually } from "@dzack/pandoc-editor/util/shorten-url-visually";
 import { strictEqual } from "assert";
 
 const testUrls = [

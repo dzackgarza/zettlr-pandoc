@@ -1,11 +1,12 @@
-import { md2html } from "@common/modules/markdown-utils/markdown-to-html";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri } from "@common/util/image-source-uri";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { pathDirname } from "@common/util/renderer-path-polyfill";
-import { setSanitizedHTML } from "@common/util/sanitize-html";
 import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
 import type { ReferenceDefinition } from "@dts/common/references";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 
 type PreviewSource = Pick<
   ReferenceDefinition,
@@ -57,6 +58,7 @@ export function renderReferencePreview(
         await md2html(source, {
           zknLinkFormat,
           onCitation: window.getCitationCallback(library),
+          mathToHTML: mathJaxToHTML,
           onImageSrc: (src) => imageSourceUri(src, pathDirname(definition.documentPath)),
         }),
     )

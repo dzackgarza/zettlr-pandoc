@@ -18,8 +18,11 @@ import { indentLess, indentMore, moveLineDown, moveLineUp } from "@codemirror/co
 import { syntaxTree } from "@codemirror/language";
 import { type ChangeSpec, type EditorState, type Transaction } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
-import { markdownToAST } from "@common/modules/markdown-utils";
-import type { BulletList, OrderedList } from "@common/modules/markdown-utils/markdown-ast";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type {
+  BulletList,
+  OrderedList,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { type SyntaxNode } from "@lezer/common";
 import { nodeInSelection } from "../util/node-in-selection";
 

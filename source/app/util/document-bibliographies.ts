@@ -9,7 +9,6 @@
  * outside the app, and it keeps its Project.
  */
 
-import { markdownToAST } from "@common/modules/markdown-utils";
 import { documentFrontmatter } from "@common/util/document-frontmatter";
 import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import {
@@ -19,6 +18,7 @@ import {
 import type { CitationDatabase } from "@dts/common/citeproc";
 import { CITEPROC_MAIN_DB } from "@dts/common/citeproc";
 import type { CrossReferenceSystem } from "@dts/common/references";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type FSAL from "@providers/fsal";
 import path from "path";
 

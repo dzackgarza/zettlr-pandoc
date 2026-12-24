@@ -41,9 +41,9 @@ import { once } from "node:events";
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { createPatch } from "diff";
 import type { Browser, Page } from "playwright";
-import { sha256Text } from "../source/common/util/sha256";
 import {
   type AgentClient,
   agentClient,

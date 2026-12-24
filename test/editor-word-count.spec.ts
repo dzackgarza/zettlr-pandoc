@@ -15,10 +15,10 @@
 
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { strict as assert } from "assert";
 import { countDocument, countRange } from "source/common/modules/markdown-editor/util/word-count";
-import { markdownToAST } from "source/common/modules/markdown-utils";
 import { countAll } from "source/common/util/counter";
 
 const DOC = `---

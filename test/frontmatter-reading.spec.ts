@@ -21,9 +21,9 @@
  * END HEADER
  */
 
-import { markdownToAST } from "@common/modules/markdown-utils";
 import { documentFrontmatter } from "@common/util/document-frontmatter";
 import extractYamlFrontmatter from "@common/util/extract-yaml-frontmatter";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import { strict as assert } from "assert";
 
 const DOCUMENTS = [

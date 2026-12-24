@@ -16,12 +16,13 @@ import { syntaxTree } from "@codemirror/language";
 import { type EditorState } from "@codemirror/state";
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
-import { md2html } from "@common/modules/markdown-utils";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri } from "@common/util/image-source-uri";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { pathDirname } from "@common/util/renderer-path-polyfill";
-import { setSanitizedHTML } from "@common/util/sanitize-html";
 import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { configField } from "../util/configuration";
 
 /**
@@ -105,6 +106,7 @@ function footnotesTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip 
         fnBody === undefined || fnBody.text === "" ? trans("No footnote text found.") : fnBody.text;
       md2html(source, {
         onCitation: window.getCitationCallback(library),
+        mathToHTML: mathJaxToHTML,
         zknLinkFormat,
         onImageSrc: (src) => imageSourceUri(src, basePath),
       }).then(

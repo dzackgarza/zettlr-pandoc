@@ -1,9 +1,13 @@
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
-import { md2html } from "source/common/modules/markdown-utils/markdown-to-html";
-import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import { initializeMathJax, mathJaxToHTML } from "source/common/util/mathtex-to-html";
 
-const RENDER_OPTS = { onCitation: () => undefined, zknLinkFormat: "link|title" as const };
+const RENDER_OPTS = {
+  onCitation: () => undefined,
+  mathToHTML: mathJaxToHTML,
+  zknLinkFormat: "link|title" as const,
+};
 
 async function rendersAsMath(markdown: string, kind: "display" | "inline"): Promise<boolean> {
   const html = await md2html(markdown, RENDER_OPTS);

@@ -21,9 +21,9 @@
 import { syntaxTree } from "@codemirror/language";
 import { type EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
-import { setSanitizedHTML } from "@common/util/sanitize-html";
 import { referenceFamilyOf } from "@dts/common/references";
 import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { SyntaxNode } from "@lezer/common";
 import { trans } from "source/common/i18n-renderer";
 import type { CitationDatabase } from "source/types/common/citeproc";

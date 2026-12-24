@@ -47,7 +47,6 @@ import { hashDocumentSource } from "@common/pandoc-util/extract-references";
 import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import isErrnoException from "@common/util/is-errno-exception";
 import { isAtOrInsideRoot } from "@common/util/renderer-path-polyfill";
-import { sha256Text } from "@common/util/sha256";
 import type { WikilinkIndex, WikilinkReading } from "@common/util/wikilink-resolution";
 import type { FixAllEdit, FixAllPlan } from "@dts/common/fix-all";
 import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
@@ -60,6 +59,7 @@ import type {
   WorkspaceProblems,
 } from "@dts/common/problems";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { tikzTemplateDependencyHash } from "@dzack/tikz-render/tikz-render";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 import type FSAL from "@providers/fsal";
@@ -142,8 +142,7 @@ interface FailedRun extends DocumentLintFailure {
  * or the cause when the file of the document gave no text.
  */
 export type DocumentLintSource =
-  | { path: string; text: string }
-  | { path: string; unreadable: string };
+  { path: string; text: string } | { path: string; unreadable: string };
 
 export interface DocumentLintDependencies {
   log: LogProvider;

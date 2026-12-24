@@ -13,9 +13,13 @@
  */
 
 import { strict as assert } from "node:assert";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type {
+  ASTNode,
+  Document,
+  Table,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { mathFromCodeNode } from "@dzack/pandoc-editor/util/math-delimiters";
-import { markdownToAST } from "source/common/modules/markdown-utils";
-import type { ASTNode, Document, Table } from "source/common/modules/markdown-utils/markdown-ast";
 import {
   PANDOC_INLINE_COMMAND_STRATEGIES,
   type PandocInlineCommandStrategy,

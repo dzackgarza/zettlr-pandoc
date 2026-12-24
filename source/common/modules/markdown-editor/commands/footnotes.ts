@@ -20,8 +20,11 @@
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { type ChangeSpec } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
-import { extractASTNodes, markdownToAST } from "@common/modules/markdown-utils";
-import { type Footnote, type FootnoteRef } from "@common/modules/markdown-utils/markdown-ast";
+import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import {
+  type Footnote,
+  type FootnoteRef,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 
 /**
  * A command that adds a new footnote at the current main selection.

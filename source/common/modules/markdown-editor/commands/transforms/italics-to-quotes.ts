@@ -11,8 +11,12 @@
  *
  * END HEADER
  */
-import { extractASTNodes, markdownToAST } from "../../../markdown-utils";
-import type { ASTNode, Emphasis, GenericNode } from "../../../markdown-utils/markdown-ast";
+import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type {
+  ASTNode,
+  Emphasis,
+  GenericNode,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { transformSelectedText } from "./transform-selected-text";
 
 /**

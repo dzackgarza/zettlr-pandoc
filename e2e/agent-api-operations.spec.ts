@@ -33,6 +33,7 @@ import type { ChildProcess } from "node:child_process";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { createPatch } from "diff";
 import type { Browser, Page } from "playwright";
 import {
@@ -40,7 +41,6 @@ import {
   parseAgentApiDiscovery,
 } from "source/app/service-providers/agent-api/discovery-file";
 import type { components } from "source/types/generated/agent-api";
-import { sha256Text } from "../source/common/util/sha256";
 import {
   AGENT_API_AUTHORIZATION,
   type AgentClient,

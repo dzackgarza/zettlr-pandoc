@@ -16,8 +16,8 @@
 
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { type EditorState, StateField, type Text } from "@codemirror/state";
-import { parsePandocAttributes } from "@common/pandoc-util/parse-pandoc-attributes";
 import { markdownHeadingLevel } from "@dzack/pandoc-editor/util/heading-level";
+import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import type { SyntaxNode } from "@lezer/common";
 import { decodeHTMLStrict } from "entities";
 

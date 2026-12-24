@@ -1,6 +1,6 @@
 import type { ExternalDiagnostic, ExternalLinter } from "@common/diagnostics/external-linter";
 import { trans } from "@common/i18n-renderer";
-import { extractTextnodes, markdownToAST } from "@common/modules/markdown-utils";
+import { extractTextnodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { Tree } from "@lezer/common";
 
 export interface SpellcheckDiagnosticContext {

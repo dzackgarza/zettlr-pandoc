@@ -12,7 +12,7 @@
  * END HEADER
  */
 
-import { sha256Text } from "@common/util/sha256";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { parse as parseBibTex } from "astrocite-bibtex";
 import { BibLatexParser, CSLExporter } from "biblatex-csl-converter";
 import { promises as fs } from "fs";

@@ -14,10 +14,10 @@
  */
 
 import type { SyntaxNode } from "@lezer/common";
-import { parsePandocAttributes } from "source/common/pandoc-util/parse-pandoc-attributes";
-import { type ASTNode, type MDNode, parseNode } from "../markdown-ast";
+import { parsePandocAttributes } from "../../util/parse-pandoc-attributes";
 import { genericTextNode } from "./generic-text-node";
 import { getWhitespaceBeforeNode } from "./get-whitespace-before-node";
+import { type ASTNode, type MDNode, parseNode } from "./index";
 
 /**
  * This list contains all Node names that do not themselves have any content.

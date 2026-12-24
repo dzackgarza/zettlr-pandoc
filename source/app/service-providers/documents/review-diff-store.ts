@@ -24,7 +24,6 @@
  * END HEADER
  */
 
-import { sha256Text } from "@common/util/sha256";
 import type { OutstandingChunk, ProposalPacket, ReviewState } from "@dts/common/agent-api";
 import type { AnnotationSet, TextAnnotation } from "@dts/common/annotation-domain";
 import type { DocumentCollaborationSession } from "@dts/common/document-collaboration";
@@ -35,6 +34,7 @@ import type {
   ReviewPacket,
   ReviewSuggestion,
 } from "@dts/common/review-domain";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { createPatch } from "diff";
 import { assertValidAnnotationSet } from "./annotation-domain-validation";
 import { settleProposalActions } from "./annotation-transitions";

@@ -133,7 +133,6 @@ import { type EditorWindowConfiguration } from "@common/modules/markdown-editor/
 import { documentAuthorityIPCAPI } from "@common/modules/markdown-editor/util/ipc-api";
 import { saveBuffer } from "@common/modules/markdown-editor/util/save-buffer";
 import { whenAuthoritySynced } from "@common/modules/markdown-editor/util/when-authority-synced";
-import { markdownToAST } from "@common/modules/markdown-utils";
 import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
@@ -169,6 +168,7 @@ import type { ReviewDiffSession } from "@dts/common/review-diff";
 import { isEditorCommandName } from "@dts/common/shortcut-names";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import type { WorkspaceEditDocumentPreview } from "@dts/common/workspace-edit";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { TikzPreviewHost } from "@dzack/tikz-render/host";
 import type { TikzLivePreviewTarget } from "@dzack/tikz-render/live-preview";
 import {

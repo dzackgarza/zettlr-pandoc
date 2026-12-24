@@ -32,15 +32,15 @@
  * END HEADER
  */
 
-import { rawBlockLineRangesFromNode, rawBlockSourceFromNode } from "@common/util/raw-latex-block";
-import { type Citation, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
-import { mathDisplayForOpen } from "@dzack/pandoc-editor/util/math-delimiters";
 import { type SyntaxNode } from "@lezer/common";
 import { scanPandocAttributeList } from "@lezer/markdown";
+import { type Citation, nodeToCiteItem } from "../../parser/citation-parser";
+import { mathDisplayForOpen } from "../../util/math-delimiters";
 import {
   type ParsedPandocAttributes,
   parsePandocAttributes,
-} from "source/common/pandoc-util/parse-pandoc-attributes";
+} from "../../util/parse-pandoc-attributes";
+import { rawBlockLineRangesFromNode, rawBlockSourceFromNode } from "../../util/raw-latex-block";
 import { genericTextNode } from "./generic-text-node";
 import { getWhitespaceBeforeNode } from "./get-whitespace-before-node";
 import { parseChildren } from "./parse-children";

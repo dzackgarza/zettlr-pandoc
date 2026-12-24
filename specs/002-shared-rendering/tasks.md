@@ -54,11 +54,11 @@ Focused preparation: just test-prepare desktop
 
 Budget: 3h
 
-- [ ] T003 id = "T003"
+- [x] T003 id = "T003"
     order = 2
     prerequisites = []
     requirements = ["FR-001","FR-002","FR-005"]
-    evidence = {"pending":"The task is not started."}
+    evidence = {"unit":"editor-math-environments, nested-inlines, editor-latex-delimiters and mathtex-to-html pass; the 31 specs that name a moved module: 478 of 478 pass","types":"vue-tsc --noEmit: exit 0"}
     goals = []
     description = "`markdown-utils` (without `plain-link-highlighter`), `parse-pandoc-attributes`, `raw-latex-block`, `sanitize-html`, `css-safe-string`, `shorten-url-visually` and `sha256` move into PE. `md2html` gets its mathematics as an argument."
     acceptance = "editor-math-environments, nested-inlines, editor-latex-delimiters, mathtex-to-html"

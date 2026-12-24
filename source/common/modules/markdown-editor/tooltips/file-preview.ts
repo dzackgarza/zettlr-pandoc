@@ -16,12 +16,13 @@
 import { syntaxTree } from "@codemirror/language";
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
-import { md2html } from "@common/modules/markdown-utils/markdown-to-html";
 import { reportError } from "@common/util/error-reporting";
 import formatDate from "@common/util/format-date";
-import { setSanitizedHTML } from "@common/util/sanitize-html";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
 import { splitWikilinkTarget } from "@common/util/wikilink-target";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { FindFileAndReturnMetadataResult } from "source/app/service-providers/commands/file-find-and-return-meta-data";
 import type { ForceOpenAPI } from "source/app/service-providers/commands/force-open";
 import { documentCitationDatabase } from "source/common/util/document-citation-database";
@@ -133,6 +134,7 @@ function getPreviewElement(
         await md2html(metadata.previewMarkdown, {
           zknLinkFormat,
           onCitation: window.getCitationCallback(library),
+          mathToHTML: mathJaxToHTML,
           onImageSrc(src) {
             return imageSourceUri(src, basePath);
           },

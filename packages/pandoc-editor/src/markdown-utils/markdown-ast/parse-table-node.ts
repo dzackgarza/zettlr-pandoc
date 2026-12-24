@@ -20,8 +20,8 @@
  */
 
 import type { SyntaxNode } from "@lezer/common";
-import type { Table, TableCell, TableRow, TextNode } from "../markdown-ast";
 import { genericTextNode } from "./generic-text-node";
+import type { Table, TableCell, TableRow, TextNode } from "./index";
 import { parseChildren } from "./parse-children";
 
 /**

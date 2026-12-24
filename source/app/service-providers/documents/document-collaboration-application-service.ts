@@ -44,7 +44,6 @@
  */
 
 import { type ChangeSet, Text } from "@codemirror/state";
-import { sha256Text } from "@common/util/sha256";
 import type {
   AgentErrorCode,
   AgentEvent,
@@ -59,6 +58,7 @@ import type {
 } from "@dts/common/annotation-domain";
 import type { SerializedUpdate } from "@dts/common/documents";
 import type { ActiveReviewState } from "@dts/common/review-domain";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { Mutex } from "async-mutex";
 import { AnnotationDomainValidationError } from "./annotation-domain-validation";
 import {

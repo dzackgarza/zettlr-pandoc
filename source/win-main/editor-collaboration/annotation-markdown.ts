@@ -1,8 +1,9 @@
-import { md2html } from "@common/modules/markdown-utils/markdown-to-html";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
-import { setSanitizedHTML } from "@common/util/sanitize-html";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { Directive } from "vue";
 
 /** Annotation Markdown and the document whose citations it uses (#198). */
@@ -19,6 +20,7 @@ async function renderAnnotationMarkdown({
   return await md2html(text, {
     zknLinkFormat: "link|title",
     onCitation: window.getCitationCallback(library),
+    mathToHTML: mathJaxToHTML,
   });
 }
 

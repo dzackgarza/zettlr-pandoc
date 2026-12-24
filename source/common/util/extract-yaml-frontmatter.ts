@@ -11,9 +11,9 @@
  * END HEADER
  */
 
-import { extractASTNodes, markdownToAST } from "@common/modules/markdown-utils";
 import { documentFrontmatter } from "@common/util/document-frontmatter";
 import type { YamlMapping } from "@dts/common/fsal";
+import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { Tree } from "@lezer/common";
 
 interface ExtractYamlFrontmatterReturn {

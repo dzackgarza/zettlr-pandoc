@@ -17,7 +17,6 @@
 
 import { ChangeSet, Text } from "@codemirror/state";
 import { trans } from "@common/i18n-main";
-import { markdownToAST } from "@common/modules/markdown-utils";
 import PersistentDataContainer from "@common/modules/persistent-data-container";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
 import { countAll } from "@common/util/counter";
@@ -25,7 +24,6 @@ import errorToString from "@common/util/error-to-string";
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
 import isFile from "@common/util/is-file";
 import serializeChangeSet from "@common/util/serialize-change-set";
-import { sha256Text } from "@common/util/sha256";
 import type {
   AgentErrorCode,
   AgentEvent,
@@ -68,6 +66,8 @@ import {
 import type { AnyDescriptor, CodeFileDescriptor, MDFileDescriptor } from "@dts/common/fsal";
 import type { DocumentLocation, SourceRange, WorkspaceTextEdit } from "@dts/common/references";
 import type { IpcBroadcastContracts } from "@dts/renderer/ipc-bridge";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { IpcListener } from "@electron-toolkit/typed-ipc/main";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 import { type TabManager } from "@providers/documents/document-tree/tab-manager";

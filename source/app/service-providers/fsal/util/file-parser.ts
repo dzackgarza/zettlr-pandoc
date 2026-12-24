@@ -13,22 +13,22 @@
  * END HEADER
  */
 
-import {
-  extractASTNodes,
-  markdownToAST,
-  type WikilinkFormat,
-} from "@common/modules/markdown-utils";
-import type {
-  CitationNode,
-  ZettelkastenLink,
-  ZettelkastenTag,
-} from "@common/modules/markdown-utils/markdown-ast";
 import { extractReferencesFromAST } from "@common/pandoc-util/extract-references";
 import { countAll } from "@common/util/counter";
 import { documentFrontmatter } from "@common/util/document-frontmatter";
 import { documentTitleMetadataFromAST } from "@common/util/document-title-metadata";
 import { fileLinkUrls } from "@common/util/replace-links";
 import type { MDFileDescriptor, YamlValue } from "@dts/common/fsal";
+import {
+  extractASTNodes,
+  markdownToAST,
+  type WikilinkFormat,
+} from "@dzack/pandoc-editor/markdown-utils/index";
+import type {
+  CitationNode,
+  ZettelkastenLink,
+  ZettelkastenTag,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { getAppServiceContainer, isAppServiceContainerReady } from "../../../app-service-container";
 import extractBOM from "./extract-bom";
 import extractFileId from "./extract-file-id";

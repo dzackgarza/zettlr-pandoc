@@ -133,13 +133,14 @@
 import { Compartment, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
-import { md2html } from "@common/modules/markdown-utils";
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { remoteErrorMessage } from "@common/util/ipc-rejection";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
 import type { AnnotationAnchor, TextAnnotation } from "@dts/common/annotation-domain";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { AnnotationFailure } from "source/app/service-providers/documents/document-collaboration-application-service";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
@@ -263,6 +264,7 @@ onMounted(() => {
         await md2html(props.quotedText, {
           zknLinkFormat: "link|title",
           onCitation: window.getCitationCallback(library),
+          mathToHTML: mathJaxToHTML,
         }),
     )
     .then(

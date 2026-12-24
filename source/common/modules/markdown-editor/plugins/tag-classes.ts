@@ -22,11 +22,11 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
+import cssSafeString from "@dzack/pandoc-editor/util/css-safe-string";
 import {
   syntaxTreeChanged,
   visitVisibleSyntaxNodes,
 } from "@dzack/pandoc-editor/util/visible-syntax-nodes";
-import cssSafeString from "source/common/util/css-safe-string";
 
 /**
  * This function returns a decoration set that wraps any found ZknTag with a

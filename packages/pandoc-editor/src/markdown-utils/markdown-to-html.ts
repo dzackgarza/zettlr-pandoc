@@ -21,11 +21,10 @@
  * END HEADER
  */
 
-import { mathJaxToHTML } from "@common/util/mathtex-to-html";
-import { mathDisplayForOpen, mathFromCodeNode } from "@dzack/pandoc-editor/util/math-delimiters";
 import _ from "underscore";
-import { extractASTNodes, markdownToAST } from ".";
-import type { ASTNode, CitationNode, FootnoteRef, GenericNode } from "./markdown-ast";
+import { mathDisplayForOpen, mathFromCodeNode } from "../util/math-delimiters";
+import { extractASTNodes, markdownToAST } from "./index";
+import type { ASTNode, CitationNode, FootnoteRef, GenericNode } from "./markdown-ast/index";
 
 /**
  * Represents an HTML tag. This is a purposefully shallow representation
@@ -58,6 +57,10 @@ export interface MD2HTMLOptions {
    * The link format used in the Markdown source
    */
   zknLinkFormat: "link|title" | "title|link"; // = 'link|title'
+  /**
+   * Turns the TeX of an equation, without its delimiters, into HTML.
+   */
+  mathToHTML: (equation: string, mode: "display" | "inline") => string;
   /**
    * An optional section heading for the reference section. Will only be used if
    * there is a bibliography to render.
@@ -341,7 +344,9 @@ export function nodeToHTML(
   } else if (node.type === "FencedCode") {
     const mathDisplay = mathDisplayForOpen(node.info);
     if (mathDisplay !== null) {
-      return node.whitespaceBefore + mathJaxToHTML(node.source, mathDisplay ? "display" : "inline");
+      return (
+        node.whitespaceBefore + options.mathToHTML(node.source, mathDisplay ? "display" : "inline")
+      );
     } else {
       addAttribute(node, "class", `language-${node.info}`);
       const attr = renderNodeAttributes(node);
@@ -353,7 +358,8 @@ export function nodeToHTML(
     const math = mathFromCodeNode(node.info, node.source);
     if (math !== null) {
       return (
-        node.whitespaceBefore + mathJaxToHTML(math.equation, math.display ? "display" : "inline")
+        node.whitespaceBefore +
+        options.mathToHTML(math.equation, math.display ? "display" : "inline")
       );
     } else {
       const attr = renderNodeAttributes(node);

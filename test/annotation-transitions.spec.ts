@@ -28,8 +28,8 @@
  * END HEADER
  */
 
-import { sha256Text } from "@common/util/sha256";
 import type { AnnotationSet, TextAnnotation } from "@dts/common/annotation-domain";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { createPatch } from "diff";
 import { chmodSync } from "fs";

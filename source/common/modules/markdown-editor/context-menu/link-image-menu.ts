@@ -20,7 +20,7 @@ import showPopupMenu, {
 } from "@common/modules/window-register/application-menu-helper";
 import { reportError } from "@common/util/error-reporting";
 import { revealInFileBrowser } from "@common/util/reveal-in-file-browser";
-import { shortenUrlVisually } from "@common/util/shorten-url-visually";
+import { shortenUrlVisually } from "@dzack/pandoc-editor/util/shorten-url-visually";
 import { type SyntaxNode } from "@lezer/common";
 import makeValidUri from "source/common/util/make-valid-uri";
 import { pathDirname } from "source/common/util/renderer-path-polyfill";

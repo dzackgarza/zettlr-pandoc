@@ -14,10 +14,10 @@
  */
 
 import { trans } from "@common/i18n-main";
-import { extractASTNodes, markdownToAST } from "@common/modules/markdown-utils";
-import type { Heading } from "@common/modules/markdown-utils/markdown-ast";
 import { fragmentHeadingIndex } from "@common/util/wikilink-resolution";
 import { splitWikilinkTarget } from "@common/util/wikilink-target";
+import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { Heading } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import ZettlrCommand from "./zettlr-command";
 

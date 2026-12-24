@@ -17,7 +17,6 @@ import { type EditorState, type Extension, StateEffect, StateField } from "@code
 import { type EditorView, WidgetType } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
 import { isSupportedPandocCrossref } from "@common/util/pandoc-quick-reference";
-import { setSanitizedHTML } from "@common/util/sanitize-html";
 import type { CitationDatabase } from "@dts/common/citeproc";
 import { CITEPROC_MAIN_DB } from "@dts/common/citeproc";
 import { referenceFamilyOf } from "@dts/common/references";
@@ -27,6 +26,7 @@ import {
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { citationMenu } from "../context-menu/citation-menu";
 import {

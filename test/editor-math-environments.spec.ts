@@ -1,14 +1,18 @@
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { stripMathDelimiters } from "@dzack/pandoc-editor/util/math-delimiters";
 import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
-import { md2html } from "source/common/modules/markdown-utils/markdown-to-html";
-import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import { initializeMathJax, mathJaxToHTML } from "source/common/util/mathtex-to-html";
 import { execPandocReference } from "./pandoc-reference";
 
-const RENDER_OPTS = { onCitation: () => undefined, zknLinkFormat: "link|title" as const };
+const RENDER_OPTS = {
+  onCitation: () => undefined,
+  mathToHTML: mathJaxToHTML,
+  zknLinkFormat: "link|title" as const,
+};
 const PANDOC_READER = "markdown+raw_tex+tex_math_dollars+tex_math_single_backslash";
 
 function pandocTreatsEnvironmentAsMath(environment: string): boolean {

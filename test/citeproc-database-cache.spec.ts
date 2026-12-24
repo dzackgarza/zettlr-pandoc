@@ -18,12 +18,12 @@
  * END HEADER
  */
 
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
 import { loadDatabase } from "source/app/service-providers/citeproc/util/database-loader";
-import { sha256Text } from "source/common/util/sha256";
 
 const NIKULIN_ENTRY = `@article{Nik80,
   author = {Nikulin, V. V.},

@@ -198,11 +198,15 @@
         "@codemirror/view": "^6.43.9",
         "@lezer/common": "^1.5.3",
         "@lezer/highlight": "^1.2.5",
+        "@noble/hashes": "^2.4.0",
         "@replit/codemirror-lang-nix": "^6.0.1",
         "@tikz-editor/lang-tikz": "0.5.1",
         "codemirror-lang-elixir": "^4.0.1",
         "codemirror-lang-hcl": "^0.1.0",
+        "dompurify": "^3.4.16",
         "lang-criticmarkup": "^0.3.0",
+        "lru-cache": "11.5.2",
+        "underscore": "^1.13.8",
       },
       "peerDependencies": {
         "@lezer/markdown": "*",
@@ -2630,6 +2634,8 @@
     "@babel/helper-compilation-targets/semver": ["semver@6.3.1", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA=="],
 
     "@codemirror/lang-markdown/@lezer/markdown": ["@lezer/markdown@file:vendor/lezer-markdown-pandoc", { "dependencies": { "@lezer/common": "^1.5.0", "@lezer/highlight": "^1.0.0", "entities": "^8.0.0" } }],
+
+    "@dzack/pandoc-editor/@lezer/markdown": ["@lezer/markdown@file:vendor/lezer-markdown-pandoc", { "dependencies": { "@lezer/common": "^1.5.0", "@lezer/highlight": "^1.0.0", "entities": "^8.0.0" } }],
 
     "@electron/asar/commander": ["commander@5.1.0", "", {}, "sha512-P0CysNDQ7rtVw4QIQtm+MRxV66vKFSvlsQvGYXZWR3qFU0jlMKHZZZgw8e+8DSah4UDKMqnknRDQz+xuQXQ/Zg=="],
 

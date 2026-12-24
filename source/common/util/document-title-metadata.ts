@@ -1,5 +1,9 @@
-import { extractASTNodes, extractTextnodes, markdownToAST } from "@common/modules/markdown-utils";
-import type { ASTNode, Heading } from "@common/modules/markdown-utils/markdown-ast";
+import {
+  extractASTNodes,
+  extractTextnodes,
+  markdownToAST,
+} from "@dzack/pandoc-editor/markdown-utils/index";
+import type { ASTNode, Heading } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 
 export interface DocumentTitleMetadata {
   firstHeading: string | null;
