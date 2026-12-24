@@ -25,6 +25,7 @@ export function interceptAnchorClicks(content: HTMLElement, cb: (href: string) =
   const anchors = content.querySelectorAll("a");
 
   for (const anchor of anchors) {
+    anchor.addEventListener("click", (event: MouseEvent) => event.preventDefault());
     anchor.addEventListener("mousedown", (event: MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
