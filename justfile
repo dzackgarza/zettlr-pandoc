@@ -244,6 +244,13 @@ test-e2e-desktop file="" test_name="": _verified-package
     if [[ -n {{quote(test_name)}} ]]; then args+=(--case {{quote(test_name)}}); fi
     exec ai-test-focus "${args[@]}"
 
+[doc("Run desktop stories on a virtual X server and a headless Wayland compositor (Xvfb, weston), without a desktop session.")]
+[positional-arguments]
+[private]
+test-e2e-desktop-headless +files: _verified-package
+    python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
+    "{{justfile_directory()}}/e2e/support/desktop-story-headless.sh" "$@"
+
 [doc("Git event hooks are installed globally by ai-review-ci via core.hooksPath (`pre-commit` -> this repo's test-commit, `pre-push` -> test-push).")]
 [private]
 test-commit:

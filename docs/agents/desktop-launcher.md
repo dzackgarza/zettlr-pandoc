@@ -80,8 +80,10 @@ terminal. The start is ready only when the app reports a completed boot.
 - `e2e/desktop/installed-launcher-delivery.spec.ts` (#52) is the proof of
   the whole chain: the desktop entry starts `zettlr-pandoc-dev`, which opens
   the splash, which runs `zettlr-pandoc-boot`. A start without a running app
-  starts the packaged binary; a start with one gives the files to
-  `zettlr-pandoc-open-in-running`. The spec starts each delivery from the
+  starts the packaged binary. A start with one starts the packaged binary
+  too, and Electron gives its files to the app that holds the profile: the
+  boot script does not call `zettlr-pandoc-open-in-running` (read
+  2026-12-24), so that path still needs the packaged build. The spec starts each delivery from the
   installed desktop entry through `gio launch`, as a desktop session does.
   - Only `$HOME` is isolated: the spec installs the launcher there and links
     the real `~/.pandoc` into it. `XDG_RUNTIME_DIR` stays, because Wayland
@@ -105,3 +107,42 @@ terminal. The start is ready only when the app reports a completed boot.
     These test recipes verify the current source and package-byte receipts;
     they never install or package inside the test invocation. This remains a
     workstation milestone, outside hosted CI and checkpoint hooks.
+
+## The hand-off script
+
+`scripts/desktop/zettlr-pandoc-open-in-running [--data-dir=DIR] FILE...`
+gives files to the app that holds a profile and returns after the app
+answered.
+
+- **The owner of the profile** is the process of the lock
+  `SingletonLock -> <hostname>-<pid>` in the profile folder. No lock, a lock
+  of another host, or a lock of a process that is gone stops the script with
+  "No running Zettlr instance accepted the request".
+- **The hand-off process runs the program of the owner** (`/proc/<pid>/exe`).
+  A packaged app has its code beside the binary (`resources/app.asar`). A
+  plain Electron binary gets the app path of the owner: its first argument
+  without a leading dash, relative to the folder that the owner started in.
+  So a development instance (`just launch-desktop`) gets the file with no
+  packaged build in `out/`, and both processes have the same launch
+  protocol (#57).
+- The hand-off process starts with `--ozone-platform=wayland`, so it needs a
+  Wayland compositor. A headless one is enough.
+- Proof: `e2e/desktop/open-file-in-running-instance.spec.ts` (the owner is
+  the packaged build) and `e2e/desktop/open-file-in-development-instance.spec.ts`
+  (the owner is a development instance; the story runs a copy of the script
+  in a folder with no `out/` beside it).
+
+## Desktop stories without a desktop session
+
+`just test-e2e-desktop-headless e2e/desktop/<story>.spec.ts...` runs
+stories on a virtual X server (Xvfb) and a headless Wayland compositor
+(weston, tested with 13.0.0), each started by
+`e2e/support/desktop-story-headless.sh` with a runtime folder of its own.
+The two stories of the hand-off script run this way, in a container too
+(2026-12-24: 4 passing in 53 s).
+
+A story that reads the windows of Hyprland needs a live Hyprland and does
+not run this way: `installed-launcher-delivery` and
+`launcher-profile-instance`, the two stories that call `hyprctl`. They are
+the proof of `zettlr-pandoc-boot`, which waits for a window through
+`hyprctl`. Ubuntu 24.04 has no Hyprland package.

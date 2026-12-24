@@ -5,6 +5,11 @@
 # waits for the application's response after opening the files. No owner, a
 # stopping owner, or a failed open produces a nonzero exit.
 #
+# The hand-off process runs the program of the owner: the packaged binary of
+# a packaged app, or the Electron binary and the app path of a development
+# instance (`just launch-desktop`). So the hand-off needs no build of its
+# own, and both processes implement the same application launch protocol.
+#
 # This is deliberately not `just launch-desktop`: that recipe begins by reaping
 # the live dev process (assert-dev-server-stopped.py --kill), which would tear
 # down the very instance that is supposed to receive the file.
@@ -22,23 +27,72 @@ for required_command in dirname readlink timeout; do
   fi
 done
 
+: "${HOME:?HOME must be set}"
+
 script_path=$(readlink -f -- "${BASH_SOURCE[0]}")
 repo=$(cd -- "$(dirname -- "$script_path")/../.." && pwd -P)
-packaged_binary="$repo/out/Zettlr-Pandoc-linux-x64/zettlr-pandoc"
 
-# The handshake process runs the SAME packaged binary the boot launcher runs,
-# so the handoff never depends on a separately built (and possibly absent or
-# stale) dev webpack tree. The singleton lock is keyed by the user-data
-# directory. Both processes must implement the application launch protocol.
-if [[ ! -x "$packaged_binary" ]]; then
-  printf 'The packaged app is not built: %s\nRun `just package` first.\n' "$packaged_binary" >&2
+no_owner() {
+  printf 'No running Zettlr instance accepted the request: %s\n' "$1" >&2
   exit 1
+}
+
+# The profile of the request, as zettlr-pandoc-boot names it: the folder of
+# --data-dir (a relative one is relative to the folder of the packaged
+# binary), else the userData folder of Electron.
+profile="${XDG_CONFIG_HOME:-$HOME/.config}/Zettlr-Pandoc"
+for argument in "$@"; do
+  if [[ "$argument" == --data-dir=* ]]; then
+    profile=${argument#--data-dir=}
+    if [[ "$profile" != /* ]]; then profile="$repo/out/Zettlr-Pandoc-linux-x64/$profile"; fi
+  fi
+done
+
+# Chromium's ProcessSingleton keeps the lock of a profile as the symbolic
+# link `SingletonLock -> <hostname>-<pid>`.
+lock="$profile/SingletonLock"
+if [[ ! -L "$lock" ]]; then
+  no_owner "no process holds the profile $profile"
+fi
+lock_target=$(readlink -- "$lock")
+owner=${lock_target##*-}
+if [[ "${lock_target%-*}" != "$HOSTNAME" ]]; then
+  no_owner "the lock of the profile $profile is of another host (${lock_target%-*})"
+fi
+if [[ ! -d "/proc/$owner" ]]; then
+  no_owner "the process $owner of the lock of the profile $profile is gone"
+fi
+
+owner_program=$(readlink -- "/proc/$owner/exe")
+owner_folder=$(dirname -- "$owner_program")
+handoff=("$owner_program")
+
+# A packaged app has its code beside the binary. A plain Electron binary
+# runs the app that its first argument without a leading dash names; a
+# relative one is relative to the folder that the owner started in.
+if [[ ! -e "$owner_folder/resources/app.asar" && ! -d "$owner_folder/resources/app" ]]; then
+  mapfile -d '' -t owner_arguments <"/proc/$owner/cmdline"
+  app_path=
+  for argument in "${owner_arguments[@]:1}"; do
+    if [[ "$argument" != -* ]]; then
+      app_path=$argument
+      break
+    fi
+  done
+  if [[ -z "$app_path" ]]; then
+    printf 'The running instance (process %s) names no app path: %s\n' "$owner" "${owner_arguments[*]}" >&2
+    exit 1
+  fi
+  if [[ "$app_path" != /* ]]; then
+    app_path="$(readlink -- "/proc/$owner/cwd")/$app_path"
+  fi
+  handoff+=("$app_path")
 fi
 
 # The app bounds its acknowledged delivery at 300 seconds; leave time for it
 # to report that error before this outer process deadline.
 status=0
-timeout --kill-after=2 310 "$packaged_binary" --ozone-platform=wayland --open-in-running-instance "$@" || status=$?
+timeout --kill-after=2 310 "${handoff[@]}" --ozone-platform=wayland --open-in-running-instance "$@" || status=$?
 
 if (( status == 124 || status == 137 )); then
   printf 'The running Zettlr-Pandoc did not answer the single-instance handshake.\n' >&2
