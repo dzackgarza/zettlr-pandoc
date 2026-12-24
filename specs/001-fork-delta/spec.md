@@ -103,7 +103,7 @@ The desktop entry refreshes the central macro projections, rebuilds a stale pack
 
 ## Success Criteria
 
-- **SC-001** Each P1 story's listed `e2e/` journeys pass on a verified package in the hosted `Unit Tests / Lint` check.
+- **SC-001** Each P1 story's listed `e2e/` journeys pass on a verified package in the hosted `Unit Tests / Lint` check of each push (`just test-e2e-core`); the journeys of the other stories pass in its daily run.
 - **SC-002** #47 is closed with every fork workflow covered.
 
 ## Assumptions

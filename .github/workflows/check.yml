@@ -1,11 +1,24 @@
 name: Unit Tests / Lint
+# A push runs the smallest set that shows a broken app: the types, the build of the
+# package, and the journeys of the P1 stories (`just test-e2e-core`). The unit tests of
+# a push run in qc.yml, with their coverage.
+# The complete assembled-app suite starts the app more than 130 times. It runs once a
+# day and before each build of installers (`complete`).
 on:
   push:
     branches:
       - develop
       - master
   pull_request: null
-  workflow_call: null
+  schedule:
+    - cron: "37 17 * * *"
+  workflow_dispatch: {}
+  workflow_call:
+    inputs:
+      complete:
+        description: Run the complete assembled-app suite in place of the core journeys
+        type: boolean
+        default: true
 permissions:
   contents: read
 env:
@@ -37,19 +50,20 @@ jobs:
           uv tool dir --bin >> "$GITHUB_PATH"
           bun run check:agent-api-types
       - name: Run unit tests
+        if: github.event_name != 'push' || inputs.complete
         run: bun run test
       - name: Test CSL update
         run: bun run update:csl
       - name: Test Citation update
         run: bun run update:citation
   e2e:
-    name: Assembled-app E2E (${{ matrix.shard }}/8)
+    name: Assembled-app E2E (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: ${{ fromJSON((inputs.complete || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["1/4", "2/4", "3/4", "4/4"]' || '["core"]') }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -64,12 +78,12 @@ jobs:
         run: bash scripts/configure-electron-sandbox-ci.sh out/Zettlr-Pandoc-linux-x64
       - name: Run assembled-app E2E
         timeout-minutes: 8
-        run: just test-e2e ${{ matrix.shard }}/8
+        run: just ${{ matrix.part == 'core' && 'test-e2e-core' || format('test-e2e {0}', matrix.part) }}
       - name: Upload assembled-app E2E logs
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: e2e-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          name: e2e-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
           path: /tmp/zettlr-*-e2e-latest
           retention-days: 7
   check:

@@ -191,20 +191,31 @@ native runner and its children also end when the invoking `just` is killed.
   retained log includes input identity, elapsed time and exit result. At the
   limit the runner ends the file with each of its processes
   and reports it as failed. Each job of the hosted run has 15 minutes and
-  the assembled-app step of a shard 8 (`timeout-minutes`, `check.yml`). A
+  the assembled-app step 8 (`timeout-minutes`, `check.yml`). A
   new step or runner that waits for a process states the limit of that
   wait.
-- **The hosted run is jobs that run at the same time.** `check.yml` has the
-  job `unit` (the typecheck and the unit suite) and eight jobs `e2e`, each
-  with one shard of the spec files (`just test-e2e <index>/8`; the lanes
-  runner sorts the files and deals them to the shards in turn). Each job
-  sets up the toolchain through `.github/actions/setup-ci`, whose weekly
-  cache is that of `qc.yml`, and each shard
-  builds the package itself. The job `Unit Tests / Lint` is the check that
-  the protection of `develop` requires: it passes when each other job
-  passed. A new part of the hosted run is a job of its own that this job
-  needs; a step that goes into a job adds its time to the run (#70). Proof
-  of the shards: `test/e2e-run-lanes.spec.ts`.
+- **A push runs the core journeys; the complete suite runs daily.** The suite
+  has more than 130 spec files, and each starts the app one or more times: 34
+  minutes of runner time for one pass, and 50 with the eight builds of the
+  package that it took to keep a push below ten minutes. The runners are
+  shared by all repositories of the account, so that cost delayed each other
+  push. A push therefore runs the journeys of the P1 stories
+  (`specs/001-fork-delta/spec.md`, `just test-e2e-core`) in one job, and the
+  root hooks of each journey still fail it on any window error. The complete
+  suite (`just test-e2e <index>/4`) runs in `check.yml` once a day, by hand
+  (`workflow_dispatch`), and as the preflight of each build of installers, so
+  no installer is published on the core journeys alone. A regression that only
+  another spec shows is therefore found within a day and not at the push:
+  run the spec of the surface that you change with `just test-e2e-file`.
+  The job `Unit Tests / Lint` is the check that the protection of `develop`
+  requires: it passes when each other job passed. Proof of the shards:
+  `test/e2e-run-lanes.spec.ts`.
+- **The unit tests of a push run once.** `qc.yml` runs them with their
+  coverage and fails on a failing test (`enforcement: correctness`).
+  `check.yml` runs them where `qc.yml` does not run: for a pull request, in
+  the daily run and before a build. Both use `scripts/run-unit-tests.sh`,
+  which gives the run its own `TMPDIR`: a spec that reads `TMPDIR` had passed
+  under coverage only when another spec had set it in the same worker.
 - **A provider that cannot start is in the log before its error box.** The
   native box of `_informativeBoot` stops the main process, and the app exits
   after it; the log has the cause first (`LogProvider.flush`). Proof:

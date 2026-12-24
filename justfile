@@ -223,6 +223,16 @@ test-e2e shard="1/1": _verified-package
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
     @{{e2e_lanes}} --shard {{shard}} e2e/*.spec.ts
 
+# The journeys of the P1 stories of specs/001-fork-delta/spec.md. A push runs these;
+# the complete suite runs daily and before a build of installers.
+e2e_core := "document-open math-click-to-edit inline-math-background pdf-export html-export-packaged export-item-from-preferences project-export-failure review-diff-composite review-diff-save-gate review-authority-sync quit-with-open-review review-persistence-failure"
+
+[doc("Run the assembled-app journeys of the P1 stories.")]
+[private]
+test-e2e-core: _verified-package
+    python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
+    @{{e2e_lanes}} {{replace_regex(e2e_core, '([a-z0-9-]+)', 'e2e/$1.spec.ts')}}
+
 [doc("Run the prepared workstation desktop milestone, or one literal file and optional exact case.")]
 [private]
 test-e2e-desktop file="" test_name="": _verified-package
