@@ -19,15 +19,15 @@ import {
 } from "@common/commands/command-registry";
 import getLanguageFile from "@common/util/get-language-file";
 import type { SidebarSectionId, SidebarViewId } from "@dts/common/sidebar-views";
+import { defaultEditorSettings, type EditorSettings } from "@dzack/pandoc-editor/settings";
 import { MD_EXT } from "@dzack/pandoc-editor/util/file-extension";
 import * as bcp47 from "bcp-47";
 import { app, nativeTheme } from "electron";
 import path from "path";
 import type { Get, Paths } from "type-fest";
 import { v4 as uuid4 } from "uuid";
-import AUTOCORRECT_REPLACEMENTS from "./autocorrect-replacements.json";
 
-export type MarkdownTheme = "berlin" | "frankfurt" | "bielefeld" | "karl-marx-stadt" | "bordeaux";
+export type MarkdownTheme = EditorSettings["display"]["theme"];
 export const DEFAULT_FILE_FILTER_INCLUDE = [...MD_EXT];
 
 // This type adds groups of file types to the settings in
@@ -41,27 +41,9 @@ type FileTypeSettings<F = boolean, O = "zettlr" | "system"> = { showInFilemanage
 export type ConfigurableEditorShortcuts = EditorCommandId;
 export type ConfigurableUIShortcuts = WindowCommandId;
 
-/**
- * This type describes an entry of the ignored rules array in the config. We
- * define this type here, and not in the LanguageTool command, because if we
- * change its structure, bad things could happen. By colocating it with the
- * config, it is harder for us to forget to write a migration rule if we ever
- * change this structure.
- */
-export type LanguageToolIgnoredRuleEntry = {
-  /**
-   * The description of the rule (usually localized).
-   */
-  description: string;
-  /**
-   * The unique ID of this rule.
-   */
-  id: string;
-  /**
-   * The category for this rule.
-   */
-  category: string;
-};
+/** An entry of the ignored rules of LanguageTool. */
+export type LanguageToolIgnoredRuleEntry =
+  EditorSettings["editor"]["lint"]["languageTool"]["ignoredRules"][number];
 
 export type AgentApiConfig = {
   enabled: boolean;
@@ -82,17 +64,6 @@ export type AgentApiConfig = {
 
 export type ReferenceConfig = { authorityReportDebounceMs: number };
 
-export type ZoteroConfig = {
-  /**
-   * The origin of Zotero's local HTTP server: the address and the port of the
-   * Zotero preference `extensions.zotero.httpServer.port`. The local API, the
-   * local-write-api add-on and the JSON-RPC API of Better BibTeX answer there.
-   * The address is 127.0.0.1, not localhost: the network stack of Electron
-   * stopped resolving localhost there and answered ECONNREFUSED.
-   */
-  localServer: string;
-};
-
 export type ConfigOptions = {
   version: string;
   buildDate: string;
@@ -103,7 +74,7 @@ export type ConfigOptions = {
   /** Workspace-reference extraction policy. */
   references: ReferenceConfig;
   /** Where the app reaches Zotero. */
-  zotero: ZoteroConfig;
+  zotero: EditorSettings["zotero"];
 
   darkMode: boolean;
   darkModeEditor: "match" | "light" | "dark";
@@ -114,7 +85,7 @@ export type ConfigOptions = {
   openDirectory: string | null;
   attachmentExtensions: string[];
   alwaysReloadFiles: boolean;
-  muteLines: boolean;
+  muteLines: EditorSettings["muteLines"];
 
   // NOTE to everyone: These options (and possibly others) that pertain to the
   // file manager should slowly be migrated into the fileManager group below.
@@ -151,7 +122,7 @@ export type ConfigOptions = {
 
   newFileNamePattern: string;
   newFileDontPrompt: boolean;
-  selectedDicts: string[];
+  selectedDicts: EditorSettings["selectedDicts"];
 
   debug: boolean;
   checkForBeta: boolean;
@@ -166,22 +137,19 @@ export type ConfigOptions = {
     askDirDialog: string;
     askLangFileDialog: string;
   };
-  tikz: {
+  /** `visualEditorCommand` starts Visual TikZ Editor: a name on the PATH of the app, or a path. */
+  tikz: EditorSettings["tikz"] & {
     /** Optional Pandoc data tree for editor TikZ rendering. */
     dataDir: string;
     /** Optional centralized figure source tree; empty uses FIGURES_SOURCE_DIR or ~/.pandoc/figures. */
     figuresDir: string;
-    /** The command that starts Visual TikZ Editor: a name on the PATH of the app, or a path. */
-    visualEditorCommand: string;
   };
-  export: {
+  export: EditorSettings["export"] & {
     dir: "temp" | "cwd" | "ask";
     stripTags: boolean;
     autoOpenExportedFiles: boolean;
     enforceMarkSupport: boolean;
     stripLinks: "full" | "unlink" | "no";
-    cslLibrary: string;
-    cslStyle: string;
     exportQmdWithQuarto: boolean;
     // Ordered list of Pandoc filters applied to every export before the
     // profile's own filters. Names resolve from Pandoc's data directory
@@ -213,19 +181,16 @@ export type ConfigOptions = {
     selectedProfiles: Array<{ filePath: string; profile: string }>;
     lastUsedProfile: string;
   };
-  zkn: {
+  zkn: EditorSettings["zkn"] & {
     idRE: string;
     idGen: string;
     linkAddFileTitle: boolean;
     linkWithIDIfPossible: boolean;
-    linkFormat: "link|title" | "title|link";
     autoSearch: boolean;
     customDirectory: string;
   };
-  editor: {
+  editor: Omit<EditorSettings["editor"], "lint" | "autoCorrect"> & {
     autocompleteSuggestEmojis: boolean;
-    autocompleteWithEnter: boolean;
-    autocompleteWithTab: boolean;
     /** Portable VS Code `.code-snippets` source file. */
     snippetsFile: string;
     /** Portable prose-completion additions file; new entries are appended here. */
@@ -243,71 +208,31 @@ export type ConfigOptions = {
     formatTimeoutMs: number;
     citeStyle: "in-text" | "in-text-suffix" | "regular";
     autoCloseBrackets: boolean;
-    showLinkPreviews: boolean;
-    showWhitespace: boolean;
-    showMarkdownLineNumbers: boolean;
     defaultSaveImagePath: string;
-    enableTableHelper: boolean;
     indentUnit: number;
     indentWithTabs: boolean;
     alwaysIndentLineOnTab: boolean;
     fontSize: number;
     countChars: boolean;
     inputMode: "default" | "vim" | "emacs";
-    boldFormatting: "**" | "__";
-    italicFormatting: "_" | "*";
-    highlightFormatting: "span" | "==";
-    readabilityAlgorithm: "dale-chall" | "gunning-fog" | "coleman-liau" | "automated-readability";
+    /** `flowmark.timeoutMs`: how long one flowmark-lint run may take before it is reported as timed out. */
     lint: {
-      languageTool: {
-        active: boolean;
-        level: "picky" | "default";
-        motherTongue: string; // e.g., en-US, de-DE
-        variants: {
-          en: string;
-          de: string;
-          pt: string;
-          ca: string;
-        };
-        ignoredRules: LanguageToolIgnoredRuleEntry[];
-        provider: "cli" | "official" | "custom";
-        customServer: string;
+      languageTool: EditorSettings["editor"]["lint"]["languageTool"] & {
         username: string;
         apiKey: string;
       };
-      flowmark: {
-        /** How long one flowmark-lint run may take before it is reported as timed out. */
-        timeoutMs: number;
-      };
+      flowmark: EditorSettings["editor"]["lint"]["flowmark"];
     };
-    autoCorrect: {
+    autoCorrect: EditorSettings["editor"]["autoCorrect"] & {
       active: boolean;
       magicQuotes: {
         primary: string;
         secondary: string;
       };
-      replacements: Array<{ key: string; value: string }>;
       matchWholeWords: boolean;
     };
   };
-  display: {
-    theme: MarkdownTheme;
-    markdownFileExtensions: boolean;
-    previewModeShowSyntaxWhenCursorIsAdjacent: boolean;
-    imageWidth: number;
-    imageHeight: number;
-    renderingMode: "preview" | "raw";
-    renderCitations: boolean;
-    renderIframes: boolean;
-    renderImages: boolean;
-    renderLinks: boolean;
-    renderMath: boolean;
-    renderTasks: boolean;
-    renderHTags: boolean;
-    renderEmphasis: boolean;
-    renderPandoc: boolean;
-    renderHorizontalRules: boolean;
-  };
+  display: EditorSettings["display"] & { markdownFileExtensions: boolean };
   files: {
     // Built-in files cannot be shown in the sidebar, will always be shown in
     // the file manager, and will always be opened with Zettlr.
@@ -345,18 +270,14 @@ export type ConfigOptions = {
     /** How many files the launcher's recently opened and recently edited lists each keep. */
     recentFilesLimit: number;
   };
-  system: {
+  system: EditorSettings["system"] & {
     deleteOnFail: boolean;
     leaveAppRunning: boolean;
     avoidNewTabs: boolean;
-    iframeWhitelist: string[];
     checkForUpdates: boolean;
     zoomBehavior: "gui" | "editor";
   };
-  shortcuts: {
-    editor: Record<string, string>;
-    ui: Record<string, string>;
-  };
+  shortcuts: EditorSettings["shortcuts"];
 };
 
 /**
@@ -388,6 +309,7 @@ export function systemAppLang(translationDirectories: string[]): string {
  * because that reads the installed translations.
  */
 export function getConfigTemplate(appLang: string): ConfigOptions {
+  const shared = defaultEditorSettings();
   return {
     version: app.getVersion(), // Useful for migrating
     buildDate: __BUILD_DATE__,
@@ -402,10 +324,9 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
       askLangFileDialog: "",
     },
     tikz: {
+      ...shared.tikz,
       dataDir: "",
       figuresDir: "",
-      // `just install-desktop` of visual-tikz-editor links this name into `~/.local/bin`.
-      visualEditorCommand: "visual-tikz-editor",
     },
     window: {
       // Only use native window appearance by default on macOS. If this value
@@ -439,7 +360,7 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
     fileMetaTime: "modtime", // The time to be displayed in file meta
     sorting: "natural", // Can be natural or based on ASCII values
     sortFoldersFirst: true, // should folders be shown first in combined fileview
-    muteLines: true, // Should the editor mute lines in distraction free mode?
+    muteLines: shared.muteLines, // Should the editor mute lines in distraction free mode?
     fileManagerMode: "combined", // thin = Preview or directories visible --- expanded = both visible --- combined = tree view displays also files
     fileManagerShowFiles: true, // Allow users to persistently collapse or uncollapse the files and workspaces sections.
     fileManagerShowWorkspaces: true,
@@ -457,13 +378,12 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
     newFileNamePattern: "%id.md",
     newFileDontPrompt: false, // If true immediately creates files
     export: {
+      ...shared.export,
       dir: "temp", // Can either be "temp", "cwd" (current working directory) or "ask"
       stripTags: false, // Strip tags a.k.a. #tag
       autoOpenExportedFiles: true,
       enforceMarkSupport: true,
       stripLinks: "full", // Strip internal links: "full" - remove completely, "unlink" - only remove brackets, "no" - don't alter
-      cslLibrary: "", // Path to a CSL JSON library file
-      cslStyle: "", // Path to a CSL Style file
       exportQmdWithQuarto: false, // Whether .qmd-files should be exported with Quarto
       filters: [], // Ordered Pandoc filters applied to every export (resolved from ~/.pandoc/filters)
       htmlTemplate: "", // Default Pandoc template for HTML/revealjs exports (when the profile declares none)
@@ -474,69 +394,41 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
     },
     // Zettelkasten stuff (IDs, as well as link matchers)
     zkn: {
+      ...shared.zkn,
       idRE: "(\\d{14})",
       idGen: "%Y%M%D%h%m%s",
       linkAddFileTitle: true,
       linkWithIDIfPossible: false,
-      linkFormat: "link|title", // Determines what internal links ([[link|title]]) look like
       autoSearch: true, // Automatically start a search upon following a link?
       customDirectory: "", // If present, saves auto-created files here
     },
     // Editor related stuff
     editor: {
+      ...shared.editor,
       autoSave: "off",
       formatOnSave: false, // Run flowmark on save (issue #26)
       formatTimeoutMs: 300_000,
       autocompleteSuggestEmojis: true,
-      autocompleteWithEnter: false,
-      autocompleteWithTab: true,
       snippetsFile: path.join(app.getPath("home"), ".pandoc", "snippets", "snippets.code-snippets"),
       proseCompletionFile: path.join(app.getPath("home"), ".pandoc", "completions", "prose.txt"),
       proseCompletionExtraFiles: [],
       quickTexFile: "",
       quickTexPluginDirectory: "",
       autoCloseBrackets: true,
-      showLinkPreviews: true, // Whether to fetch link previews in the editor
-      showWhitespace: false,
-      showMarkdownLineNumbers: false,
       defaultSaveImagePath: "",
       citeStyle: "regular", // Determines how autocomplete will complete citations
-      enableTableHelper: true, // Enable the table helper plugin
       indentUnit: 4, // The number of spaces to be added
       indentWithTabs: false,
       alwaysIndentLineOnTab: false, // Whether `Tab` always indents the current line
       fontSize: 18, // The editor's font size in pixels
       countChars: false, // Set to true to enable counting characters instead of words
       inputMode: "default", // Can be default, vim, emacs
-      boldFormatting: "**", // Can be ** or __
-      italicFormatting: "_", // Can be * or _
-      highlightFormatting: "==", // Can be 'span' or ==
-      readabilityAlgorithm: "dale-chall", // The algorithm to use with readability mode.
       lint: {
-        languageTool: {
-          active: false, // Utilize languageTool?
-          level: "default", // API: https://languagetool.org/http-api/#!/default/post_check
-          motherTongue: "", // Optional motherTongue property
-          variants: {
-            // These defaults are taken from LT's extension
-            en: "en-US",
-            de: "de-DE",
-            pt: "pt-PT",
-            ca: "ca-ES",
-          },
-          // This is an (initially empty) array of rules the user chose to
-          // ignore globally.
-          ignoredRules: [],
-          provider: "cli",
-          customServer: "",
-          username: "",
-          apiKey: "",
-        },
-        flowmark: {
-          timeoutMs: 60_000,
-        },
+        ...shared.editor.lint,
+        languageTool: { ...shared.editor.lint.languageTool, username: "", apiKey: "" },
       },
       autoCorrect: {
+        ...shared.editor.autoCorrect,
         active: true, // AutoCorrect is on by default
         magicQuotes: {
           // Can be various quote pairs. The default characters (" and ')
@@ -544,36 +436,18 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
           primary: '"…"',
           secondary: "'…'",
         },
-        replacements: structuredClone(AUTOCORRECT_REPLACEMENTS),
         matchWholeWords: false, // Whether to only autocorrect entire words, not parts
       }, // END autoCorrect options
     },
-    display: {
-      theme: "berlin", // The theme, can be berlin|frankfurt|bielefeld|karl-marx-stadt|bordeaux
-      markdownFileExtensions: false,
-      previewModeShowSyntaxWhenCursorIsAdjacent: true,
-      imageWidth: 100, // Maximum preview image width
-      imageHeight: 50, // Maximum preview image height
-      renderingMode: "preview",
-      renderCitations: true,
-      renderIframes: true,
-      renderImages: true,
-      renderLinks: true,
-      renderMath: true,
-      renderTasks: true,
-      renderHTags: true,
-      renderEmphasis: true,
-      renderPandoc: true,
-      renderHorizontalRules: true,
-    },
+    display: { ...shared.display, markdownFileExtensions: false },
     files: {
       builtin: {
         showInFilemanager: true,
         openWith: "zettlr",
       },
       images: {
+        ...shared.files.images,
         showInFilemanager: true,
-        openWith: "system",
       },
       pdf: {
         showInFilemanager: true,
@@ -597,7 +471,7 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
       },
     },
     // Language
-    selectedDicts: [], // By default no spell checking is active to speed up first start.
+    selectedDicts: shared.selectedDicts, // By default no spell checking is active to speed up first start.
     appLang,
     debug: false,
     watchdog: {
@@ -605,10 +479,10 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
       stabilityThreshold: 1000, // Positive int in milliseconds
     },
     system: {
+      ...shared.system,
       deleteOnFail: false, // Whether to delete files if trashing them fails
       leaveAppRunning: false, // Whether to leave app running in the notification area (tray)
       avoidNewTabs: false, // Whether to avoid opening new tabs for documents if possible
-      iframeWhitelist: ["www.youtube.com", "player.vimeo.com"], // Contains a list of whitelisted iFrame prerendering domains
       checkForUpdates: true,
       zoomBehavior: "gui", // Used to determine what gets zoomed: The GUI or the editor
     },
@@ -624,8 +498,6 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
     references: {
       authorityReportDebounceMs: 500,
     },
-    zotero: {
-      localServer: "http://127.0.0.1:23119",
-    },
+    zotero: shared.zotero,
   };
 }

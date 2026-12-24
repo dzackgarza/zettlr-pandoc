@@ -25,6 +25,7 @@ import { ignorePath } from "@common/util/ignore-path";
 import isDir from "@common/util/is-dir";
 import isFile from "@common/util/is-file";
 import safeAssign from "@common/util/safe-assign";
+import { refusalOfSetting } from "@dzack/pandoc-editor/settings";
 import { app, dialog, ipcMain } from "electron";
 import EventEmitter from "events";
 import { realpathSync } from "fs";
@@ -543,6 +544,10 @@ export default class ConfigProvider extends ProviderContract {
     const rule = this._rules.find((candidate) => candidate.getKey() === option);
     if (rule !== undefined && !rule.validate(value)) {
       throw new Error(rule.why());
+    }
+    const refusal = refusalOfSetting(option, value, trans);
+    if (refusal !== null) {
+      throw new Error(refusal);
     }
     if (holder[key] === value) {
       return;

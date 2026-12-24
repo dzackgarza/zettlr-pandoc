@@ -120,11 +120,11 @@ Focused preparation: just test-prepare desktop
 
 Budget: 3h
 
-- [ ] T007 id = "T007"
+- [x] T007 id = "T007"
     order = 6
     prerequisites = ["T003"]
     requirements = ["FR-040","FR-042","FR-043"]
-    evidence = {"pending":"The task is not started."}
+    evidence = {"unit":"settings.spec.ts, config-validation, safe-assign and editor-configuration-ownership: 20 of 20 pass","types":"vue-tsc --noEmit: exit 0","pending":"e2e preferences-refused-value runs with the package of milestone 1.1"}
     goals = []
     description = "`PE/settings.ts`: schema, defaults, checks. The configuration of Zettlr takes these defaults and checks from it."
     acceptance = "config-validation, safe-assign, editor-configuration-ownership; e2e preferences-refused-value; settings.spec.ts (new)"
