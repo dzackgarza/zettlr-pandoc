@@ -28,7 +28,7 @@
  *                  - Authored cluster punctuation, prefixes, suffixes, and
  *                    locators are preserved verbatim around the chips: the
  *                    widget text is the authored cluster text with each
- *                    `@key` token replaced by its chip and the enclosing
+ *                    `@key` or `@{key}` token replaced by its chip and the enclosing
  *                    brackets dropped.
  *                  - An occurrence whose key is missing or duplicate renders
  *                    NO chip: the authored source stays raw (diagnostics own
@@ -57,11 +57,16 @@
 
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
-import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
+import {
+  citationKeyRanges,
+  NODES,
+  nodeToCiteItem,
+} from "@dzack/pandoc-editor/parser/citation-parser";
 import {
   type ReferenceFamily,
   referenceFamilyDisplayName,
   referenceFamilyOf,
+  type SourceRange,
 } from "@dzack/pandoc-editor/references/types";
 import {
   ATOMIC_INLINE_JOINT_CLASS,
@@ -85,6 +90,8 @@ interface ChipSpec {
   key: string;
   family: ReferenceFamily;
   label: string;
+  /** The range of the authored token in the cluster */
+  range: SourceRange;
 }
 
 class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
@@ -113,20 +120,12 @@ class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
     // other authored character (prefixes, separators, locators, suffixes)
     // is preserved verbatim.
     const bracketed = this.rawCluster.startsWith("[") && this.rawCluster.endsWith("]");
-    const inner = bracketed ? this.rawCluster.slice(1, -1) : this.rawCluster;
+    const end = bracketed ? this.rawCluster.length - 1 : this.rawCluster.length;
 
-    let cursor = 0;
+    let cursor = bracketed ? 1 : 0;
     for (const chip of this.chips) {
-      const token = "@" + chip.key;
-      const idx = inner.indexOf(token, cursor);
-      if (idx === -1) {
-        // Structurally impossible for clusters accepted by createWidget;
-        // keep the remaining text authored rather than guessing.
-        break;
-      }
-
-      if (idx > cursor) {
-        elem.appendChild(document.createTextNode(inner.slice(cursor, idx)));
+      if (chip.range.from > cursor) {
+        elem.appendChild(document.createTextNode(this.rawCluster.slice(cursor, chip.range.from)));
       }
 
       const chipElem = document.createElement("span");
@@ -141,11 +140,11 @@ class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
       joint.appendChild(chipElem);
       elem.appendChild(joint);
 
-      cursor = idx + token.length;
+      cursor = chip.range.to;
     }
 
-    if (cursor < inner.length) {
-      elem.appendChild(document.createTextNode(inner.slice(cursor)));
+    if (cursor < end) {
+      elem.appendChild(document.createTextNode(this.rawCluster.slice(cursor, end)));
     }
 
     // Ordinary clicks reveal the authored source (edit-first parity). A
@@ -203,8 +202,9 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
     return undefined;
   }
 
+  const keyRanges = citationKeyRanges(node.node, rawCluster, node.from);
   const chips: ChipSpec[] = [];
-  for (const item of citation.items) {
+  for (const [index, item] of citation.items.entries()) {
     const family = referenceFamilyOf(item.id);
     if (family === undefined) {
       // A bibliography key: this is a pure bibliography or mixed cluster,
@@ -223,6 +223,10 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
       key: item.id,
       family,
       label: `${referenceFamilyDisplayName(family)} ${displayNumber}`,
+      range: {
+        from: keyRanges[index].from - node.from,
+        to: keyRanges[index].to - node.from,
+      },
     });
   }
 

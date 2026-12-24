@@ -410,27 +410,17 @@ export function extractReferencesFromAST(
       case "Citation": {
         const cluster = node.value;
         const syntaxKind = cluster.startsWith("[") ? "bracketed" : "bare";
-        let searchFrom = 0;
-        for (const item of node.parsedCitation.items) {
+        for (const [index, item] of node.parsedCitation.items.entries()) {
           const family = referenceFamilyOf(item.id);
           if (family === undefined) {
             // Bibliography citations (e.g. @Ols04) are never occurrences.
             continue;
           }
 
-          const token = "@" + item.id;
-          const idx = cluster.indexOf(token, searchFrom);
-          if (idx === -1) {
-            throw new Error(
-              `Inconsistent citation node: item "${item.id}" not found in "${cluster}"`,
-            );
-          }
-          searchFrom = idx + token.length;
-
           occurrences.push({
             key: item.id,
             family,
-            range: { from: node.from + idx, to: node.from + idx + token.length },
+            range: node.keyRanges[index],
             syntaxKind,
             clusterRaw: cluster,
             documentPath,

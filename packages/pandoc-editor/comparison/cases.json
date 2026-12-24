@@ -10330,6 +10330,60 @@
     }
   },
   {
+    "id": "references.braces",
+    "contract": {
+      "file": "links",
+      "section": "8.2"
+    },
+    "text": "reference-braces.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-line:has-text(\"By \") .reference-chip[data-reference-key=\"rmk:braced\"]:text-matches(\"^Remark [0-9.]+$\")"
+        },
+        {
+          "css": ".reference-chip-cluster:text-matches(\"^see Remark [0-9.]+, p\\\\. 2; Remark [0-9.]+$\")"
+        },
+        {
+          "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"rmk:braced\"]) .reference-count-badge:text-is(\"3 references\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "@{"
+        }
+      ]
+    }
+  },
+  {
+    "id": "references.braces-mod-click",
+    "contract": {
+      "file": "links",
+      "section": "8.4"
+    },
+    "text": "reference-braces.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-line:has-text(\"By \") .reference-chip"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "References in braces.\n\n::: {.remark x}\nThe remark.\n:::\n\nBy @{rmk:braced} here.\n\nTwo in [see @{rmk:braced}, p. 2; @rmk:braced] here.\n"
+    }
+  },
+  {
     "id": "definitions.badges",
     "contract": {
       "file": "links",

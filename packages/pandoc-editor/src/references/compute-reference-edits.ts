@@ -198,13 +198,16 @@ export function previewReferenceRename(
 
     for (const occurrence of snapshot.occurrences) {
       if (occurrence.key === oldKey) {
+        const { from, to } = occurrence.range;
+        const inBraces = to - from > "@".length + oldKey.length;
+        const tokenOf = (key: string): string => (inBraces ? `@{${key}}` : `@${key}`);
         documentEdits.push({
           edit: {
             documentPath: snapshot.documentPath,
             range: { ...occurrence.range },
-            insert: "@" + newKey,
+            insert: tokenOf(newKey),
           },
-          inverseInsert: "@" + oldKey,
+          inverseInsert: tokenOf(oldKey),
         });
       }
     }

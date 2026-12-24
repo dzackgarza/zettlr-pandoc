@@ -17,6 +17,8 @@ import {
   parseCitationSuffix,
 } from "@lezer/markdown";
 
+import type { SourceRange } from "../references/types";
+
 export type { Citation, CiteItem, CSL_LOCATOR_TERM };
 export { citationParser, NODES, parseCitationSuffix };
 
@@ -114,6 +116,19 @@ export function nodeToCiteItem(node: SyntaxNode, markdown: string, offset: numbe
     composite,
     items,
   };
+}
+
+/**
+ * The range of each authored key of a Citation node, in source order: `@key`,
+ * or `@{key}` with its braces. The order is the order of the items of
+ * `nodeToCiteItem`.
+ */
+export function citationKeyRanges(node: SyntaxNode, markdown: string, offset = 0): SourceRange[] {
+  return node
+    .getChildren(NODES.KEY)
+    .map(({ from, to }) =>
+      markdown[from - offset - 1] === "{" ? { from: from - 2, to: to + 1 } : { from: from - 1, to },
+    );
 }
 
 /**

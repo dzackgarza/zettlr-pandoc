@@ -504,7 +504,7 @@ Opening the PDF (CMD/open-attachment.ts):
 - The source text of the cluster without its brackets. A chip replaces each `@key` (M/renderers/render-reference-chips.ts:111-149). Prefixes, locators, suffixes, punctuation and the `-` of a suppressed author stay as text.
 - Chip label: "<Type> <number>", for example "Theorem 1.2.1" (M/renderers/render-reference-chips.ts:225). The number comes from the display numbers of the editor (M/plugins/workspace-references-field.ts:86-87, 119-129). It does not depend on the numbering of an export.
 - Classes and attributes: `reference-chip-cluster`, `reference-chip`, `data-reference-key`, `data-reference-family` (M/renderers/render-reference-chips.ts:109, 133-135). No icon.
-- A key in braces, `@{fig:key}`, has no `@fig:key` text. The extraction of the references raises an error on it, so it is never drawn (section 14, point 4).
+- A key in braces, `@{fig:key}`, is drawn as `@fig:key` is. The chip replaces the braces too. A rename keeps the braces.
 
 ### 8.3 When the source shows
 
@@ -776,5 +776,5 @@ The packaged application settled each point that a text can show. The case of [c
 | 2 | Right-click on `[-@fig:]` (7.7) | It is drawn as an unknown key, so the citation menu opens: `[-@fig:]`, `fig`. | `citations.menu-type` |
 | 2 | Right-click on a citation with a Pandoc error (7.7) | No text gives this state, because Pandoc reads only the citations (source/app/service-providers/references/pandoc-citations.ts:97-133). | None |
 | 3 | "Remove link" on an autolink (4) | The text does not change. | `autolinks.remove` |
-| 4 | A cluster with `@{fig:key}` (8.2) | It is never drawn. A workspace that has a file with it does not start: `Inconsistent citation node: item "fig:key" not found in "…"` (source/common/pandoc-util/extract-references.ts:421-427). When the author types it in an open document, the window stops to answer. | None: the application does not run with it |
+| 4 | A cluster with `@{fig:key}` (8.2) | At the reference revision it stopped the application ([issue 257](https://github.com/dzackgarza/zettlr-pandoc/issues/257)). It is now drawn as the form without braces. | `references.braces`, `references.braces-mod-click` |
 | 5 | Text and set of the Flowmark findings on references (8.8) | They belong to the cases of [checks.md](checks.md). | None here |

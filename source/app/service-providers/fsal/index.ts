@@ -979,11 +979,12 @@ export default class FSAL extends ProviderContract {
 
       // Requesting the descriptor will, behind the scenes, check for cache hits
       // and automatically recache if necessary. A path that went away after
-      // the list is not indexed: the watcher reports its removal.
+      // the list is not indexed: the watcher reports its removal. Another
+      // failure belongs to that path, and the other paths are indexed.
       await this.getDescriptorFor(absPath).catch((cause: Error) => {
         const examination = examinePath(absPath, true);
         if (!examination.examined || examination.stats !== undefined) {
-          throw cause;
+          this._logger.error(`[FSAL] Could not index ${absPath}: ${cause.message}`, cause);
         }
       });
     }

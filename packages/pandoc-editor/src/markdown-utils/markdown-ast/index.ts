@@ -34,7 +34,8 @@
 
 import { type SyntaxNode } from "@lezer/common";
 import { scanPandocAttributeList } from "@lezer/markdown";
-import { type Citation, nodeToCiteItem } from "../../parser/citation-parser";
+import { type Citation, citationKeyRanges, nodeToCiteItem } from "../../parser/citation-parser";
+import type { SourceRange } from "../../references/types";
 import { mathDisplayForOpen } from "../../util/math-delimiters";
 import {
   type ParsedPandocAttributes,
@@ -213,6 +214,8 @@ export interface CitationNode extends MDNode {
    * The parsed citation code that can be used to render the citation
    */
   parsedCitation: Citation;
+  /** The range of each authored key, in the order of the items */
+  keyRanges: SourceRange[];
 }
 
 /**
@@ -831,6 +834,7 @@ export function parseNode(node: SyntaxNode, markdown: string): ASTNode {
         attributes: {},
         value: markdown.substring(node.from, node.to),
         parsedCitation: nodeToCiteItem(node, markdown),
+        keyRanges: citationKeyRanges(node, markdown),
         from: node.from,
         to: node.to,
         whitespaceBefore: getWhitespaceBeforeNode(node, markdown),
