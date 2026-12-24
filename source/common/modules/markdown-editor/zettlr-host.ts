@@ -18,7 +18,9 @@ export const zettlrHost: EditorHost = {
     reportError: (message, cause) =>
       cause === undefined ? reportError(message) : reportError(message, cause),
     formatDate: (timestamp) => formatDate(timestamp, window.config.get("appLang")),
-    platform: platformOfProcess(),
+    get platform() {
+      return platformOfProcess();
+    },
   },
   menus: {
     show: (position, items) => showPopupMenu(position, items),
