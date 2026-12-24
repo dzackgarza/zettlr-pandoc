@@ -1,0 +1,4769 @@
+[
+  {
+    "id": "tables.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-table-editor-widget-wrapper th:has-text(\"Rank\")"
+        },
+        {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "| E8"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tables.forms",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "table-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"open\")"
+        },
+        {
+          "css": ".cm-table-editor-widget-wrapper td a:has-text(\"the lemma\")"
+        },
+        {
+          "text": "| ragged | two | more |"
+        },
+        {
+          "text": "| Grid | Rank |"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"ragged\")"
+        },
+        {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"cell\")"
+        },
+        {
+          "text": "open | two"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tables.helper-off",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "editor.enableTableHelper": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "| E8 | eight | even |"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-table-editor-widget-wrapper"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tables.raw",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "raw",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "| E8 | eight | even |"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-table-editor-widget-wrapper"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tables.caret-beside",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 9,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "| E8"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tables.cell-click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-table-editor-widget-wrapper td:has(.content.editing):has-text(\"E8\")"
+        },
+        {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tables.cell-type",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+a"
+      },
+      {
+        "do": "type",
+        "text": "F4"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| F4 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.cell-tab",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Tab"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8 | xeight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.cell-tab-row-end",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper tr:has-text(\"eight\") td:has-text(\"even\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Tab"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8 | eight | even |\n| xI1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.cell-tab-table-end",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"odd\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Tab"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8 | eight | even |\n| I1 | lone | odd |\n|x  |  |  |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.cell-shift-tab",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8x | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.cell-enter",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8 | eight | even |\n| xI1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.cell-shift-enter",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Shift+Enter"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| xA1 | one | even |\n| E8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.cell-enter-last-row",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"lone\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.cell-bold",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+a"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+b"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| **E8** | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.link-click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "table-forms.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td a:has-text(\"the lemma\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "linked.md"
+    }
+  },
+  {
+    "id": "tables.menu",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Bold",
+        "Italic",
+        "Link",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform",
+        "Row",
+        "Column",
+        "Table"
+      ]
+    }
+  },
+  {
+    "id": "tables.menu-row",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Row"
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Insert new row above",
+        "Insert new row below",
+        "Move row up",
+        "Move row down",
+        "Clear row",
+        "Delete row"
+      ]
+    }
+  },
+  {
+    "id": "tables.menu-column",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Column"
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Insert new column left",
+        "Insert new column right",
+        "Move column left",
+        "Move column right",
+        "Align column text left",
+        "Align column text center",
+        "Align column text right",
+        "Clear column",
+        "Delete column"
+      ]
+    }
+  },
+  {
+    "id": "tables.menu-table",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Table"
+      }
+    ],
+    "expect": {
+      "menu": ["Clear table", "Delete table"]
+    }
+  },
+  {
+    "id": "tables.row-above",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Row"
+      },
+      {
+        "do": "choose",
+        "item": "Insert new row above"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n|  |  |  |\n| E8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.row-below",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Row"
+      },
+      {
+        "do": "choose",
+        "item": "Insert new row below"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8 | eight | even |\n|  |  |  |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.row-up",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Row"
+      },
+      {
+        "do": "choose",
+        "item": "Move row up"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| E8 | eight | even |\n| A1 | one | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.row-down",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Row"
+      },
+      {
+        "do": "choose",
+        "item": "Move row down"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| I1 | lone | odd |\n| E8 | eight | even |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.row-clear",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Row"
+      },
+      {
+        "do": "choose",
+        "item": "Clear row"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n|    |       |      |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.row-delete",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Row"
+      },
+      {
+        "do": "choose",
+        "item": "Delete row"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.column-left",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Column"
+      },
+      {
+        "do": "choose",
+        "item": "Insert new column left"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name |  | Rank | Form |\n| :--- |--| :--: | ---: |\n| A1 |  | one | even |\n| E8 |  | eight | even |\n| I1 |  | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.column-right",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Column"
+      },
+      {
+        "do": "choose",
+        "item": "Insert new column right"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank |  | Form |\n| :--- | :--: |--| ---: |\n| A1 | one |  | even |\n| E8 | eight |  | even |\n| I1 | lone |  | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.column-move-left",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Column"
+      },
+      {
+        "do": "choose",
+        "item": "Move column left"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Rank | Name | Form |\n| :--- | :--: | ---: |\n| one | A1 | even |\n| eight | E8 | even |\n| lone | I1 | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.column-move-right",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Column"
+      },
+      {
+        "do": "choose",
+        "item": "Move column right"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Form | Rank |\n| :--- | :--: | ---: |\n| A1 | even | one |\n| E8 | even | eight |\n| I1 | odd | lone |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.align-left",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Column"
+      },
+      {
+        "do": "choose",
+        "item": "Align column text left"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- |:-----| ---: |\n| A1 | one | even |\n| E8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.align-center",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Column"
+      },
+      {
+        "do": "choose",
+        "item": "Align column text center"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- |:----:| ---: |\n| A1 | one | even |\n| E8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.align-right",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Column"
+      },
+      {
+        "do": "choose",
+        "item": "Align column text right"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- |-----:| ---: |\n| A1 | one | even |\n| E8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.column-clear",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Column"
+      },
+      {
+        "do": "choose",
+        "item": "Clear column"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name |      | Form |\n| :--- | :--: | ---: |\n| A1 |     | even |\n| E8 |       | even |\n| I1 |      | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.column-delete",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Column"
+      },
+      {
+        "do": "choose",
+        "item": "Delete column"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Form |\n| :--- | ---: |\n| A1 | even |\n| E8 | even |\n| I1 | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.clear",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Table"
+      },
+      {
+        "do": "choose",
+        "item": "Clear table"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n|      |      |      |\n| :--- | :--: | ---: |\n|    |     |      |\n|    |       |      |\n|    |      |     |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.delete",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Table"
+      },
+      {
+        "do": "choose",
+        "item": "Delete table"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.header-row-delete",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper th:has-text(\"Rank\")"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Row"
+      },
+      {
+        "do": "choose",
+        "item": "Delete row"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| A1 | one | even |\n| :--- | :--: | ---: |\n| E8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.align-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+Shift+a"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank  | Form |\n|:-----|:-----:|-----:|\n| A1   |  one  | even |\n| E8   | eight | even |\n| I1   | lone  |  odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.row-down-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Alt+ArrowDown"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| I1 | lone | odd |\n| E8 | eight | even |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.column-right-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Alt+Shift+ArrowRight"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank |  | Form |\n| :--- | :--: |--| ---: |\n| A1 | one |  | even |\n| E8 | eight |  | even |\n| I1 | lone |  | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.plus-top",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper .plus.top"
+        }
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n|  |  |  |\n| E8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.plus-bottom",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper .plus.bottom"
+        }
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8 | eight | even |\n|  |  |  |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.plus-left",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper th:has-text(\"Rank\")"
+        }
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper .plus.left"
+        }
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name |  | Rank | Form |\n| :--- |--| :--: | ---: |\n| A1 |  | one | even |\n| E8 |  | eight | even |\n| I1 |  | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "tables.plus-right",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"eight\")"
+        }
+      },
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper th:has-text(\"Rank\")"
+        }
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper .plus.right"
+        }
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank |  | Form |\n| :--- | :--: |--| ---: |\n| A1 | one |  | even |\n| E8 | eight |  | even |\n| I1 | lone |  | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
+    "id": "equations.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3"
+    },
+    "text": "equations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": "[data-equation=\"x^2\"][data-math-mode=\"inline\"]"
+        },
+        {
+          "css": "[data-equation=\"y^2\"][data-math-mode=\"inline\"]"
+        },
+        {
+          "css": "[data-equation=\"z^2 + 1\"][data-math-mode=\"display\"]"
+        },
+        {
+          "css": "[data-equation=\"w^2\"][data-math-mode=\"display\"]"
+        },
+        {
+          "css": "[data-equation*=\"a &= b\"][data-math-mode=\"display\"]"
+        },
+        {
+          "css": "[data-equation=\" \"][data-math-mode=\"display\"]"
+        },
+        {
+          "text": "nothing $$$$ at all"
+        },
+        {
+          "text": "a cost of $5 and $6"
+        },
+        {
+          "css": "[data-equation=\"\\\\foobar\"][data-math-mode=\"inline\"]"
+        }
+      ],
+      "hides": [
+        {
+          "text": "$x^2$"
+        },
+        {
+          "text": "$$z^2"
+        },
+        {
+          "text": "begin{align}"
+        },
+        {
+          "css": "mjx-merror"
+        }
+      ]
+    }
+  },
+  {
+    "id": "equations.caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3"
+    },
+    "text": "equations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 10
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "The form $x^2$ here"
+        },
+        {
+          "css": "[data-equation=\"y^2\"]"
+        }
+      ],
+      "hides": [
+        {
+          "css": "[data-equation=\"x^2\"]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "equations.strict",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3"
+    },
+    "text": "equations.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.previewModeShowSyntaxWhenCursorIsAdjacent": false
+    },
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 10
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": "[data-equation=\"x^2\"]"
+        }
+      ],
+      "hides": [
+        {
+          "text": "$x^2$"
+        }
+      ]
+    }
+  },
+  {
+    "id": "equations.off",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3"
+    },
+    "text": "equations.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderMath": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "$x^2$"
+        },
+        {
+          "text": "$$z^2 + 1$$"
+        }
+      ],
+      "hides": [
+        {
+          "css": "[data-equation]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "equations.raw",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3"
+    },
+    "text": "equations.md",
+    "access": "edit",
+    "mode": "raw",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "$x^2$"
+        },
+        {
+          "text": "\\begin{align}"
+        }
+      ],
+      "hides": [
+        {
+          "css": "[data-equation]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "equations.click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3"
+    },
+    "text": "equations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": "[data-equation=\"x^2\"]"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Equations.\n\nThe form x here, the form \\(y^2\\) there.\n\n$$z^2 + 1$$\n\n\\[w^2\\]\n\n\\begin{align}\na &= b\n\\end{align}\n\nBlank $$ $$ and nothing $$$$ at all.\n\nA macro $\\foobar$ and a cost of $5 and $6.\n\nAfter the equations.\n"
+    }
+  },
+  {
+    "id": "equations.mod-click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3"
+    },
+    "text": "equations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": "[data-equation=\"w^2\"]"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Equations.\n\nThe form $x^2$ here, the form \\(y^2\\) there.\n\n$$z^2 + 1$$\n\nx\n\n\\begin{align}\na &= b\n\\end{align}\n\nBlank $$ $$ and nothing $$$$ at all.\n\nA macro $\\foobar$ and a cost of $5 and $6.\n\nAfter the equations.\n"
+    }
+  },
+  {
+    "id": "equations.shift-click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3"
+    },
+    "text": "equations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 5
+      },
+      {
+        "do": "shift-click",
+        "target": {
+          "css": "[data-equation=\"x^2\"]"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Equations.\n\nThe x here, the form \\(y^2\\) there.\n\n$$z^2 + 1$$\n\n\\[w^2\\]\n\n\\begin{align}\na &= b\n\\end{align}\n\nBlank $$ $$ and nothing $$$$ at all.\n\nA macro $\\foobar$ and a cost of $5 and $6.\n\nAfter the equations.\n"
+    }
+  },
+  {
+    "id": "equations.menu-inline",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3"
+    },
+    "text": "equations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": "[data-equation=\"x^2\"]"
+        }
+      }
+    ],
+    "expect": {
+      "menu": ["Copy equation code"]
+    }
+  },
+  {
+    "id": "equations.menu-display",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3"
+    },
+    "text": "equations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": "[data-equation=\"z^2 + 1\"]"
+        }
+      }
+    ],
+    "expect": {
+      "menu": ["Create reference label…", "Copy equation code"]
+    }
+  },
+  {
+    "id": "equations.copy",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3"
+    },
+    "text": "equations.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "css": "[data-equation=\"y^2\"]"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Copy equation code"
+      }
+    ],
+    "expect": {
+      "clipboard": "y^2",
+      "source": "Equations.\n\nThe form $x^2$ here, the form \\(y^2\\) there.\n\n$$z^2 + 1$$\n\n\\[w^2\\]\n\n\\begin{align}\na &= b\n\\end{align}\n\nBlank $$ $$ and nothing $$$$ at all.\n\nA macro $\\foobar$ and a cost of $5 and $6.\n\nAfter the equations.\n"
+    }
+  },
+  {
+    "id": "equations.errors",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "3",
+      "open": 1
+    },
+    "text": "equation-errors.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": "mjx-merror[data-mjx-error=\"Missing close brace\"]"
+        },
+        {
+          "css": "mjx-merror[data-mjx-error=\"Double exponent: use braces to clarify\"]"
+        },
+        {
+          "css": "mjx-merror[data-mjx-error=\"Extra \\\\left or missing \\\\right\"]"
+        },
+        {
+          "css": "mjx-merror[data-mjx-error=\"Misplaced &\"]"
+        },
+        {
+          "css": "mjx-merror[data-mjx-error=\"Missing superscript or subscript argument\"]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "headings.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "4"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-pandoc-heading-line[data-heading-level=\"1\"]:has-text(\"One\")"
+        },
+        {
+          "css": ".cm-pandoc-heading-line[data-heading-level=\"2\"]:has-text(\"Two ##\")"
+        },
+        {
+          "css": ".cm-heading-gutter .cm-gutterElement:has-text(\"h1\")"
+        },
+        {
+          "css": ".cm-heading-gutter .cm-gutterElement:has-text(\"h2\")"
+        },
+        {
+          "css": ".cm-heading-gutter .cm-gutterElement:has-text(\"h3\")"
+        },
+        {
+          "text": "============"
+        },
+        {
+          "text": "-------------"
+        },
+        {
+          "text": "# Not a heading"
+        }
+      ],
+      "hides": [
+        {
+          "text": "# One"
+        },
+        {
+          "text": "## Two"
+        },
+        {
+          "text": "{#sec-three}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "headings.caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "4"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.previewModeShowSyntaxWhenCursorIsAdjacent": false
+    },
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "# One"
+        }
+      ],
+      "hides": [
+        {
+          "text": "## Two"
+        }
+      ]
+    }
+  },
+  {
+    "id": "headings.attributes-caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "4"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 15,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "### Three {#sec-three}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "headings.off",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "4"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderHTags": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "# One"
+        },
+        {
+          "text": "## Two ##"
+        },
+        {
+          "css": ".cm-heading-gutter .cm-gutterElement:has-text(\"h1\")"
+        },
+        {
+          "css": ".cm-pandoc-heading-line[data-heading-level=\"1\"]:has-text(\"One\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "headings.menu",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "4"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "One"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Create reference label…",
+        "Add to prose completion dictionary",
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
+    },
+    "cards": {
+      "requirement": "FR-081",
+      "expect": {
+        "menu": [
+          "Create reference label…",
+          "Bold",
+          "Italic",
+          "Link",
+          "Bullet list",
+          "Numbered list",
+          "Task list",
+          "Block quote",
+          "Table",
+          "Cut",
+          "Copy",
+          "Copy as HTML",
+          "Paste",
+          "Paste without style",
+          "Select all",
+          "Transform"
+        ]
+      }
+    }
+  },
+  {
+    "id": "emphasis.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-emphasis:has-text(\"star\")"
+        },
+        {
+          "css": ".cm-emphasis:has-text(\"line\")"
+        },
+        {
+          "css": ".cm-strong:has-text(\"bold\")"
+        },
+        {
+          "css": ".cm-strong:has-text(\"heavy\")"
+        },
+        {
+          "css": ".cm-strikethrough:has-text(\"struck\")"
+        },
+        {
+          "css": ".cm-highlight:has-text(\"marked\")"
+        },
+        {
+          "css": ".cm-highlight:has-text(\"noted\")"
+        },
+        {
+          "text": "x^2^"
+        },
+        {
+          "text": "H~2~"
+        },
+        {
+          "text": "escaped *asterisk*"
+        },
+        {
+          "text": "*a**b*"
+        }
+      ],
+      "hides": [
+        {
+          "text": "*star*"
+        },
+        {
+          "text": "_line_"
+        },
+        {
+          "text": "**bold**"
+        },
+        {
+          "text": "__heavy__"
+        },
+        {
+          "text": "~~struck"
+        },
+        {
+          "text": "==marked"
+        },
+        {
+          "text": "::noted"
+        },
+        {
+          "text": "\\*asterisk"
+        }
+      ]
+    }
+  },
+  {
+    "id": "emphasis.caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 5
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "*star*"
+        }
+      ],
+      "hides": [
+        {
+          "text": "**bold**"
+        }
+      ]
+    }
+  },
+  {
+    "id": "emphasis.strict",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.previewModeShowSyntaxWhenCursorIsAdjacent": false
+    },
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 5
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-emphasis:has-text(\"star\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "*star*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "emphasis.strict-inside",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.previewModeShowSyntaxWhenCursorIsAdjacent": false
+    },
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 7
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "*star*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "emphasis.off",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderEmphasis": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "*star*"
+        },
+        {
+          "text": "**bold**"
+        },
+        {
+          "text": "==marked=="
+        }
+      ]
+    }
+  },
+  {
+    "id": "emphasis.raw",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "raw",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "**bold**"
+        },
+        {
+          "css": ".cm-strong:has-text(\"bold\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "emphasis.bold-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+b"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n**genus**\n"
+    }
+  },
+  {
+    "id": "emphasis.bold-key-twice",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+b"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+b"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\ngenus\n"
+    }
+  },
+  {
+    "id": "emphasis.bold-key-jump",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 6
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+b"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+b"
+      },
+      {
+        "do": "type",
+        "text": "y"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\ngenus**x**y\n"
+    }
+  },
+  {
+    "id": "emphasis.bold-underscores",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "editor.boldFormatting": "__"
+    },
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+b"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n__genus__\n"
+    }
+  },
+  {
+    "id": "emphasis.italic-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+i"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n_genus_\n"
+    }
+  },
+  {
+    "id": "emphasis.italic-star",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "editor.italicFormatting": "*"
+    },
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+i"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n*genus*\n"
+    }
+  },
+  {
+    "id": "emphasis.highlight-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "key",
+        "key": "Control+Shift+h"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n==genus==\n"
+    }
+  },
+  {
+    "id": "emphasis.highlight-span",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "editor.highlightFormatting": "span"
+    },
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "key",
+        "key": "Control+Shift+h"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n[genus]{.mark}\n"
+    }
+  },
+  {
+    "id": "emphasis.comment-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "5"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+Shift+c"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n<!-- genus -->\n"
+    }
+  },
+  {
+    "id": "inline-code.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "6"
+    },
+    "text": "code.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".inline-code-background"
+        },
+        {
+          "text": "An inline span and two ` ticks here."
+        }
+      ],
+      "hides": [
+        {
+          "text": "`span`"
+        }
+      ]
+    }
+  },
+  {
+    "id": "inline-code.caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "6"
+    },
+    "text": "code.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 11
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "`span`"
+        }
+      ],
+      "hides": [
+        {
+          "text": "``two"
+        }
+      ]
+    }
+  },
+  {
+    "id": "code-blocks.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "7"
+    },
+    "text": "code.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".code-block-line-background.top"
+        },
+        {
+          "css": ".code-block-line-background.bottom"
+        },
+        {
+          "text": "x = 1"
+        },
+        {
+          "text": "plain fence"
+        },
+        {
+          "text": "indented code"
+        }
+      ],
+      "hides": [
+        {
+          "text": "```"
+        },
+        {
+          "text": "python"
+        },
+        {
+          "text": "~~~"
+        }
+      ]
+    }
+  },
+  {
+    "id": "code-blocks.caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "7"
+    },
+    "text": "code.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 6,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "```python"
+        }
+      ],
+      "hides": [
+        {
+          "text": "~~~"
+        }
+      ]
+    }
+  },
+  {
+    "id": "quotes.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "8"
+    },
+    "text": "quotes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".blockquote-wrapper .blockquote-wrapper:has-text(\"Nested level\")"
+        },
+        {
+          "css": ".blockquote-wrapper:has-text(\"continued line\")"
+        },
+        {
+          "text": "> not a quote"
+        }
+      ],
+      "hides": [
+        {
+          "text": "> First"
+        },
+        {
+          "text": "> Nested"
+        }
+      ]
+    }
+  },
+  {
+    "id": "quotes.caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "8"
+    },
+    "text": "quotes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 5
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "> First level"
+        },
+        {
+          "text": "> > Nested level"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".blockquote-wrapper"
+        }
+      ]
+    }
+  },
+  {
+    "id": "lists.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "9"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-line:has(.rendered-bullet:has-text(\"•\")):has-text(\"minus item\")"
+        },
+        {
+          "css": ".cm-line:has(.rendered-bullet:has-text(\"•\")):has-text(\"second item\")"
+        },
+        {
+          "css": ".cm-line:has(.rendered-bullet:has-text(\"•\")):has-text(\"nested item\")"
+        },
+        {
+          "css": ".cm-line:has(.rendered-bullet:has-text(\"•\")):has-text(\"plus item\")"
+        },
+        {
+          "css": ".cm-line:has(.rendered-bullet:has-text(\"•\")):has-text(\"star item\")"
+        },
+        {
+          "text": "1. ordered item"
+        },
+        {
+          "text": "- not a list"
+        }
+      ],
+      "hides": [
+        {
+          "text": "- minus"
+        },
+        {
+          "text": "+ plus"
+        },
+        {
+          "text": "* star"
+        }
+      ]
+    }
+  },
+  {
+    "id": "lists.caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "9"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 5,
+        "column": 8
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "- second item"
+        },
+        {
+          "text": "- nested item"
+        },
+        {
+          "css": ".cm-line:has(.rendered-bullet:has-text(\"•\")):has-text(\"minus item\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "lists.enter",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "9"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 13
+      },
+      {
+        "do": "key",
+        "key": "Enter"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Lists.\n\n- minus item\n- x\n- second item\n    - nested item\n\n+ plus item\n\n* star item\n\n1. ordered item\n2. next item\n\n- [ ] open task\n- [x] done task\n- [X] capital task\n\nParagraph\n- not a list\n\ngenus\n"
+    }
+  },
+  {
+    "id": "lists.tab",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "9"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 4,
+        "column": 14
+      },
+      {
+        "do": "key",
+        "key": "Tab"
+      }
+    ],
+    "expect": {
+      "source": "Lists.\n\n- minus item\n    - second item\n    - nested item\n\n+ plus item\n\n* star item\n\n1. ordered item\n2. next item\n\n- [ ] open task\n- [x] done task\n- [X] capital task\n\nParagraph\n- not a list\n\ngenus\n"
+    }
+  },
+  {
+    "id": "lists.shift-tab",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "9"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 5,
+        "column": 18
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      }
+    ],
+    "expect": {
+      "source": "Lists.\n\n- minus item\n- second item\n- nested item\n\n+ plus item\n\n* star item\n\n1. ordered item\n2. next item\n\n- [ ] open task\n- [x] done task\n- [X] capital task\n\nParagraph\n- not a list\n\ngenus\n"
+    }
+  },
+  {
+    "id": "lists.backspace",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "9"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 9,
+        "column": 3
+      },
+      {
+        "do": "key",
+        "key": "Backspace"
+      }
+    ],
+    "expect": {
+      "source": "Lists.\n\n- minus item\n- second item\n    - nested item\n\n+ plus item\n\nstar item\n\n1. ordered item\n2. next item\n\n- [ ] open task\n- [x] done task\n- [X] capital task\n\nParagraph\n- not a list\n\ngenus\n"
+    }
+  },
+  {
+    "id": "lists.task-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "9"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 21,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+t"
+      }
+    ],
+    "expect": {
+      "source": "Lists.\n\n- minus item\n- second item\n    - nested item\n\n+ plus item\n\n* star item\n\n1. ordered item\n2. next item\n\n- [ ] open task\n- [x] done task\n- [X] capital task\n\nParagraph\n- not a list\n\n- [ ] genus\n"
+    }
+  },
+  {
+    "id": "tasks.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "10"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-line:has(input[type=\"checkbox\"]:not(:checked)):has-text(\"open task\")"
+        },
+        {
+          "css": ".cm-line:has(input[type=\"checkbox\"]:checked):has-text(\"done task\")"
+        },
+        {
+          "css": ".cm-line:has(input[type=\"checkbox\"]:checked):has-text(\"capital task\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "[ ]"
+        },
+        {
+          "text": "[x]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tasks.caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "10"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 14,
+        "column": 3
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "[ ] open task"
+        },
+        {
+          "css": ".cm-line:has(input[type=\"checkbox\"]:checked):has-text(\"done task\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tasks.off",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "10"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderTasks": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "[ ] open task"
+        },
+        {
+          "text": "[x] done task"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-line input[type=\"checkbox\"]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tasks.click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "10"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-line:has-text(\"open task\") input[type=\"checkbox\"]"
+        }
+      }
+    ],
+    "expect": {
+      "source": "Lists.\n\n- minus item\n- second item\n    - nested item\n\n+ plus item\n\n* star item\n\n1. ordered item\n2. next item\n\n- [x] open task\n- [x] done task\n- [X] capital task\n\nParagraph\n- not a list\n\ngenus\n"
+    }
+  },
+  {
+    "id": "tasks.click-twice",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "10"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-line:has-text(\"capital task\") input[type=\"checkbox\"]"
+        }
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-line:has-text(\"capital task\") input[type=\"checkbox\"]"
+        }
+      }
+    ],
+    "expect": {
+      "source": "Lists.\n\n- minus item\n- second item\n    - nested item\n\n+ plus item\n\n* star item\n\n1. ordered item\n2. next item\n\n- [ ] open task\n- [x] done task\n- [x] capital task\n\nParagraph\n- not a list\n\ngenus\n"
+    }
+  },
+  {
+    "id": "tasks.shift-click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "10"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "shift-click",
+        "target": {
+          "css": ".cm-line:has-text(\"open task\") input[type=\"checkbox\"]"
+        }
+      }
+    ],
+    "expect": {
+      "source": "Lists.\n\n- minus item\n- second item\n    - nested item\n\n+ plus item\n\n* star item\n\n1. ordered item\n2. next item\n\n- [ ] open task\n- [x] done task\n- [X] capital task\n\nParagraph\n- not a list\n\ngenus\n"
+    }
+  },
+  {
+    "id": "tasks.mod-click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "10"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-line:has-text(\"done task\") input[type=\"checkbox\"]"
+        }
+      }
+    ],
+    "expect": {
+      "source": "Lists.\n\n- minus item\n- second item\n    - nested item\n\n+ plus item\n\n* star item\n\n1. ordered item\n2. next item\n\n- [ ] open task\n- [ ] done task\n- [X] capital task\n\nParagraph\n- not a list\n\ngenus\n"
+    }
+  },
+  {
+    "id": "rules.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "11"
+    },
+    "text": "rules.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-content hr"
+        },
+        {
+          "text": "***"
+        }
+      ],
+      "hides": [
+        {
+          "text": "---"
+        },
+        {
+          "text": "___"
+        },
+        {
+          "text": "- - -"
+        }
+      ]
+    }
+  },
+  {
+    "id": "rules.caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "11"
+    },
+    "text": "rules.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 5,
+        "column": 1
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "---"
+        }
+      ],
+      "hides": [
+        {
+          "text": "___"
+        }
+      ]
+    }
+  },
+  {
+    "id": "rules.off",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "11"
+    },
+    "text": "rules.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderHorizontalRules": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "---"
+        },
+        {
+          "text": "___"
+        },
+        {
+          "text": "- - -"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-content hr"
+        }
+      ]
+    }
+  },
+  {
+    "id": "rules.click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "11",
+      "open": 3
+    },
+    "text": "rules.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-content hr"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Rules.\n\n***x\n\n---\n\n___\n\n- - -\n\nParagraph\n***\n\nAfter the rules.\n"
+    }
+  },
+  {
+    "id": "links.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "12"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-preview-link[title=\"Ctrl/Command-click to open link\"]:has-text(\"label text\")"
+        },
+        {
+          "css": ".cm-preview-link:has-text(\"named form\")"
+        },
+        {
+          "text": "[](empty)"
+        }
+      ],
+      "hides": [
+        {
+          "text": "[label text]"
+        },
+        {
+          "text": "https://example.org/genus"
+        },
+        {
+          "text": "[named form]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "links.click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "12"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"label text\")"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "[label text](https://example.org/genus)"
+        }
+      ],
+      "hides": [
+        {
+          "text": "[named form]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "links.off",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "12"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderLinks": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "[label text](https://example.org/genus)"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-preview-link"
+        }
+      ]
+    }
+  },
+  {
+    "id": "links.heading",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "12"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"below\")"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Links.\n\nThe [label text](https://example.org/genus) is inline.\n\nThe [named form][table] is a reference, and [](empty) has no text.\n\nThe file is [the lemma](linked.md) and the heading is [below](#sec-target).\n\nx\n\ngenus\n\n[table]: https://example.org/table\n"
+    }
+  },
+  {
+    "id": "links.tooltip",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "12"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"label text\")"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "Fetching link preview…"
+    }
+  },
+  {
+    "id": "links.key-address",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "12"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 13,
+        "column": 10
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+c"
+      },
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+k"
+      }
+    ],
+    "expect": {
+      "source": "Links.\n\nThe [label text](https://example.org/genus) is inline.\n\nThe [named form][table] is a reference, and [](empty) has no text.\n\nThe file is [the lemma](linked.md) and the heading is [below](#sec-target).\n\n# Target {#sec-target}\n\n[genus](https://example.org/table)\n\n[table]: https://example.org/table\n"
+    }
+  },
+  {
+    "id": "links.key-no-address",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "12"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+c"
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+k"
+      }
+    ],
+    "expect": {
+      "source": "Links.\n\nThe [label text](https://example.org/genus) is inline.\n\nThe [named form][table] is a reference, and [](empty) has no text.\n\nThe file is [the lemma](linked.md) and the heading is [below](#sec-target).\n\n# Target {#sec-target}\n\n[genus]()\n\n[table]: https://example.org/table\n"
+    }
+  },
+  {
+    "id": "links.file",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "12"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"the lemma\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "linked.md"
+    }
+  },
+  {
+    "id": "links.file-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "12"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 7,
+        "column": 16
+      },
+      {
+        "do": "key",
+        "key": "F12"
+      }
+    ],
+    "expect": {
+      "opened": "linked.md"
+    }
+  },
+  {
+    "id": "spans.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "13"
+    },
+    "text": "spans.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "A short phrase in a line."
+        }
+      ],
+      "hides": [
+        {
+          "text": "{.term}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "spans.caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "13"
+    },
+    "text": "spans.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 3
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "[short phrase]{.term}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "spans.off",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "13"
+    },
+    "text": "spans.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "display.renderEmphasis": false
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "[short phrase]{.term}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "footnotes.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "14"
+    },
+    "text": "footnotes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".footnote-ref-label:has-text(\"one\")"
+        },
+        {
+          "css": ".footnote-ref-label:has-text(\"none\")"
+        },
+        {
+          "css": ".cm-footnote-body:has-text(\"The proof is short.\")"
+        },
+        {
+          "text": "Set here"
+        }
+      ],
+      "hides": [
+        {
+          "text": "[^one]"
+        },
+        {
+          "text": "[^none]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "footnotes.caret",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "14"
+    },
+    "text": "footnotes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 8
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "[^one] and a gap"
+        }
+      ],
+      "hides": [
+        {
+          "text": "[^none]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "footnotes.tooltip",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "14"
+    },
+    "text": "footnotes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".footnote-ref-label:has-text(\"one\")"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "The proof is short.",
+      "shows": [
+        {
+          "role": "button",
+          "name": "Edit"
+        }
+      ]
+    }
+  },
+  {
+    "id": "footnotes.tooltip-missing",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "14"
+    },
+    "text": "footnotes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".footnote-ref-label:has-text(\"none\")"
+        }
+      }
+    ],
+    "expect": {
+      "tooltip": "No footnote text found.",
+      "hides": [
+        {
+          "role": "button",
+          "name": "Edit"
+        }
+      ]
+    }
+  },
+  {
+    "id": "footnotes.edit",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "14"
+    },
+    "text": "footnotes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".footnote-ref-label:has-text(\"one\")"
+        }
+      },
+      {
+        "do": "click",
+        "target": {
+          "role": "button",
+          "name": "Edit"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "[^one]: The proof is short."
+        }
+      ]
+    }
+  },
+  {
+    "id": "footnotes.mod-click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "14"
+    },
+    "text": "footnotes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".footnote-ref-label:has-text(\"one\")"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "[^one]: The proof is short."
+        }
+      ]
+    }
+  },
+  {
+    "id": "footnotes.gutter",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "14"
+    },
+    "text": "footnotes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-footnote-gutter [title=\"Go to footnote reference\"]"
+        }
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "Footnotes.\n\nA claimx and a gap[^none] and an inline^[Set here] note.\n\n[^one]: The proof is short.\n\nAfter the note.\n"
+    }
+  },
+  {
+    "id": "tags.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "15"
+    },
+    "text": "tags.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-zkn-tag-lattice:has-text(\"lattice\")"
+        },
+        {
+          "css": ".cm-zkn-tag:has-text(\"sub-genus\")"
+        },
+        {
+          "text": "##sub-genus#"
+        },
+        {
+          "text": "x#fibre"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-zkn-tag:has-text(\"fibre\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "comments.rendered",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "16"
+    },
+    "text": "comments.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "<!-- a comment block -->"
+        },
+        {
+          "text": "<!-- note -->"
+        },
+        {
+          "css": ".code-block-line-background"
+        },
+        {
+          "css": ".inline-code-background"
+        }
+      ]
+    }
+  },
+  {
+    "id": "folding.heading",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "20"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 3
+      },
+      {
+        "do": "key",
+        "key": "Control+Shift+BracketLeft"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-foldPlaceholder"
+        },
+        {
+          "text": "Setext first"
+        }
+      ],
+      "hides": [
+        {
+          "text": "Below one."
+        },
+        {
+          "text": "Two ##"
+        }
+      ]
+    }
+  },
+  {
+    "id": "folding.unfold-key",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "20"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 3
+      },
+      {
+        "do": "key",
+        "key": "Control+Shift+BracketLeft"
+      },
+      {
+        "do": "key",
+        "key": "Control+Shift+BracketRight"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "Below one."
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-foldPlaceholder"
+        }
+      ]
+    }
+  },
+  {
+    "id": "folding.placeholder-click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "20"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 3
+      },
+      {
+        "do": "key",
+        "key": "Control+Shift+BracketLeft"
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-foldPlaceholder"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "Below one."
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-foldPlaceholder"
+        }
+      ]
+    }
+  },
+  {
+    "id": "folding.gutter-click",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "20"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "hover",
+        "target": {
+          "css": ".cm-foldGutter"
+        }
+      },
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-foldGutter .cm-gutterElement:has-text(\"⌄\")"
+        }
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-foldPlaceholder"
+        }
+      ],
+      "hides": [
+        {
+          "text": "Below one."
+        }
+      ]
+    }
+  },
+  {
+    "id": "folding.setext",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "20"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 9,
+        "column": 3
+      },
+      {
+        "do": "key",
+        "key": "Control+Shift+BracketLeft"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-foldPlaceholder"
+        },
+        {
+          "text": "Below one."
+        }
+      ],
+      "hides": [
+        {
+          "text": "============"
+        },
+        {
+          "text": "Setext second"
+        },
+        {
+          "text": "Three"
+        }
+      ]
+    }
+  },
+  {
+    "id": "folding.all",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "20"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "key",
+        "key": "Control+Alt+BracketLeft"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-foldPlaceholder"
+        }
+      ],
+      "hides": [
+        {
+          "text": "Below one."
+        }
+      ]
+    }
+  },
+  {
+    "id": "folding.unfold-all",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "20"
+    },
+    "text": "headings.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "key",
+        "key": "Control+Alt+BracketLeft"
+      },
+      {
+        "do": "key",
+        "key": "Control+Alt+BracketRight"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "Below one."
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-foldPlaceholder"
+        }
+      ]
+    }
+  },
+  {
+    "id": "folding.list",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "20"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 4,
+        "column": 3
+      },
+      {
+        "do": "key",
+        "key": "Control+Shift+BracketLeft"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-foldPlaceholder"
+        }
+      ],
+      "hides": [
+        {
+          "text": "nested item"
+        }
+      ]
+    }
+  },
+  {
+    "id": "folding.quote",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "20"
+    },
+    "text": "quotes.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 3
+      },
+      {
+        "do": "key",
+        "key": "Control+Shift+BracketLeft"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-foldPlaceholder"
+        }
+      ],
+      "hides": [
+        {
+          "text": "continued line"
+        },
+        {
+          "text": "Nested level"
+        }
+      ]
+    }
+  },
+  {
+    "id": "folding.code",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "20"
+    },
+    "text": "code.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 5,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Control+Shift+BracketLeft"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-foldPlaceholder"
+        }
+      ],
+      "hides": [
+        {
+          "text": "x = 1"
+        }
+      ]
+    }
+  },
+  {
+    "id": "whitespace.off",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "21"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "hides": [
+        {
+          "css": ".cm-pilcrow"
+        },
+        {
+          "css": ".cm-highlightSpace"
+        }
+      ]
+    }
+  },
+  {
+    "id": "whitespace.on",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "21"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "editor.showWhitespace": true
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-line:has-text(\"forms\") .cm-pilcrow"
+        },
+        {
+          "css": ".cm-highlightSpace"
+        }
+      ]
+    }
+  },
+  {
+    "id": "line-numbers.off",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "22"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "hides": [
+        {
+          "css": ".cm-lineNumbers"
+        }
+      ]
+    }
+  },
+  {
+    "id": "line-numbers.on",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "22"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "editor.showMarkdownLineNumbers": true
+    },
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-lineNumbers .cm-gutterElement:has-text(\"11\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "modes.typewriter",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "23"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+Alt+t"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".typewriter-active-line:has-text(\"heavy\")"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".typewriter-active-line:has-text(\"genus\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "modes.muted-lines",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "23"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+j"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-line.muted:has-text(\"struck\")"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".cm-line.muted:has-text(\"heavy\")"
+        }
+      ]
+    }
+  },
+  {
+    "id": "modes.muted-lines-off",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "23"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "settings": {
+      "muteLines": false
+    },
+    "steps": [
+      {
+        "do": "caret",
+        "line": 3,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+j"
+      }
+    ],
+    "expect": {
+      "hides": [
+        {
+          "css": ".cm-line.muted"
+        }
+      ]
+    }
+  },
+  {
+    "id": "modes.readability",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "23"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": "[title=\"Readability mode (dale-chall)\"]"
+        }
+      },
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 6
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-line [class*=\"cm-readability-\"]"
+        }
+      ]
+    }
+  },
+  {
+    "id": "menu.word",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Add to prose completion dictionary",
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
+    },
+    "cards": {
+      "requirement": "FR-081",
+      "expect": {
+        "menu": [
+          "Bold",
+          "Italic",
+          "Link",
+          "Bullet list",
+          "Numbered list",
+          "Task list",
+          "Block quote",
+          "Table",
+          "Cut",
+          "Copy",
+          "Copy as HTML",
+          "Paste",
+          "Paste without style",
+          "Select all",
+          "Transform"
+        ]
+      }
+    }
+  },
+  {
+    "id": "menu.selection",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 11,
+        "column": 1
+      },
+      {
+        "do": "key",
+        "key": "Shift+End"
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Annotate for AI…",
+        "Add to prose completion dictionary",
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
+    },
+    "cards": {
+      "requirement": "FR-081",
+      "expect": {
+        "menu": [
+          "Bold",
+          "Italic",
+          "Link",
+          "Bullet list",
+          "Numbered list",
+          "Task list",
+          "Block quote",
+          "Table",
+          "Cut",
+          "Copy",
+          "Copy as HTML",
+          "Paste",
+          "Paste without style",
+          "Select all",
+          "Transform"
+        ]
+      }
+    }
+  },
+  {
+    "id": "menu.table-sizes",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Table"
+      }
+    ],
+    "expect": {
+      "menu": [
+        "2 rows × 2 columns",
+        "2 rows × 3 columns",
+        "2 rows × 4 columns",
+        "3 rows × 2 columns",
+        "3 rows × 3 columns",
+        "3 rows × 4 columns",
+        "4 rows × 2 columns",
+        "4 rows × 3 columns",
+        "4 rows × 4 columns"
+      ]
+    }
+  },
+  {
+    "id": "menu.transform",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      }
+    ],
+    "expect": {
+      "menu": [
+        "Zap gremlins",
+        "Strip duplicate spaces",
+        "Italics to quotes",
+        "Quotes to italics",
+        "Remove excess line breaks",
+        "Straighten quotes",
+        "Convert quotes to Magic Quotes",
+        "Ensure double quotes",
+        "Double quotes to single",
+        "Single quotes to double",
+        "Emdash — Add spaces around",
+        "Emdash — Remove spaces around",
+        "To sentence case",
+        "To title case"
+      ]
+    }
+  },
+  {
+    "id": "menu.bold",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Bold"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n**genus**\n"
+    }
+  },
+  {
+    "id": "menu.italic",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Italic"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n_genus_\n"
+    }
+  },
+  {
+    "id": "menu.bullet-list",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Bullet list"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n* genus\n"
+    }
+  },
+  {
+    "id": "menu.numbered-list",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Numbered list"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n1. genus\n"
+    }
+  },
+  {
+    "id": "menu.task-list",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Task list"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n- [ ] genus\n"
+    }
+  },
+  {
+    "id": "menu.block-quote",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Block quote"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n> genus\n"
+    }
+  },
+  {
+    "id": "menu.bullet-list-on-list",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "lists.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "ordered item"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Bullet list"
+      }
+    ],
+    "expect": {
+      "source": "Lists.\n\n- minus item\n- second item\n    - nested item\n\n+ plus item\n\n* star item\n\n* 1. ordered item\n2. next item\n\n- [ ] open task\n- [x] done task\n- [X] capital task\n\nParagraph\n- not a list\n\ngenus\n"
+    }
+  },
+  {
+    "id": "menu.title-case",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Transform"
+      },
+      {
+        "do": "choose",
+        "item": "To title case"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\nGenus\n"
+    }
+  },
+  {
+    "id": "menu.table",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Table"
+      },
+      {
+        "do": "choose",
+        "item": "2 rows × 2 columns"
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "css": ".cm-table-editor-widget-wrapper td"
+        }
+      ],
+      "hides": [
+        {
+          "text": "genus"
+        }
+      ]
+    }
+  },
+  {
+    "id": "menu.copy",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Copy"
+      }
+    ],
+    "expect": {
+      "clipboard": "genus",
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\ngenus\n"
+    }
+  },
+  {
+    "id": "menu.cut",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Cut"
+      }
+    ],
+    "expect": {
+      "clipboard": "genus",
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\n\n"
+    }
+  },
+  {
+    "id": "menu.paste",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Copy"
+      },
+      {
+        "do": "caret",
+        "line": 1,
+        "column": 1
+      },
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "literal"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Paste"
+      }
+    ],
+    "expect": {
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA genus *a**b* stays.\n\ngenus\n"
+    }
+  },
+  {
+    "id": "menu.select-all",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "24"
+    },
+    "text": "emphasis.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "context-menu",
+        "target": {
+          "text": "genus"
+        }
+      },
+      {
+        "do": "choose",
+        "item": "Select all"
+      },
+      {
+        "do": "type",
+        "text": "x"
+      }
+    ],
+    "expect": {
+      "source": "x"
+    }
+  },
+  {
+    "id": "links.web",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "12"
+    },
+    "text": "links.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "mod-click",
+        "target": {
+          "css": ".cm-preview-link:has-text(\"label text\")"
+        }
+      }
+    ],
+    "expect": {
+      "opened": "https://example.org/genus"
+    }
+  }
+]
