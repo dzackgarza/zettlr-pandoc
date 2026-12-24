@@ -255,9 +255,11 @@ describe("packaged app: an HTML export typesets its math", function () {
     await editorPage.locator(LAUNCHER).waitFor({ state: "detached", timeout: 10_000 });
 
     // The export is done when its task is a finished row of the task list.
+    // The HTML export of the test before left the first such row.
     await editorPage.locator(`${STATUSBAR} [data-statusbar-item="tasks"]`).click();
     await editorPage
       .locator("#lrt-wrapper .lrt.interactable", { hasText: "genus.md has been exported" })
+      .nth(1)
       .waitFor({ state: "visible", timeout: 60_000 });
     await editorPage.keyboard.press("Escape");
     assert.equal(existsSync(exported), true, "the document was exported to a deck");
