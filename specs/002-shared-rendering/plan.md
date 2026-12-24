@@ -132,14 +132,14 @@ math-flashcards
 
 ## Rules for each task
 
-1. This repository and the card app each have their own task list, and a task is one commit in one repository. The tasks of the card app are T121 to T161 of its [task list](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md), with milestones 1.0 to 1.7. Card milestone 1.0 is the work of its issue 13 and uses the package as it is now. From 1.1 on, card milestone 1.n uses the package as Zettlr milestone 1.n leaves it. The card app links the package from this checkout, `just install` updates that link (`bun update`, justfile of the card app :77), and the host has no optional member. A new member here thus stops the type check of an undelivered card milestone. For this reason each task that adds the first members of a milestone needs the task that takes the result of the card milestone before it.
+1. This repository and the card app each have their own task list, and a task is one commit in one repository. The tasks of the card app are T121 to T161 of its [task list](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md), with milestones 1.0 to 1.7. Card milestone 1.0 is the work of its issue 13 and uses the package as it is now. From 1.1 on, card milestone 1.n uses the package as Zettlr milestone 1.n leaves it. The card app links the package from this checkout, `just install` updates that link (`bun update`, justfile of the card app :77), and the host has no optional member. A new member here thus stops the type check of an undelivered card milestone. For this reason each task that adds the first members of a milestone needs the task that takes the result of the card milestone before it. A card task that installs a package renews the link too, so it comes after the task that updates the dependency on the package in the same milestone. The card app installs the package as a copy (`--backend=copyfile`), so an edit in this checkout does not reach it before that.
 2. In each milestone the card app updates its dependency on the package in one task, and that task gives every host member that the milestone added. Logic that a card task needs before that task moves into a package in an earlier Zettlr milestone.
 3. A renderer that moves is composed in `markdownEditor()` and leaves the list of ME in the same commit. There is one implementation at each point. The option `renderers` goes in T054, when its list is empty.
 4. Until T140 the card app shows its `tikzcd` figures with the widget of its issue 13, and `previewSuppression` keeps the renderers of the package out of those ranges. So no diagram shows twice.
 5. The expected results of the comparison set come from Zettlr at `4080d325fa4e130389bb30911b8ce03689a26052`. A task does not change them. Where the assembled app at that revision shows something that a contract does not say, T001, T002 or T055 completes the contract.
 6. The tests in the column "Acceptance" are fixed before the work on the task. A name with "(new)" does not exist now. All others exist.
 7. The acceptance of a task here runs by `just test-file` and `just test-e2e-file`. The acceptance of a milestone is `just test-e2e`, which the workflow `check.yml` runs in four parts at the push of the milestone; its result is the record of the milestone. Each milestone of the card app has a delivery run of its own. That run ends with `just install`, and its result is the record of that milestone.
-8. A task that does not land in its hours returns to planning. The hours of T001 and T002 have no measured basis, because the number of cases is not known before the work.
+8. A task that does not land in its hours returns to planning. The hours of T001, T002 and T121 have no measured basis: the number of cases is not known before the work, and the browser scenarios of T121 have not run.
 9. A construct comes to the cards in one milestone, and some of its gestures come later: the Mod-click with T037, the text menu and the command keys with T050. The [specification of the card app](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/spec.md), "Cases of the comparison set", says for each contract section and each gesture which card task runs its cases.
 
 ## Order of work
@@ -178,8 +178,8 @@ math-flashcards
 | T012 | 3 | Reference data field and definition badges; `documents.references`, `references.showUses`. | T009, T010, T058 | editor-reference-badges, editor-incremental-rendering |
 | T013 | 3 | Label creation, label item, equation menu; `references.createLabel`. The collision check uses the index. | T005, T012 | reference-create-label-confirm, reference-create-label-equation; e2e editor-context-menu |
 | T014 | 4 | Attributes, divs, spans and the front-matter card. | T004, T009, T013 | editor-pandoc-div-widget, editor-pandoc-div-multiline-citation, editor-pandoc-span-attributes, editor-pandoc-attributes, editor-yaml-frontmatter-widget; e2e titled-fenced-divs, yaml-frontmatter-card |
-| T015 | 4 | Folding, contents field, footnote gutter and background, line numbers, whitespace, typewriter, muted lines, readability, tag classes, highlighted ranges. | T009 | editor-heading-folding, editor-footnote-background, editor-line-number-gutter, move-section; e2e distraction-free-restart; editor-view-modes.spec.ts (new), editor-tag-classes.spec.ts (new) |
-| T016 | 3 | `PE/view-mode.ts`: mode functions, their keys, texts of the two controls. A toggle of readability redraws the marks. | T015 | editor-view-modes; e2e window-statusbar |
+| T015 | 4 | Folding, contents field, footnote gutter and background, line numbers, whitespace, typewriter, muted lines, readability, tag classes, highlighted ranges. | T009, T058 | editor-heading-folding, editor-footnote-background, editor-line-number-gutter, move-section; e2e distraction-free-restart; editor-view-modes.spec.ts (new), editor-tag-classes.spec.ts (new) |
+| T016 | 3 | `PE/view-mode.ts`: mode functions, their keys, texts of the two controls. A toggle of readability redraws the marks. | T015, T058 | editor-view-modes; e2e window-statusbar |
 | T018 | 2 | Mermaid with the dark value of the view. | T009 | editor-mermaid-widget.spec.ts (new) |
 
 ### Milestone 1.3. Links, images and read-only fields in the package
@@ -290,8 +290,8 @@ The [specification](https://github.com/dzackgarza/math-flashcards/blob/main/spec
 | 1.1 | Cards use the host and the settings of Zettlr | 11 | T058 |
 | 1.2 | Document structure, labels and view modes on cards | 15 | T059 |
 | 1.3 | Links, images and Study | 14 | T060 |
-| 1.4 | Figures inside the field, and the preview pane | 20 | T061 |
-| 1.5 | Citations, references, wikilinks and frames on cards | 25 | T062 |
+| 1.4 | Figures inside the field, and the preview pane | 24 | T061 |
+| 1.5 | Citations, references, wikilinks and frames on cards | 21 | T062 |
 | 1.6 | Rename and checks on cards | 19 | T063 |
 | 1.7 | Tables and menus on cards, installed | 17 | T064 |
 
@@ -326,6 +326,7 @@ Each entry gives a capability that a task uses, and what provides it. The column
 | T137 | A long-lived process of the backend | Present: `backend.py study-host` |
 | T141 | One compile of a text with no new file in the store | Same task: action `preview-diagram` over the renderer of T132 |
 | T143 | The citation formatter | T032, through T136 |
+| T143 | The host members of milestone 1.4, because the installation of the formatter also renews the link to the package | T139 |
 | T151 | An undo over several decks | Present: the plan and undo of `MF/src/organize.tsx`, action `organize` |
 | T161 | The installation of a release | Present: recipe `install` |
 
