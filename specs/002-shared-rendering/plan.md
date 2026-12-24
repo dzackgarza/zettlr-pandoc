@@ -148,14 +148,14 @@ math-flashcards
 
 **Deliverable**: `markdownEditor` of the package takes a host and the settings of Zettlr as required arguments, and Zettlr runs on it with no visible change.
 
-**Inspect**: Run `just test-e2e-file e2e/comparison-text-and-tables.spec.ts` and `just test-e2e-file e2e/editor-theme-mode.spec.ts`. Then change one rendering preference in Zettlr and see the construct change.
+**Inspect**: Run `just test-e2e-file` on `e2e/comparison-text-and-tables.spec.ts`, `e2e/comparison-tables.spec.ts`, `e2e/comparison-menu.spec.ts` and `e2e/editor-theme-mode.spec.ts`. Then change one rendering preference in Zettlr and see the construct change.
 
 **Acceptance**: `just test-e2e`. **Budget**: 29 hours.
 
 | Task | Hours | Work | Needs | Acceptance |
 | --- | --- | --- | --- | --- |
-| T001 | 4 | Comparison set: form, check, interpreter `e2e/support/comparison.ts`, texts and cases of contracts/text-and-tables.md. Expected results come from the application at the reference revision. | - | comparison-set.spec.ts (new), the schema check of the set; e2e comparison-text-and-tables (new) |
-| T002 | 4 | Texts and cases of contracts/blocks.md and contracts/links.md, with the open points of the three contracts. | T001 | e2e comparison-blocks (new), comparison-links (new) |
+| T001 | 4 | Comparison set: form, check, interpreter `e2e/support/comparison.ts`, texts and cases of contracts/text-and-tables.md. Expected results come from the application at the reference revision. | - | comparison-set.spec.ts (new), the schema check of the set; e2e comparison-text-and-tables (new), comparison-tables (new), comparison-menu (new) |
+| T002 | 4 | Texts and cases of contracts/blocks.md and contracts/links.md, with the open points of the three contracts. | T001 | e2e comparison-blocks (new), comparison-links (new), comparison-diagrams (new) |
 | T003 | 3 | `markdown-utils` (without `plain-link-highlighter`), `parse-pandoc-attributes`, `raw-latex-block`, `sanitize-html`, `css-safe-string`, `shorten-url-visually` and `sha256` move into PE. `md2html` gets its mathematics as an argument. | - | editor-math-environments, nested-inlines, editor-latex-delimiters, mathtex-to-html |
 | T004 | 4 | Reference types and logic, `pandoc-div-model`, `resolve-references`, `wikilink-target`, `unrendered-preview`, citation, review and annotation types, TikZ source blocks and types move into PE. The whole of `wikilink-resolution` moves too (`WikilinkIndex`, `fragmentHeadingIndex`), with `hasMarkdownExt`; its path functions come from `path-browserify`, so it runs in a web view. The packing script of tikz-render packs what the archive needs. | T003 | extract-references, resolve-references, wikilink-resolution, wikilink-export, pandoc-quick-reference-lst, tikz-live-preview |
 | T065 | 1 | Card milestone 1.0 is delivered: [milestone 1.0](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app, which delivers its [issue 13](https://github.com/dzackgarza/math-flashcards/issues/13). | - | The commit of card milestone 1.0 is on `main` of the card app, and the record of its `just install` shows that it passed. |

@@ -8,13 +8,13 @@ The plan is [plan.md](plan.md). PE is `packages/pandoc-editor/src` and ME is `so
 
 Deliverable: `markdownEditor` of the package takes a host and the settings of Zettlr as required arguments, and Zettlr runs on it with no visible change.
 
-Inspect: Run `just test-e2e-file e2e/comparison-text-and-tables.spec.ts` and `just test-e2e-file e2e/editor-theme-mode.spec.ts`. Then change one rendering preference in Zettlr and see the construct change.
+Inspect: Run `just test-e2e-file` on `e2e/comparison-text-and-tables.spec.ts`, `e2e/comparison-tables.spec.ts`, `e2e/comparison-menu.spec.ts` and `e2e/editor-theme-mode.spec.ts`. Then change one rendering preference in Zettlr and see the construct change.
 
 Acceptance: `just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 29 hours.
 
 ### Unit 1: T001
 
-Paths: packages/pandoc-editor/comparison/**, e2e/comparison-text-and-tables.spec.ts, e2e/support/comparison.ts, test/**
+Paths: packages/pandoc-editor/comparison/**, e2e/comparison-text-and-tables.spec.ts, e2e/comparison-tables.spec.ts, e2e/comparison-menu.spec.ts, e2e/support/comparison.ts, test/**
 
 Focused preparation: just test-prepare desktop
 
@@ -27,11 +27,11 @@ Budget: 4h
     evidence = {"set":"just test-file test/comparison-set.spec.ts: 7 of 7 pass","app":"just test-file e2e/comparison-text-and-tables.spec.ts on the packaged app: 159 of 159 pass in 53.7 s"}
     goals = []
     description = "Comparison set: form, check, interpreter `e2e/support/comparison.ts`, texts and cases of contracts/text-and-tables.md. Expected results come from the application at the reference revision."
-    acceptance = "test/comparison-set.spec.ts (new), the schema check of the set; e2e comparison-text-and-tables (new)"
+    acceptance = "test/comparison-set.spec.ts (new), the schema check of the set; e2e comparison-text-and-tables (new), comparison-tables (new), comparison-menu (new)"
 
 ### Unit 2: T002
 
-Paths: packages/pandoc-editor/comparison/**, e2e/comparison-blocks.spec.ts, e2e/comparison-links.spec.ts
+Paths: packages/pandoc-editor/comparison/**, e2e/comparison-blocks.spec.ts, e2e/comparison-links.spec.ts, e2e/comparison-diagrams.spec.ts
 
 Focused preparation: just test-prepare desktop
 
