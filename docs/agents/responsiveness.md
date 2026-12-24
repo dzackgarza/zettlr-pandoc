@@ -72,7 +72,8 @@ of an isolated instance are in the first comment of #132.
   `test/editor-reference-badges.spec.ts`.
 - **An equal value causes no transaction.** `setWorkspaceReferences`,
   `setWikilinkResolutions`, `setCompletionDatabase`, the collaboration session
-  store and `modeSwitcher` (`renderers/index.ts`) dispatch or reconfigure only
+  store and `switchedRenderers` (`packages/pandoc-editor/src/renderers/index.ts`)
+  dispatch or reconfigure only
   for a changed value. A `Compartment.reconfigure` makes the view draw its
   content again. `configField` keeps its object for a configuration update
   with equal values, so a renderer can compare the field by identity in

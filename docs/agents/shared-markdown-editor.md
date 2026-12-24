@@ -6,9 +6,11 @@ imports no application modules. The factory requires a host (`EditorHost`,
 `packages/pandoc-editor/src/host.ts`), and each service of it is required: texts and
 failures (`ui`), context menus (`menus.show`) and mathematics (`math`). The host of
 Zettlr is `source/common/modules/markdown-editor/zettlr-host.ts`. An editor without a
-host, or with two, raises an error. Proof: `test/host-services.spec.ts`. Zettlr also
-gives its preview configuration and the ranges that must remain source text. Zettlr adds document-specific renderers
-through its renderer collection. See `packages/pandoc-editor/README.md`.
+host, or with two, raises an error. Proof: `test/host-services.spec.ts`. The
+factory also requires the settings of the editor and its view mode, and one field of
+the package (`renderingField`) holds the rendering configuration that comes from them.
+Zettlr gives the ranges that must remain source text, and adds the renderers that are
+not in the package through `hostRenderers`. See `packages/pandoc-editor/README.md`.
 
 A fenced div that the author did not close goes to the end of its
 container, as Pandoc reads it. It is a state of the document: its source
