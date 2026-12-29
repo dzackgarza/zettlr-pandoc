@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo="${1:?usage: zettlr-pandoc-source-fingerprint <repo>}"
 
-for required_command in cut git sha256sum sort; do
+for required_command in cut git sha256sum sort xargs; do
   if ! command -v "$required_command" >/dev/null 2>&1; then
     printf 'Required command is unavailable: %s\n' "$required_command" >&2
     exit 1
@@ -33,5 +33,5 @@ excludes=(
 git -C "$repo" ls-files --cached --others --exclude-standard -z -- . "${excludes[@]}" |
   LC_ALL=C sort -zu |
   (cd -- "$repo" && while IFS= read -r -d '' file; do
-    if [[ -f "$file" ]]; then sha256sum --zero -- "$file"; fi
-  done) | sha256sum | cut -d' ' -f1
+    if [[ -f "$file" ]]; then printf '%s\0' "$file"; fi
+  done | xargs -0 -r sha256sum --zero --) | sha256sum | cut -d' ' -f1

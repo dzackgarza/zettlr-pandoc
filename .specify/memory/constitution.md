@@ -111,10 +111,12 @@ These apply the global defaults in [SK] to this repository.
 - **E2. Feedback loop.** `specs/000-feedback-loop/spec.md` is the one
   specification of the development feedback loop and its timing; no other spec
   states timing.
-- **E3. Preparation is explicit.** Installs and builds run only through
-  `just test-prepare dependencies|desktop`; focused tests never install or
-  build [E2E]. Dependencies are installed with the bun that `package.json`
-  declares, not the system bun [AG Traps].
+- **E3. Desktop tests prepare their package automatically.** After workstation
+  preflight, the desktop runner uses the build verifier to refresh a missing
+  or stale package before starting the test clock. Isolated lanes use
+  `just test-prepare desktop` for explicit preparation. Dependency installation
+  stays explicit through `just test-prepare dependencies` with the Bun version
+  declared in `package.json` [AG Traps].
 - **E4. Formatting.** Code files a commit changes are formatted with the global
   Biome configuration, file by file, never Markdown [AG Traps].
 

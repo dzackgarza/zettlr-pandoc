@@ -13,7 +13,8 @@ JUnit are under `.git/ai-review-ci/test-focus/<run>/`.
 Repair and acceptance use the existing owners:
 
 - `just test-prepare dependencies|desktop` explicitly prepares required inputs.
-  Focused tests perform no install or build. They retain the dev-server guard.
+  The workstation desktop runner prepares its package automatically.
+  Focused tests retain the dev-server guard.
 - `just test-file FILE [TEST_NAME]` uses the installed shared runner for unit
   tests and the existing native lanes for assembled-app tests. A case is one
   literal full title; an absent match fails. The default focused process bound
@@ -22,7 +23,7 @@ Repair and acceptance use the existing owners:
   contributor metadata and test tooling. Staging or committing identical input
   bytes preserves validity. Packaged `HELP.md` remains an application input.
 - The existing build verifier records artifact bytes only after a successful
-  verified build. Focused E2E rejects missing, changed, or stale artifacts with
+  verified build. Isolated E2E rejects missing, changed, or stale artifacts with
   an explicit preparation command. A metadata commit does not require a build.
 - Checkpoint recipes delegate central syntax checks; the shared Git hook retains
   its documented fork exemption. Production packaging, source
@@ -122,7 +123,7 @@ native runner and its children also end when the invoking `just` is killed.
   with `.only`, with a skipped test, with a test without a body or with no
   test fails, and so does a file name that names no file. Proof of these
   rules: `test/e2e-run-lanes.spec.ts`.
-- `just test-e2e` and `just test-file e2e/<spec> [TEST_NAME]` run the specs of `e2e/`.
+- `just test-e2e` and `just test-file e2e/<spec> [TEST_NAME]` run isolated specs outside `e2e/desktop/`.
   Prepare the package explicitly with `just test-prepare desktop`. Test
   recipes verify its current-source and artifact-byte receipts and fail with
   that preparation command when either differs. They perform no install or
@@ -155,10 +156,14 @@ native runner and its children also end when the invoking `just` is killed.
   of a hosted run (46 s), and more than one start of the packaged app. A
   suite whose test or hook starts the app more than one time sets its limit
   from those starts (`2 * startDeadline({}) + 60_000`); no suite sets a
-  larger number without that reason (#70). `test-e2e-desktop` verifies the
-  explicitly prepared package, so the boot script of the installed launcher
-  starts the current build and does not package it in a test
-  (`e2e/desktop/installed-launcher-delivery.spec.ts`).
+  larger number without that reason (#70). `test-e2e-desktop` shares the
+  launcher lock during preflight and package preparation. It runs the desktop
+  preflight under direnv, then `verify-build.py --if-stale` in local package
+  mode. Forge stages Electron in a temporary directory under the Electron
+  package cache so a small system temp filesystem can still run the tests.
+  A source change during compilation invalidates the result. The verifier
+  rebuilds once from the new inputs and refuses a second unstable result.
+  A failed preflight or compilation stops the command before tests start.
 - **A start has no WebGL without `softwareWebGL`.** A start of the harness
   turns hardware acceleration off. The start option `softwareWebGL`
   (`LaunchOptions`) gives the windows of one start the contexts of

@@ -284,7 +284,7 @@ def verify_artifact(head: str, build_out: str = "", build_err: str = "") -> None
     print(f"[verify-build] OK: app.asar is built from {head} and is {size_mb} MB")
 
 
-def build_and_verify() -> None:
+def build_and_verify() -> bool:
     local_package = os.environ.get("ZETTLR_LOCAL_PACKAGE") == "1"
     profile = "local unminified package" if local_package else "production build"
     print(f"[verify-build] running {profile} (timeout {BUILD_TIMEOUT_S}s)...")
@@ -296,13 +296,15 @@ def build_and_verify() -> None:
     ARTIFACT_DIGEST.unlink(missing_ok=True)
     start = time.time_ns()
 
-    returncode, build_tail = run_build_streaming(
-        {
-            **os.environ,
-            "CI": "1",
-            "ZETTLR_ELECTRON_ZIP_DIR": str(electron_zip_dir),
-        }
-    )
+    with tempfile.TemporaryDirectory(prefix="build-", dir=electron_zip_dir) as staging:
+        returncode, build_tail = run_build_streaming(
+            {
+                **os.environ,
+                "CI": "1",
+                "TMPDIR": staging,
+                "ZETTLR_ELECTRON_ZIP_DIR": str(electron_zip_dir),
+            }
+        )
 
     if returncode != 0:
         fail(exit_cause(returncode), build_tail)
@@ -316,12 +318,11 @@ def build_and_verify() -> None:
 
     verify_artifact(head, build_tail)
     if source_fingerprint() != fingerprint:
-        fail(
-            "application inputs changed during preparation; rerun: just test-prepare desktop"
-        )
+        return False
     ARTIFACT_DIGEST.write_text(artifact_digest() + "\n")
     STAMP.write_text(fingerprint + "\n")
     print(f"[verify-build] wrote source fingerprint to {STAMP}")
+    return True
 
 
 def main() -> None:
@@ -353,7 +354,13 @@ def main() -> None:
     if args.if_stale and current_artifact():
         print(f"[verify-build] reusing current verified package: {ASAR}")
         return
-    build_and_verify()
+    if build_and_verify():
+        return
+    if args.if_stale:
+        print("[verify-build] Application inputs changed. Rebuilding once from the new inputs.", flush=True)
+        if build_and_verify():
+            return
+    fail("application inputs changed during preparation; the package was not stamped")
 
 
 if __name__ == "__main__":

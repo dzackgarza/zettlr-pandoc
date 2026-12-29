@@ -242,12 +242,18 @@ test-e2e-core: _verified-package
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
     @{{e2e_lanes}} {{replace_regex(e2e_core, '([a-z0-9-]+)', 'e2e/$1.spec.ts')}}
 
-[doc("Run the prepared workstation desktop milestone, or one literal file and optional exact case.")]
+[doc("Check the workstation, refresh a stale desktop package, then run the selected desktop tests.")]
 [private]
-test-e2e-desktop file="" test_name="": _verified-package
+test-e2e-desktop file="" test_name="":
     #!/usr/bin/env bash
     set -euo pipefail
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
+    mkdir -p "$HOME/.cache"
+    exec 9>"$HOME/.cache/zettlr-pandoc-launch.lock"
+    flock -w 660 9
+    direnv exec "$HOME" ./node_modules/.bin/tsx scripts/desktop/preflight.ts
+    ZETTLR_LOCAL_PACKAGE=1 python3 "{{justfile_directory()}}/scripts/verify-build.py" --if-stale
+    exec 9>&-
     if [[ -z {{quote(file)}} ]]; then exec {{bun}} run test:e2e:desktop; fi
     args=(--runner mocha --file {{quote(file)}} --node-import tsx)
     if [[ -n {{quote(test_name)}} ]]; then args+=(--case {{quote(test_name)}}); fi

@@ -153,16 +153,15 @@ full test title. It retains complete output and native test results, with a
 Paths under `e2e/` use the existing isolated assembled-app lanes; paths under
 `e2e/desktop/` use the workstation desktop runner.
 
-Before assembled-app tests, run `just test-prepare desktop` once when application
-inputs change. A focused test verifies the prepared package and never installs
-dependencies or builds it. Source edits or changed package bytes require
-preparation; staging, commits of unchanged application inputs, contributor docs,
-and test-tooling changes preserve the package. `just verify-build-only` checks
-that same current-source and artifact-byte receipt.
+For `e2e/desktop/`, the runner checks the workstation environment, then builds
+only if the package is missing or its source or artifact bytes have changed.
+Preparation runs before the test timeout. The isolated `e2e/` lanes still use
+`just test-prepare desktop` after application changes. `just verify-build-only`
+checks both receipts without building.
 
 The complete suites, production build, and typechecks remain CI acceptance.
 `just test-e2e-desktop` is the explicit installed-launcher milestone on a
-workstation after preparation. `just test-commit` and `just test-push` delegate
+workstation. `just test-commit` and `just test-push` delegate
 bounded syntax checks; the shared Git hook retains its documented fork exemption.
 
 ## External review propositions

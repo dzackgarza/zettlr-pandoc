@@ -114,12 +114,11 @@ terminal. The start is ready only when the app reports a completed boot.
     delivery reaches the same process, and the desktop shows one window.
   - At the end the spec ends the process group of the app, then kills it,
     and fails when the window stays.
-  - Prepare the package with `just test-prepare desktop`, then run the explicit
-    workstation milestone with `just test-e2e-desktop`. For one case, use
+  - Run the workstation milestone with `just test-e2e-desktop`. For one case, use
     `just test-file e2e/desktop/installed-launcher-delivery.spec.ts "<full title>"`.
-    These test recipes verify the current source and package-byte receipts;
-    they never install or package inside the test invocation. This remains a
-    workstation milestone, outside hosted CI and checkpoint hooks.
+    The runner checks the environment and refreshes stale packages before
+    the test starts. This remains a workstation milestone outside hosted CI
+    and checkpoint hooks.
 
 ## The hand-off script
 

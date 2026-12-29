@@ -28,6 +28,12 @@ Retained evidence of the loop's own repair (red and green runs, timings) is tabl
 
 ### User Story 2 — One assembled-app case against a verified package (Priority: P1)
 
+For workstation tests under `e2e/desktop/`, run `just test-file FILE [TEST_NAME]`
+directly. The desktop runner preflights the environment, refreshes a missing
+or invalid package, then runs the selected test with its own 60-second bound.
+A second invocation with unchanged inputs and package bytes reuses the build.
+The following explicit preparation rule applies to the isolated lanes.
+
 **Independent Test**: after an application-source edit without `just test-prepare desktop`, `just test-e2e-file e2e/window-frame-scripts.spec.ts` is refused with the preparation command; after preparation it runs the one file within 60 s. *Current state: met (§13: rejected in 0.11 s; one case in 13.73 s).*
 
 ### User Story 3 — Hook gates check exactly the staged index and outgoing refs (Priority: P1)
