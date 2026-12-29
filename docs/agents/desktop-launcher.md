@@ -19,7 +19,13 @@ terminal. The start is ready only when the app reports a completed boot.
    of another host or of a process that is gone is a stale lock, which the
    next start takes over. A window of the class `zettlr-pandoc` does not
    decide: an app of another profile has the same class.
-4. **The MathJax macros are made again** before a start that finds no
+4. **A fresh start checks the selected profile first.** The launcher runs
+   `scripts/desktop/preflight.ts` under `direnv exec "$HOME"` before macro
+   generation, fingerprinting, packaging or starting an existing build.
+   The checkout needs the dependencies from `just test-prepare dependencies`
+   for this check. See [startup preflight](startup-preflight.md).
+
+   **The MathJax macros are made again** before a start that finds no
    running app: `scripts/desktop/zettlr-pandoc-refresh-macros` runs the
    recipe `generate-math-macros` of `~/.pandoc/justfile`. The recipe runs the
    generator in the project environment of `pandoc-config`
@@ -42,7 +48,8 @@ terminal. The start is ready only when the app reports a completed boot.
 6. **The environment.** A desktop entry has no shell environment, and an app
    with an enabled Agent API and no token does not start. The script starts
    the binary under `direnv exec "$HOME"`, so the app gets the variables of
-   `~/.envrc`, the one home of the token, and no other process gets them.
+   `~/.envrc`, the one home of the token. The preflight uses the same
+   environment. The package build stays outside that invocation of direnv.
    The script stops when `~/.envrc` is absent.
 7. **The debug port.** A first start opens `--remote-debugging-port=27413`.
    A start that delivers its arguments to a running app opens no port: the
@@ -86,7 +93,8 @@ terminal. The start is ready only when the app reports a completed boot.
   2026-12-24), so that path still needs the packaged build. The spec starts each delivery from the
   installed desktop entry through `gio launch`, as a desktop session does.
   - Only `$HOME` is isolated: the spec installs the launcher there and links
-    the real `~/.pandoc` into it. `XDG_RUNTIME_DIR` stays, because Wayland
+    the real `~/.pandoc` and QuickTeX plugin into it and runs
+    `just provision-authoring`. `XDG_RUNTIME_DIR` stays, because Wayland
     and Hyprland need it, and a token of the shell of the run does not reach
     the app.
   - Hyprland is global to the session, so the spec needs a live Hyprland

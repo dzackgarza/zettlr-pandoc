@@ -90,6 +90,25 @@ snippet is available in mathematical source without proprietary snippet fields.
 
 ## QuickTeX
 
+### Restore the authoring environment
+
+1. Place the `pandoc-config` checkout at `~/.pandoc` or symlink it there.
+   It owns the [QuickTeX dictionary](docs/agents/quicktex.md), structured
+   snippets, prose completions, bibliography export, CSL style and templates.
+2. Install the dotfiles `nvim` Stow package. Its lazy.nvim configuration
+   pins `dzackgarza/quicktex`. Run `nvim --headless "+Lazy! install quicktex" +qa`
+   to install the plugin. The Pandoc ftplugin sources
+   `~/.pandoc/snippets/quicktex_dict.vim` directly.
+3. With Zettlr-Pandoc closed, run `just test-prepare dependencies` and
+   `just provision-authoring` here. For a separate profile, pass its directory,
+   e.g. `just provision-authoring resources/test-cfg` for `just launch`.
+   The command verifies the resources and sets four editor paths and four
+   export paths in config.json. It preserves all other settings.
+4. Start through the desktop launcher. The [startup checks](docs/agents/startup-preflight.md)
+   also require external tools and the Agent API token when enabled.
+
+### Expansion
+
 QuickTeX is separate from snippets. **Preferences → Snippets → QuickTeX
 configuration** points directly at a QuickTeX Vimscript configuration file, and
 **QuickTeX plugin directory** points at the QuickTeX installation. Neovim sources

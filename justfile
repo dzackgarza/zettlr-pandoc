@@ -25,6 +25,11 @@ sync-dependencies:
 install-desktop-launcher:
     bash "{{justfile_directory()}}/scripts/install-desktop-launcher.sh"
 
+[doc("Set the desktop profile's editor and export paths from Pandoc and Neovim.")]
+[positional-arguments]
+provision-authoring profile="":
+    ./node_modules/.bin/tsx scripts/desktop/provision-authoring.ts "$1"
+
 [doc("Install the repo-owned systemd user service for the Agent API OpenAI MCP tunnel.")]
 [private]
 install-systemd-tunnel:
@@ -57,6 +62,7 @@ status-systemd-tunnel:
 [doc("Launch the app in develop mode (webpack dev server + Electron).")]
 [private]
 launch: sync-dependencies
+    ./node_modules/.bin/tsx scripts/desktop/preflight.ts --data-dir=resources/test-cfg
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py" --kill
     {{bun}} run start
 
@@ -64,6 +70,7 @@ launch: sync-dependencies
 [positional-arguments]
 [private]
 launch-desktop *files: sync-dependencies
+    ./node_modules/.bin/tsx scripts/desktop/preflight.ts "$@"
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py" --kill
     "{{justfile_directory()}}/node_modules/.bin/electron-forge" start -- "$@"
 
@@ -113,6 +120,7 @@ release-assets: package
 [doc("Run the packaged binary (build it first with `just package`).")]
 [private]
 run-packaged:
+    ./node_modules/.bin/tsx scripts/desktop/preflight.ts
     ./out/Zettlr-Pandoc-linux-x64/zettlr-pandoc
 
 [doc("Explicitly prepare dependencies or the current production desktop package.")]

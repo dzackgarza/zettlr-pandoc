@@ -146,6 +146,7 @@ for argument in "$@"; do
     profile=${profile#\"}
     profile=${profile%\"}
     if [[ "$profile" != /* ]]; then profile="$packaged_dir/$profile"; fi
+    break
   fi
 done
 
@@ -154,7 +155,15 @@ if profile_running; then running=true; fi
 
 macro_config="$HOME/.pandoc/templates/css/mathjax-macros.json"
 
+if [[ ! -f "$HOME/.envrc" ]]; then
+  fail "The environment file is unavailable: $HOME/.envrc"
+fi
+
 if ! "$running"; then
+  if ! direnv exec "$HOME" "$repo/node_modules/.bin/tsx" --tsconfig "$repo/tsconfig.json" \
+    "$repo/scripts/desktop/preflight.ts" "--data-dir=$profile" >>"$log" 2>&1; then
+    fail "Desktop preflight failed. Check the profile and environment before starting."
+  fi
   if ! "$repo/scripts/desktop/zettlr-pandoc-refresh-macros" >>"$log" 2>&1; then
     fail "MathJax macro refresh failed."
   fi
@@ -163,10 +172,6 @@ fi
 
 if ! fingerprint=$("$repo/scripts/desktop/zettlr-pandoc-source-fingerprint" "$repo"); then
   fail "Could not fingerprint the repository source."
-fi
-
-if [[ ! -f "$HOME/.envrc" ]]; then
-  fail "The environment file is unavailable: $HOME/.envrc"
 fi
 
 spinner_label='Building & starting'

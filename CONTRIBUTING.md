@@ -73,6 +73,9 @@ in which you can help!):
 
 ### Code Contributions
 
+**TEST001**. For desktop provisioning changes, exercise a fresh profile
+and verify that restoring the authoring paths preserves unrelated preferences.
+
 We welcome PRs that fix bugs, improve behavior, or implement new features. You
 can find all information to get started in the [README.md](./README.md) file.
 

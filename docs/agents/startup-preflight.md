@@ -1,5 +1,17 @@
 # 5. Startup preflight
 
+The desktop launcher, `just launch-desktop`, `just launch` (test profile)
+and `just run-packaged` run `scripts/desktop/preflight.ts` before starting
+Forge or Electron. The script runs the tool and compatibility checks below,
+reads the selected profile's config.json and checks the enabled Agent API's
+token, any configured snippet file and [QuickTeX](quicktex.md). Configured
+prose completion files, the bibliography, CSL style and HTML and LaTeX
+templates must be readable regular files. A profile
+without config.json or either required QuickTeX setting fails before launch.
+A failure exits with status 1.
+Delivery to a running profile skips this check. A standalone package build
+has no launch profile. Proof in `test/desktop-preflight.spec.ts`.
+
 - `source/app/util/preflight.ts`, called from `source/app/util/environment-check.ts`.
   Fails loud (native dialog + `app.exit(1)`) if `pandoc`, `just`, `latexmk`,
   `pdflatex`, `biber`, `pandoc-crossref`, `latexpand` or `~/.pandoc/justfile`
@@ -7,7 +19,7 @@
   `~/.pandoc/filters/tikzcd.lua` and `~/.pandoc/templates/standalone-tikz.tex`,
   and a filter whose first line does not state the protocol of the app stops
   the start too ([§7](tikz.md)).
-- **One probe of each tool.** The preflight, the pandoc-crossref gate and the
+- **One probe of each tool per process.** The preflight, the pandoc-crossref gate and the
   pandoc version of the environment check read the same `probeTool` answer
   ([§25](external-tools.md)), so each tool starts one time. A tool that does not answer
   `--version` within 10 s stops the start with "did not answer"; a tool

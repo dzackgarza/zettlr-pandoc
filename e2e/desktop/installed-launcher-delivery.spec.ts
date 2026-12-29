@@ -144,6 +144,17 @@ describe("file delivery through the installed desktop launcher (#52)", function 
 
     testHome = await mkdtemp(path.join(tmpdir(), "zettlr-launcher-home-"));
     await symlink(path.join(homedir(), ".pandoc"), path.join(testHome, ".pandoc"));
+    const lazyDirectory = path.join(testHome, ".local", "share", "nvim", "lazy");
+    await mkdir(lazyDirectory, { recursive: true });
+    await symlink(
+      path.join(
+        process.env.XDG_DATA_HOME || path.join(homedir(), ".local", "share"),
+        "nvim",
+        "lazy",
+        "quicktex",
+      ),
+      path.join(lazyDirectory, "quicktex"),
+    );
     const profileDirectory = path.join(testHome, ".config", "Zettlr-Pandoc");
     const workspaceDirectory = path.join(testHome, "workspace");
     await mkdir(profileDirectory, { recursive: true });
@@ -170,6 +181,7 @@ describe("file delivery through the installed desktop launcher (#52)", function 
       )}\n`,
       "utf8",
     );
+    await execFile("just", ["provision-authoring"], { cwd: REPO_ROOT, env: environment() });
     const alreadyOpenDocument = path.join(workspaceDirectory, "already-open.md");
     await writeFile(alreadyOpenDocument, "# Already open\n\nSeed document.\n", "utf8");
     await writeFile(

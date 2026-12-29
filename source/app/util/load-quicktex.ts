@@ -3,7 +3,6 @@ import type { QuickTexCatalogue } from "@dts/common/quicktex";
 import { describeOutcome, runProcess } from "@dzack/external-process/run-process";
 import { z } from "zod";
 
-/** The JSON the Lua exporter below prints; every field is always emitted. */
 const quickTexExportSchema = z.object({
   prose: z.record(z.string(), z.string()),
   math: z.record(z.string(), z.string()),
@@ -14,15 +13,10 @@ function vimQuote(value: string): string {
   return value.replaceAll("'", "''");
 }
 
-/** The script of a QuickTeX plugin checkout that defines the plugin. */
 export function quickTexPluginScript(pluginDirectory: string): string {
   return path.join(pluginDirectory, "plugin", "quicktex.vim");
 }
 
-/**
- * Sources QuickTeX and the user's Vimscript in Neovim, then exports the two
- * dictionaries through Vim's own keytrans(). Zettlr never parses Vimscript.
- */
 export async function loadQuickTex(
   configFile: string,
   pluginDirectory: string,
@@ -30,7 +24,6 @@ export async function loadQuickTex(
   const pluginScript = quickTexPluginScript(pluginDirectory);
   const lua = [
     "local function tx(t)",
-    // vim.empty_dict() so an empty dictionary encodes as {} rather than [].
     "  local out = vim.empty_dict()",
     "  for k, v in pairs(t or {}) do",
     "    if type(v) == 'string' then out[k] = vim.fn.keytrans(v) end",
@@ -48,6 +41,10 @@ export async function loadQuickTex(
       "-u",
       "NONE",
       "-n",
+      "-i",
+      "NONE",
+      "-c",
+      "let v:errmsg = ''",
       "-c",
       `execute 'set runtimepath+=' . fnameescape('${vimQuote(pluginDirectory)}')`,
       "-c",
@@ -55,12 +52,14 @@ export async function loadQuickTex(
       "-c",
       `execute 'source ' . fnameescape('${vimQuote(configFile)}')`,
       "-c",
+      "if !empty(v:errmsg) | cquit 1 | endif",
+      "-c",
       `lua ${lua}`,
       "-c",
       "qa!",
     ],
     env: process.env,
-    timeLimitMs: "none",
+    timeLimitMs: 10_000,
     waitForGroup: false,
   });
   if (outcome.ended !== "exit" || outcome.code !== 0) {
@@ -81,8 +80,6 @@ export async function loadQuickTex(
     );
   }
 
-  // plugin/quicktex.vim sets g:quicktex_excludechar when it is sourced, so
-  // the export always carries it; a missing field is a broken plugin checkout.
   const parsed = quickTexExportSchema.parse(JSON.parse(json));
   return {
     prose: parsed.prose,
