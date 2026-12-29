@@ -1,0 +1,1729 @@
+{
+  "schema_version": "speckit.plan.v1",
+  "feature": "002-shared-rendering",
+  "title": "Tasks for shared rendering with the card app",
+  "issue": "dzackgarza/zettlr-pandoc#254",
+  "workflow": "owner-sdd",
+  "requirements": [
+    {
+      "id": "FR-004",
+      "statement": "Requirement FR-004 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-004"
+    },
+    {
+      "id": "FR-090",
+      "statement": "Requirement FR-090 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-090"
+    },
+    {
+      "id": "FR-091",
+      "statement": "Requirement FR-091 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-091"
+    },
+    {
+      "id": "FR-001",
+      "statement": "Requirement FR-001 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-001"
+    },
+    {
+      "id": "FR-002",
+      "statement": "Requirement FR-002 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-002"
+    },
+    {
+      "id": "FR-005",
+      "statement": "Requirement FR-005 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-005"
+    },
+    {
+      "id": "FR-003",
+      "statement": "Requirement FR-003 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-003"
+    },
+    {
+      "id": "FR-040",
+      "statement": "Requirement FR-040 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-040"
+    },
+    {
+      "id": "FR-042",
+      "statement": "Requirement FR-042 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-042"
+    },
+    {
+      "id": "FR-043",
+      "statement": "Requirement FR-043 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-043"
+    },
+    {
+      "id": "FR-048",
+      "statement": "Requirement FR-048 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-048"
+    },
+    {
+      "id": "FR-026",
+      "statement": "Requirement FR-026 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-026"
+    },
+    {
+      "id": "FR-027",
+      "statement": "Requirement FR-027 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-027"
+    },
+    {
+      "id": "FR-021",
+      "statement": "Requirement FR-021 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-021"
+    },
+    {
+      "id": "FR-044",
+      "statement": "Requirement FR-044 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-044"
+    },
+    {
+      "id": "FR-047",
+      "statement": "Requirement FR-047 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-047"
+    },
+    {
+      "id": "FR-060",
+      "statement": "Requirement FR-060 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-060"
+    },
+    {
+      "id": "FR-061",
+      "statement": "Requirement FR-061 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-061"
+    },
+    {
+      "id": "FR-064",
+      "statement": "Requirement FR-064 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-064"
+    },
+    {
+      "id": "FR-056",
+      "statement": "Requirement FR-056 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-056"
+    },
+    {
+      "id": "FR-008",
+      "statement": "Requirement FR-008 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-008"
+    },
+    {
+      "id": "FR-055",
+      "statement": "Requirement FR-055 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-055"
+    },
+    {
+      "id": "FR-052",
+      "statement": "Requirement FR-052 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-052"
+    },
+    {
+      "id": "FR-050",
+      "statement": "Requirement FR-050 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-050"
+    },
+    {
+      "id": "FR-051",
+      "statement": "Requirement FR-051 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-051"
+    },
+    {
+      "id": "FR-054",
+      "statement": "Requirement FR-054 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-054"
+    },
+    {
+      "id": "FR-053",
+      "statement": "Requirement FR-053 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-053"
+    },
+    {
+      "id": "FR-030",
+      "statement": "Requirement FR-030 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-030"
+    },
+    {
+      "id": "FR-031",
+      "statement": "Requirement FR-031 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-031"
+    },
+    {
+      "id": "FR-033",
+      "statement": "Requirement FR-033 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-033"
+    },
+    {
+      "id": "FR-034",
+      "statement": "Requirement FR-034 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-034"
+    },
+    {
+      "id": "FR-023",
+      "statement": "Requirement FR-023 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-023"
+    },
+    {
+      "id": "FR-022",
+      "statement": "Requirement FR-022 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-022"
+    },
+    {
+      "id": "FR-024",
+      "statement": "Requirement FR-024 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-024"
+    },
+    {
+      "id": "FR-025",
+      "statement": "Requirement FR-025 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-025"
+    },
+    {
+      "id": "FR-045",
+      "statement": "Requirement FR-045 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-045"
+    },
+    {
+      "id": "FR-083",
+      "statement": "Requirement FR-083 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-083"
+    },
+    {
+      "id": "FR-085",
+      "statement": "Requirement FR-085 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-085"
+    },
+    {
+      "id": "FR-070",
+      "statement": "Requirement FR-070 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-070"
+    },
+    {
+      "id": "FR-087",
+      "statement": "Requirement FR-087 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-087"
+    },
+    {
+      "id": "FR-084",
+      "statement": "Requirement FR-084 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-084"
+    },
+    {
+      "id": "FR-081",
+      "statement": "Requirement FR-081 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-081"
+    },
+    {
+      "id": "FR-080",
+      "statement": "Requirement FR-080 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-080"
+    },
+    {
+      "id": "FR-082",
+      "statement": "Requirement FR-082 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-082"
+    },
+    {
+      "id": "FR-100",
+      "statement": "Requirement FR-100 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-100"
+    }
+  ],
+  "milestones": [
+    {
+      "id": "v1.1",
+      "title": "One host and one configuration in the package",
+      "deliverable": "`markdownEditor` of the package takes a host and the settings of Zettlr as required arguments, and Zettlr runs on it with no visible change.",
+      "inspect": "Run `just test-e2e-file e2e/comparison-text-and-tables.spec.ts` and `just test-e2e-file e2e/editor-theme-mode.spec.ts`. Then change one rendering preference in Zettlr and see the construct change.",
+      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 29 hours.",
+      "budget_hours": 29
+    },
+    {
+      "id": "v1.2",
+      "title": "Document structure, labels and view modes in the package",
+      "deliverable": "Divs, spans, front matter, folds, labels, Mermaid and the view modes come from the package.",
+      "inspect": "Run `just test-e2e-file e2e/titled-fenced-divs.spec.ts`, then `e2e/yaml-frontmatter-card.spec.ts` and `e2e/window-statusbar.spec.ts`. Then open a document with a labelled theorem and fold a heading.",
+      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 20 hours.",
+      "budget_hours": 20
+    },
+    {
+      "id": "v1.3",
+      "title": "Links, images and read-only fields in the package",
+      "deliverable": "Links and images come from the package, and a read-only field changes no text.",
+      "inspect": "Run `just test-e2e-file e2e/image-context-menu.spec.ts` and `just test-e2e-file e2e/comparison-links.spec.ts`. Then open the menu of a link and of an image.",
+      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 14 hours.",
+      "budget_hours": 14
+    },
+    {
+      "id": "v1.4",
+      "title": "Figures, preview pane and citation formatter as packages",
+      "deliverable": "TikZ figures, the preview pane and the citation formatter come from packages.",
+      "inspect": "Run `just test-e2e-file e2e/tikz-live-preview.spec.ts` and `just test-e2e-file e2e/document-bibliography.spec.ts`. Then edit a TikZ block with the pane open.",
+      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 22 hours.",
+      "budget_hours": 22
+    },
+    {
+      "id": "v1.5",
+      "title": "Citations, references, wikilinks, frames and marks of checks in the package",
+      "deliverable": "Citations, references, footnotes, wikilinks, tags, frames and the marks of the checks come from the package.",
+      "inspect": "Run `just test-e2e-file e2e/cross-reference-hover.spec.ts`, then `e2e/wikilinks.spec.ts` and `e2e/lint-failure.spec.ts`. Then point at a citation and follow a wikilink.",
+      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 21 hours.",
+      "budget_hours": 21
+    },
+    {
+      "id": "v1.6",
+      "title": "Rename, review marks and checks in the package",
+      "deliverable": "The rename offer, the review marks and the context of the checks come from the package.",
+      "inspect": "Run `just test-e2e-file e2e/reference-rename-preview.spec.ts` and `just test-e2e-file e2e/review-diff-composite.spec.ts`. Then rename a label and read the preview.",
+      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 16 hours.",
+      "budget_hours": 16
+    },
+    {
+      "id": "v1.7",
+      "title": "Tables and menus in the package, with one route",
+      "deliverable": "Tables and the text menu come from the package, and `markdownEditor` has no option for a renderer.",
+      "inspect": "Run the four journeys `e2e/comparison-text-and-tables.spec.ts`, `e2e/comparison-blocks.spec.ts`, `e2e/comparison-links.spec.ts` and `e2e/comparison-checks.spec.ts` with `just test-e2e-file`. Then see that the directory ME/renderers does not exist.",
+      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 18 hours.",
+      "budget_hours": 18
+    },
+    {
+      "id": "v1.8",
+      "title": "Both apps on one rendering",
+      "deliverable": "The two installed apps show the same constructs, and the documents state it.",
+      "inspect": "Follow [quickstart.md](quickstart.md) in both installed apps.",
+      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 4 hours.",
+      "budget_hours": 4
+    }
+  ],
+  "units": [
+    {
+      "id": "U01",
+      "milestone_id": "v1.1",
+      "paths": [
+        "packages/pandoc-editor/comparison/**",
+        "e2e/comparison-text-and-tables.spec.ts",
+        "e2e/support/comparison.ts",
+        "test/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T001"
+      ]
+    },
+    {
+      "id": "U02",
+      "milestone_id": "v1.1",
+      "paths": [
+        "packages/pandoc-editor/comparison/**",
+        "e2e/comparison-blocks.spec.ts",
+        "e2e/comparison-links.spec.ts"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T002"
+      ]
+    },
+    {
+      "id": "U03",
+      "milestone_id": "v1.1",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/**",
+        "test/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T003"
+      ]
+    },
+    {
+      "id": "U04",
+      "milestone_id": "v1.1",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "packages/tikz-render/**",
+        "scripts/package-tikz-render.sh",
+        "source/**",
+        "test/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T004"
+      ]
+    },
+    {
+      "id": "U05",
+      "milestone_id": "v1.1",
+      "paths": [
+        "specs/002-shared-rendering/plan.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T065"
+      ]
+    },
+    {
+      "id": "U06",
+      "milestone_id": "v1.1",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**",
+        "source/win-main/MainEditor.vue"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T005"
+      ]
+    },
+    {
+      "id": "U07",
+      "milestone_id": "v1.1",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/app/service-providers/config/**",
+        "test/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T007"
+      ]
+    },
+    {
+      "id": "U08",
+      "milestone_id": "v1.1",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T009"
+      ]
+    },
+    {
+      "id": "U09",
+      "milestone_id": "v1.1",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "source/app/service-providers/references/**",
+        "source/app/service-providers/commands/rename-reference.ts",
+        "source/app/util/workspace-edit-proposal.ts",
+        "source/win-main/**",
+        "test/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T010"
+      ]
+    },
+    {
+      "id": "U10",
+      "milestone_id": "v1.2",
+      "paths": [
+        "specs/002-shared-rendering/plan.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T058"
+      ]
+    },
+    {
+      "id": "U11",
+      "milestone_id": "v1.2",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T012"
+      ]
+    },
+    {
+      "id": "U12",
+      "milestone_id": "v1.2",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T013"
+      ]
+    },
+    {
+      "id": "U13",
+      "milestone_id": "v1.2",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T014"
+      ]
+    },
+    {
+      "id": "U14",
+      "milestone_id": "v1.2",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T015"
+      ]
+    },
+    {
+      "id": "U15",
+      "milestone_id": "v1.2",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**",
+        "source/win-main/MainStatusbar.vue",
+        "source/win-main/MainEditor.vue"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T016"
+      ]
+    },
+    {
+      "id": "U16",
+      "milestone_id": "v1.2",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 2,
+      "agent_class": "standard",
+      "task_ids": [
+        "T018"
+      ]
+    },
+    {
+      "id": "U17",
+      "milestone_id": "v1.3",
+      "paths": [
+        "specs/002-shared-rendering/plan.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T059"
+      ]
+    },
+    {
+      "id": "U18",
+      "milestone_id": "v1.3",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T019"
+      ]
+    },
+    {
+      "id": "U19",
+      "milestone_id": "v1.3",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T020"
+      ]
+    },
+    {
+      "id": "U20",
+      "milestone_id": "v1.3",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**",
+        "source/common/util/fetch-link-preview.ts",
+        "source/app/service-providers/commands/fetch-link-preview.ts"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T021"
+      ]
+    },
+    {
+      "id": "U21",
+      "milestone_id": "v1.3",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T023"
+      ]
+    },
+    {
+      "id": "U22",
+      "milestone_id": "v1.4",
+      "paths": [
+        "specs/002-shared-rendering/plan.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T060"
+      ]
+    },
+    {
+      "id": "U23",
+      "milestone_id": "v1.4",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**",
+        "source/win-main/MainEditor.vue"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T026"
+      ]
+    },
+    {
+      "id": "U24",
+      "milestone_id": "v1.4",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T027"
+      ]
+    },
+    {
+      "id": "U25",
+      "milestone_id": "v1.4",
+      "paths": [
+        "packages/tikz-preview/**",
+        "packages/tikz-render/package.json",
+        "scripts/package-tikz-render.sh",
+        "source/win-main/**",
+        "packages/pandoc-editor/**",
+        "test/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T029"
+      ]
+    },
+    {
+      "id": "U26",
+      "milestone_id": "v1.4",
+      "paths": [
+        "packages/citeproc/**",
+        "source/app/service-providers/citeproc/**",
+        "package.json",
+        "bun.lock",
+        "test/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T031"
+      ]
+    },
+    {
+      "id": "U27",
+      "milestone_id": "v1.4",
+      "paths": [
+        "packages/citeproc/**",
+        "source/app/service-providers/citeproc/**",
+        "test/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T032"
+      ]
+    },
+    {
+      "id": "U28",
+      "milestone_id": "v1.4",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "packages/citeproc/**",
+        "source/**",
+        "test/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T034"
+      ]
+    },
+    {
+      "id": "U29",
+      "milestone_id": "v1.5",
+      "paths": [
+        "specs/002-shared-rendering/plan.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T061"
+      ]
+    },
+    {
+      "id": "U30",
+      "milestone_id": "v1.5",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T035"
+      ]
+    },
+    {
+      "id": "U31",
+      "milestone_id": "v1.5",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T036"
+      ]
+    },
+    {
+      "id": "U32",
+      "milestone_id": "v1.5",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "source/win-main/MainEditor.vue",
+        "source/common/commands/**",
+        "source/common/util/shortcuts.ts",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T066"
+      ]
+    },
+    {
+      "id": "U33",
+      "milestone_id": "v1.5",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T037"
+      ]
+    },
+    {
+      "id": "U34",
+      "milestone_id": "v1.5",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 2,
+      "agent_class": "standard",
+      "task_ids": [
+        "T038"
+      ]
+    },
+    {
+      "id": "U35",
+      "milestone_id": "v1.5",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "source/common/diagnostics/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T044"
+      ]
+    },
+    {
+      "id": "U36",
+      "milestone_id": "v1.6",
+      "paths": [
+        "specs/002-shared-rendering/plan.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T062"
+      ]
+    },
+    {
+      "id": "U37",
+      "milestone_id": "v1.6",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "source/win-main/MainEditor.vue",
+        "test/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T040"
+      ]
+    },
+    {
+      "id": "U38",
+      "milestone_id": "v1.6",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**",
+        "source/win-main/editor-collaboration/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T042"
+      ]
+    },
+    {
+      "id": "U39",
+      "milestone_id": "v1.6",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "webpack.rules.js",
+        "test/**"
+      ],
+      "budget_hours": 2,
+      "agent_class": "standard",
+      "task_ids": [
+        "T043"
+      ]
+    },
+    {
+      "id": "U40",
+      "milestone_id": "v1.6",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/app/util/**",
+        "source/app/service-providers/document-lint/**",
+        "test/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T045"
+      ]
+    },
+    {
+      "id": "U41",
+      "milestone_id": "v1.6",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T048"
+      ]
+    },
+    {
+      "id": "U42",
+      "milestone_id": "v1.7",
+      "paths": [
+        "specs/002-shared-rendering/plan.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T063"
+      ]
+    },
+    {
+      "id": "U43",
+      "milestone_id": "v1.7",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**",
+        "source/win-main/**",
+        "source/common/commands/**",
+        "source/common/util/shortcuts.ts"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T053"
+      ]
+    },
+    {
+      "id": "U44",
+      "milestone_id": "v1.7",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "source/common/commands/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T050"
+      ]
+    },
+    {
+      "id": "U45",
+      "milestone_id": "v1.7",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 4,
+      "agent_class": "standard",
+      "task_ids": [
+        "T051"
+      ]
+    },
+    {
+      "id": "U46",
+      "milestone_id": "v1.7",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "test/**",
+        "docs/agents/**"
+      ],
+      "budget_hours": 2,
+      "agent_class": "standard",
+      "task_ids": [
+        "T054"
+      ]
+    },
+    {
+      "id": "U47",
+      "milestone_id": "v1.7",
+      "paths": [
+        "packages/pandoc-editor/comparison/**",
+        "e2e/comparison-checks.spec.ts"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T055"
+      ]
+    },
+    {
+      "id": "U48",
+      "milestone_id": "v1.8",
+      "paths": [
+        "specs/002-shared-rendering/plan.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T064"
+      ]
+    },
+    {
+      "id": "U49",
+      "milestone_id": "v1.8",
+      "paths": [
+        "docs/agents/**",
+        "packages/pandoc-editor/README.md"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T056"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T001",
+      "description": "Comparison set: form, check, interpreter `e2e/support/comparison.ts`, texts and cases of contracts/text-and-tables.md. Expected results come from the application at the reference revision.",
+      "prerequisites": [],
+      "requirements": [
+        "FR-004",
+        "FR-090",
+        "FR-091"
+      ],
+      "acceptance": "test/comparison-set.spec.ts (new), the schema check of the set; e2e comparison-text-and-tables (new)",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T002",
+      "description": "Texts and cases of contracts/blocks.md and contracts/links.md, with the open points of the three contracts.",
+      "prerequisites": [
+        "T001"
+      ],
+      "requirements": [
+        "FR-004",
+        "FR-090",
+        "FR-091"
+      ],
+      "acceptance": "e2e comparison-blocks (new), comparison-links (new)",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T003",
+      "description": "`markdown-utils` (without `plain-link-highlighter`), `parse-pandoc-attributes`, `raw-latex-block`, `sanitize-html`, `css-safe-string`, `shorten-url-visually` and `sha256` move into PE. `md2html` gets its mathematics as an argument.",
+      "prerequisites": [],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-005"
+      ],
+      "acceptance": "editor-math-environments, nested-inlines, editor-latex-delimiters, mathtex-to-html",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T004",
+      "description": "Reference types and logic, `pandoc-div-model`, `resolve-references`, `wikilink-target`, `unrendered-preview`, citation, review and annotation types, TikZ source blocks and types move into PE. The whole of `wikilink-resolution` moves too (`WikilinkIndex`, `fragmentHeadingIndex`), with `hasMarkdownExt`; its path functions come from `path-browserify`, so it runs in a web view. The packing script of tikz-render packs what the archive needs.",
+      "prerequisites": [
+        "T003"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-005"
+      ],
+      "acceptance": "extract-references, resolve-references, wikilink-resolution, wikilink-export, pandoc-quick-reference-lst, tikz-live-preview",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T065",
+      "description": "Card milestone 1.0 is delivered: [milestone 1.0](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app, which delivers its [issue 13](https://github.com/dzackgarza/math-flashcards/issues/13).",
+      "prerequisites": [],
+      "requirements": [
+        "FR-003"
+      ],
+      "acceptance": "The commit of card milestone 1.0 is on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T005",
+      "description": "`PE/host.ts` with `ui`, `math` and `menus.show`, as a required argument. Host file in ME.",
+      "prerequisites": [
+        "T003",
+        "T065"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-003"
+      ],
+      "acceptance": "editor-math-widget; e2e math-click-to-edit; host-services.spec.ts (new)",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T007",
+      "description": "`PE/settings.ts`: schema, defaults, checks. The configuration of Zettlr takes these defaults and checks from it.",
+      "prerequisites": [
+        "T003"
+      ],
+      "requirements": [
+        "FR-040",
+        "FR-042",
+        "FR-043"
+      ],
+      "acceptance": "config-validation, safe-assign, editor-configuration-ownership; e2e preferences-refused-value; settings.spec.ts (new)",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T009",
+      "description": "Rendering configuration, themes, preview and raw switch and heading gutter in PE. `previewConfig` goes.",
+      "prerequisites": [
+        "T005",
+        "T007"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-040",
+        "FR-048"
+      ],
+      "acceptance": "editor-configuration-ownership; e2e markdown-rendering, editor-theme-mode",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T010",
+      "description": "Index of references, rename, preview of a rename and `snapshotOfPart` move into PE/references. The rename offer stays in ME until T040.",
+      "prerequisites": [
+        "T004"
+      ],
+      "requirements": [
+        "FR-026",
+        "FR-027"
+      ],
+      "acceptance": "compute-reference-edits, extract-references, resolve-references, reference-create-label, workspace-edit-proposal; e2e reference-rename-preview",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T058",
+      "description": "Card milestone 1.1 is delivered: [milestone 1.1](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "prerequisites": [],
+      "requirements": [
+        "FR-003"
+      ],
+      "acceptance": "The commits of card milestone 1.1 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T012",
+      "description": "Reference data field and definition badges; `documents.references`, `references.showUses`.",
+      "prerequisites": [
+        "T009",
+        "T010",
+        "T058"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-027"
+      ],
+      "acceptance": "editor-reference-badges, editor-incremental-rendering",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T013",
+      "description": "Label creation, label item, equation menu; `references.createLabel`. The collision check uses the index.",
+      "prerequisites": [
+        "T005",
+        "T012"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-026"
+      ],
+      "acceptance": "reference-create-label-confirm, reference-create-label-equation; e2e editor-context-menu",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T014",
+      "description": "Attributes, divs, spans and the front-matter card.",
+      "prerequisites": [
+        "T004",
+        "T009",
+        "T013"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-021"
+      ],
+      "acceptance": "editor-pandoc-div-widget, editor-pandoc-div-multiline-citation, editor-pandoc-span-attributes, editor-pandoc-attributes, editor-yaml-frontmatter-widget; e2e titled-fenced-divs, yaml-frontmatter-card",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T015",
+      "description": "Folding, contents field, footnote gutter and background, line numbers, whitespace, typewriter, muted lines, readability, tag classes, highlighted ranges.",
+      "prerequisites": [
+        "T009",
+        "T058"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-044",
+        "FR-047"
+      ],
+      "acceptance": "editor-heading-folding, editor-footnote-background, editor-line-number-gutter, move-section; e2e distraction-free-restart; editor-view-modes.spec.ts (new), editor-tag-classes.spec.ts (new)",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T016",
+      "description": "`PE/view-mode.ts`: mode functions, their keys, texts of the two controls. A toggle of readability redraws the marks.",
+      "prerequisites": [
+        "T015",
+        "T058"
+      ],
+      "requirements": [
+        "FR-044",
+        "FR-047"
+      ],
+      "acceptance": "editor-view-modes; e2e window-statusbar",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T018",
+      "description": "Mermaid with the dark value of the view.",
+      "prerequisites": [
+        "T009"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-048"
+      ],
+      "acceptance": "editor-mermaid-widget.spec.ts (new)",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T059",
+      "description": "Card milestone 1.2 is delivered: [milestone 1.2](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "prerequisites": [],
+      "requirements": [
+        "FR-003"
+      ],
+      "acceptance": "The commits of card milestone 1.2 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T019",
+      "description": "`access`: read-only field, filter of the menus, first the task box and the widgets of milestone 1.2. Each later task adds its construct to the read-only test.",
+      "prerequisites": [
+        "T012",
+        "T013",
+        "T014",
+        "T015",
+        "T018",
+        "T059"
+      ],
+      "requirements": [
+        "FR-060",
+        "FR-061",
+        "FR-064"
+      ],
+      "acceptance": "editor-read-only-widgets.spec.ts (new)",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T020",
+      "description": "Links: open, removal, tooltip, menu of links and images. `links.describe`, `links.open`; `images.open`, `copy`, `reveal`. The handlers of the application call them until the click listener moves (T037) and the handler of the content menus moves (T050).",
+      "prerequisites": [
+        "T005",
+        "T019"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-056"
+      ],
+      "acceptance": "editor-hyperlink-tooltip.spec.ts (new); e2e image-context-menu",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T021",
+      "description": "`fetchLinkPreview` in PE with the page fetch of the host; `links.preview`.",
+      "prerequisites": [
+        "T020"
+      ],
+      "requirements": [
+        "FR-056"
+      ],
+      "acceptance": "fetch-link-preview",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T023",
+      "description": "The TikZ render client moves into PE as `tikz.render`. Image widget with `images.source`, `htmlSource`; caption and size edits; `.tikz` images with `tikz.render`.",
+      "prerequisites": [
+        "T004",
+        "T019",
+        "T020"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-008",
+        "FR-055"
+      ],
+      "acceptance": "editor-image-widget.spec.ts (new), editor-tikz-widget; e2e preview-image-paths",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T060",
+      "description": "Card milestone 1.3 is delivered: [milestone 1.3](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "prerequisites": [],
+      "requirements": [
+        "FR-003"
+      ],
+      "acceptance": "The commits of card milestone 1.3 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T026",
+      "description": "TikZ recognition, edit client and sessions in PE; `tikz.openEditor`, `closeEditor`, `onEditEvent`, `editorName`.",
+      "prerequisites": [
+        "T004",
+        "T023",
+        "T060"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-052"
+      ],
+      "acceptance": "tikz-edit-sessions, editor-tikz-widget",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T027",
+      "description": "TikZ figure with size, errors, actions and extraction; `tikz.extract`, `onRendersChanged`; result form `not-compiled`.",
+      "prerequisites": [
+        "T026"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-050",
+        "FR-051",
+        "FR-054"
+      ],
+      "acceptance": "editor-tikz-widget, tikz-display-size",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T029",
+      "description": "Package `tikz-preview`: controller, Vue components, mount function; target at the cursor in PE. The packing script packs it for the archive.",
+      "prerequisites": [
+        "T004",
+        "T026"
+      ],
+      "requirements": [
+        "FR-053"
+      ],
+      "acceptance": "tikz-live-preview, tikz-compiler-log; mount.spec.ts (new); e2e tikz-live-preview",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T031",
+      "description": "Package `@dzack/citeproc`: parse of library files, attachments, style category, locale and style data. Provider and thread import it.",
+      "prerequisites": [
+        "T004"
+      ],
+      "requirements": [
+        "FR-030"
+      ],
+      "acceptance": "citeproc-library-parse-thread, database-loader, extract-bibtex-attachments, csl-style-metadata, citeproc-locale-resource",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T032",
+      "description": "`CitationFormatter`; the provider becomes its host.",
+      "prerequisites": [
+        "T031"
+      ],
+      "requirements": [
+        "FR-030"
+      ],
+      "acceptance": "citeproc-render-invariants, citeproc-main-db-sentinel, citeproc-unreadable-style, citeproc-database-cache, citeproc-concurrent-load, citeproc-main-library-reload, export-bibliography",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T034",
+      "description": "Bibliographies of the front matter, one notice for each file with a problem, and the attachment of a citation, in `@dzack/citeproc`.",
+      "prerequisites": [
+        "T014",
+        "T032"
+      ],
+      "requirements": [
+        "FR-031",
+        "FR-033",
+        "FR-034"
+      ],
+      "acceptance": "citeproc-attachments-on-disk, open-attachment, quarto-editor-citation-resolution; e2e document-bibliography",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T061",
+      "description": "Card milestone 1.4 is delivered: [milestone 1.4](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "prerequisites": [],
+      "requirements": [
+        "FR-003"
+      ],
+      "acceptance": "The commits of card milestone 1.4 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T035",
+      "description": "Citation widget, tooltip and menu; group `citations`. `md2html` waits for its citations.",
+      "prerequisites": [
+        "T013",
+        "T019",
+        "T032",
+        "T034",
+        "T061"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-030",
+        "FR-031",
+        "FR-033",
+        "FR-034"
+      ],
+      "acceptance": "editor-citation-async, editor-citation-locator-prefix; e2e citation-tooltip-unknown-key, preview-citation-failure",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T036",
+      "description": "Link affordance, reference chips, tooltips of references and footnotes, hover closing, navigation; `references.open`.",
+      "prerequisites": [
+        "T012",
+        "T019",
+        "T023",
+        "T035"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-021",
+        "FR-023"
+      ],
+      "acceptance": "editor-reference-chips, reference-hover, reference-hover-project-status, editor-hover-outside; e2e cross-reference-hover",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T066",
+      "description": "Completion of the labels: the source for `@`, its panel with the rendered definition, the presentation of the options and the keys of the list; `documents.labels` and group `completion`. The lookup of a shortcut in the settings, with the names and the default keys of the commands `autocomplete-invoke` and `autocomplete-accept`. Zettlr gives its citations and its other sources.",
+      "prerequisites": [
+        "T004",
+        "T007",
+        "T036",
+        "T061"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-022"
+      ],
+      "acceptance": "editor-reference-completion, editor-reference-completion-help, editor-reference-completion-project-status, completion-presentation; e2e reference-completion, autocomplete-language-sources",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T037",
+      "description": "Wikilinks, tags, file preview, click listeners; `documents.wikilinks`, `wikilinks`, `tags`.",
+      "prerequisites": [
+        "T004",
+        "T020",
+        "T035",
+        "T036"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-024",
+        "FR-025"
+      ],
+      "acceptance": "wikilink-reading; e2e wikilinks, chip-link-affordance, follow-link-key, shift-click-widgets",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T038",
+      "description": "Frames; group `frames` with the hosts of the settings.",
+      "prerequisites": [
+        "T019",
+        "T061"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-045",
+        "FR-056"
+      ],
+      "acceptance": "editor-iframe-widget.spec.ts (new)",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T044",
+      "description": "Presentation of the checks in PE: marks, gutter, tooltip, panel, counts, state of LanguageTool. Zettlr composes it with its checks.",
+      "prerequisites": [
+        "T007",
+        "T019"
+      ],
+      "requirements": [
+        "FR-083",
+        "FR-085"
+      ],
+      "acceptance": "external-linter-adapter, external-linter-registry, markdown-diagnostic-plugin-registry, document-lint; e2e lint-failure, reference-diagnostics",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T062",
+      "description": "Card milestone 1.5 is delivered: [milestone 1.5](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "prerequisites": [],
+      "requirements": [
+        "FR-003"
+      ],
+      "acceptance": "The commits of card milestone 1.5 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T040",
+      "description": "The rename offer moves into PE; `references.renameKey`. The dialog stays in the host.",
+      "prerequisites": [
+        "T010",
+        "T012",
+        "T062"
+      ],
+      "requirements": [
+        "FR-026"
+      ],
+      "acceptance": "reference-rename-atomicity, reference-rename-authority, reference-create-label; e2e reference-rename-preview",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T042",
+      "description": "Review chunks, annotations and collaboration controls with their feed functions.",
+      "prerequisites": [
+        "T004",
+        "T009"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-070"
+      ],
+      "acceptance": "editor-review-diff, editor-review-ready, editor-review-chunk-cost, editor-annotations, editor-collaboration-controls; e2e review-diff-composite, annotation-panel",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T043",
+      "description": "Table commands, offsets, widget DOM, transaction exchange, document text; SVG icons as strings.",
+      "prerequisites": [
+        "T004"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-005"
+      ],
+      "acceptance": "editor-table-widget, editor-word-count",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T045",
+      "description": "Flowmark context, check of its output, positions and TikZ findings with a lookup in PE/checks/flowmark.",
+      "prerequisites": [
+        "T004",
+        "T010",
+        "T034",
+        "T044"
+      ],
+      "requirements": [
+        "FR-083",
+        "FR-087"
+      ],
+      "acceptance": "flowmark-lint-service, document-lint, tikz-compile-lint-raw-block",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T048",
+      "description": "Group `checks` in the host interface; `markdownEditor` composes the checks.",
+      "prerequisites": [
+        "T044",
+        "T045",
+        "T062"
+      ],
+      "requirements": [
+        "FR-083",
+        "FR-084",
+        "FR-085",
+        "FR-087"
+      ],
+      "acceptance": "external-linter-adapter, editor-incremental-rendering",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T063",
+      "description": "Card milestone 1.6 is delivered: [milestone 1.6](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "prerequisites": [],
+      "requirements": [
+        "FR-003"
+      ],
+      "acceptance": "The commits of card milestone 1.6 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T053",
+      "description": "The transform commands, the items of **Transform**, and copy as HTML move into PE, with the names, default keys and accelerators of the commands that these items show. They use the lookup of T066.",
+      "prerequisites": [
+        "T004",
+        "T007",
+        "T035",
+        "T066"
+      ],
+      "requirements": [
+        "FR-081"
+      ],
+      "acceptance": "each file of the directory test/transform-selected-text, navigation-shortcut-config; e2e preview-citation-failure",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T050",
+      "description": "Handler of the content menus, text menu with the formats, insertions, clipboard items and suggestions, text commands, key bindings with the shortcuts of the settings; `menus.textItems`, `checks.suggest`.",
+      "prerequisites": [
+        "T013",
+        "T016",
+        "T020",
+        "T035",
+        "T037",
+        "T043",
+        "T048",
+        "T053",
+        "T063"
+      ],
+      "requirements": [
+        "FR-040",
+        "FR-080",
+        "FR-081",
+        "FR-082"
+      ],
+      "acceptance": "prose-completion-context-menu, annotation-context-menu; e2e editor-context-menu (with the entries of **Transform** and copy as HTML), user-dictionary-write-refused",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T051",
+      "description": "Table widget, cell editor, keys and menu; `tables.cellBindings`. The table in a read-only field.",
+      "prerequisites": [
+        "T019",
+        "T035",
+        "T036",
+        "T037",
+        "T042",
+        "T043",
+        "T050",
+        "T053"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-060",
+        "FR-080"
+      ],
+      "acceptance": "editor-table-widget, editor-table-cell-render, editor-widget-dom-reuse, editor-read-only-widgets",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T054",
+      "description": "The option `renderers` and ME/renderers/index.ts go.",
+      "prerequisites": [
+        "T014",
+        "T015",
+        "T018",
+        "T023",
+        "T027",
+        "T035",
+        "T036",
+        "T037",
+        "T038",
+        "T042",
+        "T051"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002"
+      ],
+      "acceptance": "editor-incremental-rendering, editor-widget-indent",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T055",
+      "description": "Cases of contracts/checks.md in the comparison set, with its open points and the words for the two Hunspell versions.",
+      "prerequisites": [
+        "T002"
+      ],
+      "requirements": [
+        "FR-090",
+        "FR-091"
+      ],
+      "acceptance": "e2e comparison-checks (new)",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T064",
+      "description": "Card milestone 1.7 is delivered: [milestone 1.7](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "prerequisites": [],
+      "requirements": [
+        "FR-004"
+      ],
+      "acceptance": "The commits of card milestone 1.7 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T056",
+      "description": "Final state of the documents of this repository that FR-100 names.",
+      "prerequisites": [
+        "T054",
+        "T055",
+        "T064"
+      ],
+      "requirements": [
+        "FR-100"
+      ],
+      "acceptance": "reading of the diff; SC-005: each entry of inventory.md, sections 1.1 to 1.3, is read in the source, and the shared editor holds its one implementation (quickstart.md, part 7)",
+      "expected_evidence": "The task is not started."
+    }
+  ]
+}
