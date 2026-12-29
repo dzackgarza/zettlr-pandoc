@@ -27,6 +27,7 @@ install-desktop-launcher:
 
 [doc("Set the desktop profile's editor and export paths from Pandoc and Neovim.")]
 [positional-arguments]
+[private]
 provision-authoring profile="":
     ./node_modules/.bin/tsx scripts/desktop/provision-authoring.ts "$1"
 

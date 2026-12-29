@@ -1,9 +1,10 @@
 # 3. PDF export → the `~/.pandoc` `compile-pandoc` recipe
 
-- **`~/.pandoc` is a plain directory whose `justfile` and `filters/*` are symlinks
-  into a checkout of `dzackgarza/pandoc-config`** (currently the vendor submodule at
-  `~/pandoc-preview-greenfield2/src-tauri/resources/vendor/pandoc-config`; a
-  development clone lives at `~/gitclones/pandoc-config`). That `justfile` is the
+- **`~/.pandoc` links to the `dzackgarza/pandoc-config` checkout.**
+  The workstation restore recipe in dotfiles links the whole directory.
+  `just provision-authoring` sets the export resource paths and selects
+  `convert_amsthm_envs.lua` when the profile has no filter list. It respects
+  an explicit list, including an empty one. The Pandoc `justfile` is the
   **authoritative contract** for PDF conventions (filters, flags, engine). Read it
   before reverse-engineering export behavior.
 - **PDF export delegates** to that recipe — the app owns no pandoc/LaTeX flags:

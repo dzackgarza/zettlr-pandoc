@@ -6,7 +6,9 @@ Forge or Electron. The script runs the tool and compatibility checks below,
 reads the selected profile's config.json and checks the enabled Agent API's
 token, any configured snippet file and [QuickTeX](quicktex.md). Configured
 prose completion files, the bibliography, CSL style and HTML and LaTeX
-templates must be readable regular files. A profile
+templates must be readable regular files. Each enabled filter must resolve
+in Pandoc's filters directory or the profile's lua-filter directory, or
+name a readable file by absolute path. A profile
 without config.json or either required QuickTeX setting fails before launch.
 A failure exits with status 1.
 Delivery to a running profile skips this check. A standalone package build

@@ -1,4 +1,5 @@
 import { access, constants, readFile, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { loadQuickTex, quickTexPluginScript } from "../../source/app/util/load-quicktex";
 import {
@@ -11,6 +12,21 @@ export async function requireFile(file: string) {
     throw new Error(`${file} is not a regular file`);
   }
   await access(file, constants.R_OK);
+}
+
+export async function checkFilter(profile: string, name: string) {
+  if (path.isAbsolute(name)) return requireFile(name);
+  const pandocFile = path.join(homedir(), ".pandoc", "filters", name);
+  const profileFile = path.join(profile, "lua-filter", name);
+  for (const file of [pandocFile, profileFile]) {
+    try {
+      await requireFile(file);
+      return;
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+    }
+  }
+  throw new Error(`Missing export filter ${name}. Checked ${pandocFile} and ${profileFile}`);
 }
 
 export async function checkQuickTex(file: string, plugin: string) {

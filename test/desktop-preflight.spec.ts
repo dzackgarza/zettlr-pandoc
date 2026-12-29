@@ -31,6 +31,7 @@ describe("Desktop preflight", function () {
         "csl/american-mathematical-society-label.csl": "",
         "templates/pandoc_preview_template.html": "",
         "templates/research_draft.tex": "",
+        "filters/convert_amsthm_envs.lua": "",
       };
       for (const [relative, contents] of Object.entries(resources)) {
         const target = path.join(pandoc, relative);
@@ -54,6 +55,8 @@ describe("Desktop preflight", function () {
       assert.equal(config.editor.quickTexPluginDirectory, plugin);
       assert.equal(config.editor.quickTexFile, path.join(pandoc, "snippets/quicktex_dict.vim"));
       assert.equal(config.export.cslLibrary, path.join(pandoc, "bib/references.bib"));
+      assert.deepEqual(config.export.filters, ["convert_amsthm_envs.lua"]);
+      config.export.filters = [];
       config.editor.fontSize = 18;
       config.export.stripTags = true;
       config.agentApi = { enabled: false };
@@ -140,6 +143,19 @@ describe("Desktop preflight", function () {
       await executable("nvim", `echo '{"prose":{"abc":"text"},"math":{},"excludeChars":[]}'`);
       const ready = check();
       assert.equal(ready.status, 0, ready.stderr);
+      await writeFile(
+        path.join(profile, "config.json"),
+        JSON.stringify({
+          editor: { quickTexFile: dictionary, quickTexPluginDirectory: home },
+          export: { filters: ["personal.lua"] },
+        }),
+      );
+      const absent = check();
+      assert.equal(absent.status, 1);
+      assert.match(absent.stderr, /Missing export filter personal.lua/);
+      await mkdir(path.join(profile, "lua-filter"));
+      await writeFile(path.join(profile, "lua-filter", "personal.lua"), "return {}");
+      assert.equal(check().status, 0);
       for (const editor of [
         undefined,
         { quickTexFile: "  ", quickTexPluginDirectory: home },

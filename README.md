@@ -92,6 +92,10 @@ snippet is available in mathematical source without proprietary snippet fields.
 
 ### Restore the authoring environment
 
+On the workstation, run `just restore-authoring` in the sibling `dotfiles`
+checkout with Zettlr-Pandoc closed. Its component catalog lists prerequisites.
+For a manual install or a separate profile, follow these steps.
+
 1. Place the `pandoc-config` checkout at `~/.pandoc` or symlink it there.
    It owns the [QuickTeX dictionary](docs/agents/quicktex.md), structured
    snippets, prose completions, bibliography export, CSL style and templates.
@@ -103,7 +107,8 @@ snippet is available in mathematical source without proprietary snippet fields.
    `just provision-authoring` here. For a separate profile, pass its directory,
    e.g. `just provision-authoring resources/test-cfg` for `just launch`.
    The command verifies the resources and sets four editor paths and four
-   export paths in config.json. It preserves all other settings.
+   export paths in config.json. A profile without an export filter list
+   starts with `convert_amsthm_envs.lua`. Existing filter lists are preserved.
 4. Start through the desktop launcher. The [startup checks](docs/agents/startup-preflight.md)
    also require external tools and the Agent API token when enabled.
 

@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import writeFileAtomic from "write-file-atomic";
 import { z } from "zod";
-import { checkQuickTex, checkSnippets, requireFile } from "./authoring-files";
+import { checkFilter, checkQuickTex, checkSnippets, requireFile } from "./authoring-files";
 
 const home = homedir();
 const pandoc = path.join(home, ".pandoc");
@@ -25,7 +25,7 @@ const profile = process.argv[2] ||
 const file = path.resolve(profile, "config.json");
 const profileSchema = z.looseObject({
   editor: z.looseObject({}).optional(),
-  export: z.looseObject({}).optional(),
+  export: z.looseObject({ filters: z.array(z.string()).optional() }).optional(),
 });
 
 async function readProfile() {
@@ -40,17 +40,19 @@ async function readProfile() {
 }
 
 async function provision() {
+  const current = await readProfile();
+  const filters = current.export?.filters ?? ["convert_amsthm_envs.lua"];
   await Promise.all([
+    ...filters.map((name) => checkFilter(profile, name)),
     checkQuickTex(editor.quickTexFile, editor.quickTexPluginDirectory),
     checkSnippets(editor.snippetsFile),
     requireFile(editor.proseCompletionFile),
     ...Object.values(exportsConfig).map(requireFile),
   ]);
-  const current = await readProfile();
   const updated = {
     ...current,
     editor: { ...current.editor, ...editor },
-    export: { ...current.export, ...exportsConfig },
+    export: { ...current.export, ...exportsConfig, filters },
   };
   if (JSON.stringify(updated) !== JSON.stringify(current)) {
     await mkdir(profile, { recursive: true });

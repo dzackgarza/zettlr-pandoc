@@ -3,11 +3,12 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { preflight } from "../../source/app/util/preflight";
-import { checkQuickTex, checkSnippets, requireFile } from "./authoring-files";
+import { checkFilter, checkQuickTex, checkSnippets, requireFile } from "./authoring-files";
 
 const settings = z.object({
   agentApi: z.object({ enabled: z.boolean().optional() }).optional(),
   export: z.object({
+    filters: z.array(z.string()).optional(),
     cslLibrary: z.string().optional(),
     cslStyle: z.string().optional(),
     htmlTemplate: z.string().optional(),
@@ -49,10 +50,15 @@ async function checkProfile() {
     fail(`${file}: Agent API enabled without ZETTLR_AGENT_API_TOKEN`);
   }
   await Promise.all([
+    ...(exportSettings?.filters ?? []).map((name) =>
+      checkFilter(profile, name).catch((error) => fail(`${file}: ${error}`))),
     ...[
       editor?.proseCompletionFile,
       ...(editor?.proseCompletionExtraFiles ?? []),
-      ...Object.values(exportSettings ?? {}),
+      exportSettings?.cslLibrary,
+      exportSettings?.cslStyle,
+      exportSettings?.htmlTemplate,
+      exportSettings?.latexTemplate,
     ].filter((resource): resource is string => !!resource?.trim())
       .map((resource) => requireFile(resource.trim()).catch((error) => fail(`${file}: ${error}`))),
     checkQuickTex(editor?.quickTexFile?.trim() ?? "", editor?.quickTexPluginDirectory?.trim() ?? "")
