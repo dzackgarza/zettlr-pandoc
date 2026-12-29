@@ -81,6 +81,11 @@ terminal. The start is ready only when the app reports a completed boot.
 
 ## Proof
 
+- `e2e/desktop/launcher-profile-instance.spec.ts` (D. Zack Garza, GNU GPL v3,
+  issue #57) runs a packaged app in a
+  separate profile. The default profile lacks QuickTeX and fails preflight.
+  A delivery to the running profile reaches the existing process.
+
 - `test/desktop-macro-refresh.spec.ts` runs the macro refresh of a start
   with a home whose `.pandoc` is a local clone of the real one, without a
   virtual environment of the caller.

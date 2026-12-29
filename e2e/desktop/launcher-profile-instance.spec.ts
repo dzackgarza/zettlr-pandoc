@@ -1,31 +1,6 @@
-/**
- * @ignore
- * BEGIN HEADER
- *
- * Contains:        The boot script decides by the profile of the start (#57)
- * CVM-Role:        TESTING
- * Maintainer:      D. Zack Garza
- * License:         GNU GPL v3
- *
- * Description:     zettlr-pandoc-boot skips the MathJax macro refresh, the
- *                  rebuild and the debug port when the app of its start
- *                  already runs: the start then only delivers its arguments.
- *                  The app of a start is the one of its profile (the userData
- *                  folder, or --data-dir). An app of another profile has the
- *                  same window class, and a start of the default profile is
- *                  not delivered to it. The spec starts the packaged app on a
- *                  profile of its own on the live Hyprland session and runs
- *                  the boot script in a $HOME without the MathJax generator
- *                  and without ~/.envrc: a start that refreshes stops at the
- *                  generator, a start that delivers stops at ~/.envrc. Both
- *                  stops come before a launch.
- *
- * END HEADER
- */
-
 import { strict as assert } from "node:assert";
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -39,10 +14,7 @@ import {
 } from "../support/electron-app";
 
 const BOOT_SCRIPT = path.join(REPO_ROOT, "scripts", "desktop", "zettlr-pandoc-boot");
-const GENERATOR_ABSENT = "MathJax macro generator is unavailable";
-const ENVIRONMENT_ABSENT = "The environment file is unavailable";
 
-/** The pids of the windows of the app class on the live Hyprland session. */
 function zettlrWindowPids(): number[] {
   const clients: unknown = JSON.parse(
     execFileSync("hyprctl", ["clients", "-j"], { encoding: "utf8" }),
@@ -60,14 +32,12 @@ describe("the boot script decides by the profile of the start (#57)", function (
   let profile = "";
   let app: ChildProcess | undefined;
 
-  /**
-   * Runs the boot script in the test $HOME, and answers what it wrote: the
-   * reason of a stop goes to the terminal, the steps go to its log.
-   */
-  async function boot(args: string[]): Promise<string> {
-    const environment: NodeJS.ProcessEnv = { ...process.env, HOME: testHome };
+  async function boot(args: string[], expectedStatus: number): Promise<string> {
+    const environment: NodeJS.ProcessEnv = { ...process.env, HOME: testHome, TERM: "xterm" };
     delete environment.XDG_CONFIG_HOME;
     delete environment.XDG_CACHE_HOME;
+    delete environment.XDG_DATA_HOME;
+    execFileSync("direnv", ["allow", testHome], { env: environment });
     const run = spawnSync(BOOT_SCRIPT, args, {
       env: environment,
       input: "",
@@ -76,7 +46,7 @@ describe("the boot script decides by the profile of the start (#57)", function (
     });
     const log = await readFile(path.join(testHome, ".cache", "zettlr-pandoc-dev.log"), "utf8");
     const written = `${run.stdout}${run.stderr}\n${log}`;
-    assert.equal(run.status, 1, `the boot script stops before a launch:\n${written}`);
+    assert.equal(run.status, expectedStatus, written);
     return written;
   }
 
@@ -84,6 +54,7 @@ describe("the boot script decides by the profile of the start (#57)", function (
     zettlrWindowPids();
     const binary = currentPackagedBinary();
     testHome = await mkdtemp(path.join(tmpdir(), "zettlr-boot-profile-home-"));
+    await writeFile(path.join(testHome, ".envrc"), "\n");
     const fixture = await createFixture("zettlr-boot-profile-", {
       documentName: "profile.md",
       documentContents: "# Profile\n",
@@ -114,17 +85,16 @@ describe("the boot script decides by the profile of the start (#57)", function (
     await rm(fixtureRoot, { recursive: true, force: true });
   });
 
-  it("refreshes the macros while only an app of another profile runs", async function () {
-    const output = await boot([]);
-    assert.ok(
-      output.includes(GENERATOR_ABSENT),
-      `the start of the default profile refreshes:\n${output}`,
-    );
+  it("checks the default profile while only an app of another profile runs", async function () {
+    const output = await boot([], 1);
+    assert.match(output, /editor\.quickTexFile is required/);
+    assert.doesNotMatch(output, /regenerated canonical MathJax|launching packaged binary/);
   });
 
   it("delivers while the app of the profile of the start runs", async function () {
-    const output = await boot([`--data-dir=${profile}`]);
-    assert.ok(!output.includes(GENERATOR_ABSENT), `a delivery does not refresh:\n${output}`);
-    assert.ok(output.includes(ENVIRONMENT_ABSENT), `the start goes on to the delivery:\n${output}`);
+    const output = await boot([`--data-dir=${profile}`], 0);
+    assert.match(output, /\[Application\] Launch complete\./);
+    assert.doesNotMatch(output, /Desktop preflight failed|regenerated canonical MathJax/);
+    assert.ok(app?.pid !== undefined && zettlrWindowPids().includes(app.pid));
   });
 });
