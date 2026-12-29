@@ -234,67 +234,59 @@
   "milestones": [
     {
       "id": "v1.1",
-      "title": "One host and one configuration in the package",
-      "deliverable": "`markdownEditor` of the package takes a host and the settings of Zettlr as required arguments, and Zettlr runs on it with no visible change.",
-      "inspect": "Run `just test-e2e-file e2e/comparison-text-and-tables.spec.ts` and `just test-e2e-file e2e/editor-theme-mode.spec.ts`. Then change one rendering preference in Zettlr and see the construct change.",
-      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 29 hours.",
+      "title": "Edit a document with the owner’s rendering preferences",
+      "deliverable": "The same typed host and settings govern the shared editor and the Zettlr window. The author can edit a formula, change its rendering preference and recover the same document text.",
+      "inspect": "Run `just test-e2e-file` on `e2e/comparison-text-and-tables.spec.ts`, `e2e/comparison-tables.spec.ts`, `e2e/comparison-menu.spec.ts` and `e2e/editor-theme-mode.spec.ts`. Then change one rendering preference in Zettlr and see the construct change. Compare selection, source reveal and editing with the fixed comparison set.",
+      "acceptance_cmd": "just test-e2e",
       "budget_hours": 29
     },
     {
       "id": "v1.2",
-      "title": "Document structure, labels and view modes in the package",
-      "deliverable": "Divs, spans, front matter, folds, labels, Mermaid and the view modes come from the package.",
-      "inspect": "Run `just test-e2e-file e2e/titled-fenced-divs.spec.ts`, then `e2e/yaml-frontmatter-card.spec.ts` and `e2e/window-statusbar.spec.ts`. Then open a document with a labelled theorem and fold a heading.",
-      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 20 hours.",
+      "title": "Navigate a structured document in Preview and Raw",
+      "deliverable": "The author can label a theorem, fold a heading and switch views while preserving divs, spans, front matter, references and Mermaid figures.",
+      "inspect": "Run `just test-e2e-file e2e/titled-fenced-divs.spec.ts`, then `e2e/yaml-frontmatter-card.spec.ts` and `e2e/window-statusbar.spec.ts`. Then open a document with a labelled theorem and fold a heading. Switch to Raw and back. Verify the same label, selection and source.",
+      "acceptance_cmd": "just test-e2e",
       "budget_hours": 20
     },
     {
       "id": "v1.3",
-      "title": "Links, images and read-only fields in the package",
-      "deliverable": "Links and images come from the package, and a read-only field changes no text.",
-      "inspect": "Run `just test-e2e-file e2e/image-context-menu.spec.ts` and `just test-e2e-file e2e/comparison-links.spec.ts`. Then open the menu of a link and of an image.",
-      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 14 hours.",
+      "title": "Inspect links and images without editing a read-only document",
+      "deliverable": "Link previews, images and captions use shared gestures. A reader can inspect them safely in a read-only field.",
+      "inspect": "Run `just test-e2e-file e2e/image-context-menu.spec.ts` and `just test-e2e-file e2e/comparison-links.spec.ts`. Then open the menu of a link and of an image. Compare the editable and read-only versions. Trying a change in the latter must leave the source intact.",
+      "acceptance_cmd": "just test-e2e",
       "budget_hours": 14
     },
     {
       "id": "v1.4",
-      "title": "Figures, preview pane and citation formatter as packages",
-      "deliverable": "TikZ figures, the preview pane and the citation formatter come from packages.",
-      "inspect": "Run `just test-e2e-file e2e/tikz-live-preview.spec.ts` and `just test-e2e-file e2e/document-bibliography.spec.ts`. Then edit a TikZ block with the pane open.",
-      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 22 hours.",
-      "budget_hours": 22
+      "title": "Edit a TikZ figure with a live preview",
+      "deliverable": "A writer can move between figures and edit the one at the cursor. The inline figure and preview pane follow the same source and show compilation errors.",
+      "inspect": "Run `just test-e2e-file e2e/tikz-live-preview.spec.ts`. Edit a TikZ block with the pane open, then move to a second block and check which drawing updates.",
+      "acceptance_cmd": "just test-e2e",
+      "budget_hours": 11
     },
     {
       "id": "v1.5",
-      "title": "Citations, references, wikilinks, frames and marks of checks in the package",
-      "deliverable": "Citations, references, footnotes, wikilinks, tags, frames and the marks of the checks come from the package.",
-      "inspect": "Run `just test-e2e-file e2e/cross-reference-hover.spec.ts`, then `e2e/wikilinks.spec.ts` and `e2e/lint-failure.spec.ts`. Then point at a citation and follow a wikilink.",
-      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 21 hours.",
-      "budget_hours": 21
+      "title": "Trace a citation or reference to its source",
+      "deliverable": "The author can complete a label, preview a citation or footnote and open its source. Wikilinks, tags, file previews and permitted frames lead to the same material in the shared editor.",
+      "inspect": "Run `just test-e2e-file` on `e2e/document-bibliography.spec.ts`, `e2e/cross-reference-hover.spec.ts` and `e2e/wikilinks.spec.ts`. Point at a citation, follow a wikilink and verify the destination against the named document.",
+      "acceptance_cmd": "just test-e2e",
+      "budget_hours": 28
     },
     {
       "id": "v1.6",
-      "title": "Rename, review marks and checks in the package",
-      "deliverable": "The rename offer, the review marks and the context of the checks come from the package.",
-      "inspect": "Run `just test-e2e-file e2e/reference-rename-preview.spec.ts` and `just test-e2e-file e2e/review-diff-composite.spec.ts`. Then rename a label and read the preview.",
-      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 16 hours.",
-      "budget_hours": 16
+      "title": "Review edits and repair a document with diagnostics",
+      "deliverable": "An author can preview a key rename, review changes and locate spelling, LanguageTool, Flowmark and TikZ findings in the affected text.",
+      "inspect": "Run `just test-e2e-file e2e/reference-rename-preview.spec.ts` and `just test-e2e-file e2e/review-diff-composite.spec.ts`. Then rename a label and read the preview. Run `just test-e2e-file e2e/lint-failure.spec.ts`. Compare the finding, location and suggested repair with the edited text.",
+      "acceptance_cmd": "just test-e2e",
+      "budget_hours": 21
     },
     {
       "id": "v1.7",
-      "title": "Tables and menus in the package, with one route",
-      "deliverable": "Tables and the text menu come from the package, and `markdownEditor` has no option for a renderer.",
-      "inspect": "Run the four journeys `e2e/comparison-text-and-tables.spec.ts`, `e2e/comparison-blocks.spec.ts`, `e2e/comparison-links.spec.ts` and `e2e/comparison-checks.spec.ts` with `just test-e2e-file`. Then see that the directory ME/renderers does not exist.",
-      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 18 hours.",
-      "budget_hours": 18
-    },
-    {
-      "id": "v1.8",
-      "title": "Both apps on one rendering",
-      "deliverable": "The two installed apps show the same constructs, and the documents state it.",
-      "inspect": "Follow [quickstart.md](quickstart.md) in both installed apps.",
-      "acceptance_cmd": "`just test-e2e`, run by the workflow `check.yml` at the push of the milestone. Budget: 4 hours.",
-      "budget_hours": 4
+      "title": "Edit tables and text the same way in both installed apps",
+      "deliverable": "The writer can use the same menus, commands and cell gestures in Zettlr and on a card. Each construct in the inventory has one presentation in the shared editor and the maintained documents describe it.",
+      "inspect": "Run every `e2e/comparison-*.spec.ts` with `just test-e2e-file`. Follow [quickstart.md](quickstart.md) in both installed apps, including part 7. Check the four original journeys for text and tables, blocks, links and checks, the additional table, menu and diagram cases, and the removal of ME/renderers and the renderer override.",
+      "acceptance_cmd": "just test-e2e",
+      "budget_hours": 21
     }
   ],
   "units": [
@@ -304,6 +296,8 @@
       "paths": [
         "packages/pandoc-editor/comparison/**",
         "e2e/comparison-text-and-tables.spec.ts",
+        "e2e/comparison-tables.spec.ts",
+        "e2e/comparison-menu.spec.ts",
         "e2e/support/comparison.ts",
         "test/**"
       ],
@@ -319,7 +313,8 @@
       "paths": [
         "packages/pandoc-editor/comparison/**",
         "e2e/comparison-blocks.spec.ts",
-        "e2e/comparison-links.spec.ts"
+        "e2e/comparison-links.spec.ts",
+        "e2e/comparison-diagrams.spec.ts"
       ],
       "budget_hours": 4,
       "agent_class": "standard",
@@ -671,8 +666,20 @@
       ]
     },
     {
+      "id": "U29",
+      "milestone_id": "v1.5",
+      "paths": [
+        "specs/002-shared-rendering/plan.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T061"
+      ]
+    },
+    {
       "id": "U26",
-      "milestone_id": "v1.4",
+      "milestone_id": "v1.5",
       "paths": [
         "packages/citeproc/**",
         "source/app/service-providers/citeproc/**",
@@ -688,7 +695,7 @@
     },
     {
       "id": "U27",
-      "milestone_id": "v1.4",
+      "milestone_id": "v1.5",
       "paths": [
         "packages/citeproc/**",
         "source/app/service-providers/citeproc/**",
@@ -702,7 +709,7 @@
     },
     {
       "id": "U28",
-      "milestone_id": "v1.4",
+      "milestone_id": "v1.5",
       "paths": [
         "packages/pandoc-editor/**",
         "packages/citeproc/**",
@@ -713,18 +720,6 @@
       "agent_class": "standard",
       "task_ids": [
         "T034"
-      ]
-    },
-    {
-      "id": "U29",
-      "milestone_id": "v1.5",
-      "paths": [
-        "specs/002-shared-rendering/plan.md"
-      ],
-      "budget_hours": 1,
-      "agent_class": "standard",
-      "task_ids": [
-        "T061"
       ]
     },
     {
@@ -806,22 +801,6 @@
       ]
     },
     {
-      "id": "U35",
-      "milestone_id": "v1.5",
-      "paths": [
-        "packages/pandoc-editor/**",
-        "source/common/modules/markdown-editor/**",
-        "source/common/diagnostics/**",
-        "test/**",
-        "docs/agents/**"
-      ],
-      "budget_hours": 4,
-      "agent_class": "standard",
-      "task_ids": [
-        "T044"
-      ]
-    },
-    {
       "id": "U36",
       "milestone_id": "v1.6",
       "paths": [
@@ -865,18 +844,19 @@
       ]
     },
     {
-      "id": "U39",
+      "id": "U35",
       "milestone_id": "v1.6",
       "paths": [
         "packages/pandoc-editor/**",
         "source/common/modules/markdown-editor/**",
-        "webpack.rules.js",
-        "test/**"
+        "source/common/diagnostics/**",
+        "test/**",
+        "docs/agents/**"
       ],
-      "budget_hours": 2,
+      "budget_hours": 4,
       "agent_class": "standard",
       "task_ids": [
-        "T043"
+        "T044"
       ]
     },
     {
@@ -910,6 +890,19 @@
       ]
     },
     {
+      "id": "U47",
+      "milestone_id": "v1.6",
+      "paths": [
+        "packages/pandoc-editor/comparison/**",
+        "e2e/comparison-checks.spec.ts"
+      ],
+      "budget_hours": 3,
+      "agent_class": "standard",
+      "task_ids": [
+        "T055"
+      ]
+    },
+    {
       "id": "U42",
       "milestone_id": "v1.7",
       "paths": [
@@ -919,6 +912,21 @@
       "agent_class": "standard",
       "task_ids": [
         "T063"
+      ]
+    },
+    {
+      "id": "U39",
+      "milestone_id": "v1.7",
+      "paths": [
+        "packages/pandoc-editor/**",
+        "source/common/modules/markdown-editor/**",
+        "webpack.rules.js",
+        "test/**"
+      ],
+      "budget_hours": 2,
+      "agent_class": "standard",
+      "task_ids": [
+        "T043"
       ]
     },
     {
@@ -986,21 +994,8 @@
       ]
     },
     {
-      "id": "U47",
-      "milestone_id": "v1.7",
-      "paths": [
-        "packages/pandoc-editor/comparison/**",
-        "e2e/comparison-checks.spec.ts"
-      ],
-      "budget_hours": 3,
-      "agent_class": "standard",
-      "task_ids": [
-        "T055"
-      ]
-    },
-    {
       "id": "U48",
-      "milestone_id": "v1.8",
+      "milestone_id": "v1.7",
       "paths": [
         "specs/002-shared-rendering/plan.md"
       ],
@@ -1012,7 +1007,7 @@
     },
     {
       "id": "U49",
-      "milestone_id": "v1.8",
+      "milestone_id": "v1.7",
       "paths": [
         "docs/agents/**",
         "packages/pandoc-editor/README.md"
@@ -1034,7 +1029,7 @@
         "FR-090",
         "FR-091"
       ],
-      "acceptance": "test/comparison-set.spec.ts (new), the schema check of the set; e2e comparison-text-and-tables (new)",
+      "acceptance": "test/comparison-set.spec.ts (new), the schema check of the set; e2e comparison-text-and-tables (new), comparison-tables (new), comparison-menu (new)",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1048,7 +1043,7 @@
         "FR-090",
         "FR-091"
       ],
-      "acceptance": "e2e comparison-blocks (new), comparison-links (new)",
+      "acceptance": "e2e comparison-blocks (new), comparison-links (new), comparison-diagrams (new)",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1079,12 +1074,12 @@
     },
     {
       "id": "T065",
-      "description": "Card milestone 1.0 is delivered: [milestone 1.0](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app, which delivers its [issue 13](https://github.com/dzackgarza/math-flashcards/issues/13).",
+      "description": "Check the single-document card editor delivered by [math-flashcards#13](https://github.com/dzackgarza/math-flashcards/issues/13) at T121 before changing its host interface. Use the [math-flashcards revision on main](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) containing T121.",
       "prerequisites": [],
       "requirements": [
         "FR-003"
       ],
-      "acceptance": "The commit of card milestone 1.0 is on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "acceptance": "Verify the T121 commit on the card app’s main branch and its successful just install at 02685a1f4. Its original delivery record is card milestone 1.0. Record the exact source commit and verify its named tasks against their original checks. Recheck any changed input.",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1146,12 +1141,12 @@
     },
     {
       "id": "T058",
-      "description": "Card milestone 1.1 is delivered: [milestone 1.1](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "description": "Card milestone 1.1 is delivered: [milestone 1.1](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app. Use the [math-flashcards revision on main](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) containing T125.",
       "prerequisites": [],
       "requirements": [
         "FR-003"
       ],
-      "acceptance": "The commits of card milestone 1.1 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "acceptance": "The commits of card milestone 1.1 are on `main` of the card app, and the record of its `just install` shows that it passed. Record the exact source commit and verify its named tasks against their original checks. Recheck any changed input.",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1242,12 +1237,12 @@
     },
     {
       "id": "T059",
-      "description": "Card milestone 1.2 is delivered: [milestone 1.2](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "description": "Card milestone 1.2 is delivered: [milestone 1.2](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app. Use the [math-flashcards revision on main](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) containing T129, T130.",
       "prerequisites": [],
       "requirements": [
         "FR-003"
       ],
-      "acceptance": "The commits of card milestone 1.2 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "acceptance": "The commits of card milestone 1.2 are on `main` of the card app, and the record of its `just install` shows that it passed. Record the exact source commit and verify its named tasks against their original checks. Recheck any changed input.",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1313,12 +1308,12 @@
     },
     {
       "id": "T060",
-      "description": "Card milestone 1.3 is delivered: [milestone 1.3](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "description": "Card milestone 1.3 is delivered: [milestone 1.3](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app. Use the [math-flashcards revision on main](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) containing T135.",
       "prerequisites": [],
       "requirements": [
         "FR-003"
       ],
-      "acceptance": "The commits of card milestone 1.3 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "acceptance": "The commits of card milestone 1.3 are on `main` of the card app, and the record of its `just install` shows that it passed. Record the exact source commit and verify its named tasks against their original checks. Recheck any changed input.",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1365,6 +1360,16 @@
       "expected_evidence": "The task is not started."
     },
     {
+      "id": "T061",
+      "description": "Card milestone 1.4 is delivered: [milestone 1.4](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app. Use the [math-flashcards revision on main](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) containing T141.",
+      "prerequisites": [],
+      "requirements": [
+        "FR-003"
+      ],
+      "acceptance": "The commits of card milestone 1.4 are on `main` of the card app, and the record of its `just install` shows that it passed. Record the exact source commit and verify its named tasks against their original checks. Recheck any changed input.",
+      "expected_evidence": "The task is not started."
+    },
+    {
       "id": "T031",
       "description": "Package `@dzack/citeproc`: parse of library files, attachments, style category, locale and style data. Provider and thread import it.",
       "prerequisites": [
@@ -1401,16 +1406,6 @@
         "FR-034"
       ],
       "acceptance": "citeproc-attachments-on-disk, open-attachment, quarto-editor-citation-resolution; e2e document-bibliography",
-      "expected_evidence": "The task is not started."
-    },
-    {
-      "id": "T061",
-      "description": "Card milestone 1.4 is delivered: [milestone 1.4](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
-      "prerequisites": [],
-      "requirements": [
-        "FR-003"
-      ],
-      "acceptance": "The commits of card milestone 1.4 are on `main` of the card app, and the record of its `just install` shows that it passed.",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1499,27 +1494,13 @@
       "expected_evidence": "The task is not started."
     },
     {
-      "id": "T044",
-      "description": "Presentation of the checks in PE: marks, gutter, tooltip, panel, counts, state of LanguageTool. Zettlr composes it with its checks.",
-      "prerequisites": [
-        "T007",
-        "T019"
-      ],
-      "requirements": [
-        "FR-083",
-        "FR-085"
-      ],
-      "acceptance": "external-linter-adapter, external-linter-registry, markdown-diagnostic-plugin-registry, document-lint; e2e lint-failure, reference-diagnostics",
-      "expected_evidence": "The task is not started."
-    },
-    {
       "id": "T062",
-      "description": "Card milestone 1.5 is delivered: [milestone 1.5](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "description": "Card milestone 1.5 is delivered: [milestone 1.5](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app. Use the [math-flashcards revision on main](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) containing T147, T162, T148, T149.",
       "prerequisites": [],
       "requirements": [
         "FR-003"
       ],
-      "acceptance": "The commits of card milestone 1.5 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "acceptance": "The commits of card milestone 1.5 are on `main` of the card app, and the record of its `just install` shows that it passed. Record the exact source commit and verify its named tasks against their original checks. Recheck any changed input.",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1551,16 +1532,17 @@
       "expected_evidence": "The task is not started."
     },
     {
-      "id": "T043",
-      "description": "Table commands, offsets, widget DOM, transaction exchange, document text; SVG icons as strings.",
+      "id": "T044",
+      "description": "Presentation of the checks in PE: marks, gutter, tooltip, panel, counts, state of LanguageTool. Zettlr composes it with its checks.",
       "prerequisites": [
-        "T004"
+        "T007",
+        "T019"
       ],
       "requirements": [
-        "FR-001",
-        "FR-005"
+        "FR-083",
+        "FR-085"
       ],
-      "acceptance": "editor-table-widget, editor-word-count",
+      "acceptance": "external-linter-adapter, external-linter-registry, markdown-diagnostic-plugin-registry, document-lint; e2e lint-failure, reference-diagnostics",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1597,13 +1579,39 @@
       "expected_evidence": "The task is not started."
     },
     {
+      "id": "T055",
+      "description": "Cases of contracts/checks.md in the comparison set, with its open points and the words for the two Hunspell versions.",
+      "prerequisites": [
+        "T002"
+      ],
+      "requirements": [
+        "FR-090",
+        "FR-091"
+      ],
+      "acceptance": "e2e comparison-checks (new)",
+      "expected_evidence": "The task is not started."
+    },
+    {
       "id": "T063",
-      "description": "Card milestone 1.6 is delivered: [milestone 1.6](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "description": "Card milestone 1.6 is delivered: [milestone 1.6](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app. Use the [math-flashcards revision on main](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) containing T155.",
       "prerequisites": [],
       "requirements": [
         "FR-003"
       ],
-      "acceptance": "The commits of card milestone 1.6 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "acceptance": "The commits of card milestone 1.6 are on `main` of the card app, and the record of its `just install` shows that it passed. Record the exact source commit and verify its named tasks against their original checks. Recheck any changed input.",
+      "expected_evidence": "The task is not started."
+    },
+    {
+      "id": "T043",
+      "description": "Table commands, offsets, widget DOM, transaction exchange, document text; SVG icons as strings.",
+      "prerequisites": [
+        "T004"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-005"
+      ],
+      "acceptance": "editor-table-widget, editor-word-count",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1679,7 +1687,8 @@
         "T037",
         "T038",
         "T042",
-        "T051"
+        "T051",
+        "T055"
       ],
       "requirements": [
         "FR-001",
@@ -1689,26 +1698,13 @@
       "expected_evidence": "The task is not started."
     },
     {
-      "id": "T055",
-      "description": "Cases of contracts/checks.md in the comparison set, with its open points and the words for the two Hunspell versions.",
-      "prerequisites": [
-        "T002"
-      ],
-      "requirements": [
-        "FR-090",
-        "FR-091"
-      ],
-      "acceptance": "e2e comparison-checks (new)",
-      "expected_evidence": "The task is not started."
-    },
-    {
       "id": "T064",
-      "description": "Card milestone 1.7 is delivered: [milestone 1.7](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app.",
+      "description": "Card milestone 1.7 is delivered: [milestone 1.7](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) of the card app. Use the [math-flashcards revision on main](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) containing T160.",
       "prerequisites": [],
       "requirements": [
         "FR-004"
       ],
-      "acceptance": "The commits of card milestone 1.7 are on `main` of the card app, and the record of its `just install` shows that it passed.",
+      "acceptance": "The commits of card milestone 1.7 are on `main` of the card app, and the record of its `just install` shows that it passed. Record the exact source commit and verify its named tasks against their original checks. Recheck any changed input.",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1722,7 +1718,7 @@
       "requirements": [
         "FR-100"
       ],
-      "acceptance": "reading of the diff; SC-005: each entry of inventory.md, sections 1.1 to 1.3, is read in the source, and the shared editor holds its one implementation (quickstart.md, part 7)",
+      "acceptance": "reading of the diff; SC-005: each entry of inventory.md, sections 1.1 to 1.3, is read in the source, and the shared editor holds its one implementation (quickstart.md, part 7) Final delivery also requires the T156 release evidence. The commits of Zettlr milestone 1.7 are on `develop` of Zettlr-Pandoc, and the record of its `just test-e2e` shows that it passed.",
       "expected_evidence": "The task is not started."
     }
   ]
