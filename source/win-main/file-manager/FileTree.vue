@@ -190,10 +190,10 @@
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { sortExplorerChildren } from "@common/util/explorer-ordering";
+import { isAtOrInsideRoot, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import showPopupMenu, {
   type AnyMenuItem,
 } from "source/common/modules/window-register/application-menu-helper";
-import { isAtOrInsideRoot, pathDirname } from "source/common/util/renderer-path-polyfill";
 import ButtonControl from "source/common/vue/form/elements/ButtonControl.vue";
 import TextControl from "source/common/vue/form/elements/TextControl.vue";
 import PopoverWrapper from "source/common/vue/PopoverWrapper.vue";

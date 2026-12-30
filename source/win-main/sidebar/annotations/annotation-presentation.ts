@@ -15,7 +15,10 @@
  * END HEADER
  */
 
-import type { AnnotationMessage, AnnotationProposalAction } from "@dts/common/annotation-domain";
+import type {
+  AnnotationMessage,
+  AnnotationProposalAction,
+} from "@dzack/pandoc-editor/types/annotation-domain";
 import { DateTime } from "luxon";
 
 /** "2 min. ago", or empty for a timestamp luxon cannot parse. */

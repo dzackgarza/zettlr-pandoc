@@ -20,14 +20,17 @@
  * END HEADER
  */
 
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import {
+  referenceFamilyDisplayName,
+  referenceFamilyOf,
+} from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { execFile } from "child_process";
 import { readFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { referenceFamilyDisplayName, referenceFamilyOf } from "source/types/common/references";
 import { promisify } from "util";
 import { runProbe } from "./visual/display-probe";
 

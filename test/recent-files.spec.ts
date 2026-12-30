@@ -19,17 +19,17 @@
 
 // The harness must load before provider modules, which import Electron.
 import "./headless-electron-harness.cjs";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import { strict as assert } from "assert";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import DocumentManager from "source/app/service-providers/documents";
+import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import RecentDocumentsProvider from "source/app/service-providers/recent-docs";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
 import type { MDFileDescriptor } from "source/types/common/fsal";
 import { userData } from "./headless-electron-harness.cjs";
 

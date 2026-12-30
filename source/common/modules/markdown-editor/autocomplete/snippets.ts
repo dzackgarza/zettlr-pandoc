@@ -10,8 +10,12 @@
 import { type Completion, snippet as codeMirrorSnippet } from "@codemirror/autocomplete";
 import { type EditorState, StateEffect, StateField } from "@codemirror/state";
 import { reportError } from "@common/util/error-reporting";
-import { pathBasename, pathDirname, pathExtname } from "@common/util/renderer-path-polyfill";
 import type { UserSnippet } from "@dts/common/snippets";
+import {
+  pathBasename,
+  pathDirname,
+  pathExtname,
+} from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
   Choice,
   Marker,

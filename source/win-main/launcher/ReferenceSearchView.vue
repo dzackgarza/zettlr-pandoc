@@ -156,13 +156,13 @@ import {
 import {
   computeProjectReferenceStatus,
   projectStatusDisplayName,
-} from "@common/pandoc-util/project-reference-status";
+} from "@dzack/pandoc-editor/references/project-reference-status";
 import {
   type ProjectRootSpec,
   type ReferenceDefinition,
   type ReferenceOccurrence,
   referenceFamilyDisplayName,
-} from "@dts/common/references";
+} from "@dzack/pandoc-editor/references/types";
 import {
   ComboboxContent,
   ComboboxEmpty,

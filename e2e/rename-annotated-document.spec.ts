@@ -26,9 +26,9 @@ import { once } from "node:events";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { createPatch } from "diff";
 import { type Browser, type Page } from "playwright";
-import { sha256Text } from "../source/common/util/sha256";
 import type { DocumentCollaborationSession } from "../source/types/common/document-collaboration";
 import {
   type AgentClient,

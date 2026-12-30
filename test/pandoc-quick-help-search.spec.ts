@@ -23,17 +23,19 @@
  */
 
 import { createShortcutConfig } from "@common/commands/command-registry";
-import { strict as assert } from "assert";
-import { readFileSync } from "fs";
-import path from "path";
+import {
+  PANDOC_REFERENCE_AUTHORING_TOPICS,
+  referenceTopicSyntax,
+} from "@common/util/reference-authoring-topics";
 import {
   filterHelpEntries,
   PANDOC_CITATION_EXAMPLES,
   PANDOC_CROSS_REFERENCE_EXAMPLES,
-  PANDOC_REFERENCE_AUTHORING_TOPICS,
-  referenceTopicSyntax,
   THEOREM_DIV_EXAMPLES,
-} from "source/common/util/pandoc-quick-reference";
+} from "@dzack/pandoc-editor/references/pandoc-quick-reference";
+import { strict as assert } from "assert";
+import { readFileSync } from "fs";
+import path from "path";
 
 const HELP_COMPONENT_PATH = path.join("source", "win-main", "PandocQuickHelp.vue");
 

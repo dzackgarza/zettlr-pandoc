@@ -19,8 +19,10 @@
 
 import { EditorState, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, showTooltip, type Tooltip } from "@codemirror/view";
-import type { ProjectRootSpec } from "@dts/common/references";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
+import type { ProjectRootSpec } from "@dzack/pandoc-editor/references/types";
 import { defaultDark, defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
 import {
   type EditorWorkspaceReferences,
@@ -32,8 +34,6 @@ import {
   referenceTooltips,
 } from "source/common/modules/markdown-editor/tooltips/references";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { resolveWorkspace } from "source/common/pandoc-util/resolve-references";
 
 declare global {
   interface Window {

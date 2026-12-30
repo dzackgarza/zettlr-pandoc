@@ -19,10 +19,13 @@
  */
 
 import { Text } from "@codemirror/state";
-import type { AnnotationAnchor, TextAnnotation } from "@dts/common/annotation-domain";
 import type { DocumentCollaborationSession } from "@dts/common/document-collaboration";
-import type { SourceRange } from "@dts/common/references";
-import type { ReviewDiffSession } from "@dts/common/review-diff";
+import type { SourceRange } from "@dzack/pandoc-editor/references/types";
+import type {
+  AnnotationAnchor,
+  TextAnnotation,
+} from "@dzack/pandoc-editor/types/annotation-domain";
+import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
 import type { ReviewFailure } from "source/app/service-providers/documents/document-collaboration-application-service";
 
 export interface AnnotationCardView {

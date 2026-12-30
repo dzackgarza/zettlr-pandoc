@@ -9,9 +9,9 @@
  * strings. The citation `@*` puts each item of the bibliography in it.
  */
 
-import { extractASTNodes, markdownToAST } from "@common/modules/markdown-utils";
-import type { CitationNode } from "@common/modules/markdown-utils/markdown-ast";
 import type { YamlValue } from "@dts/common/fsal";
+import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { CitationNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 
 export interface UncitedItems {
   /** The keys of the citations of the field, in their order. */

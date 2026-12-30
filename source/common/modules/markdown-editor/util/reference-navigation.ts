@@ -32,13 +32,13 @@ import { EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { runRecoverably } from "@common/util/run-recoverably";
+import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
 import {
   type DocumentLocation,
   type ReferenceFamily,
   referenceFamilyOf,
   type SourceRange,
-} from "@dts/common/references";
-import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
+} from "@dzack/pandoc-editor/references/types";
 import type { SyntaxNode } from "@lezer/common";
 import { editorMetadataFacet } from "../plugins/editor-metadata";
 import { workspaceReferencesField } from "../plugins/workspace-references-field";

@@ -133,53 +133,58 @@ import { type EditorWindowConfiguration } from "@common/modules/markdown-editor/
 import { documentAuthorityIPCAPI } from "@common/modules/markdown-editor/util/ipc-api";
 import { saveBuffer } from "@common/modules/markdown-editor/util/save-buffer";
 import { whenAuthoritySynced } from "@common/modules/markdown-editor/util/when-authority-synced";
-import { markdownToAST } from "@common/modules/markdown-utils";
 import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
-import type {
-  CommitRenameOutcome,
-  IssuedReferenceRenamePreview,
-  ReferenceRenameRejection,
-  UndoRenameOutcome,
-} from "@common/pandoc-util/compute-reference-edits";
-import { annotateCompletionEntries } from "@common/pandoc-util/project-reference-status";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { documentTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
-import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import makeValidUri from "@common/util/make-valid-uri";
-import { pathBasename, pathDirname, resolvePath } from "@common/util/renderer-path-polyfill";
 import { runRecoverably } from "@common/util/run-recoverably";
 import showToast from "@common/util/show-toast";
-import { wikilinkTargetsIn } from "@common/util/wikilink-target";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
-import type { AnnotationSet } from "@dts/common/annotation-domain";
-import type { CitationDatabase } from "@dts/common/citeproc";
-import { CITEPROC_MAIN_DB } from "@dts/common/citeproc";
 import { DP_EVENTS, type OpenDocument } from "@dts/common/documents";
 import type { CodeFileDescriptor, DirDescriptor, MDFileDescriptor } from "@dts/common/fsal";
+import type {
+  CommitRenameOutcome,
+  IssuedReferenceRenamePreview,
+  UndoRenameOutcome,
+} from "@dts/common/reference-rename";
+import { isEditorCommandName } from "@dts/common/shortcut-names";
+import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import type { ReferenceRenameRejection } from "@dzack/pandoc-editor/references/compute-reference-edits";
+import { annotateCompletionEntries } from "@dzack/pandoc-editor/references/project-reference-status";
+import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import type {
   DocumentLocation,
   ProjectRootSpec,
   ReferenceCompletionEntry,
   SourceRange,
-} from "@dts/common/references";
-import type { ReviewDiffSession } from "@dts/common/review-diff";
-import { isEditorCommandName } from "@dts/common/shortcut-names";
-import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
-import type { WorkspaceEditDocumentPreview } from "@dts/common/workspace-edit";
-import type { TikzPreviewHost } from "@dzack/tikz-render/host";
-import type { TikzLivePreviewTarget } from "@dzack/tikz-render/live-preview";
+} from "@dzack/pandoc-editor/references/types";
+import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
+import { renderingConfiguration } from "@dzack/pandoc-editor/settings";
 import {
   type TikzSourceBlock,
   tikzBlockHasContiguousSource,
-} from "@dzack/tikz-render/source-block";
+} from "@dzack/pandoc-editor/tikz/source-block";
+import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
+import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
+import {
+  pathBasename,
+  pathDirname,
+  resolvePath,
+} from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { wikilinkTargetsIn } from "@dzack/pandoc-editor/util/wikilink-target";
+import type { TikzPreviewHost } from "@dzack/tikz-render/host";
+import type { TikzLivePreviewTarget } from "@dzack/tikz-render/live-preview";
 import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
 import { storeToRefs } from "pinia";
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from "reka-ui";
 import type { WikilinkEdge } from "source/app/service-providers/links/ipc-contract";
-import type { WorkspaceReferenceState } from "source/app/service-providers/references/reference-index";
 import type { CustomEditorShortcut } from "source/common/modules/markdown-editor/keymaps/shortcuts";
 import type {
   ProjectInfo,
@@ -821,6 +826,7 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
   // even if we incur a performance penalty, it won't be noticed that much.
   const { appLang, editor, display, zkn, darkMode, shortcuts, darkModeEditor } = configStore.config;
   return {
+    ...renderingConfiguration({ display, editor }),
     appLang,
     indentUnit: editor.indentUnit,
     indentWithTabs: editor.indentWithTabs,
@@ -838,8 +844,6 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
     autocompleteSuggestEmojis: editor.autocompleteSuggestEmojis,
     autocompleteWithEnter: editor.autocompleteWithEnter,
     autocompleteWithTab: editor.autocompleteWithTab,
-    imagePreviewWidth: display.imageWidth,
-    imagePreviewHeight: display.imageHeight,
     boldFormatting: editor.boldFormatting,
     italicFormatting: editor.italicFormatting,
     highlightFormatting: editor.highlightFormatting,
@@ -848,19 +852,6 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
     readabilityAlgorithm: editor.readabilityAlgorithm,
     idRE: zkn.idRE,
     idGen: zkn.idGen,
-    previewModeShowSyntaxWhenCursorIsAdjacent: display.previewModeShowSyntaxWhenCursorIsAdjacent,
-    renderCitations: display.renderCitations,
-    renderingMode: display.renderingMode,
-    renderIframes: display.renderIframes,
-    renderImages: display.renderImages,
-    renderLinks: display.renderLinks,
-    renderMath: display.renderMath,
-    renderTasks: display.renderTasks,
-    renderHeadings: display.renderHTags,
-    renderTables: editor.enableTableHelper,
-    renderEmphasis: display.renderEmphasis,
-    renderPandoc: display.renderPandoc,
-    renderHorizontalRules: display.renderHorizontalRules,
     zknLinkFormat: zkn.linkFormat,
     zknAddFileTitle: zkn.linkAddFileTitle,
     linkWithIDIfPossible: zkn.linkWithIDIfPossible,
@@ -870,7 +861,6 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
     distractionFree: props.distractionFree.valueOf(),
     darkMode,
     darkModeEditor,
-    theme: display.theme,
     highlightWhitespace: editor.showWhitespace,
     showMarkdownLineNumbers: editor.showMarkdownLineNumbers,
     countChars: editor.countChars,

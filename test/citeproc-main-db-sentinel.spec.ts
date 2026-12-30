@@ -31,8 +31,8 @@
 // The harness must load before any provider module: the provider graph
 // imports 'electron' at module scope.
 import "./headless-electron-harness.cjs";
-import type { CitationDatabase } from "@dts/common/citeproc";
-import { CITEPROC_MAIN_DB } from "@dts/common/citeproc";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { strict as assert } from "assert";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import os from "os";

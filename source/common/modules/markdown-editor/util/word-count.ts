@@ -18,8 +18,8 @@
 
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
-import { parseNode } from "@common/modules/markdown-utils/markdown-ast";
 import { countAll } from "@common/util/counter";
+import { parseNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { documentText } from "./document-text";
 

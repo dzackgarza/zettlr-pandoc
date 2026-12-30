@@ -57,6 +57,7 @@
  * END HEADER
  */
 
+import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { tikzCompilerLogHeadline } from "../compiler-log";
 import type { TikzPreviewHost, TikzPreviewTheme } from "../host";
@@ -66,7 +67,7 @@ import {
   type TikzLivePreviewTarget,
   type TikzRenderFailure,
 } from "../live-preview";
-import type { TikzRenderRequest, TikzRenderResult } from "../tikz-render";
+import type { TikzRenderResult } from "../tikz-render";
 import TikzFigureViewer from "./TikzFigureViewer.vue";
 
 const props = defineProps<{

@@ -16,7 +16,7 @@
  */
 
 import { Facet, StateEffect, StateField } from "@codemirror/state";
-import type { WikilinkResolution } from "@common/util/wikilink-resolution";
+import type { WikilinkResolution } from "@dzack/pandoc-editor/util/wikilink-resolution";
 
 /** Resolutions keyed by target, the text of a wikilink before `#` and `|`. */
 export type WikilinkResolutions = Map<string, WikilinkResolution>;

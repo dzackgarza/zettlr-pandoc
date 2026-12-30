@@ -29,9 +29,9 @@ import { citationProblemMessage, followCitationProblems } from "@common/util/cit
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { uncitedItems } from "@common/util/nocite";
-import type { CitationResourceProblem } from "@dts/common/citeproc";
 import { DP_EVENTS } from "@dts/common/documents";
-import { hasMarkdownExt } from "source/common/util/file-extention-checks";
+import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import localiseNumber from "source/common/util/localise-number";
 import { useDocumentTreeStore } from "source/pinia";
 import { computed, onMounted, ref, watch } from "vue";

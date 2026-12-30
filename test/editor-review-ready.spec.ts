@@ -6,7 +6,7 @@
 
 import "./provision-renderer-window-seams";
 import { DocumentType } from "@dts/common/documents";
-import type { ReviewDiffSession } from "@dts/common/review-diff";
+import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
 import { strict as assert } from "assert";
 import MarkdownEditor, { type DocumentAuthorityAPI } from "source/common/modules/markdown-editor";
 

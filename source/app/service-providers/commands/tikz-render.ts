@@ -1,8 +1,6 @@
-import {
-  renderTikz,
-  type TikzRenderRequest,
-  type TikzRenderResult,
-} from "@dzack/tikz-render/tikz-render";
+import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
+import { renderTikz } from "@dzack/tikz-render/tikz-render";
 import { app } from "electron";
 import { type AppServiceContainer } from "../../app-service-container";
 import { resolveTikzRenderConfig } from "../../util/resolve-tikz-render-config";

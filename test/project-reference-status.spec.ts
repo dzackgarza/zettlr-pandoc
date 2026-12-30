@@ -7,7 +7,7 @@
  * License:         GNU GPL v3
  *
  * Description:     Locks the pure Project-membership computation of
- *                  common/pandoc-util/project-reference-status.ts: the
+ *                  references/project-reference-status.ts: the
  *                  per-definition status relative to the active document and
  *                  the visible Project roots, the completion-database
  *                  annotation, the fixed status -> insertion-affordance
@@ -26,25 +26,25 @@
  * END HEADER
  */
 
-import { strict as assert } from "assert";
-import { readFileSync } from "fs";
-import path from "path";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
+import { applyAppendPlan } from "@common/pandoc-util/apply-append-plan";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import {
   annotateCompletionEntries,
   appendToastMessage,
-  applyAppendPlan,
   completionAffordanceFor,
   computeAppendAndContinuePlan,
   computeProjectReferenceStatus,
   projectStatusDisplayName,
-} from "source/common/pandoc-util/project-reference-status";
-import type { ProjectSettings } from "source/types/common/fsal";
+} from "@dzack/pandoc-editor/references/project-reference-status";
 import type {
   AppendAndContinuePlan,
   ProjectRootSpec,
   ReferenceCompletionEntry,
-} from "source/types/common/references";
+} from "@dzack/pandoc-editor/references/types";
+import { strict as assert } from "assert";
+import { readFileSync } from "fs";
+import path from "path";
+import type { ProjectSettings } from "source/types/common/fsal";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const PROJECT_A = path.join(FIXTURE_ROOT, "ProjectA");

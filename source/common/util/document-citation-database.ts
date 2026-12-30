@@ -4,7 +4,7 @@
  * document or the file of a closed one.
  */
 
-import type { CitationDatabase } from "@dts/common/citeproc";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 
 /**
  * The requests that run, by document path. The Annotations view draws each

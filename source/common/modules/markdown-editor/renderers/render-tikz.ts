@@ -1,18 +1,18 @@
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
-import {
-  formatPandocAttributes,
-  parsePandocAttributes,
-} from "@common/pandoc-util/parse-pandoc-attributes";
 import { reportError } from "@common/util/error-reporting";
-import { sanitizedFragment } from "@common/util/sanitize-html";
 import showToast from "@common/util/show-toast";
-import { rawTikzInput } from "@common/util/tikz-source-blocks";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
 import {
   type TikzSourceBlock,
   tikzBlockHasContiguousSource,
-} from "@dzack/tikz-render/source-block";
+} from "@dzack/pandoc-editor/tikz/source-block";
+import { rawTikzInput } from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
+import {
+  formatPandocAttributes,
+  parsePandocAttributes,
+} from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
+import { sanitizedFragment } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { tikzBlockForNode } from "../tikz-block";
@@ -363,9 +363,15 @@ class TikzWidget extends WidgetType {
     elem.append(actions);
     render("use");
 
+    const isControl = ({ target }: Event): boolean =>
+      target instanceof Element && target.closest("button, .tikz-error") !== null;
+    elem.addEventListener("mousedown", (event) => {
+      if (event.button === 0 && !isControl(event)) {
+        event.preventDefault();
+      }
+    });
     elem.addEventListener("click", (event) => {
-      const target = event.target;
-      if (target instanceof Element && target.closest("button, .tikz-error") !== null) {
+      if (isControl(event)) {
         return;
       }
       event.preventDefault();
@@ -417,6 +423,7 @@ export const renderTikzFigures = [
       position: "absolute",
       bottom: "100%",
       right: "0",
+      width: "max-content",
       display: "flex",
       gap: "0.3em",
       opacity: "0.42",

@@ -1,6 +1,7 @@
 # 8. Workspace wikilinks
 
-- **Resolution:** `source/common/util/wikilink-resolution.ts` (`WikilinkIndex`).
+- **Resolution:** `packages/pandoc-editor/src/util/wikilink-resolution.ts`
+  (`WikilinkIndex`).
   A `[[target#heading|label]]` target is a relative path (`./`, `../`, absolute:
   resolved against the source file) or a name. A name matches, case-insensitively
   and in this tier order, the Zettelkasten `id`, the path relative to the file's
@@ -61,8 +62,9 @@
   turns each resolved link into a link to that heading and any other link into
   its label; it resolves nothing itself. A link to a document outside the
   export is its label. Proof: `test/export-document.spec.ts`.
-- **Renderer imports:** `wikilink-resolution.ts` imports Node `path`, which
-  the renderer bundle maps to an empty module. Editor and window code import
-  `splitWikilinkTarget` and `wikilinkTargetsIn` from
-  `common/util/wikilink-target.ts`, which imports only `markdown-utils`, and
-  ask the main process for resolutions.
+- **Renderer imports:** `wikilink-resolution.ts` takes its path functions from
+  `path-browserify`, so it also runs in a web view. Node `path` is an empty
+  module in the renderer bundle. In Zettlr the main process holds the index:
+  editor and window code import `splitWikilinkTarget` and `wikilinkTargetsIn`
+  from `packages/pandoc-editor/src/util/wikilink-target.ts` and ask the main
+  process for resolutions.

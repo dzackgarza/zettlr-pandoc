@@ -219,16 +219,18 @@
 <script setup lang="ts">
 import { trans } from "@common/i18n-renderer";
 import {
+  PANDOC_REFERENCE_AUTHORING_TOPICS,
+  type ReferenceAuthoringTopic,
+  referenceTopicSyntax,
+} from "@common/util/reference-authoring-topics";
+import {
   filterHelpEntries,
   PANDOC_ATTRIBUTE_EXAMPLES,
   PANDOC_CITATION_EXAMPLES,
   PANDOC_CROSS_REFERENCE_EXAMPLES,
-  PANDOC_REFERENCE_AUTHORING_TOPICS,
   PANDOC_REFERENCE_MODIFIERS,
-  type ReferenceAuthoringTopic,
-  referenceTopicSyntax,
   THEOREM_DIV_EXAMPLES,
-} from "@common/util/pandoc-quick-reference";
+} from "@dzack/pandoc-editor/references/pandoc-quick-reference";
 import { useConfigStore } from "source/pinia";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 

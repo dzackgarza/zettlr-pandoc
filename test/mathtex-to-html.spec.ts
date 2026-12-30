@@ -55,11 +55,11 @@ it("renders updater Markdown with the lite adaptor without a global document", f
       "--input-type",
       "module",
       "--eval",
-      `import { initializeMathJax } from './source/common/util/mathtex-to-html.ts'
+      `import { initializeMathJax, mathJaxToHTML } from './source/common/util/mathtex-to-html.ts'
 import { loadMathJaxMacros } from './source/app/util/load-mathjax-macros.ts'
-import { md2html } from './source/common/modules/markdown-utils/markdown-to-html.ts'
+import { md2html } from './packages/pandoc-editor/src/markdown-utils/markdown-to-html.ts'
 await initializeMathJax(await loadMathJaxMacros('test/fixtures/mathjax-macros.json'))
-process.stdout.write(await md2html('$$\\\\RR$$', { onCitation: () => undefined, zknLinkFormat: 'link|title' }))`,
+process.stdout.write(await md2html('$$\\\\RR$$', { onCitation: () => undefined, mathToHTML: mathJaxToHTML, zknLinkFormat: 'link|title' }))`,
     ],
     { encoding: "utf8" },
   );

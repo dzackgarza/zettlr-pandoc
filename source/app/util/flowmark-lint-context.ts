@@ -1,22 +1,25 @@
-import { markdownToAST } from "@common/modules/markdown-utils";
-import { extractReferences, hashDocumentSource } from "@common/pandoc-util/extract-references";
-import { SEMANTIC_DIV_CLASSES } from "@common/pandoc-util/pandoc-div-model";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import {
+  extractReferences,
+  hashDocumentSource,
+} from "@dzack/pandoc-editor/references/extract-references";
 import {
   QUARTO_FAMILY_ALIASES,
   REFERENCEABLE_DIV_CLASSES,
   THEOREM_CLASS_TO_PREFIX,
   THEOREM_FAMILY_METADATA,
-} from "@common/util/pandoc-quick-reference";
-import type { WikilinkReading } from "@common/util/wikilink-resolution";
-import { wikilinkTargetsIn } from "@common/util/wikilink-target";
+} from "@dzack/pandoc-editor/references/pandoc-quick-reference";
+import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import {
   type DocumentReferenceSnapshot,
   REFERENCE_FAMILIES,
   type ReferenceDefinition,
   type ReferenceOccurrence,
-} from "@dts/common/references";
+} from "@dzack/pandoc-editor/references/types";
+import { SEMANTIC_DIV_CLASSES } from "@dzack/pandoc-editor/util/pandoc-div-model";
+import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
+import { wikilinkTargetsIn } from "@dzack/pandoc-editor/util/wikilink-target";
 import { renderTikz, type TikzRenderConfig } from "@dzack/tikz-render/tikz-render";
-import type { WorkspaceReferenceState } from "@providers/references/reference-index";
 import { collectTikzCompilerFindings } from "./tikz-compiler-findings";
 
 export interface FlowmarkLintContextSource {

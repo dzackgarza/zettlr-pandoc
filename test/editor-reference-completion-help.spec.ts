@@ -27,6 +27,8 @@ import { forceParsing } from "@codemirror/language";
 import { EditorState, type StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { type ReferenceCompletionEntry } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
@@ -37,8 +39,6 @@ import {
 import { citekeyUpdate } from "source/common/modules/markdown-editor/autocomplete/citations";
 import { openPandocQuickHelpEffect } from "source/common/modules/markdown-editor/plugins/pandoc-quick-help-effect";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { type ReferenceCompletionEntry } from "source/types/common/references";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const THEOREMS_PATH = path.join(FIXTURE_ROOT, "ProjectA", "Theorems.md");

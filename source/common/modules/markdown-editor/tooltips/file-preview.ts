@@ -16,17 +16,18 @@
 import { syntaxTree } from "@codemirror/language";
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
-import { md2html } from "@common/modules/markdown-utils/markdown-to-html";
 import { reportError } from "@common/util/error-reporting";
 import formatDate from "@common/util/format-date";
-import { setSanitizedHTML } from "@common/util/sanitize-html";
-import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
-import { splitWikilinkTarget } from "@common/util/wikilink-target";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
+import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
+import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
+import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import type { FindFileAndReturnMetadataResult } from "source/app/service-providers/commands/file-find-and-return-meta-data";
 import type { ForceOpenAPI } from "source/app/service-providers/commands/force-open";
 import { documentCitationDatabase } from "source/common/util/document-citation-database";
 import { imageSourceUri } from "source/common/util/image-source-uri";
-import { pathDirname } from "source/common/util/renderer-path-polyfill";
 import { modKeyLabel } from "../plugins/link-modifier";
 import { configField } from "../util/configuration";
 import { linkGestureLine, linkGestureTheme } from "./link-gesture";
@@ -133,6 +134,7 @@ function getPreviewElement(
         await md2html(metadata.previewMarkdown, {
           zknLinkFormat,
           onCitation: window.getCitationCallback(library),
+          mathToHTML: mathJaxToHTML,
           onImageSrc(src) {
             return imageSourceUri(src, basePath);
           },
@@ -145,7 +147,7 @@ function getPreviewElement(
         reportError("Could not render the preview of the linked document", failure);
         setSanitizedHTML(
           content,
-          unrenderedPreviewHtml(metadata.previewMarkdown, failure),
+          unrenderedPreviewHtml(metadata.previewMarkdown, failure, trans),
           "document",
         );
       },

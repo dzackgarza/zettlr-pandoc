@@ -14,7 +14,7 @@
  */
 
 import { reportError } from "@common/util/error-reporting";
-import { isAtOrInsideRoot } from "@common/util/renderer-path-polyfill";
+import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { defineStore } from "pinia";
 import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import type { AnyDescriptor, ProjectDirDescriptor } from "source/types/common/fsal";

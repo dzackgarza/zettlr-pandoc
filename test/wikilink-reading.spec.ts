@@ -21,9 +21,9 @@ import { strict as assert } from "node:assert";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type FSAL from "source/app/service-providers/fsal";
 import { buildFlowmarkLintContext } from "source/app/util/flowmark-lint-context";
-import { WikilinkIndex } from "source/common/util/wikilink-resolution";
 import { bootFilteredFsal } from "./fsal-seam";
 import { messageBoxes } from "./headless-electron-harness.cjs";
 

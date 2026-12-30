@@ -1,11 +1,14 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { markdownRenderers } from "@dzack/pandoc-editor";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { markdownRenderers } from "@dzack/pandoc-editor/renderers/index";
 import { renderMath } from "@dzack/pandoc-editor/renderers/render-math";
 import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
-import { configField } from "source/common/modules/markdown-editor/util/configuration";
+import {
+  configField,
+  getDefaultConfig,
+} from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
 
 describe("Editor mounts math widgets for LaTeX delimiters", function () {
@@ -179,7 +182,7 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
     const state = EditorState.create({
       doc,
       selection: { anchor: doc.length },
-      extensions: [markdownParser(), configField, markdownRenderers(), renderMath],
+      extensions: [markdownParser(), configField, markdownRenderers(getDefaultConfig())],
     });
     const view = new EditorView({ state, parent: document.body });
 

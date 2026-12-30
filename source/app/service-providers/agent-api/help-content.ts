@@ -5,7 +5,7 @@
  * editor and the linter use, so the guide cannot name a family they do not know.
  */
 
-import { THEOREM_FAMILY_METADATA } from "@common/util/pandoc-quick-reference";
+import { THEOREM_FAMILY_METADATA } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
 import helpDocument from "../../../../HELP.md";
 
 const THEOREM_FAMILIES_MARKER = "<!-- theorem-families -->";

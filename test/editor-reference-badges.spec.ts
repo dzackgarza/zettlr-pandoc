@@ -22,6 +22,9 @@ import { forceParsing } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
+import { type DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
@@ -36,9 +39,6 @@ import {
 } from "source/common/modules/markdown-editor/plugins/workspace-references-field";
 import { renderReferenceDefinitions } from "source/common/modules/markdown-editor/renderers/render-reference-definitions";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { resolveWorkspace } from "source/common/pandoc-util/resolve-references";
-import { type DocumentReferenceSnapshot } from "source/types/common/references";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const WORKSPACE_FILES = [

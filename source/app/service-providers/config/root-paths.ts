@@ -13,9 +13,9 @@
  * END HEADER
  */
 
+import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { realpathSync, type Stats } from "fs";
 import { examinePath } from "source/common/util/examine-path";
-import { innermostRoot } from "source/common/util/renderer-path-polyfill";
 
 export interface RootPaths {
   openFiles: string[];

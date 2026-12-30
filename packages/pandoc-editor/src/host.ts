@@ -1,0 +1,73 @@
+import { type EditorState, Facet } from "@codemirror/state";
+
+export type FailureCause = Error | string;
+export type MathMode = "display" | "inline";
+export type MenuPosition = { x: number; y: number } | DOMRect;
+
+interface ItemState {
+  id?: string;
+  enabled?: boolean;
+  action?: () => void;
+}
+
+export interface NormalItem extends ItemState {
+  type: "normal";
+  label: string;
+  sublabel?: string;
+  accelerator?: string;
+}
+
+export interface ChoiceItem extends ItemState {
+  type: "checkbox" | "radio";
+  label: string;
+  checked: boolean;
+  accelerator?: string;
+}
+
+export interface SeparatorItem {
+  type: "separator";
+}
+
+export interface SubmenuItem {
+  type: "submenu";
+  id?: string;
+  label: string;
+  enabled?: boolean;
+  submenu: MenuItem[];
+}
+
+export type MenuItem = NormalItem | ChoiceItem | SeparatorItem | SubmenuItem;
+
+export interface EditorHost {
+  ui: {
+    translate(message: string, ...values: (string | number)[]): string;
+    notify(message: string, kind: "info" | "error"): void;
+    reportError(message: string, cause?: FailureCause): void;
+    formatDate(timestamp: number): string;
+    readonly platform: "darwin" | "win32" | "linux";
+  };
+  menus: {
+    show(position: MenuPosition, items: MenuItem[]): () => void;
+  };
+  math: {
+    render(equation: string, element: HTMLElement, mode: MathMode): void;
+    toHTML(equation: string, mode: MathMode): string;
+  };
+}
+
+export const editorHost = Facet.define<EditorHost, EditorHost | undefined>({
+  combine(hosts) {
+    if (hosts.some((host) => host !== hosts[0])) {
+      throw new Error("An editor has one host. It was given two different hosts.");
+    }
+    return hosts[0];
+  },
+});
+
+export function requireEditorHost(state: EditorState): EditorHost {
+  const host = state.facet(editorHost);
+  if (host === undefined) {
+    throw new Error("The editor requires the services of its host.");
+  }
+  return host;
+}

@@ -13,7 +13,8 @@
  */
 
 import { trans } from "@common/i18n-main";
-import { hasCodeExt, hasMarkdownExt } from "@common/util/file-extention-checks";
+import { hasCodeExt } from "@common/util/file-extention-checks";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import path from "path";
 import sanitize from "sanitize-filename";
 import type { AppServiceContainer } from "source/app/app-service-container";

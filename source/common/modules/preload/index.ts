@@ -14,9 +14,9 @@
  * END HEADER
  */
 
-import type { CitationDatabase } from "@dts/common/citeproc";
 import type { IpcValue } from "@dts/common/ipc";
 import type { IpcSend, IpcSendSync } from "@dts/renderer/ipc-bridge";
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import type { ConfigJsonValue } from "@providers/config/config-validation";
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 

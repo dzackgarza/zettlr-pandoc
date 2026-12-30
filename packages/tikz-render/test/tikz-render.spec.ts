@@ -8,12 +8,12 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "fs/promises";
 import { tmpdir, userInfo } from "os";
 import path from "path";
 import { setTimeout as sleep } from "timers/promises";
+import type { TikzRenderResult } from "../src/tikz-render";
 import {
   latexBaseFontSizePt,
   renderTikz,
   resolveTikzDataDir,
   resolveTikzTemplatePath,
-  type TikzRenderResult,
   tikzTemplateCommands,
   tikzTemplateCompletions,
   tikzTemplateDependencyHash,

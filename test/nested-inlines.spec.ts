@@ -21,10 +21,11 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import { strict as assert } from "assert";
 import { parse as parseFile } from "source/app/service-providers/fsal/fsal-file";
 import getMarkdownFileParser from "source/app/service-providers/fsal/util/file-parser";
-import { md2html } from "source/common/modules/markdown-utils/markdown-to-html";
 import { execPandocReference } from "./pandoc-reference";
 
 interface PandocElement {
@@ -95,6 +96,7 @@ describe("inlines inside a link or a note", function () {
     const markdown = "See [the *genus* of **even** forms](https://example.org/genus).\n";
     const html = await md2html(markdown, {
       onCitation: () => undefined,
+      mathToHTML: mathJaxToHTML,
       zknLinkFormat: "link|title",
     });
     const pandoc = execPandocReference(["-f", "markdown", "-t", "html", "--wrap=none"], {

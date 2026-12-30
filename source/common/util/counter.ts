@@ -11,8 +11,8 @@
  * END HEADER
  */
 
-import { extractTextnodes } from "@common/modules/markdown-utils";
-import type { ASTNode } from "@common/modules/markdown-utils/markdown-ast";
+import { extractTextnodes } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { ASTNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 
 /**
  * Takes an AST, extracts the text nodes and parses them into a pre-cleaned list

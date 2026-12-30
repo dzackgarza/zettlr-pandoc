@@ -13,9 +13,12 @@
  * END HEADER
  */
 
-import { extractASTNodes } from "@common/modules/markdown-utils";
-import type { ASTNode, YAMLFrontmatter } from "@common/modules/markdown-utils/markdown-ast";
 import type { YamlMapping, YamlValue } from "@dts/common/fsal";
+import { extractASTNodes } from "@dzack/pandoc-editor/markdown-utils/index";
+import type {
+  ASTNode,
+  YAMLFrontmatter,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import type { Tree } from "@lezer/common";
 import { parse as parseYAML, YAMLError } from "yaml";
 

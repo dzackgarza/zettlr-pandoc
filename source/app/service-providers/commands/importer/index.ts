@@ -15,8 +15,8 @@
 
 import { trans } from "@common/i18n-main";
 import { EXT2READER, SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
-import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import type { DirDescriptor } from "@dts/common/fsal";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import type AssetsProvider from "@providers/assets";
 import type { ValidPandocProfile } from "@providers/assets";
 import { app, dialog } from "electron";

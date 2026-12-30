@@ -56,8 +56,8 @@
 
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { SourceRange } from "@dts/common/references";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import CreateReferenceLabelDialog from "source/win-main/CreateReferenceLabelDialog.vue";
 import { createApp, nextTick } from "vue";
 

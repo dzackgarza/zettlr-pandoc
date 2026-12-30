@@ -14,7 +14,7 @@
  * END HEADER
  */
 
-import type { WikilinkResolution } from "@common/util/wikilink-resolution";
+import type { WikilinkResolution } from "@dzack/pandoc-editor/util/wikilink-resolution";
 
 /** A wikilink target, and the document it resolves to when it names exactly one. */
 export interface WikilinkEdge {

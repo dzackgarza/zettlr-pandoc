@@ -77,7 +77,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
-import { type SourceRange } from "@dts/common/references";
+import { type SourceRange } from "@dzack/pandoc-editor/references/types";
 import { openReferenceSearchEffect } from "../plugins/reference-search-effect";
 import {
   workspaceReferencesField,

@@ -38,19 +38,21 @@ import {
 import { closeHoverTooltips, Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import type { PhraseDictionaryEntry } from "@common/util/phrase-dictionary";
 import { boundedChangesBetween } from "@common/util/text-changes";
-import type { AnnotationSet } from "@dts/common/annotation-domain";
 import { DocumentType } from "@dts/common/documents";
 import type { QuickTexCatalogue } from "@dts/common/quicktex";
+import type { EditorCommandName } from "@dts/common/shortcut-names";
+import type { UserSnippet } from "@dts/common/snippets";
+import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import {
   type DocumentLocation,
   type ReferenceCompletionEntry,
   type SourceRange,
-} from "@dts/common/references";
-import type { ReviewDiffSession } from "@dts/common/review-diff";
-import type { EditorCommandName } from "@dts/common/shortcut-names";
-import type { UserSnippet } from "@dts/common/snippets";
-import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
+} from "@dzack/pandoc-editor/references/types";
 import { darkModeEffect, useDarkModeEditor } from "@dzack/pandoc-editor/theme/dark-mode";
+import { editorThemes } from "@dzack/pandoc-editor/theme/index";
+import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
+import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
+import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import { type TagRecord } from "@providers/tags";
 // Keymaps/Input modes
 import { emacs } from "@replit/codemirror-emacs";
@@ -58,7 +60,6 @@ import { emacs } from "@replit/codemirror-emacs";
  * APIs
  */
 import EventEmitter from "events";
-import { parsePandocAttributes } from "source/common/pandoc-util/parse-pandoc-attributes";
 import _ from "underscore";
 import {
   citekeyUpdate,
@@ -84,7 +85,6 @@ import { languageToolState, updateLTState } from "./diagnostics/language-tool-st
 import {
   type CoreExtensionOptions,
   getJSONExtensions,
-  getMainEditorThemes,
   getMarkdownExtensions,
   getTexExtensions,
   getYAMLExtensions,
@@ -939,12 +939,10 @@ export default class MarkdownEditor extends EventEmitter {
 
     // Fourth: Switch theme, if applicable
     if (darkModeChanged || editorModeChanged || themeChanged) {
-      const themes = getMainEditorThemes();
-
       this._instance.dispatch({
         effects: darkModeEffect.of({
           darkMode: useDarkModeEditor(newConfig.darkMode, newConfig.darkModeEditor),
-          ...themes[newConfig.theme],
+          ...editorThemes[newConfig.theme],
         }),
       });
     }

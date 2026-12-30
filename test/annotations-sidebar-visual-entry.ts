@@ -36,9 +36,9 @@ import {
   showResolvedAnnotationsEffect,
   textAnnotationsExtension,
 } from "@common/modules/markdown-editor/plugins/text-annotations";
-import type { AnnotationSet, TextAnnotation } from "@dts/common/annotation-domain";
-import type { SourceRange } from "@dts/common/references";
+import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import { defaultDark, defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
+import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { createPinia } from "pinia";
 import loadIcons from "source/common/modules/window-register/load-icons";
 import { useDocumentCollaborationStore, useDocumentTreeStore } from "source/pinia";

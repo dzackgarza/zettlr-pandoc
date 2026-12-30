@@ -23,12 +23,12 @@
 // fsal-file.ts transitively import 'electron' through the app service
 // container at module scope.
 import "./headless-electron-harness.cjs";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import assert from "assert";
 import { readFileSync } from "fs";
 import path from "path";
 import { parse } from "source/app/service-providers/fsal/fsal-file";
 import getMarkdownFileParser from "source/app/service-providers/fsal/util/file-parser";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
 import type { MDFileDescriptor } from "source/types/common/fsal";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");

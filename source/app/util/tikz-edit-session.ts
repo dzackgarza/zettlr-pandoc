@@ -22,6 +22,7 @@ import { type FSWatcher, watch } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { TikzEditOpenOutcome } from "@dzack/pandoc-editor/tikz/types";
 
 /** The editor saves with one write; this delay lets that write finish. */
 const SAVE_SETTLE_MS = 50;
@@ -43,11 +44,6 @@ export interface TikzEditContext {
   /** The directory from which image paths and TeX inputs resolve; "" for none. */
   resourcesDirectory: string;
 }
-
-export type TikzEditOpenOutcome =
-  | { outcome: "opened"; id: string }
-  | { outcome: "editor-missing"; command: string }
-  | { outcome: "launch-failed"; code: string };
 
 export interface TikzEditListener {
   /** The editor saved `source` as the diagram of session `id`. */

@@ -13,6 +13,7 @@
  */
 
 import { trans } from "@common/i18n-main";
+import type { JsonValue } from "@dzack/pandoc-editor/settings";
 import type { ConfigPath } from "./get-config-template";
 
 /**
@@ -22,7 +23,8 @@ import type { ConfigPath } from "./get-config-template";
  */
 export const EDITOR_FONT_SIZE = { min: 6, max: 100 } as const;
 
-// The defaults of these options live in the configuration template.
+// The rules of the options that only Zettlr has. `refusalOfSetting` of the
+// editor package checks the options that both applications read.
 const RULES = {
   darkMode: "required|boolean",
   darkModeEditor: "required|string|in:match,light,dark",
@@ -36,11 +38,9 @@ const RULES = {
   "fileManager.ignoreRules": "optional|array",
   "fileManager.showIgnored": "optional|boolean",
   "fileManager.filters.include": "optional|array",
-  muteLines: "required|boolean",
   "export.dir": "required|string|in:temp,cwd,ask",
   "export.stripTags": "required|boolean",
   "export.stripLinks": "required|string|in:full,unlink,no",
-  "export.cslLibrary": "optional|string",
   "export.items": "optional|array",
   "zkn.idRE": "required|string",
   "zkn.idGen": "required|string|min:2",
@@ -48,15 +48,8 @@ const RULES = {
   debug: "required|boolean",
   "editor.fontSize": `required|number|min:${EDITOR_FONT_SIZE.min}|max:${EDITOR_FONT_SIZE.max}`,
   "editor.indentUnit": "required|number|min:1|max:24",
-  "editor.boldFormatting": "required|string|in:__,**",
-  "editor.italicFormatting": "required|string|in:_,*",
-  "editor.readabilityAlgorithm":
-    "required|string|in:dale-chall,gunning-fog,coleman-liau,automated-readability",
-  "display.imageWidth": "required|number|min:1|max:100",
-  "display.imageHeight": "required|number|min:1|max:100",
   "watchdog.stabilityThreshold": "optional|number|min:1|max:100000",
   "ui.recentFilesLimit": "required|number|min:1|max:1000",
-  "zotero.localServer": "required|string",
 } satisfies Partial<Record<ConfigPath, string>>;
 
 /**
@@ -69,14 +62,7 @@ export function validationRules(): ValidationRule[] {
 /**
  * A value that config.json can hold, which is what a rule validates.
  */
-export type ConfigJsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | ConfigJsonValue[]
-  | { [key: string]: ConfigJsonValue };
+export type ConfigJsonValue = JsonValue;
 
 const RULE_TYPES = ["boolean", "string", "number", "array"] as const;
 type RuleType = (typeof RULE_TYPES)[number];

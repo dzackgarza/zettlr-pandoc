@@ -66,10 +66,10 @@
 
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
-import { pathBasename } from "@common/util/renderer-path-polyfill";
 import { showUnsavedDocuments } from "@common/util/save-refusal-action";
 import showToast from "@common/util/show-toast";
 import type { FixAllPlan, FixAllRequest } from "@dts/common/fix-all";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
   AlertDialogAction,
   AlertDialogCancel,

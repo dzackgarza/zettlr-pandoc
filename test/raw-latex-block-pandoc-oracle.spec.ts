@@ -1,8 +1,8 @@
 /** Differential oracle for editor-side Pandoc RawBlock(tex) structure. */
 
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { ASTNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { strict as assert } from "assert";
-import { markdownToAST } from "source/common/modules/markdown-utils";
-import type { ASTNode } from "source/common/modules/markdown-utils/markdown-ast";
 import { execPandocReference } from "./pandoc-reference";
 
 const PANDOC_READER = [

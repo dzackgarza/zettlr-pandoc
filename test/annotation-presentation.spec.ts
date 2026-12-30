@@ -21,7 +21,7 @@ import type {
   AnnotationMessage,
   AnnotationProposalAction,
   TextAnnotation,
-} from "@dts/common/annotation-domain";
+} from "@dzack/pandoc-editor/types/annotation-domain";
 import { strict as assert } from "assert";
 import { DateTime } from "luxon";
 import { buildAnnotationCards } from "source/win-main/sidebar/annotations/annotation-panel-model";

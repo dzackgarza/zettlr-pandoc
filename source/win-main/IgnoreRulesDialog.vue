@@ -152,8 +152,8 @@
 
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
-import { pathBasename } from "@common/util/renderer-path-polyfill";
 import showToast from "@common/util/show-toast";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { ConfigPath, ConfigValue } from "@providers/config/get-config-template";
 import { storeToRefs } from "pinia";
 import {

@@ -14,7 +14,7 @@
  */
 
 import { examinePath, statPath } from "@common/util/examine-path";
-import { hasCodeExt, hasMarkdownExt } from "@common/util/file-extention-checks";
+import { hasCodeExt } from "@common/util/file-extention-checks";
 import { hasErrnoCode } from "@common/util/is-errno-exception";
 import type {
   AnyDescriptor,
@@ -26,6 +26,8 @@ import type {
   ProjectSettings,
   SortMethod,
 } from "@dts/common/fsal";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
+import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type ConfigProvider from "@providers/config";
 import type LogProvider from "@providers/log";
 import ProviderContract from "@providers/provider-contract";
@@ -47,7 +49,6 @@ import {
   setPathIgnored,
   WORKSPACE_RULES_FILE,
 } from "source/common/util/ignore-rules";
-import { innermostRoot } from "source/common/util/renderer-path-polyfill";
 import _ from "underscore";
 import { handleInvokeChannel } from "../../util/handle-ipc-channel";
 import type LongRunningTaskProvider from "../long-running-tasks";
@@ -978,11 +979,12 @@ export default class FSAL extends ProviderContract {
 
       // Requesting the descriptor will, behind the scenes, check for cache hits
       // and automatically recache if necessary. A path that went away after
-      // the list is not indexed: the watcher reports its removal.
+      // the list is not indexed: the watcher reports its removal. Another
+      // failure belongs to that path, and the other paths are indexed.
       await this.getDescriptorFor(absPath).catch((cause: Error) => {
         const examination = examinePath(absPath, true);
         if (!examination.examined || examination.stats !== undefined) {
-          throw cause;
+          this._logger.error(`[FSAL] Could not index ${absPath}: ${cause.message}`, cause);
         }
       });
     }

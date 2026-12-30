@@ -23,7 +23,7 @@ import {
   pathDirname,
   pathExtname,
   relativePath,
-} from "@common/util/renderer-path-polyfill";
+} from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { configField } from "../util/configuration";
 import { normalizePathForInsertion, saveClipboardImage } from "../util/save-clipboard-image";
 

@@ -22,9 +22,9 @@
  * END HEADER
  */
 
-import type { TextAnnotation } from "@dts/common/annotation-domain";
 import type { DocumentCollaborationSession } from "@dts/common/document-collaboration";
-import type { ReviewDiffSession } from "@dts/common/review-diff";
+import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
+import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
 
 export const SCENE_DOCUMENT_ID = "doc-annotations-scene";
 export const SCENE_DOCUMENT_PATH = "/tmp/annotations-scene-note.md";

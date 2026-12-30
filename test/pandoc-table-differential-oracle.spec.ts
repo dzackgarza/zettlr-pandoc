@@ -9,8 +9,8 @@
  */
 
 import { strict as assert } from "node:assert";
-import { markdownToAST } from "source/common/modules/markdown-utils";
-import type { ASTNode, Table } from "source/common/modules/markdown-utils/markdown-ast";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { ASTNode, Table } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { execPandocReference } from "./pandoc-reference";
 
 const READER = [

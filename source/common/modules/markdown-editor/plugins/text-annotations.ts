@@ -44,7 +44,7 @@ import {
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, GutterMarker, gutter } from "@codemirror/view";
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
-import type { AnnotationSet, TextAnnotation } from "@dts/common/annotation-domain";
+import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 
 /** Replaces the whole visible annotation set (a fresh broadcast). */
 export const setAnnotationSessionEffect = StateEffect.define<AnnotationSet>();

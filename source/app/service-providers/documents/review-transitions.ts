@@ -30,7 +30,6 @@
 
 import { type ChangeDesc, ChangeSet, Text } from "@codemirror/state";
 import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
-import { sha256Text } from "@common/util/sha256";
 import type {
   AgentErrorCode,
   AgentEvent,
@@ -41,6 +40,7 @@ import type {
   SubmitProposalResponse,
 } from "@dts/common/agent-api";
 import type { ActiveReviewState, ReviewPacket, ReviewSuggestion } from "@dts/common/review-domain";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { randomUUID } from "crypto";
 import { applyPatch, diffChars, parsePatch, type StructuredPatch, structuredPatch } from "diff";
 import path from "path";
@@ -103,8 +103,7 @@ export interface DuplicateClaimError {
 
 /** Why a proposal committed nothing. */
 export type ProposalRefusal =
-  | { ok: false; code: AgentErrorCode; message: string }
-  | DuplicateClaimError;
+  { ok: false; code: AgentErrorCode; message: string } | DuplicateClaimError;
 
 /** No review holds the packet. */
 export interface ProposalNotFound {

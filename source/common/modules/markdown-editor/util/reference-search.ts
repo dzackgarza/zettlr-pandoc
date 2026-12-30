@@ -34,8 +34,11 @@
  * END HEADER
  */
 
-import { computeProjectReferenceStatus } from "@common/pandoc-util/project-reference-status";
-import { type ProjectRootSpec, type ReferenceDefinition } from "@dts/common/references";
+import { computeProjectReferenceStatus } from "@dzack/pandoc-editor/references/project-reference-status";
+import {
+  type ProjectRootSpec,
+  type ReferenceDefinition,
+} from "@dzack/pandoc-editor/references/types";
 // NOTE: fzf is ESM-only; this must remain a real ESM import. A require()
 // call resolves to an empty object at runtime.
 import { Fzf } from "fzf";

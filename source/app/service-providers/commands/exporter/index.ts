@@ -21,7 +21,7 @@ import {
 } from "@common/pandoc-util/parse-reader-writer";
 // Utilities
 import isFile from "@common/util/is-file";
-import type { WikilinkIndex } from "@common/util/wikilink-resolution";
+import type { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type AssetsProvider from "@providers/assets";
 import type ConfigProvider from "@providers/config";
 import type { ConfigOptions } from "@providers/config/get-config-template";

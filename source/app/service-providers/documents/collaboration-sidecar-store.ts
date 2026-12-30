@@ -46,7 +46,7 @@
  * END HEADER
  */
 
-import { sha256Text } from "@common/util/sha256";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import Ajv from "ajv";
 import { Mutex } from "async-mutex";
 import { promises as fs } from "fs";

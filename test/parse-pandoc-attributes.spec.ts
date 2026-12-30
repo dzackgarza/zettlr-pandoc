@@ -12,11 +12,11 @@
  * END HEADER
  */
 
-import { deepStrictEqual } from "assert";
 import {
   ParsedPandocAttributes,
   parsePandocAttributes,
-} from "source/common/pandoc-util/parse-pandoc-attributes";
+} from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
+import { deepStrictEqual } from "assert";
 
 const tests: Array<{ input: string; output: ParsedPandocAttributes | "logs-error" }> = [
   { input: "width=50%", output: { properties: { width: "50%" } } }, // Attributes without braces

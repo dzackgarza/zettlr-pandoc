@@ -13,8 +13,8 @@
  * END HEADER
  */
 
-import { referenceDisplayNumbers } from "@common/pandoc-util/reference-numbering";
-import type { ReferenceDefinition, Resolution } from "@dts/common/references";
+import { referenceDisplayNumbers } from "@dzack/pandoc-editor/references/reference-numbering";
+import type { ReferenceDefinition, Resolution } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 
 function definition(

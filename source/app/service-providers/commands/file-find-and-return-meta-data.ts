@@ -15,9 +15,9 @@
 
 import { listedDocumentName } from "@common/util/document-title";
 import extractYamlFrontmatter from "@common/util/extract-yaml-frontmatter";
-import { type WikilinkResolution } from "@common/util/wikilink-resolution";
-import { splitWikilinkTarget } from "@common/util/wikilink-target";
 import type { FileNameDisplay } from "@dts/common/fsal";
+import { type WikilinkResolution } from "@dzack/pandoc-editor/util/wikilink-resolution";
+import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import type FSAL from "source/app/service-providers/fsal";
 import type LinkProvider from "source/app/service-providers/links";
 import ZettlrCommand from "./zettlr-command";

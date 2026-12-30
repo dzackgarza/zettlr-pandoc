@@ -7,8 +7,8 @@ import type {
   ProjectFileFilter,
   SortMethod,
 } from "@dts/common/fsal";
+import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { listedDocumentName } from "./document-title";
-import { innermostRoot } from "./renderer-path-polyfill";
 
 export interface ExplorerSortDefaults {
   sortingType: "natural" | "ascii";

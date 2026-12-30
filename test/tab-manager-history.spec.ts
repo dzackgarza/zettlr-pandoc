@@ -44,9 +44,9 @@
  * END HEADER
  */
 
+import type { DocumentLocation } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { TabManager } from "../source/app/service-providers/documents/document-tree/tab-manager";
-import type { DocumentLocation } from "../source/types/common/references";
 import "mocha";
 
 const FILE_A = "/workspace/ProjectA/Halphen_Surfaces.md";

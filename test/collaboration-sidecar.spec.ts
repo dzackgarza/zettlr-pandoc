@@ -21,6 +21,7 @@
  * END HEADER
  */
 
+import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { strict as assert } from "assert";
 import {
   chmodSync,
@@ -44,7 +45,6 @@ import {
   CollaborationSidecarUnreadableError,
   collaborationSidecarFilePath,
 } from "source/app/service-providers/documents/collaboration-sidecar-store";
-import type { TextAnnotation } from "source/types/common/annotation-domain";
 
 /** A refused read of a sidecar file whose annotations break the domain rule `code`. */
 function annotationIssue(code: AnnotationDomainValidationCode): (error: Error) => boolean {

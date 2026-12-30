@@ -34,7 +34,7 @@
  * END HEADER
  */
 
-import type { TextAnnotation } from "@dts/common/annotation-domain";
+import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { strict as assert } from "assert";
 import type { CollaborationApplicationService } from "source/app/service-providers/documents/document-collaboration-application-service";
 import {

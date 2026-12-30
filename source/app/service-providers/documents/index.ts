@@ -17,7 +17,6 @@
 
 import { ChangeSet, Text } from "@codemirror/state";
 import { trans } from "@common/i18n-main";
-import { markdownToAST } from "@common/modules/markdown-utils";
 import PersistentDataContainer from "@common/modules/persistent-data-container";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
 import { countAll } from "@common/util/counter";
@@ -25,18 +24,12 @@ import errorToString from "@common/util/error-to-string";
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
 import isFile from "@common/util/is-file";
 import serializeChangeSet from "@common/util/serialize-change-set";
-import { sha256Text } from "@common/util/sha256";
 import type {
   AgentErrorCode,
   AgentEvent,
   AgentEventType,
   ProposalClaim,
 } from "@dts/common/agent-api";
-import type {
-  AnnotationActor,
-  AnnotationMessage,
-  TextAnnotation,
-} from "@dts/common/annotation-domain";
 import {
   COLLABORATION_FILE_UNREADABLE_CHANNEL,
   COLLABORATION_FILE_UNWRITABLE_CHANNEL,
@@ -66,8 +59,24 @@ import {
   type SerializedUpdate,
 } from "@dts/common/documents";
 import type { AnyDescriptor, CodeFileDescriptor, MDFileDescriptor } from "@dts/common/fsal";
-import type { DocumentLocation, SourceRange, WorkspaceTextEdit } from "@dts/common/references";
 import type { IpcBroadcastContracts } from "@dts/renderer/ipc-bridge";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type {
+  DocumentLocation,
+  SourceRange,
+  WorkspaceTextEdit,
+} from "@dzack/pandoc-editor/references/types";
+import type {
+  AnnotationActor,
+  AnnotationMessage,
+  TextAnnotation,
+} from "@dzack/pandoc-editor/types/annotation-domain";
+import {
+  innermostRoot,
+  isAtOrInsideRoot,
+  isInsideRoot,
+} from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { IpcListener } from "@electron-toolkit/typed-ipc/main";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 import { type TabManager } from "@providers/documents/document-tree/tab-manager";
@@ -95,11 +104,6 @@ import {
   hasPDFExt,
 } from "source/common/util/file-extention-checks";
 import isDir from "source/common/util/is-dir";
-import {
-  innermostRoot,
-  isAtOrInsideRoot,
-  isInsideRoot,
-} from "source/common/util/renderer-path-polyfill";
 import { v4 as uuid4 } from "uuid";
 import { type AppServiceContainer } from "../../app-service-container";
 import { CollaborationSidecarUnreadableError } from "./collaboration-sidecar-store";

@@ -1,4 +1,7 @@
-import { type WikilinkDocument, WikilinkIndex } from "@common/util/wikilink-resolution";
+import {
+  type WikilinkDocument,
+  WikilinkIndex,
+} from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { deepStrictEqual, strictEqual } from "assert";
 
 const root = "/ws";

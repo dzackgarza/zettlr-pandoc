@@ -16,12 +16,13 @@ import { syntaxTree } from "@codemirror/language";
 import { type EditorState } from "@codemirror/state";
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
-import { md2html } from "@common/modules/markdown-utils";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri } from "@common/util/image-source-uri";
-import { pathDirname } from "@common/util/renderer-path-polyfill";
-import { setSanitizedHTML } from "@common/util/sanitize-html";
-import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
+import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
+import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 import { configField } from "../util/configuration";
 
 /**
@@ -105,13 +106,14 @@ function footnotesTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip 
         fnBody === undefined || fnBody.text === "" ? trans("No footnote text found.") : fnBody.text;
       md2html(source, {
         onCitation: window.getCitationCallback(library),
+        mathToHTML: mathJaxToHTML,
         zknLinkFormat,
         onImageSrc: (src) => imageSourceUri(src, basePath),
       }).then(
         (tooltipContent) => setSanitizedHTML(content, tooltipContent, "document"),
         (failure: Error) => {
           reportError("Could not render the footnote", failure);
-          setSanitizedHTML(content, unrenderedPreviewHtml(source, failure), "document");
+          setSanitizedHTML(content, unrenderedPreviewHtml(source, failure, trans), "document");
         },
       );
 

@@ -16,12 +16,12 @@
  */
 
 import type { CommandId } from "@common/commands/command-registry";
-// NOTE: fzf is ESM-only; this must remain a real ESM import (see
-// util/reference-search.ts and the webpack alias that serves the ES build).
-import { innermostRoot, relativePath } from "@common/util/renderer-path-polyfill";
 import type { JustRecipeCommand, JustRecipeParameter } from "@dts/common/justfile-commands";
 import type { PreferencesGroups } from "@dts/common/preferences";
 import type { SerializedMenuItem, SerializedSubmenu } from "@dts/common/serialized-menu";
+// NOTE: fzf is ESM-only; this must remain a real ESM import (see
+// util/reference-search.ts and the webpack alias that serves the ES build).
+import { innermostRoot, relativePath } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { ExportItem } from "@providers/commands/exporter/export-items";
 import { Fzf } from "fzf";
 

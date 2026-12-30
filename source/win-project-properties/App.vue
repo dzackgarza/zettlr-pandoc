@@ -198,6 +198,7 @@ import WindowChrome from "@common/vue/window/WindowChrome.vue";
 import { type WindowTab } from "@common/vue/window/WindowTabbar.vue";
 import ZtrAdmonition from "@common/vue/ZtrAdmonition.vue";
 import type { CodeFileDescriptor, MDFileDescriptor, ProjectSettings } from "@dts/common/fsal";
+import { isInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { ExportItem, ExportItemEntry } from "@providers/commands/exporter/export-items";
 import {
   describeResolvedExport,
@@ -205,7 +206,6 @@ import {
 } from "@providers/commands/exporter/resolve-export";
 import { parseReaderWriter } from "source/common/pandoc-util/parse-reader-writer";
 import { pathToUnix } from "source/common/util/path-to-unix";
-import { isInsideRoot } from "source/common/util/renderer-path-polyfill";
 import { useConfigStore, useWorkspaceStore } from "source/pinia";
 import getDocumentTitle from "source/win-main/util/get-document-title";
 import { computed, nextTick, onMounted, ref, watch } from "vue";

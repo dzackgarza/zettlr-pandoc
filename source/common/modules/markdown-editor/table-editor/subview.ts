@@ -39,9 +39,8 @@ import { renderCode } from "@dzack/pandoc-editor/renderers/render-code";
 import { renderEmphasis } from "@dzack/pandoc-editor/renderers/render-emphasis";
 import { renderLinks } from "@dzack/pandoc-editor/renderers/render-links";
 import { renderMath } from "@dzack/pandoc-editor/renderers/render-math";
-import { darkMode, useDarkModeEditor } from "@dzack/pandoc-editor/theme/dark-mode";
+import { themed, useDarkModeEditor } from "@dzack/pandoc-editor/theme/index";
 import { markdownSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
-import { getMainEditorThemes } from "../editor-extension-sets";
 import { tableEditorKeymap } from "../keymaps/table-editor";
 import { clickListeners } from "../plugins/click-listeners";
 import { renderCitations } from "../renderers/render-citations";
@@ -282,7 +281,6 @@ export function createSubviewForCell(
   cellRange: { from: number; to: number },
 ): EditorView {
   const cfg: EditorConfiguration = JSON.parse(JSON.stringify(mainView.state.field(configField)));
-  const themes = getMainEditorThemes();
 
   const state = EditorState.create({
     // Subviews always hold the entire document. This is to make synchronizing
@@ -303,10 +301,7 @@ export function createSubviewForCell(
       // The config field will automagically update since we forward any effects
       // to the subview.
       configField.init((_state) => cfg),
-      darkMode({
-        darkMode: useDarkModeEditor(cfg.darkMode, cfg.darkModeEditor),
-        ...themes[cfg.theme],
-      }),
+      themed(cfg.theme, useDarkModeEditor(cfg.darkMode, cfg.darkModeEditor)),
       syntaxHighlighting(defaultHighlightStyle),
       markdownSyntaxHighlighter(),
       EditorView.lineWrapping,

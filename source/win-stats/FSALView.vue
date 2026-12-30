@@ -185,7 +185,7 @@
 
 <script setup lang="ts">
 import { reportError } from "@common/util/error-reporting";
-import { pathBasename } from "@common/util/renderer-path-polyfill";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import localiseNumber from "source/common/util/localise-number";
 import { useWorkspaceStore } from "source/pinia";
 import { computed } from "vue";
@@ -295,4 +295,3 @@ div#fsal-container {
   .magenta { fill: #ff00ff; }
 }
 </style>
-@common/util/renderer-path-polyfill

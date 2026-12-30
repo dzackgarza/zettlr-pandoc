@@ -18,7 +18,7 @@ import { EditorView } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
 import { mainWindowId } from "@common/util/main-window-id";
 import makeValidUri from "@common/util/make-valid-uri";
-import { isAbsolutePath, pathDirname } from "@common/util/renderer-path-polyfill";
+import { isAbsolutePath, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { tocField } from "../plugins/toc-field";
 import { configField } from "./configuration";
 

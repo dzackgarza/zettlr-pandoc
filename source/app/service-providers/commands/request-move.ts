@@ -13,11 +13,11 @@
  */
 
 import { trans } from "@common/i18n-main";
+import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import { runEachStep } from "source/app/util/run-each-step";
 import { systemErrorCause } from "source/app/util/system-error-cause";
-import { isAtOrInsideRoot } from "source/common/util/renderer-path-polyfill";
 import ZettlrCommand from "./zettlr-command";
 
 export default class RequestMove extends ZettlrCommand {

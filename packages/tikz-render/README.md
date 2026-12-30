@@ -5,7 +5,9 @@ package holds no diagram editor: the graphical editor is the separate
 application [Visual TikZ Editor](https://github.com/dzackgarza/visual-tikz-editor),
 which Zettlr starts on a diagram.
 
-The package imports nothing from the application. Import a module by its path:
+The package imports nothing from the application. It takes the source
+blocks and the request and result types of a diagram from
+`@dzack/pandoc-editor/tikz/source-block` and `@dzack/pandoc-editor/tikz/types`. Import a module by its path:
 
 ```ts
 import { renderTikz } from "@dzack/tikz-render/tikz-render";
@@ -18,7 +20,6 @@ import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
 | `compiler-log`                                          | The TeX log lines that a failed compilation reports.                                                                                                               |
 | `mathjax-config`                                        | `mathJaxPackages`, the TeX packages of each renderer; `parseMathJaxMacros`, the format of the central projection. A malformed entry throws. |
 | `tex-command-declarations`                              | The commands that a TeX source declares.                                                                                                                           |
-| `source-block`                                          | `TikzSourceBlock`: one diagram of a document, with its language and source range; `tikzBlockHasContiguousSource` says if that source is one range of the document. |
 | `live-preview`                                          | `TikzLivePreviewController`: the state of a preview, which request is current, and which figure it shows.                                                          |
 | `host`                                                  | `TikzPreviewHost`: what the preview needs from its application.                                                                                                    |
 | `ui/TikzPreviewPane.vue`                                | The preview pane: figure, compiler status, rebuild, fullscreen. The `actions` slot takes controls of the application.                                              |
@@ -103,12 +104,13 @@ Run the tests of the package with `just test-file packages/tikz-render/test/<fil
 
 ## Consumer releases
 
-Both workspace packages are versioned together for the standalone editor. From
+The workspace packages `external-process`, `pandoc-editor` and `tikz-render`
+are released together for the standalone editor. From
 a committed revision, run `scripts/package-tikz-render.sh OUTPUT_DIRECTORY`
-and publish the two resulting npm tarballs on a GitHub release named
+and publish the three resulting npm tarballs on a GitHub release named
 `tikz-render-v<VERSION>` (not the latest desktop application release). The
-renderer archive declares the matching external-process archive as its runtime
-dependency. Consumers pin the renderer release asset in their manifests and
+renderer archive declares the matching archives of the other two packages as its
+dependencies. Consumers pin the renderer release asset in their manifests and
 lockfiles; they do not need a Zettlr checkout or a private Pandoc tree.
-The optional `LOCAL` argument creates a local-only pair of archives for testing
+The optional `LOCAL` argument creates local-only archives for testing
 before publication; never commit a consumer dependency on those archives.

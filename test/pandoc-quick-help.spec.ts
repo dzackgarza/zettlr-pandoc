@@ -5,17 +5,17 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
-import { strict as assert } from "assert";
-import openPandocQuickHelp from "source/app/service-providers/menu/open-pandoc-quick-help";
-import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
-import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import {
   isSupportedPandocCrossref,
   PANDOC_ATTRIBUTE_EXAMPLES,
   PANDOC_CITATION_EXAMPLES,
   PANDOC_CROSS_REFERENCE_EXAMPLES,
   PANDOC_REFERENCE_MODIFIERS,
-} from "source/common/util/pandoc-quick-reference";
+} from "@dzack/pandoc-editor/references/pandoc-quick-reference";
+import { strict as assert } from "assert";
+import openPandocQuickHelp from "source/app/service-providers/menu/open-pandoc-quick-help";
+import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
+import { configField } from "source/common/modules/markdown-editor/util/configuration";
 
 describe("Pandoc quick reference", function () {
   afterEach(function () {

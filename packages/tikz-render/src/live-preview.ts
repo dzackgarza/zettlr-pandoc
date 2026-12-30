@@ -17,8 +17,9 @@
  * END HEADER
  */
 
-import type { TikzSourceBlock } from "./source-block";
-import type { TikzRenderRequest, TikzRenderResult } from "./tikz-render";
+import type { TikzSourceBlock } from "@dzack/pandoc-editor/tikz/source-block";
+import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import type { TikzRenderResult } from "./tikz-render";
 
 export interface TikzLivePreviewTarget extends TikzSourceBlock {
   docPath: string;

@@ -23,6 +23,10 @@ import "./headless-electron-harness.cjs";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import {
+  CITEPROC_MAIN_DB,
+  type CitationDatabase,
+} from "@dzack/pandoc-editor/references/citation-database";
 import { strict as assert } from "assert";
 import path from "path";
 import CiteprocProvider, { type CiteprocConfig } from "source/app/service-providers/citeproc";
@@ -42,7 +46,6 @@ import {
   resolveProjectForDescriptor,
   resolveProjectForDescriptorSync,
 } from "source/common/util/get-bibliography-for-descriptor";
-import { CITEPROC_MAIN_DB, type CitationDatabase } from "source/types/common/citeproc";
 import type { AnyDescriptor, MDFileDescriptor } from "source/types/common/fsal";
 import {
   installCitationIpcFromCallback,

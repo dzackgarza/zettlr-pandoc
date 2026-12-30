@@ -2,12 +2,13 @@
 
 import { foldable, syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import { nodeToHTML } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { strict as assert } from "assert";
 import { markdownFolding } from "source/common/modules/markdown-editor/code-folding/markdown";
 import { tocField } from "source/common/modules/markdown-editor/plugins/toc-field";
-import { markdownToAST } from "source/common/modules/markdown-utils";
-import { nodeToHTML } from "source/common/modules/markdown-utils/markdown-to-html";
+import { mathJaxToHTML } from "source/common/util/mathtex-to-html";
 
 describe("Pandoc deep ATX headings", function () {
   it("parses every ATX level with one heading node and exact HeaderMark width", function () {
@@ -84,7 +85,11 @@ Subtitle
     const heading = ast.children[0];
     assert.equal(heading.type, "Heading");
     assert.equal(
-      nodeToHTML(heading, { zknLinkFormat: "link|title", onCitation: () => undefined }),
+      nodeToHTML(heading, {
+        zknLinkFormat: "link|title",
+        onCitation: () => undefined,
+        mathToHTML: mathJaxToHTML,
+      }),
       '<p class="heading">Type</p>',
     );
   });

@@ -1,8 +1,10 @@
-import { md2html } from "@common/modules/markdown-utils/markdown-to-html";
+import { trans } from "@common/i18n-renderer";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
-import { setSanitizedHTML } from "@common/util/sanitize-html";
-import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
+import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 import type { Directive } from "vue";
 
 /** Annotation Markdown and the document whose citations it uses (#198). */
@@ -19,6 +21,7 @@ async function renderAnnotationMarkdown({
   return await md2html(text, {
     zknLinkFormat: "link|title",
     onCitation: window.getCitationCallback(library),
+    mathToHTML: mathJaxToHTML,
   });
 }
 
@@ -27,7 +30,7 @@ function render(element: HTMLElement, value: AnnotationMarkdown): void {
     (html) => setSanitizedHTML(element, html, "document"),
     (failure: Error) => {
       reportError("Could not render annotation Markdown", failure);
-      setSanitizedHTML(element, unrenderedPreviewHtml(value.text, failure), "document");
+      setSanitizedHTML(element, unrenderedPreviewHtml(value.text, failure, trans), "document");
     },
   );
 }

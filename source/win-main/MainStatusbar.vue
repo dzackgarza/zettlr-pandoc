@@ -222,11 +222,11 @@ import { navigationMenuItems } from "@common/modules/markdown-editor/plugins/pro
 import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
-import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import localiseNumber from "@common/util/localise-number";
 import IrisIndicator from "@common/vue/IrisIndicator.vue";
 import TaskProgressIndicator from "@common/vue/TaskProgressIndicator.vue";
 import RingProgress from "@common/vue/window/toolbar-controls/RingProgress.vue";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import {
   useConfigStore,
   useDocumentTreeStore,

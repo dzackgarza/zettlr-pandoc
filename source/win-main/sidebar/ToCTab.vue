@@ -49,11 +49,16 @@
  * END HEADER
  */
 
-import { md2html } from "@common/modules/markdown-utils";
+import { trans } from "@common/i18n-renderer";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
-import { unrenderedPreviewHtml } from "@common/util/unrendered-preview";
-import { CITEPROC_MAIN_DB, type CitationDatabase } from "@dts/common/citeproc";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
+import {
+  CITEPROC_MAIN_DB,
+  type CitationDatabase,
+} from "@dzack/pandoc-editor/references/citation-database";
+import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 import { useConfigStore, useDocumentTreeStore, useWindowStateStore } from "source/pinia";
 import { computed, onMounted, ref, shallowRef, toRef, watch } from "vue";
 
@@ -143,12 +148,13 @@ function updateToCHTML() {
     async (entry) =>
       await md2html(entry.text, {
         onCitation: window.getCitationCallback(library.value),
+        mathToHTML: mathJaxToHTML,
         zknLinkFormat: configStore.config.zkn.linkFormat,
       }).then(
         (html) => html,
         (failure: Error) => {
           reportError("Could not render the heading of the outline", failure);
-          return unrenderedPreviewHtml(entry.text, failure);
+          return unrenderedPreviewHtml(entry.text, failure, trans);
         },
       ),
   );

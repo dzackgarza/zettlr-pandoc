@@ -1,3 +1,8 @@
+import type {
+  CITEPROC_PROBLEMS_CHANNEL,
+  CitationResourceProblem,
+} from "@dzack/pandoc-editor/references/citation-database";
+import type { TikzEditEvent } from "@dzack/pandoc-editor/tikz/types";
 import type { IpcEmitter } from "@electron-toolkit/typed-ipc/renderer";
 import type {
   MathJaxMacrosIPCResponse,
@@ -18,7 +23,6 @@ import type {
   PasteImageRetrieveDataIPCResponse,
   PasteModalResult,
 } from "source/app/service-providers/commands/save-image-from-clipboard";
-import type { TikzEditEvent } from "source/app/service-providers/commands/tikz-edit";
 import type {
   ConfigProviderBroadcast,
   ConfigProviderSyncContract,
@@ -84,10 +88,6 @@ import type {
 import type { SplashStepBroadcast } from "source/app/util/splash-screen";
 import type { I18nIPCResponse } from "source/common/i18n-main";
 import type { IgnoreRuleSources } from "source/common/util/ignore-rules";
-import type {
-  CITEPROC_PROBLEMS_CHANNEL,
-  CitationResourceProblem,
-} from "source/types/common/citeproc";
 import type {
   COMMAND_FAILED_CHANNEL,
   CommandFailedBroadcast,

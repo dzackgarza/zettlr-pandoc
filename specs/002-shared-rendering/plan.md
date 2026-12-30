@@ -174,7 +174,7 @@ For v1.7, T156 takes the complete editor through T054 at a held commit with its 
 
 ### Existing implementation evidence
 
-The [preserved revision eba3a1825](https://github.com/dzackgarza/zettlr-pandoc/blob/eba3a1825d9164291ea124d62890a292cd7b78dd/specs/002-shared-rendering/tasks.md) records the completed work for T001–T005, T007, T009, T010 and T065. Retain its expanded comparison fixtures, [review findings](https://github.com/dzackgarza/zettlr-pandoc/blob/eba3a1825d9164291ea124d62890a292cd7b78dd/specs/002-shared-rendering/debt.md) and correction of #257. [Run 51622431177](https://github.com/dzackgarza/zettlr-pandoc/actions/runs/51622431177) covers 1b0facdb9. The later merge at eba3a1825 passed the type check. Its full run was cancelled. Check the merged revision before crediting delivery on `develop` ([issue 254](https://github.com/dzackgarza/zettlr-pandoc/issues/254)).
+T001–T005, T007, T009, T010 and T065 are on `develop`, with the expanded comparison fixtures and the correction of #257. [The task list](tasks.md) holds the evidence of each task, and [debt.md](debt.md) the open findings of their review ([issue 254](https://github.com/dzackgarza/zettlr-pandoc/issues/254)).
 
 ## Evidence for the order
 

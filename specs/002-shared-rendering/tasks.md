@@ -14,11 +14,11 @@ Acceptance: just test-e2e
 Paths: packages/pandoc-editor/comparison/**, e2e/comparison-text-and-tables.spec.ts, e2e/comparison-tables.spec.ts, e2e/comparison-menu.spec.ts, e2e/support/comparison.ts, test/**
 Budget: 4h
 Agent: standard
-- [ ] T001 id = "T001"
+- [x] T001 id = "T001"
     order = 0
     prerequisites = []
     requirements = ["FR-004", "FR-090", "FR-091"]
-    evidence = {"pending": "The task is not started."}
+    evidence = {"resolved": {"set": "just test-file test/comparison-set.spec.ts: 7 of 7 pass", "app": "just test-file e2e/comparison-text-and-tables.spec.ts on the packaged app: 159 of 159 pass in 53.7 s"}}
     goals = []
     description = "Comparison set: form, check, interpreter `e2e/support/comparison.ts`, texts and cases of contracts/text-and-tables.md. Expected results come from the application at the reference revision."
     acceptance = "test/comparison-set.spec.ts (new), the schema check of the set; e2e comparison-text-and-tables (new), comparison-tables (new), comparison-menu (new)"
@@ -27,11 +27,11 @@ Agent: standard
 Paths: packages/pandoc-editor/comparison/**, e2e/comparison-blocks.spec.ts, e2e/comparison-links.spec.ts, e2e/comparison-diagrams.spec.ts
 Budget: 4h
 Agent: standard
-- [ ] T002 id = "T002"
+- [x] T002 id = "T002"
     order = 1
     prerequisites = ["T001"]
     requirements = ["FR-004", "FR-090", "FR-091"]
-    evidence = {"pending": "The task is not started."}
+    evidence = {"resolved": {"set": "just test-file test/comparison-set.spec.ts: 9 of 9 pass", "app": "just test-file on the packaged app: e2e/comparison-blocks.spec.ts 87 of 87 in 53.6 s, e2e/comparison-links.spec.ts 90 of 90 in 40.4 s, e2e/comparison-text-and-tables.spec.ts 159 of 159 in 55.3 s", "repeat": "the three comparison files on the packaged app at 91ab6be3b, with the code of T003, T004, T007 and T010, three lanes at once: 336 of 336 pass in each of three runs", "forms": "with a text for each syntax form and a case for each table key that the reviews found absent, just test-file on the packaged app, 373 of 373 pass: comparison-text-and-tables 96 in 46 s, comparison-tables 55 in 30 s, comparison-menu 32 in 26 s, comparison-blocks 67 in 44 s, comparison-diagrams 24 in 51 s, comparison-links 99 in 53 s"}}
     goals = []
     description = "Texts and cases of contracts/blocks.md and contracts/links.md, with the open points of the three contracts."
     acceptance = "e2e comparison-blocks (new), comparison-links (new), comparison-diagrams (new)"
@@ -40,11 +40,11 @@ Agent: standard
 Paths: packages/pandoc-editor/**, source/**, test/**
 Budget: 3h
 Agent: standard
-- [ ] T003 id = "T003"
+- [x] T003 id = "T003"
     order = 2
     prerequisites = []
     requirements = ["FR-001", "FR-002", "FR-005"]
-    evidence = {"pending": "The task is not started."}
+    evidence = {"resolved": {"unit": "editor-math-environments, nested-inlines, editor-latex-delimiters and mathtex-to-html pass; the 31 specs that name a moved module: 478 of 478 pass", "types": "vue-tsc --noEmit: exit 0"}}
     goals = []
     description = "`markdown-utils` (without `plain-link-highlighter`), `parse-pandoc-attributes`, `raw-latex-block`, `sanitize-html`, `css-safe-string`, `shorten-url-visually` and `sha256` move into PE. `md2html` gets its mathematics as an argument."
     acceptance = "editor-math-environments, nested-inlines, editor-latex-delimiters, mathtex-to-html"
@@ -53,11 +53,11 @@ Agent: standard
 Paths: packages/pandoc-editor/**, packages/tikz-render/**, scripts/package-tikz-render.sh, source/**, test/**
 Budget: 4h
 Agent: standard
-- [ ] T004 id = "T004"
+- [x] T004 id = "T004"
     order = 3
     prerequisites = ["T003"]
     requirements = ["FR-001", "FR-002", "FR-005"]
-    evidence = {"pending": "The task is not started."}
+    evidence = {"resolved": {"unit": "extract-references, resolve-references, wikilink-resolution, wikilink-export, pandoc-quick-reference-lst and tikz-live-preview pass in the run of the specs that name a moved module", "types": "vue-tsc --noEmit: exit 0", "package": "scripts/package-tikz-render.sh OUTPUT LOCAL packs three archives; a project that installs the archive of tikz-render loads the source block, the live preview and the compiler"}}
     goals = []
     description = "Reference types and logic, `pandoc-div-model`, `resolve-references`, `wikilink-target`, `unrendered-preview`, citation, review and annotation types, TikZ source blocks and types move into PE. The whole of `wikilink-resolution` moves too (`WikilinkIndex`, `fragmentHeadingIndex`), with `hasMarkdownExt`; its path functions come from `path-browserify`, so it runs in a web view. The packing script of tikz-render packs what the archive needs."
     acceptance = "extract-references, resolve-references, wikilink-resolution, wikilink-export, pandoc-quick-reference-lst, tikz-live-preview"
@@ -66,11 +66,11 @@ Agent: standard
 Paths: specs/002-shared-rendering/plan.md
 Budget: 1h
 Agent: standard
-- [ ] T065 id = "T065"
+- [x] T065 id = "T065"
     order = 4
     prerequisites = []
     requirements = ["FR-003"]
-    evidence = {"pending": "The task is not started."}
+    evidence = {"resolved": {"commit": "math-flashcards 15995aa5f, with the corrections up to 91b326197, is on main", "install": "one just install at math-flashcards 02685a1f4 passes: 51 records in its test-history, 20261224T162940.896097Z-boundaries to 20261224T165501.508566Z-installed-study"}}
     goals = []
     description = "Check the single-document card editor delivered by [math-flashcards#13](https://github.com/dzackgarza/math-flashcards/issues/13) at T121 before changing its host interface. Use the [math-flashcards revision on main](https://github.com/dzackgarza/math-flashcards/blob/main/specs/003-shared-rendering/tasks.md) containing T121."
     acceptance = "Verify the T121 commit on the card app’s main branch and its successful just install at 02685a1f4. Its original delivery record is card milestone 1.0. Record the exact source commit and verify its named tasks against their original checks. Recheck any changed input."
@@ -79,11 +79,11 @@ Agent: standard
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, test/**, docs/agents/**, source/win-main/MainEditor.vue
 Budget: 3h
 Agent: standard
-- [ ] T005 id = "T005"
+- [x] T005 id = "T005"
     order = 5
     prerequisites = ["T003", "T065"]
     requirements = ["FR-001", "FR-002", "FR-003"]
-    evidence = {"pending": "The task is not started."}
+    evidence = {"resolved": {"unit": "editor-math-widget and host-services.spec.ts pass; the three capture-scene specs that check.yml run 51617057070 at 1334ca85d failed pass at 3776cb0ea: 25 of 25", "types": "vue-tsc --noEmit: exit 0", "app": "check.yml run 51617057070 at 1334ca85d, complete e2e suite: pass, with math-click-to-edit"}}
     goals = []
     description = "`PE/host.ts` with `ui`, `math` and `menus.show`, as a required argument. Host file in ME."
     acceptance = "editor-math-widget; e2e math-click-to-edit; host-services.spec.ts (new)"
@@ -92,11 +92,11 @@ Agent: standard
 Paths: packages/pandoc-editor/**, source/app/service-providers/config/**, test/**
 Budget: 3h
 Agent: standard
-- [ ] T007 id = "T007"
+- [x] T007 id = "T007"
     order = 6
     prerequisites = ["T003"]
     requirements = ["FR-040", "FR-042", "FR-043"]
-    evidence = {"pending": "The task is not started."}
+    evidence = {"resolved": {"unit": "settings.spec.ts, config-validation, safe-assign and editor-configuration-ownership: 20 of 20 pass", "types": "vue-tsc --noEmit: exit 0", "app": "e2e preferences-refused-value on the packaged app at 91ab6be3b: 1 of 1 passes"}}
     goals = []
     description = "`PE/settings.ts`: schema, defaults, checks. The configuration of Zettlr takes these defaults and checks from it."
     acceptance = "config-validation, safe-assign, editor-configuration-ownership; e2e preferences-refused-value; settings.spec.ts (new)"
@@ -105,11 +105,11 @@ Agent: standard
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, test/**, docs/agents/**
 Budget: 3h
 Agent: standard
-- [ ] T009 id = "T009"
+- [x] T009 id = "T009"
     order = 7
     prerequisites = ["T005", "T007"]
     requirements = ["FR-001", "FR-040", "FR-048"]
-    evidence = {"pending": "The task is not started."}
+    evidence = {"resolved": {"unit": "editor-configuration-ownership and the 9 specs of the rendering configuration: 54 of 54 pass", "types": "vue-tsc --noEmit: exit 0", "app": "check.yml run 51617057070 at 1334ca85d, complete e2e suite: pass, with markdown-rendering and editor-theme-mode"}}
     goals = []
     description = "Rendering configuration, themes, preview and raw switch and heading gutter in PE. `previewConfig` goes."
     acceptance = "editor-configuration-ownership; e2e markdown-rendering, editor-theme-mode"
@@ -118,11 +118,11 @@ Agent: standard
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, source/app/service-providers/references/**, source/app/service-providers/commands/rename-reference.ts, source/app/util/workspace-edit-proposal.ts, source/win-main/**, test/**
 Budget: 4h
 Agent: standard
-- [ ] T010 id = "T010"
+- [x] T010 id = "T010"
     order = 8
     prerequisites = ["T004"]
     requirements = ["FR-026", "FR-027"]
-    evidence = {"pending": "The task is not started."}
+    evidence = {"resolved": {"unit": "compute-reference-edits, extract-references, resolve-references, reference-create-label, workspace-edit-proposal, snapshot-of-part (new) and the specs that name a moved module: 109 of 109 pass", "types": "vue-tsc --noEmit: exit 0", "app": "e2e reference-rename-preview on the packaged app at 91ab6be3b: 3 of 3 pass"}}
     goals = []
     description = "Index of references, rename, preview of a rename and `snapshotOfPart` move into PE/references. The rename offer stays in ME until T040."
     acceptance = "compute-reference-edits, extract-references, resolve-references, reference-create-label, workspace-edit-proposal; e2e reference-rename-preview"

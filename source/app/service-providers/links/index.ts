@@ -21,19 +21,19 @@ import {
   retargetedLink,
   retargetLinks,
 } from "@common/util/replace-links";
+import type { WorkspaceEditProposal } from "@dts/common/workspace-edit";
+import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
   type WikilinkDocument,
   WikilinkIndex,
   type WikilinkResolution,
-} from "@common/util/wikilink-resolution";
-import { splitWikilinkTarget } from "@common/util/wikilink-target";
-import type { WorkspaceEditProposal } from "@dts/common/workspace-edit";
+} from "@dzack/pandoc-editor/util/wikilink-resolution";
+import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import type LogProvider from "@providers/log";
 import { existsSync } from "fs";
 import path from "path";
 import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
 import { proposalOf, type WorkspaceEditDocuments } from "source/app/util/workspace-edit-proposal";
-import { innermostRoot } from "source/common/util/renderer-path-polyfill";
 import type { MDFileDescriptor } from "source/types/common/fsal";
 import _ from "underscore";
 import type ConfigProvider from "../config";

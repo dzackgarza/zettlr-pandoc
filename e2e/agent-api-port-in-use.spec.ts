@@ -33,6 +33,7 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   attach,
   createFixture,
@@ -78,6 +79,21 @@ async function processesNaming(text: string): Promise<string[]> {
       const state = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0];
       named.push(`${pid} (${state}): ${commandLine.split("\0").join(" ").trim()}`);
     }
+  }
+  return named;
+}
+
+/**
+ * The processes that still name `text` after 5 s. The crash handler of
+ * Electron runs in a session of its own, outside the process group that the
+ * attach stops, and ends by itself when the app does.
+ */
+async function processesLeft(text: string): Promise<string[]> {
+  const deadline = Date.now() + 5_000;
+  let named = await processesNaming(text);
+  while (named.length > 0 && Date.now() < deadline) {
+    await delay(100);
+    named = await processesNaming(text);
   }
   return named;
 }
@@ -159,7 +175,7 @@ describe("assembled app: an Agent API port that another process holds (#215)", f
     });
     await assert.rejects(attach(attachFixture.configDirectory, [], options), Error);
     assert.deepEqual(
-      await processesNaming(attachFixture.configDirectory),
+      await processesLeft(attachFixture.configDirectory),
       [],
       "no process of the app is left after the failed attach",
     );

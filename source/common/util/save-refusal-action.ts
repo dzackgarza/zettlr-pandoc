@@ -19,9 +19,9 @@
 
 import { trans } from "@common/i18n-renderer";
 import { loadFromDiskAction } from "@common/util/load-document-from-disk";
-import { pathBasename } from "@common/util/renderer-path-polyfill";
 import showToast, { type ToastAction } from "@common/util/show-toast";
 import type { SaveRefusal, UnsavedDocument } from "@dts/common/documents";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useWindowStateStore } from "source/pinia/window-state-store";
 
 /**

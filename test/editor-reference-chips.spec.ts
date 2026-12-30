@@ -29,6 +29,9 @@ import { forceParsing } from "@codemirror/language";
 import { EditorState, type Extension } from "@codemirror/state";
 import { type Decoration, EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
+import { type DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import CSL from "citeproc";
 import { readFileSync } from "fs";
@@ -46,9 +49,6 @@ import {
 } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { resolveWorkspace } from "source/common/pandoc-util/resolve-references";
-import { type DocumentReferenceSnapshot } from "source/types/common/references";
 import {
   installCitationIpcFromCallback,
   settleCitationWidgets,
@@ -279,6 +279,22 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       assert.ok(cluster !== null, "the bracketed cluster renders as one widget");
       assert.strictEqual(cluster.textContent, "Equation 1.2.1, p. 3");
       assert.strictEqual(chips(view).length, 1);
+    });
+
+    it("renders a key in braces as a chip (#257)", function () {
+      const doc = "See @{eq:intersection-form} and [see @{thm:torelli}, p. 3] here.";
+      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+
+      assert.deepStrictEqual(
+        [...view.dom.querySelectorAll(".reference-chip-cluster")].map((cluster) => [
+          cluster.textContent,
+          cluster.querySelectorAll(".reference-chip").length,
+        ]),
+        [
+          ["Equation 1.2.1", 1],
+          ["see Theorem 1.1.1, p. 3", 1],
+        ],
+      );
     });
 
     it("takes over the supported-family cluster from render-citations", function () {

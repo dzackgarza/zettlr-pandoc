@@ -2,15 +2,21 @@
 
 `packages/pandoc-editor` owns the reusable CodeMirror presentation and Pandoc parser.
 Both Zettlr and math-flashcards consume its `markdownEditor` factory. The package
-imports no application modules. Hosts supply math conversion, preview configuration,
-and ranges that must remain source text. Zettlr adds document-specific renderers
-through its renderer collection. See `packages/pandoc-editor/README.md`.
+imports no application modules. The factory requires a host (`EditorHost`,
+`packages/pandoc-editor/src/host.ts`), and each service of it is required: texts and
+failures (`ui`), context menus (`menus.show`) and mathematics (`math`). The host of
+Zettlr is `source/common/modules/markdown-editor/zettlr-host.ts`. An editor without a
+host, or with two, raises an error. Proof: `test/host-services.spec.ts`. The
+factory also requires the settings of the editor and its view mode, and one field of
+the package (`renderingField`) holds the rendering configuration that comes from them.
+Zettlr gives the ranges that must remain source text, and adds the renderers that are
+not in the package through `hostRenderers`. See `packages/pandoc-editor/README.md`.
 
 A fenced div that the author did not close goes to the end of its
 container, as Pandoc reads it. It is a state of the document: its source
 stays visible, Flowmark reports it (`pandoc/unclosed-fenced-div`), and the
 renderer records no application error for it (`divIsUnclosed`,
-`common/pandoc-util/pandoc-div-model.ts`). Proof:
+`packages/pandoc-editor/src/util/pandoc-div-model.ts`). Proof:
 `test/editor-pandoc-div-widget.spec.ts`.
 
 A click on a rendered widget selects its source through

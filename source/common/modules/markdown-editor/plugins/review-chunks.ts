@@ -46,7 +46,7 @@ import {
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
-import type { ReviewSuggestionView } from "@dts/common/review-diff";
+import type { ReviewSuggestionView } from "@dzack/pandoc-editor/types/review-diff";
 import {
   type PreviewSuppression,
   previewSuppression,

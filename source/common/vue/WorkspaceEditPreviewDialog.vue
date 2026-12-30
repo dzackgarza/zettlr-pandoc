@@ -90,7 +90,7 @@
 
 <script setup lang="ts">
 import { trans } from '@common/i18n-renderer'
-import type { WorkspaceEditDocumentPreview } from '@dts/common/workspace-edit'
+import type { WorkspaceEditDocumentPreview } from '@dzack/pandoc-editor/references/workspace-edit-preview'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const props = defineProps<{

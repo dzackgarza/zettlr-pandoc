@@ -38,14 +38,14 @@
 
 import type { ChangeDesc } from "@codemirror/state";
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
+import type { ActiveReviewState } from "@dts/common/review-domain";
 import type {
   AnnotationActor,
   AnnotationMessage,
   AnnotationProposalAction,
   AnnotationSet,
   TextAnnotation,
-} from "@dts/common/annotation-domain";
-import type { ActiveReviewState } from "@dts/common/review-domain";
+} from "@dzack/pandoc-editor/types/annotation-domain";
 import { randomUUID } from "crypto";
 import { annotationSetValidationIssue } from "./annotation-domain-validation";
 import type { AgentEventDraft } from "./review-transitions";

@@ -13,11 +13,11 @@
  * END HEADER
  */
 
+import { isAbsolutePath, resolvePath } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 // NOTE: fileExists is called "isFile" everywhere else, we have just renamed
 // it because of a naming conflict in the function.
 import { getLinkRE, getProtocolRE } from "../regular-expressions";
 import { hasAnyRecognizedFileExtension } from "./file-extention-checks";
-import { isAbsolutePath, resolvePath } from "./renderer-path-polyfill";
 
 const protocolRE = getProtocolRE();
 const linkRE = getLinkRE();

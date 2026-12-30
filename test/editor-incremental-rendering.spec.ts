@@ -3,6 +3,8 @@ import { ensureSyntaxTree, forceParsing, syntaxTree } from "@codemirror/language
 import { EditorSelection, EditorState, type TransactionSpec } from "@codemirror/state";
 import { type Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
 import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
@@ -17,8 +19,6 @@ import {
   configUpdateEffect,
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { resolveWorkspace } from "source/common/pandoc-util/resolve-references";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
 import { withParserTimePassed, withParserTimeStopped } from "./parser-clock";
 

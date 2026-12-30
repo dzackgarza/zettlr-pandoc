@@ -60,17 +60,17 @@
 
 import { trans } from "@common/i18n-renderer";
 import { followCitationProblems } from "@common/util/citation-problems";
-import { followQuickTexProblem } from "@common/util/quicktex-problem";
 import { reportError } from "@common/util/error-reporting";
 import { resolveLangCode } from "@common/util/map-lang-code";
+import { followQuickTexProblem } from "@common/util/quicktex-problem";
 import SelectableList from "@common/vue/form/elements/SelectableList.vue";
 import TextControl from "@common/vue/form/elements/TextControl.vue";
 import FormBuilder from "@common/vue/form/FormBuilder.vue";
 import ListDetailSplit from "@common/vue/window/ListDetailSplit.vue";
 import WindowChrome from "@common/vue/window/WindowChrome.vue";
-import type { CitationResourceProblem } from "@dts/common/citeproc";
-import type { QuickTexProblem } from "@dts/common/quicktex";
 import { type PreferenceNavigationTarget, PreferencesGroups } from "@dts/common/preferences";
+import type { QuickTexProblem } from "@dts/common/quicktex";
+import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
 import { useConfigStore } from "source/pinia";
 import { computed, nextTick, onBeforeMount, onMounted, ref, watch } from "vue";
 import KeyboardShortcutsEditor from "./KeyboardShortcutsEditor.vue";

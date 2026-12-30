@@ -13,14 +13,14 @@
  */
 
 import { reportError } from "@common/util/error-reporting";
-import type { SourceRange } from "@dts/common/references";
-import type { DocumentsUpdateContext } from "@providers/documents";
-import { defineStore } from "pinia";
+import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import {
   innermostRoot,
   isInsideRoot,
   pathDirname,
-} from "source/common/util/renderer-path-polyfill";
+} from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import type { DocumentsUpdateContext } from "@providers/documents";
+import { defineStore } from "pinia";
 import { useConfigStore, useWindowStateStore } from "source/pinia";
 import {
   type BranchNodeJSON,

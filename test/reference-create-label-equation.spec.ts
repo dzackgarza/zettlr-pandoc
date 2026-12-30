@@ -21,13 +21,13 @@ import { forceParsing } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import { strict as assert } from "assert";
 import {
   confirmReferenceLabelInsertion,
   type ReferenceLabelInsertion,
   resolveCreateReferenceLabelRequest,
 } from "source/common/modules/markdown-editor/plugins/create-reference-label";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
 
 const EQUATIONS = [
   { delimiters: "$$ … $$", open: "$$", close: "$$" },

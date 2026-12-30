@@ -36,8 +36,8 @@
 
 import { type Extension } from "@codemirror/state";
 import { ViewPlugin, type ViewUpdate } from "@codemirror/view";
-import { extractReferences } from "@common/pandoc-util/extract-references";
-import type { SourceRange } from "@dts/common/references";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import { workspaceReferencesField } from "./workspace-references-field";
 
 /**

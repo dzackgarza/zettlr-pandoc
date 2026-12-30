@@ -1,5 +1,10 @@
-import { describeProbe, probeTool, type ToolProbe } from "@dzack/external-process/probe-tool";
+import { describeProbe, probeTool } from "@dzack/external-process/probe-tool";
 import { describeOutcome, runProcess } from "@dzack/external-process/run-process";
+import type {
+  TikzCompileError,
+  TikzRenderRequest,
+  TikzRenderResult as TikzResult,
+} from "@dzack/pandoc-editor/tikz/types";
 import { Semaphore } from "async-mutex";
 import { createHash } from "crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "fs";
@@ -254,14 +259,6 @@ export function tikzTemplateQuiverMacros(templatePath: string): Record<string, s
 
 export type TikzCompletionIPCResponse = ReturnType<typeof tikzTemplateCompletions>;
 
-export interface TikzRenderRequest {
-  source: string;
-  kind: "raw" | "fence";
-  language: "tikz" | "tikzcd";
-  docPath: string;
-  cachePolicy?: "use" | "refresh";
-}
-
 export interface TikzRenderConfig {
   tikzAssetDir: string;
   templatePath: string;
@@ -274,12 +271,6 @@ export interface TikzRenderConfig {
 export type TikzRenderPriority = "preview" | "background";
 
 const RENDER_PRIORITY: Record<TikzRenderPriority, number> = { preview: 1, background: 0 };
-
-export interface TikzCompileError {
-  line: number;
-  message: string;
-  sourceLine: string;
-}
 
 export function latexBaseFontSizePt(latexSource: string): number {
   const documentClass = /\\documentclass\s*(?:\[([^\]]*)\])?\s*\{[^}]+\}/.exec(latexSource);
@@ -307,27 +298,9 @@ function requestBaseFontSizePt(request: TikzRenderRequest, config: TikzRenderCon
   return latexBaseFontSizePt(latexSource);
 }
 
+/** The result of a compilation here, with the file of the figure in the cache. */
 export type TikzRenderResult =
-  | {
-      ok: true;
-      html: string;
-      svg: string;
-      svgPath: string;
-      texFontSizePt: number;
-    }
-  | { ok: false; kind: "missing-tools"; missing: string[] }
-  | {
-      ok: false;
-      kind: "toolchain-probe-failed";
-      tool: string;
-      cause: string;
-      probe: Exclude<ToolProbe, { status: "available" }>;
-      code?: string;
-    }
-  | { ok: false; kind: "compile-error"; errors: TikzCompileError[]; log: string }
-  | { ok: false; kind: "pandoc-error"; log: string }
-  | { ok: false; kind: "render-terminated"; signal: NodeJS.Signals; log: string }
-  | { ok: false; kind: "render-timeout"; timeoutMs: number; log: string };
+  (Extract<TikzResult, { ok: true }> & { svgPath: string }) | Extract<TikzResult, { ok: false }>;
 
 const REQUIRED_TOOLS = ["pandoc", "pdflatex", "pdf2svg"];
 
@@ -507,7 +480,6 @@ async function renderOneFigure(
         kind: "toolchain-probe-failed",
         tool,
         cause: describeProbe(tool, probe),
-        probe,
         code,
       },
       lookups: "",

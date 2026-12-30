@@ -3,8 +3,8 @@
 import path from "node:path";
 import { Text } from "@codemirror/state";
 import type { SourceLintDiagnostic } from "@common/util/source-lint-diagnostic";
-import type { WikilinkReading } from "@common/util/wikilink-resolution";
 import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
+import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type { TikzRenderConfig } from "@dzack/tikz-render/tikz-render";
 import { lintMarkdownText } from "./flowmark-lint";
 import { buildFlowmarkLintContext, type FlowmarkReferenceContext } from "./flowmark-lint-context";

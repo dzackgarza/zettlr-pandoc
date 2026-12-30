@@ -13,9 +13,10 @@
  */
 
 import { trans } from "@common/i18n-main";
-import { CODE_EXT, MD_EXT } from "@common/util/file-extention-checks";
+import { CODE_EXT } from "@common/util/file-extention-checks";
 import { ignorePath } from "@common/util/ignore-path";
 import { type DirDescriptor } from "@dts/common/fsal";
+import { MD_EXT } from "@dzack/pandoc-editor/util/file-extension";
 import { app } from "electron";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import { canonicalPath } from "source/app/util/real-path";

@@ -20,12 +20,12 @@
 
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
-import { splitWikilinkTarget } from "@common/util/wikilink-target";
 import {
   type RowJoinedWidget,
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
+import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { linkModifier } from "../plugins/link-modifier";
 import { wikilinkOpener, wikilinkResolutionsField } from "../plugins/wikilink-resolutions-field";

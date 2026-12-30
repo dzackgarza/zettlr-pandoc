@@ -18,7 +18,7 @@ import { type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import showToast from "@common/util/show-toast";
-import type { TikzEditEvent } from "source/app/service-providers/commands/tikz-edit";
+import type { TikzEditEvent } from "@dzack/pandoc-editor/tikz/types";
 import {
   beginTikzEditSession,
   endTikzEditSession,

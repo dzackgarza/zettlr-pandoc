@@ -22,12 +22,12 @@
  * END HEADER
  */
 
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { type ReferenceDefinition } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
 import { searchWorkspaceDefinitions } from "source/common/modules/markdown-editor/util/reference-search";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { type ReferenceDefinition } from "source/types/common/references";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const WORKSPACE_FILES = [

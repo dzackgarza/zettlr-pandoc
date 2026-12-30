@@ -19,8 +19,8 @@
  * END HEADER
  */
 
-import type { WikilinkReading } from "@common/util/wikilink-resolution";
 import { requireExit, runProcess } from "@dzack/external-process/run-process";
+import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type FSAL from "@providers/fsal";
 import { promises as fs } from "fs";
 import os from "os";

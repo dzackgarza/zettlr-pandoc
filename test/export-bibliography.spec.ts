@@ -25,6 +25,7 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import AssetsProvider, {
   BUNDLED_EXPORT_MATHJAX,
   BUNDLED_EXPORT_REVEALJS,
@@ -39,7 +40,6 @@ import type DocumentManager from "source/app/service-providers/documents";
 import type FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
-import { WikilinkIndex } from "source/common/util/wikilink-resolution";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { bootFsal } from "./fsal-seam";
 import { home, userData } from "./headless-electron-harness.cjs";

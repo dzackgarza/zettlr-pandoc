@@ -27,9 +27,9 @@
 import { syntaxTree } from "@codemirror/language";
 import { StateEffect } from "@codemirror/state";
 import { type Command, type EditorView } from "@codemirror/view";
-import { extractReferences } from "@common/pandoc-util/extract-references";
-import { THEOREM_FAMILY_METADATA } from "@common/util/pandoc-quick-reference";
-import type { ReferenceFamily } from "@dts/common/references";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { THEOREM_FAMILY_METADATA } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
+import type { ReferenceFamily } from "@dzack/pandoc-editor/references/types";
 import { mathDisplayForOpen } from "@dzack/pandoc-editor/util/math-delimiters";
 import type { SyntaxNode } from "@lezer/common";
 

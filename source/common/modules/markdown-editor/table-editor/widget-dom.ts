@@ -1,5 +1,5 @@
 import { type EditorView } from "@codemirror/view";
-import { setSanitizedHTML } from "@common/util/sanitize-html";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { addColAfter, addColBefore } from "./commands/columns";
 import { addRowAfter, addRowBefore } from "./commands/rows";
 import arrowsIcon from "./icons/arrows.svg";

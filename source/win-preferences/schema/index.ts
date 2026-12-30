@@ -17,9 +17,9 @@
 
 import { trans } from "@common/i18n-renderer";
 import type { Fieldset, FormField } from "@common/vue/form/FormBuilder.vue";
-import type { CitationResourceProblem } from "@dts/common/citeproc";
 import { type PreferenceNavigationTarget, PreferencesGroups } from "@dts/common/preferences";
 import type { QuickTexProblem } from "@dts/common/quicktex";
+import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
 import type { ConfigOptions } from "source/app/service-providers/config/get-config-template";
 import { getAdvancedFields } from "./advanced";
 import { getAppearanceFields } from "./appearance";

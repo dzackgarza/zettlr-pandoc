@@ -18,17 +18,17 @@
  * END HEADER
  */
 
+import { hasExt } from "@dzack/pandoc-editor/util/file-extension";
+import { innermostRoot, isInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import ignore, { type Ignore } from "ignore";
 import {
   hasDataExt,
-  hasExt,
   hasImageExt,
   hasMdOrCodeExt,
   hasMSOfficeExt,
   hasOpenOfficeExt,
   hasPDFExt,
 } from "./file-extention-checks";
-import { innermostRoot, isInsideRoot } from "./renderer-path-polyfill";
 
 /** The rules file at a workspace root. Its rules add to the global ones. */
 export const WORKSPACE_RULES_FILE = ".zettlrignore";

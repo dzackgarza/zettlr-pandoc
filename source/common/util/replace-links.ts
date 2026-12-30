@@ -14,12 +14,19 @@
  * END HEADER
  */
 
+import {
+  extractASTNodes,
+  markdownToAST,
+  type WikilinkFormat,
+} from "@dzack/pandoc-editor/markdown-utils/index";
+import {
+  type LinkOrImage,
+  type ZettelkastenLink,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+import { type WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
+import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import path from "path";
 import { unescape } from "querystring";
-import { extractASTNodes, markdownToAST, type WikilinkFormat } from "../modules/markdown-utils";
-import { type LinkOrImage, type ZettelkastenLink } from "../modules/markdown-utils/markdown-ast";
-import { type WikilinkIndex } from "./wikilink-resolution";
-import { splitWikilinkTarget } from "./wikilink-target";
 
 /** One rewritten link target: the range of the old target and its new text. */
 export interface LinkReplacement {

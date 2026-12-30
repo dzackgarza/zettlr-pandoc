@@ -64,7 +64,7 @@
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { mainWindowId } from "@common/util/main-window-id";
-import { pathBasename } from "@common/util/renderer-path-polyfill";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useDocumentTreeStore, useTagsStore, useWorkspaceStore } from "source/pinia";
 import { computed, ref, watch } from "vue";
 import { RecycleScroller } from "vue-virtual-scroller";

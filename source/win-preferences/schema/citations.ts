@@ -14,7 +14,7 @@
 
 import { trans } from "@common/i18n-renderer";
 import { citationProblemSetting } from "@common/util/citation-problems";
-import type { CitationResourceProblem } from "@dts/common/citeproc";
+import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
 import type { ConfigOptions } from "source/app/service-providers/config/get-config-template";
 import { PreferencesGroups } from "./_preferences-groups";
 import { type PreferencesFieldset } from "./types";

@@ -27,10 +27,10 @@ import { type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 // sync with a central authority
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
-import { pathBasename } from "@common/util/renderer-path-polyfill";
 import serializeChangeSet from "@common/util/serialize-change-set";
 import showToast from "@common/util/show-toast";
 import type { SerializedUpdate } from "@dts/common/documents";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { configField } from "../util/configuration";
 
 export type PullUpdateCallback = (

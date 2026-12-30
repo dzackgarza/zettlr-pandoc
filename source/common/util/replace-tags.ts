@@ -12,8 +12,11 @@
  * END HEADER
  */
 
-import { extractASTNodes, markdownToAST } from "@common/modules/markdown-utils";
-import type { YAMLFrontmatter, ZettelkastenTag } from "@common/modules/markdown-utils/markdown-ast";
+import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type {
+  YAMLFrontmatter,
+  ZettelkastenTag,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { isMap, isScalar, isSeq, parseDocument, type Scalar, stringify, type YAMLSeq } from "yaml";
 
 /**

@@ -17,8 +17,10 @@
   releases the file lock, goes to `showStoreWriteFailure`, and the next word
   writes the whole dictionary again.
 - **A refused setting is shown at its field.** The config provider checks
-  each value against the rule of its setting (`config-validation.ts`) and
-  keeps the old value for a refused one. The Preferences window writes a
+  each value against the rule of its setting and keeps the old value for a
+  refused one. `refusalOfSetting` of `packages/pandoc-editor/src/settings.ts`
+  has the rules of the settings that the card application shares;
+  `config-validation.ts` has the others. The Preferences window writes a
   field through `submitFormValue` (`pinia/config.ts`), which answers the
   reason, and `FormBuilder` shows it under the field (`refusals`) until the
   field gives a value that the rule accepts. Code that writes a setting it

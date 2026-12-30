@@ -18,9 +18,9 @@
  * END HEADER
  */
 
+import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { strict as assert } from "assert";
 import { wikilinkExportMap } from "source/common/util/wikilink-export";
-import { WikilinkIndex } from "source/common/util/wikilink-resolution";
 import { execPandocReference } from "./pandoc-reference";
 
 const EXPORT_READER = "markdown+tex_math_single_backslash+wikilinks_title_after_pipe";

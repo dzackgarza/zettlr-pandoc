@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { divModelFromNode } from "@dzack/pandoc-editor/util/pandoc-div-model";
 import { tocField } from "source/common/modules/markdown-editor/plugins/toc-field";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { divModelFromNode } from "source/common/pandoc-util/pandoc-div-model";
 
 describe("Quarto semantic authoring", function () {
   it("preserves Unicode identifiers and rejects invalid identifier tokens", function () {

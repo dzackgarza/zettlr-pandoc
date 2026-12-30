@@ -56,7 +56,7 @@ import {
   showPanel,
   WidgetType,
 } from "@codemirror/view";
-import type { ReviewSuggestionView } from "@dts/common/review-diff";
+import type { ReviewSuggestionView } from "@dzack/pandoc-editor/types/review-diff";
 import {
   getReviewChunksState,
   type ReviewChunksFieldValue,

@@ -1,8 +1,8 @@
 import { trans } from "@common/i18n-main";
-import { md2html } from "@common/modules/markdown-utils";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
-import { initializeMathJax } from "@common/util/mathtex-to-html";
+import { initializeMathJax, mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { showNativeNotification } from "@common/util/show-notification";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
 import type ConfigProvider from "@providers/config";
 import crypto from "crypto";
 import { app, net } from "electron";
@@ -393,6 +393,7 @@ export default class UpdateProvider extends ProviderContract {
     state.tagName = parsedResponse.tag_name;
     state.changelog = await md2html(parsedResponse.body, {
       onCitation: (_c1, _c2) => undefined,
+      mathToHTML: mathJaxToHTML,
       zknLinkFormat: "link|title",
     });
     state.prerelease = parsedResponse.prerelease;

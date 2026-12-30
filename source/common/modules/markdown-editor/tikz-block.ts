@@ -17,17 +17,20 @@
 
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
-import { rawBlockLineRangesFromNode, rawBlockSourceFromNode } from "@common/util/raw-latex-block";
-import {
-  rawTikzInput,
-  tikzLanguageForFenceInfo,
-  usesOwnedTikzTemplate,
-} from "@common/util/tikz-source-blocks";
 import {
   contiguousSourceLineRanges,
   rawTikzEnvironment,
   type TikzSourceBlock,
-} from "@dzack/tikz-render/source-block";
+} from "@dzack/pandoc-editor/tikz/source-block";
+import {
+  rawTikzInput,
+  tikzLanguageForFenceInfo,
+  usesOwnedTikzTemplate,
+} from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
+import {
+  rawBlockLineRangesFromNode,
+  rawBlockSourceFromNode,
+} from "@dzack/pandoc-editor/util/raw-latex-block";
 import type { SyntaxNodeRef } from "@lezer/common";
 
 /**

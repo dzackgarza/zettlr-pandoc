@@ -1,11 +1,11 @@
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { ReviewSuggestionView } from "@dts/common/review-diff";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { renderEmphasis } from "@dzack/pandoc-editor/renderers/render-emphasis";
 import { renderLinks } from "@dzack/pandoc-editor/renderers/render-links";
 import { renderMath } from "@dzack/pandoc-editor/renderers/render-math";
 import { defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
+import type { ReviewSuggestionView } from "@dzack/pandoc-editor/types/review-diff";
 import {
   type ReviewChunksConfig,
   reviewChunksExtension,
@@ -275,12 +275,10 @@ function scriptReviewScene(): void {
 }
 
 async function mount(): Promise<void> {
-  await initializeMathJax(
-    {
-      RR: "\\mathbb{R}",
-      abs: ["\\left\\lvert {#1} \\right\\rvert", 1],
-    },
-  );
+  await initializeMathJax({
+    RR: "\\mathbb{R}",
+    abs: ["\\left\\lvert {#1} \\right\\rvert", 1],
+  });
   const scene = document.body.dataset.scene ?? "math";
   if (scene === "math") {
     scriptMathScene();

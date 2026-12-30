@@ -16,9 +16,9 @@
 import { syntaxTree } from "@codemirror/language";
 import type { SelectionRange } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import type { Table } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+import { parseTableNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/parse-table-node";
 import type { SyntaxNode, Tree } from "@lezer/common";
-import type { Table } from "source/common/modules/markdown-utils/markdown-ast";
-import { parseTableNode } from "source/common/modules/markdown-utils/markdown-ast/parse-table-node";
 
 /**
  * Describes a cell offset struct returned by `getTableCellOffsets`. It contains

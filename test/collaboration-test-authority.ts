@@ -20,9 +20,9 @@
 
 import { ChangeSet, Text } from "@codemirror/state";
 import serializeChangeSet from "@common/util/serialize-change-set";
-import { sha256Text } from "@common/util/sha256";
 import type { AgentEventType } from "@dts/common/agent-api";
 import type { SerializedUpdate } from "@dts/common/documents";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";

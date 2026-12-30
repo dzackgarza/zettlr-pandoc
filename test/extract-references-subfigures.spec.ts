@@ -25,11 +25,11 @@
  * END HEADER
  */
 
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { resolveWorkspace } from "source/common/pandoc-util/resolve-references";
 
 // The gallery lives OUTSIDE reference-workspace: the rename-atomicity spec
 // pins that directory's exact listing as its no-debris oracle.

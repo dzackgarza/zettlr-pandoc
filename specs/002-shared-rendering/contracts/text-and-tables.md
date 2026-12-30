@@ -115,7 +115,7 @@ Path prefixes used below:
 - Pipes in code, math, inline HTML, raw LaTeX and after a backslash do not separate cells (V/pandoc/tables.ts:107-154).
 - The table ends before the first line without a separating pipe (V/pandoc/tables.ts:265-271).
 - Grid tables (`+---+`) are parsed (V/pandoc/tables.ts:300-712) but never rendered (M/table-editor/widget.ts:326-333).
-- A pipe table is rendered only when each row has as many cells as the delimiter row (M/table-editor/widget.ts:334-343). Else its source shows.
+- Each row of a pipe table gets the number of cells of the delimiter row, as in Pandoc: extra cells are not shown and missing cells are empty (source/common/modules/markdown-utils/markdown-ast/parse-table-node.ts:352-374). The source keeps the extra cells.
 - Tests: test/pandoc-table-differential-oracle.spec.ts:178,184,204.
 
 ### 2.2 Rendered state
@@ -199,7 +199,7 @@ The commands find the table at the head of each selection range (M/table-editor/
 | Align column text left / center / right | Writes `:--`, `:-:`, `--:` in the delimiter cell, same width, at least 3 characters. First selection range only | | M/table-editor/commands/tables.ts:35-100 |
 | Clear table | Replaces all cells, header included, by spaces. Delimiter row stays | | M/table-editor/commands/tables.ts:109-124 |
 | Delete table | Removes the table text and focuses the editor | | M/table-editor/commands/tables.ts:133-146 |
-| Align Markdown table under cursor | Writes the table again with padded columns. Key only, not in the menu | | M/table-editor/commands/tables.ts:149-228 |
+| Align Markdown table under cursor | Writes the table again with padded columns. Key only, not in the menu. In a cell it changes nothing, because the cell editor refuses a change outside the cell (M/table-editor/subview.ts:105-130); it acts where the source shows | | M/table-editor/commands/tables.ts:149-228 |
 
 ### 2.8 Keys
 
@@ -291,14 +291,14 @@ The commands find the table at the head of each selection range (M/table-editor/
 ### 3.6 Loading, empty, failure
 
 - Loading: rendering is synchronous; no loading state in the widget. Empty: `$$$$` is not an equation. `$$ $$` with a space is an equation with blank content (V/pandoc/math.ts:93-106); the widget has no case for it.
-- TeX error: MathJax shows an error node with the first line of its own message (node_modules/@mathjax/src/mjs/input/tex.js:96-102). The texts belong to MathJax: not settled by reading here.
+- TeX error: MathJax shows an error node with the first line of its own message (node_modules/@mathjax/src/mjs/input/tex.js:96-102). Section 25 has the texts.
 - Unknown macro: shows its name, because the `noundefined` package is on (packages/tikz-render/src/mathjax-config.ts:4-13).
 - Errors raised by the host: `MathJax must be initialized before rendering` (source/common/util/mathtex-to-html.ts:243), `Browser MathJax renderer is unavailable` (208), `MathJax did not produce HTML` (221), `Math rendering requires a host.` (P/renderers/render-math.ts:47).
-- The widget does not catch these errors. CodeMirror calls the widget without a catch, so the error leaves the update (node_modules/@codemirror/view/dist/index.js:2155-2162,7995-8024). What the user then sees: not settled by reading.
+- The widget does not catch these errors. CodeMirror calls the widget without a catch, so the error leaves the update (node_modules/@codemirror/view/dist/index.js:2155-2162,7995-8024). No equation text provokes them in the packaged application (section 25).
 
 ### 3.7 Services and keys
 
-- Key: `display.renderMath`.
+- Key: `display.renderMath`. When it is off, the emphasis renderer still hides the `$` and `$$` marks away from the caret, so the TeX shows without them.
 - Macros: ~/.pandoc/templates/css/mathjax-macros.json through IPC `mathjax-macros`. A change needs a restart (docs/agents/macro-system.md).
 
 ### 3.8 Tests
@@ -457,7 +457,7 @@ Each acts on each selection range, in this order of cases (M/commands/markdown.t
 - Syntax: three or more of the same `*`, `-` or `_`, with only spaces between (V/markdown.ts:309-321,517-523). `---` directly below a line of text is a Setext heading. A rule directly below a paragraph needs a blank line (V/markdown.ts:717-727).
 - Rendered: a line across the text (P/renderers/render-hr.ts:21-29,46-48).
 - Source shows: always-adjacent rule (P/renderers/render-hr.ts:36-41).
-- Click: no handler of its own. The caret position that a click gives: not settled by reading (CodeMirror decides it).
+- Click: no handler of its own. The caret goes before the first mark of the rule (seen in the packaged app).
 - Hover: none. Right-click: 24.
 - Command: writes a newline, `***` and a newline at the start of the main selection. The selected text stays (M/commands/markdown.ts:428-437).
 - Key: `display.renderHorizontalRules`.
@@ -507,7 +507,7 @@ Each acts on each selection range, in this order of cases (M/commands/markdown.t
 - Rendered: `[^` and `]` are hidden; the label shows raised and small (P/renderers/render-emphasis.ts:140-146). In a definition `[^` and `]:` are hidden (140-146). The definition has a background (M/plugins/footnote-background.ts:31-57).
 - Source shows: config-adjacent rule on each reference or label.
 - Mod-click or F12 on a reference: goes to its definition (M/plugins/click-listeners.ts:59-110).
-- Gutter at a definition: an arrow icon, title `Go to footnote reference`. Click selects the first text `[^id]` in the document (M/plugins/footnote-gutter.ts:25-84).
+- Gutter at a definition: an arrow icon, title `Go to footnote reference`. Click selects the first text `[^id]` in the document, whose source then shows; the editor does not get the focus (M/plugins/footnote-gutter.ts:25-84).
 - Hover on a reference, after 100 ms: the rendered text of the definition, then the button `Edit`, which selects the definition and scrolls to it (M/tooltips/footnotes.ts:75-138). No definition: `No footnote text found.` and no button (105,118-120). Render failure: the unrendered text, and `Could not render the footnote` is reported (112-115). Inline footnotes have no tooltip (75-138).
 - Right-click: 24.
 - Key: `display.renderEmphasis`.
@@ -793,11 +793,10 @@ Source: M/context-menu/transform-items.ts:43-165. They act on the selected text.
 
 ## 25. Points that the reading left open
 
-Rule for each item: the behaviour is what the assembled fork does at the revision named above. The comparison of the two apps (FR-091 of [spec.md](../spec.md)) reads it there, and the card editor must show the same.
+The packaged application settled the points as follows.
 
-1. The exact text that MathJax shows for each TeX error (3.6). The code shows the first line of the MathJax message.
-2. What the user sees when the equation renderer itself raises an error (3.6).
-3. The caret position after a click on a rendered horizontal rule (11).
+1. Text of a TeX error (3.6): the first line of the MathJax message. The case `equations.errors` has `Missing close brace`, `Double exponent: use braces to clarify`, `Extra \left or missing \right`, `Misplaced &`, `Missing superscript or subscript argument`.
+2. An error that the equation renderer itself raises (3.6): no text provokes one, because these errors say that the host has no MathJax. The packaged application always has it. So there is no case.
 
 Conclusions from code that were not run: Setext fold ranges (20.1), no undo step for reject (17.6), readability colours after a toggle (23.3), the block quote mark that the commands do not remove (4.5, 8).
 

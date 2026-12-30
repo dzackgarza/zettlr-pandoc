@@ -20,7 +20,7 @@ import { reportError } from "@common/util/error-reporting";
 import {
   formatPandocAttributes,
   type ParsedPandocAttributes,
-} from "source/common/pandoc-util/parse-pandoc-attributes";
+} from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import { configField, configUpdateEffect } from "../util/configuration";
 import { nodeInSelection } from "../util/node-in-selection";
 

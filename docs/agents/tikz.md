@@ -53,8 +53,8 @@ Zettlr starts it on one diagram.
   is part of the key. Rebuild reads no stored render. Details:
   `packages/tikz-render/README.md`. Proof:
   `packages/tikz-render/test/tikz-render.spec.ts`.
-- **Markdown detection stays in Zettlr:** `markdown-editor/tikz-block.ts` and
-  `common/util/tikz-source-blocks.ts` turn Markdown into a `TikzSourceBlock`.
+- **Markdown detection:** `markdown-editor/tikz-block.ts` and
+  `packages/pandoc-editor/src/tikz/tikz-source-blocks.ts` turn Markdown into a `TikzSourceBlock`.
 - **Controls:** `render-tikz.ts` places a rebuild button and an "Edit in Visual
   TikZ Editor" button over each figure; the preview pane has the same edit
   button. Rebuild bypasses the compiler cache. A click on the figure selects

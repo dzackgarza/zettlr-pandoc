@@ -3,9 +3,12 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { type ChangeSpec, EditorState, type Extension } from "@codemirror/state";
 import { type Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { DocumentType } from "@dts/common/documents";
-import type { ReviewDiffSession, ReviewSuggestionView } from "@dts/common/review-diff";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
+import type {
+  ReviewDiffSession,
+  ReviewSuggestionView,
+} from "@dzack/pandoc-editor/types/review-diff";
 import { rangeInPreviewSuppression } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
 import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";

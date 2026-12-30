@@ -26,14 +26,14 @@
 
 import "./provision-renderer-window-seams";
 
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import type {
   ProjectRootSpec,
   ReferenceDefinition,
   ReferenceOccurrence,
   SourceRange,
-} from "@dts/common/references";
+} from "@dzack/pandoc-editor/references/types";
 import { createPinia } from "pinia";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
 import ReferenceSearchView from "source/win-main/launcher/ReferenceSearchView.vue";
 import { createApp, nextTick } from "vue";
 

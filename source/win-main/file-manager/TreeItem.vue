@@ -201,14 +201,13 @@ import {
   projectMembershipForPath,
   sortExplorerChildren,
 } from "@common/util/explorer-ordering";
-import { isAtOrInsideRoot, pathBasename } from "@common/util/renderer-path-polyfill";
-
 import RingProgress from "@common/vue/window/toolbar-controls/RingProgress.vue";
 import type { AnyDescriptor } from "@dts/common/fsal";
+import { hasExt } from "@dzack/pandoc-editor/util/file-extension";
+import { isAtOrInsideRoot, pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { WritingTarget } from "source/app/service-providers/targets";
 import {
   hasDataExt,
-  hasExt,
   hasImageExt,
   hasMSOfficeExt,
   hasOpenOfficeExt,

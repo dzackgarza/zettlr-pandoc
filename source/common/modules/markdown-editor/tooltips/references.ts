@@ -49,16 +49,16 @@
 import { syntaxTree } from "@codemirror/language";
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
 import {
   computeProjectReferenceStatus,
   projectStatusDisplayName,
-} from "@common/pandoc-util/project-reference-status";
+} from "@dzack/pandoc-editor/references/project-reference-status";
 import {
   type ProjectRootSpec,
   type ReferenceDefinition,
   referenceFamilyDisplayName,
-} from "@dts/common/references";
-import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
+} from "@dzack/pandoc-editor/references/types";
 import { type SyntaxNode } from "@lezer/common";
 import { modKeyLabel } from "../plugins/link-modifier";
 import { workspaceReferencesField } from "../plugins/workspace-references-field";

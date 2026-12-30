@@ -22,7 +22,10 @@
 // Must be the first local import: it installs window.ipc as a side effect,
 // before the store below reads window.ipc at its own module top level.
 import "./document-collaboration-ipc-double";
-import type { AnnotationMessage, TextAnnotation } from "@dts/common/annotation-domain";
+import type {
+  AnnotationMessage,
+  TextAnnotation,
+} from "@dzack/pandoc-editor/types/annotation-domain";
 import { strict as assert } from "assert";
 import { mkdtempSync } from "fs";
 import { tmpdir } from "os";

@@ -43,12 +43,7 @@
  * END HEADER
  */
 
-import { hashDocumentSource } from "@common/pandoc-util/extract-references";
-import { hasMarkdownExt } from "@common/util/file-extention-checks";
 import isErrnoException from "@common/util/is-errno-exception";
-import { isAtOrInsideRoot } from "@common/util/renderer-path-polyfill";
-import { sha256Text } from "@common/util/sha256";
-import type { WikilinkIndex, WikilinkReading } from "@common/util/wikilink-resolution";
 import type { FixAllEdit, FixAllPlan } from "@dts/common/fix-all";
 import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
 import type { DirDescriptor } from "@dts/common/fsal";
@@ -60,6 +55,12 @@ import type {
   WorkspaceProblems,
 } from "@dts/common/problems";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
+import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
+import type { WikilinkIndex, WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { tikzTemplateDependencyHash } from "@dzack/tikz-render/tikz-render";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 import type FSAL from "@providers/fsal";
@@ -67,7 +68,6 @@ import type { FSALEventPayload } from "@providers/fsal";
 import type LogProvider from "@providers/log";
 import type LongRunningTaskProvider from "@providers/long-running-tasks";
 import type { LongRunningTask } from "@providers/long-running-tasks/task";
-import type { WorkspaceReferenceState } from "@providers/references/reference-index";
 import { createHash } from "crypto";
 import { readdir, readFile, stat } from "fs/promises";
 import { availableParallelism } from "os";
@@ -142,8 +142,7 @@ interface FailedRun extends DocumentLintFailure {
  * or the cause when the file of the document gave no text.
  */
 export type DocumentLintSource =
-  | { path: string; text: string }
-  | { path: string; unreadable: string };
+  { path: string; text: string } | { path: string; unreadable: string };
 
 export interface DocumentLintDependencies {
   log: LogProvider;

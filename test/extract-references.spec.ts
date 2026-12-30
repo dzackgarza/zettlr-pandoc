@@ -1,11 +1,8 @@
-import assert from "assert";
-import { readFileSync } from "fs";
-import path from "path";
 import {
   extractReferences,
   hashDocumentSource,
-} from "source/common/pandoc-util/extract-references";
-import { theoremDivClass } from "source/common/util/pandoc-quick-reference";
+} from "@dzack/pandoc-editor/references/extract-references";
+import { theoremDivClass } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
 import {
   type ReferenceDefinition,
   type ReferenceFamily,
@@ -14,7 +11,10 @@ import {
   type SourceRange,
   THEOREM_FAMILIES,
   type TheoremFamily,
-} from "source/types/common/references";
+} from "@dzack/pandoc-editor/references/types";
+import assert from "assert";
+import { readFileSync } from "fs";
+import path from "path";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 
@@ -289,6 +289,25 @@ describe("extractReferences()", function () {
       occurrence(fixture, "fig:nonexistent-diagram", "bare", "@fig:nonexistent-diagram"),
       occurrence(fixture, "sec:moduli", "bare", "@sec:moduli"),
     ]);
+  });
+
+  it("extracts a key in braces with the range of the whole token (#257)", function () {
+    const content =
+      "See @{fig:key} and [see @{fig:key}, p. 2; @fig:key; -@{sec:a}{p. 3}] and @{Ols04}.\n";
+    const { occurrences } = extractReferences("braces.md", content);
+    assert.deepStrictEqual(
+      occurrences.map(({ key, syntaxKind, range }) => [
+        key,
+        syntaxKind,
+        content.slice(range.from, range.to),
+      ]),
+      [
+        ["fig:key", "bare", "@{fig:key}"],
+        ["fig:key", "bracketed", "@{fig:key}"],
+        ["fig:key", "bracketed", "@fig:key"],
+        ["sec:a", "bracketed", "@{sec:a}"],
+      ],
+    );
   });
 
   it("extracts bracketed reference clusters but never bibliography citations", function () {

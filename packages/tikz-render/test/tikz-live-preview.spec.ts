@@ -15,14 +15,15 @@
  * END HEADER
  */
 
+import { contiguousSourceLineRanges } from "@dzack/pandoc-editor/tikz/source-block";
+import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { strict as assert } from "assert";
 import {
   TikzLivePreviewController,
   type TikzLivePreviewState,
   type TikzLivePreviewTarget,
 } from "../src/live-preview";
-import { contiguousSourceLineRanges } from "../src/source-block";
-import type { TikzRenderRequest, TikzRenderResult } from "../src/tikz-render";
+import type { TikzRenderResult } from "../src/tikz-render";
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>';
 

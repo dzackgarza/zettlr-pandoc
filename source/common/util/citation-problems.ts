@@ -18,7 +18,10 @@
  */
 
 import { trans } from "@common/i18n-renderer";
-import { CITEPROC_PROBLEMS_CHANNEL, type CitationResourceProblem } from "@dts/common/citeproc";
+import {
+  CITEPROC_PROBLEMS_CHANNEL,
+  type CitationResourceProblem,
+} from "@dzack/pandoc-editor/references/citation-database";
 import { reportError } from "./error-reporting";
 
 /**

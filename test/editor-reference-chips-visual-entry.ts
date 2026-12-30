@@ -6,8 +6,10 @@
 
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { ProjectRootSpec } from "@dts/common/references";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
+import type { ProjectRootSpec } from "@dzack/pandoc-editor/references/types";
 import { renderCode } from "@dzack/pandoc-editor/renderers/render-code";
 import { renderEmphasis } from "@dzack/pandoc-editor/renderers/render-emphasis";
 import { defaultDark, defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
@@ -21,8 +23,6 @@ import { renderPandocAttributes } from "source/common/modules/markdown-editor/re
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { renderReferenceDefinitions } from "source/common/modules/markdown-editor/renderers/render-reference-definitions";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
-import { extractReferences } from "source/common/pandoc-util/extract-references";
-import { resolveWorkspace } from "source/common/pandoc-util/resolve-references";
 
 declare global {
   interface Window {

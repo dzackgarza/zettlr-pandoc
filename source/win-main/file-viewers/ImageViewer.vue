@@ -133,9 +133,9 @@
  * END HEADER
  */
 
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { trans } from "source/common/i18n-renderer";
 import makeValidUri from "source/common/util/make-valid-uri";
-import { pathBasename } from "source/common/util/renderer-path-polyfill";
 import ButtonControl from "source/common/vue/form/elements/ButtonControl.vue";
 import NumberControl from "source/common/vue/form/elements/NumberControl.vue";
 import SelectControl from "source/common/vue/form/elements/SelectControl.vue";

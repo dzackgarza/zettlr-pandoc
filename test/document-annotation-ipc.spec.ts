@@ -35,18 +35,18 @@
 
 // Installs process-wide test doubles; it must load before the modules that read them.
 import "./headless-electron-harness.cjs";
-import type { TextAnnotation } from "@dts/common/annotation-domain";
 import type { CodeFileDescriptor } from "@dts/common/fsal";
+import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { strict as assert } from "assert";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import DocumentManager, {
   type CreateAnnotationIpcInput,
 } from "source/app/service-providers/documents";
 import type { AnnotationFailure } from "source/app/service-providers/documents/document-collaboration-application-service";
+import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import { invokeMain } from "./main-ipc";
 

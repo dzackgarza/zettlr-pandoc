@@ -12,7 +12,7 @@
  * END HEADER
  */
 
-import { markdownToAST } from "@common/modules/markdown-utils";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import { strictEqual } from "assert";
 import { countAll } from "../source/common/util/counter";
 

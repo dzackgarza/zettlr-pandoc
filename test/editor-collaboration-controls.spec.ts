@@ -23,8 +23,8 @@
 
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { TextAnnotation } from "@dts/common/annotation-domain";
-import type { ReviewSuggestionView } from "@dts/common/review-diff";
+import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
+import type { ReviewSuggestionView } from "@dzack/pandoc-editor/types/review-diff";
 import { strict as assert } from "assert";
 import {
   type CollaborationControl,
