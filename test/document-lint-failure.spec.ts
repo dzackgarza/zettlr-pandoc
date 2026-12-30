@@ -47,6 +47,7 @@ function delay(ms: number): Promise<void> {
 /** The macro sources and the TikZ template that a Flowmark run reads. */
 async function writeAuthoringHome(home: string): Promise<void> {
   await mkdir(path.join(home, ".pandoc", "styles", "macros"), { recursive: true });
+  await writeFile(path.join(home, ".pandoc", "styles", "shortcuts.json"), "{}");
   await mkdir(path.join(home, ".pandoc", "templates", "css"), { recursive: true });
   await writeFile(
     path.join(home, ".pandoc", "styles", "macros", "base.tex"),

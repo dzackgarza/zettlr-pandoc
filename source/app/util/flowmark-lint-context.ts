@@ -26,6 +26,7 @@ export interface FlowmarkLintContextSource {
   homeDirectory: string;
   env: NodeJS.ProcessEnv;
   macroSources: readonly string[];
+  macroAliases: readonly string[];
   wikilinks?: WikilinkReading;
   tikzRenderConfig: TikzRenderConfig;
 }
@@ -178,7 +179,10 @@ export const FLOWMARK_HOST_VOCABULARY = {
 };
 
 export function flowmarkTexContext(
-  source: Pick<FlowmarkLintContextSource, "homeDirectory" | "env" | "macroSources">,
+  source: Pick<
+    FlowmarkLintContextSource,
+    "homeDirectory" | "env" | "macroSources" | "macroAliases"
+  >,
   projectRoots: string[] | undefined,
 ): Record<string, unknown> {
   return {
@@ -187,6 +191,7 @@ export function flowmarkTexContext(
     ...(source.env.TEXINPUTS === undefined ? {} : { texinputs: source.env.TEXINPUTS }),
     ...(projectRoots === undefined ? {} : { project_roots: projectRoots }),
     macro_sources: [...source.macroSources],
+    macro_aliases: [...source.macroAliases],
     packages: [...FLOWMARK_HOST_VOCABULARY.packages],
   };
 }

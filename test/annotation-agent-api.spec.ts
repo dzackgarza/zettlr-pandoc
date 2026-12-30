@@ -312,6 +312,8 @@ describe("Annotation Agent API (/v1/annotations)", function () {
 
   beforeEach(async function () {
     scratch = mkdtempSync(path.join(os.tmpdir(), "zettlr-annotation-api-"));
+    mkdirSync(path.join(scratch, ".pandoc", "styles"), { recursive: true });
+    writeFileSync(path.join(scratch, ".pandoc", "styles", "shortcuts.json"), "{}");
     unreadableSidecars = [];
     openWorkspaces = [scratch];
 

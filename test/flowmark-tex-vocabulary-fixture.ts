@@ -26,6 +26,7 @@ export async function flowmarkTexVocabulary(
 ): Promise<TexVocabularyHome> {
   const home = await mkdtemp(path.join(os.tmpdir(), "zettlr-tex-vocabulary-"));
   await mkdir(path.join(home, ".pandoc", "styles", "macros"), { recursive: true });
+  await writeFile(path.join(home, ".pandoc", "styles", "shortcuts.json"), "{}");
   await mkdir(path.join(home, ".pandoc", "templates", "css"), { recursive: true });
   await writeFile(path.join(home, ".pandoc", "styles", "macros", macroFile), macroText);
   await writeFile(path.join(home, ".pandoc", "templates", "css", "mathjax-macros.json"), "{}");

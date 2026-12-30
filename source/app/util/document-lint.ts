@@ -13,6 +13,8 @@ export interface DocumentLintSharedContext {
   homeDirectory: string;
   env: NodeJS.ProcessEnv;
   macroSources: readonly string[];
+  /** The files that map retired macro names to their canonical macros. */
+  macroAliases: readonly string[];
   wikilinks?: WikilinkReading;
   tikzRenderConfig: TikzRenderConfig;
   /** `editor.lint.flowmark.timeoutMs` from the app config. */
@@ -84,11 +86,17 @@ function positioned(
   };
 }
 
+/** The map from retired macro names to canonical macros, which pandoc-config owns. */
+export function macroAliasPath(homeDirectory: string): string {
+  return path.join(homeDirectory, ".pandoc", "styles", "shortcuts.json");
+}
+
 export async function createDocumentLintContext(
   options: CreateDocumentLintContextOptions,
 ): Promise<DocumentLintSharedContext> {
   return {
     ...options,
+    macroAliases: [macroAliasPath(options.homeDirectory)],
     macroSources: [
       path.join(options.homeDirectory, ".pandoc", "styles", "macros"),
       path.join(options.homeDirectory, ".pandoc", "templates", "css", "mathjax-macros.json"),

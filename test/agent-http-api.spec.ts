@@ -506,6 +506,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     const mathJaxRoot = path.join(authoringHome, ".pandoc", "templates", "css");
     const templateRoot = path.join(authoringHome, ".pandoc", "templates");
     mkdirSync(path.join(macroRoot, "nested"), { recursive: true });
+    writeFileSync(path.join(macroRoot, "..", "shortcuts.json"), "{}");
     mkdirSync(mathJaxRoot, { recursive: true });
     mkdirSync(templateRoot, { recursive: true });
     writeFileSync(

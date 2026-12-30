@@ -77,15 +77,31 @@ describe("assembled app: workspace references against closed files and unsaved t
 
   /** The count that the badge of a label shows, once it is the expected one. */
   async function citingCount(activePage: Page, key: string, expected: number): Promise<string> {
-    const badge = activePage.locator(`.reference-count-badge[data-reference-key="${key}"]`);
-    await badge.first().waitFor({ state: "attached", timeout: 30_000 });
-    const deadline = Date.now() + 30_000;
-    let shown = await badge.first().getAttribute("data-citing-count");
-    while (shown !== String(expected) && Date.now() < deadline) {
-      await delay(200);
-      shown = await badge.first().getAttribute("data-citing-count");
+    const shown = await activePage.waitForFunction(
+      ({ key, expected }) => {
+        const badge = document.querySelector<HTMLElement>(
+          `.reference-count-badge[data-reference-key="${CSS.escape(key)}"]`,
+        );
+        if (
+          badge === null ||
+          badge.dataset.citingCount !== String(expected) ||
+          getComputedStyle(badge).visibility !== "visible" ||
+          badge.getClientRects().length === 0
+        ) {
+          return false;
+        }
+        return `${badge.dataset.citingCount}: ${badge.innerText.trim()}`;
+      },
+      { key, expected },
+      { timeout: 30_000 },
+    );
+    try {
+      const value = await shown.jsonValue();
+      assert(typeof value === "string", "the visible badge snapshot is a string");
+      return value;
+    } finally {
+      await shown.dispose();
     }
-    return `${shown}: ${(await badge.first().innerText()).trim()}`;
   }
 
   /** Types a text at the end of the document, as an author does. */

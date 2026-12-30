@@ -133,7 +133,13 @@ describe("TikZ compiles of the lint and the editor (issue #204)", function () {
     const textB = `# B\n\n${shared.source}\n\n${b1.source}\n`;
     await writeFile(documentA, textA);
     await writeFile(documentB, textB);
-    const source = { homeDirectory: root, env, macroSources: [], tikzRenderConfig };
+    const source = {
+      homeDirectory: root,
+      env,
+      macroSources: [],
+      macroAliases: [],
+      tikzRenderConfig,
+    };
 
     // Two lint workers build the contexts of two documents at the same time.
     const lints = Promise.all([

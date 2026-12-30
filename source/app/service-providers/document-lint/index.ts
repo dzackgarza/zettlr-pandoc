@@ -80,6 +80,7 @@ import {
   type DocumentLintDiagnostic,
   type DocumentLintSharedContext,
   lintDocumentText,
+  macroAliasPath,
 } from "../../util/document-lint";
 import {
   FLOWMARK_HOST_VOCABULARY,
@@ -276,6 +277,7 @@ class LintPass {
   private readonly stamps = new Map<string, Promise<string>>();
   private readonly trees = new Map<string, Promise<string[]>>();
   private readonly directories = new Map<string, Promise<DirDescriptor>>();
+  private aliasStamp: Promise<string> | undefined;
   private tikzHash: string | undefined;
   private definitions: WorkspaceDefinitions | undefined;
 
@@ -315,6 +317,24 @@ class LintPass {
       this.stamps.set(filePath, pending);
     }
     return await pending;
+  }
+
+  /**
+   * The bytes of the alias map, read once in each pass: the map can change
+   * with its size and modification time unchanged, which `ContentHashes`
+   * does not see. A file that cannot be read has the error code as its stamp.
+   */
+  async macroAliasStamp(filePath: string): Promise<string> {
+    this.aliasStamp ??= readFile(filePath).then(
+      (bytes) => `${filePath}\0${createHash("sha256").update(bytes).digest("hex")}`,
+      (error: NodeJS.ErrnoException) => {
+        if (!isErrnoException(error)) {
+          throw error;
+        }
+        return `${filePath}\0error:${error.code}`;
+      },
+    );
+    return await this.aliasStamp;
   }
 
   async tree(root: string): Promise<string[]> {
@@ -690,6 +710,7 @@ export default class DocumentLintProvider extends ProviderContract {
       vocabulary: FLOWMARK_HOST_VOCABULARY,
       flowmark: this.flowmarkIdentity,
       macros: [...(await pass.tree(macroRoot)), await pass.stamp(mathJaxMacros)],
+      macroAliases: await pass.macroAliasStamp(macroAliasPath(this.deps.homeDirectory)),
       tikz: pass.tikzTemplate(this.tikzRenderConfig().templatePath),
       texinputs: this.deps.env.TEXINPUTS ?? null,
       // The revision covers the document's own definitions and references.

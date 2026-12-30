@@ -93,6 +93,7 @@ describe("The wikilinks of a document", function () {
         homeDirectory: root,
         env: {},
         macroSources: [],
+        macroAliases: [],
         wikilinks: {
           index: new WikilinkIndex(
             ["lattices.md", "genus.md"].map((name) => ({

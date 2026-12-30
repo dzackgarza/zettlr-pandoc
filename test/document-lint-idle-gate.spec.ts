@@ -54,6 +54,7 @@ describe("Background lint queue while an editor receives input", function () {
     workspace = path.join(root, "workspace");
     activePath = path.join(workspace, "active.md");
     await mkdir(path.join(home, ".pandoc", "styles", "macros"), { recursive: true });
+    await writeFile(path.join(home, ".pandoc", "styles", "shortcuts.json"), "{}");
     await mkdir(path.join(home, ".pandoc", "templates", "css"), { recursive: true });
     await mkdir(userDataDirectory);
     await mkdir(workspace);
