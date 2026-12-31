@@ -283,6 +283,10 @@ of row N.
 
 `docs/application-lifecycle.md` owns the launch and shutdown protocol.
 
+`docs/user-behaviour-battery.md` lists what a person does in the editor. A
+session that tries the application as its user works through that list and
+records each row, so that an act that nobody tried is visible as such.
+
 ## Traps (details in agent-memory: `agent-memory search --scope both`)
 
 - A change that removes a surface removes its tests, but not the rules
