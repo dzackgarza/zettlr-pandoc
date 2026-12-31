@@ -57,7 +57,7 @@ async function closeFileInPane(page: Page, filePath: string): Promise<void> {
     }
     await window.ipc.invoke("documents-provider", {
       command: "close-file",
-      payload: { windowId, leafId: tree.id, path: pathInPage },
+      payload: { windowId, leafId: tree.id, path: pathInPage, edits: [] },
     });
   }, filePath);
 }

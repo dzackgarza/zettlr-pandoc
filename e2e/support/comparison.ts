@@ -307,7 +307,7 @@ async function closeDocument(page: Page, leafId: string, documentPath: string): 
       }
       await window.ipc.invoke("documents-provider", {
         command: "close-file",
-        payload: { windowId, leafId: leaf, path: pathInPage },
+        payload: { windowId, leafId: leaf, path: pathInPage, edits: [] },
       });
     },
     [leafId, documentPath],

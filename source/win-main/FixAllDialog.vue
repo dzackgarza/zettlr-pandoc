@@ -65,6 +65,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { windowEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import { reportError } from "@common/util/error-reporting";
 import { showUnsavedDocuments } from "@common/util/save-refusal-action";
 import showToast from "@common/util/show-toast";
@@ -140,7 +141,10 @@ function start(scope: FixAllRequest): void {
   plan.value = undefined;
   open.value = true;
   ipcRenderer
-    .invoke("application", { command: "preview-fix-all", payload: scope })
+    .invoke("application", {
+      command: "preview-fix-all",
+      payload: { ...scope, edits: windowEdits() },
+    })
     .then((result) => {
       if (request.value === scope) {
         plan.value = result;

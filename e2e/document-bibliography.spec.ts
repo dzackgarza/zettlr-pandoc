@@ -222,7 +222,10 @@ describe("the bibliography of a document", function () {
   async function printedParagraph(documentPath: string, screenshot: string): Promise<string> {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
     await editorPage.evaluate(async (filePath) => {
-      await window.ipc.invoke("application", { command: "print", payload: filePath });
+      await window.ipc.invoke("application", {
+        command: "print",
+        payload: { filePath, edits: [] },
+      });
     }, documentPath);
     const openBrowser = requireInitialized(browser, "browser");
     const deadline = Date.now() + 20_000;

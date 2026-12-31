@@ -580,7 +580,7 @@ describe("a workspace bound to the manifest in its assembly directory", function
         }
         await window.ipc.invoke("documents-provider", {
           command: "close-file",
-          payload: { windowId, leafId: leafInPage, path: pathInPage },
+          payload: { windowId, leafId: leafInPage, path: pathInPage, edits: [] },
         });
       },
       [requireInitialized(leaf, "the pane of the window"), manifestPath],

@@ -54,6 +54,21 @@ export function unconfirmedEdits(state: EditorState, filePath: string): EditorEd
   };
 }
 
+/** The connected editors of this window, with the document of each. */
+const connectedEditors = new Map<EditorView, string>();
+
+/**
+ * The unconfirmed edits of the editors of this window: of each editor, or of
+ * those that show the document at `filePath`. A command on the text of open
+ * documents that no one editor sends (save all, close, print) holds them.
+ */
+export function windowEdits(filePath?: string): EditorEdits[] {
+  return [...connectedEditors]
+    .filter(([, shown]) => filePath === undefined || shown === filePath)
+    .map(([view, shown]) => unconfirmedEdits(view.state, shown))
+    .filter(({ updates }) => updates.length > 0);
+}
+
 /** The time between an answered push and the push of the updates made since. */
 const NEXT_PUSH_DELAY = 100;
 /** The time between a rejected push and the next push of the same updates. */
@@ -96,6 +111,7 @@ export function hookDocumentAuthority(
         this.isCurrentlyPushing = false;
         this.pluginDestroyed = false;
         this.rejectionShown = false;
+        connectedEditors.set(view, filePath);
 
         // Immediately enter a loop to pull updates to the document. The pull
         // method will create a Promise that links this plugin (and, by extension,
@@ -225,6 +241,7 @@ export function hookDocumentAuthority(
         // a smooth shutdown of the application)
         this.pluginDestroyed = true;
         clearTimeout(this.scheduledPush);
+        connectedEditors.delete(this.view);
         // The state goes with the editor (its tab is hidden) or is replaced (a
         // reload). No later push sends its updates, so they go now.
         if (sendableUpdates(this.view.state).length > 0) {

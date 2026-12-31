@@ -212,6 +212,7 @@ import type {
   CreateReferenceLabelIntent,
 } from "@common/modules/markdown-editor/plugins/create-reference-label";
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
+import { windowEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import { navigatePaneHistory } from "@common/modules/markdown-editor/util/reference-navigation";
 import { reportError } from "@common/util/error-reporting";
 import generateId from "@common/util/generate-id";
@@ -249,7 +250,6 @@ import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/re
 import { referenceLabelSeparator, type SourceRange } from "@dzack/pandoc-editor/references/types";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from "reka-ui";
-import type { ExportIPCAPI } from "source/app/service-providers/commands/export";
 import {
   useConfigStore,
   useDocumentCollaborationStore,
@@ -476,7 +476,8 @@ async function runExport(request: ExportRequest): Promise<void> {
       item: request.item,
       exportTo: configStore.config.export.dir,
       file: file.path,
-    } satisfies ExportIPCAPI,
+      edits: windowEdits(file.path),
+    },
   });
 }
 
@@ -1195,7 +1196,13 @@ onMounted(() => {
     print: () => {
       if (activeFile.value !== undefined) {
         ipcRenderer
-          .invoke("application", { command: "print", payload: activeFile.value.path })
+          .invoke("application", {
+            command: "print",
+            payload: {
+              filePath: activeFile.value.path,
+              edits: windowEdits(activeFile.value.path),
+            },
+          })
           .catch((err) => reportError(err));
       }
     },

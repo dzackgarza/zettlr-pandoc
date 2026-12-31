@@ -55,6 +55,11 @@ export async function abortsATaskOverInvoke(): Promise<void> {
   });
 }
 
+export async function savesAllWithoutTheEditsOfTheEditors(): Promise<void> {
+  // @ts-expect-error save-all requires the unconfirmed edits, or it writes older text.
+  await invoke("documents-provider", { command: "save-all", payload: { windowId: "main-1" } });
+}
+
 export async function createsAFileWithoutAPayload(): Promise<void> {
   // @ts-expect-error file-new requires its payload object.
   await invoke("application", { command: "file-new" });

@@ -269,9 +269,11 @@
   push and in a save, in either order. An editor confirms its updates only
   when it pulls them. A version that the document has no history for is a
   lost session (`session-lost`): nothing is written, and the editor loads
-  the document again. A command of the main process that acts on the text
-  that the author sees takes the same edits first (`takeEditorEdits`).
-  Proof: `test/document-edit-protocol.spec.ts`,
+  the document again. A command that acts on open documents without one
+  editor that sends it (save all, the closes of tabs, print, export, Fix
+  all) has the edits of each editor of its window (`windowEdits`), and the
+  main process takes them first (`takeWindowEdits`), so it acts on the text
+  that the author sees. Proof: `test/document-edit-protocol.spec.ts`,
   `e2e/save-after-typing.spec.ts`.
 - **A refused action of the Annotations view is shown.** An action of the
   view on one document ("Resolve all", "Clear resolved", "Accept all", the

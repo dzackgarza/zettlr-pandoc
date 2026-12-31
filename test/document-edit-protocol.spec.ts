@@ -32,6 +32,7 @@ import {
   hookDocumentAuthority,
   type PushUpdateCallback,
   unconfirmedEdits,
+  windowEdits,
 } from "source/common/modules/markdown-editor/plugins/remote-doc";
 import {
   configField,
@@ -232,6 +233,15 @@ describe("Editors of one document and the document authority", function () {
       await pause(1);
     }
     assert.equal(inMain(), `abc${SOURCE}`);
+  });
+
+  it("saves all with the edits of each editor of the window", async function () {
+    const [first, second] = [await openEditor(heldPush().push), await openEditor(heldPush().push)];
+    type(first, 0, "Definition. ");
+    type(second, SOURCE.length, "It has a genus.\n");
+    await provider.takeWindowEdits(windowEdits());
+    assert.deepEqual(await provider.saveFile(filePath), { ok: true });
+    assert.equal(onDisk(), `Definition. ${SOURCE}It has a genus.\n`);
   });
 
   it("refuses the save of an editor whose version the document does not know", async function () {

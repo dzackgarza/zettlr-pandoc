@@ -91,7 +91,10 @@ describe("print window images", function () {
     try {
       const page = await findEditorPage(app.browser, this.timeout());
       await page.evaluate(async (documentPath) => {
-        await window.ipc.invoke("application", { command: "print", payload: documentPath });
+        await window.ipc.invoke("application", {
+          command: "print",
+          payload: { filePath: documentPath, edits: [] },
+        });
       }, fixture.documentPath);
 
       const printPage = await findPrintPage(app.browser, 20_000);

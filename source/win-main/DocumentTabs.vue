@@ -86,6 +86,7 @@
  * END HEADER
  */
 
+import { windowEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import { reportError } from "@common/util/error-reporting";
 import { revealInFileBrowser } from "@common/util/reveal-in-file-browser";
 import type { LeafNodeJSON, OpenDocument } from "@dts/common/documents";
@@ -176,6 +177,7 @@ onMounted(() => {
               path: openFiles.value[currentIdx].path,
               leafId: props.leafId,
               windowId: props.windowId,
+              edits: windowEdits(openFiles.value[currentIdx].path),
             },
           })
           .catch((e) => reportError(e));
@@ -192,7 +194,7 @@ onMounted(() => {
       ipcRenderer
         .invoke("documents-provider", {
           command: shortcut,
-          payload: { windowId: props.windowId },
+          payload: { windowId: props.windowId, edits: windowEdits() },
         })
         .catch((e) => reportError(e));
     } else if (shortcut === "rename-file") {
@@ -345,6 +347,7 @@ function handleClickClose(event: MouseEvent, file: OpenDocument): void {
         path: file.path,
         windowId: props.windowId,
         leafId: props.leafId,
+        edits: windowEdits(file.path),
       },
     })
     .catch((e) => reportError(e));
@@ -430,7 +433,12 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
         ipcRenderer
           .invoke("documents-provider", {
             command: "close-file",
-            payload: { path: descriptor.path, leafId: props.leafId, windowId: props.windowId },
+            payload: {
+              path: descriptor.path,
+              leafId: props.leafId,
+              windowId: props.windowId,
+              edits: windowEdits(descriptor.path),
+            },
           } satisfies DocumentManagerIPCAPI)
           .catch((e) => reportError(e));
       },
@@ -442,7 +450,12 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
         ipcRenderer
           .invoke("documents-provider", {
             command: "close-other-tabs",
-            payload: { path: descriptor.path, leafId: props.leafId, windowId: props.windowId },
+            payload: {
+              path: descriptor.path,
+              leafId: props.leafId,
+              windowId: props.windowId,
+              edits: windowEdits(),
+            },
           } satisfies DocumentManagerIPCAPI)
           .catch((e) => reportError(e));
       },
@@ -455,7 +468,7 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
         ipcRenderer
           .invoke("documents-provider", {
             command: "close-all-tabs",
-            payload: { leafId: props.leafId, windowId: props.windowId },
+            payload: { leafId: props.leafId, windowId: props.windowId, edits: windowEdits() },
           } satisfies DocumentManagerIPCAPI)
           .catch((e) => reportError(e));
       },

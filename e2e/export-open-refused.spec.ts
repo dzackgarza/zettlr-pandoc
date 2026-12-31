@@ -157,7 +157,7 @@ describe("an export whose file the desktop does not open", function () {
       async ({ file, name }) => {
         await window.ipc.invoke("application", {
           command: "export",
-          payload: { file, item: name, exportTo: "cwd" },
+          payload: { file, item: name, exportTo: "cwd", edits: [] },
         });
       },
       { file: document, name: PROFILE },

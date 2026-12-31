@@ -199,7 +199,7 @@ describe("packaged app: an HTML export typesets its math", function () {
       async ({ file, name }) => {
         await window.ipc.invoke("application", {
           command: "export",
-          payload: { file, item: name, exportTo: "cwd" },
+          payload: { file, item: name, exportTo: "cwd", edits: [] },
         });
       },
       { file: documentPath, name: PROFILE },

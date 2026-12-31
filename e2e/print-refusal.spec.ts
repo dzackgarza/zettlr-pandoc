@@ -139,7 +139,10 @@ describe("a print window for a document that it cannot show", function () {
   async function print(file: string): Promise<Page> {
     const activePage = requireInitialized(page, "The editor page must be initialized");
     await activePage.evaluate(async (filePath) => {
-      await window.ipc.invoke("application", { command: "print", payload: filePath });
+      await window.ipc.invoke("application", {
+        command: "print",
+        payload: { filePath, edits: [] },
+      });
     }, file);
     const openBrowser = requireInitialized(browser, "browser");
     const deadline = Date.now() + 20_000;

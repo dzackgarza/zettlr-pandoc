@@ -100,7 +100,7 @@ import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
 import { openPath } from "source/app/util/open-path";
 import { canonicalPath } from "source/app/util/real-path";
 import { throwFailures } from "source/app/util/run-each-step";
-import { showRefusalInWindow } from "source/app/util/show-refusal-in-window";
+import { type RefusalTarget, showRefusalInWindow } from "source/app/util/show-refusal-in-window";
 import { showStoreWriteFailure } from "source/app/util/show-store-write-failure";
 import {
   getDocumentTypeForExtension,
@@ -450,8 +450,11 @@ export type DocumentManagerIPCContract = {
     };
     response: boolean;
   };
+  // A command that writes, closes or reads the text of open documents holds
+  // the edits of the editors of its window that a push did not confirm yet
+  // (`windowEdits`), so it acts on the text that the author sees (#237).
   "close-file": {
-    request: { payload: LeafLoc & { path: string } };
+    request: { payload: LeafLoc & { path: string; edits: EditorEdits[] } };
     response: boolean;
   };
   "reopen-closed-tab": {
@@ -460,20 +463,20 @@ export type DocumentManagerIPCContract = {
   };
   "close-other-tabs": {
     /** Each tab of the pane but the tab of `path` and the pinned tabs. */
-    request: { payload: LeafLoc & { path: string } };
+    request: { payload: LeafLoc & { path: string; edits: EditorEdits[] } };
     response: boolean;
   };
   "close-all-tabs": {
     /** Without `leafId` each pane of the window; with it that pane only. */
-    request: { payload: { windowId: string; leafId?: string } };
+    request: { payload: { windowId: string; leafId?: string; edits: EditorEdits[] } };
     response: boolean;
   };
   "save-all": {
-    request: { payload: { windowId: string } };
+    request: { payload: { windowId: string; edits: EditorEdits[] } };
     response: boolean;
   };
   "save-all-and-close": {
-    request: { payload: { windowId: string } };
+    request: { payload: { windowId: string; edits: EditorEdits[] } };
     response: boolean;
   };
   "close-file-everywhere": {
@@ -1172,21 +1175,30 @@ export default class DocumentManager
           throw error;
         });
       },
-      "close-file": async (_event, { payload }) => {
-        const { windowId, leafId, path } = payload;
+      "close-file": async (event, { payload }) => {
+        const { windowId, leafId, path, edits } = payload;
+        await this._takeEditsForClose(event.sender, edits);
         return await this.closeFile(windowId, leafId, path);
       },
       "reopen-closed-tab": async (_event, { payload }) =>
         await this.reopenClosedTab(payload.windowId),
-      "close-other-tabs": async (_event, { payload }) => {
-        const { windowId, leafId, path } = payload;
+      "close-other-tabs": async (event, { payload }) => {
+        const { windowId, leafId, path, edits } = payload;
+        await this._takeEditsForClose(event.sender, edits);
         return await this.closeOtherTabs(windowId, leafId, path);
       },
-      "close-all-tabs": async (_event, { payload }) =>
-        await this.closeAllTabs(payload.windowId, payload.leafId),
-      "save-all": async (_event, { payload }) => await this.saveAll(payload.windowId),
-      "save-all-and-close": async (_event, { payload }) =>
-        await this.saveAllAndClose(payload.windowId),
+      "close-all-tabs": async (event, { payload }) => {
+        await this._takeEditsForClose(event.sender, payload.edits);
+        return await this.closeAllTabs(payload.windowId, payload.leafId);
+      },
+      "save-all": async (event, { payload }) => {
+        await this._takeEditsForSave(event.sender, payload.edits);
+        return await this.saveAll(payload.windowId);
+      },
+      "save-all-and-close": async (event, { payload }) => {
+        await this._takeEditsForSave(event.sender, payload.edits);
+        return await this.saveAllAndClose(payload.windowId);
+      },
       "close-file-everywhere": async (_event, { payload }) =>
         await this.closeFileEverywhere(payload.path),
       "load-from-disk": async (_event, { payload }) => {
@@ -2019,6 +2031,51 @@ export default class DocumentManager
   public async takeEditorEdits(edits: EditorEdits): Promise<void> {
     if (!(await this.pushUpdates(edits))) {
       throw new Error(this._sessionLostMessage(edits.filePath));
+    }
+  }
+
+  /** Takes the edits of the editors of a window (`takeEditorEdits`). */
+  public async takeWindowEdits(edits: EditorEdits[]): Promise<void> {
+    for (const edit of edits) {
+      await this.takeEditorEdits(edit);
+    }
+  }
+
+  /**
+   * Takes the edits of the editors of a window before a save of its
+   * documents. The window shows why a document could not take them, and no
+   * document is saved.
+   */
+  private async _takeEditsForSave(window: RefusalTarget, edits: EditorEdits[]): Promise<void> {
+    await this.takeWindowEdits(edits).catch((error: unknown) => {
+      showRefusalInWindow(window, "save-all", error);
+      throw error;
+    });
+  }
+
+  /**
+   * Takes the edits of the editors of a window before a close. A document
+   * whose review file cannot be written does not take an edit, and its close
+   * writes the same file: the close shows that refusal, with the actions that
+   * end it, so it goes on.
+   */
+  private async _takeEditsForClose(window: RefusalTarget, edits: EditorEdits[]): Promise<void> {
+    for (const edit of edits) {
+      let taken: boolean;
+      try {
+        taken = await this.pushUpdates(edit);
+      } catch (error: unknown) {
+        this._app.log.error(
+          `[Document Manager] ${edit.filePath} did not take the last edits before its close.`,
+          error,
+        );
+        continue;
+      }
+      if (!taken) {
+        const lost = new Error(this._sessionLostMessage(edit.filePath));
+        showRefusalInWindow(window, "close-file", lost);
+        throw lost;
+      }
     }
   }
 

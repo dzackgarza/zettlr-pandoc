@@ -22,6 +22,7 @@ import { type CodeMirror, type ExParams, Vim, vim } from "@replit/codemirror-vim
 import { configField } from "../util/configuration";
 import { saveBuffer } from "../util/save-buffer";
 import { editorMetadataFacet } from "./editor-metadata";
+import { windowEdits } from "./remote-doc";
 
 const ipcRenderer = window.ipc;
 
@@ -74,6 +75,7 @@ async function quit(cm: CodeMirror, _params: ExParams): Promise<void> {
         path: filePath,
         windowId: windowId,
         leafId: leafId,
+        edits: windowEdits(filePath),
       },
     })
     .catch((e) => reportError(e));

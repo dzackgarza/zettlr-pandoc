@@ -171,7 +171,7 @@ export type ApplicationIPCContract = {
     response: undefined;
   };
   export: {
-    request: { payload: ExportIPCAPI };
+    request: { payload: ExportIPCAPI & { edits: EditorEdits[] } };
     response: undefined;
   };
   "fetch-link-preview": {
@@ -311,7 +311,7 @@ export type ApplicationIPCContract = {
     response: boolean;
   };
   "preview-fix-all": {
-    request: { payload: FixAllRequest };
+    request: { payload: FixAllRequest & { edits: EditorEdits[] } };
     response: FixAllPlan;
   };
   "preview-reference-rename": {
@@ -319,7 +319,7 @@ export type ApplicationIPCContract = {
     response: IssuedReferenceRenamePreview;
   };
   print: {
-    request: { payload?: string };
+    request: { payload: { filePath: string; edits: EditorEdits[] } };
     response: undefined;
   };
   "quarto-book-edit": {
@@ -568,6 +568,7 @@ export default class CommandProvider extends ProviderContract {
       "edit-text-file": async (filePath) =>
         await launchKitty(path.dirname(filePath), ["nvim", filePath]),
       export: async (payload) => {
+        await this._app.documents.takeWindowEdits(payload.edits);
         await exporter.run("export", payload);
       },
       "fetch-link-preview": async (url) => await fetchLinkPreview.run("fetch-link-preview", url),
@@ -630,9 +631,13 @@ export default class CommandProvider extends ProviderContract {
       "open-update-window": () => {
         this._app.windows.showUpdateWindow();
       },
-      "preview-fix-all": async (payload) => await fixAll.preview(payload),
+      "preview-fix-all": async (payload) => {
+        await this._app.documents.takeWindowEdits(payload.edits);
+        return await fixAll.preview(payload);
+      },
       "preview-reference-rename": async (payload) => await renameReference.preview(payload),
-      print: async (filePath) => {
+      print: async ({ filePath, edits }) => {
+        await this._app.documents.takeWindowEdits(edits);
         await print.run("print", filePath);
       },
       "quarto-book-edit": async (payload) => await quartoBookEdit.run("quarto-book-edit", payload),
