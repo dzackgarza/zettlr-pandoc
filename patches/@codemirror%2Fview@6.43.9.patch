@@ -1,8 +1,24 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index f1d7845..4eec518 100644
+index f1d7845..fbf1823 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -6440,10 +6440,10 @@ class ViewState {
+@@ -6294,7 +6294,14 @@ class ViewState {
+         this.heightMap = this.heightMap.applyChanges(this.stateDeco, update.startState.doc, this.heightOracle.setDoc(this.state.doc), heightChanges);
+         if (this.heightMap.height != prevHeight || heightChangeFlag)
+             update.flags |= 2 /* UpdateFlag.Height */;
+-        if (scrollAnchor) {
++        if (this.scrollAnchorHeight >= 0) {
++            // An earlier update set the anchor and no measure moved the scroll
++            // position by the height that changed since. The present heights
++            // no longer belong to that position, so they give no anchor.
++            if (this.scrollAnchorPos >= 0)
++                this.scrollAnchorPos = update.changes.mapPos(this.scrollAnchorPos, -1);
++        }
++        else if (scrollAnchor) {
+             this.scrollAnchorPos = update.changes.mapPos(scrollAnchor.from, -1);
+             this.scrollAnchorHeight = scrollAnchor.top;
+         }
+@@ -6440,10 +6447,10 @@ class ViewState {
          // This will divide VP.Margin between the top and the
          // bottom, depending on the bias (the change in viewport position
          // since the last update). It'll hold a number between 0 and 1
@@ -15,7 +31,7 @@ index f1d7845..4eec518 100644
          // If scrollTarget is given, make sure the viewport includes that position
          if (scrollTarget) {
              let { head } = scrollTarget.range;
-@@ -6456,7 +6456,7 @@ class ViewState {
+@@ -6456,7 +6463,7 @@ class ViewState {
                      topPos = block.top;
                  else
                      topPos = block.bottom - viewHeight;
@@ -24,7 +40,7 @@ index f1d7845..4eec518 100644
              }
          }
          return viewport;
-@@ -6476,7 +6476,7 @@ class ViewState {
+@@ -6476,7 +6483,7 @@ class ViewState {
          return (from == 0 || top <= visibleTop - Math.max(10 /* VP.MinCoverMargin */, Math.min(-bias, 250 /* VP.MaxCoverMargin */))) &&
              (to == this.state.doc.length ||
                  bottom >= visibleBottom + Math.max(10 /* VP.MinCoverMargin */, Math.min(bias, 250 /* VP.MaxCoverMargin */))) &&
@@ -34,10 +50,26 @@ index f1d7845..4eec518 100644
      mapLineGaps(gaps, changes) {
          if (!gaps.length || changes.empty)
 diff --git a/dist/index.js b/dist/index.js
-index c2513c7..ac6dcc8 100644
+index c2513c7..d2de216 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -6435,10 +6435,10 @@ class ViewState {
+@@ -6289,7 +6289,14 @@ class ViewState {
+         this.heightMap = this.heightMap.applyChanges(this.stateDeco, update.startState.doc, this.heightOracle.setDoc(this.state.doc), heightChanges);
+         if (this.heightMap.height != prevHeight || heightChangeFlag)
+             update.flags |= 2 /* UpdateFlag.Height */;
+-        if (scrollAnchor) {
++        if (this.scrollAnchorHeight >= 0) {
++            // An earlier update set the anchor and no measure moved the scroll
++            // position by the height that changed since. The present heights
++            // no longer belong to that position, so they give no anchor.
++            if (this.scrollAnchorPos >= 0)
++                this.scrollAnchorPos = update.changes.mapPos(this.scrollAnchorPos, -1);
++        }
++        else if (scrollAnchor) {
+             this.scrollAnchorPos = update.changes.mapPos(scrollAnchor.from, -1);
+             this.scrollAnchorHeight = scrollAnchor.top;
+         }
+@@ -6435,10 +6442,10 @@ class ViewState {
          // This will divide VP.Margin between the top and the
          // bottom, depending on the bias (the change in viewport position
          // since the last update). It'll hold a number between 0 and 1
@@ -50,7 +82,7 @@ index c2513c7..ac6dcc8 100644
          // If scrollTarget is given, make sure the viewport includes that position
          if (scrollTarget) {
              let { head } = scrollTarget.range;
-@@ -6451,7 +6451,7 @@ class ViewState {
+@@ -6451,7 +6458,7 @@ class ViewState {
                      topPos = block.top;
                  else
                      topPos = block.bottom - viewHeight;
@@ -59,7 +91,7 @@ index c2513c7..ac6dcc8 100644
              }
          }
          return viewport;
-@@ -6471,7 +6471,7 @@ class ViewState {
+@@ -6471,7 +6478,7 @@ class ViewState {
          return (from == 0 || top <= visibleTop - Math.max(10 /* VP.MinCoverMargin */, Math.min(-bias, 250 /* VP.MaxCoverMargin */))) &&
              (to == this.state.doc.length ||
                  bottom >= visibleBottom + Math.max(10 /* VP.MinCoverMargin */, Math.min(bias, 250 /* VP.MaxCoverMargin */))) &&
