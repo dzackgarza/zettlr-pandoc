@@ -125,6 +125,27 @@
   record of a window stays what runs. Proof: `test/export-resolved.spec.ts`,
   `test/export-filters.spec.ts`, `e2e/window-header.spec.ts`,
   `e2e/pdf-export.spec.ts`.
+- **One numbering for each output.** TeX counts a PDF; HTML, Word and the
+  others have no counter, and the editor shows numbers while an author writes.
+  The rules are `numbering` of pandoc-config's `filters/authoring.json`, by the
+  LaTeX template: how sections are numbered, which level a theorem or an
+  equation counts in, the words of a reference. `filters/cross-references.lua`
+  counts by them for each writer that is no TeX and leaves TeX a `\cref`;
+  pandoc-config's `tests/test-cross-references.sh` holds the two outputs to each
+  other. Each export of a Markdown document runs that filter and
+  `convert_amsthm_envs.lua` without a setting (`syntaxFiltersOf`), and a list
+  that names one of them, or `pandoc-crossref`, does not run it again.
+  `numberingTemplate` gives the filter the template that the PDF of the same
+  document has: an HTML export of a Project counts by its LaTeX template. The
+  export also sets `number-sections` and `top-level-division`
+  (`numberingDefaults`), and the shipped defaults files name neither, because a
+  heading without its number, or an article with chapters, makes a reference
+  wrong. Proof: `test/export-cross-references.spec.ts`,
+  `test/export-resolved.spec.ts`.
+- **A window offers what can read the document.** `readsFile`
+  (`export-items.ts`) compares the reader of an item with the extension of the
+  document, so "LaTeX to Markdown" is no export of a Markdown document. Proof:
+  `test/export-items.spec.ts`.
 - **The settings of an older version become items.** `migrateExportItems`
   (`config/migrate-export-items.ts`) makes items of `export.customCommands`
   (no base) and `export.scripts` (the base is the profile) when the

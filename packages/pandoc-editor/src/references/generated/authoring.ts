@@ -221,5 +221,132 @@ export const language = {
     ],
     "named": "^([a-z][a-z0-9-]*)\\s*\\|\\s*(.+)$",
     "plain": "^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$"
+  },
+  "numbering": {
+    "mathEnvironments": {
+      "equation": "whole",
+      "multline": "whole",
+      "align": "each",
+      "alignat": "each",
+      "flalign": "each",
+      "gather": "each",
+      "eqnarray": "each"
+    },
+    "defaultScheme": "draft",
+    "templates": {
+      "research_paper.tex": "article",
+      "ams-article.tex": "article",
+      "uga-dissertation.tex": "dissertation"
+    },
+    "schemes": {
+      "draft": {
+        "topLevelDivision": "section",
+        "sections": [
+          {
+            "word": "sec",
+            "number": "1"
+          },
+          {
+            "word": "sec",
+            "number": "A"
+          },
+          {
+            "word": "sec",
+            "number": ".1"
+          }
+        ],
+        "theorems": {
+          "within": 2,
+          "ownCounter": [
+            "problem"
+          ]
+        },
+        "within": {}
+      },
+      "article": {
+        "topLevelDivision": "section",
+        "sections": [
+          {
+            "word": "sec",
+            "number": "1"
+          },
+          {
+            "word": "sec",
+            "number": "A"
+          },
+          {
+            "word": "sec",
+            "number": ".1"
+          }
+        ],
+        "theorems": {
+          "within": 1,
+          "ownCounter": []
+        },
+        "within": {}
+      },
+      "dissertation": {
+        "topLevelDivision": "part",
+        "sections": [
+          {
+            "word": "part",
+            "number": "I",
+            "standsAlone": true
+          },
+          {
+            "word": "chapter",
+            "number": "1"
+          },
+          {
+            "word": "sec",
+            "number": ".1"
+          },
+          {
+            "word": "sec",
+            "number": "A"
+          }
+        ],
+        "theorems": {
+          "within": 4,
+          "ownCounter": []
+        },
+        "within": {
+          "eq": 2,
+          "fig": 2,
+          "tbl": 2,
+          "lst": 2
+        }
+      }
+    },
+    "words": {
+      "part": [
+        "part",
+        "parts"
+      ],
+      "chapter": [
+        "chapter",
+        "chapters"
+      ],
+      "sec": [
+        "sec.",
+        "secs."
+      ],
+      "eq": [
+        "eq.",
+        "eqns."
+      ],
+      "fig": [
+        "fig.",
+        "figs."
+      ],
+      "tbl": [
+        "tbl.",
+        "tbls."
+      ],
+      "lst": [
+        "lst.",
+        "lsts."
+      ]
+    }
   }
 } as const;

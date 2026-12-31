@@ -95,7 +95,6 @@ import { trans } from "@common/i18n-renderer";
 import type { ListedDefinition } from "@common/language-server/document-references";
 import { languageClient } from "@common/modules/language-client";
 import { workspaceService } from "@common/modules/workspace-service";
-import { SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
 import { changeDocuments, clickMenuItem } from "@common/util/change-documents";
 import { authoredTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
@@ -112,6 +111,7 @@ import {
   type ExportItem,
   type ExportItemEntry,
   exportItemKind,
+  readsFile,
 } from "@providers/commands/exporter/export-items";
 import {
   describeResolvedExport,
@@ -119,7 +119,6 @@ import {
 } from "@providers/commands/exporter/resolve-export";
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import type { RecentFiles } from "source/app/service-providers/recent-docs";
-import { parseReaderWriter } from "source/common/pandoc-util/parse-reader-writer";
 import {
   useConfigStore,
   useDescriptors,
@@ -355,18 +354,15 @@ const exportItems = ref<ExportItem[]>([]);
 /** What each export item runs with the current settings, by the identity of the item. */
 const resolvedExports = ref<Map<string, ResolvedExport>>(new Map());
 
-/** Loads the export items that can run on a document of the editor. */
+/** Loads the export items that can export the active document. */
 async function loadExportItems(): Promise<boolean> {
   const listed: ExportItemEntry[] = await ipcRenderer.invoke("assets-provider", {
     command: "list-export-items",
   });
+  const file = documentTreeStore.lastLeafActiveFile?.path;
   exportItems.value = listed
     .filter((item): item is ExportItem => !item.isInvalid)
-    .filter(
-      (item) =>
-        item.engine.kind !== "pandoc" ||
-        SUPPORTED_READERS.includes(parseReaderWriter(item.engine.reader).name),
-    );
+    .filter((item) => file === undefined || readsFile(item, file));
   // The main process resolves each item with the functions that an export
   // runs with: a row shows what its export runs.
   const resolved: ResolvedExport[] = await ipcRenderer.invoke("assets-provider", {

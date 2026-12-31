@@ -48,8 +48,11 @@ import {
   effectiveTemplate,
   leadingFilters,
   macroInputOf,
+  numberingDefaults,
+  numberingTemplate,
   type ResolvedExport,
   resolveExport,
+  syntaxFiltersOf,
 } from "./resolve-export";
 import { runScriptExport } from "./script-exporter";
 import { plugin as TextbundleExporter } from "./textbundle-exporter";
@@ -144,16 +147,13 @@ export async function makeExport(
   // the file that PANDOC_WIKILINKS names, and it runs before each other
   // filter, which can add headings.
   const inputs = await exportInputs(options.sourceFiles);
-  const filters = leadingFilters(
-    syntaxFiltersOf(math.pandocDirectory),
-    config.get().export.filters,
-  );
 
   // The log keeps what this export runs: the same record that a window
   // shows for the item.
   const resolved = await resolveExportItem(options.item, assets, config.get(), {
     template: options.defaultsOverride?.template,
     csl: options.defaultsOverride?.csl,
+    texTemplate: options.defaultsOverride?.texTemplate,
   });
   logger.info(`[Export] ${options.item.id} runs:`, describeResolvedExport(resolved));
 
@@ -172,13 +172,16 @@ export async function makeExport(
       return output;
     },
     writeDefaults: async (filename: string, overrides: Record<string, unknown> = {}) => {
-      const defaults = await assets.getDefaultsFile(filename);
+      const defaults = normalizePandocDefaults(await assets.getDefaultsFile(filename), filename);
 
       return await writeDefaults(
         defaults,
         overrides,
         config.get(),
-        filters,
+        leadingFilters(
+          syntaxFiltersOf(defaults.reader, math.pandocDirectory),
+          config.get().export.filters,
+        ),
         app.getPath("temp"),
         math,
         assets.exportRevealJsDirectory,
@@ -214,17 +217,6 @@ export async function makeExport(
 }
 
 /**
- * The filters of the Pandoc directory for the syntax that the editor resolves
- * without a setting: wikilinks and the authored citation forms (`@stacks-04WM`).
- * They run before each other filter, as in the PDF recipe.
- */
-function syntaxFiltersOf(pandocDirectory: string): string[] {
-  return ["wikilinks.lua", "citation-forms.lua"].map((name) =>
-    path.join(pandocDirectory, "filters", name),
-  );
-}
-
-/**
  * Resolves an export item into what it runs with the current settings
  * (`resolveExport`). The defaults writer of an export makes the same
  * decisions with the same functions.
@@ -252,14 +244,7 @@ export async function resolveExportItem(
       template: typeof defaults.template === "string" ? defaults.template : undefined,
     };
   }
-  return resolveExport(
-    item,
-    declared,
-    config.export,
-    override,
-    pandocDirectory,
-    syntaxFiltersOf(pandocDirectory),
-  );
+  return resolveExport(item, declared, config.export, override, pandocDirectory);
 }
 
 // REFERENCE: Full defaults file here: https://pandoc.org/MANUAL.html#default-files
@@ -356,6 +341,7 @@ export async function writeDefaults(
   const override: ExportOverride = {
     template: defaultsOverride?.template,
     csl: defaultsOverride?.csl,
+    texTemplate: defaultsOverride?.texTemplate,
   };
   const style = effectiveCitationStyle(override, { cslStyle });
   if (style !== undefined) {
@@ -404,6 +390,15 @@ export async function writeDefaults(
     defaults.template = file;
   } else if (template !== undefined) {
     defaults.template = template.value;
+  }
+
+  // The document is numbered as its PDF is: the filter cross-references.lua
+  // and Pandoc count by the rules of this LaTeX template.
+  if (readsMarkdown) {
+    const writer = defaults.writer as string;
+    const numberedAs = numberingTemplate(writer, template, override, config.export);
+    defaults.metadata["numbering-template"] = numberedAs;
+    Object.assign(defaults, numberingDefaults(writer, numberedAs));
   }
 
   // The declared, ordered filters of each export run before the filters of

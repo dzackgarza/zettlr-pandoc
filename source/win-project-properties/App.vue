@@ -186,7 +186,6 @@
 
 import { trans } from "@common/i18n-renderer";
 import { workspaceService } from "@common/modules/workspace-service";
-import { SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
 import type { DocumentLabel } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
 import { remoteErrorMessage } from "@common/util/ipc-rejection";
@@ -199,12 +198,15 @@ import WindowChrome from "@common/vue/window/WindowChrome.vue";
 import { type WindowTab } from "@common/vue/window/WindowTabbar.vue";
 import ZtrAdmonition from "@common/vue/ZtrAdmonition.vue";
 import type { ProjectSettings } from "@dts/common/fsal";
-import type { ExportItem, ExportItemEntry } from "@providers/commands/exporter/export-items";
+import {
+  type ExportItem,
+  type ExportItemEntry,
+  readsFile,
+} from "@providers/commands/exporter/export-items";
 import {
   describeResolvedExport,
   type ResolvedExport,
 } from "@providers/commands/exporter/resolve-export";
-import { parseReaderWriter } from "source/common/pandoc-util/parse-reader-writer";
 import { pathToUnix } from "source/common/util/path-to-unix";
 import { useConfigStore, useDescriptors, useFilesInside } from "source/pinia";
 import getDocumentLabel from "source/win-main/util/document-labels";
@@ -363,19 +365,17 @@ const currentTab = ref(0);
 const windowTitle = computed(() => projectSettings.value.title);
 
 /**
- * The items that a Project can export with: each item that can run, with a
- * reader of Pandoc that the editor writes. A bundle holds one document, so
- * a Project has no bundle.
+ * The items that a Project can export with: each item that can run and reads
+ * the files of the Project, which are Markdown until it has others. A bundle
+ * holds one document, so a Project has no bundle.
  */
 const offeredItems = computed<ExportItem[]>(() => {
+  const { files } = projectSettings.value;
+  const inputs = files.length === 0 ? ["chapter.md"] : files;
   return exportItems.value
     .filter((item): item is ExportItem => !item.isInvalid)
     .filter((item) => item.engine.kind !== "bundle")
-    .filter(
-      (item) =>
-        item.engine.kind !== "pandoc" ||
-        SUPPORTED_READERS.includes(parseReaderWriter(item.engine.reader).name),
-    );
+    .filter((item) => isSelected(item) || inputs.every((file) => readsFile(item, file)));
 });
 
 /**

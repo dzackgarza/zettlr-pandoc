@@ -18,7 +18,6 @@ wrap: none
 columns: 78
 toc: false
 toc-depth: 2
-number-sections: false
 eol: lf
 strip-comments: false
 indented-code-classes: []

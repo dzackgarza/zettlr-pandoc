@@ -20,8 +20,9 @@
  * END HEADER
  */
 
-import { isHtmlWriter, isTexWriter } from "@common/pandoc-util/pandoc-maps";
+import { EXT2READER, isHtmlWriter, isTexWriter } from "@common/pandoc-util/pandoc-maps";
 import { parseReaderWriter } from "@common/pandoc-util/parse-reader-writer";
+import { numberingScheme } from "@dzack/pandoc-editor/references/numbering-scheme";
 import type { ExportItem, ExportItemOrigin } from "./export-items";
 
 /** A value of an export, and where the export takes it from. */
@@ -50,6 +51,51 @@ export interface ExportSettings {
 export interface ExportOverride {
   template: string | undefined;
   csl: string | undefined;
+  /**
+   * The LaTeX template of a Project, also for a writer that is no TeX: the
+   * document is numbered as its PDF is (`numberingTemplate`).
+   */
+  texTemplate?: string | undefined;
+}
+
+/**
+ * The filters of ~/.pandoc for the syntax that the editor resolves without a
+ * setting, in their order, as the PDF recipe runs them: wikilinks, the
+ * authored citation forms (`@stacks-04WM`), the numbers with the cross
+ * references, and the environments of theorems, which reads the numbers.
+ */
+const SYNTAX_FILTERS = ["wikilinks.lua", "citation-forms.lua"] as const;
+const NUMBERING_FILTERS = ["cross-references.lua", "convert_amsthm_envs.lua"] as const;
+
+/**
+ * Filters that a Pandoc export already runs: its own, and the program that
+ * cross-references.lua runs itself. A second run would number a document
+ * that has its numbers.
+ */
+const OWN_FILTERS: ReadonlySet<string> = new Set([
+  ...SYNTAX_FILTERS,
+  ...NUMBERING_FILTERS,
+  "pandoc-crossref",
+]);
+
+/** Whether a reader reads the Markdown of the editor. */
+export function readsMarkdown(reader: string): boolean {
+  return EXT2READER["md"].includes(parseReaderWriter(reader).name);
+}
+
+/**
+ * The syntax filters for a reader, by their paths. Only a Markdown reader
+ * reads labels and references of the editor's form.
+ */
+export function syntaxFiltersOf(reader: string, pandocDirectory: string): string[] {
+  return [...SYNTAX_FILTERS, ...(readsMarkdown(reader) ? NUMBERING_FILTERS : [])].map(
+    (name) => `${pandocDirectory}/filters/${name}`,
+  );
+}
+
+/** The filters of a list that a Pandoc export does not run already. */
+function additional<Entry>(filters: Entry[]): Entry[] {
+  return filters.filter((entry) => !OWN_FILTERS.has(baseName(filterName(entry))));
 }
 
 /**
@@ -58,7 +104,7 @@ export interface ExportOverride {
  * before each other filter, and the filters of the settings in their order.
  */
 export function leadingFilters(syntaxFilters: string[], settingsFilters: string[]): string[] {
-  return [...syntaxFilters, ...settingsFilters];
+  return [...syntaxFilters, ...additional(settingsFilters)];
 }
 
 /**
@@ -73,10 +119,10 @@ export function effectiveFilters<Entry>(
   macroInput: MacroInput | undefined,
 ): Array<string | Entry> {
   if (macroInput === undefined) {
-    return [...leading, ...defaultsFilters];
+    return [...leading, ...additional(defaultsFilters)];
   }
   const last = macroInput.lastFilter === undefined ? [] : [macroInput.lastFilter];
-  return [...leading, macroInput.dropFilter, ...defaultsFilters, ...last];
+  return [...leading, macroInput.dropFilter, ...additional(defaultsFilters), ...last];
 }
 
 /**
@@ -217,6 +263,51 @@ export function effectiveCitationStyle(
   return settings.cslStyle === "" ? undefined : { value: settings.cslStyle, from: "settings" };
 }
 
+/** The writers of slides. They print no number at a heading. */
+const SLIDE_WRITERS: ReadonlySet<string> = new Set([
+  "beamer",
+  "dzslides",
+  "pptx",
+  "revealjs",
+  "s5",
+  "slideous",
+  "slidy",
+]);
+
+/**
+ * What an export sets for its numbers. The LaTeX template decides which
+ * division the top headings are, as an article has no chapters, and whether a
+ * heading is numbered is one decision for every writer: a reference names the
+ * number that stands at the heading.
+ */
+export function numberingDefaults(
+  writer: string,
+  numberedAs: string,
+): { "number-sections": boolean; "top-level-division": string } {
+  return {
+    "number-sections": !SLIDE_WRITERS.has(parseReaderWriter(writer).name),
+    "top-level-division": numberingScheme(numberedAs).topLevelDivision,
+  };
+}
+
+/**
+ * The LaTeX template whose numbering an export has, by its file name. For a
+ * TeX writer it is the template of the export. Each other writer numbers the
+ * document as its PDF is numbered: by the LaTeX template of the Project, then
+ * that of the settings, then the default template of the PDF recipe.
+ */
+export function numberingTemplate(
+  writer: string,
+  template: Sourced | undefined,
+  override: ExportOverride,
+  settings: Pick<ExportSettings, "latexTemplate">,
+): string {
+  const own = isTexWriter(parseReaderWriter(writer).name) ? template?.value : undefined;
+  return baseName(
+    own || override.texTemplate || settings.latexTemplate || PANDOC_DIRECTORY_TEMPLATES.latex,
+  );
+}
+
 /** The settings of a Project that an export of the Project takes in the place of the settings. */
 export interface ProjectExportSettings {
   templates: { tex: string; html: string };
@@ -234,20 +325,21 @@ export interface ProjectExportSettings {
 export function projectOverride(item: ExportItem, project: ProjectExportSettings): ExportOverride {
   const { engine } = item;
   const csl = project.cslStyle === "" ? undefined : project.cslStyle;
+  const texTemplate = project.templates.tex === "" ? undefined : project.templates.tex;
   const goesThroughTex =
     engine.kind === "recipe" ||
     (engine.kind === "pandoc" && isTexWriter(parseReaderWriter(engine.writer).name));
-  if (goesThroughTex && project.templates.tex !== "") {
-    return { template: project.templates.tex, csl };
+  if (goesThroughTex && texTemplate !== undefined) {
+    return { template: texTemplate, csl, texTemplate };
   }
   if (
     engine.kind === "pandoc" &&
     isHtmlWriter(parseReaderWriter(engine.writer).name) &&
     project.templates.html !== ""
   ) {
-    return { template: project.templates.html, csl };
+    return { template: project.templates.html, csl, texTemplate };
   }
-  return { template: undefined, csl };
+  return { template: undefined, csl, texTemplate };
 }
 
 /**
@@ -278,6 +370,11 @@ export interface ResolvedPandocStage {
   filters: string[];
   /** The template, or undefined for the template of Pandoc for the writer */
   template: Sourced | undefined;
+  /**
+   * The LaTeX template whose numbering the export has (`numberingTemplate`);
+   * undefined for a reader that is no Markdown
+   */
+  numbering: string | undefined;
   citationStyle: Sourced | undefined;
   /** The library of the settings, or undefined */
   citationLibrary: string | undefined;
@@ -324,8 +421,6 @@ export interface ResolvedExport {
  * @param   {ExportSettings}              settings         The settings
  * @param   {ExportOverride}              override         What the export sets itself
  * @param   {string}                      pandocDirectory  The Pandoc directory (~/.pandoc)
- * @param   {string[]}                    syntaxFilters    The filters of that directory for
- *                                                         the syntax of the editor
  */
 export function resolveExport(
   item: ExportItem,
@@ -333,7 +428,6 @@ export function resolveExport(
   settings: ExportSettings,
   override: ExportOverride,
   pandocDirectory: string,
-  syntaxFilters: string[],
 ): ResolvedExport {
   const { engine, post } = item;
   const citationLibrary = settings.cslLibrary === "" ? undefined : settings.cslLibrary;
@@ -362,17 +456,21 @@ export function resolveExport(
         throw new Error(`The export item "${item.id}" has a Pandoc engine and no defaults.`);
       }
       const macroInput = macroInputOf(engine.writer, pandocDirectory);
+      const template = effectiveTemplate(engine.writer, declared.template, override, settings);
       stages.push({
         kind: "pandoc",
         defaultsFile: engine.defaultsFile,
         reader: engine.reader,
         writer: engine.writer,
         filters: effectiveFilters(
-          leadingFilters(syntaxFilters, settings.filters),
+          leadingFilters(syntaxFiltersOf(engine.reader, pandocDirectory), settings.filters),
           declared.filters,
           macroInput,
         ).map(filterName),
-        template: effectiveTemplate(engine.writer, declared.template, override, settings),
+        template,
+        numbering: readsMarkdown(engine.reader)
+          ? numberingTemplate(engine.writer, template, override, settings)
+          : undefined,
         citationStyle: effectiveCitationStyle(override, settings),
         citationLibrary,
         math:
@@ -429,6 +527,9 @@ export function describeResolvedExport(resolved: ResolvedExport): string[] {
             ? "template: Pandoc default"
             : `template: ${baseName(stage.template.value)} (${sourceLabel(stage.template)})`,
         );
+        if (stage.numbering !== undefined) {
+          lines.push(`numbers: as in ${stage.numbering}`);
+        }
         if (stage.citationStyle !== undefined) {
           lines.push(
             `citation style: ${baseName(stage.citationStyle.value)} (${sourceLabel(stage.citationStyle)})`,

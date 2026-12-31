@@ -49,6 +49,11 @@ interface DefaultsOverride {
    * This allows overwriting the template as specified in the defaults file
    */
   template?: string;
+  /**
+   * The LaTeX template of a Project, whose numbering each export of the
+   * Project has (`numberingTemplate`)
+   */
+  texTemplate?: string;
 }
 
 /**

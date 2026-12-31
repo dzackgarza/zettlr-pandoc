@@ -27,9 +27,12 @@ import {
 import { exportItem } from "./export-item-fixtures";
 
 const PANDOC_DIRECTORY = "/home/author/.pandoc";
-const SYNTAX_FILTERS = ["wikilinks.lua", "citation-forms.lua"].map(
-  (name) => `${PANDOC_DIRECTORY}/filters/${name}`,
-);
+const SYNTAX_FILTERS = [
+  "wikilinks.lua",
+  "citation-forms.lua",
+  "cross-references.lua",
+  "convert_amsthm_envs.lua",
+].map((name) => `${PANDOC_DIRECTORY}/filters/${name}`);
 const HTML = { name: "HTML.yaml", reader: "markdown", writer: "html" };
 const LATEX = { name: "LaTeX.yaml", reader: "markdown", writer: "latex" };
 const NO_OVERRIDE = { template: undefined, csl: undefined };
@@ -53,7 +56,6 @@ describe("The resolved form of an export", function () {
       SETTINGS,
       NO_OVERRIDE,
       PANDOC_DIRECTORY,
-      SYNTAX_FILTERS,
     );
 
     assert.equal(resolved.stages.length, 1);
@@ -82,7 +84,6 @@ describe("The resolved form of an export", function () {
         withSettings,
         { template: override, csl: undefined },
         PANDOC_DIRECTORY,
-        SYNTAX_FILTERS,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.template;
@@ -116,7 +117,6 @@ describe("The resolved form of an export", function () {
         { ...SETTINGS, cslStyle: "/styles/settings.csl", cslLibrary: "/library.bib" },
         { template: undefined, csl: override },
         PANDOC_DIRECTORY,
-        SYNTAX_FILTERS,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       assert.equal(stage.citationLibrary, "/library.bib");
@@ -139,7 +139,6 @@ describe("The resolved form of an export", function () {
         SETTINGS,
         NO_OVERRIDE,
         PANDOC_DIRECTORY,
-        SYNTAX_FILTERS,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.template;
@@ -178,7 +177,6 @@ describe("The resolved form of an export", function () {
         SETTINGS,
         NO_OVERRIDE,
         PANDOC_DIRECTORY,
-        SYNTAX_FILTERS,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.math;
@@ -216,7 +214,6 @@ describe("The resolved form of an export", function () {
         SETTINGS,
         NO_OVERRIDE,
         PANDOC_DIRECTORY,
-        SYNTAX_FILTERS,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.filters;
@@ -261,7 +258,6 @@ describe("The resolved form of an export", function () {
       SETTINGS,
       NO_OVERRIDE,
       PANDOC_DIRECTORY,
-      SYNTAX_FILTERS,
     );
 
     assert.deepEqual(
@@ -285,7 +281,6 @@ describe("The resolved form of an export", function () {
         { ...SETTINGS, latexTemplate },
         { template: override, csl: undefined },
         PANDOC_DIRECTORY,
-        SYNTAX_FILTERS,
       ).stages;
 
     assert.deepEqual(stageOf("project.tex", "settings.tex"), [
@@ -316,23 +311,14 @@ describe("The resolved form of an export", function () {
       [{ name: "Upload", base: "", command: "upload-notes", extension: "" }],
     );
 
+    assert.deepEqual(resolveExport(upload, undefined, SETTINGS, NO_OVERRIDE, PANDOC_DIRECTORY), {
+      item: "Upload",
+      origin: "settings",
+      stages: [{ kind: "command", command: "upload-notes", runsOn: "document", extension: "" }],
+    });
     assert.deepEqual(
-      resolveExport(upload, undefined, SETTINGS, NO_OVERRIDE, PANDOC_DIRECTORY, SYNTAX_FILTERS),
-      {
-        item: "Upload",
-        origin: "settings",
-        stages: [{ kind: "command", command: "upload-notes", runsOn: "document", extension: "" }],
-      },
-    );
-    assert.deepEqual(
-      resolveExport(
-        exportItem("Textpack.yaml"),
-        undefined,
-        SETTINGS,
-        NO_OVERRIDE,
-        PANDOC_DIRECTORY,
-        SYNTAX_FILTERS,
-      ).stages,
+      resolveExport(exportItem("Textpack.yaml"), undefined, SETTINGS, NO_OVERRIDE, PANDOC_DIRECTORY)
+        .stages,
       [{ kind: "bundle", format: "textpack" }],
     );
   });
@@ -349,13 +335,13 @@ describe("The resolved form of an export", function () {
       { ...SETTINGS, cslStyle: "/styles/ams.csl" },
       NO_OVERRIDE,
       PANDOC_DIRECTORY,
-      SYNTAX_FILTERS,
     );
 
     assert.deepEqual(describeResolvedExport(resolved), [
       "Pandoc markdown → latex (LaTeX.yaml)",
-      "filters: wikilinks.lua › citation-forms.lua › amsthm.lua › own.lua › citeproc",
+      "filters: wikilinks.lua › citation-forms.lua › cross-references.lua › convert_amsthm_envs.lua › amsthm.lua › own.lua › citeproc",
       "template: research_draft.tex (defaults file)",
+      "numbers: as in research_draft.tex",
       "citation style: ams.csl (settings)",
       "math: the template",
       "then make-handout → .pdf",
@@ -368,7 +354,6 @@ describe("The resolved form of an export", function () {
           SETTINGS,
           { template: "book.tex", csl: undefined },
           PANDOC_DIRECTORY,
-          SYNTAX_FILTERS,
         ),
       ),
       [
@@ -385,7 +370,6 @@ describe("The resolved form of an export", function () {
           SETTINGS,
           NO_OVERRIDE,
           PANDOC_DIRECTORY,
-          SYNTAX_FILTERS,
         ),
       ).filter((line) => line.startsWith("math:")),
       ["math: the macros of math-macros.md (~/.pandoc), the first input"],
@@ -398,18 +382,54 @@ describe("The resolved form of an export", function () {
     assert.deepEqual(projectOverride(exportItem("PDF.yaml"), project), {
       template: "book.tex",
       csl: "/book.csl",
+      texTemplate: "book.tex",
     });
     assert.deepEqual(projectOverride(exportItem("LaTeX.yaml", [LATEX]), project), {
       template: "book.tex",
       csl: "/book.csl",
+      texTemplate: "book.tex",
     });
     assert.deepEqual(projectOverride(exportItem("HTML.yaml", [HTML]), project), {
       template: "book.html",
       csl: "/book.csl",
+      texTemplate: "book.tex",
     });
     assert.deepEqual(projectOverride(exportItem("Textbundle.yaml"), { ...project, cslStyle: "" }), {
       template: undefined,
       csl: undefined,
+      texTemplate: "book.tex",
     });
+  });
+
+  it("numbers each output by the LaTeX template of the Project, then of the settings, then of ~/.pandoc", function () {
+    const numbersOf = (settingsTemplate: string, projectTemplate: string | undefined) => {
+      const [stage] = resolveExport(
+        exportItem("HTML.yaml", [HTML]),
+        { filters: [], template: undefined },
+        { ...SETTINGS, latexTemplate: settingsTemplate },
+        { ...NO_OVERRIDE, texTemplate: projectTemplate },
+        PANDOC_DIRECTORY,
+      ).stages;
+      assert.ok(stage.kind === "pandoc");
+      return stage.numbering;
+    };
+    assert.equal(
+      numbersOf("/templates/ams-article.tex", "/book/uga-dissertation.tex"),
+      "uga-dissertation.tex",
+    );
+    assert.equal(numbersOf("/templates/ams-article.tex", undefined), "ams-article.tex");
+    assert.equal(numbersOf("", undefined), "research_draft.tex");
+  });
+
+  it("runs no numbering filter twice, wherever a list names it", function () {
+    const [stage] = resolveExport(
+      exportItem("HTML.yaml", [HTML]),
+      { filters: ["pandoc-crossref", { type: "citeproc" }], template: undefined },
+      { ...SETTINGS, filters: ["convert_amsthm_envs.lua", "/filters/own.lua"] },
+      NO_OVERRIDE,
+      PANDOC_DIRECTORY,
+    ).stages;
+    assert.ok(stage.kind === "pandoc");
+    assert.deepEqual(stage.filters, [...SYNTAX_FILTERS, "/filters/own.lua", "citeproc"]);
   });
 });

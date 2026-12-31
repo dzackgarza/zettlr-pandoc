@@ -22,6 +22,7 @@ import {
   exportItemKind,
   exportItemOfProjectEntry,
   exportItems,
+  readsFile,
   type SettingsExportItem,
 } from "source/app/service-providers/commands/exporter/export-items";
 import {
@@ -78,6 +79,31 @@ function reasonOf(id: string, settings: SettingsExportItem[]): string {
   assert.ok(item?.isInvalid, `the item ${id} is in the list and cannot run`);
   return item.reason;
 }
+
+describe("What an export item can read", function () {
+  it("is the format that the extension of the document names", function () {
+    const toMarkdown: PandocProfileMetadata = {
+      name: "LaTeX to Markdown.yaml",
+      reader: "latex",
+      writer: "markdown",
+      isInvalid: false,
+    };
+    const offeredFor = (file: string) =>
+      exportItems([HTML, toMarkdown], [HANDOUT, UPLOAD])
+        .filter((item) => !item.isInvalid && readsFile(item, file))
+        .map(({ id }) => id);
+
+    assert.deepEqual(offeredFor("/notes/chapter.md"), [
+      "HTML.yaml",
+      "PDF.yaml",
+      "Textbundle.yaml",
+      "Textpack.yaml",
+      "Upload",
+    ]);
+    assert.ok(offeredFor("/notes/figure.TEX").includes("LaTeX to Markdown.yaml"));
+    assert.ok(!offeredFor("/notes/figure.TEX").includes("HTML.yaml"));
+  });
+});
 
 describe("The export items of the application", function () {
   it("lists the defaults files, the items of the application and the items of the settings, in that order", function () {

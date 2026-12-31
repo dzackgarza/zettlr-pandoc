@@ -18,7 +18,6 @@ columns: 78
 dpi: 72
 toc: false
 toc-depth: 2
-number-sections: false
 section-divs: true
 identifier-prefix: ""
 title-prefix: ""

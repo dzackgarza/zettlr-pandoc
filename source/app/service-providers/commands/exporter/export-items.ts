@@ -23,6 +23,8 @@
  * END HEADER
  */
 
+import { EXT2READER } from "@common/pandoc-util/pandoc-maps";
+import { parseReaderWriter } from "@common/pandoc-util/parse-reader-writer";
 import type { PandocProfileMetadata } from "@providers/assets";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 
@@ -235,6 +237,20 @@ export function exportItems(
     ...APPLICATION_ITEMS,
     ...fromSettings,
   ];
+}
+
+/**
+ * Whether an item can export a file: the reader of a Pandoc engine reads the
+ * format that the extension of the file names. The defaults files of an import
+ * ("LaTeX to Markdown") read another format than the documents of the editor.
+ */
+export function readsFile(item: ExportItem, file: string): boolean {
+  if (item.engine.kind !== "pandoc") {
+    return true;
+  }
+  const extension = file.slice(file.lastIndexOf(".") + 1).toLowerCase();
+  const readers = Object.hasOwn(EXT2READER, extension) ? EXT2READER[extension] : [];
+  return readers.includes(parseReaderWriter(item.engine.reader).name);
 }
 
 /**

@@ -231,14 +231,11 @@ describe("Project export", function () {
     // from the home directory.
     macroHome = path.join(home, ".pandoc");
     await cp(path.resolve("test", "fixtures", "pandoc-macros"), macroHome, { recursive: true });
-    // A Pandoc export runs the wikilink filter of pandoc-config and the filter
-    // of the citation forms with its catalog.
-    for (const filter of ["wikilinks.lua", "citation-forms.lua", "citation-forms.json"]) {
-      await cp(
-        path.join(homedir(), ".pandoc", "filters", filter),
-        path.join(macroHome, "filters", filter),
-      );
-    }
+    // A Pandoc export runs filters of pandoc-config, which read tables beside
+    // them.
+    await cp(path.join(homedir(), ".pandoc", "filters"), path.join(macroHome, "filters"), {
+      recursive: true,
+    });
 
     // The export profiles of the author.
     const defaults = path.join(userData, "defaults");
