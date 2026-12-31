@@ -31,9 +31,11 @@ import type { WorkspaceLinks } from "../links";
 import type { ServiceConfig } from "../service-config";
 import { DocumentLinks } from "./document-links";
 import { DocumentTexts } from "./document-texts";
+import { linkCompletion } from "./link-completion";
 
 const CAPABILITIES: InitializeResult = {
   capabilities: {
+    completionProvider: { triggerCharacters: ["["] },
     textDocumentSync: { openClose: true, change: TextDocumentSyncKind.Incremental },
     documentLinkProvider: {},
     documentSymbolProvider: true,
@@ -47,7 +49,7 @@ export class LanguageServer {
 
   constructor(
     private readonly config: Pick<ServiceConfig, "get" | "on">,
-    private readonly links: Pick<WorkspaceLinks, "resolve" | "onNamesChanged">,
+    private readonly links: Pick<WorkspaceLinks, "resolve" | "onNamesChanged" | "linkTargets">,
   ) {
     const refreshLinks = (): void => {
       for (const documentLinks of this.documentLinks) {
@@ -91,6 +93,14 @@ export class LanguageServer {
     connection.onDocumentLinks(async ({ textDocument }) => {
       const filePath = pathOfFileUri(textDocument.uri);
       return hasMarkdownExt(filePath) ? await documentLinks.of(filePath) : [];
+    });
+    connection.onCompletion(async ({ textDocument, position }) => {
+      const filePath = pathOfFileUri(textDocument.uri);
+      if (!hasMarkdownExt(filePath)) {
+        return null;
+      }
+      const document = await documents.get(filePath);
+      return linkCompletion(document, position, this.links.linkTargets(), this.config.get("zkn"));
     });
     connection.listen();
   }

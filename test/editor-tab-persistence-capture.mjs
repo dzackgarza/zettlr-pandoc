@@ -151,7 +151,6 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
       if (channel === 'tag-provider') return [];
       if (channel === 'assets-provider' && command === 'list-snippets') return { snippets: [], diagnostics: [], sourceFile: '' };
       if (channel === 'assets-provider' && command === 'get-quicktex') return { prose: {}, math: {}, excludeChars: ['{','(','['], sourceFile: '', diagnostics: [] };
-      if (channel === 'link-provider' && command === 'get-link-database') return {};
       if (channel === 'reference-provider' && command === 'get-snapshot') return { snapshots: [], resolutions: new Map() };
       if (channel === 'flowmark-lint') return { ok: true, diagnostics: [] };
       return undefined;

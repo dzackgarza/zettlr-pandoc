@@ -44,7 +44,10 @@ import { texCommandCompletionSource, texVocabularyUpdate } from "./tex";
 import { texCommandSource } from "./tex-commands";
 import { texConstructionSource } from "./tex-constructions";
 
-export interface AutocompletePlugin {
+/** What the entries of a plugin are: a list, or a promise of one from another process. */
+type Entries = Completion[] | Promise<Completion[]>;
+
+export interface AutocompletePlugin<E extends Entries = Completion[]> {
   /** Source label shown in the aligned nvim-cmp-style rightmost column. */
   source?: CompletionSourceName;
   /**
@@ -63,13 +66,19 @@ export interface AutocompletePlugin {
    * the current query the user has typed and should return a filtered list of
    * all autocompletion entries that match that query. NOTE that the query can
    * be an empty string, in which case all entries are expected to be returned.
+   * An answer that arrives later is a promise.
    *
    * @param   {CompletionContext}  ctx    The current completion context.
    * @param   {string}             query  The current query.
    *
    * @return  {Completion[]}              The list of available completions
    */
-  entries: (ctx: CompletionContext, query: string) => Completion[];
+  entries: (ctx: CompletionContext, query: string) => E;
+  /**
+   * The queries for which the entries stay the same list. CodeMirror filters
+   * that list and asks for no other one. Without it, each query asks again.
+   */
+  validFor?: RegExp;
   /**
    * The state fields this provider reads. The autocomplete extension installs
    * them for every provider; a provider that keeps no state lists none.
@@ -100,10 +109,10 @@ const forbiddenTokens = ["YAMLFrontmatter", "YAMLFrontmatterStart", "YAMLFrontma
  * @return  {CompletionSource}                 The dispatching source
  */
 export function autocompleteSourceFor(
-  plugin: AutocompletePlugin,
+  plugin: AutocompletePlugin<Entries>,
   boost: number = 0,
 ): CompletionSource {
-  return function (ctx): CompletionResult | null {
+  return function (ctx): CompletionResult | null | Promise<CompletionResult> {
     if (ctx.tokenBefore(forbiddenTokens) !== null) {
       return null;
     }
@@ -112,9 +121,9 @@ export function autocompleteSourceFor(
       return null;
     }
     const query = ctx.state.doc.sliceString(from, ctx.pos).toLowerCase();
-    return {
+    const resultOf = (entries: Completion[]): CompletionResult => ({
       from,
-      options: plugin.entries(ctx, query).map((option) => {
+      options: entries.map((option) => {
         const sourced = withCompletionSource(option, plugin.source);
         const enriched = withDefaultCompletionInfo(sourced, sourced.zettlrSource);
         return {
@@ -122,7 +131,10 @@ export function autocompleteSourceFor(
           boost: Math.max(-99, Math.min(99, adjustedBoost(option, boost))),
         };
       }),
-    };
+      validFor: plugin.validFor,
+    });
+    const entries = plugin.entries(ctx, query);
+    return entries instanceof Promise ? entries.then(resultOf) : resultOf(entries);
   };
 }
 
@@ -142,7 +154,7 @@ export const bufferWordSource: CompletionSource = (ctx) => {
 };
 
 // NOTE: Headings has to be checked before tags
-export const AUTOCOMPLETE_PROVIDERS: AutocompletePlugin[] = [
+export const AUTOCOMPLETE_PROVIDERS: Array<AutocompletePlugin<Entries>> = [
   codeBlocks,
   atSymbols,
   files,
@@ -203,7 +215,6 @@ export { referencesUpdate } from "./at-symbols";
 // Lastly, also re-export the effects which the main class (MarkdownEditor)
 // requires in order to provide data for these fields.
 export { citekeyUpdate } from "./citations";
-export { filesUpdate } from "./files";
 export { snippetsUpdate } from "./snippets";
 export { tagsUpdate } from "./tags";
 export { phraseCompletionsUpdate, texVocabularyUpdate };

@@ -30,9 +30,12 @@
   it. It reads an open document from its text. The author sees the edit after
   the move and before it is made ([§28](multi-document-edits.md)).
   Proof: `test/workspace-links.spec.ts`.
-- **The main process** still has a second index, `LinkProvider`
-  (`service-providers/links`), for the link completion (#261).
-  Give it no new consumer.
+- **Link completion** is `textDocument/completion` of the language server
+  (`link-completion.ts`, [§32](language-server.md)): after `[[`, each document
+  of the index by its listed name, and each target that names no document yet.
+  The server writes the link by the settings (`zkn.linkFormat`,
+  `zkn.linkAddFileTitle`, `zkn.linkWithIDIfPossible`), with the title as the
+  part that the author can type over.
 - **A line that arrives before the text waits for it.** The window gets the
   line of a `[[file#heading]]` link (`jump-to-line`) when the tab of the
   file exists; the pane gets the text of the file later. It keeps the line for

@@ -42,6 +42,16 @@ import type {
 } from "./ipc-contract";
 import { retargetedDocuments } from "./retargeted-documents";
 
+/** What the author can write a link to. */
+export interface LinkTarget {
+  /** The shortest text that names the document. */
+  target: string;
+  /** The name that the file manager lists. */
+  name: string;
+  /** The Zettelkasten ID, or "" without one. */
+  id: string;
+}
+
 /**
  * A file belongs to the innermost open workspace that contains it. A file
  * that is open on its own is its own workspace.
@@ -130,6 +140,32 @@ export class WorkspaceLinks {
     return this.names.resolve(target, sourcePath);
   }
 
+  /** Each document, and each target of a link that names no document yet. */
+  linkTargets(): LinkTarget[] {
+    const documents = [...this.documents.values()].map((descriptor) => ({
+      target: this.names.canonical(descriptor.path),
+      name: this.listedName(descriptor),
+      id: descriptor.id,
+    }));
+    const unresolved = new Set<string>();
+    for (const sourcePath of this.documents.keys()) {
+      for (const { target, path: linked } of this.edgesOf(sourcePath)) {
+        if (linked === undefined) {
+          unresolved.add(target);
+        }
+      }
+    }
+    return [...documents, ...[...unresolved].map((target) => ({ target, name: target, id: "" }))];
+  }
+
+  private listedName(descriptor: MDFileDescriptor): string {
+    return listedDocumentName(
+      descriptor,
+      this.config.get("fileNameDisplay"),
+      this.config.get("display.markdownFileExtensions"),
+    );
+  }
+
   /** Takes what the index of the files has at these paths now. */
   private follow(paths: Iterable<string>): void {
     const { openWorkspaces } = this.config.get("app");
@@ -194,11 +230,9 @@ export class WorkspaceLinks {
   }
 
   private graph(): LinkedDocument[] {
-    const fileNameDisplay = this.config.get("fileNameDisplay");
-    const showExtensions = this.config.get("display.markdownFileExtensions");
     return [...this.documents.values()].map((descriptor) => ({
       path: descriptor.path,
-      name: listedDocumentName(descriptor, fileNameDisplay, showExtensions),
+      name: this.listedName(descriptor),
       links: this.edgesOf(descriptor.path),
     }));
   }

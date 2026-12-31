@@ -44,6 +44,7 @@ import {
   jsonDiagnosticProvider,
   yamlDiagnosticProvider,
 } from "@common/diagnostics/providers/structured-data";
+import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
 import { markdownEditor } from "@dzack/pandoc-editor";
 import { themed, useDarkModeEditor } from "@dzack/pandoc-editor/theme/index";
 import { codeSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
@@ -63,6 +64,7 @@ import { footnoteBackground } from "./plugins/footnote-background";
 import { footnoteGutter } from "./plugins/footnote-gutter";
 import { highlightRanges } from "./plugins/highlight-ranges";
 import { highlightWhitespace } from "./plugins/highlight-whitespace";
+import { languageDocument } from "./plugins/language-document";
 import { showLineNumbers } from "./plugins/line-numbers";
 import { mdPasteDropHandlers } from "./plugins/md-paste-drop-handlers";
 import { projectInfoField } from "./plugins/project-info-field";
@@ -109,6 +111,8 @@ export interface CoreExtensionOptions {
    * workspace rename protocol, or declines and keeps the local edit.
    */
   referenceKeyEditListener: (intent: ReferenceKeyEditPromptIntent) => void;
+  /** The document at the language server, or null while it has none. */
+  languageDocument: () => LanguageDocument | null;
   /** Opens the wikilink whose text before `|` is the argument. */
   onWikiLink: (linkContents: string) => void;
   /** Opens the tag whose text after `#` is the argument. */
@@ -308,10 +312,11 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
     // typed state source for reference chips, definition badges, reference
     // hovers, and reference diagnostics. Fed by MainEditor.vue.
     workspaceReferencesField,
-    // The link provider's resolution of each wikilink target, and how to open
-    // a wikilink: the state of the wikilink chips. Fed by MainEditor.vue.
+    // The file of each wikilink target (WikilinkCheck), and how to open a
+    // wikilink: the state of the wikilink chips.
     wikilinkResolutionsField,
     wikilinkOpener.of(options.onWikiLink),
+    languageDocument.of(options.languageDocument),
     tagOpener.of(options.onTag),
     // The diagrams that Visual TikZ Editor has open.
     tikzEditSessionsField,

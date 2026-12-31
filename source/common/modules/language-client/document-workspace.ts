@@ -18,22 +18,26 @@
  * END HEADER
  */
 
+import type { Completion } from "@codemirror/autocomplete";
 import { type LSPClient, LSPPlugin, Workspace, type WorkspaceFile } from "@codemirror/lsp-client";
 import { ChangeSet, type Text, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { pathOfFileUri } from "@common/language-server/file-uri";
 import { symbolHeadings } from "@common/language-server/heading-symbols";
-import { offsetAt } from "@common/language-server/positions";
+import { offsetAt, positionAt } from "@common/language-server/positions";
 import { boundedChangesBetween } from "@common/util/text-changes";
 import type { DocumentHeading } from "@dzack/pandoc-editor/util/document-headings";
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import type {
+  CompletionList,
+  CompletionParams,
   DocumentLink,
   DocumentLinkParams,
   DocumentSymbol,
   DocumentSymbolParams,
 } from "vscode-languageserver-protocol";
 import type { EditorDocument } from "../markdown-editor/plugins/editor-document";
+import { completionsOf } from "./completions";
 
 /** The time without a change after which the server gets the changes, as in the library. */
 const SYNC_DELAY = 500;
@@ -188,6 +192,17 @@ export class LanguageDocument {
         return [[splitWikilinkTarget(written).target, pathOfFileUri(target)] as const];
       }),
     );
+  }
+
+  /** The completions at a place of the text that the document has now. */
+  async completions(position: number): Promise<Completion[]> {
+    this.sync();
+    const { text } = this;
+    const list = await this.workspace.client.request<CompletionParams, CompletionList | null>(
+      "textDocument/completion",
+      { textDocument: { uri: this.uri }, position: positionAt(text, position) },
+    );
+    return completionsOf(list, text, position);
   }
 
   close(): void {

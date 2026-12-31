@@ -14,8 +14,11 @@
  * END HEADER
  */
 
+import "./provision-renderer-window-seams";
+import { CompletionContext } from "@codemirror/autocomplete";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { fileUriOf, pathOfFileUri } from "@common/language-server/file-uri";
 import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
 import {
@@ -26,12 +29,15 @@ import { createPortConnection } from "@common/workspace-connection/port-connecti
 import { type PortEnd, pagePortEnd } from "@common/workspace-connection/port-end";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { documentHeadings } from "@dzack/pandoc-editor/util/document-headings";
-import { getConfigTemplate } from "@providers/config/get-config-template";
+import { type ConfigOptions, getConfigTemplate } from "@providers/config/get-config-template";
 import { strict as assert } from "assert";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
+import { autocompleteSourceFor } from "source/common/modules/markdown-editor/autocomplete";
+import { files } from "source/common/modules/markdown-editor/autocomplete/files";
 import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
+import { languageDocument } from "source/common/modules/markdown-editor/plugins/language-document";
 import type { FSALEventPayload, MDFileDescriptor } from "source/types/common/fsal";
 import { LanguageServer } from "source/workspace-service/language-server";
 import { WorkspaceLinks } from "source/workspace-service/links";
@@ -125,17 +131,21 @@ describe("The language server", function () {
   let directory: string;
   let serviceEnds: PortEnd[];
   let config: ServiceConfig;
-  let files: IndexedFiles;
+  let indexed: IndexedFiles;
 
-  function configure(linkFormat: "link|title" | "title|link"): void {
+  function configure(
+    linkFormat: "link|title" | "title|link",
+    change: (options: ConfigOptions) => void = () => {},
+  ): void {
     const options = getConfigTemplate("en-US");
+    change(options);
     options.zkn.linkFormat = linkFormat;
     options.app.openWorkspaces = [directory];
     config.replace(options, "zkn.linkFormat");
   }
 
   function startServer(): void {
-    server = new LanguageServer(config, new WorkspaceLinks(files, config, new ServiceRegistry()));
+    server = new LanguageServer(config, new WorkspaceLinks(indexed, config, new ServiceRegistry()));
   }
 
   /** The port of a client to the server that runs now. */
@@ -179,7 +189,7 @@ describe("The language server", function () {
     directory = mkdtempSync(path.join(tmpdir(), "language-server-"));
     config = new ServiceConfig(getConfigTemplate("en-US"));
     configure("link|title");
-    files = new IndexedFiles();
+    indexed = new IndexedFiles();
     startServer();
   });
 
@@ -286,9 +296,9 @@ describe("The language server", function () {
   it("names the file of each wikilink that has one", async function () {
     const client = new LanguageClient((take) => take(connect()));
     for (const name of ["a.md", "b.md", "x/twice.md", "y/twice.md"]) {
-      files.write(path.join(directory, name));
+      indexed.write(path.join(directory, name));
     }
-    files.write(path.join(directory, "c.md"), { aliases: ["Cusps"] });
+    indexed.write(path.join(directory, "c.md"), { aliases: ["Cusps"] });
     const document = open(
       client,
       "a.md",
@@ -324,22 +334,79 @@ describe("The language server", function () {
     const linking = listen(client, "a.md", "[[b]] [[new]]\n");
     const other = listen(new LanguageClient((take) => take(connect())), "c.md", "[[b]]\n");
     const newFile = path.join(directory, "new.md");
-    files.write(path.join(directory, "b.md"));
+    indexed.write(path.join(directory, "b.md"));
     assert.deepEqual(await targetsOf(linking), { b: "b.md" });
     assert.deepEqual(await targetsOf(other), { b: "b.md" });
     await toldSince();
 
-    files.write(path.join(directory, "unrelated.md"));
-    files.write(path.join(directory, "b.md"), { wordCount: 3 });
+    indexed.write(path.join(directory, "unrelated.md"));
+    indexed.write(path.join(directory, "b.md"), { wordCount: 3 });
     assert.deepEqual(await toldSince(), []);
-    files.write(newFile);
+    indexed.write(newFile);
     assert.deepEqual(await toldSince(), ["a.md"]);
     assert.deepEqual(await targetsOf(linking), { b: "b.md", new: "new.md" });
-    files.remove(newFile);
+    indexed.remove(newFile);
     assert.deepEqual(await toldSince(), ["a.md"]);
     linking.languageDocument?.close();
-    files.write(newFile);
+    indexed.write(newFile);
     assert.deepEqual(await toldSince(), []);
+  });
+
+  /**
+   * Chooses the completion `label` at the `¦` of a text. Gives the text with
+   * the selection between two `¦`, or null when the list has no such label.
+   */
+  async function complete(
+    client: LanguageClient,
+    written: string,
+    label: string,
+  ): Promise<string | null> {
+    const cursor = written.indexOf("¦");
+    const document = open(client, "typing.md", written.replace("¦", ""));
+    const view = new EditorView({
+      doc: document.state.doc,
+      selection: { anchor: cursor },
+      extensions: languageDocument.of(() => document.languageDocument ?? null),
+    });
+    try {
+      const context = new CompletionContext(view.state, cursor, false);
+      const result = await autocompleteSourceFor(files)(context);
+      const option = result?.options.find((candidate) => candidate.label === label);
+      if (result === null || typeof option?.apply !== "function") {
+        return null;
+      }
+      option.apply(view, option, result.from, cursor);
+      const { from, to } = view.state.selection.main;
+      const text = view.state.doc.toString();
+      return `${text.slice(0, from)}¦${text.slice(from, to)}¦${text.slice(to)}`;
+    } finally {
+      view.destroy();
+      document.languageDocument?.close();
+    }
+  }
+
+  it("completes a wikilink with a document or an unresolved target", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    indexed.write(path.join(directory, "x/genus.md"), { firstHeading: "The $U_{10}$ \\ genus" });
+    indexed.write(path.join(directory, "y/genus.md"), { id: "2026", links: ["to write#Part"] });
+    const written = "a [[ge¦ b";
+    const named = String.raw`The $U_{10}$ \ genus`;
+    assert.equal(
+      await complete(client, written, named),
+      String.raw`a [[x/genus|¦The $U_{10}$ \ genus¦]] b`,
+    );
+    assert.equal(await complete(client, "[[¦]]", "genus"), "[[y/genus|¦genus¦]]");
+    assert.equal(await complete(client, "[[¦", "to write"), "[[to write|¦to write¦]]");
+    assert.equal(await complete(client, "[[a]] ¦", "genus"), null);
+    configure("title|link");
+    assert.equal(await complete(client, "[[¦", "genus"), "[[¦genus¦|y/genus]]");
+    configure("link|title", (options) => {
+      options.zkn.linkAddFileTitle = false;
+      options.zkn.linkWithIDIfPossible = true;
+      options.display.markdownFileExtensions = true;
+    });
+    assert.equal(await complete(client, "[[¦]]", "genus.md"), "[[2026]]¦¦");
+    assert.equal(await complete(client, "[[¦]]", named), "[[x/genus]]¦¦");
   });
 
   it("opens the documents again at the next service process", async function () {

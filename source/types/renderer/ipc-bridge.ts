@@ -33,7 +33,6 @@ import type {
   DocumentManagerIPCContract,
   DocumentsUpdateBroadcast,
 } from "source/app/service-providers/documents";
-import type { LinkProviderIPCContract } from "source/app/service-providers/links/ipc-contract";
 import type { LogProviderIPCContract } from "source/app/service-providers/log/ipc-contract";
 import type {
   LRTBroadcast,
@@ -107,7 +106,6 @@ export interface IpcInvokeContracts {
   "search-provider": SearchProviderIPCContract;
   "lrt-provider": LRTIPCContract;
   onboarding: OnboardingIPCContract;
-  "link-provider": LinkProviderIPCContract;
   "update-provider": UpdateProviderIPCContract;
   "targets-provider": TargetProviderIPCContract;
   "tag-provider": TagProviderIPCContract;

@@ -54,8 +54,6 @@ export interface EditorConfiguration extends RenderingConfiguration {
   alwaysIndentLineOnTab: boolean;
   linkPreference: "always" | "never" | "withID";
   zknLinkFormat: "link|title" | "title|link";
-  zknAddFileTitle: boolean;
-  linkWithIDIfPossible: boolean;
   metadata: {
     path: string;
     id: string;
@@ -119,8 +117,6 @@ export function getDefaultConfig(): EditorConfiguration {
     alwaysIndentLineOnTab: false,
     linkPreference: "always",
     zknLinkFormat: "link|title",
-    linkWithIDIfPossible: false,
-    zknAddFileTitle: true,
     metadata: {
       path: "",
       id: "",

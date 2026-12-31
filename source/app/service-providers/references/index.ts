@@ -15,8 +15,7 @@
  *
  *                  CONTRACT (locked by test/reference-provider-shell.spec.ts):
  *
- *                  - The constructor follows the LinkProvider pattern
- *                    (../links/index.ts): it receives its LogProvider, workspace service,
+ *                  - The constructor receives its LogProvider, workspace service,
  *                    and document-authority dependencies by injection and
  *                    registers the 'reference-provider' channel through
  *                    handleInvokeChannel, with exactly one command:

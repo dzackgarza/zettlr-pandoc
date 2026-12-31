@@ -206,7 +206,6 @@ import {
   useWindowStateStore,
   useWorkspaceStore,
 } from "source/pinia";
-import type { WikilinkEdge } from "source/workspace-service/links/ipc-contract";
 import _ from "underscore";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRef, watch } from "vue";
 import AnnotationCreateDialog from "./AnnotationCreateDialog.vue";
@@ -215,7 +214,6 @@ import InlineCollaborationControls, {
   type CollaborationBlock,
 } from "./editor-collaboration/InlineCollaborationControls.vue";
 import { resolveReattachSelection } from "./util/annotation-reattach-selection";
-import getDocumentTitle from "./util/get-document-title";
 import { invokeReferenceProviderRecoverably } from "./util/recoverable-reference-errors";
 import surfaceDocumentLoadError from "./util/surface-document-load-error";
 
@@ -683,13 +681,6 @@ const stopReloads = ipcRenderer.on("reload-editors", (_e) => {
   }
 });
 
-// Update the file database whenever links have been updated
-const stopLinkUpdates = ipcRenderer.on("links", (_e) => {
-  if (shownDocument.value !== null) {
-    refreshFileDatabase(shownDocument.value);
-  }
-});
-
 // The author started the lint again (the Problems view). The document of
 // the active tab lints its text again; another document does it when its tab
 // becomes active.
@@ -717,7 +708,6 @@ onBeforeUnmount(() => {
     stopShortcuts,
     stopDocumentUpdates,
     stopReloads,
-    stopLinkUpdates,
     stopLintRetries,
   ]) {
     stop();
@@ -792,8 +782,6 @@ const mainEditorWrapper = ref<HTMLDivElement | null>(null);
 const editorHost = ref<HTMLDivElement | null>(null);
 
 // COMPUTED PROPERTIES
-const useH1 = computed<boolean>(() => configStore.config.fileNameDisplay.includes("heading"));
-const useTitle = computed<boolean>(() => configStore.config.fileNameDisplay.includes("title"));
 const fontSize = computed<number>(() => configStore.config.editor.fontSize);
 const globalSearchResults = computed(() => windowStateStore.searchResults);
 const snippets = computed(() => windowStateStore.snippets);
@@ -854,8 +842,6 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
     idRE: zkn.idRE,
     idGen: zkn.idGen,
     zknLinkFormat: zkn.linkFormat,
-    zknAddFileTitle: zkn.linkAddFileTitle,
-    linkWithIDIfPossible: zkn.linkWithIDIfPossible,
     inputMode: editor.inputMode,
     // The editor only needs to know if it should use languageTool
     lintLanguageTool: editor.lint.languageTool.active,
@@ -1067,13 +1053,7 @@ watch(toRef(props.editorCommands, "insertPandoc"), () => {
 });
 
 // WATCHERS
-// How the window names a file changed, or the workspace changed: the shown
-// document reads again what it shows of the workspace.
-watch([useH1, useTitle], () => {
-  if (shownDocument.value !== null) {
-    refreshFileDatabase(shownDocument.value);
-  }
-});
+// The workspace changed: the shown document reads again what it shows of it.
 watch(storeToRefs(workspaceStore).descriptorMap, () => {
   if (shownDocument.value !== null) {
     refreshWorkspaceState(shownDocument.value);
@@ -1377,7 +1357,6 @@ async function loadDocument(document: PaneDocument): Promise<void> {
   giveTexVocabulary(editor);
   highlightSearchResults(document);
   await updateDescriptor(document);
-  refreshFileDatabase(document);
   editor.projectInfo = projectInfoOf(path);
   await updateReferenceEntries(document);
 
@@ -1418,14 +1397,9 @@ async function updateDescriptor(document: PaneDocument): Promise<void> {
   });
 }
 
-function refreshFileDatabase(document: PaneDocument): void {
-  updateFileDatabase(document).catch((err) => reportError("Could not update file database", err));
-}
-
 /** Reads again the values that the editor derives from the workspace descriptors. */
 function refreshWorkspaceState(document: PaneDocument): void {
   document.editor.projectInfo = projectInfoOf(document.path);
-  refreshFileDatabase(document);
 }
 
 /**
@@ -1946,43 +1920,6 @@ async function undoWorkspaceRename(): Promise<void> {
   }
 
   showToast(trans("Workspace rename undone."));
-}
-
-async function updateFileDatabase(document: PaneDocument): Promise<void> {
-  // Get all our files ...
-  const fileDatabase: Array<{ filename: string; displayName: string; id: string }> = [];
-
-  // ... under the wikilink target each one is written as, and the links that
-  // name no document yet
-  const linkTargets: Record<string, string> = await ipcRenderer.invoke("link-provider", {
-    command: "get-link-targets",
-  });
-  const linkDatabase: Record<string, WikilinkEdge[]> = await ipcRenderer.invoke("link-provider", {
-    command: "get-link-database",
-  });
-
-  for (const file of workspaceStore.descriptorMap.values()) {
-    if (file.type !== "file") {
-      continue;
-    }
-    const target = linkTargets[file.path];
-    if (target === undefined) {
-      continue; // Not part of an indexed workspace yet
-    }
-    fileDatabase.push({ filename: target, displayName: getDocumentTitle(file), id: file.id });
-  }
-
-  const unresolved = new Set(
-    Object.values(linkDatabase)
-      .flat()
-      .filter((edge) => edge.path === undefined)
-      .map((edge) => edge.target),
-  );
-  for (const target of unresolved) {
-    fileDatabase.push({ filename: target, displayName: target, id: "" });
-  }
-
-  document.editor.setCompletionDatabase("files", fileDatabase);
 }
 
 function highlightSearchResults({ editor, path }: PaneDocument): void {

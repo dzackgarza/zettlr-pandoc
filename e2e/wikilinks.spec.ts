@@ -201,6 +201,26 @@ describe("assembled app: wikilinks follow their documents", function () {
     );
   });
 
+  it("completes a link that the author types", async function () {
+    assert(page !== undefined);
+    const lastLine = page.locator(".cm-content .cm-line", { hasText: "Missing:" }).first();
+    await lastLine.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" and [[lemma a", { delay: 30 });
+    const option = page.locator(".cm-tooltip-autocomplete li", { hasText: "Lemma A" });
+    await option.waitFor({ state: "visible", timeout: 20_000 });
+    // The editor takes no choice in the first 75 ms of a list.
+    await page.waitForTimeout(300);
+    await option.click();
+    const indexPath = path.join(workspace, "index.md");
+    const index = `${(await readFile(indexPath, "utf8")).trimEnd()} and [[deep/x/lemma|Lemma A]]\n`;
+    // File > Save
+    await page.evaluate(() => {
+      window.ipc.send("menu-provider", { command: "click-menu-item", payload: "menu.save" });
+    });
+    assert.equal(await textOnceItIs(indexPath, index), index);
+  });
+
   it("opens [[name#heading]] with the cursor on that heading", async function () {
     assert.ok(page !== undefined, "The editor window must be open");
     await page.locator(".wikilink-chip", { hasText: "the step" }).click({ modifiers: ["Control"] });

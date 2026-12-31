@@ -37,6 +37,13 @@
   wikilink is a link with the range of its target; the link has no `target`
   when it names no document or several. The names come from `WorkspaceLinks`
   ([§8](wikilinks.md)).
+- **A completion is `textDocument/completion`.** The client asks only at a
+  place that the source of that completion knows (`wikilinkStart` for a link),
+  and one time for that place: the answer holds every entry, and CodeMirror
+  filters it as the author types (`validFor`). An extension reaches the
+  document through the facet `languageDocument`. The answer has the default
+  range and format of the list (`itemDefaults`), which
+  `language-client/completions.ts` reads; no other client reads it.
 - **An answer that the workspace makes wrong.** The server keeps the last
   answer for each open document of a client. When the names of the workspace
   change, it compares, and it tells only a client whose answer changed

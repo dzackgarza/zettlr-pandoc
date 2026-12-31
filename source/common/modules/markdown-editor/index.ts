@@ -71,7 +71,6 @@ import EventEmitter from "events";
 import _ from "underscore";
 import {
   citekeyUpdate,
-  filesUpdate,
   phraseCompletionsUpdate,
   referencesUpdate,
   snippetsUpdate,
@@ -305,7 +304,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     phrases: PhraseDictionaryEntry[];
     texVocabulary: TexCommandVocabulary | null;
     quickTex: QuickTexCatalogue;
-    files: Array<{ filename: string; displayName: string; id: string }>;
     references: ReferenceCompletionEntry[];
   };
 
@@ -377,7 +375,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       phrases: [],
       texVocabulary: null,
       quickTex: EMPTY_QUICKTEX,
-      files: [],
       references: [],
     };
     this.workspaceReferencesCache = null;
@@ -594,6 +591,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
 
         this.transactionsApplied(update.startState, update.transactions);
       },
+      languageDocument: () => this.languageDocument,
       onWikiLink(url) {
         editorInstance.emit("zettelkasten-link", url);
       },
@@ -736,7 +734,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
         ? []
         : [texVocabularyUpdate.of(this.databaseCache.texVocabulary)]),
       quickTexUpdate.of(this.databaseCache.quickTex),
-      filesUpdate.of(this.databaseCache.files),
       referencesUpdate.of(this.databaseCache.references),
     ];
     if (this.workspaceReferencesCache !== null) {
@@ -1126,10 +1123,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   ): void;
   setCompletionDatabase(type: "snippets", database: UserSnippet[]): void;
   setCompletionDatabase(type: "phrases", database: PhraseDictionaryEntry[]): void;
-  setCompletionDatabase(
-    type: "files",
-    database: Array<{ filename: string; displayName: string; id: string }>,
-  ): void;
   setCompletionDatabase(type: "references", database: ReferenceCompletionEntry[]): void;
   setCompletionDatabase(type: string, database: unknown): void {
     if (!Array.isArray(database)) {
@@ -1163,17 +1156,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
         this.databaseCache.phrases = database as PhraseDictionaryEntry[];
         this.dispatch({
           effects: phraseCompletionsUpdate.of(this.databaseCache.phrases),
-        });
-        break;
-      case "files":
-        if (_.isEqual(database, this.databaseCache.files)) return;
-        this.databaseCache.files = database as Array<{
-          filename: string;
-          displayName: string;
-          id: string;
-        }>;
-        this.dispatch({
-          effects: filesUpdate.of(this.databaseCache.files),
         });
         break;
       case "references":

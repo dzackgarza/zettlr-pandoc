@@ -27,7 +27,6 @@ import ConfigProvider from "@providers/config";
 import CssProvider from "@providers/css";
 import DocumentManager from "@providers/documents";
 import FSAL from "@providers/fsal";
-import LinkProvider from "@providers/links";
 import LogProvider from "@providers/log";
 import MenuProvider from "@providers/menu";
 import type ProviderContract from "@providers/provider-contract";
@@ -85,7 +84,6 @@ export class AppServiceContainer {
   private readonly _commandProvider: CommandProvider;
   private readonly _configProvider: ConfigProvider;
   private readonly _cssProvider: CssProvider;
-  private readonly _linkProvider: LinkProvider;
   private readonly _logProvider: LogProvider;
   private readonly _menuProvider: MenuProvider;
   private readonly _recentDocsProvider: RecentDocumentsProvider;
@@ -153,11 +151,6 @@ export class AppServiceContainer {
     this._appearanceProvider = new AppearanceProvider(this._logProvider, this._configProvider);
 
     this._targetProvider = new TargetProvider(this._logProvider, this._fsal, onStoreWriteFailure);
-    this._linkProvider = new LinkProvider(
-      this._logProvider,
-      this._configProvider,
-      this._workspaceService,
-    );
     // The document provider accesses only the FSAL in its constructor
     this._documentManager = new DocumentManager(this);
     // The search provider reads open buffers through the document authority
@@ -258,7 +251,6 @@ export class AppServiceContainer {
     await this._informativeBoot(this._appearanceProvider, "AppearanceProvider");
 
     await this._informativeBoot(this._targetProvider, "TargetProvider");
-    await this._informativeBoot(this._linkProvider, "LinkProvider");
     await this._informativeBoot(this._referenceProvider, "ReferenceProvider");
     await this._informativeBoot(this._searchProvider, "SearchProvider");
 
@@ -314,9 +306,6 @@ export class AppServiceContainer {
   }
   public get css(): CssProvider {
     return this._cssProvider;
-  }
-  public get links(): LinkProvider {
-    return this._linkProvider;
   }
   public get log(): LogProvider {
     return this._logProvider;
@@ -395,7 +384,6 @@ export class AppServiceContainer {
     await this._safeShutdown(this._updateProvider, "UpdateProvider");
     await this._safeShutdown(this._cssProvider, "CSSProvider");
     await this._safeShutdown(this._targetProvider, "TargetProvider");
-    await this._safeShutdown(this._linkProvider, "LinkProvider");
     await this._safeShutdown(this._referenceProvider, "ReferenceProvider");
     await this._safeShutdown(this._tagProvider, "TagProvider");
     await this._safeShutdown(this._searchProvider, "SearchProvider");
