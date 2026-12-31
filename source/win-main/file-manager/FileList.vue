@@ -32,6 +32,7 @@
           :item-size="itemHeight"
           :emit-update="true"
           :page-mode="true"
+          :disable-transform="true"
           @update="updateDynamics"
         >
           <FileItem

@@ -113,6 +113,13 @@ each block costs little.
   - The editor reserves the width of its scrollbar (`MainEditor.vue`), as the
     editor of Visual Studio Code does. If the width depends on the height, the
     browser lays the visible text out twice for each letter.
+  - No row of a list and no element of a text asks for a layer of its own
+    (`will-change`, a three-dimensional transform). After each change of the
+    window, a caret that moves included, the browser compares every drawn part
+    with every layer, so 34 rows with a layer each and a page of formulas cost
+    more than the rest of the work of a key. A list is one layer, as in Visual
+    Studio Code: its rows are placed with `top`
+    (`disable-transform` of `vue-virtual-scroller`).
 
 ## 4. Outside values
 

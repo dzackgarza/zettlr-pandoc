@@ -11,6 +11,7 @@
           v-bind:item-size="43"
           v-bind:emit-update="true"
           v-bind:page-mode="true"
+          v-bind:disable-transform="true"
         >
           <div
             v-bind:key="index"

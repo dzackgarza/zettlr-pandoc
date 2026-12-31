@@ -64,6 +64,7 @@
             :items="fileRows"
             :item-size="rowHeight"
             :page-mode="true"
+            :disable-transform="true"
           >
             <TreeItem
               v-if="active || dragging"
@@ -120,6 +121,7 @@
             :items="workspaceRows"
             :item-size="rowHeight"
             :page-mode="true"
+            :disable-transform="true"
           >
             <TreeItem
               v-if="(active || dragging) && (dragging || row.key !== pinnedRow?.key)"

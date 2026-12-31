@@ -207,6 +207,7 @@
       key-field="key"
       v-bind:items="visibleRows"
       v-bind:item-size="SEARCH_RESULT_ROW_HEIGHT"
+      v-bind:disable-transform="true"
     >
       <div
         v-if="row.kind === 'file'"
