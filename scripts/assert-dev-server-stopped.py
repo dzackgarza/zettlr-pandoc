@@ -24,25 +24,30 @@ DEV_SERVER_PORT = 3100
 KILL_SETTLE_SECONDS = 5
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PROJECT_ELECTRON = PROJECT_ROOT / "node_modules" / "electron" / "dist" / "electron"
-# An assembled-app e2e start runs the project Electron with the packaged
-# archive (e2e/support/electron-app.ts). Such an app has no webpack watcher, so
-# a test cannot make it reload, and a launch must not stop it.
-PACKAGED_ARCHIVE = PROJECT_ROOT / "out" / "Zettlr-Pandoc-linux-x64" / "resources" / "app.asar"
+# The tests start the project Electron in two ways: an assembled-app e2e start
+# runs the packaged archive (e2e/support/electron-app.ts), and a visual spec
+# opens the scene window (test/visual/scene.mjs). Such an app has no webpack
+# watcher, so a test cannot make it reload, and a launch must not stop it.
+TEST_APP_ENTRIES = (
+    PROJECT_ROOT / "out" / "Zettlr-Pandoc-linux-x64" / "resources" / "app.asar",
+    PROJECT_ROOT / "test" / "visual" / "scene-window.cjs",
+)
 
 
-def runs_packaged_archive(pid: int) -> bool:
-    """Whether the process or an Electron ancestor of it runs the packaged archive.
+def runs_test_app(pid: int) -> bool:
+    """Whether the process or an Electron ancestor of it runs an app of the tests.
 
-    Chromium children (zygote, GPU, renderer) do not all name the archive, so
+    Chromium children (zygote, GPU, renderer) do not all name the entry, so
     the walk goes up the parents (proc_pid_stat(5), field 4) while they are the
     project Electron.
     """
-    archive = str(PACKAGED_ARCHIVE).encode()
+    entries = [str(entry).encode() for entry in TEST_APP_ENTRIES]
     current = pid
     while current > 1:
         process_dir = Path("/proc") / str(current)
         try:
-            if archive in (process_dir / "cmdline").read_bytes():
+            command = (process_dir / "cmdline").read_bytes()
+            if any(entry in command for entry in entries):
                 return True
             if (process_dir / "exe").resolve(strict=True) != PROJECT_ELECTRON:
                 return False
@@ -93,7 +98,7 @@ def dev_pids() -> list[int]:
             executable = (process_dir / "exe").resolve(strict=True)
         except (FileNotFoundError, PermissionError, ProcessLookupError, OSError):
             executable = None
-        is_project_electron = executable == PROJECT_ELECTRON and not runs_packaged_archive(
+        is_project_electron = executable == PROJECT_ELECTRON and not runs_test_app(
             int(process_dir.name)
         )
         if working_directory == PROJECT_ROOT and (is_forge_start or is_project_electron):
