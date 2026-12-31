@@ -250,12 +250,6 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
   });
 });
 
-/** What a page shows once the frame of the last change is on the screen. */
-async function nextFrame(): Promise<void> {
-  await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
-  await new Promise((resolve) => setTimeout(resolve));
-}
-
 describe("The formula that the author selects or edits", function () {
   before(async function () {
     this.timeout(30000);
@@ -319,11 +313,11 @@ describe("The formula that the author selects or edits", function () {
       const doc = `before\n\n${open_}\nx\n${close}\n\nafter`;
       const at = doc.indexOf("x") + 1;
       open(doc, at);
-      await nextFrame();
+      await idlePeriod();
       assert.equal(drawn(), 0);
       assert.equal(previews().length, 1);
       view.dispatch({ changes: { from: at, insert: "+y" }, selection: { anchor: at + 2 } });
-      await nextFrame();
+      await idlePeriod();
       assert.equal(previews().length, 1);
       assert.match(previews()[0], /𝑦/u);
       view.dispatch({ selection: { anchor: 0 } });
@@ -335,10 +329,10 @@ describe("The formula that the author selects or edits", function () {
   it("has no second drawing for an inline formula or a selection beyond the formula", async function () {
     const doc = "text $a$\n\n$$\nx\n$$\n\nafter";
     open(doc, 7);
-    await nextFrame();
+    await idlePeriod();
     assert.deepEqual(previews(), []);
     view.dispatch({ selection: { anchor: 12, head: doc.length } });
-    await nextFrame();
+    await idlePeriod();
     assert.deepEqual(previews(), []);
   });
 });

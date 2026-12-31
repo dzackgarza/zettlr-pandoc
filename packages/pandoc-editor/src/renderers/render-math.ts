@@ -28,6 +28,7 @@ import {
   texCommandKeys,
   texCommandsAt,
 } from "@dzack/pandoc-editor/util/document-tex-commands";
+import { drawAfterText } from "@dzack/pandoc-editor/util/draw-after-text";
 import { stripMathDelimiters } from "@dzack/pandoc-editor/util/math-delimiters";
 import { rangeInPreviewSuppression } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
 import { revealingSelection } from "@dzack/pandoc-editor/util/revealing-selection";
@@ -200,8 +201,8 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): MathWidget | und
 
 /**
  * The drawing of a display equation below its source, while the author edits
- * the source. It draws after the frame that shows the key, so that no key waits
- * for MathJax; until then the drawing before it stays.
+ * the source. It draws after the text of the key, so that no key waits for
+ * MathJax; until then the drawing before it stays.
  */
 class EquationPreview extends WidgetType {
   constructor(
@@ -226,18 +227,11 @@ class EquationPreview extends WidgetType {
   }
 
   updateDOM(dom: HTMLElement, view: EditorView): boolean {
-    dom.dataset.equation = this.equation;
-    dom.dataset.definitions = this.definitions;
-    requestAnimationFrame(() =>
-      setTimeout(() => {
-        // A later key has its own drawing.
-        const { equation, definitions } = dom.dataset;
-        if (equation === this.equation && definitions === this.definitions && dom.isConnected) {
-          requireEditorHost(view.state).math.render(equation, dom, "display", definitions);
-          view.requestMeasure();
-        }
-      }),
-    );
+    // A later key has its own drawing, which replaces this one.
+    drawAfterText(dom, () => {
+      requireEditorHost(view.state).math.render(this.equation, dom, "display", this.definitions);
+      view.requestMeasure();
+    });
     return true;
   }
 
