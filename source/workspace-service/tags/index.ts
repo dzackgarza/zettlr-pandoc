@@ -16,6 +16,8 @@
  */
 
 import PersistentDataContainer from "@common/modules/persistent-data-container";
+import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
+import { readDocumentFile } from "@providers/fsal/util/document-file";
 import path from "path";
 import _ from "underscore";
 import type { MainProcess } from "../main-process";
@@ -23,6 +25,7 @@ import type { ServiceProvider } from "../service-provider";
 import type { ServiceRegistry } from "../service-registry";
 import type { WorkspaceIndex } from "../workspace-index";
 import type { ColoredTag, TagUse, WorkspaceTagsIPCContract } from "./ipc-contract";
+import replaceTags from "./replace-tags";
 
 export class WorkspaceTags implements ServiceProvider {
   /** The tags of each document that has any. */
@@ -57,9 +60,9 @@ export class WorkspaceTags implements ServiceProvider {
         await files.whenIndexed();
         return this.tags();
       },
-      documents: async ({ payload: { name } }) => {
+      "rename-tag": async ({ payload }) => {
         await files.whenIndexed();
-        return [...(this.documentsWith.get(name) ?? [])];
+        return await this.renamed(payload);
       },
       "related-documents": async ({ payload: { filePath } }) => {
         await files.whenIndexed();
@@ -98,6 +101,28 @@ export class WorkspaceTags implements ServiceProvider {
   /** The colour and the description of a tag, when the author gave it any. */
   coloredTag(name: string): ColoredTag | undefined {
     return this.coloredTags.find((tag) => tag.name === name);
+  }
+
+  private async renamed({
+    oldName,
+    newName,
+    unsavedTexts,
+  }: WorkspaceTagsIPCContract["rename-tag"]["request"]["payload"]): Promise<ProposedDocument[]> {
+    // The index has the tags of the files on disk. An unsaved document can
+    // have other tags.
+    const documentPaths = new Set([
+      ...(this.documentsWith.get(oldName) ?? []),
+      ...Object.keys(unsavedTexts),
+    ]);
+    const proposed: ProposedDocument[] = [];
+    for (const documentPath of documentPaths) {
+      const source = unsavedTexts[documentPath] ?? (await readDocumentFile(documentPath)).text;
+      const target = replaceTags(source, oldName, newName);
+      if (target !== source) {
+        proposed.push({ documentPath, source, target });
+      }
+    }
+    return proposed;
   }
 
   private setColoredTags(tags: ColoredTag[]): void {

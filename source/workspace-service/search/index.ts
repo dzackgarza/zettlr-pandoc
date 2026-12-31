@@ -20,7 +20,7 @@
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
 import type { UnsavedTexts } from "@dts/common/documents";
 import type { AnyDescriptor } from "@dts/common/fsal";
-import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import {
   editedText,

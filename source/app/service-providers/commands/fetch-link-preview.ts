@@ -12,15 +12,12 @@
  * END HEADER
  */
 
-import extractYamlFrontmatter from "@common/util/extract-yaml-frontmatter";
 import { fetchLinkPreview, type LinkPreviewResult } from "@common/util/fetch-link-preview";
 import { nativeImage } from "electron";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import { filePathOfUri } from "source/app/util/file-uri-path";
 import ZettlrCommand from "./zettlr-command";
-
-const MAX_FILE_PREVIEW_LENGTH = 300;
 
 export default class FetchLinkPreview extends ZettlrCommand {
   constructor(app: AppServiceContainer) {
@@ -64,28 +61,14 @@ export default class FetchLinkPreview extends ZettlrCommand {
           const lines = contents.split("\n");
           returnValue.summary = lines.slice(0, 10).join("\n");
         } else if (descriptor.type === "file") {
-          // For Markdown files, use either an existing abstract from the
-          // frontmatter, or until we have either ten lines, or at most 200
-          // characters.
-          const rawContents = await this._app.fsal.loadAnySupportedFile(arg);
-          const { frontmatter, content } = extractYamlFrontmatter(rawContents);
-
-          if (typeof frontmatter?.abstract === "string") {
-            returnValue.summary = frontmatter.abstract;
-          } else {
-            const lines = content.split("\n");
-            returnValue.summary = "";
-            let i = 0;
-            while (returnValue.summary.length <= MAX_FILE_PREVIEW_LENGTH && i < 10) {
-              const remainingChars = MAX_FILE_PREVIEW_LENGTH - returnValue.summary.length;
-              if (lines[i].length <= remainingChars) {
-                returnValue.summary += lines[i] + "\n";
-              } else {
-                returnValue.summary += lines[i].slice(0, remainingChars) + "…";
-              }
-              i++;
-            }
-          }
+          // For Markdown files, the abstract of the front matter or the first
+          // lines of the text.
+          const { frontmatter, opening } = await this._app.workspaceService.invoke(
+            "workspace-index",
+            { command: "get-document-preview", payload: arg },
+          );
+          returnValue.summary =
+            typeof frontmatter?.abstract === "string" ? frontmatter.abstract : opening;
         } else if (/\.(png|jpe?g)$/i.test(descriptor.name)) {
           // An image that nativeImage decodes: PNG and JPEG only
           const img = nativeImage.createFromPath(descriptor.path);

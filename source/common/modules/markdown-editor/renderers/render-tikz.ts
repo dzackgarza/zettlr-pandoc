@@ -4,10 +4,10 @@ import { reportError } from "@common/util/error-reporting";
 import showToast from "@common/util/show-toast";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
 import {
+  rawTikzInput,
   type TikzSourceBlock,
   tikzBlockHasContiguousSource,
 } from "@dzack/pandoc-editor/tikz/source-block";
-import { rawTikzInput } from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
 import {
   formatPandocAttributes,
   parsePandocAttributes,

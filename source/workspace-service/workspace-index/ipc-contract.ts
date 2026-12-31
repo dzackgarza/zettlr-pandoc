@@ -13,7 +13,13 @@
  */
 
 import type { IgnoreRuleSources } from "@common/util/ignore-rules";
-import type { AnyDescriptor, DirectoryListing } from "@dts/common/fsal";
+import type { AnyDescriptor, DirectoryListing, YamlMapping } from "@dts/common/fsal";
+
+export interface DocumentPreview {
+  frontmatter: YamlMapping | null;
+  /** The first lines of the text after the front matter. */
+  opening: string;
+}
 
 export type WorkspaceIndexIPCContract = {
   "read-path-recursively": {
@@ -33,6 +39,11 @@ export type WorkspaceIndexIPCContract = {
   "get-descriptor": {
     request: { payload: string };
     response: AnyDescriptor;
+  };
+  /** The front matter and the first lines of a Markdown file, as they are on disk now. */
+  "get-document-preview": {
+    request: { payload: string };
+    response: DocumentPreview;
   };
   /**
    * The descriptors of the paths that are on disk, in the order of the

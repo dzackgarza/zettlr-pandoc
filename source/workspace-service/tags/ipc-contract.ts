@@ -13,6 +13,9 @@
  * END HEADER
  */
 
+import type { UnsavedTexts } from "@dts/common/documents";
+import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
+
 /** The colour and the description that the author gave a tag. */
 export interface ColoredTag {
   name: string;
@@ -36,10 +39,14 @@ export type WorkspaceTagsIPCContract = {
     request: { payload?: undefined };
     response: TagUse[];
   };
-  /** The documents with a tag. */
-  documents: {
-    request: { payload: { name: string } };
-    response: string[];
+  /**
+   * The documents that the new name of a tag changes, each with its text
+   * before and after. The text of an open document that has unsaved changes
+   * is in `unsavedTexts`.
+   */
+  "rename-tag": {
+    request: { payload: { oldName: string; newName: string; unsavedTexts: UnsavedTexts } };
+    response: ProposedDocument[];
   };
   /**
    * The other documents that share tags with a document, the ones whose

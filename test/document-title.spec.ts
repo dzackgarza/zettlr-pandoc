@@ -53,7 +53,6 @@ describe("document title", function () {
     await writeFile(source, `See [[${path.basename(fileName, ".md")}]].\n`, "utf8");
     const booted = await bootFsal(workspace);
     const services: FileMetadataServices = {
-      fsal: booted.fsal,
       workspaceService: booted.service,
       config: { get: () => ({ fileNameDisplay, display: { markdownFileExtensions } }) },
     };

@@ -49,9 +49,9 @@ export function parserFor(linkFormat: WikilinkFormat): Parser {
 }
 
 // The ASTs of the sources that were parsed last, for each link format. One
-// version of a document has several readers (references, citations, TikZ
-// blocks, the lint context, the file parser, the save path); they share one
-// parse. Eight entries hold the buffer text and the saved text of the
+// version of a document has several readers in one process (the lint context,
+// the links, the citations and the file parser of the workspace service); they
+// share one parse. Eight entries hold the buffer text and the saved text of the
 // documents that an edit touches.
 const parsedSources = new LRUCache<string, Document | ASTNode>({ max: 8 });
 

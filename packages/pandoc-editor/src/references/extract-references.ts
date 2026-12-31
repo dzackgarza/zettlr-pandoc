@@ -2,9 +2,8 @@
  * Extracts the reference surface (definitions and occurrences) of a single
  * markdown document into a typed snapshot (issue #1).
  *
- * This module runs in both the main process (FSAL saved snapshots) and the
- * renderer (live buffer replacement), so it must stay renderer-safe: no Node
- * built-ins and no CodeMirror imports.
+ * It uses no Node built-ins and no CodeMirror imports, so that each process
+ * can run it.
  */
 
 import { scanPandocAttributeList } from "@lezer/markdown";
@@ -23,10 +22,10 @@ import {
   pandocAttributesFromTokens,
   pandocClassesFromTokens,
 } from "../util/parse-pandoc-attributes";
-import { sha256Text } from "../util/sha256";
 import { language } from "./generated/authoring";
 import { isReferenceableDivClass } from "./pandoc-quick-reference";
 import { declaredTerms, semanticTerm } from "./semantic-term";
+import { hashDocumentSource } from "./source-hash";
 import {
   CROSSREF_FAMILIES,
   type DocumentReferenceSnapshot,
@@ -37,18 +36,6 @@ import {
   type SourceRange,
   THEOREM_FAMILIES,
 } from "./types";
-
-/**
- * Computes the deterministic content hash used to key reference snapshots
- * and to gate workspace edits, identical in main and renderer processes.
- *
- * @param   {string}  markdown  The full markdown source
- *
- * @return  {string}            The SHA-256 content hash.
- */
-export function hashDocumentSource(markdown: string): string {
-  return "sha256-" + sha256Text(markdown);
-}
 
 /**
  * An authored `{…}` attribute list with an identifier, and the exact range of

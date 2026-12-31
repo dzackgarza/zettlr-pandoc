@@ -201,7 +201,7 @@ of an isolated instance are in the first comment of #132.
   that has another modification time as a new change. A failed workspace
   edit writes a file and writes its old text back at once. Proof:
   `test/fsal-watcher-events.spec.ts`.
-- **One parse of one document version in the main process.** `markdownToAST`
+- **One parse of one document version in a process.** `markdownToAST`
   (`markdown-utils/index.ts`) keeps the ASTs of the texts it parsed last. The
   AST is shared: a reader must not change it. The cache key holds the link
   format. Editor code passes the tree that the editor has

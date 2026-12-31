@@ -37,7 +37,7 @@ import { ChangeSet, Text } from "@codemirror/state";
 import isErrnoException from "@common/util/is-errno-exception";
 import { changesBetween } from "@common/util/text-changes";
 import type { SaveFileResult, UnsavedDocument } from "@dts/common/documents";
-import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import { editedText } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { randomUUID } from "crypto";

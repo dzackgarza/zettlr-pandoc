@@ -62,6 +62,7 @@ import type { ServiceRegistry } from "../service-registry";
 import { parse as parseAttachment } from "./attachment";
 import { parse as parseCodeFile } from "./code-file";
 import DescriptorCache from "./descriptor-cache";
+import { documentPreview } from "./document-preview";
 import getMarkdownFileParser, { type MarkdownFileParser } from "./file-parser";
 import { parse as parseMarkdownFile } from "./markdown-file";
 import {
@@ -202,6 +203,7 @@ export class WorkspaceIndex implements ServiceProvider {
       "list-directory": async ({ payload }) => await this.readDirectoryRecursively(payload),
       "read-directory": async ({ payload }) => await this.readDirectory(payload),
       "get-descriptor": async ({ payload }) => await this.getDescriptorFor(payload),
+      "get-document-preview": async ({ payload }) => await documentPreview(payload),
       "get-descriptors": async ({ payload }) => {
         const descriptors: AnyDescriptor[] = [];
         for (const absPath of payload) {

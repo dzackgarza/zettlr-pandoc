@@ -22,7 +22,7 @@
 // The harness must load before provider modules, which import Electron.
 import "./headless-electron-harness.cjs";
 import { ChangeSet } from "@codemirror/state";
-import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type { AnnotationAnchor } from "@dzack/pandoc-editor/types/annotation-domain";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";

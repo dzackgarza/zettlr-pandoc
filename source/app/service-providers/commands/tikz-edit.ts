@@ -1,7 +1,7 @@
 import path from "node:path";
 import { trans } from "@common/i18n-main";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
-import { rawTikzInput } from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
+import { rawTikzInput } from "@dzack/pandoc-editor/tikz/source-block";
 import type { TikzEditEvent, TikzEditOutcome } from "@dzack/pandoc-editor/tikz/types";
 import { resolveTikzInput } from "@dzack/tikz-render/tikz-render";
 import { app } from "electron";

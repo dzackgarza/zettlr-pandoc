@@ -6,6 +6,15 @@
 
 export const FIGURE_ENVIRONMENTS: ReadonlySet<string> = new Set(["tikzcd", "tikzpicture"]);
 
+const INPUT_TIKZ_RE = /^\s*\\input\s*\{\s*([^}]+?\.(?:tikz|tikzcd))\s*\}\s*$/u;
+
+/** The figure file that a paragraph inputs, if it does nothing else. */
+export function rawTikzInput(paragraphText: string): string | null {
+  const centered = /^\s*\\begin\{center\}([\s\S]*?)\\end\{center\}\s*$/u.exec(paragraphText);
+  const match = INPUT_TIKZ_RE.exec(centered?.[1] ?? paragraphText);
+  return match !== null ? match[1] : null;
+}
+
 export interface TikzSourceBlock {
   from: number;
   to: number;

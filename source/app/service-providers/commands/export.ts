@@ -14,7 +14,6 @@
 
 import { trans } from "@common/i18n-main";
 import { PANDOC_WRITERS } from "@common/pandoc-util/pandoc-maps";
-import extractYamlFrontmatter from "@common/util/extract-yaml-frontmatter";
 import { showNativeNotification } from "@common/util/show-notification";
 import type AssetsProvider from "@providers/assets";
 import type ConfigProvider from "@providers/config";
@@ -88,7 +87,7 @@ export default class Export extends ZettlrCommand {
 /** The services of the application that the export of one document uses. */
 export interface DocumentExportServices {
   documents: Pick<DocumentManager, "isModified" | "getDocument">;
-  fsal: Pick<FSAL, "describeFile" | "loadAnySupportedFile" | "isDir">;
+  fsal: Pick<FSAL, "describeFile" | "isDir">;
   windows: Pick<WindowProvider, "askDir" | "showErrorMessage">;
   lrt: LongRunningTaskProvider;
   config: ConfigProvider;
@@ -130,7 +129,12 @@ export async function exportDocument(
   const declaredWorkingDir =
     fileDescriptor.type === "file"
       ? frontmatterWorkingDir(
-          extractYamlFrontmatter(await app.fsal.loadAnySupportedFile(file)).frontmatter,
+          (
+            await app.workspaceService.invoke("workspace-index", {
+              command: "get-document-preview",
+              payload: file,
+            })
+          ).frontmatter,
         )
       : undefined;
   if (declaredWorkingDir !== undefined) {

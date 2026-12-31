@@ -16,9 +16,9 @@
 // The harness must load before file-parser.ts, which imports 'electron'
 // through the app service container at module scope.
 import "./headless-electron-harness.cjs";
-import replaceTags from "@common/util/replace-tags";
 import { deepStrictEqual, strictEqual } from "assert";
 import type { MDFileDescriptor } from "source/types/common/fsal";
+import replaceTags from "source/workspace-service/tags/replace-tags";
 import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
 
 const testDocument = `\

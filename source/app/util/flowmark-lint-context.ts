@@ -1,7 +1,4 @@
-import {
-  extractReferences,
-  hashDocumentSource,
-} from "@dzack/pandoc-editor/references/extract-references";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import {
   QUARTO_FAMILY_ALIASES,
   REFERENCEABLE_DIV_CLASSES,
@@ -9,6 +6,7 @@ import {
   THEOREM_FAMILY_METADATA,
 } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
 import { semanticTerm } from "@dzack/pandoc-editor/references/semantic-term";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import {
   type DocumentReferenceSnapshot,
   REFERENCE_FAMILIES,

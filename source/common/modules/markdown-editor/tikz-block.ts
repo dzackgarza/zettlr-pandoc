@@ -20,10 +20,10 @@ import type { EditorState } from "@codemirror/state";
 import {
   contiguousSourceLineRanges,
   rawTikzEnvironment,
+  rawTikzInput,
   type TikzSourceBlock,
 } from "@dzack/pandoc-editor/tikz/source-block";
 import {
-  rawTikzInput,
   tikzLanguageForFenceInfo,
   usesOwnedTikzTemplate,
 } from "@dzack/pandoc-editor/tikz/tikz-source-blocks";

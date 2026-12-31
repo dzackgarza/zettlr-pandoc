@@ -9,6 +9,15 @@
   process waits while that process computes, and so does each key; so work
   whose cost follows the size of a document or of the workspace has no place
   there (#260).
+- **The main bundle has no Markdown parser.** A rule of
+  `webpack.main.config.js` fails the build when a module of the main process
+  imports `packages/pandoc-editor/src/parser`, directly or through another
+  module. A command that needs something from a text asks the service: the
+  front matter and the first lines of a file (`get-document-preview`), the
+  texts that a tag rename changes (`workspace-tags`, `rename-tag`), the links
+  that a move changes. A helper that needs no parser stays in a module without
+  one (`references/source-hash.ts`, `tikz/source-block.ts`,
+  `util/wikilink-target.ts`).
 - **A window talks to the service without the main process.** A window asks
   the main process for a port (`workspace-service-port`), and the main
   process gives one end of a new message channel to the window and the other
@@ -98,7 +107,7 @@
 - **A request can carry a text.** The service has the text of a document that
   a window has open. The document authority alone can have an unsaved text that
   no window and no file has, so a request that depends on it brings it: a
-  search, the bibliography of a document, the links that a move changes, the
+  search, the bibliography of a document, the links that a move changes, a tag rename, the
   lint and the search in one document that an agent asks for (`lint-text`,
   `search-text`), and a Fix All plan (`plan-fixes`).
 - **Proof:** `test/workspace-service-connection.spec.ts`,

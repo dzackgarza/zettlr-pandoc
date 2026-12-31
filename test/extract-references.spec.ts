@@ -1,8 +1,6 @@
-import {
-  extractReferences,
-  hashDocumentSource,
-} from "@dzack/pandoc-editor/references/extract-references";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import { theoremDivClass } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import {
   type ReferenceDefinition,
   type ReferenceFamily,

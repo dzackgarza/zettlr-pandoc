@@ -7,10 +7,13 @@ const { EXPORT_MATHJAX_FILES } = require("./scripts/export-mathjax.js");
 const { EXPORT_REVEALJS_FILES } = require("./scripts/export-revealjs.js");
 const isLocalPackage = process.env.ZETTLR_LOCAL_PACKAGE === "1";
 
+// The layer of each module that the bundle of the main process holds.
+const MAIN_PROCESS = "main-process";
+
 const config = {
   entry: {
     // The file that runs in the main process (`main` of package.json).
-    index: "./source/main.ts",
+    index: { import: "./source/main.ts", layer: MAIN_PROCESS },
     // The program of the worker thread that reads a citation database
     // (BUNDLED_DATABASE_LOADER_THREAD). A worker thread loads a file of its
     // own, so the program is a bundle beside the main one.
@@ -27,7 +30,19 @@ const config = {
     // minifier pass. Release and ordinary package builds remain minified.
     minimize: process.env.NODE_ENV === "production" && !isLocalPackage,
   },
-  module: { rules },
+  module: {
+    rules: [
+      ...rules,
+      {
+        // The main process handles the input of each window, so it computes
+        // nothing from the text of a document (#260). The parser belongs to
+        // the workspace service and to the windows.
+        issuerLayer: MAIN_PROCESS,
+        include: path.resolve(__dirname, "packages/pandoc-editor/src/parser"),
+        use: path.resolve(__dirname, "scripts/refuse-module.js"),
+      },
+    ],
+  },
   plugins: [
     new CopyWebpackPlugin({
       patterns: [

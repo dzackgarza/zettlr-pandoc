@@ -3,16 +3,9 @@ import { type ASTNode, childNodes } from "../markdown-utils/markdown-ast/index";
 import {
   contiguousSourceLineRanges,
   rawTikzEnvironment,
+  rawTikzInput,
   type TikzSourceBlock,
 } from "./source-block";
-
-export const INPUT_TIKZ_RE = /^\s*\\input\s*\{\s*([^}]+?\.(?:tikz|tikzcd))\s*\}\s*$/u;
-
-export function rawTikzInput(paragraphText: string): string | null {
-  const centered = /^\s*\\begin\{center\}([\s\S]*?)\\end\{center\}\s*$/u.exec(paragraphText);
-  const match = INPUT_TIKZ_RE.exec(centered?.[1] ?? paragraphText);
-  return match !== null ? match[1] : null;
-}
 
 export function tikzLanguageForFenceInfo(infoText: string): "tikz" | "tikzcd" | null {
   const trimmed = infoText.trim();

@@ -37,7 +37,7 @@ import type { FixAllPlan } from "@dts/common/fix-all";
 import type { FSALEventPayload, MDFileDescriptor } from "@dts/common/fsal";
 import type { ApplyProblemFixRequest, ProblemDocument } from "@dts/common/problems";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
-import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import type PQueue from "p-queue";

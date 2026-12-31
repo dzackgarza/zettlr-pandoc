@@ -35,10 +35,8 @@ import {
   previewReferenceRename,
   type ReferenceRenameResult,
 } from "@dzack/pandoc-editor/references/compute-reference-edits";
-import {
-  extractReferences,
-  hashDocumentSource,
-} from "@dzack/pandoc-editor/references/extract-references";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type {
   DocumentReferenceSnapshot,
   WorkspaceReferenceEdit,

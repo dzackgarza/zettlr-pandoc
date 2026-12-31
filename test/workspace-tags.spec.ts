@@ -61,11 +61,33 @@ describe("The tags of the workspaces", function () {
     );
   });
 
+  it("renames a tag in the texts of the documents, the unsaved ones as they are typed", async function () {
+    const unsaved = "Typed with a #Rare tag.\n";
+    const proposed = await booted.service.invoke("workspace-tags", {
+      command: "rename-tag",
+      payload: {
+        oldName: "rare",
+        newName: "scarce",
+        unsavedTexts: { [at("a.md")]: "No tag any more.\n", [at("e.md")]: unsaved },
+      },
+    });
+    assert.deepEqual(proposed, [
+      {
+        documentPath: at("b.md"),
+        source: "A #common one and a #Rare one.\n",
+        target: "A #common one and a #scarce one.\n",
+      },
+      { documentPath: at("e.md"), source: unsaved, target: "Typed with a #scarce tag.\n" },
+    ]);
+  });
+
   it("follows a document whose tags change, and tells of no other change", async function () {
     this.timeout(30_000);
     await untilWatching(booted, root);
-    const documentsWith = async (name: string): Promise<string[]> =>
-      await booted.service.invoke("workspace-tags", { command: "documents", payload: { name } });
+    const countOf = async (name: string): Promise<number | undefined> =>
+      (await booted.service.invoke("workspace-tags", { command: "tags" })).find(
+        (tag) => tag.name === name,
+      )?.count;
 
     let told = Promise.withResolvers<void>();
     let count = 0;
@@ -75,7 +97,7 @@ describe("The tags of the workspaces", function () {
     });
     await writeFile(at("e.md"), "Now a #new one.\n");
     await told.promise;
-    assert.deepEqual(await documentsWith("new"), [at("e.md")]);
+    assert.equal(await countOf("new"), 1);
 
     const written = Promise.withResolvers<void>();
     const stopEvents = booted.service.on("fsal-events", (events) => {
@@ -90,7 +112,7 @@ describe("The tags of the workspaces", function () {
     told = Promise.withResolvers<void>();
     await rm(at("e.md"));
     await told.promise;
-    assert.deepEqual(await documentsWith("new"), []);
+    assert.equal(await countOf("new"), undefined);
     stop();
     stopEvents();
   });

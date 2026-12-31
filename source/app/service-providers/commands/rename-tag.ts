@@ -16,8 +16,8 @@
  */
 
 import { trans } from "@common/i18n-main";
-import replaceTags from "@common/util/replace-tags";
 import type { AppServiceContainer } from "source/app/app-service-container";
+import { unsavedDocumentTexts } from "source/app/util/unsaved-document-texts";
 import { proposalOf } from "source/app/util/workspace-edit-proposal";
 import ZettlrCommand from "./zettlr-command";
 
@@ -41,22 +41,10 @@ export default class RenameTag extends ZettlrCommand {
       throw new Error(trans('The tag "%s" needs a new name.', oldName));
     }
 
-    const documentPaths = await this._app.workspaceService.invoke("workspace-tags", {
-      command: "documents",
-      payload: { name: oldName },
+    const documents = await this._app.workspaceService.invoke("workspace-tags", {
+      command: "rename-tag",
+      payload: { oldName, newName, unsavedTexts: unsavedDocumentTexts(this._app.documents) },
     });
-
-    const documents = [];
-    for (const documentPath of documentPaths) {
-      const source =
-        this._app.documents.readMarkdownBufferContent(documentPath) ??
-        (await this._app.fsal.readTextFile(documentPath));
-      documents.push({
-        documentPath,
-        source,
-        target: replaceTags(source, oldName, newName),
-      });
-    }
 
     const proposal = proposalOf(
       trans("Rename tag"),

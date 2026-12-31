@@ -19,7 +19,8 @@
 import { listedDocumentName } from "@common/util/document-title";
 import { movedPath } from "@common/util/replace-links";
 import type { MDFileDescriptor } from "@dts/common/fsal";
-import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { ZettelkastenLink } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
@@ -28,7 +29,7 @@ import {
   WikilinkIndex,
   type WikilinkResolution,
 } from "@dzack/pandoc-editor/util/wikilink-resolution";
-import { splitWikilinkTarget, wikilinkTargetsIn } from "@dzack/pandoc-editor/util/wikilink-target";
+import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import path from "path";
 import _ from "underscore";
 import type { DocumentTexts } from "../language-server/document-texts";
@@ -267,9 +268,14 @@ export class WorkspaceLinks {
   /** What each wikilink target of `text` names, written in the document at `sourcePath`. */
   resolveText(text: string, sourcePath: string): Record<string, FlowmarkWikilinkResolution> {
     const ast = markdownToAST(text, null, this.config.get("zkn.linkFormat"));
-    return Object.fromEntries(
-      wikilinkTargetsIn(ast).map((target) => [target, this.flowmarkResolution(target, sourcePath)]),
-    );
+    const resolutions: Record<string, FlowmarkWikilinkResolution> = {};
+    for (const link of extractASTNodes(ast, "ZettelkastenLink") as ZettelkastenLink[]) {
+      const { target } = splitWikilinkTarget(link.target);
+      if (target !== "") {
+        resolutions[target] ??= this.flowmarkResolution(target, sourcePath);
+      }
+    }
+    return resolutions;
   }
 
   private async retarget({

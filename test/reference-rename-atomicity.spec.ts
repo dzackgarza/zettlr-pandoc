@@ -26,7 +26,7 @@
 // 'electron' at module scope.
 import "./headless-electron-harness.cjs";
 import type { CommitRenameOutcome } from "@dts/common/reference-rename";
-import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type {
   WorkspaceReferenceEdit,
   WorkspaceTextEdit,

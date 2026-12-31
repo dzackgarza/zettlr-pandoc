@@ -21,7 +21,7 @@
 
 import type { SaveFileResult, UnsavedDocument } from "@dts/common/documents";
 import type { WorkspaceEditProposal } from "@dts/common/workspace-edit";
-import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import {
   changedDocuments,
