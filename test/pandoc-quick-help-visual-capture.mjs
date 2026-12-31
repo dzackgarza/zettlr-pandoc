@@ -10,6 +10,17 @@ const scenes = [
   { name: "quick-help-dark-narrow-bottom", dark: true, width: 520, height: 900, bottom: true },
 ];
 
+/** Types in the filter of the help, which then shows the one row that matches. */
+async function filterHelp(page, filter) {
+  await page.locator("[data-help-filter]").fill(filter);
+  const shown = await page
+    .locator(".crossref-row:not(.crossref-header)")
+    .evaluateAll((rows) => rows.map((row) => row.textContent));
+  if (shown.length !== 1 || !shown[0].includes(filter)) {
+    throw new Error(`the filter "${filter}" shows ${JSON.stringify(shown)}`);
+  }
+}
+
 async function capture(view, spec) {
   const background = spec.dark ? "#1d2024" : "#e9eaec";
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -52,13 +63,7 @@ async function capture(view, spec) {
     throw new Error(`${spec.name} is missing required quick-reference controls or content`);
   }
   if (spec.filter !== undefined) {
-    await view.page.locator("[data-help-filter]").fill(spec.filter);
-    const shown = await view.page
-      .locator(".crossref-row:not(.crossref-header)")
-      .evaluateAll((rows) => rows.map((row) => row.textContent));
-    if (shown.length !== 1 || !shown[0].includes("tbl:")) {
-      throw new Error(`the filter "${spec.filter}" shows ${JSON.stringify(shown)}`);
-    }
+    await filterHelp(view.page, spec.filter);
   }
   if (spec.bottom === true) {
     await view.page.evaluate(() => {

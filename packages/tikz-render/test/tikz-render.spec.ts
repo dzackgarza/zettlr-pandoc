@@ -1315,7 +1315,7 @@ describe("TikZ render service (issue #14)", function () {
       );
       await writeFile(filter, declaration.replace(/4(\s*)$/, "5$1") + "\r\n");
       await assert.rejects(
-        async () => await resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
+        resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
         /protocol 5.*protocol 4/,
       );
     }
@@ -1346,7 +1346,7 @@ describe("TikZ render service (issue #14)", function () {
     const homeDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-template-home-"));
     try {
       await assert.rejects(
-        async () => await resolveTikzTemplatePath(homeDir),
+        resolveTikzTemplatePath(homeDir),
         /\.pandoc.*standalone-tikz\.tex/,
         "the preview does not silently substitute a bundled preamble when the owned template is absent",
       );
@@ -1362,7 +1362,7 @@ describe("TikZ render service (issue #14)", function () {
 
   it("fails loudly instead of substituting a bundled TikZ filter when the shared data tree is absent", async function () {
     await assert.rejects(
-      async () => await resolveTikzDataDir("", path.join(cacheDir, "home-without-pandoc")),
+      resolveTikzDataDir("", path.join(cacheDir, "home-without-pandoc")),
       /shared Pandoc data tree.*filters\/tikzcd\.lua/,
       "missing shared Pandoc machinery is a startup/configuration defect, not a cue to fork filter behavior",
     );

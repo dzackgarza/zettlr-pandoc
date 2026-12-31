@@ -371,8 +371,8 @@ export class LintService {
     this.closed = true;
     try {
       await this.lint.shutdown();
-      await this.flowmark.shutdown();
     } finally {
+      await this.flowmark.shutdown();
       for (const end of this.ends) {
         end.close();
       }
