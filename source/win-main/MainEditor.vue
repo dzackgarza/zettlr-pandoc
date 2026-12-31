@@ -1043,6 +1043,16 @@ watch(storeToRefs(workspaceStore).descriptorMap, () => {
   }
 });
 
+// The references that a document shows carry the status of their files in its
+// Project, which a change of a Project changes too.
+watch(storeToRefs(workspaceStore).projectDirectories, () => {
+  if (shownDocument.value !== null) {
+    updateReferenceEntries(shownDocument.value).catch((err) =>
+      reportError("Could not update workspace reference entries", err),
+    );
+  }
+});
+
 watch([editorConfiguration, snippets, quickTex, phraseCompletions], () => {
   if (shownDocument.value !== null) {
     giveWindowValues(shownDocument.value);
