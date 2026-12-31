@@ -21,6 +21,8 @@
 
 import type { ExternalDiagnosticAction } from "@common/diagnostics/external-linter";
 import type {
+  DocumentDiagnosticParams,
+  DocumentDiagnosticReport,
   WorkspaceDiagnosticReportPartialResult,
   WorkspaceFullDocumentDiagnosticReport,
 } from "vscode-languageserver-protocol";
@@ -28,6 +30,7 @@ import type {
 /** The identifiers of the sources of diagnostics. */
 export const DiagnosticSource = {
   flowmark: "flowmark",
+  languageTool: "language-tool",
   spelling: "spellcheck",
 } as const;
 
@@ -36,6 +39,24 @@ export interface DiagnosticData {
   /** What the editor offers for the range of the diagnostic. */
   actions?: ExternalDiagnosticAction[];
 }
+
+/** A request for the diagnostics of LanguageTool says also in which language to read the text. */
+export interface SourceDiagnosticParams extends DocumentDiagnosticParams {
+  /** A language code, or "auto" to detect the language. */
+  language?: string;
+}
+
+/** What LanguageTool says of a text beside its findings. */
+export interface LanguageToolReading {
+  detectedLanguage: string;
+  /** The codes of the languages that the server checks. */
+  supportedLanguages: string[];
+}
+
+export type SourceDiagnosticReport = DocumentDiagnosticReport & {
+  /** With the diagnostics of LanguageTool, while the author has it switched on. */
+  languageTool?: LanguageToolReading;
+};
 
 /** The `data` of a diagnostic of the lint in a report about the workspace. */
 export interface LintProblemData {

@@ -11,7 +11,6 @@ import {
   languageToolCommand,
   languageToolContext,
   languageToolLintConfig,
-  languageToolRunFailed,
   languageToolRunFinished,
   languageToolRunStarted,
   languageToolState,
@@ -30,7 +29,7 @@ export function registerMarkdownDiagnosticPlugin(plugin: AnyDiagnosticPlugin): v
   MARKDOWN_DIAGNOSTIC_PLUGINS.set(id, plugin);
 }
 
-for (const source of Object.values(DiagnosticSource)) {
+for (const source of [DiagnosticSource.flowmark, DiagnosticSource.spelling]) {
   registerMarkdownDiagnosticPlugin({
     provider: languageServerDiagnosticProvider(source),
     context: (view) => ({ document: view.state.facet(languageDocument)() }),
@@ -42,7 +41,6 @@ registerMarkdownDiagnosticPlugin({
   context: languageToolContext,
   onStart: languageToolRunStarted,
   onResult: languageToolRunFinished,
-  onFailure: languageToolRunFailed,
   onCommand: languageToolCommand,
   config: languageToolLintConfig,
   extensions: [languageToolState, languageToolTheme],

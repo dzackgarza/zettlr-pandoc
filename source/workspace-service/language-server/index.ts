@@ -17,7 +17,12 @@
  */
 
 import { trans } from "@common/i18n-main";
-import { DiagnosticSource } from "@common/language-server/diagnostics";
+import {
+  DiagnosticSource,
+  type LanguageToolReading,
+  type SourceDiagnosticParams,
+  type SourceDiagnosticReport,
+} from "@common/language-server/diagnostics";
 import {
   DocumentReferencesRequest,
   ReferenceDefinitionRequest,
@@ -54,6 +59,7 @@ import type { Dictionaries } from "../dictionary";
 import { digest } from "../digest";
 import type { DocumentLint } from "../document-lint";
 import type { FlowmarkServer } from "../flowmark";
+import type { LanguageTool } from "../language-tool";
 import type { WorkspaceLinks } from "../links";
 import type { MainProcess } from "../main-process";
 import { PROCESS_PRIORITY } from "../process-queue";
@@ -108,7 +114,8 @@ export interface LanguageServerSources {
   rename: Pick<ReferenceRename, "preview">;
   citations: Pick<CitationReadings, "known" | "read">;
   bibliographies: Pick<DocumentBibliographies, "worksOf">;
-  dictionaries: Pick<Dictionaries, "check">;
+  dictionaries: Pick<Dictionaries, "check" | "onChanged">;
+  languageTool: Pick<LanguageTool, "check">;
   flowmark: Pick<FlowmarkServer, "format">;
   lint: Pick<
     DocumentLint,
@@ -137,12 +144,10 @@ export class LanguageServer {
   constructor(private readonly sources: LanguageServerSources) {
     this.tex = new TexCompletion(async () => await sources.lint.texCommandVocabulary());
     sources.lint.onOutdated((documentPaths) => {
-      for (const { connection, documents } of this.clients) {
-        if (documentPaths?.some((documentPath) => documents.texts.has(documentPath)) !== false) {
-          // A client that goes meanwhile asks for nothing any more.
-          connection.languages.diagnostics.refresh().catch(() => {});
-        }
-      }
+      this.refreshDiagnostics(documentPaths);
+    });
+    sources.dictionaries.onChanged(() => {
+      this.refreshDiagnostics();
     });
     sources.links.onNamesChanged(() => {
       for (const { links } of this.clients) {
@@ -161,7 +166,20 @@ export class LanguageServer {
           client.references.refresh();
         }
       }
+      if (option === undefined || option.startsWith("editor.lint.languageTool")) {
+        this.refreshDiagnostics();
+      }
     });
+  }
+
+  /** Has the clients ask again for the diagnostics of these documents, or of each one. */
+  private refreshDiagnostics(documentPaths: readonly string[] | null = null): void {
+    for (const { connection, documents } of this.clients) {
+      if (documentPaths?.some((documentPath) => documents.texts.has(documentPath)) !== false) {
+        // A client that goes meanwhile asks for nothing any more.
+        connection.languages.diagnostics.refresh().catch(() => {});
+      }
+    }
   }
 
   /** Serves one client until its end of the port closes. */
@@ -229,19 +247,16 @@ export class LanguageServer {
         : countAll(document.ast(this.linkFormat), config.get("appLang"));
     });
     connection.languages.diagnostics.on(
-      async ({ textDocument, identifier, previousResultId }, token) => {
-        const document = await markdown(textDocument);
-        const items =
+      async (params: SourceDiagnosticParams, token): Promise<SourceDiagnosticReport> => {
+        const document = await markdown(params.textDocument);
+        const found =
           document === null
-            ? []
-            : await this.diagnostics(identifier, document, previousResultId !== undefined, {
-                token,
-                gone: gone.signal,
-              });
-        const resultId = digest(items);
-        return resultId === previousResultId
+            ? { items: [] }
+            : await this.diagnostics(params, document, { token, gone: gone.signal });
+        const resultId = digest(found);
+        return resultId === params.previousResultId
           ? { kind: DocumentDiagnosticReportKind.Unchanged, resultId }
-          : { kind: DocumentDiagnosticReportKind.Full, resultId, items };
+          : { kind: DocumentDiagnosticReportKind.Full, resultId, ...found };
       },
     );
     connection.languages.diagnostics.onWorkspace(
@@ -339,33 +354,47 @@ export class LanguageServer {
 
   /** What one source of diagnostics finds in a document. */
   private async diagnostics(
-    source: string | undefined,
+    { identifier, language = "auto", previousResultId }: SourceDiagnosticParams,
     document: TextDocument,
-    again: boolean,
     request: { token: CancellationToken; gone: AbortSignal },
-  ): Promise<Diagnostic[]> {
-    switch (source) {
+  ): Promise<{ items: Diagnostic[]; languageTool?: LanguageToolReading }> {
+    const documentPath = pathOfFileUri(document.uri);
+    switch (identifier) {
       case DiagnosticSource.spelling:
-        return this.spelling(document);
+        return { items: this.spelling(document) };
+      case DiagnosticSource.languageTool: {
+        const { diagnostics, reading } = await cancellable(
+          request,
+          async (signal) =>
+            await this.sources.languageTool.check(documentPath, document.text, language, signal),
+        );
+        return { items: diagnostics, languageTool: reading };
+      }
       case DiagnosticSource.flowmark: {
-        const documentPath = pathOfFileUri(document.uri);
         const priority =
           this.sources.texts.lastChanged === documentPath
             ? PROCESS_PRIORITY.edited
             : PROCESS_PRIORITY.visible;
         const text = document.text.toString();
-        return lintDiagnostics(
-          await cancellable(
-            request,
-            async (signal) =>
-              await this.sources.lint.diagnostics(documentPath, text, { priority, again, signal }),
+        const again = previousResultId !== undefined;
+        return {
+          items: lintDiagnostics(
+            await cancellable(
+              request,
+              async (signal) =>
+                await this.sources.lint.diagnostics(documentPath, text, {
+                  priority,
+                  again,
+                  signal,
+                }),
+            ),
           ),
-        );
+        };
       }
       default:
         throw new ResponseError(
           ErrorCodes.InvalidParams,
-          `There are no diagnostics with the identifier ${source}.`,
+          `There are no diagnostics with the identifier ${identifier}.`,
         );
     }
   }

@@ -109,10 +109,10 @@
   (`countAll`).
 - **The findings are `textDocument/diagnostic`** (pull diagnostics), one
   request for each source, which the `identifier` names
-  (`source/common/language-server/diagnostics.ts`): `spellcheck` and
-  `flowmark`. The client has no dynamic registration, so both sides read the
-  sources from that file. In the editor each source is one linter, all of the
-  same provider (`common/diagnostics/providers/language-server.ts`):
+  (`source/common/language-server/diagnostics.ts`): `spellcheck`,
+  `flowmark` and `language-tool`. The client has no dynamic registration, so both sides read the
+  sources from that file. In the editor each source is one linter
+  (`common/diagnostics/providers/language-server.ts` and `language-tool.ts`):
   CodeMirror runs it when the document shows and after each pause. The edits
   that repair a finding are in its `data`.
   - *Spelling.* The server finds the words in the text of the document
@@ -122,10 +122,16 @@
   - *Flowmark.* `DocumentLint` answers from its kept result or from a run of
     `flowmark-server` (`language-server/lint-diagnostics.ts`). A failed lint
     is one finding on the document with its cause.
+  - *LanguageTool.* The server checks the text with a server of LanguageTool
+    ([Debugging entry points](debugging-entry-points.md)). The request has one more field, the
+    `language` that the author chose for the document, and the report has
+    `languageTool`, with the detected language and the languages to choose
+    from: the standard has neither. A failed check is a failed request.
   - *The end of a request.* An edit or a closed document makes the answer
     useless: the client cancels the request (`$/cancelRequest`), and a run
-    that nobody else waits for ends, in Flowmark and in Pandoc too.
-  - *A result that a change elsewhere makes outdated.* The server sends
+    that nobody else waits for ends, in Flowmark, Pandoc and LanguageTool too.
+  - *A result that a change elsewhere makes outdated*, such as a file that the
+    lint read, a dictionary or the settings of LanguageTool. The server sends
     `workspace/diagnostic/refresh`; the client asks for each open document
     again with the `resultId` that it has, and an editor lints again only
     when it gets another result.
@@ -145,7 +151,8 @@
   (`LanguageDocument.ask`); the next request follows the change that made it
   old. A command that needs exact positions (move a section, jump to a
   heading) asks at that time.
-- **Proof:** `test/language-server.spec.ts`, `test/workspace-tags.spec.ts`,
+- **Proof:** `test/language-server.spec.ts`, `test/language-tool.spec.ts`,
+  `test/workspace-tags.spec.ts`,
   `test/workspace-references.spec.ts`,
   `test/reference-rename-atomicity.spec.ts`,
   `e2e/reference-completion.spec.ts`, `e2e/reference-unsaved-text.spec.ts`,

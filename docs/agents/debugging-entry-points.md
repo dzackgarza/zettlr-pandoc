@@ -33,23 +33,18 @@
   (`source/app/util/flowmark-update.ts`). A failed update (no network, a broken
   main) keeps the installed Flowmark and stays in the task list as a failed task; it never
   stops the app. `just install-flowmark` installs the same source for CI and
-  tests. The LanguageTool plugin runs under that tool's Python
-  (`flowmarkToolPython`). The editor has no rule/linter layer of
+  tests. The editor has no rule/linter layer of
   its own: external providers implement the editor-neutral contract in
   `source/common/diagnostics/external-linter.ts`, and exactly one
   CodeMirror bridge exists at
   `source/common/modules/markdown-editor/diagnostics/external-linter-adapter.ts`.
-  A run has an `AbortSignal`: an edit ends the run of the old text, and a tab
-  that another document replaces in its pane keeps its run. Flowmark runs in
-  the workspace service (the entry below). LanguageTool runs in the main
-  process through `run-external-linter`, backed by
-  `source/app/util/external-linter-registry.ts`. Editor integration is registration-only through
+  Flowmark, the spelling and LanguageTool are sources of
+  `textDocument/diagnostic` of the app's own language server
+  ([§32](language-server.md)); an edit cancels the request about the old
+  text. Editor integration is registration-only through
   `markdown-editor/diagnostics/markdown-diagnostic-plugins.ts`.
   Provider-specific code must not call CodeMirror's `linter(...)` or define
-  editor-owned lint semantics. If a provider needs a source projection (for
-  example LanguageTool's Pandoc/math projection), that transformation belongs
-  inside the provider/plugin and must return diagnostics mapped to the original
-  source offsets. Flowmark owns the whole lint surface for Pandoc mathematics:
+  editor-owned lint semantics. Flowmark owns the whole lint surface for Pandoc mathematics:
   Markdown structure, the TeX inside math and raw TeX (commands, macros,
   packages, resources), notation, cross-references, citations and TikZ
   compiler findings. Those rules live in the Flowmark package itself
@@ -67,6 +62,29 @@
   a CodeMirror linter of its own. Macro-sensitive rules load the declared macro
   sources themselves, so the same checks run from `flowmark-lint`; do not
   precompute a GUI-owned macro inventory for linting.
+- **LanguageTool** (`source/workspace-service/language-tool/`) is a client of
+  the HTTP API of LanguageTool, as the LanguageTool extensions of other
+  editors are. The server is the one on this computer
+  (`local-server.ts`: `languagetool-server`, or else `languagetool --http`),
+  that of languagetool.org, or the one of the preferences.
+  - *The local server* starts with the first check and stays, with its rules
+    and the findings of the sentences that it checked (`cacheSize`,
+    `pipelineCaching` in `languagetool.properties` of the user data). It
+    accepts connections from this computer only. It ends when the author
+    switches LanguageTool off or chooses another server, and with the app,
+    also after a crash. An end makes the next check start another one.
+  - *Math and TeX.* `flowmark-server` divides the text into prose and markup
+    (its command `flowmark.annotatedText`), in the form of the parameter
+    `data` of `/v2/check`. LanguageTool reads the markup as the word that
+    stands for it and gives each finding as a place in the whole text, so no
+    code here maps offsets.
+  - *A check is kept with its text* (`LanguageTool.run`). Editors that show
+    one text, and a word that enters the user dictionary, cause no second
+    check. An answer that failed is not kept.
+  - *A check that did not run* shows its cause in the status bar of the
+    editor and gives the document no mark.
+  - *Proof:* `test/language-tool.spec.ts`, with the installed LanguageTool
+    and with a server that has the same API and fixed findings.
 - **Lint tooltip and a late linter:** the linters of the editor (Flowmark,
   spellcheck, LanguageTool) answer one run at different times. CodeMirror
   does not wait for a late one: 200 ms after an answer it sets the

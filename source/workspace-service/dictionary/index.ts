@@ -52,6 +52,7 @@ export class Dictionaries implements ServiceProvider {
   private _cachedAutocorrect: string[];
   /** The results of the checks since the dictionaries changed last. */
   private readonly _checkedTerms = new Map<string, boolean>();
+  private readonly _changeListeners: Array<() => void> = [];
   private _reloadWanted: boolean;
   private _reloadLock: boolean;
   /** Base words obtained from the currently selected Hunspell dictionaries. */
@@ -329,9 +330,16 @@ export class Dictionaries implements ServiceProvider {
     this._checkedTerms.clear();
   }
 
-  /** The check of a term can have another result now. */
+  /** Listens for each change after which the check of a term can have another result. */
+  onChanged(listener: () => void): void {
+    this._changeListeners.push(listener);
+  }
+
   private dictionariesChanged(): void {
     this._checkedTerms.clear();
+    for (const listener of this._changeListeners) {
+      listener();
+    }
     this._service.broadcast("dictionary-provider", { command: "invalidate-dict" });
   }
 
@@ -502,6 +510,11 @@ export class Dictionaries implements ServiceProvider {
     if (this._unwrittenChanges) {
       return await this.persistUserDictionary();
     }
+  }
+
+  /** Whether the author added this word to the user dictionary. */
+  isUserWord(term: string): boolean {
+    return this._userDictionary.includes(term);
   }
 
   /**

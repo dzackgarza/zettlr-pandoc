@@ -18,7 +18,6 @@
  */
 
 import { describeOutcome, runProcess } from "@dzack/external-process/run-process";
-import { existsSync } from "fs";
 import path from "path";
 import { z } from "zod";
 
@@ -28,23 +27,7 @@ export type FlowmarkProcessResult =
   | { ok: true; stdout: string; stderr: string }
   | { ok: false; kind: FlowmarkProcessFailureKind; message: string };
 
-/** Locate a packaged/development external-linter process plugin. */
-export function externalLinterPluginPath(filename: string): string {
-  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-  if (resourcesPath !== undefined) {
-    const packaged = path.join(resourcesPath, "linter-plugins", filename);
-    if (existsSync(packaged)) {
-      return packaged;
-    }
-  }
-  return path.resolve("linter-plugins", filename);
-}
-
-/**
- * The Python interpreter of the installed `flowmark` uv tool. A process
- * plugin that imports Flowmark (LanguageTool's) runs under it, so it sees the
- * same Flowmark as the `flowmark-server` command.
- */
+/** The Python interpreter of the installed `flowmark` uv tool, which knows its version. */
 export async function flowmarkToolPython(): Promise<string> {
   toolPython ??= locateToolPython();
   try {
@@ -129,11 +112,8 @@ export async function flowmarkInstallIdentity(): Promise<string> {
 export interface FlowmarkProcessOptions {
   command: string;
   argv: string[];
-  input?: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs: number;
-  /** An abort stops the process; the promise then rejects with the reason. */
-  signal?: AbortSignal;
 }
 
 /**
@@ -151,10 +131,8 @@ export async function runFlowmarkProcess(
     command: options.command,
     args: options.argv,
     env: options.env ?? process.env,
-    input: options.input,
     timeLimitMs: options.timeoutMs,
     waitForGroup: false,
-    signal: options.signal,
   });
   switch (outcome.ended) {
     case "exit":

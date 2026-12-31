@@ -22,7 +22,13 @@ import { LSPPlugin, Workspace, type WorkspaceFile } from "@codemirror/lsp-client
 import { ChangeSet, type Text, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { ExternalDiagnostic } from "@common/diagnostics/external-linter";
-import type { DiagnosticData } from "@common/language-server/diagnostics";
+import {
+  type DiagnosticData,
+  DiagnosticSource,
+  type LanguageToolReading,
+  type SourceDiagnosticParams,
+  type SourceDiagnosticReport,
+} from "@common/language-server/diagnostics";
 import {
   type CitationReading,
   type DocumentReferences,
@@ -48,8 +54,6 @@ import {
   type CompletionParams,
   type Diagnostic,
   DiagnosticSeverity,
-  type DocumentDiagnosticParams,
-  type DocumentDiagnosticReport,
   DocumentDiagnosticReportKind,
   DocumentDiagnosticRequest,
   type DocumentFormattingParams,
@@ -174,13 +178,22 @@ export interface EditorReferences extends ShownReferences {
   citationError?: string;
 }
 
+/** What a source of the server finds wrong in a text. */
+interface SourceDiagnostics {
+  diagnostics: ExternalDiagnostic[];
+  /** Beside the diagnostics of LanguageTool, while the author has it switched on. */
+  reading?: LanguageToolReading;
+}
+
 /** The last answer of the server about the diagnostics of one source. */
 interface DiagnosticsAnswer {
   /** The text that the answer is about. */
   text: Text;
+  /** The language that the request named, if it named one. */
+  language: string | undefined;
   /** Absent for a failure. */
   resultId?: string;
-  outcome: { diagnostics: ExternalDiagnostic[] } | { failure: unknown };
+  outcome: SourceDiagnostics | { failure: unknown };
   /** The server gave this answer after a refresh, and the editor has not read it. */
   unread: boolean;
 }
@@ -301,9 +314,25 @@ export class LanguageDocument {
 
   /** What one source of the server finds wrong in the text. */
   async diagnostics(source: string): Promise<ExternalDiagnostic[] | undefined> {
-    const last = this.answers.get(source);
-    const answer =
-      last?.unread === true && last.text === this.text ? last : await this.pullDiagnostics(source);
+    return (await this.readDiagnostics(source))?.diagnostics;
+  }
+
+  /**
+   * What LanguageTool finds wrong in the text.
+   *
+   * @param  {string}  language  A language code, or "auto" to detect the language
+   */
+  async languageTool(language: string): Promise<SourceDiagnostics | undefined> {
+    return await this.readDiagnostics(DiagnosticSource.languageTool, language);
+  }
+
+  /** The answer after a refresh, or else a new one. */
+  private async readDiagnostics(
+    source: string,
+    language?: string,
+  ): Promise<SourceDiagnostics | undefined> {
+    const last = this.answerTo(source, language);
+    const answer = last?.unread === true ? last : await this.pullDiagnostics(source, language);
     if (answer === undefined) {
       return undefined;
     }
@@ -311,40 +340,48 @@ export class LanguageDocument {
     if ("failure" in answer.outcome) {
       throw answer.outcome.failure;
     }
-    return answer.outcome.diagnostics;
+    return answer.outcome;
+  }
+
+  /** The last answer, if it is one to this question about the present text. */
+  private answerTo(source: string, language: string | undefined): DiagnosticsAnswer | undefined {
+    const last = this.answers.get(source);
+    return last?.text === this.text && last.language === language ? last : undefined;
   }
 
   /** Asks for the diagnostics of one source, and keeps the answer. */
-  private async pullDiagnostics(source: string): Promise<DiagnosticsAnswer | undefined> {
+  private async pullDiagnostics(
+    source: string,
+    language: string | undefined,
+  ): Promise<DiagnosticsAnswer | undefined> {
     const { text } = this;
-    const last = this.answers.get(source);
-    const previousResultId = last?.text === text ? last.resultId : undefined;
-    const parameters: Omit<DocumentDiagnosticParams, "textDocument"> = {
+    const parameters: Omit<SourceDiagnosticParams, "textDocument"> = {
       identifier: source,
-      previousResultId,
+      previousResultId: this.answerTo(source, language)?.resultId,
+      language,
     };
     let answer: DiagnosticsAnswer;
     try {
-      const report = await this.ask<DocumentDiagnosticReport>(
+      const report = await this.ask<SourceDiagnosticReport>(
         DocumentDiagnosticRequest.method,
         parameters,
       );
       if (report === undefined) {
         return undefined;
       }
-      const present = this.answers.get(source);
-      if (present?.text === text && present.resultId === report.resultId) {
+      const present = this.answerTo(source, language);
+      if (present?.resultId === report.resultId) {
         return present;
       }
       if (report.kind === DocumentDiagnosticReportKind.Unchanged) {
         // Another request got a newer answer meanwhile.
         return present;
       }
-      const { resultId, items } = report;
+      const { resultId, items, languageTool: reading } = report;
       const diagnostics = items.map((item) => this.externalDiagnostic(item));
-      answer = { text, resultId, outcome: { diagnostics }, unread: false };
+      answer = { text, language, resultId, outcome: { diagnostics, reading }, unread: false };
     } catch (failure) {
-      answer = { text, outcome: { failure }, unread: false };
+      answer = { text, language, outcome: { failure }, unread: false };
     }
     this.answers.set(source, answer);
     return answer;
@@ -378,7 +415,7 @@ export class LanguageDocument {
         if (before.text !== this.text) {
           return false; // The editor asks for the diagnostics of its new text.
         }
-        const after = await this.pullDiagnostics(source);
+        const after = await this.pullDiagnostics(source, before.language);
         if (after === undefined || after === before || after.unread) {
           return false;
         }

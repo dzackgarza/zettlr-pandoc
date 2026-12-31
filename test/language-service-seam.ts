@@ -23,12 +23,14 @@ import type { DirDescriptor, FSALEventPayload, MDFileDescriptor } from "@dts/com
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import path from "path";
 import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
+import type { Dictionaries } from "source/workspace-service/dictionary";
 import { FlowmarkServer } from "source/workspace-service/flowmark";
 import {
   LanguageServer,
   type LanguageServerSources,
 } from "source/workspace-service/language-server";
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
+import { LanguageTool } from "source/workspace-service/language-tool";
 import { WorkspaceLinks } from "source/workspace-service/links";
 import { createProcessQueue } from "source/workspace-service/process-queue";
 import { WorkspaceReferences } from "source/workspace-service/references";
@@ -201,11 +203,41 @@ interface OtherOwners {
   works?: CSLItem[];
 }
 
+/** Dictionaries that have each word except the ones that a test names. */
+class TestDictionaries implements Pick<Dictionaries, "check" | "isUserWord" | "onChanged"> {
+  private readonly userWords = new Set<string>();
+  private readonly listeners: Array<() => void> = [];
+
+  constructor(private readonly unknownWords: readonly string[]) {}
+
+  check(word: string): boolean {
+    return this.isUserWord(word) || !this.unknownWords.includes(word);
+  }
+
+  isUserWord(word: string): boolean {
+    return this.userWords.has(word);
+  }
+
+  onChanged(listener: () => void): void {
+    this.listeners.push(listener);
+  }
+
+  /** The author adds a word to the user dictionary. */
+  add(word: string): void {
+    this.userWords.add(word);
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+}
+
 /** One process of the workspace service, as far as its language server goes. */
 export class LanguageService {
   readonly texts = new DocumentTexts();
   /** Its process starts with the first request that needs it. */
   readonly flowmark = new FlowmarkServer(process.env);
+  readonly dictionaries: TestDictionaries;
+  readonly languageTool: LanguageTool;
   readonly references: WorkspaceReferences;
   /** The ends of the ports that the process holds, one for each client. */
   readonly ends: PortEnd[] = [];
@@ -225,6 +257,12 @@ export class LanguageService {
   ) {
     const registry = new ServiceRegistry();
     this.references = new WorkspaceReferences(indexed, this.texts, config);
+    this.dictionaries = new TestDictionaries(unknownWords);
+    this.languageTool = LanguageTool.forUser(
+      { config, flowmark: this.flowmark, dictionaries: this.dictionaries },
+      userData,
+      process.env,
+    );
     this.server = new LanguageServer({
       main: {
         error: (message, cause) => {
@@ -246,7 +284,8 @@ export class LanguageService {
       rename: new ReferenceRename(indexed, this.texts, this.references, config, registry),
       citations: new CitationReadings(createProcessQueue()),
       bibliographies: { worksOf: async () => works },
-      dictionaries: { check: (word) => !unknownWords.includes(word) },
+      dictionaries: this.dictionaries,
+      languageTool: this.languageTool,
       lint: { ...NO_LINT, texCommandVocabulary: texVocabulary },
     });
   }

@@ -13,9 +13,13 @@
   used. `describeOutcome` gives the sentence; `requireExit` and
   `requireSuccess` throw it for a caller whose work stops there.
 - **A server is not a run.** `startProcess` starts a program that runs until
-  it is stopped and gives the caller its streams: `flowmark-server`, which the
-  workspace service talks to (`source/workspace-service/flowmark`). It has no
-  time limit; a request has one. The exit of the app stops it.
+  it is stopped and gives the caller its streams: `flowmark-server`
+  (`source/workspace-service/flowmark`) and the server of LanguageTool
+  (`source/workspace-service/language-tool`), which the workspace service
+  talks to. It has no time limit; a request has one. The exit of the app stops
+  it. After a crash nothing stops it: a server ends by itself when its
+  standard input ends, as `flowmark-server` does. A server that does not read
+  its input gets a shell that waits for that end (`local-server.ts`).
 - **The callers.** The TikZ render, the installation of Flowmark, Pandoc of the export, the
   import and the citation reader (`runPandoc`, `pandoc-citations.ts`),
   `latexpand`, the PDF recipe, the shell commands of the author

@@ -157,15 +157,13 @@ module.exports = {
     },
     // On macOS, we need to provide the app icon so that it gets copied into the
     // resources directory.
-    extraResource: [
-      path.join(__dirname, "linter-plugins"),
-      ...(process.platform === "darwin"
+    extraResource:
+      process.platform === "darwin"
         ? [
             "resources/icons/icon.code.icns",
             "resources/icons/Assets.car", // Contains the new Liquid Glass app icon
           ]
-        : []),
-    ],
+        : [],
   },
   plugins: [
     {

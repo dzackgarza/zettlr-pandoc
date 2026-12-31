@@ -40,6 +40,7 @@ import { DocumentLint } from "./document-lint";
 import { FlowmarkServer } from "./flowmark";
 import { LanguageServer } from "./language-server";
 import { DocumentTexts } from "./language-server/document-texts";
+import { LanguageTool } from "./language-tool";
 import { WorkspaceLinks } from "./links";
 import { MainProcess } from "./main-process";
 import { createProcessQueue } from "./process-queue";
@@ -94,6 +95,11 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     path.join(__dirname, "dict"),
   ]);
   const flowmark = new FlowmarkServer(process.env);
+  const languageTool = LanguageTool.forUser(
+    { config, flowmark, dictionaries },
+    userData,
+    process.env,
+  );
   const figures = new TikzFigureService(
     main,
     config,
@@ -152,6 +158,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     bibliographies,
     dictionaries,
     flowmark,
+    languageTool,
     lint,
   });
   const providers: ServiceProvider[] = [
@@ -166,6 +173,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     bibliographies,
     dictionaries,
     figures,
+    languageTool,
     flowmark,
   ];
   connection.onRequest(ShutdownRequest, async () => {

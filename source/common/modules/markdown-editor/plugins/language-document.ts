@@ -22,6 +22,7 @@ export type EditorRequests = Pick<
   | "completions"
   | "diagnostics"
   | "headings"
+  | "languageTool"
   | "referenceDefinition"
   | "resolveCompletion"
   | "statistics"

@@ -2,22 +2,18 @@ import type { AppServiceContainer } from "source/app/app-service-container";
 import type { LanguageToolIgnoredRuleEntry } from "../config/get-config-template";
 import ZettlrCommand from "./zettlr-command";
 
-/** Configuration action for LanguageTool rules; lint execution uses the generic registry. */
+/** Adds a rule to the ones that LanguageTool does not apply (workspace-service/language-tool). */
 export default class AddLanguageToolIgnoreRule extends ZettlrCommand {
   constructor(app: AppServiceContainer) {
     super(app);
   }
 
   async run(_evt: string, rule: LanguageToolIgnoredRuleEntry): Promise<boolean> {
-    const allRules = this._app.config.get().editor.lint.languageTool.ignoredRules;
-    if (allRules.some((existing) => existing.id === rule.id)) {
+    const { ignoredRules } = this._app.config.get().editor.lint.languageTool;
+    if (ignoredRules.some((existing) => existing.id === rule.id)) {
       return false;
     }
-    allRules.push(rule);
-    this._app.config.set(
-      "editor.lint.languageTool.ignoredRules",
-      JSON.parse(JSON.stringify(allRules)),
-    );
+    this._app.config.set("editor.lint.languageTool.ignoredRules", [...ignoredRules, rule]);
     return true;
   }
 }

@@ -9,8 +9,8 @@
  *
  * Description:     The client of `flowmark-server`, the language server of
  *                  Flowmark. One process of it answers every lint, every
- *                  format and the question for the TeX vocabulary; it starts
- *                  with the first request. The text of a document and the
+ *                  format, the question for the TeX vocabulary and the one
+ *                  for the prose of a text; it starts with the first request. The text of a document and the
  *                  settings that Flowmark reads it with cross the protocol.
  *                  A cancelled request ends its work in the server, together
  *                  with the Pandoc process of that work.
@@ -52,6 +52,7 @@ export interface FlowmarkText {
 
 const SERVER = { command: "flowmark-server", args: ["--stdio"] };
 const TEX_VOCABULARY = "flowmark.texVocabulary";
+const ANNOTATED_TEXT = "flowmark.annotatedText";
 const NO_FILE = "untitled:document";
 
 function uriOf(documentPath: string): string {
@@ -122,6 +123,24 @@ export class FlowmarkServer implements ServiceProvider {
       );
     });
     return edits ?? [];
+  }
+
+  /**
+   * The text as LanguageTool takes it: what is prose, and what is math or raw
+   * TeX with the word that stands for it.
+   */
+  async annotatedText(
+    { path: documentPath, text }: FlowmarkText,
+    call: FlowmarkCall,
+  ): Promise<unknown> {
+    const uri = uriOf(documentPath);
+    return await this.call(call, async (flowmark, token) => {
+      const params = { command: ANNOTATED_TEXT, arguments: [uri] };
+      return await flowmark.ask({ uri, text, settings: {} }, async (server) => {
+        const answer: unknown = await server.sendRequest(ExecuteCommandRequest.type, params, token);
+        return answer;
+      });
+    });
   }
 
   /** The answer of Flowmark's command for the TeX vocabulary of the settings. */

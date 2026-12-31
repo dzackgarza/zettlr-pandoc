@@ -79,6 +79,7 @@ export class AnsweredReferences {
     return languageDocument.of(() => ({
       diagnostics: unanswered,
       headings: unanswered,
+      languageTool: unanswered,
       statistics: unanswered,
       tableOfContents: unanswered,
       completions: async (offset) => {

@@ -16,10 +16,9 @@
 
 import type PQueue from "p-queue";
 import { enqueueProcess } from "../process-queue";
+import { SharedRun } from "../shared-run";
 
-export class LintRun<T> {
-  readonly result: Promise<T>;
-  private readonly controller = new AbortController();
+export class LintRun<T> extends SharedRun<T> {
   private readonly priorities = new Map<object, number>();
   /** Gives the step that is under way another priority. */
   private reorder: (priority: number) => void = () => {};
@@ -31,15 +30,9 @@ export class LintRun<T> {
   constructor(
     private readonly queue: PQueue,
     work: (run: LintRun<T>) => Promise<T>,
-    private readonly abandon: () => void,
+    abandon: () => void,
   ) {
-    // The first request joins before the work starts.
-    this.result = Promise.resolve().then(async () => await work(this));
-    this.result.catch(() => {}); // Each request that joined hears of it.
-  }
-
-  get signal(): AbortSignal {
-    return this.controller.signal;
+    super(async () => await work(this), abandon);
   }
 
   get priority(): number {
@@ -86,27 +79,12 @@ export class LintRun<T> {
     const request = {};
     this.priorities.set(request, priority);
     this.reorder(this.priority);
-    let leave: (() => void) | undefined;
     try {
-      return await Promise.race([
-        this.result,
-        new Promise<never>((_resolve, reject) => {
-          leave = () => {
-            reject(signal?.reason);
-          };
-          signal?.addEventListener("abort", leave, { once: true });
-        }),
-      ]);
+      return await this.wait(signal);
     } finally {
-      if (leave !== undefined) {
-        signal?.removeEventListener("abort", leave);
-      }
       this.priorities.delete(request);
       if (this.priorities.size > 0) {
         this.reorder(this.priority);
-      } else if (signal?.aborted === true) {
-        this.abandon();
-        this.controller.abort(signal.reason);
       }
     }
   }

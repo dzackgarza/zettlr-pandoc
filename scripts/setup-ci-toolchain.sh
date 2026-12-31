@@ -19,8 +19,8 @@ readonly crossref_sha256='afaa8867ab8d908b7e5ad1b96f62eedea6a5d3e89ee14e152cd72e
 readonly pandoc_flowmark_release='flowmark-3.10.2-7'
 readonly pandoc_flowmark_sha256='7a88f04c8cb6f7476454cd7fe191a0a9d71e4d5eb66ba46b4c5b1f82b4b49355'
 readonly pandoc_config_dir="${HOME}/.pandoc"
-# The LanguageTool CLI backend of the editor's grammar checker runs
-# `languagetool --json`; the release is the one the workstation uses.
+# The editor's grammar checker runs the HTTP server of LanguageTool by the
+# name `languagetool-server`; the release is the one the workstation uses.
 readonly languagetool_version='6.6'
 readonly languagetool_sha256='53600506b399bb5ffe1e4c8dec794fd378212f14aaf38ccef9b6f89314d11631'
 
@@ -160,9 +160,9 @@ languagetool_archive="$(fetch \
   "${languagetool_sha256}" "LanguageTool-${languagetool_version}.zip")"
 readonly languagetool_archive
 sudo unzip -q "${languagetool_archive}" -d /opt
-printf '#!/bin/sh\nexec java -jar /opt/LanguageTool-%s/languagetool-commandline.jar "$@"\n' \
-  "${languagetool_version}" | sudo tee /usr/local/bin/languagetool >/dev/null
-sudo chmod 0755 /usr/local/bin/languagetool
+printf '#!/bin/sh\nexec java -cp /opt/LanguageTool-%s/languagetool-server.jar org.languagetool.server.HTTPServer "$@"\n' \
+  "${languagetool_version}" | sudo tee /usr/local/bin/languagetool-server >/dev/null
+sudo chmod 0755 /usr/local/bin/languagetool-server
 
 git clone --depth 1 https://github.com/dzackgarza/pandoc-config.git "${pandoc_config_dir}"
 
@@ -190,5 +190,5 @@ command -v context >/dev/null
 command -v biber >/dev/null
 command -v pdf2svg >/dev/null
 command -v xvfb-run >/dev/null
-languagetool --list | grep -q '^en-US '
+languagetool-server --help 2>&1 | grep -q 'HTTPServer'
 test -f "${pandoc_config_dir}/justfile"

@@ -1,9 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
-import type {
-  ExternalLinterRunRequest,
-  ExternalLinterRunResponse,
-} from "@common/diagnostics/external-linter";
 import { trans } from "@common/i18n-main";
 import { sendIPCMessage } from "@common/util/broadcast-ipc-message";
 import enumDictFiles from "@common/util/enum-dict-files";
@@ -79,7 +75,6 @@ import RenameTag from "./rename-tag";
 import RequestMove from "./request-move";
 import RootClose from "./root-close";
 import RootOpen from "./root-open";
-import RunExternalLinter from "./run-external-linter";
 import type { SaveImageFromClipboardAPI } from "./save-image-from-clipboard";
 import SaveImageFromClipboard from "./save-image-from-clipboard";
 import TikzEdit, { type TikzEditOpenRequest } from "./tikz-edit";
@@ -319,10 +314,6 @@ export type ApplicationIPCContract = {
     request: { payload: string[] };
     response: boolean;
   };
-  "run-external-linter": {
-    request: { payload: ExternalLinterRunRequest };
-    response: ExternalLinterRunResponse;
-  };
   "save-image-from-clipboard": {
     request: { payload: SaveImageFromClipboardAPI };
     response: string | undefined;
@@ -371,7 +362,6 @@ export type ApplicationPayload<K extends ApplicationCommand> =
 const CALLER_SHOWS_FAILURE: ReadonlySet<string> = new Set([
   "fetch-link-preview",
   "file-find-and-return-meta-data",
-  "run-external-linter",
 ]);
 
 export type ApplicationResponse<K extends ApplicationCommand> =
@@ -425,7 +415,6 @@ export default class CommandProvider extends ProviderContract {
     const requestMove = new RequestMove(_app);
     const rootClose = new RootClose(_app);
     const rootOpen = new RootOpen(_app);
-    const runExternalLinter = new RunExternalLinter(_app);
     const saveImageFromClipboard = new SaveImageFromClipboard(_app);
     const tikzEdit = new TikzEdit(_app);
     const tutorialOpen = new TutorialOpen(_app);
@@ -466,7 +455,6 @@ export default class CommandProvider extends ProviderContract {
       requestMove,
       rootClose,
       rootOpen,
-      runExternalLinter,
       saveImageFromClipboard,
       tikzEdit,
       tutorialOpen,
@@ -603,8 +591,6 @@ export default class CommandProvider extends ProviderContract {
       "root-open-files": async () => await rootOpen.run("root-open-files", []),
       "root-open-workspaces": async () => await rootOpen.run("root-open-workspaces", []),
       "roots-add": async (roots) => await rootOpen.run("roots-add", roots),
-      "run-external-linter": async (request) =>
-        await runExternalLinter.run("run-external-linter", request),
       "run-just-recipe": async ({ repoRoot, recipe, args }) =>
         await launchKitty(repoRoot, justRecipeCommand(repoRoot, recipe, args)),
       "save-image-from-clipboard": async (payload) =>

@@ -36,8 +36,6 @@ export interface ExternalDiagnostic {
 export interface ExternalLintRequest<Context> {
   text: string;
   context: Context;
-  /** Aborted when the editor has another text: no one reads the answer any more. */
-  signal: AbortSignal;
 }
 
 export interface ExternalLintResult<Metadata = undefined> {
@@ -50,15 +48,4 @@ export interface ExternalLinter<Context = undefined, Metadata = undefined> {
   run: (
     request: ExternalLintRequest<Context>,
   ) => Promise<ExternalLintResult<Metadata>> | ExternalLintResult<Metadata>;
-}
-
-export interface ExternalLinterRunRequest {
-  id: string;
-  text: string;
-  context?: Record<string, unknown>;
-}
-
-export interface ExternalLinterRunResponse {
-  diagnostics: ExternalDiagnostic[];
-  metadata?: Record<string, unknown>;
 }

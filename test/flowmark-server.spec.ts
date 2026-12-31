@@ -20,6 +20,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { FlowmarkFailure, FlowmarkServer } from "source/workspace-service/flowmark";
+import { parseAnnotatedText } from "source/workspace-service/language-tool/http-api";
 
 const LIMITS = { timeoutMs: 60_000 };
 const FORMATTING = { tabSize: 4, insertSpaces: true };
@@ -67,6 +68,18 @@ describe("the client of Flowmark's language server", function () {
     for (const rule of ["math/bare-operator", "math/repeated-subscript", "math/unclosed-group"]) {
       assert.ok(found.includes(rule), rule);
     }
+  });
+
+  it("divides a text into prose and markup, as a check of LanguageTool takes it", async function () {
+    const text = "A pair $(Y,C)$ of *surfaces*.\n";
+    const { annotation } = parseAnnotatedText(
+      await flowmark.annotatedText({ path: "", text }, LIMITS),
+    );
+    const parts = annotation.map((part) => ("text" in part ? part.text : part.markup));
+    assert.equal(parts.join(""), text);
+    const math = annotation.find((part) => "markup" in part && part.markup.includes("(Y,C)"));
+    assert(math !== undefined && "markup" in math);
+    assert.notEqual(math.interpretAs ?? "", "", "a word stands for the formula");
   });
 
   it("resolves the files that a document names from its folder", async function () {

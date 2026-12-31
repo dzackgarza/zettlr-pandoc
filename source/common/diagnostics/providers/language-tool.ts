@@ -1,17 +1,26 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        languageToolDiagnosticProvider
+ * CVM-Role:        Utility
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     The findings of LanguageTool in the document of an editor,
+ *                  from the language server.
+ *
+ * END HEADER
+ */
+
 import type { ExternalLinter } from "@common/diagnostics/external-linter";
-import { ipcExternalLinter } from "@common/diagnostics/providers/ipc";
-import { workspaceService } from "@common/modules/workspace-service";
-import { reportError } from "@common/util/error-reporting";
-import type { LanguageToolIgnoredRuleEntry } from "@providers/config/get-config-template";
+import { DiagnosticSource } from "@common/language-server/diagnostics";
+import type { EditorRequests } from "@common/modules/markdown-editor/plugins/language-document";
 
-const userDictionary = new Set<string>();
-
-export interface LanguageToolDiagnosticContext extends Record<string, unknown> {
-  active: boolean;
+export interface LanguageToolDiagnosticContext {
+  document: Pick<EditorRequests, "languageTool"> | null;
+  /** A language code, or "auto" to detect the language. */
   language: string;
-  disabledRules: string[];
-  supportedLanguages: string[];
-  userDictionary: string[];
 }
 
 export interface LanguageToolDiagnosticMetadata {
@@ -20,38 +29,26 @@ export interface LanguageToolDiagnosticMetadata {
   lastError?: string;
 }
 
-export interface DisableLanguageToolRulePayload {
-  rule: LanguageToolIgnoredRuleEntry;
-  ruleId: string;
-}
-
-export function languageToolUserDictionary(): string[] {
-  return [...userDictionary];
-}
-
-// The window has the listener from the load of the module, so the set of its
-// IPC listeners does not change when the first check runs (#70).
-workspaceService.on("dictionary-provider", (message) => {
-  if (message.command === "invalidate-dict") {
-    refreshLanguageToolUserDictionary();
-  }
-});
-
-export function refreshLanguageToolUserDictionary(): void {
-  userDictionary.clear();
-  workspaceService
-    .invoke("dictionary-provider", { command: "get-user-dictionary" })
-    .then((dictionary: string[]) => {
-      for (const word of dictionary) {
-        userDictionary.add(word);
-      }
-    })
-    .catch((err) => reportError("Could not load the user dictionary for LanguageTool", err));
-}
-
 export const languageToolDiagnosticProvider: ExternalLinter<
   LanguageToolDiagnosticContext,
   LanguageToolDiagnosticMetadata
-> = ipcExternalLinter<LanguageToolDiagnosticContext, LanguageToolDiagnosticMetadata>(
-  "language-tool",
-);
+> = {
+  id: DiagnosticSource.languageTool,
+  async run({ context: { document, language } }) {
+    try {
+      const found = await document?.languageTool(language);
+      return {
+        diagnostics: found?.diagnostics ?? [],
+        metadata: {
+          lastDetectedLanguage: found?.reading?.detectedLanguage,
+          supportedLanguages: found?.reading?.supportedLanguages,
+        },
+      };
+    } catch (failure) {
+      // The status bar shows the cause. The document gets no mark: LanguageTool
+      // is a program that the author installs, or a server that can be offline.
+      const lastError = failure instanceof Error ? failure.message : String(failure);
+      return { diagnostics: [], metadata: { lastError } };
+    }
+  },
+};
