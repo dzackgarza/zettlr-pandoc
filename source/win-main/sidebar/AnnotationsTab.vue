@@ -190,7 +190,7 @@
           type="button"
           class="annotation-workspace-row annotation-workspace-annotation"
           v-bind:data-annotation-id="card.annotation.annotationId"
-          v-on:click="navigateAnnotation(group.documentPath, card.annotation.annotationId)"
+          @click="navigateAnnotation(group.documentPath, card.annotation.annotationId)"
         >
           <span class="annotation-ordinal">{{ card.ordinal }}</span>
           <span class="annotation-workspace-copy">
@@ -216,7 +216,7 @@
           type="button"
           class="annotation-workspace-row annotation-workspace-suggestion"
           v-bind:data-suggestion-id="suggestion.suggestionId"
-          v-on:click="navigateSuggestion(group.documentPath, suggestion.suggestionId)"
+          @click="navigateSuggestion(group.documentPath, suggestion.suggestionId)"
         >
           <cds-icon shape="wand" role="presentation"></cds-icon>
           <span class="annotation-workspace-copy">

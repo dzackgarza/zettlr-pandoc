@@ -25,7 +25,7 @@
       v-bind:card="annotationCards.get(block.control.annotationId)!"
       v-bind:now="now"
       v-bind:document-path="documentPath"
-      v-bind:review-frozen="review?.frozen === true"
+      :review-frozen="review?.frozen === true"
       v-on:close="collaborationStore.selectAnnotation(null)"
       v-on:reply="reply(block.control.annotationId, $event)"
       v-on:show-proposal="showProposal(annotationCards.get(block.control.annotationId)!)"
