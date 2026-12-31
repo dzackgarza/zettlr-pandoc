@@ -209,17 +209,7 @@ function buildFieldValue(
     let lineNumber: number;
 
     if (anchor.state === "range") {
-      // ponytail: clamp rather than defer. A broadcast can momentarily
-      // outrun this pane's own unsynced keystrokes (the collaboration
-      // service maps anchors against ITS working text, which this buffer is
-      // usually but not instantaneously equal to); an out-of-bounds range
-      // would throw out of `Decoration.mark`. Unlike a review decision, a
-      // locator carries no adjudication that must bind to exact bytes, so a
-      // clamped render for one tick until the next (already in-flight)
-      // broadcast corrects it is an acceptable simplification over
-      // replicating review's pending-session queue here.
-      const from = Math.min(anchor.from, doc.length);
-      const to = Math.min(anchor.to, doc.length);
+      const { from, to } = anchor;
       lineNumber = doc.lineAt(from).number;
       const active = annotation.annotationId === base.activeAnnotationId;
       if (from < to) {
@@ -238,7 +228,7 @@ function buildFieldValue(
         }
       }
     } else if (anchor.state === "point") {
-      lineNumber = doc.lineAt(Math.min(anchor.at, doc.length)).number;
+      lineNumber = doc.lineAt(anchor.at).number;
       if (annotation.annotationId === base.activeAnnotationId) {
         markRanges.push(activeLineDecoration.range(doc.line(lineNumber).from));
       }

@@ -91,15 +91,17 @@ async function createAnnotation(
   to: number,
   instruction: string,
 ): Promise<string> {
-  const generation = (await collaborationSessionOf(page)).annotations.generation;
+  const session = await collaborationSessionOf(page);
+  const filePath = requireInitialized(indexPath, "index.md path");
   const created: unknown = await page.evaluate(
     async (input) => await window.ipc.invoke("documents:create-annotation", input),
     {
-      path: requireInitialized(indexPath, "index.md path"),
+      path: filePath,
+      edits: { filePath, version: session.documentVersion ?? 0, updates: [] },
       from,
       to,
       instruction,
-      expectedAnnotationGeneration: generation,
+      expectedAnnotationGeneration: session.annotations.generation,
     },
   );
   assert.ok(

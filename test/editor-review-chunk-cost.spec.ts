@@ -178,8 +178,9 @@ describe("A review with many chunks", function () {
       id: "review-of-many-chunks",
       reviewGeneration: 1,
       documentPath: path,
-      workingText: doc,
-      frozenText: undefined,
+      documentVersion: 0,
+      contextLines: {},
+      frozen: false,
       suggestions,
       chunkComments: [],
     };
@@ -188,15 +189,12 @@ describe("A review with many chunks", function () {
 
     const position = farFromEachChunk(doc);
     editor.instance.dispatch({ changes: { from: position, insert: "x" } });
-    const changes = editor.instance.state.changes({ from: position, insert: "x" });
+    // The broadcast has the positions of the version before the typed
+    // character, which the authority has not confirmed.
     editor.startReviewDiffSession({
       ...review,
       reviewGeneration: 2,
-      workingText: editor.instance.state.doc.toString(),
-      suggestions: suggestions.map((suggestion) => {
-        const mapped = mapSuggestionThroughChanges(suggestion, changes);
-        return { ...suggestion, anchors: mapped.anchors, seam: mapped.seam };
-      }),
+      suggestions: suggestions.map((suggestion) => ({ ...suggestion })),
     });
     const cost = newDecorations(before, editor.instance.state);
     editor.unmount();

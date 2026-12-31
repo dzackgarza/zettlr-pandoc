@@ -36,6 +36,7 @@
 // Must be the first local import: it installs window.ipc as a side effect,
 // before the store below reads window.ipc at its own module top level.
 import "./document-collaboration-ipc-double";
+import { Text } from "@codemirror/state";
 import type {
   DocumentCollaborationSession,
   WorkspaceCollaborationListing,
@@ -105,7 +106,8 @@ function sessionFor(
   return collaborationSessionFor({
     documentId: DOCUMENT_ID,
     documentPath: DOCUMENT_PATH,
-    workingText,
+    documentVersion: authority.readDocumentVersion(DOCUMENT_ID) ?? null,
+    text: Text.of(workingText.split("\n")),
     review: service.getReview(DOCUMENT_ID),
     annotations: service.getAnnotations(DOCUMENT_ID),
   });

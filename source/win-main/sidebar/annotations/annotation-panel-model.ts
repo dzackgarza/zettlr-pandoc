@@ -18,14 +18,19 @@
  * END HEADER
  */
 
-import { Text } from "@codemirror/state";
-import type { DocumentCollaborationSession } from "@dts/common/document-collaboration";
+import type {
+  AnnotationLines,
+  DocumentCollaborationSession,
+} from "@dts/common/document-collaboration";
 import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import type {
   AnnotationAnchor,
   TextAnnotation,
 } from "@dzack/pandoc-editor/types/annotation-domain";
-import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
+import type {
+  ReviewDiffSession,
+  ReviewSuggestionView,
+} from "@dzack/pandoc-editor/types/review-diff";
 import type { ReviewFailure } from "source/app/service-providers/documents/document-collaboration-application-service";
 
 export interface AnnotationCardView {
@@ -79,51 +84,13 @@ function anchorPosition(anchor: AnnotationAnchor): number | undefined {
   return undefined;
 }
 
-export interface LineIndex {
-  lineOfPosition: (position: number) => number;
-}
-
 /**
- * Builds a single-pass line offset index for fast O(log N) line lookups.
- * Eliminates repeated multi-megabyte string splits during card derivation.
+ * The first range of a suggestion in the text. A pure deletion anchors no
+ * existing text; it lands at its seam.
  */
-export function createLineIndex(workingText: string): LineIndex {
-  const newlineOffsets: number[] = [0];
-  let idx = 0;
-  while ((idx = workingText.indexOf("\n", idx)) !== -1) {
-    newlineOffsets.push(idx + 1);
-    idx += 1;
-  }
-  const textLength = workingText.length;
-
-  return {
-    lineOfPosition(position: number): number {
-      const clamped = Math.min(Math.max(position, 0), textLength);
-      let low = 0;
-      let high = newlineOffsets.length - 1;
-      while (low <= high) {
-        const mid = (low + high) >> 1;
-        if (newlineOffsets[mid] <= clamped) {
-          low = mid + 1;
-        } else {
-          high = mid - 1;
-        }
-      }
-      return low;
-    },
-  };
-}
-
-/** The 1-based source line a document offset falls on, clamped into the text. */
-function lineOfPosition(position: number, workingText: string): number {
-  return createLineIndex(workingText).lineOfPosition(position);
-}
-
-/** The 1-based source line an anchor's position falls on, or undefined for
- *  an orphaned anchor (no position to report). */
-export function lineNumberFor(anchor: AnnotationAnchor, workingText: string): number | undefined {
-  const pos = anchorPosition(anchor);
-  return pos === undefined ? undefined : lineOfPosition(pos, workingText);
+export function suggestionRange({ anchors, seam }: ReviewSuggestionView): SourceRange {
+  const first = anchors.at(0);
+  return first === undefined ? { from: seam, to: seam } : { from: first.from, to: first.to };
 }
 
 function wordCount(text: string): number {
@@ -136,13 +103,13 @@ function wordCount(text: string): number {
  * orphaned targets — no position — trailing in creation order), and
  * ordinal-numbered in that same order. Open and resolved annotations share
  * one ordinal sequence: the number on a resolved card is the same number its
- * marker carried while it was open.
+ * marker carried while it was open. `linesOf` gives the source lines of an
+ * annotation that has a position.
  */
 export function buildAnnotationCards(
-  annotations: TextAnnotation[],
-  workingText: string,
+  annotations: readonly TextAnnotation[],
+  linesOf: (annotation: TextAnnotation) => AnnotationLines | undefined,
 ): AnnotationCardView[] {
-  const lineIndex = createLineIndex(workingText);
   const sorted = [...annotations].sort((a, b) => {
     const posA = anchorPosition(a.anchor) ?? Number.POSITIVE_INFINITY;
     const posB = anchorPosition(b.anchor) ?? Number.POSITIVE_INFINITY;
@@ -154,18 +121,14 @@ export function buildAnnotationCards(
   return sorted.map((annotation, index) => {
     const firstMessage = annotation.messages[0];
     const quotedText = annotation.anchor.quotedText;
-    const pos = anchorPosition(annotation.anchor);
-    const lineNumber = pos === undefined ? undefined : lineIndex.lineOfPosition(pos);
+    const lines = linesOf(annotation);
     return {
       annotation,
       ordinal: index + 1,
       title: deriveCardTitle(firstMessage.text),
-      lineLocator: lineNumber === undefined ? "Orphaned" : `Ln ${lineNumber}`,
-      lineNumber,
-      endLineNumber:
-        annotation.anchor.state === "range"
-          ? lineIndex.lineOfPosition(annotation.anchor.to)
-          : lineNumber,
+      lineLocator: lines === undefined ? "Orphaned" : `Ln ${lines.from}`,
+      lineNumber: lines?.from,
+      endLineNumber: lines?.to,
       wordCount: wordCount(quotedText),
       quotedText,
       instructionText: firstMessage.text,
@@ -276,35 +239,24 @@ export interface SuggestionNavigatorView {
   suggestionId: string;
   description: string;
   contextText: string;
-  /** Absent for a frozen review, whose anchors index text the file no longer holds. */
-  range: SourceRange | undefined;
 }
 
 /**
  * Workspace-sidebar projection of outstanding review work. This deliberately
  * contains no before/after diff: the editor is the one place review diffs are
  * rendered. Sidebar rows carry the review claim plus current authored source
- * context, then navigate to that exact range.
+ * context, then navigate to its current range. `contextOf` gives the source
+ * line that a suggestion starts on.
  */
-export function buildSuggestionNavigatorRows(review: ReviewDiffSession): SuggestionNavigatorView[] {
-  const doc = Text.of((review.frozenText ?? review.workingText).split("\n"));
-  return review.suggestions.map((suggestion) => {
-    // A pure insertion anchors no existing text; it lands at its seam.
-    const firstAnchor =
-      suggestion.anchors.length > 0
-        ? suggestion.anchors[0]
-        : { from: suggestion.seam, to: suggestion.seam };
-    const line = doc.lineAt(Math.min(firstAnchor.from, doc.length));
-    return {
-      suggestionId: suggestion.suggestionId,
-      description: suggestion.description,
-      contextText: doc.sliceString(line.from, line.to),
-      range:
-        review.frozenText === undefined
-          ? { from: firstAnchor.from, to: firstAnchor.to }
-          : undefined,
-    };
-  });
+export function buildSuggestionNavigatorRows(
+  suggestions: readonly ReviewSuggestionView[],
+  contextOf: (suggestion: ReviewSuggestionView) => string,
+): SuggestionNavigatorView[] {
+  return suggestions.map((suggestion) => ({
+    suggestionId: suggestion.suggestionId,
+    description: suggestion.description,
+    contextText: contextOf(suggestion),
+  }));
 }
 
 /**

@@ -761,6 +761,11 @@ describe("assembled app: the operations of the Agent API", function () {
         }
         return await window.ipc.invoke("documents:create-annotation", {
           ...input,
+          edits: {
+            filePath: input.path,
+            version: session.documentVersion ?? 0,
+            updates: [],
+          },
           expectedAnnotationGeneration: session.annotations.generation,
         });
       },

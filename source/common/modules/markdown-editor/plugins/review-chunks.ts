@@ -12,13 +12,13 @@
  *                  at the positions it was removed from, and inserted spans
  *                  highlighted in place.
  *
- *                  The field also records whether the chunks it holds were
- *                  built from the provider's latest broadcast (`synced`) or
- *                  have since been mapped through edits the provider has not
- *                  answered yet. The chunk controls (collaboration-controls.ts)
- *                  read that flag: a decision is fenced on the broadcast's
- *                  working-text hash, so a control acting on locally mapped
- *                  chunks would name text the provider does not hold.
+ *                  The field also records whether the provider has the text
+ *                  that the chunks are drawn over (`synced`), or the editor
+ *                  holds edits that the provider has not confirmed. The chunk
+ *                  controls (collaboration-controls.ts) read that flag: a
+ *                  decision names the version of the document that the editor
+ *                  has, so a control that acts before the answer would name
+ *                  another text than the author sees.
  *
  *                  A review of a long document can have thousands of chunks
  *                  (#57). A typed character and the broadcast that answers
@@ -52,6 +52,7 @@ import {
   previewSuppression,
   type SourceRange,
 } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
+import { isConfirmed } from "./document-version";
 
 export interface ReviewChunksConfig {
   suggestions: ReviewSuggestionView[];
@@ -68,17 +69,10 @@ function requireReviewChunksConfig(state: EditorState): ReviewChunksConfig {
 }
 
 /**
- * Marks the installed chunks as out of step with the provider: a broadcast
- * arrived whose working text differs from this buffer, so the chunks shown
- * are the last synced ones, mapped locally, until the buffer catches up.
- */
-export const markReviewChunksStale = StateEffect.define<null>();
-
-/**
- * A broadcast of the installed review whose working text is the document of
- * the transaction: the suggestions of the provider, in its order, over that
- * document. Each suggestion that the broadcast does not change keeps its
- * decorations and its control.
+ * A broadcast of the installed review: the suggestions of the provider, in
+ * its order, with their positions in the document of the transaction. Each
+ * suggestion that the broadcast does not change keeps its decorations and its
+ * control.
  */
 export const reviewChunksBroadcast = StateEffect.define<readonly ReviewSuggestionView[]>();
 
@@ -144,7 +138,7 @@ export class ReviewChunksFieldValue implements PreviewSuppression {
   constructor(
     readonly chunks: RangeSet<ReviewChunk>,
     readonly decorations: DecorationSet,
-    /** True while the chunks are exactly the provider's latest broadcast. */
+    /** True while the provider has the whole text of the editor. */
     readonly synced: boolean,
     /** The number of chunks. */
     readonly count: number,
@@ -295,7 +289,11 @@ function decorationsOf(doc: Text, suggestion: ReviewSuggestionView): Array<Range
   return ranges;
 }
 
-function valueOf(doc: Text, suggestions: readonly ReviewSuggestionView[]): ReviewChunksFieldValue {
+function valueOf(
+  { doc }: EditorState,
+  suggestions: readonly ReviewSuggestionView[],
+  synced: boolean,
+): ReviewChunksFieldValue {
   const entries = suggestions.map((suggestion, order) => entryOf(doc, suggestion, order));
   return new ReviewChunksFieldValue(
     RangeSet.of(
@@ -306,7 +304,7 @@ function valueOf(doc: Text, suggestions: readonly ReviewSuggestionView[]): Revie
       entries.flatMap((entry) => entry.decorations),
       true,
     ),
-    true,
+    synced,
     entries.length,
     null,
     noDelta,
@@ -365,6 +363,7 @@ function withEntries(
 function afterChanges(
   value: ReviewChunksFieldValue,
   transaction: Transaction,
+  synced: boolean,
 ): ReviewChunksFieldValue {
   const changes = transaction.changes;
   const touched: Array<{ chunk: ReviewChunk; extent: SourceRange }> = [];
@@ -404,7 +403,7 @@ function afterChanges(
     added.push(moved);
     entries.push(entryOf(doc, moved, chunk.order));
   }
-  return withEntries(value, chunks.map(changes), decorations.map(changes), entries, false, {
+  return withEntries(value, chunks.map(changes), decorations.map(changes), entries, synced, {
     removed,
     added,
   });
@@ -430,6 +429,7 @@ function afterBroadcast(
   value: ReviewChunksFieldValue,
   doc: Text,
   suggestions: readonly ReviewSuggestionView[],
+  synced: boolean,
 ): ReviewChunksFieldValue {
   const shown = new Map<
     string,
@@ -473,18 +473,20 @@ function afterBroadcast(
     suggestionId: chunk.suggestion.suggestionId,
     ...extent,
   }));
-  return withEntries(value, RangeSet.of(kept, true), decorations, entries, true, {
+  return withEntries(value, RangeSet.of(kept, true), decorations, entries, synced, {
     removed,
     added,
   });
 }
 
 const reviewChunksField = StateField.define<ReviewChunksFieldValue>({
-  create: (state) => valueOf(state.doc, requireReviewChunksConfig(state).suggestions),
+  create: (state) =>
+    valueOf(state, requireReviewChunksConfig(state).suggestions, isConfirmed(state)),
   update(value, transaction) {
     const state = transaction.state;
+    const synced = isConfirmed(state);
     if (transaction.startState.facet(reviewChunksConfig) !== state.facet(reviewChunksConfig)) {
-      return valueOf(state.doc, requireReviewChunksConfig(state).suggestions);
+      return valueOf(state, requireReviewChunksConfig(state).suggestions, synced);
     }
     const broadcast = transaction.effects
       .filter((effect) => effect.is(reviewChunksBroadcast))
@@ -492,18 +494,17 @@ const reviewChunksField = StateField.define<ReviewChunksFieldValue>({
     if (broadcast !== undefined && transaction.docChanged) {
       // The delta of a change and of a broadcast in one transaction would
       // name one chunk twice; the consumers compute each chunk again.
-      return valueOf(state.doc, broadcast.value);
+      return valueOf(state, broadcast.value, synced);
     }
     if (broadcast !== undefined) {
-      return afterBroadcast(value, state.doc, broadcast.value);
+      return afterBroadcast(value, state.doc, broadcast.value, synced);
     }
     if (transaction.docChanged) {
-      return afterChanges(value, transaction);
+      return afterChanges(value, transaction, synced);
     }
-    if (value.synced && transaction.effects.some((effect) => effect.is(markReviewChunksStale))) {
-      return withEntries(value, value.chunks, value.decorations, [], false, noDelta);
-    }
-    return value;
+    return value.synced === synced
+      ? value
+      : withEntries(value, value.chunks, value.decorations, [], synced, noDelta);
   },
   provide: (field) => [
     EditorView.decorations.from(field, (value) => value.decorations),

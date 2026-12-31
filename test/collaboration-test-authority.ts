@@ -89,6 +89,10 @@ export class DocumentAuthority implements CollaborationDocumentAuthority {
     };
   }
 
+  readDocumentVersion(documentId: string): number | undefined {
+    return documentId === this.documentId && this.open ? this.version : undefined;
+  }
+
   readWorkingText(documentId: string): string | undefined {
     return documentId === this.documentId && this.open ? this.text.toString() : undefined;
   }

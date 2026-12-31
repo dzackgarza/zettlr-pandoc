@@ -339,6 +339,11 @@ describe("the bibliography of a document", function () {
         }
         return await window.ipc.invoke("documents:create-annotation", {
           ...input,
+          edits: {
+            filePath: input.path,
+            version: session.documentVersion ?? 0,
+            updates: [],
+          },
           expectedAnnotationGeneration: session.annotations.generation,
         });
       },

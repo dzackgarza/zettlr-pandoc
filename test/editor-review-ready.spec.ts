@@ -36,8 +36,9 @@ describe("MarkdownEditor review activation at readiness", function () {
       id: "review-ready",
       reviewGeneration: 1,
       documentPath: path,
-      workingText,
-      frozenText: undefined,
+      documentVersion: 0,
+      contextLines: {},
+      frozen: false,
       suggestions: [
         {
           suggestionId: "suggestion-ready",
@@ -64,7 +65,7 @@ describe("MarkdownEditor review activation at readiness", function () {
     editor.startReviewDiffSession({
       ...review,
       reviewGeneration: 2,
-      frozenText: "the text the review was made in\n",
+      frozen: true,
     });
     assert.equal(editor.instance.dom.classList.contains("review-diff-active"), false);
     assert.equal(editor.instance.dom.querySelectorAll(".cm-changedText").length, 0);

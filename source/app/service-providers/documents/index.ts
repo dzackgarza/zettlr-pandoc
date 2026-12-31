@@ -574,7 +574,7 @@ export type DocumentManagerIPCContract = {
 
 export type DocumentManagerIPCAPI = IPCMessage<DocumentManagerIPCContract>;
 
-/** One chunk decision, fenced on the generation and working text it was formed against. */
+/** One chunk decision, fenced on the generation and the text it was formed against. */
 export type ReviewDecisionInput = {
   reviewId: string;
   chunkId: string;
@@ -627,6 +627,8 @@ export interface CreateAnnotationIpcInput {
   to: number;
   instruction: string;
   expectedAnnotationGeneration: number;
+  /** The edits of the editor in whose text the range is. */
+  edits: EditorEdits;
 }
 
 /** One more turn of an annotation thread, posted by the owner. */
@@ -651,6 +653,8 @@ export interface ReattachAnnotationIpcInput {
   from: number;
   to: number;
   expectedAnnotationGeneration: number;
+  /** The edits of the editor in whose text the range is. */
+  edits: EditorEdits;
 }
 
 /**
@@ -994,7 +998,14 @@ export default class DocumentManager
       "get-document": async (_event, { payload }) =>
         await this._reviewApplication.withDocumentLock(
           this.ensureDocumentId(payload.filePath),
-          async () => await this.getDocument(payload.filePath),
+          async () => {
+            const document = await this.getDocument(payload.filePath);
+            // An edit sends no collaboration state, so the window can hold a
+            // session from before the version that the editor starts with,
+            // and the editor has no updates to map it through.
+            this.broadcastCollaborationState(this.ensureDocumentId(payload.filePath));
+            return document;
+          },
         ),
     });
 
@@ -1061,6 +1072,7 @@ export default class DocumentManager
       if (documentId === undefined) {
         return this._annotationDocumentNotFound(input.path);
       }
+      await this.takeEditorEdits(input.edits);
       return await this.createAnnotation(
         documentId,
         "owner",
@@ -1068,6 +1080,7 @@ export default class DocumentManager
         input.to,
         input.instruction,
         input.expectedAnnotationGeneration,
+        input.edits.version + input.edits.updates.length,
       );
     });
     operations.handle("documents:add-annotation-message", async (_event, input) => {
@@ -1113,6 +1126,7 @@ export default class DocumentManager
       if (documentId === undefined) {
         return this._annotationDocumentNotFound(input.path);
       }
+      await this.takeEditorEdits(input.edits);
       return await this.reattachAnnotation(
         documentId,
         input.annotationId,
@@ -1120,6 +1134,7 @@ export default class DocumentManager
         input.from,
         input.to,
         input.expectedAnnotationGeneration,
+        input.edits.version + input.edits.updates.length,
       );
     });
     operations.handle("documents:delete-annotation", async (_event, input) => {
@@ -3730,12 +3745,11 @@ current contents from the editor somewhere else, and restart the application.`,
     const documentId = typeof mapped.documentId === "string" ? mapped.documentId : undefined;
     if (documentId !== undefined) {
       const review = this._reviewApplication.getReview(documentId);
-      const workingText = this._workingTextOf(documentId);
       if (review !== undefined) {
         if (!("reviewGeneration" in mapped)) {
           mapped.reviewGeneration = review.generation;
         }
-        if (!("unresolvedChunks" in mapped) && workingText !== undefined) {
+        if (!("unresolvedChunks" in mapped) && this.readDocumentVersion(documentId) !== undefined) {
           mapped.unresolvedChunks = this._reviewApplication.getStatus(documentId)?.unresolvedChunks;
         }
       }
@@ -4744,9 +4758,8 @@ current contents from the editor somewhere else, and restart the application.`,
         };
         this._tellAbout(doc.filePath, undefined, REMOTE_CHANGE_KEPT_CHANNEL, payload);
       }
-      // The window keeps the session that it gets for the document, and an
-      // editor shows a review only while its text is the working text of
-      // that session. The session goes out after the buffer has its text.
+      // The session names the version of the text that its positions are in,
+      // so it goes out after the buffer has its text.
       this.broadcastCollaborationState(doc.documentId);
     } catch (err) {
       // The document itself is fine — open it; the sidecar stays on disk as
@@ -4959,6 +4972,7 @@ current contents from the editor somewhere else, and restart the application.`,
     to: number,
     instruction: string,
     expectedAnnotationGeneration: number,
+    expectedDocumentVersion?: number,
   ): Promise<TextAnnotation | AnnotationFailure> {
     return this._reviewApplication.createAnnotation({
       documentId,
@@ -4967,6 +4981,7 @@ current contents from the editor somewhere else, and restart the application.`,
       to,
       instruction,
       expectedAnnotationGeneration,
+      expectedDocumentVersion,
     });
   }
 
@@ -5034,6 +5049,7 @@ current contents from the editor somewhere else, and restart the application.`,
     from: number,
     to: number,
     expectedAnnotationGeneration: number,
+    expectedDocumentVersion?: number,
   ): Promise<TextAnnotation | AnnotationFailure> {
     return this._reviewApplication.reattachAnnotation({
       documentId,
@@ -5042,6 +5058,7 @@ current contents from the editor somewhere else, and restart the application.`,
       from,
       to,
       expectedAnnotationGeneration,
+      expectedDocumentVersion,
     });
   }
 
@@ -5078,6 +5095,14 @@ current contents from the editor somewhere else, and restart the application.`,
     "getAnnotations" | "listCollaborationSidecars"
   > {
     return this._reviewApplication;
+  }
+
+  /**
+   * The version of an open document in the update protocol of the editor.
+   * Undefined when the document is not open.
+   */
+  public readDocumentVersion(documentId: string): number | undefined {
+    return this.documents.find((doc) => doc.documentId === documentId)?.currentVersion;
   }
 
   /**
@@ -5259,7 +5284,8 @@ current contents from the editor somewhere else, and restart the application.`,
     return collaborationSessionFor({
       documentId,
       documentPath: filePath,
-      workingText: document.document.toString(),
+      documentVersion: document.currentVersion,
+      text: document.document,
       review: this._reviewApplication.getReview(documentId),
       annotations: this._reviewApplication.getAnnotations(documentId),
     });
@@ -5320,7 +5346,8 @@ current contents from the editor somewhere else, and restart the application.`,
         collaborationSessionFor({
           documentId,
           documentPath: sidecar.documentPath,
-          workingText: sidecar.workingText,
+          documentVersion: null,
+          text: Text.of(sidecar.workingText.split("\n")),
           review: sidecar.review === null ? undefined : reviewFromSidecar(documentId, sidecar),
           annotations: sidecar.annotations,
         }),

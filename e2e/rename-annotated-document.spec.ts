@@ -169,6 +169,7 @@ describe("a document that carries collaboration state, after a rename", function
       async (input) => await window.ipc.invoke("documents:create-annotation", input),
       {
         path: originalPath,
+        edits: { filePath: originalPath, version: before.documentVersion ?? 0, updates: [] },
         from,
         to: from + "even unimodular".length,
         instruction: INSTRUCTION,

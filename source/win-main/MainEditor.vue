@@ -70,7 +70,6 @@
       :from="annotationComposerRequest.from"
       :to="annotationComposerRequest.to"
       :quoted-text="annotationComposerRequest.quotedText"
-      :annotation-generation="collaborationSession?.annotations.generation ?? 0"
       @saved="closeAnnotationComposer()"
       @close="closeAnnotationComposer()"
     />
@@ -1033,8 +1032,12 @@ function reattachAnnotation(annotationId: string): void {
     );
     return;
   }
+  const view = currentEditor.instance;
   collaborationStore
-    .reattachAnnotation(props.file.path, annotationId, selection.from, selection.to)
+    .reattachAnnotation(props.file.path, annotationId, () => {
+      const { from, to } = view.state.selection.main;
+      return { from, to, edits: unconfirmedEdits(view.state, props.file.path) };
+    })
     .then((result) => {
       if ("ok" in result && !result.ok) {
         showToast(result.message, "error");

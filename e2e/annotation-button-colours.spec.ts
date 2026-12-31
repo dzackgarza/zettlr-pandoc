@@ -318,6 +318,7 @@ describe("assembled app: controls of the collaboration surfaces", function () {
       {
         path: documentPath,
         ...ANNOTATED,
+        edits: { filePath: documentPath, version: 0, updates: [] },
         instruction: "Say which group acts.",
         expectedAnnotationGeneration: 0,
       },

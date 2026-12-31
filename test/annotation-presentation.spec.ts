@@ -17,6 +17,8 @@
  * END HEADER
  */
 
+import { Text } from "@codemirror/state";
+import { annotationLinesById } from "@common/util/annotation-place";
 import type {
   AnnotationMessage,
   AnnotationProposalAction,
@@ -148,7 +150,11 @@ describe("annotation-presentation", function () {
       annotationId: "point",
       anchor: { state: "point", at: 33, quotedText: "runs on", reason: "target-deleted" },
     };
-    const [spanCard, pointCard] = buildAnnotationCards([spanning, point], workingText);
+    const lines = annotationLinesById(Text.of(workingText.split("\n")), [spanning, point]);
+    const [spanCard, pointCard] = buildAnnotationCards(
+      [spanning, point],
+      ({ annotationId }) => lines[annotationId],
+    );
     assert.equal(spanCard.lineNumber, 2);
     assert.equal(spanCard.endLineNumber, 3);
     assert.equal(pointCard.lineNumber, 3);

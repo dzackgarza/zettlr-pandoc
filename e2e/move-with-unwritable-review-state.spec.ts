@@ -121,12 +121,13 @@ async function openAndAnnotate(page: Page, documentPath: string, quote: string):
     session = await readSession();
   }
   assert.ok(session !== undefined, `the provider holds a session for ${documentPath}`);
-  const from = session.workingText.indexOf(quote);
+  const from = (await readFile(documentPath, "utf8")).indexOf(quote);
   assert.ok(from >= 0, `${documentPath} holds the text to annotate`);
   const created: unknown = await page.evaluate(
     async (input) => await window.ipc.invoke("documents:create-annotation", input),
     {
       path: documentPath,
+      edits: { filePath: documentPath, version: session.documentVersion ?? 0, updates: [] },
       from,
       to: from + quote.length,
       instruction: INSTRUCTION,

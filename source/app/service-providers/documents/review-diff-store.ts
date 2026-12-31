@@ -24,6 +24,8 @@
  * END HEADER
  */
 
+import { Text } from "@codemirror/state";
+import { annotationLinesById } from "@common/util/annotation-place";
 import type { OutstandingChunk, ProposalPacket, ReviewState } from "@dts/common/agent-api";
 import type { DocumentCollaborationSession } from "@dts/common/document-collaboration";
 import type {
@@ -311,39 +313,45 @@ export function collaborationSidecar(input: {
 
 /**
  * The review half of a DocumentCollaborationSession: proposed suggestion
- * entities and their source descriptions, over the caller's working text.
- * `workingText` is a parameter rather than read off the review because the
- * review does not carry the live buffer — only the authority does.
+ * entities and their source descriptions, over the text of the document.
+ * `text` is a parameter rather than read off the review because the review
+ * does not carry the live buffer: only the authority does.
  */
-export function reviewSessionFor(
+function reviewSessionFor(
   filePath: string,
-  workingText: string,
+  documentVersion: number | null,
+  text: Text,
   review: ActiveReviewState,
 ): ReviewDiffSession {
+  const proposed = review.suggestions.filter((suggestion) => suggestion.state === "proposed");
+  const indexed = review.invalidated ? Text.of(review.frozenText.split("\n")) : text;
   return {
     id: review.reviewId,
     reviewGeneration: review.generation,
     documentPath: filePath,
-    workingText,
-    frozenText: review.invalidated ? review.frozenText : undefined,
-    suggestions: review.suggestions
-      .filter((suggestion) => suggestion.state === "proposed")
-      .map((suggestion) => {
-        const packet = review.packets.find(
-          (candidate) => candidate.packetId === suggestion.packetId,
-        );
-        if (packet === undefined) {
-          throw new Error(`Suggestion ${suggestion.suggestionId} has no packet`);
-        }
-        return {
-          suggestionId: suggestion.suggestionId,
-          removedText: suggestion.removedText,
-          anchors: suggestion.anchors.map((span) => ({ ...span })),
-          seam: suggestion.seam,
-          description: packet.description,
-          packetId: packet.packetId,
-        };
+    documentVersion,
+    frozen: review.invalidated,
+    contextLines: Object.fromEntries(
+      proposed.map((suggestion) => {
+        // A pure insertion anchors no existing text; it lands at its seam.
+        const start = suggestion.anchors.at(0)?.from ?? suggestion.seam;
+        return [suggestion.suggestionId, indexed.lineAt(Math.min(start, indexed.length)).text];
       }),
+    ),
+    suggestions: proposed.map((suggestion) => {
+      const packet = review.packets.find((candidate) => candidate.packetId === suggestion.packetId);
+      if (packet === undefined) {
+        throw new Error(`Suggestion ${suggestion.suggestionId} has no packet`);
+      }
+      return {
+        suggestionId: suggestion.suggestionId,
+        removedText: suggestion.removedText,
+        anchors: suggestion.anchors.map((span) => ({ ...span })),
+        seam: suggestion.seam,
+        description: packet.description,
+        packetId: packet.packetId,
+      };
+    }),
     chunkComments: review.chunkComments.map((note) => ({ ...note })),
   };
 }
@@ -358,20 +366,27 @@ export function reviewSessionFor(
 export function collaborationSessionFor(input: {
   documentId: string;
   documentPath: string;
-  workingText: string;
+  /** The version of the open document, null for a closed one. */
+  documentVersion: number | null;
+  /** The text that the anchors are in. The session does not carry it. */
+  text: Text;
   review: ActiveReviewState | undefined;
   annotations: AnnotationSet;
 }): DocumentCollaborationSession {
+  const { documentVersion, text } = input;
   return {
     documentId: input.documentId,
     documentPath: input.documentPath,
-    workingText: input.workingText,
-    workingSha256: sha256Text(input.workingText),
-    annotations: input.annotations,
+    documentVersion,
+    annotations: {
+      ...input.annotations,
+      documentVersion,
+      lines: annotationLinesById(text, input.annotations.items),
+    },
     review:
       input.review === undefined
         ? undefined
-        : reviewSessionFor(input.documentPath, input.workingText, input.review),
+        : reviewSessionFor(input.documentPath, documentVersion, text, input.review),
   };
 }
 
@@ -486,7 +501,7 @@ export class ReviewDiffStore {
     return [...this.reviews.values()];
   }
 
-  getStatus(documentId: string, _workingText: string): ReviewStatus | undefined {
+  getStatus(documentId: string): ReviewStatus | undefined {
     const review = this.reviews.get(documentId);
     return review === undefined ? undefined : reviewStatus(review);
   }

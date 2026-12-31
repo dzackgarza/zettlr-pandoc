@@ -190,7 +190,7 @@
           type="button"
           class="annotation-workspace-row annotation-workspace-annotation"
           v-bind:data-annotation-id="card.annotation.annotationId"
-          v-on:click="navigateAnnotation(group.documentPath, card)"
+          v-on:click="navigateAnnotation(group.documentPath, card.annotation.annotationId)"
         >
           <span class="annotation-ordinal">{{ card.ordinal }}</span>
           <span class="annotation-workspace-copy">
@@ -216,7 +216,7 @@
           type="button"
           class="annotation-workspace-row annotation-workspace-suggestion"
           v-bind:data-suggestion-id="suggestion.suggestionId"
-          v-on:click="navigate(group.documentPath, suggestion.range)"
+          v-on:click="navigateSuggestion(group.documentPath, suggestion.suggestionId)"
         >
           <cds-icon shape="wand" role="presentation"></cds-icon>
           <span class="annotation-workspace-copy">
@@ -324,7 +324,7 @@ interface WorkspaceAnnotationGroup {
   documentName: string;
   annotations: AnnotationCardView[];
   suggestions: SuggestionNavigatorView[];
-  /** The review is frozen: see ReviewDiffSession.frozenText. */
+  /** The review is frozen: see ReviewDiffSession.frozen. */
   frozen: boolean;
   /**
    * No pane of the window shows the document, and it holds text that the
@@ -449,7 +449,7 @@ const groups = computed<WorkspaceAnnotationGroup[]>(() =>
         documentName: pathBasename(session.documentPath),
         annotations,
         suggestions,
-        frozen: session.review?.frozenText !== undefined,
+        frozen: session.review?.frozen === true,
         unsaved: holdsUnshownAcceptedText(session),
         /** The open threads this document's header can bulk-resolve. */
         openCount: openAnnotationCount(session.annotations.items),
@@ -484,34 +484,29 @@ const outstandingSuggestionCount = computed(() =>
   collaborationStore.workspaceSessions.reduce(
     (count, session) =>
       count +
-      (session.review === undefined || session.review.frozenText !== undefined
+      (session.review === undefined || session.review.frozen
         ? 0
         : session.review.suggestions.length),
     0,
   ),
 );
 
-function annotationRange(card: AnnotationCardView): SourceRange | undefined {
-  const anchor = card.annotation.anchor;
-  if (anchor.state === "range") {
-    return { from: anchor.from, to: anchor.to };
-  }
-  if (anchor.state === "point") {
-    return { from: anchor.at, to: anchor.at };
-  }
-  return undefined;
+function navigate(documentPath: string): void {
+  emit("navigate", { documentPath });
 }
 
-function navigate(documentPath: string, range?: SourceRange): void {
-  emit("navigate", { documentPath, range });
+function navigateAnnotation(documentPath: string, annotationId: string): void {
+  collaborationStore.locateAnnotation(documentPath, annotationId).then(
+    (range) => emit("navigate", { documentPath, range, annotationId }),
+    (err: Error) => reportError("[AnnotationsTab] Could not locate the annotation", err),
+  );
 }
 
-function navigateAnnotation(documentPath: string, card: AnnotationCardView): void {
-  emit("navigate", {
-    documentPath,
-    range: annotationRange(card),
-    annotationId: card.annotation.annotationId,
-  });
+function navigateSuggestion(documentPath: string, suggestionId: string): void {
+  collaborationStore.locateSuggestion(documentPath, suggestionId).then(
+    (range) => emit("navigate", { documentPath, range }),
+    (err: Error) => reportError("[AnnotationsTab] Could not locate the proposed change", err),
+  );
 }
 
 /** Moves one file of collaboration state aside and says where it is. */

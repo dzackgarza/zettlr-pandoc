@@ -216,7 +216,7 @@ const sceneSession = buildSceneSession();
 const reviewedSession = buildSceneSessionWithReview();
 const frozenSession = {
   ...reviewedSession,
-  review: { ...reviewedSession.review!, frozenText: reviewedSession.workingText },
+  review: { ...reviewedSession.review!, frozen: true },
 };
 const orphanSession = buildSceneSessionWithOrphan();
 /** A state file of an earlier version in the user data directory, as the provider names it. */
@@ -522,7 +522,7 @@ async function mount(): Promise<void> {
         effects: [
           setAnnotationSessionEffect.of(session?.annotations ?? { generation: 0, items: [] }),
           reviewCompartment.reconfigure(
-            session?.review === undefined || session.review.frozenText !== undefined
+            session?.review === undefined || session.review.frozen
               ? []
               : reviewChunksExtension({ suggestions: session.review.suggestions }),
           ),
@@ -676,6 +676,7 @@ async function mount(): Promise<void> {
     await setSession({
       ...m10CapturesSession,
       annotations: {
+        ...m10CapturesSession.annotations,
         generation: m10CapturesSession.annotations.generation + 1,
         items: m10CapturesSession.annotations.items.map((annotation) => ({
           ...annotation,

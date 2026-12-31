@@ -26,6 +26,13 @@ import showToast from "@common/util/show-toast";
 import type { EditorEdits, SerializedUpdate } from "@dts/common/documents";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { configField } from "../util/configuration";
+import { confirmedChangesEffect, confirmedChangesField } from "./document-version";
+import {
+  announceShownDocument,
+  announceUpdate,
+  connectedEditors,
+  placedRecordsField,
+} from "./shown-documents";
 
 export type PullUpdateCallback = (
   filePath: string,
@@ -53,9 +60,6 @@ export function unconfirmedEdits(state: EditorState, filePath: string): EditorEd
     updates: sendableUpdates(state).map(serializeUpdate),
   };
 }
-
-/** The connected editors of this window, with the document of each. */
-const connectedEditors = new Map<EditorView, string>();
 
 /**
  * The unconfirmed edits of the editors of this window: of each editor, or of
@@ -129,6 +133,7 @@ export function hookDocumentAuthority(
             reportError(`Pushing updates failed: ${String(err.message)}`, err);
           });
         }
+        announceUpdate(filePath, update);
       }
 
       // The loop is the push loop of the CodeMirror collaboration example
@@ -223,7 +228,11 @@ export function hookDocumentAuthority(
 
         try {
           // Deserialize & apply updates
-          this.view.dispatch(receiveUpdates(this.view.state, updates.map(deserializeUpdate)));
+          const received = updates.map(deserializeUpdate);
+          const confirming = this.view.state.update({
+            effects: confirmedChangesEffect.of(received.map(({ changes }) => changes.desc)),
+          });
+          this.view.dispatch([confirming, receiveUpdates(confirming.state, received)]);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           reportError(`Pulling updates for failed (retrying): ${message}`, err);
@@ -244,14 +253,15 @@ export function hookDocumentAuthority(
         connectedEditors.delete(this.view);
         // The state goes with the editor (its tab is hidden) or is replaced (a
         // reload). No later push sends its updates, so they go now.
-        if (sendableUpdates(this.view.state).length > 0) {
-          pushUpdates(unconfirmedEdits(this.view.state, filePath)).catch((err: Error) => {
+        const lastEdits = unconfirmedEdits(this.view.state, filePath);
+        (lastEdits.updates.length > 0 ? pushUpdates(lastEdits) : Promise.resolve(true))
+          .catch((err: Error) => {
             reportError(`Pushing the last updates of ${filePath} failed: ${err.message}`, err);
-          });
-        }
+          })
+          .finally(() => announceShownDocument(filePath));
       }
     },
   );
 
-  return [collab({ startVersion }), plugin];
+  return [collab({ startVersion }), confirmedChangesField, placedRecordsField, plugin];
 }

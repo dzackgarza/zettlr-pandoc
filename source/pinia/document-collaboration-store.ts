@@ -23,6 +23,12 @@
  *                  The workspace panel also asks this store for one merged
  *                  projection spanning loaded workspace paths, including
  *                  detached sidecars supplied by DocumentManager.
+ *
+ *                  A session has no text and does not arrive again when the
+ *                  author types. For a document that this window shows, the
+ *                  current places of its annotations and its suggestions are
+ *                  those that its editor holds (plugins/shown-documents.ts);
+ *                  for each other document they are those of the session.
  *                  selectedAnnotationId names the annotation whose thread
  *                  is open in the editor; showResolved decides whether
  *                  resolved annotations render there. Mutation actions never
@@ -43,6 +49,14 @@
  * END HEADER
  */
 
+import {
+  isShownInWindow,
+  onShownDocumentChange,
+  shownAnnotations,
+  shownSuggestions,
+  shownVersion,
+} from "@common/modules/markdown-editor/plugins/shown-documents";
+import { annotationLines, annotationRange } from "@common/util/annotation-place";
 import { reportError } from "@common/util/error-reporting";
 import type {
   DocumentCollaborationSession,
@@ -50,6 +64,7 @@ import type {
   WorkspaceCollaborationListing,
 } from "@dts/common/document-collaboration";
 import { DP_EVENTS } from "@dts/common/documents";
+import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import type {
   AnnotationMessage,
   TextAnnotation,
@@ -58,6 +73,7 @@ import { defineStore } from "pinia";
 import type {
   AnnotationLifecycleIpcInput,
   BulkAnnotationIpcInput,
+  ReattachAnnotationIpcInput,
 } from "source/app/service-providers/documents";
 import type {
   AnnotationFailure,
@@ -78,6 +94,7 @@ import {
   buildAnnotationCards,
   buildSuggestionNavigatorRows,
   type SuggestionNavigatorView,
+  suggestionRange,
   unresolvedCollaborationCount,
 } from "source/win-main/sidebar/annotations/annotation-panel-model";
 import _ from "underscore";
@@ -92,6 +109,18 @@ const ipcRenderer = window.ipc;
 export type WorkspaceBulkOutcome<Result> =
   { path: string; result: Result } | { path: string; rejection: Error };
 
+/** The rows that a view derives from a session, with the revision that they show. */
+interface Derived<Item> {
+  revision: number | undefined;
+  items: Item[];
+}
+
+/** The range that the author chose for an annotation, in the text of an editor. */
+export type AnnotationPlacement = Pick<ReattachAnnotationIpcInput, "from" | "to" | "edits">;
+
+/** The time without a change after which the lists show what the editors hold. */
+const SHOWN_CHANGE_DELAY = 250;
+
 export const useDocumentCollaborationStore = defineStore("document-collaboration", () => {
   // A session is a snapshot of the main process: the store replaces it and
   // never changes it in place. The map is therefore shallow, and a reader
@@ -99,13 +128,18 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
   // proxy of each annotation that a view reads, and a change of one session
   // is then work for the readers of each session (#126).
   const sessionsByDocumentPath = shallowReactive<Record<string, DocumentCollaborationSession>>({});
-  // What the views derive from one session, built at the first request for
-  // it. The key is the session object: a new session of a document has no
-  // value here, and the value of a session goes away with the session.
-  const cardsBySession = new WeakMap<DocumentCollaborationSession, AnnotationCardView[]>();
+  // The number of times that the editors of this window changed the text or
+  // the records of a document. A reader of the places of the records follows
+  // the entry of its document.
+  const shownRevisions = shallowReactive<Record<string, number>>({});
+  // What the views derive from one session and one revision of its document,
+  // built at the first request for it. The key is the session object: a new
+  // session of a document has no value here, and the value of a session goes
+  // away with the session.
+  const cardsBySession = new WeakMap<DocumentCollaborationSession, Derived<AnnotationCardView>>();
   const suggestionRowsBySession = new WeakMap<
     DocumentCollaborationSession,
-    SuggestionNavigatorView[]
+    Derived<SuggestionNavigatorView>
   >();
   const selectedAnnotationId = ref<string | null>(null);
   const showResolved = ref(false);
@@ -139,7 +173,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
    * Makes a session the session of its document. The annotation set that
    * the store has stays the same object when the new set is equal to it:
    * each editor of the document draws its annotations again for a new set,
-   * and the broadcast of typed text carries an equal one.
+   * and a change of the review sends an equal one.
    */
   function setSession(documentPath: string, session: DocumentCollaborationSession): void {
     const shown = sessionsByDocumentPath[documentPath];
@@ -162,8 +196,8 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
   // at which the store sent it, a broadcast the time at which it arrived.
   // The newest source of a path owns the cache entry of that path. A
   // broadcast that arrives while a read is open is thus kept: the read saw
-  // that change or an older state, and each later change of an open
-  // document has a broadcast of its own.
+  // that change or an older state, and each later change of the records of an
+  // open document has a broadcast of its own.
   let sourceClock = 0;
   const newestSourceByPath = new Map<string, number>();
 
@@ -190,15 +224,42 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
         setSession(context.filePath, context.collaborationSession);
       }
     } else if (event === DP_EVENTS.CLOSE_FILE && context.filePath !== undefined) {
-      // Workspace panel state outlives editor panes. A closed workspace
-      // document keeps its last authoritative snapshot until the next
-      // workspace refresh projects its persisted sidecar.
-      if (!workspacePathSet.has(context.filePath)) {
+      // Workspace panel state outlives editor panes. The snapshot of a
+      // workspace document stays until the read of its state after the close
+      // replaces it.
+      if (workspacePathSet.has(context.filePath)) {
+        followShownDocument(context.filePath);
+      } else {
         dropSession(context.filePath);
       }
       pendingFetches.delete(context.filePath);
     }
   });
+
+  const changedDocuments = new Set<string>();
+  const applyShownChanges = _.debounce(() => {
+    for (const documentPath of changedDocuments) {
+      if (isShownInWindow(documentPath)) {
+        shownRevisions[documentPath] = (shownRevisions[documentPath] ?? 0) + 1;
+      } else if (documentPath in sessionsByDocumentPath) {
+        // The session is older than the edits of the editor that is gone.
+        refreshSession(documentPath).catch((err: Error) =>
+          reportError(
+            `[documentCollaborationStore] Could not read the collaboration session of ${documentPath}`,
+            err,
+          ),
+        );
+      }
+    }
+    changedDocuments.clear();
+  }, SHOWN_CHANGE_DELAY);
+
+  /** Brings the lists up to date with the editors of this window. */
+  function followShownDocument(documentPath: string): void {
+    changedDocuments.add(documentPath);
+    applyShownChanges();
+  }
+  onShownDocumentChange(followShownDocument);
 
   /**
    * Hydrate the cache for one document path. The first caller for a path —
@@ -294,7 +355,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
   }
 
   function isStaleAnnotationFailure(result: AnnotationFailure): boolean {
-    return result.code === "ANNOTATION_GENERATION_MISMATCH";
+    return result.code === "ANNOTATION_GENERATION_MISMATCH" || result.code === "REVISION_MISMATCH";
   }
 
   /** The one shape a bulk annotation success has no field of. */
@@ -307,8 +368,10 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
   /**
    * Optimistic annotation mutations recover internally from one stale
    * snapshot: re-read the provider-owned session, rebuild the fence, and
-   * retry once. A second refusal is a real concurrent conflict and is
-   * returned to the UI. The twin of withFreshReviewRetry above.
+   * retry once. An edit that moves an annotation makes the snapshot stale and
+   * sends no new one, so this is the ordinary path after the author typed. A
+   * second refusal is a real concurrent conflict and is returned to the UI.
+   * The twin of withFreshReviewRetry below.
    */
   async function withFreshAnnotationRetry<Response>(
     documentPath: string,
@@ -421,34 +484,111 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     return sessionsByDocumentPath[documentPath];
   }
 
-  /** The annotation cards of a document: one array for one session. */
+  /** The annotation cards of a document: one array for one session and revision. */
   function getCards(documentPath: string): AnnotationCardView[] {
     const session = sessionsByDocumentPath[documentPath];
     if (session === undefined) {
       return [];
     }
-    const built = cardsBySession.get(session);
-    if (built !== undefined) {
-      return built;
-    }
-    const cards = buildAnnotationCards(session.annotations.items, session.workingText);
-    cardsBySession.set(session, cards);
-    return cards;
+    return derivedOf(cardsBySession, session, () => {
+      const shown = shownAnnotations(documentPath, session.annotations);
+      if (shown === undefined) {
+        const { items, lines } = session.annotations;
+        return buildAnnotationCards(items, ({ annotationId }) => lines[annotationId]);
+      }
+      const { doc } = shown;
+      return buildAnnotationCards(shown.items, (annotation) => annotationLines(doc, annotation));
+    });
   }
 
-  /** The review rows of a document in the Annotations view: one array for one session. */
+  /** What `derive` made of a session at the current revision of its document. */
+  function derivedOf<Item>(
+    derivedBySession: WeakMap<DocumentCollaborationSession, Derived<Item>>,
+    session: DocumentCollaborationSession,
+    derive: () => Item[],
+  ): Item[] {
+    const revision = shownRevisions[session.documentPath];
+    const built = derivedBySession.get(session);
+    if (built !== undefined && built.revision === revision) {
+      return built.items;
+    }
+    const items = derive();
+    derivedBySession.set(session, { revision, items });
+    return items;
+  }
+
+  /** The review rows of a document in the Annotations view: one array for one session and revision. */
   function getSuggestionRows(documentPath: string): SuggestionNavigatorView[] {
     const session = sessionsByDocumentPath[documentPath];
     if (session?.review === undefined) {
       return [];
     }
-    const built = suggestionRowsBySession.get(session);
-    if (built !== undefined) {
-      return built;
+    const { review } = session;
+    return derivedOf(suggestionRowsBySession, session, () => {
+      const shown = shownSuggestions(documentPath, review);
+      return shown === undefined
+        ? buildSuggestionNavigatorRows(
+            review.suggestions,
+            ({ suggestionId }) => review.contextLines[suggestionId],
+          )
+        : buildSuggestionNavigatorRows(
+            shown.items,
+            (suggestion) => shown.doc.lineAt(suggestionRange(suggestion).from).text,
+          );
+    });
+  }
+
+  /**
+   * The session of a document whose places are those of its current text. An
+   * open document that this window does not show can have edits since its
+   * session, so its session is read again.
+   */
+  async function placedSession(
+    documentPath: string,
+  ): Promise<DocumentCollaborationSession | undefined> {
+    const session = sessionsByDocumentPath[documentPath];
+    if (
+      session !== undefined &&
+      session.documentVersion !== null &&
+      !isShownInWindow(documentPath)
+    ) {
+      await refreshSession(documentPath);
     }
-    const rows = buildSuggestionNavigatorRows(session.review);
-    suggestionRowsBySession.set(session, rows);
-    return rows;
+    return sessionsByDocumentPath[documentPath];
+  }
+
+  /** The current range of an annotation. Undefined when it has none. */
+  async function locateAnnotation(
+    documentPath: string,
+    annotationId: string,
+  ): Promise<SourceRange | undefined> {
+    const session = await placedSession(documentPath);
+    if (session === undefined) {
+      return undefined;
+    }
+    const { annotations } = session;
+    const annotation = (shownAnnotations(documentPath, annotations) ?? annotations).items.find(
+      (item) => item.annotationId === annotationId,
+    );
+    return annotation === undefined ? undefined : annotationRange(annotation);
+  }
+
+  /**
+   * The current range of a suggestion. Undefined for one of a frozen review,
+   * whose anchors index text that the file no longer holds.
+   */
+  async function locateSuggestion(
+    documentPath: string,
+    suggestionId: string,
+  ): Promise<SourceRange | undefined> {
+    const review = (await placedSession(documentPath))?.review;
+    if (review === undefined || review.frozen) {
+      return undefined;
+    }
+    const suggestion = (shownSuggestions(documentPath, review)?.items ?? review.suggestions).find(
+      (item) => item.suggestionId === suggestionId,
+    );
+    return suggestion === undefined ? undefined : suggestionRange(suggestion);
   }
 
   /** Mark one annotation active in editor locator rendering, or clear it. */
@@ -505,6 +645,25 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
   }
 
   /**
+   * Annotates a range of the text that an editor shows. `placement` reads the
+   * range and the unconfirmed edits of that editor for each attempt, since the
+   * author can type between the two.
+   */
+  async function createAnnotation(
+    documentPath: string,
+    instruction: string,
+    placement: () => AnnotationPlacement,
+  ): Promise<TextAnnotation | AnnotationFailure> {
+    return withFreshAnnotationRetry<TextAnnotation>(documentPath, async () =>
+      ipcRenderer.invoke("documents:create-annotation", {
+        ...bulkAnnotationFence(documentPath),
+        ...placement(),
+        instruction,
+      }),
+    );
+  }
+
+  /**
    * Every one of these five calls is the whole of what an owner control in
    * an annotation thread is allowed to do: ask CollaborationApplicationService, over
    * IPC, for the mutation, and hand the caller its result. None of them
@@ -518,19 +677,23 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     annotationId: string,
     text: string,
   ): Promise<AnnotationMessage | AnnotationFailure> {
-    return ipcRenderer.invoke("documents:add-annotation-message", {
-      ...annotationFence(documentPath, annotationId),
-      text,
-    });
+    return withFreshAnnotationRetry<AnnotationMessage>(documentPath, async () =>
+      ipcRenderer.invoke("documents:add-annotation-message", {
+        ...annotationFence(documentPath, annotationId),
+        text,
+      }),
+    );
   }
 
   async function resolveAnnotation(
     documentPath: string,
     annotationId: string,
   ): Promise<TextAnnotation | AnnotationFailure> {
-    return ipcRenderer.invoke(
-      "documents:resolve-annotation",
-      annotationFence(documentPath, annotationId),
+    return withFreshAnnotationRetry<TextAnnotation>(documentPath, async () =>
+      ipcRenderer.invoke(
+        "documents:resolve-annotation",
+        annotationFence(documentPath, annotationId),
+      ),
     );
   }
 
@@ -538,9 +701,11 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     documentPath: string,
     annotationId: string,
   ): Promise<TextAnnotation | AnnotationFailure> {
-    return ipcRenderer.invoke(
-      "documents:reopen-annotation",
-      annotationFence(documentPath, annotationId),
+    return withFreshAnnotationRetry<TextAnnotation>(documentPath, async () =>
+      ipcRenderer.invoke(
+        "documents:reopen-annotation",
+        annotationFence(documentPath, annotationId),
+      ),
     );
   }
 
@@ -549,25 +714,27 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     documentPath: string,
     annotationId: string,
   ): Promise<TextAnnotation | AnnotationFailure> {
-    return ipcRenderer.invoke(
-      "documents:delete-annotation",
-      annotationFence(documentPath, annotationId),
+    return withFreshAnnotationRetry<TextAnnotation>(documentPath, async () =>
+      ipcRenderer.invoke(
+        "documents:delete-annotation",
+        annotationFence(documentPath, annotationId),
+      ),
     );
   }
 
   /** S8: reattachment is a visible owner action, never a background guess —
-   *  the caller supplies the new range the owner just selected. */
+   *  the caller supplies the range that the owner selected in its editor. */
   async function reattachAnnotation(
     documentPath: string,
     annotationId: string,
-    from: number,
-    to: number,
+    placement: () => AnnotationPlacement,
   ): Promise<TextAnnotation | AnnotationFailure> {
-    return ipcRenderer.invoke("documents:reattach-annotation", {
-      ...annotationFence(documentPath, annotationId),
-      from,
-      to,
-    });
+    return withFreshAnnotationRetry<TextAnnotation>(documentPath, async () =>
+      ipcRenderer.invoke("documents:reattach-annotation", {
+        ...annotationFence(documentPath, annotationId),
+        ...placement(),
+      }),
+    );
   }
 
   /**
@@ -635,11 +802,10 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
   }
 
   /**
-   * The fence a review mutation carries: the generation and the exact working
-   * bytes of the snapshot the chunk controls rendered from. Both come out of
-   * the cached DocumentCollaborationSession, which is also what the owner is
-   * looking at — an owner keystroke on a reviewed document rebroadcasts, so
-   * this pair moves with the text rather than going stale behind it.
+   * The fence a review mutation carries: the generation of the review that
+   * the owner is looking at, and the version of the document. For a document
+   * that this window shows, that is the version that its editor has: the
+   * editor moved the chunks through each edit since the snapshot.
    *
    * A mutation with no cached review has no chunk to name, so this throws
    * instead of inventing a fence: the editor only places these controls while
@@ -653,7 +819,10 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     return {
       reviewId: session.review.id,
       expectedReviewGeneration: session.review.reviewGeneration,
-      expectedWorkingSha256: session.workingSha256,
+      expectedDocumentVersion:
+        session.documentVersion === null
+          ? null
+          : Math.max(session.documentVersion, shownVersion(documentPath) ?? 0),
     };
   }
 
@@ -738,7 +907,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
       .filter(
         (session) =>
           session.review !== undefined &&
-          session.review.frozenText === undefined &&
+          !session.review.frozen &&
           session.review.suggestions.length > 0,
       )
       .map((session) => session.documentPath);
@@ -773,7 +942,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
   }
 
   /** A review-level comment adjudicates nothing and moves no text, so it
-   *  fences on the generation alone — the working hash has no reader. */
+   *  fences on the generation alone. */
   async function addReviewComment(
     documentPath: string,
     text: string,
@@ -851,8 +1020,11 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     getSession,
     getCards,
     getSuggestionRows,
+    locateAnnotation,
+    locateSuggestion,
     selectAnnotation,
     toggleShowResolved,
+    createAnnotation,
     addAnnotationMessage,
     resolveAnnotation,
     reopenAnnotation,

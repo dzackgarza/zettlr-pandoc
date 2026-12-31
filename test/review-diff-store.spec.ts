@@ -586,7 +586,7 @@ describe("ReviewDiffStore projections", function () {
     const { review, workingText } = withReview("alpha\n", "ALPHA\n");
     const store = new ReviewDiffStore();
     store.replaceReview(DOCUMENT_ID, review);
-    const status = store.getStatus(DOCUMENT_ID, workingText)!;
+    const status = store.getStatus(DOCUMENT_ID)!;
     assert.equal(status.unresolvedChunks, 1);
     assert.ok(store.getOutstandingChunks(DOCUMENT_ID, workingText)?.length === 1);
     assert.equal(store.getReviewDiff(DOCUMENT_ID, workingText)?.includes("-alpha"), true);

@@ -4,11 +4,13 @@
  */
 
 // Installs process-wide test doubles; it must load before the modules that read them.
+import { Text } from "@codemirror/state";
 import "./document-collaboration-ipc-double";
 import "./provision-renderer-window-seams";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { textAnnotationsExtension } from "@common/modules/markdown-editor/plugins/text-annotations";
+import { annotationLinesById } from "@common/util/annotation-place";
 import { defaultDark, editorTheme } from "@dzack/pandoc-editor/theme/editor";
 import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { createPinia } from "pinia";
@@ -176,11 +178,12 @@ window.benchmarkReady = (async () => {
   const benchmarkSession = {
     documentId: "benchmark-doc",
     documentPath: BENCHMARK_PATH,
-    workingText: fullText,
-    workingSha256: "a".repeat(64),
+    documentVersion: null,
     annotations: {
       generation: 1,
       items: annotations,
+      documentVersion: null,
+      lines: annotationLinesById(Text.of(fullText.split("\n")), annotations),
     },
     review: undefined,
   };

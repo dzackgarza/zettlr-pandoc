@@ -219,9 +219,8 @@ describe("assembled app: a quit with an open review in a pane", function () {
       [
         session?.review?.id,
         session?.review?.suggestions.map((suggestion) => suggestion.removedText),
-        session?.workingText,
       ],
-      [reviewId, [REPLACED], PROPOSED],
+      [reviewId, [REPLACED]],
       "the review of the last session is open, with its proposal undecided",
     );
     assert.equal(

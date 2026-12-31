@@ -80,7 +80,7 @@ describe("CollaborationApplicationService", function () {
     });
     assert.equal(decided.ok, true);
     assert.equal(authority.readWorkingText(DOCUMENT_ID), proposed);
-    assert.equal(service.reviewStore.getStatus(DOCUMENT_ID, proposed)?.unresolvedChunks, 0);
+    assert.equal(service.reviewStore.getStatus(DOCUMENT_ID)?.unresolvedChunks, 0);
     assert.equal((await service.readSidecar(DOCUMENT_PATH))?.review?.generation, 2);
     assert.equal(emitted.at(-1)?.event, "review.resolved");
   });

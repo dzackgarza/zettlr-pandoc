@@ -122,9 +122,9 @@
  *                  touches the annotation decoration plugin or its
  *                  compartments.
  *
- *                  Save posts through documents:create-annotation
- *                  (CollaborationApplicationService's owner-only creation
- *                  pipeline); this component holds no annotation state of
+ *                  Save goes through the collaboration store to
+ *                  CollaborationApplicationService's owner-only creation
+ *                  pipeline; this component holds no annotation state of
  *                  its own beyond the draft anchor and the instruction text.
  *
  * END HEADER
@@ -133,6 +133,7 @@
 import { Compartment, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import { unconfirmedEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
@@ -145,7 +146,8 @@ import type {
   TextAnnotation,
 } from "@dzack/pandoc-editor/types/annotation-domain";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
-import type { AnnotationFailure } from "source/app/service-providers/documents/document-collaboration-application-service";
+import { useDocumentCollaborationStore } from "source/pinia";
+import type { AnnotationPlacement } from "source/pinia/document-collaboration-store";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 const MAX_INSTRUCTION_LENGTH = 500;
@@ -158,8 +160,6 @@ const props = defineProps<{
   from: number;
   to: number;
   quotedText: string;
-  /** The session's current annotationGeneration, fenced against on Save. */
-  annotationGeneration: number;
 }>();
 
 const emit = defineEmits<{
@@ -167,6 +167,7 @@ const emit = defineEmits<{
   (e: "close"): void;
 }>();
 
+const collaborationStore = useDocumentCollaborationStore();
 const instruction = ref<string>("");
 const instructionInput = ref<HTMLTextAreaElement | null>(null);
 const saving = ref<boolean>(false);
@@ -194,25 +195,31 @@ function cancel(): void {
   emit("close");
 }
 
+/** The range of the draft in the text of the editor, with the edits that made that text. */
+function currentPlacement(): AnnotationPlacement {
+  const anchor = draftAnchor.value;
+  if (anchor.state !== "range") {
+    throw new Error(trans("The selected text was deleted. Cancel and reselect to annotate."));
+  }
+  return {
+    from: anchor.from,
+    to: anchor.to,
+    edits: unconfirmedEdits(props.editorView.state, props.documentPath),
+  };
+}
+
 async function save(): Promise<void> {
   if (!canSave.value || draftAnchor.value.state !== "range") {
     return;
   }
-  const anchor = draftAnchor.value;
   saving.value = true;
   refusalMessage.value = null;
   // A rejection of the request is shown in the dialog like a refusal: the
   // author keeps the instruction and sees why nothing was saved.
-  const result = await window.ipc
-    .invoke("documents:create-annotation", {
-      path: props.documentPath,
-      from: anchor.from,
-      to: anchor.to,
-      instruction: instruction.value.trim(),
-      expectedAnnotationGeneration: props.annotationGeneration,
-    })
+  const result = await collaborationStore
+    .createAnnotation(props.documentPath, instruction.value.trim(), currentPlacement)
     .then(
-      (answer: TextAnnotation | AnnotationFailure) => answer,
+      (answer) => answer,
       (rejection: Error) => {
         reportError(rejection);
         refusalMessage.value = remoteErrorMessage(rejection);

@@ -160,6 +160,8 @@ export interface CollaborationDocumentAuthority {
   }>;
 
   readWorkingText: (documentId: string) => string | undefined;
+  /** The version of the text of an open document in the update protocol of the editor. */
+  readDocumentVersion: (documentId: string) => number | undefined;
   readDiskText: (documentPath: string) => Promise<string>;
 
   /**
@@ -209,13 +211,17 @@ export type ReviewFailure = {
  * generation it was made against cannot be checked, and an unchecked decision
  * is the tweak-before-accept race.
  *
+ * An agent names the text by its hash. A window names it by the version of
+ * the document that its editor shows; for a closed document, whose text no
+ * edit changes, it has no version to name and sends null.
+ *
  * A review comment moves no document text, so its precondition carries the
  * generation alone.
  */
-export interface ReviewMutationPrecondition {
-  expectedReviewGeneration: number;
-  expectedWorkingSha256: string;
-}
+export type ReviewMutationPrecondition = { expectedReviewGeneration: number } & (
+  | { expectedWorkingSha256: string }
+  | { expectedDocumentVersion: number | null }
+);
 
 interface CollaborationApplicationDependencies {
   authority: CollaborationDocumentAuthority;
@@ -346,7 +352,7 @@ type AnnotationMutationPrepare<Response> = (context: {
   documentPath: string;
   workingText: string;
   annotations: AnnotationSet;
-}) => AnnotationMutationPlan<Response> | AnnotationTransitionError;
+}) => AnnotationMutationPlan<Response> | AnnotationFailure;
 
 /** Every refusal of a decision on a frozen review names its recovery. */
 
@@ -365,6 +371,20 @@ function persistenceFailure(action: string, error: unknown): ReviewFailure {
       `Couldn't save the review state, so ${action} was not applied: ` +
       (error instanceof Error ? error.message : String(error)),
   };
+}
+
+/** The number of suggestions of a review that wait for a decision. */
+function proposedCount(review: ActiveReviewState | undefined): number {
+  return review?.suggestions.filter(({ state }) => state === "proposed").length ?? 0;
+}
+
+/** Whether each annotation is anchored in the same way (range, point, orphan) in both sets. */
+function sameAnchorStates(a: AnnotationSet | undefined, b: AnnotationSet | undefined): boolean {
+  return (
+    a === b ||
+    (a?.items.length === b?.items.length &&
+      a!.items.every((item, index) => item.anchor.state === b!.items[index].anchor.state))
+  );
 }
 
 /** A sidecar whose document has a review, open or frozen. */
@@ -513,8 +533,8 @@ export class CollaborationApplicationService {
   }
 
   public getStatus(documentId: string): ReviewStatus | undefined {
-    const workingText = this.deps.authority.readWorkingText(documentId);
-    return workingText === undefined ? undefined : this.reviews.getStatus(documentId, workingText);
+    const isOpen = this.deps.authority.readDocumentVersion(documentId) !== undefined;
+    return isOpen ? this.reviews.getStatus(documentId) : undefined;
   }
 
   public getReview(documentId: string): ActiveReviewState | undefined {
@@ -547,7 +567,7 @@ export class CollaborationApplicationService {
     if (documentPath === undefined || workingText === undefined) {
       return undefined;
     }
-    const status = this.reviews.getStatus(review.documentId, workingText);
+    const status = this.reviews.getStatus(review.documentId);
     if (status === undefined) {
       throw new Error(`Review ${review.reviewId} has no status for ${review.documentId}`);
     }
@@ -681,7 +701,15 @@ export class CollaborationApplicationService {
       this.deps.emit(draft.event, draft.payload);
     }
     this.scheduleBackup(documentId);
-    this.deps.authority.broadcastCollaborationState(documentId);
+    // Each window has the edit through the update protocol of the editor and
+    // moves its records through it. It is told of the records only when the
+    // edit ended one.
+    if (
+      proposedCount(nextReview) !== proposedCount(review) ||
+      !sameAnchorStates(annotationState?.annotations, nextAnnotations)
+    ) {
+      this.deps.authority.broadcastCollaborationState(documentId);
+    }
   }
 
   /** The state in memory of an open document, as `writeState` takes it. */
@@ -807,8 +835,7 @@ export class CollaborationApplicationService {
       throw new Error(`Document ${documentId} has collaboration state but is not open`);
     }
     const documentPath = review?.documentPath ?? annotationState!.documentPath;
-    const status =
-      review === undefined ? undefined : this.reviews.getStatus(documentId, workingText);
+    const status = review === undefined ? undefined : this.reviews.getStatus(documentId);
     if (review !== undefined && status === undefined) {
       throw new Error(`Review ${review.reviewId} of document ${documentId} has no status`);
     }
@@ -859,7 +886,7 @@ export class CollaborationApplicationService {
     const reviewSurvives =
       preparation.survivesSave &&
       review !== undefined &&
-      this.reviews.getStatus(preparation.documentId, preparation.workingText)!.unresolvedChunks > 0;
+      this.reviews.getStatus(preparation.documentId)!.unresolvedChunks > 0;
     const fenced =
       review === undefined || !reviewSurvives
         ? undefined
@@ -1467,32 +1494,34 @@ export class CollaborationApplicationService {
    * mismatch there names a competing decision, while a text mismatch names
    * an edit — and the reviewer needs to be told which.
    *
-   * `expectedWorkingSha256` is undefined only for a review comment, which
-   * adjudicates nothing and moves no text.
+   * Only a review comment names no text: it adjudicates nothing and moves
+   * no text.
    */
   private checkPrecondition(
     context: MutationContext,
-    precondition: { expectedReviewGeneration: number; expectedWorkingSha256?: string },
+    precondition: ReviewMutationPrecondition | { expectedReviewGeneration: number },
   ): ReviewFailure | undefined {
-    const actualSha256 = sha256Text(context.workingText);
     if (precondition.expectedReviewGeneration !== context.review.generation) {
       return {
         ok: false,
         code: "REVIEW_GENERATION_MISMATCH",
         message: "This review changed while the action was being applied. Try the action again.",
-        actual: { sha256: actualSha256 },
+        actual: { sha256: sha256Text(context.workingText) },
         reviewGeneration: context.review.generation,
       };
     }
-    if (
-      precondition.expectedWorkingSha256 !== undefined &&
-      precondition.expectedWorkingSha256 !== actualSha256
-    ) {
+    const otherText =
+      ("expectedWorkingSha256" in precondition &&
+        precondition.expectedWorkingSha256 !== sha256Text(context.workingText)) ||
+      ("expectedDocumentVersion" in precondition &&
+        precondition.expectedDocumentVersion !==
+          (this.deps.authority.readDocumentVersion(context.documentId) ?? null));
+    if (otherText) {
       return {
         ok: false,
         code: "REVISION_MISMATCH",
         message: "The document changed while the action was being applied. Try the action again.",
-        actual: { sha256: actualSha256 },
+        actual: { sha256: sha256Text(context.workingText) },
         reviewGeneration: context.review.generation,
       };
     }
@@ -2528,6 +2557,22 @@ export class CollaborationApplicationService {
     return plan.response;
   }
 
+  /** The refusal of a range that its caller took from another version of the text. */
+  private rangeInOtherText(input: {
+    documentId: string;
+    expectedDocumentVersion?: number;
+  }): AnnotationFailure | undefined {
+    const { documentId, expectedDocumentVersion } = input;
+    return expectedDocumentVersion === undefined ||
+      expectedDocumentVersion === this.deps.authority.readDocumentVersion(documentId)
+      ? undefined
+      : {
+          ok: false,
+          code: "REVISION_MISMATCH",
+          message: "The document changed while the action was being applied. Try the action again.",
+        };
+  }
+
   /** The owner comments on a stretch of the document. */
   public async createAnnotation(input: {
     documentId: string;
@@ -2536,18 +2581,23 @@ export class CollaborationApplicationService {
     to: number;
     instruction: string;
     expectedAnnotationGeneration: number;
+    /** The version of the text that the range is in, from a caller that read the text before. */
+    expectedDocumentVersion?: number;
   }): Promise<TextAnnotation | AnnotationFailure> {
-    return this.commitAnnotationMutation(input.documentId, (context) =>
-      prepareAnnotationCreation({
-        annotations: context.annotations,
-        actor: input.actor,
-        documentId: input.documentId,
-        workingText: context.workingText,
-        from: input.from,
-        to: input.to,
-        instruction: input.instruction,
-        expectedAnnotationGeneration: input.expectedAnnotationGeneration,
-      }),
+    return this.commitAnnotationMutation(
+      input.documentId,
+      (context) =>
+        this.rangeInOtherText(input) ??
+        prepareAnnotationCreation({
+          annotations: context.annotations,
+          actor: input.actor,
+          documentId: input.documentId,
+          workingText: context.workingText,
+          from: input.from,
+          to: input.to,
+          instruction: input.instruction,
+          expectedAnnotationGeneration: input.expectedAnnotationGeneration,
+        }),
     );
   }
 
@@ -2652,17 +2702,22 @@ export class CollaborationApplicationService {
     from: number;
     to: number;
     expectedAnnotationGeneration: number;
+    /** The version of the text that the range is in, from a caller that read the text before. */
+    expectedDocumentVersion?: number;
   }): Promise<TextAnnotation | AnnotationFailure> {
-    return this.commitAnnotationMutation(input.documentId, (context) =>
-      prepareAnnotationReattachment({
-        annotations: context.annotations,
-        actor: input.actor,
-        annotationId: input.annotationId,
-        from: input.from,
-        to: input.to,
-        workingText: context.workingText,
-        expectedAnnotationGeneration: input.expectedAnnotationGeneration,
-      }),
+    return this.commitAnnotationMutation(
+      input.documentId,
+      (context) =>
+        this.rangeInOtherText(input) ??
+        prepareAnnotationReattachment({
+          annotations: context.annotations,
+          actor: input.actor,
+          annotationId: input.annotationId,
+          from: input.from,
+          to: input.to,
+          workingText: context.workingText,
+          expectedAnnotationGeneration: input.expectedAnnotationGeneration,
+        }),
     );
   }
 

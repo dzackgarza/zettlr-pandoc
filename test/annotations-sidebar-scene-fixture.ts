@@ -22,8 +22,13 @@
  * END HEADER
  */
 
-import type { DocumentCollaborationSession } from "@dts/common/document-collaboration";
-import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
+import { Text } from "@codemirror/state";
+import { annotationLinesById } from "@common/util/annotation-place";
+import type {
+  DocumentCollaborationSession,
+  PlacedAnnotationSet,
+} from "@dts/common/document-collaboration";
+import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
 
 export const SCENE_DOCUMENT_ID = "doc-annotations-scene";
@@ -148,18 +153,33 @@ export function buildSceneAnnotations(): TextAnnotation[] {
   return [thread, proposal, resolved];
 }
 
+/** The version of the open scene document that every position is in. */
+export const SCENE_DOCUMENT_VERSION = 7;
+
+/** Annotations of the scene document, as the main process sends them. */
+export function placedAnnotations(annotations: AnnotationSet): PlacedAnnotationSet {
+  return {
+    ...annotations,
+    documentVersion: SCENE_DOCUMENT_VERSION,
+    lines: annotationLinesById(Text.of(SCENE_WORKING_TEXT.split("\n")), annotations.items),
+  };
+}
+
 export function buildSceneSession(): DocumentCollaborationSession {
   return {
     documentId: SCENE_DOCUMENT_ID,
     documentPath: SCENE_DOCUMENT_PATH,
-    workingText: SCENE_WORKING_TEXT,
-    workingSha256: SCENE_WORKING_SHA256,
-    annotations: { generation: 1, items: buildSceneAnnotations() },
+    documentVersion: SCENE_DOCUMENT_VERSION,
+    annotations: placedAnnotations({ generation: 1, items: buildSceneAnnotations() }),
     review: undefined,
   };
 }
 
-export const SCENE_WORKING_SHA256 = "a".repeat(64);
+/** The text of the line of the scene document that holds a position. */
+function lineAt(position: number): string {
+  return Text.of(SCENE_WORKING_TEXT.split("\n")).lineAt(position).text;
+}
+
 export const SCENE_REVIEW_ID = "review-scene";
 export const SCENE_REVIEW_GENERATION = 4;
 export const SCENE_CHUNK_TASKS_ID = "suggestion-tasks";
@@ -180,8 +200,12 @@ export function buildSceneReview(): ReviewDiffSession {
     id: SCENE_REVIEW_ID,
     reviewGeneration: SCENE_REVIEW_GENERATION,
     documentPath: SCENE_DOCUMENT_PATH,
-    workingText: SCENE_WORKING_TEXT,
-    frozenText: undefined,
+    documentVersion: SCENE_DOCUMENT_VERSION,
+    contextLines: {
+      [SCENE_CHUNK_TASKS_ID]: lineAt(tasks.from),
+      [SCENE_CHUNK_GOAL_ID]: lineAt(goal.from),
+    },
+    frozen: false,
     suggestions: [
       {
         suggestionId: SCENE_CHUNK_TASKS_ID,
@@ -325,14 +349,14 @@ export function buildSceneSessionForM10Captures(): DocumentCollaborationSession 
   const base = buildSceneSession();
   return {
     ...base,
-    annotations: {
+    annotations: placedAnnotations({
       generation: base.annotations.generation + 1,
       items: [
         ...base.annotations.items,
         buildMultiTurnAnnotation(),
         buildPartialProposalAnnotation(),
       ],
-    },
+    }),
     review: buildSceneReview(),
   };
 }
@@ -375,9 +399,9 @@ export function buildSceneSessionWithOrphan(): DocumentCollaborationSession {
   const base = buildSceneSession();
   return {
     ...base,
-    annotations: {
+    annotations: placedAnnotations({
       generation: base.annotations.generation + 1,
       items: [...base.annotations.items, buildOrphanedAnnotation()],
-    },
+    }),
   };
 }

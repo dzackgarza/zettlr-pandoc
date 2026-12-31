@@ -372,7 +372,8 @@ describe("Documents-provider quit with an open review", function () {
       await restart();
       const window = new BrowserWindow();
 
-      await provider.getDocument(reviewedPath);
+      const { content } = await provider.getDocument(reviewedPath);
+      assert.equal(content, REVIEWED_TARGET, "the document has the text of the review");
 
       const sessions = sentMessagesFor(window)
         .filter(([channel]) => channel === "documents-update")
@@ -381,9 +382,9 @@ describe("Documents-provider quit with an open review", function () {
         .map(({ context }) => context.collaborationSession);
       window.close();
       assert.deepEqual(
-        sessions.map((session) => [session?.workingText, session?.review?.suggestions.length]),
-        [[REVIEWED_TARGET, 1]],
-        "the one session that the window receives has the text of the review",
+        sessions.map((session) => session?.review?.suggestions.length),
+        [1],
+        "the one session that the window receives has the review",
       );
     });
   });

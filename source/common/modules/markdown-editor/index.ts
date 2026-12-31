@@ -26,6 +26,7 @@ import { foldEffect, foldState } from "@codemirror/language";
 import { forceLinting, setDiagnosticsEffect } from "@codemirror/lint";
 import { closeSearchPanel, openSearchPanel, searchPanelOpen } from "@codemirror/search";
 import {
+  type ChangeDesc,
   Compartment,
   EditorSelection,
   EditorState,
@@ -36,8 +37,11 @@ import {
 } from "@codemirror/state";
 // CodeMirror imports
 import { closeHoverTooltips, Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
 import type { PhraseDictionaryEntry } from "@common/util/phrase-dictionary";
+import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
 import { boundedChangesBetween } from "@common/util/text-changes";
+import type { PlacedAnnotationSet } from "@dts/common/document-collaboration";
 import { DocumentType } from "@dts/common/documents";
 import type { QuickTexCatalogue } from "@dts/common/quicktex";
 import type { EditorCommandName } from "@dts/common/shortcut-names";
@@ -96,6 +100,7 @@ import {
   type MountCollaborationControl,
 } from "./plugins/collaboration-controls";
 import { openCreateReferenceLabelEffect } from "./plugins/create-reference-label";
+import { changesSinceVersion } from "./plugins/document-version";
 import { editorMetadataFacet } from "./plugins/editor-metadata";
 import { formatDocumentEffect } from "./plugins/format-document-effect";
 import { highlightRangesEffect } from "./plugins/highlight-ranges";
@@ -112,10 +117,11 @@ import {
   reloadStateEffect,
 } from "./plugins/remote-doc";
 import {
-  markReviewChunksStale,
+  getReviewChunksState,
   reviewChunksBroadcast,
   reviewChunksExtension,
 } from "./plugins/review-chunks";
+import { placedRecordsField, recordsPlacedEffect } from "./plugins/shown-documents";
 import { countField, updateWordCountEffect } from "./plugins/statistics-fields";
 import {
   annotationChipClickedEffect,
@@ -316,8 +322,19 @@ export default class MarkdownEditor extends EventEmitter {
 
   private readonly reviewDiffCompartment: Compartment;
 
-  private activeReviewDiffSession: ReviewDiffSession | null;
-  private pendingReviewDiffSession: ReviewDiffSession | null = null;
+  /** The review and the annotations of the document, as the main process sent them. */
+  private reviewDiffSession: ReviewDiffSession | null = null;
+  private annotations: (AnnotationSet & Partial<PlacedAnnotationSet>) | null = null;
+  /** Whether one of the two names a version that the editor has not got yet. */
+  private recordsWait = false;
+  /**
+   * Whether the editor loads its document. A document that main loaded again
+   * starts at version 0, so until the load ends a version of the records can
+   * be one of another text than that of the state.
+   */
+  private documentLoads = true;
+  /** The review that already took the focus. */
+  private focusedReviewId: string | null = null;
 
   /** Holds the inline review and annotation controls once a host supplies them. */
   private readonly collaborationControlsCompartment = new Compartment();
@@ -376,7 +393,6 @@ export default class MarkdownEditor extends EventEmitter {
     };
     this.workspaceReferencesCache = null;
     this.reviewDiffCompartment = new Compartment();
-    this.activeReviewDiffSession = null;
 
     // Same goes for the config. Construction must start from the caller's
     // actual configuration, not from the defaults followed by an asynchronous
@@ -427,7 +443,11 @@ export default class MarkdownEditor extends EventEmitter {
         // Listen for changes and emit events appropriately
         if (update.docChanged) {
           this.emit("change");
-          queueMicrotask(() => this.activatePendingReviewDiffSession());
+        }
+        if (this.recordsWait) {
+          // The update can hold the version that the records are in. A view
+          // takes no transaction while it updates.
+          queueMicrotask(() => this.placeRecords());
         }
 
         if (update.focusChanged && this._instance.hasFocus) {
@@ -497,7 +517,6 @@ export default class MarkdownEditor extends EventEmitter {
             if (effect.is(reloadStateEffect)) {
               // ATTENTION: The document state is out of sync with the document
               // authority, so we must reload it.
-              this.clearReviewDiffSession();
               this.reload().catch((error) => this.emit("document-load-error", error));
               return;
             }
@@ -535,19 +554,10 @@ export default class MarkdownEditor extends EventEmitter {
         break;
     }
 
-    // Carry an open review across state rebuilds. Every reload builds a fresh
-    // EditorState, and configuring this compartment empty here used to drop the
-    // merge extension while `activeReviewDiffSession` stayed set — so the
-    // same-id early return in startReviewDiffSession decided there was nothing
-    // to install, the accept/reject controls vanished, and the unresolved packet
-    // could then be neither resolved nor saved. Rebuild it from the session
-    // instead, which also covers reloads triggered by a settings change.
+    // Every load builds a fresh EditorState without records. `loadDocument`
+    // places the review and the annotations in it.
     extensions.push(
-      this.reviewDiffCompartment.of(
-        this.activeReviewDiffSession === null
-          ? []
-          : this.buildReviewExtension(this.activeReviewDiffSession),
-      ),
+      this.reviewDiffCompartment.of([]),
       this.collaborationControlsCompartment.of(
         this.collaborationControlMount === null
           ? []
@@ -578,6 +588,7 @@ export default class MarkdownEditor extends EventEmitter {
    * the focus stays where it is.
    */
   async loadDocument(persistentState?: EditorViewPersistentState): Promise<void> {
+    this.documentLoads = true;
     const { content, type, startVersion } = await this.authority.fetchDoc(this.representedDocument);
     const isReload = this._documentLoaded;
     const place = isReload ? this.placeIn(content) : persistentState;
@@ -603,16 +614,6 @@ export default class MarkdownEditor extends EventEmitter {
     }
 
     this._instance.setState(state);
-
-    // A rebuilt state reinstalls the active review as synced; if the
-    // authority's text moved on meanwhile, its controls must not act until
-    // the matching broadcast arrives.
-    if (
-      this.activeReviewDiffSession !== null &&
-      content !== this.activeReviewDiffSession.workingText
-    ) {
-      this._instance.dispatch({ effects: markReviewChunksStale.of(null) });
-    }
 
     if (place !== undefined) {
       // Now that the correct document has been loaded, there will be content
@@ -678,12 +679,10 @@ export default class MarkdownEditor extends EventEmitter {
       this._instance.contentDOM.classList.add("code");
     }
 
-    // A collaboration session can arrive while the authority fetch above is
-    // still pending. startReviewDiffSession() buffers it because the editor's
-    // placeholder document cannot yet equal session.workingText. Loading the
-    // authoritative state is itself the event that can satisfy that equality;
-    // do not wait for an unrelated later edit to retry activation.
-    this.activatePendingReviewDiffSession();
+    // The records can arrive before the text, and the new state has none of
+    // those that the editor showed before.
+    this.documentLoads = false;
+    this.placeRecords();
 
     // A reload can come while the author types in another field of the window.
     if (!isReload) {
@@ -1171,6 +1170,7 @@ export default class MarkdownEditor extends EventEmitter {
     }
   }
 
+  /** Shows a review that the main process sent, over the text of this editor. */
   startReviewDiffSession(session: ReviewDiffSession): void {
     if (session.documentPath !== this.representedDocument) {
       return;
@@ -1178,94 +1178,141 @@ export default class MarkdownEditor extends EventEmitter {
 
     // A frozen review's anchors index the text it was made in, not this
     // buffer. Its recovery actions live in the annotations panel.
-    if (session.frozenText !== undefined) {
+    if (session.frozen) {
       this.clearReviewDiffSession();
       return;
     }
 
-    // Never offer a decision over a renderer buffer that is not the
-    // provider's authoritative working text. The next collab update retries
-    // activation. Meanwhile the same review keeps its locally mapped chunks
-    // on screen with its controls inert, so typing does not make every chunk
-    // block vanish and reappear; a different review is taken down at once.
-    if (this._instance.state.doc.toString() !== session.workingText) {
-      this.pendingReviewDiffSession = session;
-      if (this.activeReviewDiffSession?.id === session.id) {
-        this._instance.dispatch({ effects: markReviewChunksStale.of(null) });
-        return;
-      }
-      this.activeReviewDiffSession = null;
-      this._instance.dispatch({ effects: this.reviewDiffCompartment.reconfigure([]) });
-      return;
+    // A different review replaces the shown one at once, also when its text
+    // is not here yet. The same review keeps its chunks on screen until then.
+    if (this.reviewDiffSession !== null && this.reviewDiffSession.id !== session.id) {
+      this.clearReviewDiffSession();
     }
-    const arriving = this.activeReviewDiffSession?.id !== session.id;
-    this.pendingReviewDiffSession = null;
-    this.activeReviewDiffSession = session;
+    this.reviewDiffSession = session;
+    this.placeRecords();
+  }
+
+  /**
+   * Draws the review and the annotations at their places in the text of this
+   * editor. Their positions are in the version of the document that they
+   * name, so each one goes through the changes since that version. While the
+   * editor has not got that version, the records wait for the update that
+   * brings it.
+   */
+  private placeRecords(): void {
+    const { annotations, reviewDiffSession: review } = this;
+    if (this.documentLoads) {
+      return; // The end of the load places the records.
+    }
+    const placed = this._instance.state.field(placedRecordsField);
+
+    this.recordsWait = false;
+    if (annotations !== null && placed.annotations !== annotations) {
+      const changes = this.changesSince(annotations.documentVersion);
+      if (changes !== undefined) {
+        this._instance.dispatch({
+          effects: [
+            recordsPlacedEffect.of({ annotations }),
+            setAnnotationSessionEffect.of({
+              ...annotations,
+              items: annotations.items.map((item) =>
+                changes.reduce((moved, change) => {
+                  const { anchor, changed } = mapAnnotationThroughChanges(moved.anchor, change);
+                  return changed ? { ...moved, anchor } : moved;
+                }, item),
+              ),
+            }),
+          ],
+        });
+      }
+    }
+    if (review !== null && placed.review !== review) {
+      const changes = this.changesSince(review.documentVersion);
+      if (changes !== undefined) {
+        this.placeReview(review, changes);
+      }
+    }
+  }
+
+  /** The changes since a version of the document. Without them the records wait. */
+  private changesSince(
+    documentVersion: number | null | undefined,
+  ): readonly ChangeDesc[] | undefined {
+    // The empty set has no version, because it has no position.
+    if (documentVersion === undefined) {
+      return [];
+    }
+    const changes =
+      documentVersion === null
+        ? undefined
+        : changesSinceVersion(this._instance.state, documentVersion);
+    this.recordsWait ||= changes === undefined;
+    return changes;
+  }
+
+  private placeReview(review: ReviewDiffSession, changes: readonly ChangeDesc[]): void {
+    const suggestions = review.suggestions.flatMap((suggestion) => {
+      let moved = suggestion;
+      for (const change of changes) {
+        const { destroyed, anchors, seam } = mapSuggestionThroughChanges(moved, change);
+        if (destroyed) {
+          return [];
+        }
+        moved = { ...moved, anchors, seam };
+      }
+      return [moved];
+    });
     // The review-diff-active styling scope rides in the extension itself
     // (an editorAttributes facet), so installing the compartment is what
-    // styles the pane — nothing here to keep in sync. A later broadcast of
+    // styles the pane: nothing here to keep in sync. A later broadcast of
     // the same review is an effect on the installed field: each chunk that
     // the broadcast does not change keeps its decorations and its control,
     // so a broadcast costs work for the chunks that it changed (#57).
+    const isInstalled = getReviewChunksState(this._instance.state) !== undefined;
     this._instance.dispatch({
-      effects: arriving
-        ? this.reviewDiffCompartment.reconfigure(this.buildReviewExtension(session))
-        : reviewChunksBroadcast.of(session.suggestions),
+      effects: [
+        recordsPlacedEffect.of({ review }),
+        isInstalled
+          ? reviewChunksBroadcast.of(suggestions)
+          : this.reviewDiffCompartment.reconfigure(reviewChunksExtension({ suggestions })),
+      ],
     });
     // Focus follows a review's arrival only. Every later broadcast of the
-    // same review (a note, a reply, a keystroke elsewhere) would otherwise
-    // pull focus out of the note or reply field the owner is typing in.
-    if (arriving) {
+    // same review (a note, a reply) would otherwise pull focus out of the
+    // note or reply field the owner is typing in.
+    if (this.focusedReviewId !== review.id) {
+      this.focusedReviewId = review.id;
       this._instance.focus();
     }
   }
 
-  /**
-   * The review extension for a session: the provider's mapped suggestion
-   * anchors, rendered over this buffer. The chunk controls the host mounts
-   * decide the same suggestions from the same broadcast, and the next
-   * broadcast is the only thing that changes what is drawn here.
-   */
-  private buildReviewExtension(
-    session: ReviewDiffSession,
-  ): ReturnType<typeof reviewChunksExtension> {
-    return reviewChunksExtension({ suggestions: session.suggestions });
-  }
-
-  private activatePendingReviewDiffSession(): void {
-    const session = this.pendingReviewDiffSession;
-    if (session !== null && this._instance.state.doc.toString() === session.workingText) {
-      this.startReviewDiffSession(session);
-    }
-  }
-
   clearReviewDiffSession(sessionId?: string): void {
-    if (this.activeReviewDiffSession === null) {
-      if (sessionId === undefined || this.pendingReviewDiffSession?.id === sessionId) {
-        this.pendingReviewDiffSession = null;
-      }
+    if (
+      this.reviewDiffSession === null ||
+      (sessionId !== undefined && this.reviewDiffSession.id !== sessionId)
+    ) {
       return;
     }
-
-    if (sessionId !== undefined && this.activeReviewDiffSession.id !== sessionId) {
-      return;
+    this.reviewDiffSession = null;
+    this.focusedReviewId = null;
+    if (getReviewChunksState(this._instance.state) !== undefined) {
+      this._instance.dispatch({
+        effects: [
+          recordsPlacedEffect.of({ review: undefined }),
+          this.reviewDiffCompartment.reconfigure([]),
+        ],
+      });
     }
-
-    this.activeReviewDiffSession = null;
-    this.pendingReviewDiffSession = null;
-    this._instance.dispatch({
-      effects: this.reviewDiffCompartment.reconfigure([]),
-    });
   }
 
   /**
    * Replaces the visible annotation set with the given broadcast. Always
-   * present — an annotation-only document reports an empty set — so this is
-   * a plain effect dispatch, unlike the review compartment: there is nothing
-   * to (re)configure, only new state to render from.
+   * present: an annotation-only document reports an empty set. A set that
+   * names no version of the document has no position in it.
    */
-  setAnnotations(annotations: AnnotationSet): void {
-    this._instance.dispatch({ effects: setAnnotationSessionEffect.of(annotations) });
+  setAnnotations(annotations: AnnotationSet & Partial<PlacedAnnotationSet>): void {
+    this.annotations = annotations;
+    this.placeRecords();
   }
 
   /** Gives one annotation's marker and highlight the stronger "active" treatment; `null` clears it. */

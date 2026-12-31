@@ -32,17 +32,16 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { createPinia, setActivePinia } from "pinia";
 import { CollaborationApplicationService } from "source/app/service-providers/documents/document-collaboration-application-service";
+import { collaborationSessionFor } from "source/app/service-providers/documents/review-diff-store";
 import { useDocumentCollaborationStore } from "source/pinia/document-collaboration-store";
 import {
   buildAnnotationCards,
   buildSuggestionCards,
   buildSuggestionNavigatorRows,
   chunkNoteCommit,
-  createLineIndex,
   deriveActionRow,
   deriveCardTitle,
   filterCards,
-  lineNumberFor,
   openAnnotationCount,
   partitionByResolution,
   suggestionIdsForPacketIds,
@@ -61,17 +60,18 @@ import {
   SCENE_CHUNK_GOAL_ID,
   SCENE_CHUNK_GOAL_NOTE,
   SCENE_CHUNK_TASKS_ID,
+  SCENE_DOCUMENT_VERSION,
   SCENE_REVIEW_GENERATION,
   SCENE_REVIEW_ID,
-  SCENE_WORKING_SHA256,
 } from "./annotations-sidebar-scene-fixture";
 import { DocumentAuthority as SharedDocumentAuthority } from "./collaboration-test-authority";
 import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
 
 describe("annotation-panel-model", function () {
   const session = buildSceneSession();
-  const { workingText, annotations } = session;
-  const cards = buildAnnotationCards(annotations.items, workingText);
+  const { annotations } = session;
+  const linesOf = ({ annotationId }: TextAnnotation) => annotations.lines[annotationId];
+  const cards = buildAnnotationCards(annotations.items, linesOf);
 
   it("derives a card's title from the first sentence of its first message, not a stored field (I8)", function () {
     assert.equal(
@@ -142,8 +142,7 @@ describe("annotation-panel-model", function () {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    assert.equal(lineNumberFor(orphaned.anchor, workingText), undefined);
-    const [orphanedCard] = buildAnnotationCards([orphaned], workingText);
+    const [orphanedCard] = buildAnnotationCards([orphaned], linesOf);
     assert.equal(orphanedCard.lineLocator, "Orphaned");
     assert.equal(orphanedCard.lineNumber, undefined);
   });
@@ -230,7 +229,7 @@ describe("annotation-panel-model", function () {
         { ...annotations.items[0].messages[0], messageId: "message-long-reason", text: long },
       ],
     };
-    const [card] = buildAnnotationCards([annotation], workingText);
+    const [card] = buildAnnotationCards([annotation], linesOf);
     assert.equal(card.instructionText, long);
   });
 
@@ -272,7 +271,18 @@ describe("annotation-panel-model", function () {
     assert.ok("state" in resolved && resolved.state === "resolved");
 
     const realAnnotations = service.getAnnotations(documentId);
-    const realCards = buildAnnotationCards(realAnnotations.items, authority.currentDiskText());
+    const { lines } = collaborationSessionFor({
+      documentId,
+      documentPath,
+      documentVersion: 0,
+      text: authority.text,
+      review: undefined,
+      annotations: realAnnotations,
+    }).annotations;
+    const realCards = buildAnnotationCards(
+      realAnnotations.items,
+      ({ annotationId }) => lines[annotationId],
+    );
     assert.equal(realCards.length, 1);
     assert.equal(realCards[0].title, "Tighten this.");
     assert.equal(realCards[0].lineLocator, "Ln 2");
@@ -281,18 +291,6 @@ describe("annotation-panel-model", function () {
       0,
       "the annotation is resolved, so the open count must be zero",
     );
-  });
-
-  it("builds a fast line index that maps positions to 1-based line numbers via binary search", function () {
-    const text = "First line.\nSecond line.\nThird line.\n";
-    const index = createLineIndex(text);
-    assert.equal(index.lineOfPosition(0), 1);
-    assert.equal(index.lineOfPosition(5), 1);
-    assert.equal(index.lineOfPosition(11), 1);
-    assert.equal(index.lineOfPosition(12), 2);
-    assert.equal(index.lineOfPosition(24), 2);
-    assert.equal(index.lineOfPosition(25), 3);
-    assert.equal(index.lineOfPosition(999), 4);
   });
 });
 
@@ -357,18 +355,16 @@ describe("useDocumentCollaborationStore panel surface", function () {
     assert.equal(store.getCards(other.documentPath).length, other.annotations.items.length);
   });
 
-  it("keeps the annotation set of a document when a broadcast changes only its text (#126)", function () {
+  it("keeps the annotation set of a document when a broadcast changes only its review (#126)", function () {
     const store = useDocumentCollaborationStore();
     broadcast(session);
     const shown = store.getSession(session.documentPath)?.annotations;
 
-    broadcast({ ...structuredClone(session), workingText: `${session.workingText}\nA last line.` });
+    const reviewed = { ...structuredClone(session), review: buildSceneReview() };
+    broadcast(reviewed);
 
     assert.equal(store.getSession(session.documentPath)?.annotations, shown);
-    assert.equal(
-      store.getSession(session.documentPath)?.workingText,
-      `${session.workingText}\nA last line.`,
-    );
+    assert.deepEqual(store.getSession(session.documentPath)?.review, reviewed.review);
   });
 
   it("builds the review rows of a document one time for one session (#126)", async function () {
@@ -485,13 +481,19 @@ describe("useDocumentCollaborationStore panel surface", function () {
       };
     });
 
-    await store.reattachAnnotation(session.documentPath, SCENE_ANNOTATION_THREAD_ID, 40, 52);
+    const edits = { filePath: session.documentPath, version: 7, updates: [] };
+    await store.reattachAnnotation(session.documentPath, SCENE_ANNOTATION_THREAD_ID, () => ({
+      from: 40,
+      to: 52,
+      edits,
+    }));
     assert.equal(seenCommand, "documents:reattach-annotation");
     assert.deepEqual(seenPayload, {
       path: session.documentPath,
       annotationId: SCENE_ANNOTATION_THREAD_ID,
       from: 40,
       to: 52,
+      edits,
       expectedAnnotationGeneration: session.annotations.generation,
     });
   });
@@ -522,7 +524,10 @@ describe("useDocumentCollaborationStore panel surface", function () {
 describe("workspace suggestion navigator model", function () {
   it("pairs each review claim with current authored source context, not line-number metadata", function () {
     const review = buildSceneReview();
-    const rows = buildSuggestionNavigatorRows(review);
+    const rows = buildSuggestionNavigatorRows(
+      review.suggestions,
+      ({ suggestionId }) => review.contextLines[suggestionId],
+    );
     assert.equal(rows.length, review.suggestions.length);
     assert.deepEqual(
       rows.map((row) => row.description),
@@ -533,23 +538,6 @@ describe("workspace suggestion navigator model", function () {
       assert.equal("lineLocator" in row, false);
       assert.equal("lineNumber" in row, false);
     }
-  });
-});
-
-describe("frozen review navigator rows", function () {
-  it("take their context from the frozen text and point at no range in the current buffer", function () {
-    const review = buildSceneReview();
-    const frozen = {
-      ...review,
-      workingText: "unrelated current text\n",
-      frozenText: review.workingText,
-    };
-    const rows = buildSuggestionNavigatorRows(frozen);
-    assert.deepEqual(
-      rows.map((row) => row.contextText),
-      buildSuggestionNavigatorRows(review).map((row) => row.contextText),
-    );
-    assert.ok(rows.every((row) => row.range === undefined));
   });
 });
 
@@ -641,7 +629,7 @@ describe("useDocumentCollaborationStore review surface", function () {
   const fence = {
     reviewId: SCENE_REVIEW_ID,
     expectedReviewGeneration: SCENE_REVIEW_GENERATION,
-    expectedWorkingSha256: SCENE_WORKING_SHA256,
+    expectedDocumentVersion: SCENE_DOCUMENT_VERSION,
   };
 
   it("sends a chunk decision on its own typed channel, addressing the chunk and fencing on the snapshot it was formed against", async function () {
@@ -716,7 +704,7 @@ describe("useDocumentCollaborationStore review surface", function () {
     const store = await hydratedStore();
     const freshSession = {
       ...session,
-      workingSha256: "b".repeat(64),
+      documentVersion: 8,
       review: { ...session.review!, reviewGeneration: SCENE_REVIEW_GENERATION + 1 },
     };
     const decisions: unknown[] = [];
@@ -760,7 +748,7 @@ describe("useDocumentCollaborationStore review surface", function () {
       {
         reviewId: SCENE_REVIEW_ID,
         expectedReviewGeneration: SCENE_REVIEW_GENERATION + 1,
-        expectedWorkingSha256: "b".repeat(64),
+        expectedDocumentVersion: 8,
         chunkId: SCENE_CHUNK_TASKS_ID,
         decision: "accept",
       },
@@ -780,7 +768,7 @@ describe("useDocumentCollaborationStore review surface", function () {
         filePath: session.documentPath,
         collaborationSession: {
           ...session,
-          workingSha256: "b".repeat(64),
+          documentVersion: 8,
           review: { ...session.review!, reviewGeneration: SCENE_REVIEW_GENERATION + 3 },
         },
       },
@@ -794,7 +782,7 @@ describe("useDocumentCollaborationStore review surface", function () {
       chunkId: SCENE_CHUNK_TASKS_ID,
       decision: "accept",
       expectedReviewGeneration: SCENE_REVIEW_GENERATION + 3,
-      expectedWorkingSha256: "b".repeat(64),
+      expectedDocumentVersion: 8,
     });
   });
 
@@ -819,7 +807,7 @@ describe("useDocumentCollaborationStore review surface", function () {
       ...session,
       documentId: "doc-second",
       documentPath: "/tmp/second-workspace-note.md",
-      workingSha256: "c".repeat(64),
+      documentVersion: 9,
       review: {
         ...session.review!,
         id: "review-second",
@@ -850,7 +838,7 @@ describe("useDocumentCollaborationStore review surface", function () {
     const seen: Array<{ command: string; payload: unknown }> = [];
     const freshSession = {
       ...session,
-      workingSha256: "c".repeat(64),
+      documentVersion: 9,
       review: { ...session.review!, reviewGeneration: SCENE_REVIEW_GENERATION + 1 },
     };
     let acceptanceAttempts = 0;
@@ -896,7 +884,7 @@ describe("useDocumentCollaborationStore review surface", function () {
           path: session.documentPath,
           reviewId: SCENE_REVIEW_ID,
           expectedReviewGeneration: SCENE_REVIEW_GENERATION + 1,
-          expectedWorkingSha256: "c".repeat(64),
+          expectedDocumentVersion: 9,
         },
       ],
     );
@@ -911,7 +899,7 @@ describe("useDocumentCollaborationStore review surface", function () {
   it("recovers a stale detached workspace review through the detached-session source without opening it", async function () {
     const freshSession = {
       ...session,
-      workingSha256: "e".repeat(64),
+      documentVersion: 11,
       review: { ...session.review!, reviewGeneration: SCENE_REVIEW_GENERATION + 2 },
     };
     let acceptanceAttempts = 0;
@@ -962,7 +950,7 @@ describe("useDocumentCollaborationStore review surface", function () {
       ...session,
       documentId: "doc-second",
       documentPath: secondPath,
-      workingSha256: "d".repeat(64),
+      documentVersion: 10,
       review: {
         ...session.review!,
         id: "review-second",
@@ -996,7 +984,7 @@ describe("useDocumentCollaborationStore review surface", function () {
       ...session,
       documentId: "doc-second",
       documentPath: secondPath,
-      workingSha256: "d".repeat(64),
+      documentVersion: 10,
       review: {
         ...session.review!,
         id: "review-second",

@@ -25,7 +25,7 @@
       v-bind:card="annotationCards.get(block.control.annotationId)!"
       v-bind:now="now"
       v-bind:document-path="documentPath"
-      v-bind:review-frozen="review?.frozenText !== undefined"
+      v-bind:review-frozen="review?.frozen === true"
       v-on:close="collaborationStore.selectAnnotation(null)"
       v-on:reply="reply(block.control.annotationId, $event)"
       v-on:show-proposal="showProposal(annotationCards.get(block.control.annotationId)!)"
@@ -223,12 +223,17 @@ function showProposal(card: AnnotationCardView): void {
     currentReview,
     card.annotation.proposalActions.map((action) => action.packetId),
   );
-  const chunk = currentReview.suggestions.find((suggestion) => suggestion.suggestionId === chunkId);
-  if (chunk === undefined) {
-    showToast(trans("No change that this annotation proposed is in the review."));
-    return;
-  }
-  const first = chunk.anchors[0] ?? { from: chunk.seam, to: chunk.seam };
-  emit("reveal-range", { from: first.from, to: first.to });
+  collaborationStore
+    .locateSuggestion(props.documentPath, chunkId)
+    .then((range) => {
+      if (range === undefined) {
+        showToast(trans("No change that this annotation proposed is in the review."));
+        return;
+      }
+      emit("reveal-range", range);
+    })
+    .catch((err) =>
+      reportError("[InlineCollaborationControls] Could not locate the proposed change", err),
+    );
 }
 </script>

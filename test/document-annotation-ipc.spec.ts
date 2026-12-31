@@ -62,6 +62,11 @@ async function createAnnotation(input: CreateAnnotationIpcInput): Promise<TextAn
   return created;
 }
 
+/** What an editor sends whose text main has confirmed. */
+function noEdits(filePath: string): CreateAnnotationIpcInput["edits"] {
+  return { filePath, version: 0, updates: [] };
+}
+
 describe("Document annotation IPC (M6, WU-14)", function () {
   let scratch: string;
   let provider: DocumentManager;
@@ -181,6 +186,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from,
       to,
+      edits: noEdits(filePath),
       instruction: "Expand this with concrete examples.",
       expectedAnnotationGeneration: 0,
     });
@@ -211,6 +217,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: firstFrom,
       to: firstTo,
+      edits: noEdits(filePath),
       instruction: "Explain why this assumption is needed.",
       expectedAnnotationGeneration: 0,
     });
@@ -222,6 +229,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: secondFrom,
       to: secondTo,
+      edits: noEdits(filePath),
       instruction: "  explain   WHY this assumption is needed.  ",
       expectedAnnotationGeneration: 1,
     });
@@ -259,6 +267,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from,
       to,
+      edits: noEdits(filePath),
       instruction: "Explain why this target matters.",
       expectedAnnotationGeneration: 0,
     });
@@ -283,6 +292,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
   it("refuses documents:create-annotation for a path with no open document", async function () {
     const result = await invokeMain("documents:create-annotation", {
       path: path.join(scratch, "never-opened.md"),
+      edits: noEdits(path.join(scratch, "never-opened.md")),
       from: 0,
       to: 1,
       instruction: "x",
@@ -300,6 +310,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: 0,
       to: content.length + 50,
+      edits: noEdits(filePath),
       instruction: "x",
       expectedAnnotationGeneration: 0,
     });
@@ -317,6 +328,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: firstFrom,
       to: firstTo,
+      edits: noEdits(filePath),
       instruction: "first",
       expectedAnnotationGeneration: 0,
     });
@@ -329,6 +341,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: secondFrom,
       to: secondTo,
+      edits: noEdits(filePath),
       instruction: "second",
       expectedAnnotationGeneration: 0,
     });
@@ -349,6 +362,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from,
       to,
+      edits: noEdits(filePath),
       instruction: "forged",
       expectedAnnotationGeneration: 0,
       actor: "agent",
@@ -372,6 +386,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from,
       to,
+      edits: noEdits(filePath),
       instruction: "first turn",
       expectedAnnotationGeneration: 0,
     });
@@ -397,6 +412,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from,
       to,
+      edits: noEdits(filePath),
       instruction: "lifecycle",
       expectedAnnotationGeneration: 0,
     });
@@ -434,6 +450,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: firstFrom,
       to: firstTo,
+      edits: noEdits(filePath),
       instruction: "reattach me",
       expectedAnnotationGeneration: 0,
     });
@@ -445,6 +462,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       annotationId: created.annotationId,
       from: secondFrom,
       to: secondTo,
+      edits: noEdits(filePath),
       expectedAnnotationGeneration: 1,
     });
     assert.ok(
@@ -468,6 +486,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from,
       to,
+      edits: noEdits(filePath),
       instruction: "delete me",
       expectedAnnotationGeneration: 0,
     });
@@ -531,6 +550,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: firstFrom,
       to: firstTo,
+      edits: noEdits(filePath),
       instruction: "fix this",
       expectedAnnotationGeneration: 0,
     });
@@ -538,6 +558,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: secondFrom,
       to: secondTo,
+      edits: noEdits(filePath),
       instruction: "and this",
       expectedAnnotationGeneration: 1,
     });
@@ -581,6 +602,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from,
       to,
+      edits: noEdits(filePath),
       instruction: "fix this when you can",
       expectedAnnotationGeneration: 0,
     });
@@ -614,6 +636,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: firstFrom,
       to: firstTo,
+      edits: noEdits(filePath),
       instruction: "nothing acted on this thread",
       expectedAnnotationGeneration: 0,
     });
@@ -621,6 +644,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: secondFrom,
       to: secondTo,
+      edits: noEdits(filePath),
       instruction: "nor this one",
       expectedAnnotationGeneration: 1,
     });
@@ -649,6 +673,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from,
       to,
+      edits: noEdits(filePath),
       instruction: "pending thread",
       expectedAnnotationGeneration: 0,
     });
@@ -673,6 +698,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: firstFrom,
       to: firstTo,
+      edits: noEdits(filePath),
       instruction: "settled thread",
       expectedAnnotationGeneration: 0,
     });
@@ -680,6 +706,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       path: filePath,
       from: secondFrom,
       to: secondTo,
+      edits: noEdits(filePath),
       instruction: "live thread",
       expectedAnnotationGeneration: 1,
     });

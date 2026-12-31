@@ -10,16 +10,21 @@ export interface ReviewDiffSession {
   id: string;
   reviewGeneration: number;
   documentPath: string;
-  /** The provider-authoritative working bytes the pane currently displays. */
-  workingText: string;
-  suggestions: ReviewSuggestionView[];
   /**
-   * Present when the file changed on disk under the review: the text the
-   * suggestion anchors index, which is not the working text. A frozen review
-   * is not drawn in the editor; the panel offers Reapply, Return to agent
-   * and Discard.
+   * The version of the document that the suggestion anchors are in, null for
+   * a closed document. The pane maps them through the updates since.
    */
-  frozenText: string | undefined;
+  documentVersion: number | null;
+  suggestions: ReviewSuggestionView[];
+  /** The text of the line that each suggestion starts on, by suggestion id. */
+  contextLines: Record<string, string>;
+  /**
+   * True when the file changed on disk under the review: the suggestion
+   * anchors index the text that the review was made in. A frozen review is
+   * not drawn in the editor; the panel offers Reapply, Return to agent and
+   * Discard.
+   */
+  frozen: boolean;
   /**
    * The chunk-anchored comments, by stable suggestion id. The pane renders
    * each at its suggestion's controls strip. The pane never reports state
