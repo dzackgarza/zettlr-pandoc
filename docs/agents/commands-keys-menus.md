@@ -34,6 +34,11 @@
     default of `mousedown`, as the action bar of Visual Studio Code does. Tab
     still reaches the button. What needs the keyboard, a field or a list,
     takes it itself.
+  - A press beside the text of an editor leaves the keyboard in the text too
+    (`plugins/press-beside-text.ts`). CodeMirror makes its scrolled element
+    focusable, so that element would take the keys. A press on a gutter keeps
+    the caret; a press on the empty margin puts it into the line beside it, as
+    in Visual Studio Code.
   - A closed tab gives its pane to the tab that the author used last before
     it (`focusRecentEditorAfterClose` of Visual Studio Code).
   - New file and New directory ask for the name in the name field of the

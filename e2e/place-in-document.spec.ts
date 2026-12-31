@@ -8,8 +8,8 @@
  * License:         GNU GPL v3
  *
  * Description:     The author works in the middle of a long document. A click
- *                  on the scrollbar or on the tab in use leaves the keyboard
- *                  in the text (#274). A split, a close and reopen, and a
+ *                  on the scrollbar, on the tab in use or beside the text
+ *                  leaves the keyboard in the text (#274). A split, a close and reopen, and a
  *                  restart show the document where the author was (#282). A
  *                  close of unsaved text asks one time, also after a split
  *                  (#285).
@@ -154,6 +154,36 @@ describe("the place of the author in a long document", function () {
 
     await editorPage.keyboard.press("ControlOrMeta+z");
     assert.equal((await paneStates(editorPage))[0].text, DOCUMENT, "the undo takes them back");
+  });
+
+  it("keeps the keyboard in the text after a press beside it", async function () {
+    const editorPage = requireInitialized(page, "The editor page must be initialized");
+    const [before] = await paneStates(editorPage);
+    const { gutter, margin } = await editorPage.evaluate(() => {
+      const content = document.querySelector<EditorContentElement>(".editor-pane .cm-content");
+      const view = content?.cmTile?.root.view;
+      const gutters = view?.scrollDOM.querySelector(".cm-gutters")?.getBoundingClientRect();
+      const line = view?.coordsAtPos(view.state.selection.main.head);
+      if (content === null || gutters === undefined || line === undefined || line === null) {
+        throw new Error("The pane has no text with a caret");
+      }
+      return {
+        gutter: { x: gutters.left + 4, y: line.top - 60 },
+        margin: { x: content.getBoundingClientRect().right + 10, y: (line.top + line.bottom) / 2 },
+      };
+    });
+    await editorPage.mouse.click(gutter.x, gutter.y);
+    const [afterGutter] = await paneStates(editorPage);
+    assert.ok(afterGutter.hasFocus, "the text has the keyboard after a press on the gutter");
+    assert.equal(afterGutter.caretLine, before.caretLine);
+
+    // The empty margin at the right of a line gives the caret to the line.
+    await editorPage.mouse.click(margin.x, margin.y);
+    await editorPage.keyboard.type("M");
+    const [afterMargin] = await paneStates(editorPage);
+    assert.equal(afterMargin.caretLine, `${before.caretLine}M`);
+    await editorPage.keyboard.press("ControlOrMeta+z");
+    assert.equal((await paneStates(editorPage))[0].text, DOCUMENT);
   });
 
   it("shows the document at the same place in the pane of a split", async function () {

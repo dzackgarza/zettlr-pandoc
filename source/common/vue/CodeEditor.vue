@@ -44,6 +44,7 @@ import {
   yamlDiagnosticProvider,
 } from "@common/diagnostics/providers/structured-data";
 import { externalLinterExtension } from "@common/modules/markdown-editor/diagnostics/external-linter-adapter";
+import { pressBesideText } from "@common/modules/markdown-editor/plugins/press-beside-text";
 import { documentSearch } from "@common/modules/markdown-editor/search-panel";
 import { showStatusbarEffect, statusbar } from "@common/modules/markdown-editor/statusbar";
 import { undoHistory } from "@common/modules/markdown-editor/util/undo-history";
@@ -107,6 +108,7 @@ function getExtensions(mode: SupportedLanguage): Extension[] {
     codeFolding(),
     foldGutter(),
     undoHistory(),
+    pressBesideText,
     highlightWhitespace(editor.showWhitespace),
     drawSelection({ drawRangeCursor: false, cursorBlinkRate: 1000 }),
     dropCursor(),

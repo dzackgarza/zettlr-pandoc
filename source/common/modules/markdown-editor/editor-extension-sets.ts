@@ -66,6 +66,7 @@ import { highlightWhitespace } from "./plugins/highlight-whitespace";
 import { type EditorRequests, languageDocument } from "./plugins/language-document";
 import { showLineNumbers } from "./plugins/line-numbers";
 import { mdPasteDropHandlers } from "./plugins/md-paste-drop-handlers";
+import { pressBesideText } from "./plugins/press-beside-text";
 import { projectInfoField } from "./plugins/project-info-field";
 import { readabilityMode } from "./plugins/readability";
 import referenceKeyEditPrompt, {
@@ -215,6 +216,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     documentAuthority(options.startVersion),
     highlightRanges,
     revealUndoneChange,
+    pressBesideText,
   ];
 }
 
