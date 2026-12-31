@@ -35,10 +35,16 @@ const config = {
       ...rules,
       {
         // The main process handles the input of each window, so it computes
-        // nothing from the text of a document (#260). The parser belongs to
-        // the workspace service and to the windows.
+        // nothing from the text of a document or from the workspace (#260).
+        // The parser belongs to the workspace service and to the windows; the
+        // modules of the service (index, search, lint, links, tags,
+        // references, citations, TikZ) belong to the service alone. An import
+        // of a type leaves no module in the bundle.
         issuerLayer: MAIN_PROCESS,
-        include: path.resolve(__dirname, "packages/pandoc-editor/src/parser"),
+        include: [
+          path.resolve(__dirname, "packages/pandoc-editor/src/parser"),
+          path.resolve(__dirname, "source/workspace-service"),
+        ],
         use: path.resolve(__dirname, "scripts/refuse-module.js"),
       },
     ],

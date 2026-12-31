@@ -9,10 +9,12 @@
   process waits while that process computes, and so does each key; so work
   whose cost follows the size of a document or of the workspace has no place
   there (#260).
-- **The main bundle has no Markdown parser.** A rule of
-  `webpack.main.config.js` fails the build when a module of the main process
-  imports `packages/pandoc-editor/src/parser`, directly or through another
-  module. A command that needs something from a text asks the service: the
+- **The main bundle has no Markdown parser and no module of the service.** A
+  rule of `webpack.main.config.js` fails the build when a module of the main
+  process imports `packages/pandoc-editor/src/parser` or
+  `source/workspace-service`, directly or through another module. An import of
+  a type, such as the contract of a channel, leaves no module and passes. A
+  command that needs something from a text asks the service: the
   front matter and the first lines of a file (`get-document-preview`), the
   texts that a tag rename changes (`workspace-tags`, `rename-tag`), the links
   that a move changes. A helper that needs no parser stays in a module without
