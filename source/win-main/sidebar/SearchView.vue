@@ -222,7 +222,10 @@
           role="presentation"
         ></cds-icon>
         <span class="file-match-name">{{ fileName(row.file.documentPath) }}</span>
-        <span class="file-match-path">{{ directoryOf(row.file.documentPath) }}</span>
+        <span
+          class="file-match-path"
+          dir="rtl"
+        ><bdi>{{ directoryOf(row.file.documentPath) }}</bdi></span>
         <span class="row-actions">
           <button
             v-if="replaceShown && row.file.replaceable"
@@ -1155,6 +1158,8 @@ body div#search-view {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    // The end of the path tells two files of one name apart: `dir` cuts the start.
+    text-align: left;
     font-size: 11px;
     opacity: 0.6;
   }

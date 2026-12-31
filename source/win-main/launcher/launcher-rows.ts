@@ -22,7 +22,11 @@ import type { PreferencesGroups } from "@dts/common/preferences";
 import type { SerializedMenuItem, SerializedSubmenu } from "@dts/common/serialized-menu";
 // NOTE: fzf is ESM-only; this must remain a real ESM import (see
 // util/reference-search.ts and the webpack alias that serves the ES build).
-import { innermostRoot, relativePath } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import {
+  innermostRoot,
+  pathDirname,
+  relativePath,
+} from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { ExportItem } from "@providers/commands/exporter/export-items";
 import { Fzf } from "fzf";
 
@@ -87,10 +91,12 @@ export interface FileRow {
 /**
  * The directory of a file for a list that shows many documents, as the
  * description of a resource in Visual Studio Code: files of one name are told
- * apart by it. Empty for a file in a root.
+ * apart by it. Empty for a file in a root, and absolute outside every root.
  */
 export function fileDirectory(filePath: string, rootPaths: readonly string[]): string {
-  return fileBreadcrumb(filePath, rootPaths).join("/");
+  return innermostRoot(filePath, rootPaths) === undefined
+    ? pathDirname(filePath)
+    : fileBreadcrumb(filePath, rootPaths).join("/");
 }
 
 /**

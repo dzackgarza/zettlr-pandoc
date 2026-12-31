@@ -134,8 +134,9 @@
               <span
                 v-if="row.document !== undefined"
                 class="problems-directory"
+                dir="rtl"
                 :title="row.document.path"
-              >{{ directoryOf(row.document.path) }}</span>
+              ><bdi>{{ directoryOf(row.document.path) }}</bdi></span>
               <span class="problems-detail">{{ row.detail }}</span>
             </button>
             <div
@@ -485,11 +486,12 @@ onUnmounted(() => {
 .problems-not-run { padding: 8px; }
 .problems-not-run p { margin: 4px 0 8px; color: var(--chrome-text-muted); overflow-wrap: anywhere; }
 .problems-not-run button { font: inherit; }
-.problems-group { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; width: 100%; padding: 7px 8px; text-align: left; font: inherit; border: 0; border-top: 1px solid var(--chrome-border); background: none; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.problems-group { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; width: 100%; padding: 7px 8px 7px 25px; text-align: left; font: inherit; border: 0; border-top: 1px solid var(--chrome-border); background: none; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.problems-group cds-icon { position: absolute; left: 8px; }
 .problems-title { min-width: 0; }
-.problems-directory { flex: 1 1 0; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.problems-directory { flex: 1 1 0; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .problems-directory, .problems-detail { color: var(--chrome-text-muted); }
-.problems-directory + .problems-detail { flex: 1 0 100%; padding-left: 17px; }
+.problems-directory + .problems-detail { flex: 1 0 100%; }
 .problems-finding { display: flex; align-items: start; gap: 4px; padding: 3px 8px 3px 16px; }
 .problems-jump { flex: 1; min-width: 0; text-align: left; border: 0; background: none; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
 .problems-jump small { display: block; color: var(--chrome-text-muted); }
