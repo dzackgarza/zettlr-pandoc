@@ -71,6 +71,7 @@ async function mount(): Promise<void> {
     leafId: "probe-leaf",
     windowId: "probe-window",
     editorCommands,
+    rect: { left: 0, top: 0, width: 100, height: 100 },
   })
     .use(createPinia())
     .mount(host);

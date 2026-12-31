@@ -17,7 +17,9 @@
  *                  this module owns the RENDERER half of navigation: the
  *                  label or footnote at a click position, the question to
  *                  the language server for the definition of the label,
- *                  DocumentLocation capture at the click, the selection in
+ *                  the capture and the restoration of a DocumentLocation
+ *                  (also the place that a document keeps for its next editor),
+ *                  the selection in
  *                  the same document, and the outgoing documents-provider
  *                  'open-file' request for another one. The MAIN-PROCESS half
  *                  (per-pane history entries, tab reuse/opening, and
@@ -28,13 +30,12 @@
  * END HEADER
  */
 
-import { getSyncedVersion } from "@codemirror/collab";
-import type { EditorState } from "@codemirror/state";
+import type { EditorState, StateEffect, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { runRecoverably } from "@common/util/run-recoverably";
-import { foldedRanges, syntaxTree } from "@dzack/pandoc-editor/language";
+import { foldEffect, foldedRanges, syntaxTree } from "@dzack/pandoc-editor/language";
 import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { DocumentLocation, SourceRange } from "@dzack/pandoc-editor/references/types";
 import type { SyntaxNode } from "@lezer/common";
@@ -51,12 +52,8 @@ function currentDocumentPath(view: EditorView): string | null {
 }
 
 /**
- * Captures the restorable location of the given view: primary selection,
- * viewport scroll position, collapsed fold ranges, and source generation.
- *
- * The source generation is the synced document-authority (collab) version of
- * the state; editors without a document authority (e.g. the isolated probe
- * editors) define generation 0.
+ * Captures the restorable location of the given view: the primary selection,
+ * the text at the top of the viewport, and the collapsed fold ranges.
  */
 export function captureDocumentLocation(view: EditorView, documentPath: string): DocumentLocation {
   const main = view.state.selection.main;
@@ -71,12 +68,50 @@ export function captureDocumentLocation(view: EditorView, documentPath: string):
   return {
     documentPath,
     selection: { anchor: main.anchor, head: main.head },
-    scrollTop: view.scrollDOM.scrollTop,
+    top: viewportTop(view),
     folds,
-    // Each editor of a document has the collab field of its document
-    // authority (`DocumentConnection`).
-    sourceGeneration: getSyncedVersion(view.state),
+    textLength: view.state.doc.length,
   };
+}
+
+/** The first position that the viewport shows, as VS Code keeps the place of an editor. */
+function viewportTop(view: EditorView): DocumentLocation["top"] {
+  const { top } = view.scrollDOM.getBoundingClientRect();
+  const { left } = view.contentDOM.getBoundingClientRect();
+  const pos = view.posAtCoords({ x: left + 1, y: top + 1 }, false);
+  // The side that a scroll to the position uses, so that the two agree.
+  const place = view.coordsAtPos(pos, 1)?.top ?? view.documentTop + view.lineBlockAt(pos).top;
+  return { pos, margin: place - top };
+}
+
+/**
+ * The selection and the folds of a location. The text can be another one by
+ * now: the selection stays in the text, and folds without their text would hide
+ * another part, so they stay open.
+ */
+export function selectLocation(
+  state: EditorState,
+  { selection, folds, textLength }: DocumentLocation,
+): TransactionSpec {
+  const inText = (pos: number): number => Math.max(0, Math.min(pos, state.doc.length));
+  return {
+    selection: { anchor: inText(selection.anchor), head: inText(selection.head) },
+    effects:
+      textLength === state.doc.length
+        ? folds.map(({ from, to }) => foldEffect.of({ from, to }))
+        : [],
+  };
+}
+
+/** The scroll that puts the text of a location at the top of the viewport again. */
+export function scrollToLocation(
+  state: EditorState,
+  { top }: DocumentLocation,
+): StateEffect<unknown> {
+  return EditorView.scrollIntoView(Math.max(0, Math.min(top.pos, state.doc.length)), {
+    y: "start",
+    yMargin: top.margin,
+  });
 }
 
 /** The node with the given name around a position, on one side of it. */

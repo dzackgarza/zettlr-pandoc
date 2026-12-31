@@ -27,10 +27,10 @@ import { reportError } from "./error-reporting";
  */
 export function followCitationProblems(
   onProblems: (problems: CitationResourceProblem[]) => void,
-): void {
+): () => void {
   // An event is newer than the answer to a read that it overtakes.
   let events = 0;
-  workspaceService.on("citeproc-problems", (problems) => {
+  const stopEvents = workspaceService.on("citeproc-problems", (problems) => {
     events += 1;
     onProblems(problems);
   });
@@ -45,8 +45,12 @@ export function followCitationProblems(
       })
       .catch((err) => reportError("Could not read the citation resource problems", err));
   };
-  workspaceService.onReconnect(read);
+  const stopReconnects = workspaceService.onReconnect(read);
   read();
+  return () => {
+    stopEvents();
+    stopReconnects();
+  };
 }
 
 /**

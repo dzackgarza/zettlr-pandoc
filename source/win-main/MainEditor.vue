@@ -1067,6 +1067,8 @@ function listenToEditor(document: PaneDocument): void {
   });
 
   editor.on("focus", () => {
+    // The author is in a document again, whatever pane was asked for.
+    documentTreeStore.focusRequest = undefined;
     ipcRenderer
       .invoke("documents-provider", {
         command: "focus-leaf",
@@ -1323,10 +1325,68 @@ function documentShown(document: PaneDocument): void {
   publishActiveEditorState(document);
   applyPendingNavigation();
   applyPendingJump();
-  if (!document.editor.hasFocus() && !isTypingOutsideLeaf()) {
+  if (!document.editor.hasFocus() && takesKeyboard()) {
     document.editor.focus();
   }
 }
+
+/**
+ * Whether this pane takes the keyboard for the document that it shows. The
+ * pane that the author turned to takes it, unless the author began to type in
+ * another field since then. While another pane has that request, and without
+ * one, the pane leaves a field alone that the author types in.
+ */
+function takesKeyboard(): boolean {
+  const request = documentTreeStore.focusRequest;
+  if (request === undefined) {
+    return !isTypingOutsideLeaf();
+  }
+  if (request.leafId !== props.leafId) {
+    return false;
+  }
+  documentTreeStore.focusRequest = undefined;
+  return window.document.activeElement === request.from || !isTypingOutsideLeaf();
+}
+
+// The author turned to a pane, which can show its document already.
+watch(
+  () => documentTreeStore.focusRequest,
+  async (request) => {
+    await nextTick();
+    const document = shownDocument.value;
+    if (
+      request?.leafId === props.leafId &&
+      request === documentTreeStore.focusRequest &&
+      document !== null &&
+      isActive(document) &&
+      document.loading === null &&
+      takesKeyboard()
+    ) {
+      document.editor.focus();
+    }
+  },
+  { immediate: true },
+);
+
+// The distraction free mode moves the editor to another place of the window,
+// and an element that moves loses its scroll position and the keyboard. This
+// watcher runs before the move.
+watch(
+  () => props.distractionFree,
+  async () => {
+    const view = editorView;
+    if (view === null || shownDocument.value === null) {
+      return;
+    }
+    const scroll = view.scrollSnapshot();
+    const focused = view.hasFocus;
+    await nextTick();
+    view.dispatch({ effects: scroll });
+    if (focused) {
+      view.focus();
+    }
+  },
+);
 
 /**
  * The lines that the window sent for the documents of this pane. The window

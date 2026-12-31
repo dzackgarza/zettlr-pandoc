@@ -4,6 +4,7 @@
       ref="container"
       role="tablist"
       :class="{ 'tab-container': true }"
+      @click.self="documentTreeStore.focusPane(props.leafId)"
       @contextmenu="handleTabbarContext($event)"
       @dragover="handleExternalDragover"
       @dragend="handleExternalDragleave"
@@ -28,6 +29,7 @@
         @contextmenu.stop="handleContextMenu($event, file)"
         @mouseup="handleMiddleMouseClick($event, file)"
         @mousedown="handleClickFilename($event, file)"
+        @click="documentTreeStore.focusPane(props.leafId)"
       >
         <span
           class="filename"
@@ -54,6 +56,7 @@
           class="close"
           aria-hidden="true"
           @mousedown.stop.prevent="handleClickClose($event, file)"
+          @click.stop
         >&times;</span>
       </div>
 
@@ -88,6 +91,7 @@
  */
 
 import { windowEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
+import { sendPlaces } from "@common/modules/markdown-editor/util/place-sender";
 import { reportError } from "@common/util/error-reporting";
 import { revealInFileBrowser } from "@common/util/reveal-in-file-browser";
 import type { LeafNodeJSON, OpenDocument } from "@dts/common/documents";
@@ -98,7 +102,7 @@ import type { AnyMenuItem } from "source/common/modules/window-register/applicat
 import showPopupMenu from "source/common/modules/window-register/application-menu-helper";
 import { useDescriptors, useDocumentTreeStore, useWorkspaceStore } from "source/pinia";
 import tippy from "tippy.js";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { closeRoots } from "./file-manager/util/item-composable";
 import { openRowRenameField } from "./file-manager/util/name-fields";
 import { displayTabbarContext } from "./tabs-context";
@@ -143,130 +147,133 @@ watch(activeFile, () => {
     .catch((err) => reportError(err));
 });
 
-onMounted(() => {
-  // Listen for shortcuts so that we can switch tabs programmatically
-  ipcRenderer.on("shortcut", (event, shortcut) => {
+// Listen for shortcuts so that we can switch tabs programmatically
+const stopShortcuts = ipcRenderer.on("shortcut", (event, shortcut) => {
+  if (documentTreeStore.lastLeafId !== props.leafId) {
+    return; // Doesn't apply to this pane
+  }
+
+  const currentIdx = openFiles.value.findIndex(
+    (elem) => activeFile.value !== null && elem.path === activeFile.value.path,
+  );
+  if (shortcut === "previous-tab") {
+    if (currentIdx > 0) {
+      selectFile(openFiles.value[currentIdx - 1]);
+    } else {
+      selectFile(openFiles.value[openFiles.value.length - 1]);
+    }
+  } else if (shortcut === "next-tab") {
+    if (currentIdx < openFiles.value.length - 1) {
+      selectFile(openFiles.value[currentIdx + 1]);
+    } else {
+      selectFile(openFiles.value[0]);
+    }
+  } else if (shortcut === "close-window") {
     if (documentTreeStore.lastLeafId !== props.leafId) {
-      return; // Doesn't apply to this pane
+      return; // Otherwise all document tabs would close one file at the same
+      // time
+    }
+    // The tab bar has the responsibility to first close the activeFile if
+    // there is one. If there is none, it should send a request to close
+    // this window as if the user had clicked on the close-button.
+    if (currentIdx > -1) {
+      // There's an active file, so request the closure
+      ipcRenderer
+        .invoke("documents-provider", {
+          command: "close-file",
+          payload: {
+            path: openFiles.value[currentIdx].path,
+            leafId: props.leafId,
+            windowId: props.windowId,
+            edits: windowEdits(openFiles.value[currentIdx].path),
+          },
+        })
+        .catch((e) => reportError(e));
+    } else {
+      // No more open files, so request closing of the window
+      // TODO: This must be managed centrally
+      // ipcRenderer.send('window-controls', { command: 'win-close' })
+    }
+  } else if (
+    shortcut === "close-all-tabs" ||
+    shortcut === "save-all" ||
+    shortcut === "save-all-and-close"
+  ) {
+    ipcRenderer
+      .invoke("documents-provider", {
+        command: shortcut,
+        payload: { windowId: props.windowId, edits: windowEdits() },
+      })
+      .catch((e) => reportError(e));
+  } else if (shortcut === "split-right" || shortcut === "split-down") {
+    if (activeFile.value !== null) {
+      splitPane(activeFile.value.path, shortcut);
+    }
+  } else if (shortcut === "rename-file") {
+    if (currentIdx < 0) {
+      return;
+    }
+    // The key asks for the name in the field of the row of the document,
+    // as the context menu of the row does (#202). A document whose row the
+    // file manager does not show asks in a popup under its tab.
+    const renamed = openFiles.value[currentIdx].path;
+    if (openRowRenameField(renamed, pathBasename(renamed))) {
+      return;
+    }
+    scrollActiveFileIntoView();
+
+    const containerElement = container.value?.querySelector(".active");
+    if (containerElement == null) {
+      return;
     }
 
-    const currentIdx = openFiles.value.findIndex(
-      (elem) => activeFile.value !== null && elem.path === activeFile.value.path,
-    );
-    if (shortcut === "previous-tab") {
-      if (currentIdx > 0) {
-        selectFile(openFiles.value[currentIdx - 1]);
-      } else {
-        selectFile(openFiles.value[openFiles.value.length - 1]);
+    const wrapper = document.createElement("div");
+    wrapper.classList.add("file-rename");
+
+    const input = document.createElement("input");
+    input.style.backgroundColor = "transparent";
+    input.style.border = "none";
+    input.style.color = "white";
+    input.value = pathBasename(openFiles.value[currentIdx].path);
+
+    wrapper.appendChild(input);
+
+    // Then do the magic
+    const instance = tippy(containerElement, {
+      content: wrapper,
+      allowHTML: true,
+      interactive: true,
+      placement: "bottom",
+      showOnCreate: true, // Immediately show the tooltip
+      arrow: true, // Arrow for these tooltips
+      onShown: function () {
+        input.focus();
+        // Select from the beginning until the last dot
+        input.setSelectionRange(0, input.value.lastIndexOf("."));
+      },
+    });
+
+    input.addEventListener("keydown", (event) => {
+      if (!["Enter", "Escape"].includes(event.key)) {
+        return;
       }
-    } else if (shortcut === "next-tab") {
-      if (currentIdx < openFiles.value.length - 1) {
-        selectFile(openFiles.value[currentIdx + 1]);
-      } else {
-        selectFile(openFiles.value[0]);
-      }
-    } else if (shortcut === "close-window") {
-      if (documentTreeStore.lastLeafId !== props.leafId) {
-        return; // Otherwise all document tabs would close one file at the same
-        // time
-      }
-      // The tab bar has the responsibility to first close the activeFile if
-      // there is one. If there is none, it should send a request to close
-      // this window as if the user had clicked on the close-button.
-      if (currentIdx > -1) {
-        // There's an active file, so request the closure
+
+      if (event.key === "Enter" && input.value.trim() !== "") {
         ipcRenderer
-          .invoke("documents-provider", {
-            command: "close-file",
+          .invoke("application", {
+            command: "file-rename",
             payload: {
               path: openFiles.value[currentIdx].path,
-              leafId: props.leafId,
-              windowId: props.windowId,
-              edits: windowEdits(openFiles.value[currentIdx].path),
+              name: input.value,
             },
           })
           .catch((e) => reportError(e));
-      } else {
-        // No more open files, so request closing of the window
-        // TODO: This must be managed centrally
-        // ipcRenderer.send('window-controls', { command: 'win-close' })
       }
-    } else if (
-      shortcut === "close-all-tabs" ||
-      shortcut === "save-all" ||
-      shortcut === "save-all-and-close"
-    ) {
-      ipcRenderer
-        .invoke("documents-provider", {
-          command: shortcut,
-          payload: { windowId: props.windowId, edits: windowEdits() },
-        })
-        .catch((e) => reportError(e));
-    } else if (shortcut === "rename-file") {
-      if (currentIdx < 0) {
-        return;
-      }
-      // The key asks for the name in the field of the row of the document,
-      // as the context menu of the row does (#202). A document whose row the
-      // file manager does not show asks in a popup under its tab.
-      const renamed = openFiles.value[currentIdx].path;
-      if (openRowRenameField(renamed, pathBasename(renamed))) {
-        return;
-      }
-      scrollActiveFileIntoView();
-
-      const containerElement = container.value?.querySelector(".active");
-      if (containerElement == null) {
-        return;
-      }
-
-      const wrapper = document.createElement("div");
-      wrapper.classList.add("file-rename");
-
-      const input = document.createElement("input");
-      input.style.backgroundColor = "transparent";
-      input.style.border = "none";
-      input.style.color = "white";
-      input.value = pathBasename(openFiles.value[currentIdx].path);
-
-      wrapper.appendChild(input);
-
-      // Then do the magic
-      const instance = tippy(containerElement, {
-        content: wrapper,
-        allowHTML: true,
-        interactive: true,
-        placement: "bottom",
-        showOnCreate: true, // Immediately show the tooltip
-        arrow: true, // Arrow for these tooltips
-        onShown: function () {
-          input.focus();
-          // Select from the beginning until the last dot
-          input.setSelectionRange(0, input.value.lastIndexOf("."));
-        },
-      });
-
-      input.addEventListener("keydown", (event) => {
-        if (!["Enter", "Escape"].includes(event.key)) {
-          return;
-        }
-
-        if (event.key === "Enter" && input.value.trim() !== "") {
-          ipcRenderer
-            .invoke("application", {
-              command: "file-rename",
-              payload: {
-                path: openFiles.value[currentIdx].path,
-                name: input.value,
-              },
-            })
-            .catch((e) => reportError(e));
-        }
-        instance.hide();
-      });
-    }
-  });
+      instance.hide();
+    });
+  }
 });
+onBeforeUnmount(stopShortcuts);
 
 function scrollActiveFileIntoView(): void {
   if (container.value === null) {
@@ -429,6 +436,32 @@ function handleTabbarContext(event: MouseEvent): void {
   });
 }
 
+/**
+ * Shows a document of this pane in a new pane beside it, too, as Split Editor
+ * of VS Code. The new pane opens the document at its place here.
+ */
+function splitPane(path: string, where: "split-right" | "split-down"): void {
+  sendPlaces();
+  ipcRenderer
+    .invoke("documents-provider", {
+      command: "split-leaf",
+      payload: {
+        originWindow: props.windowId,
+        originLeaf: props.leafId,
+        direction: where === "split-right" ? "horizontal" : "vertical",
+        insertion: "after",
+        path,
+        copy: true,
+      },
+    } satisfies DocumentManagerIPCAPI)
+    .then((leafId) => {
+      if (leafId !== undefined) {
+        documentTreeStore.focusPane(leafId);
+      }
+    })
+    .catch((e) => reportError(e));
+}
+
 function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
   // The file of a tab can be gone, so only its ID needs the index.
   const descriptor = descriptors.value.get(doc.path);
@@ -484,6 +517,25 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
             payload: { leafId: props.leafId, windowId: props.windowId, edits: windowEdits() },
           } satisfies DocumentManagerIPCAPI)
           .catch((e) => reportError(e));
+      },
+    },
+    {
+      type: "separator",
+    },
+    {
+      id: "menu.split_right",
+      label: trans("Split right"),
+      type: "normal",
+      action() {
+        splitPane(doc.path, "split-right");
+      },
+    },
+    {
+      id: "menu.split_down",
+      label: trans("Split down"),
+      type: "normal",
+      action() {
+        splitPane(doc.path, "split-down");
       },
     },
     {
@@ -677,6 +729,11 @@ function handleDragEnd(event: DragEvent): void {
     return;
   }
 
+  if (event.dataTransfer?.dropEffect === "none") {
+    // The tab stays in this bar, so the drag was a press on it.
+    documentTreeStore.focusPane(props.leafId);
+  }
+
   // Here we just need to inspect the actual order and notify the main
   // process of that order.
   const newOrder: string[] = [];
@@ -853,6 +910,7 @@ function handleExternalDrop(event: DragEvent): void {
   // delimiter -> window:leaf:absPath
   const [originWindow, originLeaf, ...filePath] = documentTab.split(DELIM);
   // Now actually perform the act
+  sendPlaces();
   ipcRenderer
     .invoke("documents-provider", {
       command: "move-file",
@@ -863,6 +921,9 @@ function handleExternalDrop(event: DragEvent): void {
         targetLeaf: props.leafId,
         path: filePath.join(DELIM),
       },
+    })
+    .then(() => {
+      documentTreeStore.focusPane(props.leafId);
     })
     .catch((err) => reportError(err));
 }

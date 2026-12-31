@@ -140,9 +140,9 @@ describe("Documents-provider navigation join (review C6)", function () {
     const originLocation: DocumentLocation = {
       documentPath: HALPHEN,
       selection: { anchor: 42, head: 42 },
-      scrollTop: 340,
+      top: { pos: 340, margin: -4 },
       folds: [{ from: 3, to: 9 }],
-      sourceGeneration: 0,
+      textLength: 2400,
     };
 
     const opened = await invokeMain("documents-provider", {
@@ -173,9 +173,9 @@ describe("Documents-provider navigation join (review C6)", function () {
     const originLocation: DocumentLocation = {
       documentPath: HALPHEN,
       selection: { anchor: 42, head: 42 },
-      scrollTop: 340,
+      top: { pos: 340, margin: -4 },
       folds: [{ from: 3, to: 9 }],
-      sourceGeneration: 0,
+      textLength: 2400,
     };
     // The renderer sends its CURRENT location with the request so the
     // provider can stamp the Theorems entry before moving (Forward must
@@ -183,9 +183,9 @@ describe("Documents-provider navigation join (review C6)", function () {
     const theoremsLocation: DocumentLocation = {
       documentPath: THEOREMS,
       selection: { anchor: 7, head: 19 },
-      scrollTop: 55,
+      top: { pos: 55, margin: -4 },
       folds: [],
-      sourceGeneration: 0,
+      textLength: 2400,
     };
 
     await invokeMain("documents-provider", {

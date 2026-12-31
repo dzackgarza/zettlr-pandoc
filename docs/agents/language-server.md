@@ -71,6 +71,8 @@
   syntax tree says which words are prose; an address, a key, an attribute and
   encoded data give none. A dictionary of a language has a word for nearly
   each beginning, so its words come on request, as from Vim's `dictionary`.
+  In a table such a list does not take Tab or Enter
+  ([Shared Markdown editor](shared-markdown-editor.md)).
 - **The dialog that makes a label asks for the references first**
   (`MarkdownEditor.createReferenceLabel`): the definitions of the present text
   tell whether the target got a label while the dialog was open.

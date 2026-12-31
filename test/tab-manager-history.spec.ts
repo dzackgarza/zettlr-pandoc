@@ -83,13 +83,13 @@ function widen(tabMan: TabManager): Phase5TabManager {
  * A realistic captured location: a nontrivial selection inside the document,
  * a scrolled viewport, and one collapsed fold.
  */
-function makeLocation(documentPath: string, generation: number): DocumentLocation {
+function makeLocation(documentPath: string, textLength: number): DocumentLocation {
   return {
     documentPath,
     selection: { anchor: 482, head: 505 },
-    scrollTop: 1240,
+    top: { pos: 1240, margin: -4 },
     folds: [{ from: 133, to: 407 }],
-    sourceGeneration: generation,
+    textLength,
   };
 }
 

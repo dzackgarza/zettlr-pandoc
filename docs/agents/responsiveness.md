@@ -123,7 +123,17 @@ when it is shown.
     while the document is hidden. Only code that needs the DOM takes the view.
   - `DocumentConnection` (`plugins/remote-doc.ts`) belongs to the document,
     not to the view.
-- *Proof.* `test/editor-tab-persistence.spec.ts`, `e2e/fast-tab-switch.spec.ts`.
+  - `EditorPanes.vue` has all panes of the window as children of one element
+    and places them by `win-main/util/pane-layout.ts`. A split or a closed
+    pane changes places only, so no other pane is made again, and the
+    documents in it keep their state.
+  - The place of the author (selection, scroll position, folds) of a document
+    that is closed, moved to another pane or left at a quit is in
+    `DocumentPlaces` (`documents/document-places.ts`), one for each pane, as
+    in the `EditorMemento` of Visual Studio Code. The document opens there.
+- *Proof.* `test/editor-tab-persistence.spec.ts`,
+  `test/documents-places.spec.ts`, `test/pane-layout.spec.ts`,
+  `e2e/fast-tab-switch.spec.ts`, `e2e/place-in-document.spec.ts`.
 
 ## 6. External work
 

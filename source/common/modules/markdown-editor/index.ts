@@ -156,6 +156,12 @@ import {
 } from "./util/configuration";
 // Utilities
 import { copyAsHTML, pasteAsPlain } from "./util/copy-paste-cut";
+import { PlaceSender } from "./util/place-sender";
+import {
+  captureDocumentLocation,
+  scrollToLocation,
+  selectLocation,
+} from "./util/reference-navigation";
 import type { ToCEntry } from "./util/table-of-contents";
 
 /** The names that the language server protocol has for the document types. */
@@ -221,6 +227,15 @@ export interface DocumentAuthorityAPI {
    */
   fetchDoc: FetchDoc;
   /**
+   * Used to read the place that the author had in the document, in this pane
+   * or else in the pane that showed the document last
+   */
+  fetchPlace: (filePath: string, leafId: string) => Promise<DocumentLocation | undefined>;
+  /**
+   * Used to keep the place of the author in the document
+   */
+  keepPlace: (location: DocumentLocation, leafId: string) => void;
+  /**
    * Used to pull new updates from the document authority
    */
   pullUpdates: PullUpdateCallback;
@@ -248,6 +263,10 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   private hiddenState: EditorState = EditorState.create();
   /** The scroll position of the document while the view does not show it. */
   private hiddenScroll: StateEffect<unknown> | null = null;
+  /** Sends the place of the author when they rest at it. */
+  private readonly placeSender = new PlaceSender(() => {
+    this.sendPlace();
+  });
   /** Whether the pane closed the document. */
   private closed = false;
   /** The link to the document authority, for the state that is loaded. */
@@ -472,9 +491,26 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     // A scroll position that the view has not applied yet is applied by the
     // measurement that this read of the layout causes.
     this.instance.lineBlockAtHeight(0);
+    this.sendPlace();
     this.hiddenScroll = this.instance.scrollSnapshot();
     this.hiddenState = this.instance.state;
     this.shown = false;
+  }
+
+  /**
+   * Sends the place of the author in the shown document to main, which keeps
+   * it for the next editor of the document: in another pane, after the tab
+   * closed and opened again, and after a restart.
+   */
+  private sendPlace(): void {
+    this.placeSender.cancel();
+    // A pane without a layout shows no text that could be at its top.
+    if (this.shown && this._documentLoaded && this.instance.scrollDOM.clientHeight > 0) {
+      this.authority.keepPlace(
+        captureDocumentLocation(this.instance, this.representedDocument),
+        this.leafId,
+      );
+    }
   }
 
   /**
@@ -513,6 +549,10 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
 
         if (update.focusChanged && update.view.hasFocus) {
           this.emit("focus");
+        }
+
+        if (update.selectionSet || update.docChanged) {
+          this.placeSender.schedule();
         }
 
         if (update.selectionSet) {
@@ -621,6 +661,11 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       editorDocument.of(this),
       // This particular editor type needs access to the window and leaf IDs
       editorMetadataFacet.of({ windowId: this.windowId, leafId: this.leafId }),
+      EditorView.domEventObservers({
+        scroll: () => {
+          this.placeSender.schedule();
+        },
+      }),
     );
     // The window styles a code file by a class of its content.
     if (type !== DocumentType.Markdown) {
@@ -645,17 +690,20 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
 
   /**
    * Loads the document from main and sets up everything required to display and
-   * edit it. A load into an editor that shows the document is a reload: the
+   * edit it. The author comes back to the place that they left in it. A load into an editor that shows the document is a reload: the
    * author keeps their place (the caret, the scroll position, the folds) and
    * the focus stays where it is.
    */
   async loadDocument(): Promise<void> {
     this.documentLoads = true;
-    const { content, type, startVersion } = await this.authority.fetchDoc(this.representedDocument);
+    const isReload = this._documentLoaded;
+    const [{ content, type, startVersion }, keptPlace] = await Promise.all([
+      this.authority.fetchDoc(this.representedDocument),
+      isReload ? undefined : this.authority.fetchPlace(this.representedDocument, this.leafId),
+    ]);
     if (this.closed) {
       return; // The author closed the document before its text arrived
     }
-    const isReload = this._documentLoaded;
     const place = isReload ? this.placeIn(content) : null;
     const serverValues = [tableOfContents, textStatistics].flatMap((value) =>
       value.carriedFrom(this.state),
@@ -707,6 +755,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       } else {
         this.hiddenScroll = place.scroll;
       }
+    } else if (keptPlace !== undefined) {
+      this.goToLocation(keptPlace);
     }
 
     // Ensure the theme switcher picks the state change up; this somehow doesn't
@@ -726,11 +776,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     // those that the editor showed before.
     this.documentLoads = false;
     this.placeRecords();
-
-    // A reload can come while the author types in another field of the window.
-    if (!isReload) {
-      this.focus();
-    }
 
     this._documentLoaded = true;
     this.emit("loaded");
@@ -780,6 +825,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     this.hide();
     this.closeConnections();
     this.closed = true;
+    this.placeSender.end();
   }
 
   /**
@@ -898,28 +944,25 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   }
 
   /**
-   * Restores a captured DocumentLocation (issue #1 Phase 5): the exact
-   * selection, collapsed folds, and viewport scroll offset stamped onto a
-   * per-pane history entry at jump time. Out-of-range ranges (the document
-   * changed since the capture) are dropped rather than clamped wrongly.
+   * Restores the DocumentLocation of a Back or Forward step (issue #1 Phase 5):
+   * the selection, the folds and the text at the top of the viewport.
    *
    * @param   {DocumentLocation}  location  The location to restore
    */
   restoreDocumentLocation(location: DocumentLocation): void {
-    const docLength = this.state.doc.length;
-    const { anchor, head } = location.selection;
-    const effects = location.folds
-      .filter((fold) => fold.from >= 0 && fold.to <= docLength && fold.from < fold.to)
-      .map((fold) => foldEffect.of({ from: fold.from, to: fold.to }));
-
-    if (anchor >= 0 && anchor <= docLength && head >= 0 && head <= docLength) {
-      this.dispatch({ selection: { anchor, head }, effects });
-    } else if (effects.length > 0) {
-      this.dispatch({ effects });
-    }
-
-    this.instance.scrollDOM.scrollTop = location.scrollTop;
+    this.goToLocation(location);
     this.focus();
+  }
+
+  /** Puts the author at a location, in the view or behind another document. */
+  private goToLocation(location: DocumentLocation): void {
+    this.dispatch(selectLocation(this.state, location));
+    const scroll = scrollToLocation(this.state, location);
+    if (this.shown) {
+      this.dispatch({ effects: scroll });
+    } else {
+      this.hiddenScroll = scroll;
+    }
   }
 
   /**

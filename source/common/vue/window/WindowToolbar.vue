@@ -168,15 +168,15 @@ function scrollRight() {
   scrollArea.value?.scrollBy({ left: 100, behavior: "smooth" });
 }
 
-onMounted(() => {
-  // Make sure that (on macOS) we have the correct spacing of the toolbar.
-  ipcRenderer.on("window-controls", (event, message) => {
-    const { command, payload } = message;
-    if (command === "traffic-lights-rtl") {
-      hasRTLTrafficLights.value = payload;
-    }
-  });
+// Make sure that (on macOS) we have the correct spacing of the toolbar.
+const stopWindowControls = ipcRenderer.on("window-controls", (event, message) => {
+  const { command, payload } = message;
+  if (command === "traffic-lights-rtl") {
+    hasRTLTrafficLights.value = payload;
+  }
+});
 
+onMounted(() => {
   // Also send an initial request
   ipcRenderer.send("window-controls", { command: "get-traffic-lights-rtl" });
 
@@ -185,6 +185,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopWindowControls();
   window.removeEventListener("resize", checkOverflow);
 });
 

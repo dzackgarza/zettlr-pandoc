@@ -646,6 +646,19 @@
       },
       {
         "type": "normal",
+        "id": "menu.split_right",
+        "label": "Split right",
+        "enabled": true,
+        "accelerator": "CmdOrCtrl+\\"
+      },
+      {
+        "type": "normal",
+        "id": "menu.split_down",
+        "label": "Split down",
+        "enabled": true
+      },
+      {
+        "type": "normal",
         "id": "menu.toggle_distraction_free",
         "label": "Distraction-free mode",
         "enabled": true,

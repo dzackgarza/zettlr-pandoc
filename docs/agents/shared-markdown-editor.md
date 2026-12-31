@@ -19,16 +19,40 @@ renderer records no application error for it (`divIsUnclosed`,
 `packages/pandoc-editor/src/util/pandoc-div-model.ts`). Proof:
 `test/editor-pandoc-div-widget.spec.ts`.
 
-A click on a rendered widget selects its source through
-`selectRenderedSourceRange` or `placeCursorFromRenderedPoint`
-(`renderers/reveal-rendered-source.ts`; `clickAndSelect` calls the first). A
-Shift-click keeps the anchor of the selection and moves the head over the
-source of the widget, as in text; a Shift-click on a task checkbox does not
-toggle the task. A new widget that handles a click calls one of the two
-functions on the `mousedown` of the primary button, not on `click`: the
-default mousedown puts the caret at the edge of the widget, the renderer then
-shows the source, and the click of a button that a person holds arrives at
-that source text (#131). Proof: `e2e/shift-click-widgets.spec.ts`.
+A click on a rendered widget shows its source and puts the caret into it, as a
+click in text does: at the character that is now under the pointer, or at the
+closest one of the source. It selects nothing, so the next key adds a
+character and deletes none. The three ways there are in
+`renderers/reveal-rendered-source.ts`: `placeCursorInRenderedSource` (the
+listener `clickToEdit` calls it), `placeCursorFromRenderedPoint` and
+`placeCursorAt`. A Shift-click keeps the anchor of the selection and moves the
+head over the source of the widget, as in text; a Shift-click on a task
+checkbox does not toggle the task. A new widget that handles a click calls one
+of these functions on the `mousedown` of the primary button, not on `click`:
+the default mousedown puts the caret at the edge of the widget, the renderer
+then shows the source, and the click of a button that a person holds arrives at
+that source text (#131). Proof: `e2e/shift-click-widgets.spec.ts`,
+`e2e/math-click-to-edit.spec.ts`, `test/editor-tikz-widget.spec.ts`.
+
+**An undo takes back one step of the author**, with the steps of Visual Studio
+Code. `undoHistory()` (`markdown-editor/util/undo-history.ts`) is the
+`history()` of CodeMirror with that rule in `joinToEvent`: a word that is typed
+is a step, and so are a run of deletions in one direction and each deletion of
+a word. The history has at least 1000 steps, the `undolevels` of Vim. Each
+editor of the application uses `undoHistory()`, not `history()`. An undo or a
+redo of a place that is out of view shows that place in the middle and marks
+its lines until the next act of the author (`plugins/reveal-undone-change.ts`).
+Proof: `test/editor-undo-steps.spec.ts`.
+
+**In a table, Tab and Enter move to the next cell.** A completion list that
+opened by itself does not take them there: the list takes a key only after the
+author asked for it, moved into it with an arrow key, or typed the character
+that starts a citation or a command (`autocomplete/completion-focus.ts`; the
+`selectionMode: whenTriggerCharacter` of Visual Studio Code). A list that takes
+no key shows no selected row. A key binding that accepts or moves in a
+completion calls `acceptFocusedCompletion`, `moveInCompletions` or
+`askForCompletions`. Escape stays in the table too, so the Tab after it moves to
+the next cell. Proof: `test/editor-table-completion-keys.spec.ts`.
 
 **The search of a document** is `documentSearch()`
 (`source/common/modules/markdown-editor/search-panel.ts`), for the main

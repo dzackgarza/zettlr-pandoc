@@ -125,6 +125,7 @@ import {
   type ReviewSavePreparation,
   type SubmittedProposal,
 } from "./document-collaboration-application-service";
+import { DocumentPlaces } from "./document-places";
 import { DocumentTree, type DTLeaf } from "./document-tree";
 import {
   collaborationSessionFor,
@@ -576,8 +577,20 @@ export type DocumentManagerIPCContract = {
         path?: string;
         fromWindow?: string;
         fromLeaf?: string;
+        /** Shows the document in both panes: the tab stays where it is. */
+        copy?: boolean;
       };
     };
+    /** The new pane, or undefined when the pane to split is gone. */
+    response: string | undefined;
+  };
+  // The place of the author in a document, for the next editor that opens it.
+  "get-document-place": {
+    request: { payload: { path: string; leafId: string } };
+    response: DocumentLocation | undefined;
+  };
+  "set-document-place": {
+    request: { payload: { leafId: string; location: DocumentLocation } };
     response: undefined;
   };
   "close-leaf": { request: { payload: LeafLoc }; response: undefined };
@@ -794,6 +807,9 @@ export default class DocumentManager
    * @var {PersistentDataContainer<DocumentWindowsJSON>}
    */
   private readonly _config: PersistentDataContainer<DocumentWindowsJSON>;
+
+  /** The place of the author in each document. */
+  private readonly _places: DocumentPlaces;
   /**
    * The process that watches currently opened files for remote changes
    *
@@ -919,6 +935,13 @@ export default class DocumentManager
     this._config = new PersistentDataContainer(containerPath, "yaml", (filePath, failure) => {
       showStoreWriteFailure(this._app.log, this._app.windows, filePath, failure);
     });
+    this._places = new DocumentPlaces(
+      path.join(app.getPath("userData"), "document-places.json"),
+      (leafId) => Object.values(this._windows).some((tree) => tree.findLeaf(leafId) !== undefined),
+      (filePath, failure) => {
+        showStoreWriteFailure(this._app.log, this._app.windows, filePath, failure);
+      },
+    );
     this._diskStates = new Map();
     this._runningMoves = new Set();
     this._announcedRemoteModtime = new Map();
@@ -1304,7 +1327,7 @@ export default class DocumentManager
         return await this.moveFile(originWindow, targetWindow, originLeaf, targetLeaf, path);
       },
       "split-leaf": async (_event, { payload }) => {
-        const { originWindow, originLeaf, direction, insertion, path, fromWindow, fromLeaf } =
+        const { originWindow, originLeaf, direction, insertion, path, fromWindow, fromLeaf, copy } =
           payload;
         return await this.splitLeaf(
           originWindow,
@@ -1314,7 +1337,13 @@ export default class DocumentManager
           path,
           fromWindow,
           fromLeaf,
+          copy,
         );
+      },
+      "get-document-place": (_event, { payload }) => this._places.get(payload.path, payload.leafId),
+      "set-document-place": (_event, { payload }) => {
+        this._places.set(payload.leafId, payload.location);
+        return undefined;
       },
       "close-leaf": (_event, { payload }) => {
         return this.closeLeaf(payload.windowId, payload.leafId);
@@ -1659,6 +1688,7 @@ export default class DocumentManager
     }
 
     const unsaved = await this._documentsWithUnsavedText();
+    await this._places.boot();
     const treedata = await this._config.get();
     for (const key in treedata) {
       try {
@@ -1878,6 +1908,9 @@ export default class DocumentManager
       },
       async () => {
         await this._config.shutdown();
+      },
+      async () => {
+        await this._places.shutdown();
       },
     ]);
   }
@@ -3294,6 +3327,7 @@ current contents from the editor somewhere else, and restart the application.`,
    */
   private _movePathOfDocument(documentId: string, oldPath: string, newPath: string): void {
     this._moveDocumentId(documentId, oldPath, newPath);
+    this._places.move(oldPath, newPath);
     this._announcedRemoteModtime.delete(oldPath);
     this._announcedRemoteModtime.delete(newPath);
     // The document has a file at its new path, whatever happened at the old
@@ -3606,19 +3640,7 @@ current contents from the editor somewhere else, and restart the application.`,
     }
 
     // First open the file in the target
-    let success = target.tabMan.openFile(filePath);
-    if (success) {
-      this._broadcastTabs(DP_EVENTS.OPEN_FILE, {
-        windowId: targetWindow,
-        leafId: targetLeaf,
-        filePath,
-      });
-      this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
-        windowId: targetWindow,
-        leafId: targetLeaf,
-      });
-      this.syncToConfig();
-    }
+    this._showInPane(targetWindow, target, filePath);
 
     // Then decide if we should close the leaf ...
     if (origin.tabMan.openFiles.length === 1) {
@@ -3627,8 +3649,7 @@ current contents from the editor somewhere else, and restart the application.`,
       this.syncToConfig();
     } else {
       // ... or rather just close the file
-      success = origin.tabMan.closeFile(filePath);
-      if (!success) {
+      if (!origin.tabMan.closeFile(filePath)) {
         this._app.log.error(
           `[Document Manager] Could not fulfill move request for file ${filePath}: Could not close it.`,
         );
@@ -3648,10 +3669,19 @@ current contents from the editor somewhere else, and restart the application.`,
     }
   }
 
+  /** Shows an open document in a pane as its active tab. */
+  private _showInPane(windowId: string, leaf: DTLeaf, filePath: string): void {
+    if (leaf.tabMan.openFile(filePath)) {
+      this._broadcastTabs(DP_EVENTS.OPEN_FILE, { windowId, leafId: leaf.id, filePath });
+      this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, { windowId, leafId: leaf.id });
+      this.syncToConfig();
+    }
+  }
+
   /**
    * Splits the given origin leaf along the direction. Optionally, you can also
    * direct the document manager to immediately move a file from the origin to
-   * the to-be-created leaf to fill it with content.
+   * the to-be-created leaf to fill it with content, or to show it in both.
    *
    * @param {number} originWindow   The originating window
    * @param {string} originLeaf     The origin pane in the origin window
@@ -3660,6 +3690,9 @@ current contents from the editor somewhere else, and restart the application.`,
    * @param {string} filePath       Optional: the file to be moved
    * @param {number} fromWindow     Optional: If the file doesn't come from origin
    * @param {string} fromLeaf       Optional: If the file doesn't come from origin
+   * @param {boolean} copy          Whether the file keeps its tab in its pane, too
+   *
+   * @return {string|undefined}     The new pane, if the split took place
    */
   public async splitLeaf(
     originWindow: string,
@@ -3669,7 +3702,8 @@ current contents from the editor somewhere else, and restart the application.`,
     filePath?: string,
     fromWindow?: string,
     fromLeaf?: string,
-  ): Promise<void> {
+    copy = false,
+  ): Promise<string | undefined> {
     // The user has requested a split and following move of a file
     const origin = this._windows[originWindow].findLeaf(originLeaf);
 
@@ -3677,7 +3711,7 @@ current contents from the editor somewhere else, and restart the application.`,
       this._app.log.error(
         `[Document Manager] Received a split request from ${originLeaf} but could not find it.`,
       );
-      return;
+      return undefined;
     }
 
     const target = origin.split(splitDirection, insertion);
@@ -3691,11 +3725,14 @@ current contents from the editor somewhere else, and restart the application.`,
 
     this.syncToConfig();
 
-    if (filePath !== undefined) {
+    if (filePath !== undefined && copy) {
+      this._showInPane(originWindow, target, filePath);
+    } else if (filePath !== undefined) {
       const win = fromWindow ?? originWindow;
       const leaf = fromLeaf ?? originLeaf;
       await this.moveFile(win, originWindow, leaf, target.id, filePath);
     }
+    return target.id;
   }
 
   public closeLeaf(windowId: string, leafId: string): void {

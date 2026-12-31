@@ -5,7 +5,7 @@
       'editor-pane': true,
       'distraction-free': distractionFree
     }"
-    :style="elementStyles"
+    :style="styleOfRect(rect)"
     @dragenter="handleDragEnter($event, 'editor')"
     @dragleave="handleDragLeave($event)"
   >
@@ -147,16 +147,18 @@
 
 <script setup lang="ts">
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
+import { sendPlaces } from "@common/modules/markdown-editor/util/place-sender";
 import { reportError } from "@common/util/error-reporting";
 import { hasImageExt, hasPDFExt, isTextFile } from "@common/util/file-extention-checks";
 import { type LeafNodeJSON, type OpenDocument } from "@dts/common/documents";
 import { useDocumentTreeStore, useWindowStateStore } from "source/pinia";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { CreateReferenceLabelDialogPrompt, EditorCommands } from "./component-contracts";
 import DocumentTabs from "./DocumentTabs.vue";
 import ImageViewer from "./file-viewers/ImageViewer.vue";
 import PDFViewer from "./file-viewers/PDFViewer.vue";
 import MainEditor from "./MainEditor.vue";
+import { type PaneRect, styleOfRect } from "./util/pane-layout";
 
 const ipcRenderer = window.ipc;
 
@@ -166,8 +168,8 @@ const documentTreeStore = useDocumentTreeStore();
 const props = defineProps<{
   leafId: string;
   windowId: string;
-  availableWidth?: number;
-  availableHeight?: number;
+  /** The place of the pane in the element that holds the panes. */
+  rect: PaneRect;
   editorCommands: EditorCommands;
 }>();
 
@@ -183,14 +185,6 @@ const emit = defineEmits<{
 const documentTabDrag = ref<boolean>(false);
 const documentTabDragWhere = ref<DragTargetAreas | undefined>(undefined);
 
-const elementStyles = computed<string>(() => {
-  if (distractionFree.value) {
-    return "";
-  } else {
-    return `width: ${props.availableWidth ?? 100}%; height: ${props.availableHeight ?? 100}%`;
-  }
-});
-
 const paneElement = ref<HTMLDivElement | null>(null);
 const distractionFree = computed<boolean>(
   () => windowStateStore.distractionFreeMode === props.leafId,
@@ -202,13 +196,26 @@ const activeFile = computed<OpenDocument | null>(() => node.value?.activeFile ??
 const openFiles = computed<OpenDocument[]>(() => node.value?.openFiles ?? []);
 const hasNoOpenFiles = computed<boolean>(() => openFiles.value.length === 0);
 
+// A pane without a text document has no editor that could take the keyboard.
+watch(
+  () => documentTreeStore.focusRequest,
+  (request) => {
+    if (
+      request?.leafId === props.leafId &&
+      (activeFile.value === null || !isTextFile(activeFile.value.path))
+    ) {
+      documentTreeStore.focusRequest = undefined;
+    }
+  },
+);
+
 onMounted(() => {
   // Global drag end listener to ensure the split-view indicators always disappear
   document.addEventListener("dragend", finishDrag, true);
 });
 
 onBeforeUnmount(() => {
-  document.removeEventListener("dragend", finishDrag);
+  document.removeEventListener("dragend", finishDrag, true);
 });
 
 function handleDrop(
@@ -230,11 +237,13 @@ function handleDrop(
     // path, separated by the $PATH delimiter -> window:leaf:absPath
     const [originWindow, originLeaf, ...filePath] = documentTab.split(DELIM);
     if (where === "editor" && props.leafId === originLeaf) {
-      // Nothing to do, the user dropped the file on the origin
+      // The tab stays where it is
+      documentTreeStore.focusPane(props.leafId);
       return false;
     }
 
     // Now actually perform the act
+    sendPlaces();
     if (where === "editor") {
       ipcRenderer
         .invoke("documents-provider", {
@@ -246,6 +255,9 @@ function handleDrop(
             targetLeaf: props.leafId,
             path: filePath.join(DELIM),
           },
+        })
+        .then(() => {
+          documentTreeStore.focusPane(props.leafId);
         })
         .catch((err) => reportError(err));
     } else {
@@ -263,6 +275,11 @@ function handleDrop(
             fromWindow: originWindow,
             fromLeaf: originLeaf,
           },
+        })
+        .then((leafId) => {
+          if (leafId !== undefined) {
+            documentTreeStore.focusPane(leafId);
+          }
         })
         .catch((err) => reportError(err));
     }

@@ -82,7 +82,7 @@ import "./assets/generic.css";
 // The main window's chrome primitives (list row, filter input), defined once.
 import "../chrome/chrome.less";
 import { useConfigStore, useWindowStateStore } from "source/pinia";
-import { computed, onBeforeMount, ref, toRef, watch } from "vue";
+import { computed, onBeforeMount, onBeforeUnmount, ref, toRef, watch } from "vue";
 
 const configStore = useConfigStore();
 const windowStateStore = useWindowStateStore();
@@ -176,13 +176,14 @@ watch(isFullscreen, () => {
   document.body.classList.toggle("fullscreen", isFullscreen.value);
 });
 
-onBeforeMount(() => {
-  ipcRenderer.on("config-provider", (event, { command, payload }) => {
-    if (command === "update" && payload === "window.nativeAppearance") {
-      useNativeAppearance.value = configStore.config.window.nativeAppearance;
-    }
-  });
+const stopConfigUpdates = ipcRenderer.on("config-provider", (event, { command, payload }) => {
+  if (command === "update" && payload === "window.nativeAppearance") {
+    useNativeAppearance.value = configStore.config.window.nativeAppearance;
+  }
+});
+onBeforeUnmount(stopConfigUpdates);
 
+onBeforeMount(() => {
   // Apply the body class immediately and also set the title
   document.body.classList.add(platform.value);
   document.title = props.title ?? "Zettlr";

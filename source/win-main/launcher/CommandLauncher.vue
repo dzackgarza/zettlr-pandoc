@@ -120,7 +120,7 @@ import {
   useWorkspaceStore,
 } from "source/pinia";
 import { buildPreferenceIndex } from "source/win-preferences/schema";
-import { computed, onBeforeMount, ref, shallowRef } from "vue";
+import { computed, onBeforeMount, onBeforeUnmount, ref, shallowRef } from "vue";
 import type { ReferenceJumpIntent } from "../component-contracts";
 import getDocumentLabel from "../util/document-labels";
 import JustRecipeArgumentsView from "./JustRecipeArgumentsView.vue";
@@ -205,12 +205,14 @@ const registeredCommandRows = computed<LauncherRow[]>(() =>
     })),
 );
 
+const stopMenuMessages = ipcRenderer.on("menu-provider", (_event, message) => {
+  if (message.command === "application-menu") {
+    menu.value = message.payload;
+  }
+});
+onBeforeUnmount(stopMenuMessages);
+
 onBeforeMount(() => {
-  ipcRenderer.on("menu-provider", (_event, message) => {
-    if (message.command === "application-menu") {
-      menu.value = message.payload;
-    }
-  });
   ipcRenderer.send("menu-provider", { command: "get-application-menu" });
 });
 

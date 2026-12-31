@@ -32,7 +32,7 @@ import showPopupMenu, {
 } from "@common/modules/window-register/application-menu-helper";
 import { reportError } from "@common/util/error-reporting";
 import type { SerializedSubmenu } from "@dts/common/serialized-menu";
-import { onBeforeMount, ref } from "vue";
+import { onBeforeMount, onBeforeUnmount, ref } from "vue";
 
 const ipcRenderer = window.ipc;
 
@@ -43,34 +43,39 @@ const menuCloseCallback = ref<null | (() => void) | null>(null);
 // Can contain a target if a submenu is right now being requested
 const targetElement = ref<HTMLElement | null>(null);
 
-onBeforeMount(() => {
-  // Listen to messages from the menu provider
-  ipcRenderer.on("menu-provider", (event, message) => {
-    if (message.command === "application-menu") {
-      menu.value = message.payload.map((item) => {
-        if (item.type !== "submenu") {
-          throw new Error(
-            `The menu bar shows submenus only, and the application menu has a top-level ${item.type} item.`,
-          );
-        }
-        return item;
-      });
-    } else {
-      showSubmenu(message.payload.submenu, message.payload.id);
-    }
-  });
+// Listen to messages from the menu provider
+const stopMenuMessages = ipcRenderer.on("menu-provider", (event, message) => {
+  if (message.command === "application-menu") {
+    menu.value = message.payload.map((item) => {
+      if (item.type !== "submenu") {
+        throw new Error(
+          `The menu bar shows submenus only, and the application menu has a top-level ${item.type} item.`,
+        );
+      }
+      return item;
+    });
+  } else {
+    showSubmenu(message.payload.submenu, message.payload.id);
+  }
+});
 
+/** Resets the internal state: the menu handler closes the menu itself. */
+function forgetClosedMenu(): void {
+  if (menuCloseCallback.value !== null) {
+    menuCloseCallback.value = null;
+    currentSubmenu.value = null;
+  }
+}
+
+onBeforeMount(() => {
   // Send an initial request
   ipcRenderer.send("menu-provider", { command: "get-application-menu" });
+  window.addEventListener("mousedown", forgetClosedMenu);
+});
 
-  // Also make sure to reset the internal state if necessary
-  window.addEventListener("mousedown", (_event) => {
-    // The closing will be handled automatically by the menu handler
-    if (menuCloseCallback.value !== null) {
-      menuCloseCallback.value = null;
-      currentSubmenu.value = null;
-    }
-  });
+onBeforeUnmount(() => {
+  stopMenuMessages();
+  window.removeEventListener("mousedown", forgetClosedMenu);
 });
 
 function getSubmenu(menuID: string, target: HTMLElement): void {

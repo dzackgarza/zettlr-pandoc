@@ -29,7 +29,7 @@ import {
   type LeafNodeJSON,
   type OpenDocument,
 } from "source/types/common/documents";
-import { type Ref, ref } from "vue";
+import { type Ref, ref, shallowRef } from "vue";
 
 const ipcRenderer = window.ipc;
 type DocumentTree = BranchNodeJSON | LeafNodeJSON;
@@ -153,6 +153,21 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
   const lastLeafActiveFile = ref<OpenDocument | undefined>(undefined);
   const pendingRangeNavigation = ref<{ leafId: string; filePath: string; range: SourceRange }>();
 
+  /**
+   * The pane that the author turned to, with the element that had the keyboard
+   * at that moment. The editor of the pane takes the keyboard as soon as it
+   * shows its document, and then the request ends.
+   */
+  const focusRequest = shallowRef<{ leafId: string; from: Element | null }>();
+
+  /**
+   * Gives the keyboard to a pane, as VS Code does for the group whose tab or
+   * tab bar the author clicks, or into which the author drops a tab.
+   */
+  function focusPane(leafId: string): void {
+    focusRequest.value = { leafId, from: document.activeElement };
+  }
+
   function captureRangeNavigation({ filePath, leafId, targetRange }: DocumentsUpdateContext): void {
     if (leafId !== undefined && filePath !== undefined && targetRange !== undefined) {
       pendingRangeNavigation.value = { leafId, filePath, range: targetRange };
@@ -191,7 +206,17 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
     }
     // A leaf came or went: the structure of the panes changed.
     if (panes !== undefined) {
+      const usedLeafId = lastLeafId.value;
       recoverState(paneStructure, paneData, lastLeafId, panes);
+      // The pane that the author used closed, and the keyboard was in it: the
+      // pane that takes its place gets the keyboard.
+      const closed = usedLeafId !== undefined && lastLeafId.value !== usedLeafId;
+      const pane = document.activeElement?.closest<HTMLElement>("[data-leaf-id]");
+      const keyboardFree =
+        document.activeElement === document.body || pane?.dataset.leafId === usedLeafId;
+      if (closed && keyboardFree && lastLeafId.value !== undefined) {
+        focusPane(lastLeafId.value);
+      }
     }
     const leaf = paneData.value.find(({ id }) => id === leafId);
     if (tabs !== undefined && leaf !== undefined) {
@@ -276,5 +301,7 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
     lastLeafId,
     lastLeafActiveFile,
     pendingRangeNavigation,
+    focusRequest,
+    focusPane,
   };
 });

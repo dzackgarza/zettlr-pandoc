@@ -90,6 +90,8 @@ export const WINDOW_SHORTCUT_NAMES = [
   "save-all-and-close",
   "search",
   "search-replace",
+  "split-down",
+  "split-right",
   "toggle-annotation-panel",
   "toggle-distraction-free",
   "toggle-navigation-sidebar",

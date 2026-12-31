@@ -339,19 +339,23 @@ export interface DocumentReferenceSnapshot {
 }
 
 /**
- * A restorable location inside a document, used by reference navigation and
- * per-pane Back/Forward history.
+ * The place of an author in a document: per-pane Back/Forward goes back to it,
+ * and so does an editor that opens the document again.
  */
 export interface DocumentLocation {
   documentPath: string;
   /** Primary selection as character offsets */
   selection: { anchor: number; head: number };
-  /** Vertical scroll position of the viewport in pixels */
-  scrollTop: number;
+  /**
+   * The first position that the viewport shows, and its distance from the top
+   * of the viewport in pixels. The height of the text above it changes with the
+   * width of the pane and with what is rendered; the place does not.
+   */
+  top: { pos: number; margin: number };
   /** Collapsed fold ranges to restore */
   folds: SourceRange[];
-  /** Editor transaction generation the location was captured at */
-  sourceGeneration: number;
+  /** The length of the text that the offsets belong to */
+  textLength: number;
 }
 
 /**

@@ -24,6 +24,12 @@
     a time and a cancel stops the rest. `closeFile` refuses a pinned tab
     before it asks or unloads. "Close other tabs" keeps the pinned tabs;
     "Close all tabs" closes them too.
+  - A split is a command: `split-right` (Mod-\) and `split-down`, in the View
+    menu, the menu of a tab and the launcher. It shows the active document in
+    the new pane too, at the same place, and the keyboard goes there, as in
+    Visual Studio Code. A tab dropped on the edge of a pane moves there.
+  - A closed tab gives its pane to the tab that the author used last before
+    it (`focusRecentEditorAfterClose` of Visual Studio Code).
   - New file and New directory ask for the name in the name field of the
     row, in the list and in the tree. A name field is keyed by the path of
     its row (`file-manager/util/name-fields.ts`), so it stays with its row

@@ -36,7 +36,7 @@ import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/ci
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import localiseNumber from "source/common/util/localise-number";
 import { useDocumentTreeStore } from "source/pinia";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const ipcRenderer = window.ipc;
 const documentTreeStore = useDocumentTreeStore();
@@ -114,28 +114,30 @@ function refreshBibliography(): void {
 
 watch(activeFile, refreshBibliography);
 
-onMounted(() => {
-  // The library or the style changed: the bibliography on screen is of the old one.
-  onCitationDataChange(refreshBibliography);
-  followCitationProblems((problems) => {
-    styleProblem.value = problems.find((problem) => problem.resource === "style");
-  });
-
-  ipcRenderer.on("documents-update", (e, payload) => {
-    const { event, context } = payload;
-    // Update the bibliography if the active file has been saved
-    if (event === DP_EVENTS.FILE_SAVED) {
-      const { filePath } = context;
-
-      if (filePath === activeFile.value?.path) {
-        refreshBibliography();
-      }
-    }
-  });
-
-  // Initial bibliography update
-  refreshBibliography();
+// The library or the style changed: the bibliography on screen is of the old one.
+const stopCitationData = onCitationDataChange(refreshBibliography);
+const stopCitationProblems = followCitationProblems((problems) => {
+  styleProblem.value = problems.find((problem) => problem.resource === "style");
 });
+const stopDocumentUpdates = ipcRenderer.on("documents-update", (e, payload) => {
+  const { event, context } = payload;
+  // Update the bibliography if the active file has been saved
+  if (event === DP_EVENTS.FILE_SAVED) {
+    const { filePath } = context;
+
+    if (filePath === activeFile.value?.path) {
+      refreshBibliography();
+    }
+  }
+});
+
+onBeforeUnmount(() => {
+  stopCitationData();
+  stopCitationProblems();
+  stopDocumentUpdates();
+});
+
+onMounted(refreshBibliography);
 
 /**
  * Updates the bibliography displayed in the sidebar based on the current

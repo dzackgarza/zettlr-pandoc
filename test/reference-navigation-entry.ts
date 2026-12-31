@@ -26,7 +26,7 @@
  */
 
 import { collab } from "@codemirror/collab";
-import { codeFolding, foldEffect, foldedRanges } from "@codemirror/language";
+import { codeFolding, foldEffect, foldedRanges, unfoldAll } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
@@ -45,7 +45,11 @@ import {
   configField,
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
-import { captureDocumentLocation } from "source/common/modules/markdown-editor/util/reference-navigation";
+import {
+  captureDocumentLocation,
+  scrollToLocation,
+  selectLocation,
+} from "source/common/modules/markdown-editor/util/reference-navigation";
 import {
   installCitationProvider,
   renderCitationsWith,
@@ -72,9 +76,7 @@ interface ProbeSelection {
 
 /**
  * The location expectation read independently from the live view at the same
- * instant a capture is requested. sourceGeneration is deliberately absent:
- * its exact value is the implementation's to define; the spec only requires
- * an integer on the captured side.
+ * instant a capture is requested, and again after the restoration of it.
  */
 interface ExpectedLocation {
   documentPath: string;
@@ -98,6 +100,8 @@ declare global {
     refNavProbeSetScrollTop: (px: number) => number;
     refNavProbeExpectedLocation: () => ExpectedLocation;
     refNavProbeCaptureLocation: () => DocumentLocation;
+    /** Leaves the location for the start of the document and comes back to it. */
+    refNavProbeReturnTo: (location: DocumentLocation) => Promise<ExpectedLocation>;
     refNavProbeInvocations: () => Array<{ channel: string; args: unknown[] }>;
   }
 }
@@ -269,6 +273,21 @@ window.refNavProbeExpectedLocation = (): ExpectedLocation => {
 
 window.refNavProbeCaptureLocation = (): DocumentLocation => {
   return captureDocumentLocation(requireView(), currentPath);
+};
+
+const twoFrames = (): Promise<void> =>
+  new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
+window.refNavProbeReturnTo = async (location: DocumentLocation): Promise<ExpectedLocation> => {
+  const liveView = requireView();
+  unfoldAll(liveView);
+  liveView.dispatch({ selection: { anchor: 0 } });
+  liveView.scrollDOM.scrollTop = liveView.scrollDOM.scrollHeight;
+  await twoFrames();
+  liveView.dispatch(selectLocation(liveView.state, location));
+  liveView.dispatch({ effects: scrollToLocation(liveView.state, location) });
+  await twoFrames();
+  return window.refNavProbeExpectedLocation();
 };
 
 window.refNavProbeInvocations = () => window.__ipcInvocations ?? [];

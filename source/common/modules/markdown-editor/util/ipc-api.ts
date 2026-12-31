@@ -13,12 +13,14 @@
  * END HEADER
  */
 
+import { reportError } from "@common/util/error-reporting";
 import {
   type DocumentType,
   DP_EVENTS,
   type EditorEdits,
   type SerializedUpdate,
 } from "@dts/common/documents";
+import type { DocumentLocation } from "@dzack/pandoc-editor/references/types";
 import { type DocumentAuthorityAPI } from "..";
 
 const ipcRenderer = window.ipc;
@@ -83,6 +85,22 @@ function fetchDoc(
   });
 }
 
+async function fetchPlace(filePath: string, leafId: string): Promise<DocumentLocation | undefined> {
+  return await ipcRenderer.invoke("documents-provider", {
+    command: "get-document-place",
+    payload: { path: filePath, leafId },
+  });
+}
+
+function keepPlace(location: DocumentLocation, leafId: string): void {
+  ipcRenderer
+    .invoke("documents-provider", {
+      command: "set-document-place",
+      payload: { leafId, location },
+    })
+    .catch((err) => reportError("Could not keep the place in the document", err));
+}
+
 /**
  * This API can be passed in to an instance of MainEditor to allow it to
  * communicate with the central document authority via an IPC bridge.
@@ -91,6 +109,8 @@ function fetchDoc(
  */
 export const documentAuthorityIPCAPI: DocumentAuthorityAPI = {
   fetchDoc,
+  fetchPlace,
+  keepPlace,
   pushUpdates,
   pullUpdates,
 };

@@ -5,6 +5,7 @@ import showToast from "@common/util/show-toast";
 import { COMMAND_FAILED_CHANNEL } from "@dts/common/command-failure";
 import loadIcons from "./load-icons";
 import registerDefaultContextMenu from "./register-default-context";
+import registerScrollbarFocus from "./register-scrollbar-focus";
 import registerThemes from "./register-themes";
 import { registerRendererErrorCapture } from "./renderer-error-capture";
 
@@ -21,4 +22,5 @@ export default async function windowRegister(): Promise<void> {
 
   registerThemes();
   registerDefaultContextMenu();
+  registerScrollbarFocus();
 }

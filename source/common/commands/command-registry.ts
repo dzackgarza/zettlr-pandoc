@@ -797,6 +797,9 @@ function windowCommands() {
     command("toggle-file-meta", "Toggle file information", "View", { key: "Mod-Alt-s" }, [
       "menu.toggle_file_meta",
     ]),
+    // The keys of VS Code, whose split downwards is a chord.
+    command("split-right", "Split right", "View", { key: "Mod-\\" }, ["menu.split_right"]),
+    command("split-down", "Split down", "View", {}, ["menu.split_down"]),
     command("toggle-distraction-free", "Distraction-free mode", "View", { key: "Mod-j" }, [
       "menu.toggle_distraction_free",
     ]),

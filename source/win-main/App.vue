@@ -67,23 +67,11 @@
           @focusin="rememberEditorDesktopFocus"
         >
           <div class="editor-frame">
-            <EditorPane
-              v-if="paneConfiguration?.type === 'leaf'"
-              :node="paneConfiguration"
-              :leaf-id="paneConfiguration.id"
-              :editor-commands="editorCommands"
-              :window-id="windowId"
-              @global-search="startGlobalSearch($event)"
-              @reference-search="openReferenceSearch($event)"
-              @create-reference-label="openCreateReferenceLabel($event)"
-              @open-pandoc-quick-help="showPandocQuickHelp = true"
-            />
-            <EditorBranch
-              v-else-if="paneConfiguration !== undefined"
+            <EditorPanes
+              v-if="paneConfiguration !== undefined"
               :node="paneConfiguration"
               :window-id="windowId"
               :editor-commands="editorCommands"
-              :is-last="true"
               @global-search="startGlobalSearch($event)"
               @reference-search="openReferenceSearch($event)"
               @create-reference-label="openCreateReferenceLabel($event)"
@@ -274,8 +262,7 @@ import type {
   ReferenceJumpIntent,
 } from "./component-contracts";
 import DiskComparisonDialog from "./DiskComparisonDialog.vue";
-import EditorBranch from "./EditorBranch.vue";
-import EditorPane from "./EditorPane.vue";
+import EditorPanes from "./EditorPanes.vue";
 import FixAllDialog from "./FixAllDialog.vue";
 import IgnoreRulesDialog from "./IgnoreRulesDialog.vue";
 import CommandLauncher from "./launcher/CommandLauncher.vue";

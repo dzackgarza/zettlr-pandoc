@@ -270,11 +270,14 @@ export class TabManager {
       this.activeFile = null;
     }
 
-    if (this._openFiles.length > 0 && activeFileIdx > 0) {
-      this.activeFile = this._openFiles[activeFileIdx - 1];
-    } else if (this._openFiles.length > 0 && activeFileIdx === 0) {
-      this.activeFile = this._openFiles[0];
-    }
+    // The tab that the author used last before this one becomes active, as in
+    // VS Code (`workbench.editor.focusRecentEditorAfterClose`). A tab that the
+    // author did not use in this session has no place in that order: the
+    // neighbour becomes active.
+    const usedLast = this._sessionHistory.findLast(({ path }) =>
+      this._openFiles.some((open) => open.path === path),
+    );
+    this.activeFile = usedLast?.path ?? this._openFiles.at(Math.max(0, activeFileIdx - 1)) ?? null;
 
     return true;
   }

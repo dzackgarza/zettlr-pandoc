@@ -48,7 +48,7 @@ export type EditorCommandData =
  * using this hacky solution "misusing" props as events. This interface
  * represents all the potential editor commands that can be issued. The last
  * property can contain arbitrary data if required by the command. We'll be
- * passing this struct as a prop down to every EditorBranch and EditorPane into
+ * passing this struct as a prop down to EditorPanes and every EditorPane into
  * the main editor components. Every editor instance then listens to these
  * events by watching property changes (i.e. when moveSection switches from true
  * to false) and testing if they are the last editor (the only identifying info

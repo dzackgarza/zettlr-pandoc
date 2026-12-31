@@ -482,6 +482,20 @@ export default function getMenu(
           },
         },
         {
+          id: "menu.split_right",
+          label: trans("Split right"),
+          click: function (_menuitem, focusedWindow) {
+            sendShortcut(focusedWindow, "split-right");
+          },
+        },
+        {
+          id: "menu.split_down",
+          label: trans("Split down"),
+          click: function (_menuitem, focusedWindow) {
+            sendShortcut(focusedWindow, "split-down");
+          },
+        },
+        {
           id: "menu.toggle_distraction_free",
           label: trans("Distraction-free mode"),
           click: function (_menuitem, focusedWindow) {

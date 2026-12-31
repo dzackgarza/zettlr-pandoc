@@ -72,10 +72,6 @@ interface ExpectedLocation {
   folds: ProbeRange[];
 }
 
-interface CapturedLocation extends ExpectedLocation {
-  sourceGeneration: number;
-}
-
 interface ProbeInvocation {
   channel: string;
   args: Array<{ command?: string; payload?: Record<string, unknown> }>;
@@ -94,7 +90,8 @@ interface NavigationProbeResult {
       foldRange: ProbeRange;
       scrollActual: number;
       expected: ExpectedLocation;
-      captured: CapturedLocation | null;
+      /** The location of the view after it left this one and came back. */
+      returned: ExpectedLocation;
     };
     modClick: {
       rawTokenAvailable: boolean;
@@ -102,6 +99,7 @@ interface NavigationProbeResult {
       preJumpLocation: ExpectedLocation | null;
       invocations: ProbeInvocation[];
       selectionAfter: ProbeSelection | null;
+      returned: ExpectedLocation | null;
     };
   };
   sameFile: {
@@ -238,7 +236,7 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
     });
   });
 
-  describe("DocumentLocation capture at jump time", function () {
+  describe("DocumentLocation at jump time", function () {
     it("the probe scene produced a nontrivial fold and scroll to capture", function () {
       // Harness sanity that keeps the capture assertion discriminating: the
       // independently read expectation must contain the real fold and the
@@ -261,27 +259,9 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
       assert.ok(location.expected.documentPath.endsWith(HALPHEN_RELATIVE));
     });
 
-    it("captureDocumentLocation returns the exact restorable location", function () {
+    it("a return to the captured location shows the same text, selection and folds", function () {
       const location = result.crossFile.location;
-      assert.ok(
-        location.captured !== null,
-        "captureDocumentLocation must return the restorable location",
-      );
-      assert.deepEqual(
-        {
-          documentPath: location.captured.documentPath,
-          selection: location.captured.selection,
-          scrollTop: location.captured.scrollTop,
-          folds: location.captured.folds,
-        },
-        location.expected,
-        "the captured location must match the independently read selection, scroll offset, and folds exactly",
-      );
-      assert.ok(
-        Number.isInteger(location.captured.sourceGeneration) &&
-          location.captured.sourceGeneration >= 0,
-        "the captured location must carry an integer source generation",
-      );
+      assert.deepEqual(location.returned, location.expected);
     });
   });
 
@@ -312,20 +292,10 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
         "the request must carry the definition target range so the opened document lands on the definition",
       );
       assert.ok(modClick.preJumpLocation !== null);
-      const sourceLocation = payload.sourceLocation as CapturedLocation | undefined;
-      assert.ok(
-        sourceLocation !== undefined,
-        "the request must carry the source DocumentLocation captured at jump time",
-      );
       assert.deepEqual(
-        {
-          documentPath: sourceLocation.documentPath,
-          selection: sourceLocation.selection,
-          scrollTop: sourceLocation.scrollTop,
-          folds: sourceLocation.folds,
-        },
+        modClick.returned,
         modClick.preJumpLocation,
-        "Back must be able to restore exactly the pre-jump selection, scroll offset, and folds",
+        "the request must carry the source location, and Back must restore exactly the pre-jump selection, scroll offset, and folds",
       );
     });
   });

@@ -140,11 +140,15 @@ await page.evaluate((range) => window.refNavProbeFold(range.from, range.to), {
   to: foldTo,
 });
 const scrollActual = await page.evaluate(() => window.refNavProbeSetScrollTop(64));
+const expected = await page.evaluate(() => window.refNavProbeExpectedLocation());
+const returned = await page.evaluate(() =>
+  window.refNavProbeReturnTo(window.refNavProbeCaptureLocation()),
+);
 const location = {
   foldRange: { from: foldFrom, to: foldTo },
   scrollActual,
-  expected: await page.evaluate(() => window.refNavProbeExpectedLocation()),
-  captured: await page.evaluate(() => window.refNavProbeCaptureLocation()),
+  expected,
+  returned,
 };
 await page.evaluate(() => window.refNavProbeSetScrollTop(0));
 
@@ -165,17 +169,24 @@ let crossModClick = {
   preJumpLocation: null,
   invocations: [],
   selectionAfter: null,
+  returned: null,
 };
 if (torelliTarget !== null) {
   const invocationStart = await invocationCount();
   const preJumpLocation = await page.evaluate(() => window.refNavProbeExpectedLocation());
   await click(torelliTarget, ["Control"]);
+  const invocations = await invocationsSince(invocationStart);
+  const sourceLocation = invocations[0]?.args[0]?.payload?.sourceLocation;
   crossModClick = {
     rawTokenAvailable: true,
     occurrenceRange: { from: torelliTarget.from, to: torelliTarget.to },
     preJumpLocation,
-    invocations: await invocationsSince(invocationStart),
+    invocations,
     selectionAfter: await page.evaluate(() => window.refNavProbeSelection()),
+    returned:
+      sourceLocation === undefined
+        ? null
+        : await page.evaluate((source) => window.refNavProbeReturnTo(source), sourceLocation),
   };
 }
 // No post-Mod-click screenshot (ledger C4): the Mod-click's visible
