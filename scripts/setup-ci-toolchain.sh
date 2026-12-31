@@ -16,8 +16,8 @@ readonly crossref_sha256='afaa8867ab8d908b7e5ad1b96f62eedea6a5d3e89ee14e152cd72e
 # Flowmark reads Markdown through `pandoc-flowmark`, the source-position Pandoc
 # fork (dzackgarza/pandoc, branch flowmark-sourcepos), published as a static
 # Linux executable by its `flowmark-*` release workflow.
-readonly pandoc_flowmark_release='flowmark-3.10.2-7'
-readonly pandoc_flowmark_sha256='7a88f04c8cb6f7476454cd7fe191a0a9d71e4d5eb66ba46b4c5b1f82b4b49355'
+readonly pandoc_flowmark_release='flowmark-3.10.2-8'
+readonly pandoc_flowmark_sha256='85d5c4055f3831dd4fb00f37d9da8f52c902bff6a82828fa6ce221b259d3bee4'
 readonly pandoc_config_dir="${HOME}/.pandoc"
 # The editor's grammar checker runs the HTTP server of LanguageTool by the
 # name `languagetool-server`; the release is the one the workstation uses.
