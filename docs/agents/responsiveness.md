@@ -191,6 +191,11 @@ each block costs little.
     `renderers/draw-equation.ts`). The math widget of the visual editor of
     Overleaf (on CodeMirror 6, too) works like this. An equation that was
     typeset before shows at once. *Proof.* `test/editor-math-widget.spec.ts`.
+    Each widget that changes its size calls `requestMeasure`, so that a click
+    finds the line under the pointer. The patched `@codemirror/view` sees the
+    change in a document shorter than its window too; the height of the content
+    element, which upstream compares, is never less than that of the window.
+    *Proof.* `e2e/math-click-to-edit.spec.ts`.
   - No row of a list and no element of a text asks for a layer of its own
     (`will-change`, a three-dimensional transform). After each change of the
     window, a caret that moves included, the browser compares every drawn part

@@ -32,6 +32,21 @@ index f1d7845..fbf1823 100644
              this.scrollAnchorPos = update.changes.mapPos(scrollAnchor.from, -1);
              this.scrollAnchorHeight = scrollAnchor.top;
          }
+@@ -6328,8 +6335,12 @@ class ViewState {
+         this.defaultTextDirection = style.direction == "rtl" ? exports.Direction.RTL : exports.Direction.LTR;
+         let refresh = this.heightOracle.mustRefreshForWrapping(whiteSpace) || this.mustMeasureContent === "refresh";
+         let domRect = dom.getBoundingClientRect();
+-        let measureContent = refresh || this.mustMeasureContent || this.contentDOMHeight != domRect.height;
+-        this.contentDOMHeight = domRect.height;
++        // The element of the content is at least as high as the editor, so its
++        // height hides a widget of a short document that changed its size. The
++        // end of the last block does not.
++        let contentHeight = dom.lastElementChild ? dom.lastElementChild.getBoundingClientRect().bottom - domRect.top : domRect.height;
++        let measureContent = refresh || this.mustMeasureContent || this.contentDOMHeight != contentHeight;
++        this.contentDOMHeight = contentHeight;
+         this.mustMeasureContent = false;
+         let result = 0, bias = 0;
+         if (domRect.width && domRect.height) {
 diff --git a/dist/index.js b/dist/index.js
 index c2513c7..d2de216 100644
 --- a/dist/index.js
@@ -66,3 +81,18 @@ index c2513c7..d2de216 100644
              this.scrollAnchorPos = update.changes.mapPos(scrollAnchor.from, -1);
              this.scrollAnchorHeight = scrollAnchor.top;
          }
+@@ -6323,8 +6330,12 @@ class ViewState {
+         this.defaultTextDirection = style.direction == "rtl" ? Direction.RTL : Direction.LTR;
+         let refresh = this.heightOracle.mustRefreshForWrapping(whiteSpace) || this.mustMeasureContent === "refresh";
+         let domRect = dom.getBoundingClientRect();
+-        let measureContent = refresh || this.mustMeasureContent || this.contentDOMHeight != domRect.height;
+-        this.contentDOMHeight = domRect.height;
++        // The element of the content is at least as high as the editor, so its
++        // height hides a widget of a short document that changed its size. The
++        // end of the last block does not.
++        let contentHeight = dom.lastElementChild ? dom.lastElementChild.getBoundingClientRect().bottom - domRect.top : domRect.height;
++        let measureContent = refresh || this.mustMeasureContent || this.contentDOMHeight != contentHeight;
++        this.contentDOMHeight = contentHeight;
+         this.mustMeasureContent = false;
+         let result = 0, bias = 0;
+         if (domRect.width && domRect.height) {
