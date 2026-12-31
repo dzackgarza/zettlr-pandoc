@@ -16,6 +16,8 @@
 
 import {
   Annotation,
+  ChangeSet,
+  type ChangeSpec,
   EditorSelection,
   type SelectionRange,
   StateEffect,
@@ -89,6 +91,79 @@ export function selectionInCell(
   return selection.ranges.every(inside)
     ? EditorSelection.create(selection.ranges.map(withoutColumn), selection.mainIndex)
     : EditorSelection.create([withoutColumn(selection.main)]);
+}
+
+/**
+ * Whether a change of the document that does not come from the editor of a cell
+ * reaches over an edge of the cell. What follows that edge is then no longer
+ * known: a position that maps through such a change can be in another cell.
+ *
+ * @param   {Transaction}       tr    The transaction of the main view
+ * @param   {[number, number]}  cell  The range of the cell before it
+ */
+export function leavesCell(tr: Transaction, [from, to]: [number, number]): boolean {
+  if (!tr.docChanged || isSynced(tr)) {
+    return false;
+  }
+  let leaves = false;
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    const touches = fromA <= to && toA >= from;
+    const inside = fromA >= from && toA <= to;
+    leaves ||= touches && (!inside || inserted.lines > 1);
+  });
+  return leaves;
+}
+
+/**
+ * What the author writes in a cell stays in it: a row of a table is one line, so
+ * a line break becomes a space, and a line break alone is nothing. A change that
+ * reaches over an edge of the cell is left out.
+ *
+ * @param   {Transaction}       tr         The transaction of the author
+ * @param   {[number, number]}  cell       The range of the cell before it
+ * @param   {boolean}           elsewhere  Whether changes that do not touch the
+ *                                         cell remain
+ *
+ * @return  {object|undefined}             The changes and the selection, or
+ *                                         undefined if the transaction can stay
+ */
+export function changesInCell(
+  tr: Transaction,
+  [from, to]: [number, number],
+  elsewhere: boolean,
+): { changes: ChangeSet; selection: EditorSelection } | undefined {
+  const { startState } = tr;
+  const changes: ChangeSpec[] = [];
+  let changed = false;
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    const inside = fromA >= from && toA <= to;
+    const beside = toA < from || fromA > to;
+    if (!inside) {
+      if (beside && elsewhere) {
+        changes.push({ from: fromA, to: toA, insert: inserted });
+      } else {
+        changed = true;
+      }
+      return;
+    }
+    const text = inserted.toString();
+    const isBreak = inserted.lines > 1 && text.trim() === "";
+    const insert = isBreak ? "" : text.replace(/\n+/gu, " ");
+    changed ||= insert !== text;
+    changes.push({ from: fromA, to: toA, insert });
+  });
+  if (!changed) {
+    return undefined;
+  }
+  const confined = ChangeSet.of(changes, startState.doc.length);
+  const { ranges, mainIndex } = startState.selection;
+  return {
+    changes: confined,
+    selection: EditorSelection.create(
+      ranges.map((range) => EditorSelection.cursor(confined.mapPos(range.to, 1))),
+      mainIndex,
+    ),
+  };
 }
 
 /**

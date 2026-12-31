@@ -17,13 +17,13 @@
  */
 
 import {
-  type ChangeSpec,
   EditorSelection,
   EditorState,
   type Extension,
   MapMode,
   type Range,
   StateField,
+  type Text,
 } from "@codemirror/state";
 import {
   Decoration,
@@ -49,7 +49,9 @@ import { renderReferenceChips } from "../renderers/render-reference-chips";
 import { renderReferenceDefinitions } from "../renderers/render-reference-definitions";
 import { configField, type EditorConfiguration } from "../util/configuration";
 import {
+  changesInCell,
   dispatchFromSubview,
+  leavesCell,
   maybeDispatchToSubview,
   selectionInCell,
   syncAnnotation,
@@ -165,27 +167,11 @@ const ensureBoundariesFilter = EditorState.transactionFilter.of((tr) => {
     }
   }
 
-  if (!tr.docChanged) {
-    if (newSelection !== tr.selection) {
-      return { ...tr, selection: newSelection };
-    }
-    return tr;
+  const confined = tr.docChanged ? changesInCell(tr, [cellFrom, cellTo], false) : undefined;
+  if (confined !== undefined) {
+    return { ...tr, ...confined };
   }
-
-  // Ensure that any changes are safe to apply without breaking the table or
-  // removing things people don't want to remove.
-  const safeChanges: ChangeSpec[] = [];
-  tr.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
-    // Only pass through changes which are within the cell boundaries.
-    if (fromA >= cellFrom && toA <= cellTo) {
-      // Ensure that no newlines will be inserted into the table cell
-      const ins = inserted.toString();
-      const safeInsertion = ins.replace(/\n+/g, " ");
-      safeChanges.push({ from: fromA, to: toA, insert: safeInsertion });
-    }
-  });
-
-  return { ...tr, changes: safeChanges, selection: newSelection };
+  return newSelection === tr.selection ? tr : { ...tr, selection: newSelection };
 });
 
 interface hiddenSpanState {
@@ -208,20 +194,18 @@ export const hiddenSpanField = StateField.define<hiddenSpanState>({
   update(value, tr) {
     if (!tr.docChanged) {
       return value;
-    } else {
-      // Ensure the range always stays the same
-      return {
-        decorations: value.decorations.map(tr.changes),
-        cellRange: [
-          // The assocs ensure that it's really an "outer" bound and any text
-          // inserted in there stays within this cell range. If we didn't
-          // provide it, inserting a character in an empty range (from === to)
-          // would cause that inserted character to end up right to the `to`.
-          tr.changes.mapPos(value.cellRange[0], -1),
-          tr.changes.mapPos(value.cellRange[1], 1),
-        ],
-      };
     }
+    // The assocs ensure that it's really an "outer" bound and any text
+    // inserted in there stays within this cell range. If we didn't provide it,
+    // inserting a character in an empty range (from === to) would cause that
+    // inserted character to end up right to the `to`.
+    const from = tr.changes.mapPos(value.cellRange[0], -1);
+    const to = tr.changes.mapPos(value.cellRange[1], 1);
+    // All but the cell is hidden, also what a change puts beside its line.
+    return {
+      decorations: createHiddenDecorations(tr.state.doc, { from, to }),
+      cellRange: [from, to],
+    };
   },
   provide: (f) => EditorView.decorations.from(f, (value) => value.decorations),
 });
@@ -230,16 +214,16 @@ export const hiddenSpanField = StateField.define<hiddenSpanState>({
  * Creates a set of four decorations that hide the spans before and after the
  * provided cell range. Provide the result of this function to the hiddenSpanField's init method.
  *
- * @param   {EditorState}                    state   The main editor state
+ * @param   {Text}                          doc        The document
  * @param   {{ from: number, to: number }}  cellRange  The cell range
  *
  * @return  {DecorationSet}                            The initial deco set
  */
 function createHiddenDecorations(
-  state: EditorState,
+  doc: Text,
   cellRange: { from: number; to: number },
 ): DecorationSet {
-  const { from, to } = state.doc.lineAt(cellRange.from);
+  const { from, to } = doc.lineAt(cellRange.from);
   // The table cell can be at the start/end of a line/document, and CodeMirror
   // does not allow atomic ranges where from === to. Therefore, conditional
   // ranges
@@ -263,9 +247,9 @@ function createHiddenDecorations(
     );
   }
   // 4: Block after
-  if (state.doc.length > to + 1) {
+  if (doc.length > to + 1) {
     decorations.push(
-      Decoration.replace({ block: true, inclusive: true }).range(to + 1, state.doc.length),
+      Decoration.replace({ block: true, inclusive: true }).range(to + 1, doc.length),
     );
   }
 
@@ -319,7 +303,7 @@ export function createSubviewForCell(
       // this single-line minimal EditorView
       hiddenSpanField.init((s) => {
         return {
-          decorations: createHiddenDecorations(s, cellRange),
+          decorations: createHiddenDecorations(s.doc, cellRange),
           cellRange: [cellRange.from, cellRange.to],
         };
       }),
@@ -333,6 +317,9 @@ export function createSubviewForCell(
     throw new Error("Cannot edit a table cell: the editor does not hold the cell editor plugin");
   }
 
+  contentWrapper.innerHTML = "";
+  delete contentWrapper.dataset.rendering;
+  contentWrapper.classList.add("editing");
   const subview = new EditorView({
     state,
     parent: contentWrapper,
@@ -382,10 +369,11 @@ class CellEditors {
   /**
    * Takes the focus from the document to the cell that holds its caret. A
    * control outside of the document, such as the search field, keeps it. The
-   * DOM of the cell is complete once the current task is done.
+   * DOM of the cell is complete once the current task is done, and the next key
+   * comes after that.
    */
   focusCell(): void {
-    setTimeout(() => {
+    queueMicrotask(() => {
       const focused = document.activeElement;
       const [subview] = this.open;
       if (
@@ -395,28 +383,40 @@ class CellEditors {
       ) {
         subview.focus();
       }
-    }, 0);
+    });
   }
 
   close(subview: EditorView): void {
     const hadFocus = subview.hasFocus;
     this.open.delete(subview);
+    subview.dom.parentElement?.classList.remove("editing");
     subview.destroy();
     if (hadFocus) {
-      // The main view draws its document at this moment. A cell editor that
-      // opens next takes the focus after this.
-      setTimeout(() => {
+      // The main view draws its document at this moment. The next key comes
+      // after this, and a cell editor that opens next takes the focus.
+      queueMicrotask(() => {
         if (this.mainView.dom.isConnected && document.activeElement === document.body) {
           this.mainView.focus();
         }
-      }, 0);
+      });
     }
   }
 
+  /**
+   * A change that comes from elsewhere and reaches over an edge of the cell,
+   * such as an undone row or a table that another program wrote, leaves the
+   * editor without its cell, so it closes. The drawn table opens one again for
+   * the cell that holds the caret.
+   */
   update(update: ViewUpdate): void {
     for (const subview of this.open) {
       for (const tr of update.transactions) {
-        maybeDispatchToSubview(subview, subview.state.field(hiddenSpanField).cellRange, tr);
+        const { cellRange } = subview.state.field(hiddenSpanField);
+        if (leavesCell(tr, cellRange)) {
+          this.close(subview);
+          break;
+        }
+        maybeDispatchToSubview(subview, cellRange, tr);
       }
     }
   }

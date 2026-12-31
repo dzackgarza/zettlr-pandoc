@@ -65,7 +65,7 @@ import { getCoordinatesForRange, getTableCellOffsets } from "./commands/util";
 import { displayTableContextMenu } from "./context-menu";
 import { closeSubview, createSubviewForCell, hiddenSpanField } from "./subview";
 import { interceptAnchorClicks } from "./util/anchor-callbacks";
-import { syncAnnotation } from "./util/data-exchange";
+import { changesInCell, selectionInCell, syncAnnotation } from "./util/data-exchange";
 import {
   generateColumnControls,
   generateEmptyTableWidgetElement,
@@ -593,6 +593,32 @@ function gapBesideTable(state: EditorState): "before" | "after" | undefined {
   return main.head === table.from && table.from === 0 ? "before" : undefined;
 }
 
+/**
+ * What the author writes in a drawn table while its cell has no editor, because
+ * the table is out of view, stays in the cell of the caret as well.
+ */
+const writtenInCell = EditorState.transactionFilter.of((transaction) => {
+  const { startState } = transaction;
+  const isWritten = transaction.isUserEvent("input") || transaction.isUserEvent("delete");
+  if (
+    !transaction.docChanged ||
+    !isWritten ||
+    transaction.annotation(syncAnnotation) !== undefined
+  ) {
+    return transaction;
+  }
+  const { main } = startState.selection;
+  const drawn = drawnTableAt(startState, main.from, main.to);
+  const table = drawn === null ? undefined : drawnTable(startState, drawn.from);
+  const cell =
+    table &&
+    getTableCellOffsets(table)
+      .outer.flat()
+      .find((range) => selectionInCell(startState.selection, range) !== undefined);
+  const confined = cell && changesInCell(transaction, cell, true);
+  return confined === undefined ? transaction : { ...transaction, ...confined };
+});
+
 /** What the author writes in the gap beside a table becomes a paragraph there. */
 const paragraphBesideTable = EditorState.transactionFilter.of((transaction) => {
   const { startState, changes, state } = transaction;
@@ -637,6 +663,7 @@ export const drawnTables: Extension = [
   typedTable,
   tableDecorations,
   caretInCellFilter,
+  writtenInCell,
   paragraphBesideTable,
   typeBesideTable,
 ];
@@ -768,7 +795,6 @@ function updateTable(table: HTMLTableElement, tableAST: Table, view: EditorView)
   table.querySelectorAll("div.plus").forEach((plus) => plus.parentElement!.removeChild(plus));
 
   const trs = [...table.querySelectorAll("tr")];
-  const rowsChanged = trs.length !== tableAST.rows.length;
   // Remove now-superfluous TRs. The for-loop below accounts for too few.
   while (trs.length > tableAST.rows.length) {
     const tr = trs.pop()!;
@@ -787,7 +813,7 @@ function updateTable(table: HTMLTableElement, tableAST: Table, view: EditorView)
       trs.push(tr);
     }
     // Transfer the contents
-    updateRow(trs[i], row, i, tableAST.alignment, view, rowsChanged, tableAST.from, coords);
+    updateRow(trs[i], row, i, tableAST.alignment, view, tableAST.from, coords);
   }
 }
 
@@ -809,12 +835,10 @@ function updateRow(
   idx: number,
   align: Array<"left" | "center" | "right" | null>,
   view: EditorView,
-  rowsChanged: boolean,
   tableFrom: number,
   selectionCoords?: { col: number; row: number },
 ): void {
   const tds = [...tr.querySelectorAll(astRow.isHeaderOrFooter ? "th" : "td")];
-  const columnsChanged = tds.length !== astRow.cells.length;
   // Remove now-superfluous TDs. The for-loop below accounts for too few.
   while (tds.length > astRow.cells.length) {
     const td = tds.pop()!;
@@ -826,7 +850,7 @@ function updateRow(
 
   for (let i = 0; i < astRow.cells.length; i++) {
     const cell = astRow.cells[i];
-    const selectionInCell = row === idx && col === i;
+    const holdsCaret = row === idx && col === i;
     if (i === tds.length) {
       // We have to create a new TD
       const td = astRow.isHeaderOrFooter ? tableTH() : tableTD();
@@ -842,7 +866,7 @@ function updateRow(
       // we only have to save the cellFrom and cellTo to the TDs dataset each
       // time around (see below).
       td.addEventListener("mousedown", (event) => {
-        if (contentWrapper.classList.contains("editing")) {
+        if (EditorView.findFromDOM(contentWrapper) !== null) {
           // There is already a subview inside this cell to handle selections.
           return;
         }
@@ -913,17 +937,20 @@ function updateRow(
 
     const contentWrapper: HTMLDivElement = tds[i].querySelector("div.content")!;
     const subview = EditorView.findFromDOM(contentWrapper);
-
-    if (subview !== null && !selectionInCell) {
+    // An editor that a change left with the text of another place, or that is
+    // no longer in the cell of the caret, ends here.
+    const staysOpen = subview !== null && holdsCaret && subviewShowsCell(view.state, subview, cell);
+    if (subview !== null && !staysOpen) {
       closeSubview(subview);
-      contentWrapper.classList.remove("editing");
-      delete contentWrapper.dataset.rendering;
+    }
+
+    if (!holdsCaret) {
       renderCellContent(contentWrapper, cell, view);
-    } else if (subview === null && selectionInCell) {
+    } else if (!staysOpen) {
       // Before we mount a subview, we need to normalize the selection if
       // necessary. The table commands are allowed to place the new selection
       // anywhere inside the table cell delimiters, and this will make
-      // `selectionInCell` turn `true` because that only checks if we are
+      // `holdsCaret` turn `true` because that only checks if we are
       // anywhere between the table cell delimiters. However, especially when
       // the selection is inside an empty cell with more than two spaces, it is
       // entirely arbitrary where the (synthetic) content span will end up.
@@ -939,13 +966,14 @@ function updateRow(
       // inside the table cell *content*.
       // NOTE: This entire code runs during updates (since that's when the
       // widget's updateDOM function will be called), so we must wait until that
-      // update is complete before we do anything.
-      requestAnimationFrame(() => {
-        if (!view.dom.contains(contentWrapper)) {
-          return; // The view drew the table again, or shows another document
+      // update is complete before we do anything. The next key of the author
+      // comes after that, so no key finds the cell without its editor.
+      queueMicrotask(() => {
+        if (!contentWrapper.isConnected) {
+          return; // The view drew the table again, shows another document, or closed
         }
         if (EditorView.findFromDOM(contentWrapper) !== null) {
-          return; // Two updates in one frame asked for the same cell editor
+          return; // Two updates in one task asked for the same cell editor
         }
         // A key that came since the update is in the document already, so the
         // cell and the selection are read now.
@@ -962,30 +990,8 @@ function updateRow(
           view.dispatch({ selection: { anchor: newFrom, head: newTo } });
         }
 
-        // Create a new subview to represent the selection here. Ensure the cell
-        // itself is empty before we mount the subview.
-        contentWrapper.innerHTML = "";
-        delete contentWrapper.dataset.rendering;
         createSubviewForCell(view, contentWrapper, cellRange);
-        contentWrapper.classList.add("editing");
       });
-    } else if (subview === null) {
-      // Simply transfer the contents
-      renderCellContent(contentWrapper, cell, view);
-    } else if ((columnsChanged || rowsChanged) && !subviewShowsCell(subview, cell)) {
-      // Here, there is a subview in the cell and the selection is in this cell,
-      // but the subview has been "carried over" from a different column or row,
-      // which happens if the user adds or removes columns or rows. In this case
-      // we basically have to remove and recreate the subview, to ensure it
-      // grabs the correct cell's information.
-      // NOTE: This is a potential point of failure. `cell.from` and `cell.to`
-      // may not correspond to the subview range, since the user can insert
-      // spaces which the parser will not consider part of the cell. This is why
-      // we also check for whether the amount of columns or rows has changed.
-      // This is usually a good indicator that the subview may contain an
-      // outdated cell view.
-      closeSubview(subview);
-      createSubviewForCell(view, contentWrapper, { from: cell.from, to: cell.to });
     } // Else: The cell has a subview and the selection is still in there.
   }
 }
@@ -1007,16 +1013,23 @@ function closeSubviewsIn(dom: HTMLElement): void {
 }
 
 /**
- * Tells whether a cell subview edits the source range of a table cell.
+ * Tells whether the editor of a cell edits the text of that cell: only
+ * whitespace, which the parser gives to no cell, is between it and the
+ * delimiters of the cell.
  *
- * @param   {EditorView}  subview  The subview of the cell
- * @param   {TableCell}   cell     The table cell
- *
- * @return  {boolean}              True if the subview range is the cell range
+ * @param   {EditorState}  state    The state of the document
+ * @param   {EditorView}   subview  The editor of the cell
+ * @param   {TableCell}    cell     The table cell
  */
-function subviewShowsCell(subview: EditorView, cell: TableCell): boolean {
-  const [subviewFrom, subviewTo] = subview.state.field(hiddenSpanField).cellRange;
-  return subviewFrom === cell.from && subviewTo === cell.to;
+function subviewShowsCell(state: EditorState, subview: EditorView, cell: TableCell): boolean {
+  const [from, to] = subview.state.field(hiddenSpanField).cellRange;
+  const { padding } = cell;
+  return (
+    padding.from <= from &&
+    to <= padding.to &&
+    state.sliceDoc(padding.from, from).trim() === "" &&
+    state.sliceDoc(to, padding.to).trim() === ""
+  );
 }
 
 /**

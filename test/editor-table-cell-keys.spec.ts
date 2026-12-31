@@ -235,4 +235,87 @@ describe("The keys of a table cell", function () {
       await press("Escape", 27);
     }
   });
+
+  /** Writes into the editor of the cell, as a letter key does. */
+  async function type(letters: string): Promise<void> {
+    const cell = cellEditor();
+    assert.ok(cell !== null && cell.hasFocus, "the cell with the caret has the keyboard");
+    cell.dispatch(cell.state.replaceSelection(letters), { userEvent: "input.type" });
+    await nextFrame();
+  }
+
+  const wholeRows = (): void => {
+    for (const row of text().split("\n").slice(2, 6)) {
+      assert.match(row, /^\|.*\|$/u, text());
+    }
+  };
+
+  it("writes into the clicked cell after an undone row (#307)", async function () {
+    await open("ash", 3);
+    await press("Tab", 9);
+    await type("x");
+    await press("z", 90, { ctrlKey: true });
+    await press("z", 90, { ctrlKey: true });
+    assert.equal(text(), DOC);
+    for (const word of ["red", "two", "ash"]) {
+      view.dispatch({ selection: { anchor: text().indexOf(word) } });
+      await nextFrame();
+      await type("abc");
+      assert.ok(text().includes(`| abc${word} |`), text());
+      await press("Enter", 13);
+      wholeRows();
+    }
+  });
+
+  it("writes into the cell of the caret after a change from outside (#307)", async function () {
+    const table = DOC.slice(DOC.indexOf("| one"), DOC.indexOf("\n\nBelow"));
+    const outside: Record<string, string> = {
+      "another table of the same shape": "| 1 | 2 |\n|---|---|\n| 33 | 4 |\n| 5 | 6 |",
+      "a new first column": table.replace(/^\|/gmu, "| new |").replace("| new |--", "|-----|--"),
+      "aligned columns": table.replace(/\| (\w+) /gu, "| $1      "),
+      "no more table": "One paragraph.",
+    };
+    for (const [change, insert] of Object.entries(outside)) {
+      await open("tan", 1);
+      const from = DOC.indexOf(table);
+      view.dispatch({ changes: { from, to: from + table.length, insert } });
+      await nextFrame();
+      const before = place();
+      const cell = cellEditor();
+      if (cell === null) {
+        view.dispatch(view.state.replaceSelection("X"), { userEvent: "input.type" });
+      } else {
+        await type("X");
+        await press("Enter", 13);
+      }
+      assert.equal(text(), before.replace("^", "X"), change);
+      view.destroy();
+    }
+    await open("tan", 1);
+  });
+
+  it("opens another editor for a cell that a change moved (#307)", async function () {
+    await open("tan", 2);
+    // The row takes the text of another one, and the caret stays where it is.
+    const from = text().indexOf("| red");
+    view.dispatch({ changes: { from, insert: "| sun | oak |\n" } });
+    await nextFrame();
+    await type("Y");
+    assert.equal(text(), DOC.replace("| red | tan |", "| sun | oak |\n| red | taYn |"));
+  });
+
+  it("keeps what is written in the cell also while it has no editor (#307)", async function () {
+    await open("red", 1);
+    const { doc } = view.state;
+    view.dispatch(view.state.replaceSelection("\n"), { userEvent: "input" });
+    assert.ok(view.state.doc.eq(doc), text());
+    caretIsIn("red", 1);
+    view.dispatch(view.state.replaceSelection("a\nb"), { userEvent: "input.paste" });
+    assert.equal(place(), DOC.replace("red", "ra b^ed"));
+    view.dispatch({
+      changes: { from: DOC.indexOf("| red"), to: view.state.selection.main.head },
+      userEvent: "delete",
+    });
+    assert.equal(text(), DOC.replace("red", "ra bed"));
+  });
 });

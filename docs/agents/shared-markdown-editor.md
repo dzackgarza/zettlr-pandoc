@@ -106,6 +106,15 @@ the caret of the cell. Give a new command to `mainEditorKeybindings`, and to
 `commandsOfCell` only when it edits or moves in the text. Proof:
 `test/editor-table-cell-keys.spec.ts`.
 
+**The editor of a cell writes in its own cell only.** It keeps the range of its
+cell through the changes inside it. A change from elsewhere that reaches over an
+edge of that range (an undone row, a reload, another pane) closes it
+(`leavesCell`), and `updateRow` keeps an editor only while nothing but whitespace
+is between its range and the delimiters of the cell. The cell that holds the
+caret then gets a new editor before the next key comes. Do not repair a range
+that such a change moved. While the table is out of view and the cell has no
+editor, `writtenInCell` keeps what the author writes in the cell.
+
 **The bracket that the editor inserts is a guess**
 (`insertedBrackets()` in `plugins/inserted-brackets.ts`, around `closeBrackets`
 of CodeMirror). It is remembered until the caret leaves the pair, on whatever
