@@ -196,17 +196,16 @@ const activeFile = computed<OpenDocument | null>(() => node.value?.activeFile ??
 const openFiles = computed<OpenDocument[]>(() => node.value?.openFiles ?? []);
 const hasNoOpenFiles = computed<boolean>(() => openFiles.value.length === 0);
 
-// A pane without a text document has no editor that could take the keyboard.
+// An image or a PDF has no editor that could take the keyboard. A new pane has
+// no tabs until the message with them arrives, and the request waits for them.
 watch(
-  () => documentTreeStore.focusRequest,
-  (request) => {
-    if (
-      request?.leafId === props.leafId &&
-      (activeFile.value === null || !isTextFile(activeFile.value.path))
-    ) {
+  [() => documentTreeStore.focusRequest, activeFile],
+  ([request, file]) => {
+    if (request?.leafId === props.leafId && file !== null && !isTextFile(file.path)) {
       documentTreeStore.focusRequest = undefined;
     }
   },
+  { immediate: true },
 );
 
 onMounted(() => {

@@ -2,6 +2,7 @@
   <div
     id="main-statusbar"
     class="main-statusbar"
+    v-on:mousedown.prevent
   >
     <div
       v-if="info !== undefined"

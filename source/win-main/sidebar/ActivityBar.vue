@@ -9,6 +9,7 @@
       v-bind:model-value="props.pressed"
       v-bind:aria-label="props.label"
       v-on:update:model-value="onPress"
+      v-on:mousedown.prevent
     >
       <TooltipRoot
         v-for="item in props.items"

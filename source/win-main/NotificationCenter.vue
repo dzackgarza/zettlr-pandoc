@@ -25,7 +25,7 @@
       role="dialog"
       v-bind:aria-label="panelTitle"
     >
-      <header>
+      <header v-on:mousedown.prevent>
         <span class="notification-center-title">{{ panelTitle }}</span>
         <button
           type="button"
@@ -60,7 +60,10 @@
         >
           <time v-bind:datetime="entry.time.toISOString()">{{ entry.time.toLocaleTimeString() }}</time>
           <span class="notification-message">{{ entry.message }}</span>
-          <span class="notification-controls">
+          <span
+            class="notification-controls"
+            v-on:mousedown.prevent
+          >
             <button
               v-if="entry.kind === 'error'"
               type="button"
