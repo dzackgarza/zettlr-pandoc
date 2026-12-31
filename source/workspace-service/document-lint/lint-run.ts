@@ -44,7 +44,7 @@ export class LintRun<T> extends SharedRun<T> {
    */
   async inQueue<S>(ahead: number, step: (signal: AbortSignal) => Promise<S>): Promise<S> {
     this.signal.throwIfAborted();
-    const task = this.queue.enqueue(step, {
+    const task = this.queue.enqueue(async ({ signal }) => await step(signal), {
       priority: this.priority + ahead,
       signal: this.signal,
     });

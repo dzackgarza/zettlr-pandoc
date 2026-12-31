@@ -33,6 +33,14 @@ export interface CompiledFigure {
   lookups: InputLookup[];
 }
 
+/** What the queue gives a compile whose turn it is. */
+export interface CompileTurn {
+  /** Aborts when the compile is not needed any longer. */
+  signal: AbortSignal;
+  /** The share of the processors, a value of `os.constants.priority`. */
+  osPriority?: number;
+}
+
 /** The SVG element of the filter's HTML. */
 export function figureMarkup(html: string): string | undefined {
   return html.match(/<svg[\s\S]*?<\/svg>/)?.[0];
@@ -46,7 +54,7 @@ export async function compileFigure(
   request: TikzRenderRequest,
   config: TikzRenderConfig,
   templateHash: string,
-  signal: AbortSignal,
+  { signal, osPriority }: CompileTurn,
 ): Promise<CompiledFigure> {
   const env = config.env;
 
@@ -124,6 +132,7 @@ export async function compileFigure(
     timeLimitMs: config.timeoutMs,
     waitForGroup: true,
     signal,
+    osPriority,
   })
     .then(async (ended) => {
       if (await isFile(lookupsFile)) {

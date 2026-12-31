@@ -1,5 +1,6 @@
 import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from "child_process";
 import { stat } from "fs/promises";
+import { setProgramPriority } from "./os-priority";
 
 export const KILL_GRACE_MS = 2_000;
 
@@ -18,6 +19,11 @@ export interface ProcessRequest {
    * with the reason of the signal, after the group has ended.
    */
   signal?: AbortSignal;
+  /**
+   * The share of the processors for the program and what it starts, a value
+   * of `os.constants.priority`. Absent: the share of the caller.
+   */
+  osPriority?: number;
 }
 
 export type NotStarted =
@@ -112,6 +118,9 @@ export async function runProcess(request: ProcessRequest): Promise<ProcessOutcom
       stdio: [request.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     });
     activeRuns.add(child);
+    if (child.pid !== undefined && request.osPriority !== undefined) {
+      setProgramPriority(child.pid, request.osPriority);
+    }
 
     let stdout = "";
     let stderr = "";
@@ -231,7 +240,7 @@ export interface StartedProcess {
 const SERVER_STDERR_LENGTH = 8_192;
 
 export async function startProcess(
-  request: Pick<ProcessRequest, "command" | "args" | "env">,
+  request: Pick<ProcessRequest, "command" | "args" | "env" | "osPriority">,
 ): Promise<StartedProcess | ({ ended: "not-started" } & NotStarted)> {
   const child = spawn(request.command, [...request.args], {
     env: request.env,
@@ -239,6 +248,9 @@ export async function startProcess(
     detached: true,
     stdio: ["pipe", "pipe", "pipe"],
   });
+  if (child.pid !== undefined && request.osPriority !== undefined) {
+    setProgramPriority(child.pid, request.osPriority);
+  }
   const failure = await new Promise<NodeJS.ErrnoException | undefined>((resolve) => {
     child.once("spawn", () => {
       resolve(undefined);

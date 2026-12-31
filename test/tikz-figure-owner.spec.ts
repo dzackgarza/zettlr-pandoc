@@ -176,6 +176,40 @@ describe("The owner of the TikZ figures", function () {
     assert.deepEqual(await runs(), ["start figure-a", "end figure-a"]);
   });
 
+  it("stops the compile that runs for a document that closed", async function () {
+    await input("a", "hold");
+    const left = new AbortController();
+    const linted = figures.check(figure("a"), {
+      priority: PROCESS_PRIORITY.workspace,
+      signal: left.signal,
+    });
+    await started("a");
+    figures.documentGone(path.join(root, "main.md"));
+    const reason = new Error("The document left the workspace.");
+    left.abort(reason);
+    await assert.rejects(linted, reason);
+    await input("b", "drawn");
+    // The one place of the workspace is free again, and "a" was never released.
+    assert.ok(
+      (await figures.check(figure("b"), { priority: PROCESS_PRIORITY.workspace })).result.ok,
+    );
+    assert.deepEqual(await runs(), ["start figure-a", "start figure-b", "end figure-b"]);
+  });
+
+  it("goes on with a compile whose document is still open in another view", async function () {
+    await input("a", "hold");
+    const seen = figures.figure(
+      { ...figure("a"), docPath: path.join(root, "other.md") },
+      { priority: PROCESS_PRIORITY.shown },
+    );
+    const linted = figures.check(figure("a"), { priority: PROCESS_PRIORITY.workspace });
+    await started("a");
+    figures.documentGone(path.join(root, "main.md"));
+    await writeFile(path.join(root, "release"), "");
+    assert.ok((await seen).result.ok && (await linted).result.ok);
+    assert.deepEqual(await runs(), ["start figure-a", "end figure-a"]);
+  });
+
   it("compiles a figure that somebody sees while the lint has all of its places", async function () {
     await input("a", "hold");
     for (const name of ["b", "c", "d"]) await input(name, "drawn");

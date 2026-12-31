@@ -23,6 +23,7 @@ import {
 } from "@dzack/external-process/run-process";
 import { writeFile } from "fs/promises";
 import { createServer } from "net";
+import { OS_PRIORITY } from "../process-queue";
 
 /**
  * Becomes the server, whose command is that of Homebrew or that of the Linux
@@ -173,6 +174,7 @@ export class LocalLanguageTool {
       command: "/bin/sh",
       args: ["-c", SERVER_SCRIPT, "sh", ...options],
       env: this.env,
+      osPriority: OS_PRIORITY.author,
     });
     if (server.ended !== "not-yet") {
       throw new Error(describeNotStarted("/bin/sh", server));

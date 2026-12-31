@@ -13,7 +13,7 @@ export async function renderOnce(
   const reported: Error[] = [];
   const figures = new TikzFigures({
     config: async () => config,
-    enqueue: (run, { signal }) => ({ result: run(signal), setPriority: () => {} }),
+    enqueue: (run, { signal }) => ({ result: run({ signal }), setPriority: () => {} }),
     invalidated: () => {},
     report: (error) => reported.push(error),
   });

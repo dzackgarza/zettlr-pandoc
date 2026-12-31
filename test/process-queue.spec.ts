@@ -3,7 +3,7 @@ import { PROCESS_PRIORITY, ProcessQueue } from "source/workspace-service/process
 
 interface Held {
   release: () => void;
-  run: (signal: AbortSignal) => Promise<string>;
+  run: (turn: { signal: AbortSignal }) => Promise<string>;
 }
 
 /** A task that runs until the test releases it, also after its abort. */
@@ -11,7 +11,7 @@ function held(name: string, started: string[]): Held {
   const { promise, resolve } = Promise.withResolvers<void>();
   return {
     release: resolve,
-    run: async (signal) => {
+    run: async ({ signal }) => {
       started.push(name);
       await promise;
       signal.throwIfAborted();

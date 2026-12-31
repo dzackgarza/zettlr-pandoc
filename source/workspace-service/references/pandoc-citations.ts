@@ -3,7 +3,7 @@ import { requireSuccess, runProcess } from "@dzack/external-process/run-process"
 import { type CiteItem, parseCitationSuffix } from "@dzack/pandoc-editor/parser/citation-parser";
 import { LRUCache } from "lru-cache";
 import { z } from "zod";
-import { PROCESS_PRIORITY, type ProcessQueue } from "../process-queue";
+import { PROCESS_PRIORITY, type ProcessQueue, type ProcessTurn } from "../process-queue";
 
 const json = z.json();
 type PandocJSON = z.infer<typeof json>;
@@ -87,10 +87,10 @@ export class CitationReadings {
 
   /** Reads the sources with one Pandoc process and keeps the readings. */
   async read(sources: readonly string[], signal: AbortSignal): Promise<void> {
-    const { result } = this.processes.enqueue(
-      async (abort) => await readWithPandoc(sources, abort),
-      { priority: PROCESS_PRIORITY.edited, signal },
-    );
+    const { result } = this.processes.enqueue(async (turn) => await readWithPandoc(sources, turn), {
+      priority: PROCESS_PRIORITY.edited,
+      signal,
+    });
     for (const [source, reading] of await result) {
       this.readings.set(source, reading);
     }
@@ -105,7 +105,7 @@ export class CitationReadings {
 /** Indexed Divs give each source its reading without a search in the normalized text. */
 async function readWithPandoc(
   sources: readonly string[],
-  signal: AbortSignal,
+  { signal, osPriority }: ProcessTurn,
 ): Promise<Map<string, PandocReading>> {
   const readings = new Map<string, PandocReading>();
   const sourceOfDiv = new Map(sources.map((source, index) => [`citation-${index}`, source]));
@@ -130,6 +130,7 @@ async function readWithPandoc(
       timeLimitMs: "none",
       waitForGroup: false,
       signal,
+      osPriority,
     }),
   );
   const document = documentSchema.parse(JSON.parse(output));

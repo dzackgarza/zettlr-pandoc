@@ -12,20 +12,23 @@
  *                  how many of them run and which one is next. The provider
  *                  that needs a program gives a task for it, with the reason
  *                  why someone waits for it as the priority and a signal
- *                  that aborts it.
+ *                  that aborts it. The task gets the share of the processors
+ *                  that its programs run with: the window in which the author
+ *                  types comes before all of them, and what the author waits
+ *                  for before what no one waits for.
  *
  *                  A program that runs is not interrupted for another one, and
  *                  the lint of a long document takes a minute. So the tasks
  *                  that no one waits for have places of their own, as the
- *                  background index of clangd has its own thread pool beside
- *                  the threads of the open files: they never hold a place that
- *                  the author waits for.
+ *                  background index of clangd has its own threads, with a
+ *                  low priority of the system, beside the threads of the open
+ *                  files: they never hold a place that the author waits for.
  *
  * END HEADER
  */
 
 import { randomUUID } from "node:crypto";
-import { availableParallelism } from "node:os";
+import { availableParallelism, constants } from "node:os";
 import PQueue from "p-queue";
 
 /** Who waits for the program. A higher number runs first. */
@@ -44,6 +47,24 @@ export const PROCESS_PRIORITY = {
   shown: 25,
   /** The author, or an agent, asked for the result. */
   explicit: 30,
+} as const;
+
+/** What a task gets when its turn comes. */
+export interface ProcessTurn {
+  /** Aborts when nobody needs the result any longer. */
+  signal: AbortSignal;
+  /** The share of the processors for each program of the task. */
+  osPriority: number;
+}
+
+/**
+ * The shares of the processors. The windows and the services of the app have
+ * the normal one, so a program never takes a processor from the window in
+ * which the author types.
+ */
+export const OS_PRIORITY = {
+  author: constants.priority.PRIORITY_BELOW_NORMAL,
+  workspace: constants.priority.PRIORITY_LOW,
 } as const;
 
 /** The programs are single-threaded; the author gets at most half of the processors. */
@@ -89,12 +110,12 @@ export class ProcessQueue {
 
   /**
    * Adds one task. An abort takes a task that waits out of the queue. A task
-   * that runs gets the signal, and it keeps its place among the running ones
+   * that runs hears of it from its signal, and it keeps its place among the running ones
    * until `run` settles: p-queue gives the place of a task that it aborts to
    * the next one at once, while the program still ends.
    */
   enqueue<T>(
-    run: (signal: AbortSignal) => Promise<T>,
+    run: (turn: ProcessTurn) => Promise<T>,
     { priority, signal }: { priority: number; signal: AbortSignal },
   ): QueuedProcess<T> {
     const outcome = Promise.withResolvers<T>();
@@ -106,8 +127,10 @@ export class ProcessQueue {
       outcome.reject(signal.reason);
     };
     const wait = (next: number): void => {
+      const queue = this.queueOf(next);
+      const osPriority = queue === this.author ? OS_PRIORITY.author : OS_PRIORITY.workspace;
       const taken: Place = {
-        queue: this.queueOf(next),
+        queue,
         id: randomUUID(),
         leave: new AbortController(),
       };
@@ -117,7 +140,7 @@ export class ProcessQueue {
           async () => {
             place = undefined;
             signal.removeEventListener("abort", leave);
-            await run(signal).then(outcome.resolve, outcome.reject);
+            await run({ signal, osPriority }).then(outcome.resolve, outcome.reject);
           },
           { id: taken.id, priority: next, signal: taken.leave.signal },
         )

@@ -26,7 +26,8 @@ Zettlr starts it on one diagram.
   the compile needs. A caller gives an `AbortSignal` when it goes. The end
   of a view says nothing about its figure: CodeMirror ends the widget of a
   figure that scrolls away. So a waiting compile that no caller wants leaves
-  the queue, but a running one goes on to its end and its answer is kept.
+  the queue, but a running one goes on to its end and its answer is kept, as
+  long as its document is open or in the workspace (`documentGone`).
   LaTeX Workshop has the same rule for the builds of a document: the build
   that runs ends, and a newer one replaces the one that waits. The lint asks
   for all figures of its document at once, so the queue has the whole document

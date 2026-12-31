@@ -35,6 +35,7 @@ import {
   ResponseError,
   ShutdownRequest,
 } from "vscode-languageserver-protocol/node";
+import { OS_PRIORITY } from "../process-queue";
 import { FlowmarkFailure } from "./flowmark-failure";
 
 /** What Flowmark reads a document with, in the form of a Flowmark config file. */
@@ -93,7 +94,12 @@ export class FlowmarkProcess {
     args: readonly string[],
     env: NodeJS.ProcessEnv,
   ): Promise<FlowmarkProcess> {
-    const server = await startProcess({ command, args, env });
+    const server = await startProcess({
+      command,
+      args,
+      env,
+      osPriority: OS_PRIORITY.author,
+    });
     if (server.ended === "not-started") {
       throw new FlowmarkFailure(
         server.reason === "absent" ? "flowmark-absent" : "flowmark-error",

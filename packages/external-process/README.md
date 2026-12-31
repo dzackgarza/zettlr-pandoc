@@ -31,6 +31,11 @@ argument.
 - An abort of `signal` stops the group in the same way. The promise rejects
   with the reason of the signal after the group has ended. A signal that is
   already aborted starts no program.
+- `osPriority` (a value of `os.constants.priority`) is the share of the
+  processors for the program and what it starts. Without it the program has the
+  share of the caller. On Linux the session that the program leads gets the
+  same value, because the kernel compares nice values within a session only
+  (sched(7), autogroup).
 - `waitForGroup: true`: the run ends when no process of its group is left,
   also a process that the program started and that closed its output (the
   TeX of a Pandoc filter). `false`: the run ends when the program and its
@@ -43,7 +48,8 @@ argument.
 ## A server
 
 `startProcess` starts a program that keeps running, such as a language
-server, in a process group of its own. The caller has its standard input and
+server, in a process group of its own and with the `osPriority` of the
+request. The caller has its standard input and
 output. `outcome` resolves with the exit code or the signal and the end of the
 standard error. `stop` sends SIGTERM to the group and SIGKILL `KILL_GRACE_MS`
 later. The exit of the calling process sends SIGTERM, so that the server can
@@ -73,4 +79,4 @@ ends answered.
 `test/run-process.spec.ts`: the time limit stops the processes that the
 program started, an abort stops them too, a run that waits for its group ends
 after the last of them, the input and outputs of a run, a signal, the three causes of a failed start,
-and the probe cache.
+the share of the processors, and the probe cache.

@@ -103,6 +103,7 @@ export interface DocumentLintDependencies {
       request: TikzRenderRequest,
       call: { priority: number; signal: AbortSignal },
     ) => Promise<{ result: TikzCheckResult; inputs: Array<{ name: string; value: string }> }>;
+    documentGone: (documentPath: string) => void;
     onContextChanged: (listener: () => void) => void;
   } & LintInputSources["figures"];
   home: string;
@@ -431,6 +432,7 @@ export class DocumentLint implements ServiceProvider {
 
   private forget(documentPath: string, document: TrackedDocument): void {
     this.endBackground(document, new Error("The document left the workspace."));
+    this.deps.figures.documentGone(documentPath);
     this.documents.delete(documentPath);
     this.outdated.delete(documentPath);
     this.failures.delete(documentPath);
@@ -974,7 +976,8 @@ export class DocumentLint implements ServiceProvider {
       length,
     );
     return await this.deps.queue.enqueue(
-      async (stop) => await this.deps.flowmark.bibliographyKeys(file, { timeoutMs, signal: stop }),
+      async (turn) =>
+        await this.deps.flowmark.bibliographyKeys(file, { timeoutMs, signal: turn.signal }),
       { priority: PROCESS_PRIORITY.visible, signal },
     ).result;
   }

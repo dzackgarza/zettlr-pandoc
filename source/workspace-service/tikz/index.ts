@@ -84,6 +84,11 @@ export class TikzFigureService implements ServiceProvider {
     return await this.figures.contextHash();
   }
 
+  /** A document closed or left the workspace (`TikzFigures.documentGone`). */
+  documentGone(documentPath: string): void {
+    this.figures.documentGone(documentPath);
+  }
+
   onContextChanged(listener: () => void): void {
     this.contextListeners.push(listener);
   }

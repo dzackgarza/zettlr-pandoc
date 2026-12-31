@@ -197,6 +197,7 @@ export class LintService {
         check: async (request, call) => await figures.check(request, call),
         input: async (name, changed, unwatched) => await figures.input(name, changed, unwatched),
         contextHash: async () => await figures.contextHash(),
+        documentGone: () => {},
         onContextChanged: () => {},
       },
       home: at.home,

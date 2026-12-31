@@ -15,7 +15,8 @@
  *                  the compiles of different keys, the one with the highest
  *                  priority first. A waiting compile that no caller wants any
  *                  longer leaves the queue. A running one goes on to its
- *                  end and its answer is kept: a view that scrolls away and
+ *                  end and its answer is kept, as long as its document is
+ *                  open or in the workspace: a view that scrolls away and
  *                  comes back finds the figure.
  *
  *                  An answered figure stays valid until one of its files
@@ -38,7 +39,12 @@ import { mkdir, readFile } from "fs/promises";
 import { LRUCache } from "lru-cache";
 import path from "path";
 import writeFileAtomic from "write-file-atomic";
-import { compileFigure, figureMarkup, type TikzFailure } from "./internal/compile-figure";
+import {
+  type CompileTurn,
+  compileFigure,
+  figureMarkup,
+  type TikzFailure,
+} from "./internal/compile-figure";
 import {
   type InputLookup,
   isFile,
@@ -61,11 +67,11 @@ import {
 } from "./tikz-render";
 
 /**
- * An abort takes a waiting compile out of the queue and gives a running one
- * its signal. `result` settles when no process of the compile runs.
+ * An abort takes a waiting compile out of the queue and aborts the signal of a
+ * running one. `result` settles when no process of the compile runs.
  */
 export type EnqueueCompile = <T>(
-  run: (signal: AbortSignal) => Promise<T>,
+  run: (turn: CompileTurn) => Promise<T>,
   options: { priority: number; signal: AbortSignal },
 ) => {
   result: Promise<T>;
@@ -159,6 +165,8 @@ interface Flight {
   /** Settles with `produced`: no process of the figure runs then. */
   ended: Promise<void>;
   callers: number;
+  /** The documents that asked for the figure and are still there. */
+  documents: Set<string>;
 }
 
 // Each answered figure holds the watch of its files. A view that still shows a
@@ -419,6 +427,7 @@ export class TikzFigures {
         flight.work.priority = priority;
         flight.work.queued?.setPriority(priority);
       }
+      flight.documents.add(request.docPath);
       return { key, context, ...(await this.wait(flight, signal)) };
     }
   }
@@ -436,8 +445,26 @@ export class TikzFigures {
     } finally {
       signal?.removeEventListener("abort", leave);
       flight.callers--;
-      if (flight.callers === 0 && !flight.work.begun) {
-        flight.work.stop.abort(new DOMException("Nobody waits for this TikZ figure", "AbortError"));
+      this.stopUnwanted(flight);
+    }
+  }
+
+  /**
+   * Ends a compile that no caller waits for, unless it runs for a document
+   * that is still there: a view that scrolls back and the lint of the next
+   * text ask for the same figure.
+   */
+  private stopUnwanted({ callers, documents, work }: Flight): void {
+    if (callers === 0 && !(work.begun && documents.size > 0)) {
+      work.stop.abort(new DOMException("Nobody waits for this TikZ figure", "AbortError"));
+    }
+  }
+
+  /** Call when a document closed or left the workspace: no figure is compiled for it any longer. */
+  documentGone(documentPath: string): void {
+    for (const flight of this.flights.values()) {
+      if (flight.documents.delete(documentPath)) {
+        this.stopUnwanted(flight);
       }
     }
   }
@@ -458,7 +485,7 @@ export class TikzFigures {
     const ended = Promise.allSettled([produced]).then(() => {
       this.flights.delete(key);
     });
-    const flight: Flight = { work, produced, ended, callers: 0 };
+    const flight: Flight = { work, produced, ended, callers: 0, documents: new Set() };
     this.flights.set(key, flight);
     return flight;
   }
@@ -489,9 +516,9 @@ export class TikzFigures {
     const { signal } = work.stop;
     signal.throwIfAborted();
     const queued = this.options.enqueue(
-      async (stopped) => {
+      async (turn) => {
         work.begun = true;
-        return await compileFigure(request, context.config, context.templateHash, stopped);
+        return await compileFigure(request, context.config, context.templateHash, turn);
       },
       { priority: work.priority, signal },
     );

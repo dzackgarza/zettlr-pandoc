@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { constants, getPriority, tmpdir } from "node:os";
 import path from "node:path";
 import { probeTool } from "../src/probe-tool";
 import { runProcess, startProcess } from "../src/run-process";
@@ -223,6 +223,31 @@ describe("runProcess", function () {
     const outcome = await run(runnable, missing);
     assert.equal(outcome.ended, "not-started");
     assert.equal(outcome.ended === "not-started" && outcome.reason, "no-working-directory");
+  });
+});
+
+describe("the share of the processors of a program", function () {
+  const { PRIORITY_LOW } = constants.priority;
+  /** The nice value of a process that the program starts, and of its session on Linux. */
+  const shares = `exec sh -c 'ps -o ni= -p $$; cat /proc/$$/autogroup 2>/dev/null || true'`;
+
+  it("is that of the request for what the program starts, and the caller keeps its own", async function () {
+    const outcome = await runProcess({
+      command: "/bin/sh",
+      // The session of the program gets its share a moment after the start.
+      args: ["-c", `sleep 0.5; ${shares}`],
+      env: process.env,
+      timeLimitMs: 10_000,
+      waitForGroup: true,
+      osPriority: PRIORITY_LOW,
+    });
+    assert.ok(outcome.ended === "exit", outcome.ended);
+    const [own, session] = outcome.stdout.trim().split("\n");
+    assert.equal(Number(own), PRIORITY_LOW);
+    if (session !== undefined) {
+      assert.match(session, new RegExp(`nice ${PRIORITY_LOW}$`));
+    }
+    assert.equal(getPriority(), 0);
   });
 });
 

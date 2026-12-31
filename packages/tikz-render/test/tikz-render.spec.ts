@@ -985,7 +985,7 @@ describe("TikZ render service (issue #14)", function () {
     };
     const figures = new TikzFigures({
       config: async () => options,
-      enqueue: (run, { signal }) => ({ result: run(signal), setPriority: () => {} }),
+      enqueue: (run, { signal }) => ({ result: run({ signal }), setPriority: () => {} }),
       invalidated: () => {},
       report: (error) => assert.fail(error),
     });

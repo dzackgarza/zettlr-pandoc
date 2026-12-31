@@ -41,7 +41,11 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
 - Requests for one figure share one compile, at the highest `priority` that a
   caller gave. An aborted `signal` gives up the figure. A waiting compile that
   no caller wants leaves the queue. A running one goes on to its end and its
-  answer is kept.
+  answer is kept. Call `documentGone` when a document closed or left the
+  workspace: a compile that runs for it alone then ends.
+- `enqueue` gives a compile its turn: the signal that ends it, and the share of
+  the processors for its programs (`osPriority`, a value of
+  `os.constants.priority`).
 - The owner watches the files of each figure that it answered. After a change
   it calls `invalidated` with the keys. A request with one of these keys
   compiles again. Call `contextChanged` after a setting changed that `config`
