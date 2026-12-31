@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { LogLevel, type LogMessage } from "source/app/service-providers/log";
-import type { FSALEventPayload } from "source/types/common/fsal";
+import type { IndexEvent } from "source/workspace-service/workspace-index/indexed-file";
 import writeFileAtomic from "write-file-atomic";
 import { type BootedWorkspace, bootFilteredFsal, bootFsal } from "./fsal-seam";
 import { invokeMain } from "./main-ipc";
@@ -32,7 +32,7 @@ async function readLog(): Promise<LogMessage[]> {
 }
 
 /** The path of an event, whichever shape the event has. */
-function eventPath(payload: FSALEventPayload): string {
+function eventPath(payload: IndexEvent): string {
   return "path" in payload ? payload.path : payload.descriptor.path;
 }
 
@@ -40,7 +40,7 @@ describe("FSAL watcher events", function () {
   let root: string;
   let document: string;
   let booted: BootedWorkspace;
-  const published: FSALEventPayload[] = [];
+  const published: IndexEvent[] = [];
 
   before(async function () {
     root = await mkdtemp(path.join(tmpdir(), "zettlr-fsal-watcher-"));
@@ -210,7 +210,7 @@ describe("FSAL watcher events", function () {
 describe("FSAL watcher events with the file filters on", function () {
   let chapter: string;
   let booted: BootedWorkspace;
-  const published: FSALEventPayload[] = [];
+  const published: IndexEvent[] = [];
 
   before(async function () {
     const root = await mkdtemp(path.join(tmpdir(), "zettlr-fsal-watcher-filtered-"));

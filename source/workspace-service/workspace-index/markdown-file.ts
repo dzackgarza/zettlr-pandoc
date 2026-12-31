@@ -14,20 +14,23 @@
 
 import safeAssign from "@common/util/safe-assign";
 // Import the interfaces that we need
-import type { MDFileDescriptor } from "@dts/common/fsal";
 import { getFilesystemMetadata } from "@providers/fsal/util/get-fs-metadata";
 import path from "path";
 import type { ServiceLogger } from "../main-process";
 import type DescriptorCache from "./descriptor-cache";
 import type { MarkdownFileParser } from "./file-parser";
+import type { IndexedMarkdownFile } from "./indexed-file";
 import { readFileText } from "./read-file-text";
 
 /**
  * Applies a cached file, saving time where the file is not being parsed.
- * @param {MDFileDescriptor} origFile The file object
+ * @param {IndexedMarkdownFile} origFile The file object
  * @param {any} cachedFile The cache object to apply
  */
-function applyCache(cachedFile: MDFileDescriptor, origFile: MDFileDescriptor): MDFileDescriptor {
+function applyCache(
+  cachedFile: IndexedMarkdownFile,
+  origFile: IndexedMarkdownFile,
+): IndexedMarkdownFile {
   return safeAssign(cachedFile, origFile);
 }
 
@@ -35,7 +38,7 @@ function applyCache(cachedFile: MDFileDescriptor, origFile: MDFileDescriptor): M
  * Caches a file, but removes circular structures beforehand.
  * @param {Object} origFile The file to cache
  */
-function cacheFile(origFile: MDFileDescriptor, cacheAdapter: DescriptorCache): void {
+function cacheFile(origFile: IndexedMarkdownFile, cacheAdapter: DescriptorCache): void {
   cacheAdapter.set(origFile.path, structuredClone(origFile));
 }
 
@@ -46,16 +49,16 @@ function cacheFile(origFile: MDFileDescriptor, cacheAdapter: DescriptorCache): v
  * @param   {DescriptorCache}                  cache     The cache connector for retrieval without parsing
  * @param   {DirDescriptor}              parent    The parent descriptor (if non-root file)
  *
- * @return  {Promise<MDFileDescriptor>}            Resolves with a file descriptor
+ * @return  {Promise<IndexedMarkdownFile>}            Resolves with a file descriptor
  */
 export async function parse(
   filePath: string,
   cache: DescriptorCache | null,
   parser: MarkdownFileParser,
   logger?: ServiceLogger,
-): Promise<MDFileDescriptor> {
+): Promise<IndexedMarkdownFile> {
   // First of all, prepare the file descriptor
-  let file: MDFileDescriptor = {
+  let file: IndexedMarkdownFile = {
     dir: path.dirname(filePath), // Containing dir
     path: filePath,
     name: path.basename(filePath),

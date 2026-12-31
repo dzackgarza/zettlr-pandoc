@@ -17,9 +17,9 @@
 // through the app service container at module scope.
 import "./headless-electron-harness.cjs";
 import { deepStrictEqual, strictEqual } from "assert";
-import type { MDFileDescriptor } from "source/types/common/fsal";
 import replaceTags from "source/workspace-service/tags/replace-tags";
 import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
+import type { IndexedMarkdownFile } from "source/workspace-service/workspace-index/indexed-file";
 
 const testDocument = `\
 ---
@@ -189,7 +189,7 @@ describe("Utility#replaceTags()", function () {
  * the FSAL parser is the oracle of a rename.
  */
 function tagsOf(markdown: string): string[] {
-  const descriptor: MDFileDescriptor = {
+  const descriptor: IndexedMarkdownFile = {
     dir: "/notes",
     path: "/notes/lattices.md",
     name: "lattices.md",

@@ -68,6 +68,18 @@ describe("The answers of the workspace index about folders", function () {
     );
   });
 
+  it("gives the row of a file without the links and the references of its text", async function () {
+    const [halphen] = await booted.service.invoke("workspace-index", {
+      command: "read-directory",
+      payload: at("surfaces", "enriques"),
+    });
+    assert.equal(halphen.type === "file" ? halphen.firstHeading : undefined, "Pencils of sextics");
+    assert.deepEqual(
+      ["links", "fileLinks", "references", "parsedWith"].filter((field) => field in halphen),
+      [],
+    );
+  });
+
   it("finds a file by its heading, and gives each folder on the way to it", async function () {
     const { matches, descriptors } = await find("sextics", false);
     assert.deepEqual(matches, [at("surfaces", "enriques", "halphen.md")]);

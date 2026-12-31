@@ -65,8 +65,6 @@ describe("Quarto editor citation resolution and startup race", function () {
     creationtime: 1000,
     size: 100,
     tags: [],
-    links: [],
-    fileLinks: [],
     citekeys: ["Stacks"],
     yamlTitle: undefined,
     aliases: [],
@@ -78,12 +76,6 @@ describe("Quarto editor citation resolution and startup race", function () {
     wordCount: 10,
     charCount: 50,
     id: "test-id",
-    references: {
-      documentPath: path.join(ROOT, "foundations", "categories.md"),
-      sourceHash: "test-hash",
-      definitions: [],
-      occurrences: [],
-    },
   };
 
   before(async function () {

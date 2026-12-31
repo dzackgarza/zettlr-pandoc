@@ -25,8 +25,6 @@ const markdown = {
   ext: ".md",
   id: "",
   tags: [],
-  links: [],
-  fileLinks: [],
   citekeys: [],
   bom: "",
   wordCount: 1,
@@ -37,12 +35,6 @@ const markdown = {
   aliases: [],
   frontmatter: null,
   linefeed: "\n",
-  references: {
-    documentPath: "/notes/theorem.md",
-    sourceHash: "",
-    definitions: [],
-    occurrences: [],
-  },
 } satisfies MDFileDescriptor;
 
 const latex = {

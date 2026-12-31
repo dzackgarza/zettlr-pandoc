@@ -36,10 +36,7 @@ import type {
   DirDescriptor,
   DirectoryListing,
   DirectoryMetadataProblem,
-  FSALEventPayload,
-  FSALEventPayloadUnlink,
   ListedFile,
-  MDFileDescriptor,
   OtherFileDescriptor,
   ProjectDirDescriptor,
 } from "@dts/common/fsal";
@@ -71,6 +68,13 @@ import { parse as parseCodeFile } from "./code-file";
 import DescriptorCache from "./descriptor-cache";
 import { documentPreview } from "./document-preview";
 import getMarkdownFileParser, { type MarkdownFileParser } from "./file-parser";
+import {
+  describe,
+  type IndexEvent,
+  type IndexedDescriptor,
+  type IndexedMarkdownFile,
+  type IndexRemoval,
+} from "./indexed-file";
 import type { FolderChildren, PathMatches, PathQuery } from "./ipc-contract";
 import { parse as parseMarkdownFile } from "./markdown-file";
 import { projectInfoOf } from "./project-info";
@@ -129,7 +133,7 @@ function sameIgnoreSources(a: IgnoreRuleSources, b: IgnoreRuleSources): boolean 
 }
 
 function isProjectDirectory(
-  descriptor: AnyDescriptor | undefined,
+  descriptor: IndexedDescriptor | undefined,
 ): descriptor is ProjectDirDescriptor {
   return descriptor?.type === "directory" && descriptor.settings.project !== null;
 }
@@ -142,7 +146,7 @@ export class WorkspaceIndex implements ServiceProvider {
    * published event has it. Its order is the order of the walk, then the
    * order in which later paths appeared.
    */
-  private readonly listed = new Map<string, AnyDescriptor>();
+  private readonly listed = new Map<string, IndexedDescriptor>();
   /** The last queued index of the open roots. It never rejects. */
   private indexed: Promise<void> = Promise.resolve();
   private readonly watchers = new Map<string, FSALWatchdog>();
@@ -162,9 +166,9 @@ export class WorkspaceIndex implements ServiceProvider {
   /** The read of each changed file after the change window of the watcher */
   private readonly changeRechecks = new Set<NodeJS.Timeout>();
   /** The events that wait for the next publication, in the order they happened */
-  private readonly pendingEvents: FSALEventPayload[] = [];
+  private readonly pendingEvents: IndexEvent[] = [];
   /** The pending events that come from an index and not from a change of the files */
-  private readonly pendingIndexEvents = new Set<FSALEventPayload>();
+  private readonly pendingIndexEvents = new Set<IndexEvent>();
   /** Whether a pending event is of a directory that is or was a Project */
   private projectsChanged = false;
   private readonly publishPendingEvents = _.throttle(
@@ -204,14 +208,17 @@ export class WorkspaceIndex implements ServiceProvider {
 
     _registry.handle("workspace-index", {
       "list-directory": async ({ payload }) => await this.readDirectoryRecursively(payload),
-      "read-directory": async ({ payload }) => await this.readDirectory(payload),
+      "read-directory": async ({ payload }) => (await this.readDirectory(payload)).map(describe),
       "read-folders": async ({ payload }) => {
         await this.whenIndexed();
         return this.readFolders(payload);
       },
-      "get-descriptor": async ({ payload }) => await this.getDescriptorFor(payload),
+      "get-descriptor": async ({ payload }) => describe(await this.getDescriptorFor(payload)),
       "get-document-preview": async ({ payload }) => await documentPreview(payload),
-      "find-descriptor": async ({ payload }) => await this.findDescriptor(payload),
+      "find-descriptor": async ({ payload }) => {
+        const found = await this.findDescriptor(payload);
+        return found === null ? null : describe(found);
+      },
       "get-projects": async () => {
         await this.whenIndexed();
         return [...this.listed.values()].filter(isProjectDirectory);
@@ -324,7 +331,7 @@ export class WorkspaceIndex implements ServiceProvider {
    * time, lists as another file, or no longer lists. A window reads what it
    * shows again at `workspace-indexed`.
    */
-  onEvents(listener: (events: FSALEventPayload[]) => void): void {
+  onEvents(listener: (events: IndexEvent[]) => void): void {
     this._emitter.on("fsal-events", listener);
   }
 
@@ -339,12 +346,12 @@ export class WorkspaceIndex implements ServiceProvider {
   }
 
   /** The descriptors of the listed paths, as far as they are indexed. */
-  listedDescriptors(): Iterable<AnyDescriptor> {
+  listedDescriptors(): Iterable<IndexedDescriptor> {
     return this.listed.values();
   }
 
   /** The descriptor of a path, if it is listed. */
-  listedDescriptor(absPath: string): AnyDescriptor | undefined {
+  listedDescriptor(absPath: string): IndexedDescriptor | undefined {
     return this.listed.get(absPath);
   }
 
@@ -353,9 +360,9 @@ export class WorkspaceIndex implements ServiceProvider {
    * to the providers of this process. The main process and every window get
    * the names of what the batch changed.
    *
-   * @param   {FSALEventPayload}  payload  The event
+   * @param   {IndexEvent}  payload  The event
    */
-  private publishEvent(payload: FSALEventPayload): void {
+  private publishEvent(payload: IndexEvent): void {
     const known = this.listed.get("path" in payload ? payload.path : payload.descriptor.path);
     if (
       isProjectDirectory(known) ||
@@ -373,7 +380,7 @@ export class WorkspaceIndex implements ServiceProvider {
   }
 
   /** Adds an event of an index, which the providers of this process get. */
-  private publishIndexEvent(payload: FSALEventPayload): void {
+  private publishIndexEvent(payload: IndexEvent): void {
     this.pendingIndexEvents.add(payload);
     this.publishEvent(payload);
   }
@@ -418,7 +425,7 @@ export class WorkspaceIndex implements ServiceProvider {
   }
 
   /** The descriptor of a path, or null when the path is not on disk. */
-  private async findDescriptor(absPath: string): Promise<AnyDescriptor | null> {
+  private async findDescriptor(absPath: string): Promise<IndexedDescriptor | null> {
     if (!this.deadWorkspaces.has(absPath)) {
       const examination = examinePath(absPath, true);
       if (examination.examined && examination.stats === undefined) {
@@ -437,9 +444,9 @@ export class WorkspaceIndex implements ServiceProvider {
       }
       const siblings = folders.get(descriptor.dir);
       if (siblings === undefined) {
-        folders.set(descriptor.dir, [descriptor]);
+        folders.set(descriptor.dir, [describe(descriptor)]);
       } else {
-        siblings.push(descriptor);
+        siblings.push(describe(descriptor));
       }
     }
     return [...folders].map(([folder, children]) => ({ folder, children }));
@@ -449,7 +456,7 @@ export class WorkspaceIndex implements ServiceProvider {
   private findPaths({ query, title, heading, filesOnly }: PathQuery): PathMatches {
     const matchesQuery = matchQuery(query, title, heading);
     const matches: string[] = [];
-    const descriptors = new Map<string, AnyDescriptor>();
+    const descriptors = new Map<string, IndexedDescriptor>();
     for (const descriptor of this.listed.values()) {
       if ((filesOnly && descriptor.type === "directory") || !matchesQuery(descriptor)) {
         continue;
@@ -462,7 +469,7 @@ export class WorkspaceIndex implements ServiceProvider {
         folder = this.listed.get(folder.dir);
       }
     }
-    return { matches, descriptors: [...descriptors.values()] };
+    return { matches, descriptors: [...descriptors.values()].map(describe) };
   }
 
   /** The listed Markdown and code files, or those of one directory. */
@@ -1056,7 +1063,7 @@ export class WorkspaceIndex implements ServiceProvider {
     const listed = (await this.readDirectoryRecursively(rootPath)).paths.filter(
       (listedPath) => listedPath !== rootPath,
     );
-    const removals: FSALEventPayloadUnlink[] = [];
+    const removals: IndexRemoval[] = [];
     for (const listedPath of listed.reverse()) {
       const descriptor = await this.getDescriptorFor(listedPath);
       removals.push({
@@ -1206,7 +1213,7 @@ export class WorkspaceIndex implements ServiceProvider {
    * Records the descriptor that an index read. A file that the parser reads
    * another way than before is a change that no watcher reports.
    */
-  private recordIndexed(descriptor: AnyDescriptor): void {
+  private recordIndexed(descriptor: IndexedDescriptor): void {
     const known = this.listed.get(descriptor.path);
     if (
       known?.type === "file" &&
@@ -1225,7 +1232,7 @@ export class WorkspaceIndex implements ServiceProvider {
   }
 
   /** The descriptor of each listed path, after the first index. */
-  async getAllDescriptors(): Promise<AnyDescriptor[]> {
+  async getAllDescriptors(): Promise<IndexedDescriptor[]> {
     await this.indexed;
     return [...this.listed.values()];
   }
@@ -1309,13 +1316,13 @@ export class WorkspaceIndex implements ServiceProvider {
    *
    * @param   {string}   absPath  The path to the file
    *
-   * @return  {Promise<MDFileDescriptor>}           Resolves with the descriptor
+   * @return  {Promise<IndexedMarkdownFile>}           Resolves with the descriptor
    *
    * @throws if the path is not a file
    */
   async getDescriptorForAnySupportedFile(
     absPath: string,
-  ): Promise<MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor> {
+  ): Promise<IndexedMarkdownFile | CodeFileDescriptor | OtherFileDescriptor> {
     if (this.isFile(absPath)) {
       if (hasMarkdownExt(absPath)) {
         return await this.readMarkdownFile(absPath);
@@ -1333,7 +1340,7 @@ export class WorkspaceIndex implements ServiceProvider {
     throw new Error(`There is no file or folder at ${absPath}.`);
   }
 
-  async readMarkdownFile(absPath: string): Promise<MDFileDescriptor> {
+  async readMarkdownFile(absPath: string): Promise<IndexedMarkdownFile> {
     return this.noteReadResult(
       await parseMarkdownFile(absPath, this._cache, this.getMarkdownFileParser(), this._logger),
     );
@@ -1345,7 +1352,7 @@ export class WorkspaceIndex implements ServiceProvider {
    * the text and the reverse, is a `change` event of the file: a descriptor
    * that a consumer holds has another `readError` than this one.
    */
-  private noteReadResult<T extends MDFileDescriptor | CodeFileDescriptor>(descriptor: T): T {
+  private noteReadResult<T extends IndexedMarkdownFile | CodeFileDescriptor>(descriptor: T): T {
     const wasUnreadable = this.unreadableFiles.has(descriptor.path);
     if ((descriptor.readError !== undefined) === wasUnreadable) {
       return descriptor;
@@ -1377,11 +1384,14 @@ export class WorkspaceIndex implements ServiceProvider {
    *                                      retrieval speed as it only requires a
    *                                      single access to a `Map`.
    *
-   * @return  {Promise<AnyDescriptor>}    Promise resolves with any descriptor
+   * @return  {Promise<IndexedDescriptor>}    Promise resolves with any descriptor
    *
    * @throws if the path does not exist
    */
-  async getDescriptorFor(absPath: string, avoidDiskAccess: boolean = true): Promise<AnyDescriptor> {
+  async getDescriptorFor(
+    absPath: string,
+    avoidDiskAccess: boolean = true,
+  ): Promise<IndexedDescriptor> {
     const problems = this.deadWorkspaces.get(absPath);
     if (problems !== undefined) {
       return this.missingWorkspaceDescriptor(absPath, problems);
@@ -1472,9 +1482,9 @@ export class WorkspaceIndex implements ServiceProvider {
    *
    * @param   {string}                    absPath  The directory path.
    *
-   * @return  {Promise<AnyDescriptor>[]}           The children.
+   * @return  {Promise<IndexedDescriptor>[]}           The children.
    */
-  async readDirectory(absPath: string): Promise<AnyDescriptor[]> {
+  async readDirectory(absPath: string): Promise<IndexedDescriptor[]> {
     // A missing workspace lists no children until "Check for directory" loads it.
     if (this.deadWorkspaces.has(absPath)) {
       return [];

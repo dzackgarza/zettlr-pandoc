@@ -67,6 +67,11 @@
   came or went (`listing-changed`) and that a project changed
   (`projects-changed`). A notification carries no descriptor: the window reads
   again what it shows ([§24](missing-workspace.md)).
+- **What another process gets of a file is its descriptor**, which has the
+  facts that a row, a title or a sort needs. The links, the references and the
+  parser of a file stay in the service (`IndexedMarkdownFile`, `describe` in
+  `workspace-index/indexed-file.ts`): a definition can hold a long text, and a
+  window asks the language server about the one document that it shows.
 - **The search is in the service.** `WorkspaceSearch`
   (`source/workspace-service/search`) takes its files from the index, and it
   reads and matches each one there. The window that asked gets the results as

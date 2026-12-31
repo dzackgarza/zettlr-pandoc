@@ -17,7 +17,7 @@ import { countAll } from "@common/util/counter";
 import { documentFrontmatter } from "@common/util/document-frontmatter";
 import { documentTitleMetadataFromAST } from "@common/util/document-title-metadata";
 import { fileLinkUrls } from "@common/util/replace-links";
-import type { MDFileDescriptor, YamlValue } from "@dts/common/fsal";
+import type { YamlValue } from "@dts/common/fsal";
 import {
   extractASTNodes,
   markdownToAST,
@@ -32,6 +32,7 @@ import { extractReferencesFromAST } from "@dzack/pandoc-editor/references/extrac
 import extractBOM from "@providers/fsal/util/extract-bom";
 import { extractLinefeed } from "@providers/fsal/util/extract-linefeed";
 import extractFileId from "./extract-file-id";
+import type { IndexedMarkdownFile } from "./indexed-file";
 
 /**
  * The version of what the parser extracts. A change to what it extracts must
@@ -46,7 +47,7 @@ const PARSER_VERSION = 9;
  */
 export interface MarkdownFileParser {
   identity: string;
-  parse: (file: MDFileDescriptor, content: string) => void;
+  parse: (file: IndexedMarkdownFile, content: string) => void;
 }
 
 /**
@@ -62,7 +63,7 @@ export default function getMarkdownFileParser(
   locale?: string,
 ): MarkdownFileParser {
   const identity = JSON.stringify([PARSER_VERSION, idREPattern, linkFormat]);
-  const parse = function parseMarkdownFile(file: MDFileDescriptor, content: string): void {
+  const parse = function parseMarkdownFile(file: IndexedMarkdownFile, content: string): void {
     file.parsedWith = identity;
     // First of all, determine all the things that have nothing to do with any
     // Markdown contents.

@@ -15,8 +15,6 @@ function descriptor(path = "/tmp/title.md"): MDFileDescriptor {
     ext: ".md",
     id: "",
     tags: [],
-    links: [],
-    fileLinks: [],
     citekeys: [],
     bom: "",
     wordCount: 0,
@@ -27,12 +25,6 @@ function descriptor(path = "/tmp/title.md"): MDFileDescriptor {
     aliases: [],
     frontmatter: null,
     linefeed: "\n",
-    references: {
-      documentPath: path,
-      sourceHash: "",
-      definitions: [],
-      occurrences: [],
-    },
   };
 }
 

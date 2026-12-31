@@ -32,7 +32,6 @@ import { readFile } from "node:fs/promises";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
 import type { FixAllPlan } from "@dts/common/fix-all";
-import type { FSALEventPayload, MDFileDescriptor } from "@dts/common/fsal";
 import type { ApplyProblemFixRequest } from "@dts/common/problems";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
@@ -60,6 +59,7 @@ import type { ServiceConfig } from "../service-config";
 import type { ServiceProvider } from "../service-provider";
 import type { ServiceRegistry } from "../service-registry";
 import type { TikzCheckResult } from "../tikz/ipc-contract";
+import type { IndexEvent, IndexedMarkdownFile } from "../workspace-index/indexed-file";
 import { fixEdits } from "./fix-edits";
 import type {
   DocumentLintFailure,
@@ -86,7 +86,7 @@ export interface DocumentLintDependencies {
   /** The cross-reference labels of the workspace. */
   references: LintInputSources["definitions"] & Pick<WorkspaceReferences, "onDefinitionsChanged">;
   /** Reads a Markdown file for the workspace index: a failure is in its `readError`. */
-  readDocument: (documentPath: string) => Promise<MDFileDescriptor>;
+  readDocument: (documentPath: string) => Promise<IndexedMarkdownFile>;
   /** The owner of the TikZ figures. */
   figures: {
     check: (
@@ -117,7 +117,7 @@ interface FinishedRun {
 
 interface TrackedDocument {
   /** What the workspace index has of the file; undefined for a file outside of it. */
-  descriptor: MDFileDescriptor | undefined;
+  descriptor: IndexedMarkdownFile | undefined;
   /** sha256 of the text of the file; undefined while it is not read. */
   saved: string | undefined;
   /** Text of an editor that is not that of the file. */
@@ -284,7 +284,7 @@ export class DocumentLint implements ServiceProvider {
   // ----- The documents of the workspace ------------------------------------
 
   /** Takes the changes of the paths that the workspace index lists. */
-  workspaceChanged(events: FSALEventPayload[]): void {
+  workspaceChanged(events: IndexEvent[]): void {
     for (const payload of events) {
       if ("path" in payload) {
         if (payload.event === "unlink") {
@@ -300,7 +300,7 @@ export class DocumentLint implements ServiceProvider {
     }
   }
 
-  private documentIndexed(descriptor: MDFileDescriptor): void {
+  private documentIndexed(descriptor: IndexedMarkdownFile): void {
     const document = this.track(descriptor.path);
     document.descriptor = descriptor;
     const { sourceHash } = descriptor.references;
@@ -626,7 +626,7 @@ export class DocumentLint implements ServiceProvider {
       if (document?.descriptor?.readError === undefined) {
         continue;
       }
-      let descriptor: MDFileDescriptor;
+      let descriptor: IndexedMarkdownFile;
       try {
         descriptor = await this.deps.readDocument(documentPath);
       } catch (error) {

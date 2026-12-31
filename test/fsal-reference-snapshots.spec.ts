@@ -2,19 +2,15 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        FSAL saved reference snapshot specs (issue #1, red)
+ * Contains:        Specs of the references that the index holds for a file
  * CVM-Role:        TESTING
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     Proves that FSAL's markdown file parser populates the
- *                  descriptor's `references` snapshot from the same content
- *                  it already parses for tags, links, and citekeys, and that
- *                  fsal-file parse() surfaces that snapshot for on-disk
- *                  files. The pinned contract is exact equality with
- *                  extractReferences() over the identical content, which also
- *                  pins "same pass, same result": the descriptor snapshot can
- *                  never diverge from the shared extractor's output.
+ * Description:     The parse of a Markdown file for the workspace index gives
+ *                  the references of the text, as the extraction gives them
+ *                  for the same text, beside its tags, links and citation
+ *                  keys.
  *
  * END HEADER
  */
@@ -27,8 +23,8 @@ import { extractReferences } from "@dzack/pandoc-editor/references/extract-refer
 import assert from "assert";
 import { readFileSync } from "fs";
 import path from "path";
-import type { MDFileDescriptor } from "source/types/common/fsal";
 import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
+import type { IndexedMarkdownFile } from "source/workspace-service/workspace-index/indexed-file";
 import { parse } from "source/workspace-service/workspace-index/markdown-file";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
@@ -52,7 +48,7 @@ function fixturePath(relativePath: string): string {
  * A bare descriptor as fsal-file's parse() would initialize it, with the
  * skeleton-empty references snapshot the parser must replace.
  */
-function makeDescriptor(documentPath: string): MDFileDescriptor {
+function makeDescriptor(documentPath: string): IndexedMarkdownFile {
   return {
     dir: path.dirname(documentPath),
     path: documentPath,
@@ -80,7 +76,7 @@ function makeDescriptor(documentPath: string): MDFileDescriptor {
   };
 }
 
-describe("FSAL saved reference snapshots", function () {
+describe("The references that the index holds for a file", function () {
   const parser = getMarkdownFileParser(ID_RE_PATTERN, "link|title");
 
   for (const relativePath of WORKSPACE_FILES) {

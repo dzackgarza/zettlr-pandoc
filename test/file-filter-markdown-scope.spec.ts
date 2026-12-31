@@ -13,8 +13,6 @@ const markdown: MDFileDescriptor = {
   ext: ".md",
   id: "",
   tags: [],
-  links: [],
-  fileLinks: [],
   citekeys: [],
   bom: "",
   wordCount: 1,
@@ -25,12 +23,6 @@ const markdown: MDFileDescriptor = {
   aliases: [],
   frontmatter: null,
   linefeed: "\n",
-  references: {
-    documentPath: "/notes/theorem.md",
-    sourceHash: "",
-    definitions: [],
-    occurrences: [],
-  },
 };
 
 const latex: CodeFileDescriptor = {

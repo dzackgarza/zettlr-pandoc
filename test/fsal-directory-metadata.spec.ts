@@ -24,7 +24,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { DirectorySettingsUnreadableError } from "source/app/service-providers/fsal/fsal-directory";
-import type { DirDescriptor, FSALEventPayload } from "source/types/common/fsal";
+import type { DirDescriptor } from "source/types/common/fsal";
+import type { IndexEvent } from "source/workspace-service/workspace-index/indexed-file";
 import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 
 /** A settings file with the conflict markers of an unfinished git merge. */
@@ -59,7 +60,7 @@ function problemsOf(descriptor: DirDescriptor): string[][] {
 describe("FSAL: directory metadata that cannot be used", function () {
   let root: string;
   let booted: BootedWorkspace;
-  const published: FSALEventPayload[] = [];
+  const published: IndexEvent[] = [];
 
   let conflicted: string;
   let unreadableSettings: string;

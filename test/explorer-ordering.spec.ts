@@ -86,8 +86,6 @@ function markdown(
     ext: ".md",
     id: "",
     tags: [],
-    links: [],
-    fileLinks: [],
     citekeys: [],
     bom: "",
     wordCount: 0,
@@ -101,7 +99,6 @@ function markdown(
       ...(options.title === undefined ? {} : { title: options.title }),
     },
     linefeed: "\n",
-    references: { documentPath: filePath, sourceHash: "", definitions: [], occurrences: [] },
   };
 }
 

@@ -19,7 +19,6 @@
 
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
 import type { UnsavedTexts } from "@dts/common/documents";
-import type { AnyDescriptor } from "@dts/common/fsal";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import {
@@ -40,6 +39,7 @@ import type { ServiceConfig } from "../service-config";
 import type { ServiceProvider } from "../service-provider";
 import type { RequestContext, ServiceRegistry } from "../service-registry";
 import type { WorkspaceIndex } from "../workspace-index";
+import type { IndexedDescriptor } from "../workspace-index/indexed-file";
 import type {
   ReplacePlan,
   ReplaceTarget,
@@ -356,7 +356,7 @@ function globPath(absPath: string, roots: string[]): string {
 }
 
 /** A folder whose files the index does not list, with the cause. */
-function refusedFolder(descriptor: AnyDescriptor): Array<[string, string]> {
+function refusedFolder(descriptor: IndexedDescriptor): Array<[string, string]> {
   if (descriptor.type !== "directory") {
     return [];
   }

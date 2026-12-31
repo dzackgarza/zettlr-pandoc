@@ -18,7 +18,6 @@
 
 import { listedDocumentName } from "@common/util/document-title";
 import { movedPath } from "@common/util/replace-links";
-import type { MDFileDescriptor } from "@dts/common/fsal";
 import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { ZettelkastenLink } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
@@ -36,6 +35,7 @@ import type { DocumentTexts } from "../language-server/document-texts";
 import type { ServiceConfig } from "../service-config";
 import type { ServiceRegistry } from "../service-registry";
 import type { WorkspaceIndex } from "../workspace-index";
+import type { IndexedMarkdownFile } from "../workspace-index/indexed-file";
 import { wikilinkExportMap } from "./export-map";
 import type {
   FlowmarkWikilinkResolution,
@@ -61,7 +61,7 @@ export interface LinkTarget {
  */
 function wikilinkDocumentOf(
   filePath: string,
-  { id, yamlTitle, aliases }: MDFileDescriptor,
+  { id, yamlTitle, aliases }: IndexedMarkdownFile,
   openWorkspaces: string[],
 ): WikilinkDocument {
   const root = innermostRoot(filePath, openWorkspaces) ?? path.dirname(filePath);
@@ -70,7 +70,7 @@ function wikilinkDocumentOf(
 
 export class WorkspaceLinks {
   /** The Markdown documents of the index of the files, by path. */
-  private readonly documents = new Map<string, MDFileDescriptor>();
+  private readonly documents = new Map<string, IndexedMarkdownFile>();
   private readonly names = new WikilinkIndex();
   /** The resolved links of the documents that a request asked about. */
   private readonly edges = new Map<string, WikilinkEdge[]>();
@@ -173,7 +173,7 @@ export class WorkspaceLinks {
     return [...documents, ...[...unresolved].map((target) => ({ target, name: target, id: "" }))];
   }
 
-  private listedName(descriptor: MDFileDescriptor): string {
+  private listedName(descriptor: IndexedMarkdownFile): string {
     return listedDocumentName(
       descriptor,
       this.config.get("fileNameDisplay"),

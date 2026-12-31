@@ -1,9 +1,10 @@
 import { ignorePath } from "@common/util/ignore-path";
 import type { IgnoreFilter } from "@common/util/ignore-rules";
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
-import type { AnyDescriptor, DirectoryListing } from "@dts/common/fsal";
+import type { DirectoryListing } from "@dts/common/fsal";
 import { promises as fs } from "fs";
 import path from "path";
+import type { IndexedDescriptor } from "./indexed-file";
 
 interface DirectoryReadLogger {
   error: (message: string, error?: unknown) => void;
@@ -47,9 +48,9 @@ async function listedChildren(
 export async function readDirectoryFromDisk(
   absPath: string,
   ignoreFilter: IgnoreFilter,
-  getDescriptor: (absPath: string) => Promise<AnyDescriptor>,
+  getDescriptor: (absPath: string) => Promise<IndexedDescriptor>,
   logger: DirectoryReadLogger,
-): Promise<AnyDescriptor[]> {
+): Promise<IndexedDescriptor[]> {
   let isDirectory: boolean;
   try {
     isDirectory = (await fs.lstat(absPath)).isDirectory();
@@ -82,7 +83,7 @@ export async function readDirectoryFromDisk(
 
     return results
       .filter(
-        (result): result is PromiseFulfilledResult<AnyDescriptor> =>
+        (result): result is PromiseFulfilledResult<IndexedDescriptor> =>
           result.status === "fulfilled" && result.value !== undefined,
       )
       .map((result) => result.value);

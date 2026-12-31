@@ -25,7 +25,6 @@ import {
   retargetLinks,
 } from "@common/util/replace-links";
 import type { UnsavedTexts } from "@dts/common/documents";
-import type { MDFileDescriptor } from "@dts/common/fsal";
 import type { WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
@@ -36,6 +35,7 @@ import {
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import { readDocumentFile } from "@providers/fsal/util/document-file";
 import { existsSync } from "fs";
+import type { IndexedMarkdownFile } from "../workspace-index/indexed-file";
 
 /**
  * Computes the documents that `move` changes. `documents` are the documents
@@ -44,9 +44,9 @@ import { existsSync } from "fs";
  */
 export async function retargetedDocuments(
   move: PathMove,
-  documents: ReadonlyMap<string, MDFileDescriptor>,
+  documents: ReadonlyMap<string, IndexedMarkdownFile>,
   names: WikilinkIndex,
-  nameOf: (filePath: string, descriptor: MDFileDescriptor) => WikilinkDocument,
+  nameOf: (filePath: string, descriptor: IndexedMarkdownFile) => WikilinkDocument,
   unsavedTexts: UnsavedTexts,
   linkFormat: WikilinkFormat,
 ): Promise<ProposedDocument[]> {
@@ -102,7 +102,7 @@ export async function retargetedDocuments(
 function isDestination(
   filePath: string,
   move: PathMove,
-  documents: ReadonlyMap<string, MDFileDescriptor>,
+  documents: ReadonlyMap<string, IndexedMarkdownFile>,
 ): boolean {
   const origin = movedPath(filePath, { from: move.to, to: move.from });
   return origin !== filePath && documents.has(origin);

@@ -1,7 +1,5 @@
 // FSAL types available in both main process and renderer process
 
-import type { DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
-
 /**
  * One item of a book's chapter list. A part has a title, or it names a file
  * that holds its title and its introduction (`part-file`); that file is a
@@ -207,9 +205,6 @@ export interface MDFileDescriptor extends FSMetaInfo {
   id: string;
   type: "file";
   tags: string[];
-  links: string[]; // Any outlinks declared in the file
-  /** The URL, as written, of each Markdown link and image that can name a file. */
-  fileLinks: string[];
   citekeys: string[]; // Any citation keys declared in the file
   bom: string; // An optional BOM
   wordCount: number;
@@ -218,22 +213,11 @@ export interface MDFileDescriptor extends FSMetaInfo {
   firstHeading: string | null;
   /** First prose sentence, used only when no authored heading exists. */
   firstSentence: string | null;
-  /**
-   * The identity of the parser that produced this descriptor: its version and
-   * the settings it read. A cached descriptor of another parser is parsed again.
-   */
-  parsedWith?: string;
   yamlTitle: string | undefined;
   /** The YAML `aliases`: further names a wikilink may use for this document. */
   aliases: string[];
   frontmatter: YamlMapping | null;
   linefeed: string;
-  /**
-   * The document's saved reference surface (pandoc-crossref and theorem-div
-   * definitions and occurrences), extracted in the same markdownToAST pass
-   * that produces tags, links, and citekeys (issue #1).
-   */
-  references: DocumentReferenceSnapshot;
   /**
    * Present when the file is there and its text could not be read. The other
    * fields then describe a file without text.
@@ -272,19 +256,6 @@ export type ListedFile =
       "type" | "path" | "dir" | "name" | "ext" | "yamlTitle" | "firstHeading" | "firstSentence"
     >
   | Pick<CodeFileDescriptor, "type" | "path" | "dir" | "name" | "ext">;
-
-export type FSALEventPayloadUnlink = {
-  event: "unlink" | "unlinkDir";
-  path: string;
-};
-
-export interface FSALEventPayloadChange {
-  event: "add" | "addDir" | "change";
-  descriptor: AnyDescriptor;
-}
-
-/** One change of the listed paths, with the new descriptor of the path if it has one. */
-export type FSALEventPayload = FSALEventPayloadChange | FSALEventPayloadUnlink;
 
 /** A folder of a listing whose content the listing does not hold, with the cause. */
 export interface FolderNotListed {

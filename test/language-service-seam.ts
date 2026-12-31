@@ -19,7 +19,7 @@ import type { LanguageDocument } from "@common/modules/language-client/document-
 import type { LanguageClient } from "@common/modules/language-client/language-client";
 import { createPortConnection } from "@common/workspace-connection/port-connection";
 import { type PortEnd, pagePortEnd } from "@common/workspace-connection/port-end";
-import type { DirDescriptor, FSALEventPayload, MDFileDescriptor } from "@dts/common/fsal";
+import type { DirDescriptor } from "@dts/common/fsal";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import path from "path";
 import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
@@ -39,6 +39,11 @@ import { ReferenceRename } from "source/workspace-service/references/reference-r
 import type { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
 import { WorkspaceTags } from "source/workspace-service/tags";
+import type {
+  IndexEvent,
+  IndexedDescriptor,
+  IndexedMarkdownFile,
+} from "source/workspace-service/workspace-index/indexed-file";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
 
 /** A document of a window: a state that the language client follows. */
@@ -66,7 +71,7 @@ export function openTestDocument(
 }
 
 /** A Markdown file without content, as the index of the workspace has it. */
-export function indexedFile(filePath: string): MDFileDescriptor {
+export function indexedFile(filePath: string): IndexedMarkdownFile {
   return {
     path: filePath,
     dir: path.dirname(filePath),
@@ -129,19 +134,17 @@ function indexedProject(folder: string, files: string[]): DirDescriptor {
   };
 }
 
-type IndexedDescriptor = MDFileDescriptor | DirDescriptor;
-
 /** The files and folders that the index of the workspace lists. */
 export class IndexedFiles {
   private readonly files = new Map<string, IndexedDescriptor>();
-  private readonly listeners: Array<(events: FSALEventPayload[]) => void> = [];
+  private readonly listeners: Array<(events: IndexEvent[]) => void> = [];
   indexed: () => void = () => {};
 
-  onEvents(listener: (events: FSALEventPayload[]) => void): void {
+  onEvents(listener: (events: IndexEvent[]) => void): void {
     this.listeners.push(listener);
   }
 
-  private tell(events: FSALEventPayload[]): void {
+  private tell(events: IndexEvent[]): void {
     for (const listener of this.listeners) {
       listener(events);
     }
@@ -162,7 +165,7 @@ export class IndexedFiles {
   }
 
   /** The file is new or has other keys. */
-  write(filePath: string, keys: Partial<MDFileDescriptor> = {}): void {
+  write(filePath: string, keys: Partial<IndexedMarkdownFile> = {}): void {
     this.list({ ...indexedFile(filePath), ...keys });
   }
 

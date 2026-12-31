@@ -29,7 +29,7 @@ import { WorkspaceServiceClient } from "@common/workspace-connection/workspace-s
 import ConfigProvider from "source/app/service-providers/config";
 import FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
-import type { AnyDescriptor, DirectoryListing, FSALEventPayload } from "source/types/common/fsal";
+import type { AnyDescriptor, DirectoryListing } from "source/types/common/fsal";
 import { LogNotification, TaskNotification } from "source/types/workspace-service/host";
 import { DocumentBibliographies } from "source/workspace-service/citations/document-bibliographies";
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
@@ -42,6 +42,7 @@ import { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
 import { WorkspaceTags } from "source/workspace-service/tags";
 import { WorkspaceIndex } from "source/workspace-service/workspace-index";
+import type { IndexEvent } from "source/workspace-service/workspace-index/indexed-file";
 import type { NotificationType } from "vscode-jsonrpc";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
 import { workspaceServiceDouble } from "./workspace-service-double";
@@ -228,7 +229,7 @@ async function boot(
 export async function untilWatching(workspace: BootedWorkspace, root: string): Promise<void> {
   const probe = path.join(root, "watcher-probe.md");
   let reported = false;
-  workspace.index.onEvents((events: FSALEventPayload[]): void => {
+  workspace.index.onEvents((events: IndexEvent[]): void => {
     if (events.some((event) => "descriptor" in event && event.descriptor.path === probe)) {
       reported = true;
     }

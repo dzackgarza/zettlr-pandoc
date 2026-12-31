@@ -25,14 +25,11 @@ import { rmSync } from "fs";
 import path from "path";
 import { openDerivedState } from "source/app/util/derived-state-database";
 import { inTransaction } from "source/app/util/sqlite-database";
-import type {
-  CodeFileDescriptor,
-  MDFileDescriptor,
-  OtherFileDescriptor,
-} from "source/types/common/fsal";
+import type { CodeFileDescriptor, OtherFileDescriptor } from "source/types/common/fsal";
 import type { ServiceLogger } from "../main-process";
+import type { IndexedMarkdownFile } from "./indexed-file";
 
-type CachedDescriptor = MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor;
+type CachedDescriptor = IndexedMarkdownFile | CodeFileDescriptor | OtherFileDescriptor;
 
 export default class DescriptorCache {
   /** Undefined before the first use; null after the shutdown or a failed open. */

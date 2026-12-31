@@ -38,7 +38,6 @@ import {
 } from "source/app/service-providers/config/get-config-template";
 import * as FSALDirectory from "source/app/service-providers/fsal/fsal-directory";
 import { resolveTikzRenderConfig } from "source/app/util/resolve-tikz-render-config";
-import type { FSALEventPayload, MDFileDescriptor } from "source/types/common/fsal";
 import type { ServiceMessage, ServiceResponse } from "source/types/workspace-service/contract";
 import { DocumentLint } from "source/workspace-service/document-lint";
 import type {
@@ -56,6 +55,10 @@ import { CitationReadings } from "source/workspace-service/references/pandoc-cit
 import { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
 import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
+import type {
+  IndexEvent,
+  IndexedMarkdownFile,
+} from "source/workspace-service/workspace-index/indexed-file";
 import { parse as parseMarkdownFile } from "source/workspace-service/workspace-index/markdown-file";
 
 import { openTestDocument, type TestDocument } from "./language-service-seam";
@@ -128,8 +131,8 @@ export class LintService {
   private readonly ends: PortEnd[] = [];
   private closed = false;
   /** What the workspace index lists, and who follows it. */
-  private readonly listed = new Map<string, MDFileDescriptor>();
-  private readonly followers: Array<(events: FSALEventPayload[]) => void> = [];
+  private readonly listed = new Map<string, IndexedMarkdownFile>();
+  private readonly followers: Array<(events: IndexEvent[]) => void> = [];
 
   constructor(readonly at: LintHome) {
     this.config = new ServiceConfig(at.config);
@@ -261,13 +264,13 @@ export class LintService {
     this.publish([{ event: "unlink", path: documentPath }]);
   }
 
-  private publish(events: FSALEventPayload[]): void {
+  private publish(events: IndexEvent[]): void {
     for (const follow of this.followers) {
       follow(events);
     }
   }
 
-  private async read(documentPath: string): Promise<MDFileDescriptor> {
+  private async read(documentPath: string): Promise<IndexedMarkdownFile> {
     const { linkFormat, idRE } = this.config.get().zkn;
     return await parseMarkdownFile(documentPath, null, getMarkdownFileParser(idRE, linkFormat));
   }

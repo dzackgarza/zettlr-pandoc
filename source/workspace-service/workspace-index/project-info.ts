@@ -15,9 +15,9 @@
  */
 
 import { documentTitle } from "@common/util/document-title";
-import type { AnyDescriptor, MDFileDescriptor } from "@dts/common/fsal";
 import type { ProjectInfo, ProjectInfoNavigationItem } from "@dts/common/project-info";
 import path from "path";
+import type { IndexedDescriptor, IndexedMarkdownFile } from "./indexed-file";
 
 type Chapter = Extract<ProjectInfoNavigationItem, { kind: "chapter" }>;
 
@@ -31,7 +31,7 @@ type Chapter = Extract<ProjectInfoNavigationItem, { kind: "chapter" }>;
  */
 export function projectInfoOf(
   filePath: string,
-  listed: (absPath: string) => AnyDescriptor | undefined,
+  listed: (absPath: string) => IndexedDescriptor | undefined,
 ): ProjectInfo | null {
   let directory = listed(path.dirname(filePath));
   while (directory?.type === "directory" && directory.settings.project === null) {
@@ -51,7 +51,7 @@ export function projectInfoOf(
 
   const documents = documentPaths
     .map(listed)
-    .filter((descriptor): descriptor is MDFileDescriptor => descriptor?.type === "file");
+    .filter((descriptor): descriptor is IndexedMarkdownFile => descriptor?.type === "file");
   const chapters = new Map(
     documents.map((descriptor): [string, Chapter] => [
       descriptor.path,

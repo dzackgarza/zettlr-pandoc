@@ -57,7 +57,7 @@ describe("The wikilinks of a document", function () {
     await rm(root, { recursive: true, force: true });
   });
 
-  describe("in the FSAL with the link format title|link", function () {
+  describe("in the workspace index with the link format title|link", function () {
     let booted: BootedWorkspace;
     let notes: string;
 
@@ -78,9 +78,8 @@ describe("The wikilinks of a document", function () {
     });
 
     it("are the parts after the pipe, and no text in code", async function () {
-      const descriptor = await booted.descriptorOf(notes);
-      assert.equal(descriptor.type, "file");
-      assert.deepEqual(descriptor.type === "file" ? descriptor.links : null, ["lattices", "genus"]);
+      const { links } = await booted.index.readMarkdownFile(notes);
+      assert.deepEqual(links, ["lattices", "genus"]);
     });
   });
 
