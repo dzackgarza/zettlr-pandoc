@@ -134,8 +134,11 @@ describe("assembled app: the hover preview of a citation", function () {
   it("says that the library holds no entry of a key that it does not hold", async function () {
     const editor = requireInitialized(page, "editor page");
     await hoverText(editor, "@Unknown1999");
-    const text = await tooltipText(editor);
+    // The message of the lint about the same key stands beside the preview.
+    await editor
+      .locator(".cm-tooltip-hover")
+      .getByText(NO_ENTRY)
+      .waitFor({ state: "visible", timeout: 20_000 });
     screenshots.set("unknown-key.png", await editor.screenshot());
-    assert.equal(text, NO_ENTRY);
   });
 });

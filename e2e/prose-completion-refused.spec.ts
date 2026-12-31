@@ -21,6 +21,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Browser, type Page } from "playwright";
+import { hoverText } from "./support/editor-hover";
 import {
   assertCleanExit,
   attach,
@@ -90,9 +91,9 @@ describe("assembled app: a prose completion entry that the file refuses", functi
     const shown = requireInitialized(page, "The editor page must be initialized");
     await chmod(completionFile, 0o400);
 
-    await shown.locator(".cm-line", { hasText: "lattices" }).getByText("lattices").click({
-      button: "right",
-    });
+    await hoverText(shown, "lattices");
+    await shown.mouse.down({ button: "right" });
+    await shown.mouse.up({ button: "right" });
     await shown
       .locator(".application-menu .menu-item")
       .filter({

@@ -27,7 +27,7 @@ import type { LinkTarget, WorkspaceLinks } from "../links";
 import type { TextDocument } from "./text-document";
 
 function linkSnippet(
-  { target, name, id }: LinkTarget,
+  { target, title, id }: LinkTarget,
   { linkFormat, linkAddFileTitle, linkWithIDIfPossible }: ConfigOptions["zkn"],
 ): string {
   const written = linkWithIDIfPossible && id !== "" ? id : target;
@@ -35,8 +35,8 @@ function linkSnippet(
     return snippetOf(`${written}]]`, "", "");
   }
   return linkFormat === "link|title"
-    ? snippetOf(`${written}|`, name, "]]")
-    : snippetOf("", name, `|${written}]]`);
+    ? snippetOf(`${written}|`, title, "]]")
+    : snippetOf("", title, `|${written}]]`);
 }
 
 /**

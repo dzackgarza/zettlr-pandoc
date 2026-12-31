@@ -247,6 +247,15 @@ describe("the window status bar", function () {
       .getAttribute("data-path");
     assert.ok(activeDocument !== null, "an active document tab");
     await activePage.locator(".editor-pane .cm-content").first().click();
+    // Flowmark formats a short document before the bar can show the task.
+    await activePage.keyboard.press("Control+End");
+    await activePage.keyboard.insertText(
+      Array.from(
+        { length: 500 },
+        (_, index) =>
+          `\n\nThe *genus* of the lattice $L_{${index}}$ is finite, and its forms are few.`,
+      ).join(""),
+    );
     await activePage.keyboard.press("Control+Alt+l");
     const running = activePage.locator(ITEM("running-task"), {
       hasText: `Formatting "${path.basename(activeDocument)}"`,
@@ -255,6 +264,11 @@ describe("the window status bar", function () {
     screenshots.set("statusbar-format-task.png", await activePage.screenshot());
     // A successful format leaves nothing to report, so its task leaves the bar.
     await running.waitFor({ state: "detached", timeout: 60_000 });
+    await activePage.locator(".editor-pane .cm-content").first().click();
+    await waitUntil(async () => {
+      await activePage.keyboard.press("Control+z");
+      return (await activePage.locator(ITEM("words")).innerText()).trim() === "1 words";
+    }, "the short text of the document");
   });
 
   it("switches the rendering mode and toggles the diagnostics panel from its items", async function () {

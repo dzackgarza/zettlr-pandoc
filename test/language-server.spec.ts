@@ -503,6 +503,9 @@ describe("The language server", function () {
       String.raw`a [[x/genus|¦The $U_{10}$ \ genus¦]] b`,
     );
     assert.equal(await complete(client, "[[¦]]", "genus"), "[[y/genus|¦genus¦]]");
+    // The list names a file; the reader of the link sees its title.
+    indexed.write(path.join(directory, "z/README.md"), { firstHeading: "Lattices" });
+    assert.equal(await complete(client, "[[¦", "README"), "[[README|¦Lattices¦]]");
     assert.equal(await complete(client, "[[¦", "to write"), "[[to write|¦to write¦]]");
     assert.equal(await complete(client, "[[a]] ¦", "genus"), null);
     configure("title|link");

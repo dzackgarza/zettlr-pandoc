@@ -51,7 +51,7 @@ export const RECIPE_OUTPUT_WITH_TEX_ERROR = [
 export const RECIPE_OUTPUT_WITH_UNDEFINED_REFERENCE = [
   "LaTeX Warning: Reference `thm:genus' on page 1 undefined on input line 106.",
   "⚠️  Undefined citations or references:",
-  "Reference 'thm:genus'",
+  "Reference `thm:genus'",
   "⚠️  End of the undefined citations or references",
   "",
 ].join("\n");

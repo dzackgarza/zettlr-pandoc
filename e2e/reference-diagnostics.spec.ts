@@ -149,7 +149,7 @@ describe("assembled app: the diagnostics of labels and references (#47)", functi
     screenshots.set("chips.png", await activePage.screenshot());
   });
 
-  it("lists the label of two documents as an error under each of them, and the missing label as a warning", async function () {
+  it("lists the label of two documents as an error under each of them, and the missing label as an error", async function () {
     const activePage = requireInitialized(page, "The editor page must be initialized");
     await activePage.locator('[data-activity="problems"]').click();
 
@@ -165,7 +165,7 @@ describe("assembled app: the diagnostics of labels and references (#47)", functi
     );
     const missing = intro.find((row) => row.text.includes("Undefined reference"));
     assert.ok(missing !== undefined, `the missing label is a finding: ${JSON.stringify(intro)}`);
-    assert.equal(missing.severity, "warning");
+    assert.equal(missing.severity, "error");
     assert.ok(
       missing.text.includes("Undefined reference `@sec:missing`.") &&
         missing.text.includes("reference/missing-workspace-definition"),

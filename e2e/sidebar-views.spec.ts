@@ -235,6 +235,11 @@ describe("the sidebar views", () => {
       "the Explorer left the drawer",
     );
     assert.deepEqual(await pressedIcons(activePage), ["search"]);
+    await activePage.waitForFunction(
+      (selector) => document.activeElement?.matches(selector) === true,
+      `${VIEW("search")} #search-view input`,
+      { timeout: 10_000 },
+    );
     screenshots.set("search-view.png", await activePage.screenshot());
 
     await shutdown(browser, appProcess);
@@ -245,6 +250,18 @@ describe("the sidebar views", () => {
       await pressedIcons(relaunched),
       ["search"],
       "the Search view comes back pressed",
+    );
+    await relaunched
+      .locator(`${VIEW("search")} #search-view input`)
+      .first()
+      .waitFor();
+    assert.equal(
+      await relaunched.evaluate(
+        (selector) => document.activeElement?.closest(selector) === null,
+        DRAWER,
+      ),
+      true,
+      "a view that comes back with the window leaves the keyboard alone",
     );
     const collapsed = section(await readConfig(relaunched), "ui").sidebarCollapsedSections;
     assert.ok(

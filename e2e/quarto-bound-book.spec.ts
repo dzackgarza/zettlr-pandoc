@@ -138,7 +138,10 @@ describe("a workspace bound to the manifest in its assembly directory", function
     getOutput = app.getOutput;
     page = await findEditorPage(browser, this.timeout());
 
-    await page.locator(".cm-content").waitFor({ state: "visible", timeout: this.timeout() });
+    await page
+      .locator(".cm-content")
+      .first()
+      .waitFor({ state: "visible", timeout: this.timeout() });
     await page.setViewportSize({ width: 1500, height: 950 });
   });
 

@@ -1414,8 +1414,12 @@ function jtl(filePath: string, lineNumber: number, newTab: boolean): void {
  */
 function pressSidebarView(id: string): void {
   if (isSidebarViewId(id)) {
-    configStore.setConfigValue("ui.sidebarView", id);
-    windowStateStore.setPaneVisible("window.fileManagerVisible", true);
+    // The press asks for the view, so the query takes the keyboard. A view
+    // that comes back with the window or with the drawer asks for nothing:
+    // the keyboard stays with the document.
+    navigationSidebar.value
+      ?.reveal({ view: id, focus: id === "search" ? "search-query" : "none" })
+      .catch((err) => reportError(err));
     return;
   }
   windowStateStore.setPaneVisible("window.fileManagerVisible", false);

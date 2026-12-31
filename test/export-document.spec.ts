@@ -398,7 +398,7 @@ describe("Export of one document", function () {
       assert.deepEqual(asked, []);
       assert.deepEqual(
         errorWindows.map(({ title, contents }) => [title, contents]),
-        [["The PDF has undefined references", "Reference 'thm:genus'"]],
+        [["The PDF has undefined references", "Reference `thm:genus'"]],
       );
     });
 
@@ -424,7 +424,7 @@ describe("Export of one document", function () {
       {
         title: "The PDF has undefined references",
         message: `The export wrote ${path.join(root, "Lattices.pdf")}. It shows the key of each reference that has no target.`,
-        contents: "Reference 'thm:genus'",
+        contents: "Reference `thm:genus'",
       },
     ]);
     assert.deepEqual(notifications.shown, []);

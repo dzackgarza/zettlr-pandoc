@@ -15,6 +15,7 @@
  * END HEADER
  */
 
+import { isAbsolutePath } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import makeValidUri from "./make-valid-uri";
 
 /**
@@ -33,11 +34,22 @@ export function isDataUrl(url: string): boolean {
  * they are. A file path becomes a `safe-file://` URI, and a relative path is
  * resolved against the directory of the document.
  *
+ * A source without a scheme is a path, as for Pandoc and for a browser. A link
+ * is different: an author writes `example.com` for a site there. The guess
+ * that serves a link makes a request to a host for each half-typed path of an
+ * image, such as `figures.old/curve.pn`.
+ *
  * @param   {string}  imageUrl  The source as the document has it
  * @param   {string}  basePath  The directory of the document
  *
  * @return  {string}            The URI to load
  */
 export function imageSourceUri(imageUrl: string, basePath: string): string {
-  return isDataUrl(imageUrl) ? imageUrl : makeValidUri(imageUrl, basePath);
+  if (isDataUrl(imageUrl)) {
+    return imageUrl;
+  }
+  const source = imageUrl.replace(/^<(.+)>$/, "$1");
+  // One letter before the colon is a drive of Windows.
+  const complete = /^(?:[a-z][a-z\d+.-]+:|[\\/])/i.test(source) || isAbsolutePath(source);
+  return makeValidUri(complete ? source : `./${source}`, basePath);
 }

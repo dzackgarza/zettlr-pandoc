@@ -16,7 +16,7 @@
  * END HEADER
  */
 
-import { type DocumentLabel, documentLabel } from "@common/util/document-title";
+import { type DocumentLabel, documentLabel, listedFileName } from "@common/util/document-title";
 import { movedPath } from "@common/util/replace-links";
 import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { ZettelkastenLink } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
@@ -53,6 +53,8 @@ export interface LinkTarget {
   name: string;
   /** What the file manager shows beside the name: the title or the file name. */
   addition?: string;
+  /** What a link shows the reader for the document, whatever the lists show. */
+  title: string;
   /** The Zettelkasten ID, or "" without one. */
   id: string;
 }
@@ -161,7 +163,13 @@ export class WorkspaceLinks {
   linkTargets(): LinkTarget[] {
     const documents = [...this.documents.values()].map((descriptor) => {
       const { name, addition } = this.label(descriptor);
-      return { target: this.names.canonical(descriptor.path), name, addition, id: descriptor.id };
+      return {
+        target: this.names.canonical(descriptor.path),
+        name,
+        addition,
+        title: descriptor.yamlTitle ?? descriptor.firstHeading ?? listedFileName(descriptor, false),
+        id: descriptor.id,
+      };
     });
     const unresolved = new Set<string>();
     for (const sourcePath of this.documents.keys()) {
@@ -171,7 +179,10 @@ export class WorkspaceLinks {
         }
       }
     }
-    return [...documents, ...[...unresolved].map((target) => ({ target, name: target, id: "" }))];
+    return [
+      ...documents,
+      ...[...unresolved].map((target) => ({ target, name: target, title: target, id: "" })),
+    ];
   }
 
   private label(descriptor: IndexedMarkdownFile): DocumentLabel {

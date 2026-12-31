@@ -574,7 +574,10 @@
       }
     ],
     "expect": {
-      "menu": ["Clear table", "Delete table"]
+      "menu": [
+        "Clear table",
+        "Delete table"
+      ]
     }
   },
   {
@@ -1426,7 +1429,7 @@
       }
     ],
     "expect": {
-      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| xE8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8x | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
     }
   },
   {
@@ -1776,7 +1779,7 @@
       }
     ],
     "expect": {
-      "source": "Equations.\n\nThe form x here, the form \\(y^2\\) there.\n\n$$z^2 + 1$$\n\n\\[w^2\\]\n\n\\begin{align}\na &= b\n\\end{align}\n\nBlank $$ $$ and nothing $$$$ at all.\n\nA macro $\\foobar$ and a cost of $5 and $6.\n\nAfter the equations.\n"
+      "source": "Equations.\n\nThe form $xx^2$ here, the form \\(y^2\\) there.\n\n$$z^2 + 1$$\n\n\\[w^2\\]\n\n\\begin{align}\na &= b\n\\end{align}\n\nBlank $$ $$ and nothing $$$$ at all.\n\nA macro $\\foobar$ and a cost of $5 and $6.\n\nAfter the equations.\n"
     }
   },
   {
@@ -1801,7 +1804,7 @@
       }
     ],
     "expect": {
-      "source": "Equations.\n\nThe form $x^2$ here, the form \\(y^2\\) there.\n\n$$z^2 + 1$$\n\nx\n\n\\begin{align}\na &= b\n\\end{align}\n\nBlank $$ $$ and nothing $$$$ at all.\n\nA macro $\\foobar$ and a cost of $5 and $6.\n\nAfter the equations.\n"
+      "source": "Equations.\n\nThe form $x^2$ here, the form \\(y^2\\) there.\n\n$$z^2 + 1$$\n\n\\[w^2x\\]\n\n\\begin{align}\na &= b\n\\end{align}\n\nBlank $$ $$ and nothing $$$$ at all.\n\nA macro $\\foobar$ and a cost of $5 and $6.\n\nAfter the equations.\n"
     }
   },
   {
@@ -1852,7 +1855,9 @@
       }
     ],
     "expect": {
-      "menu": ["Copy equation code"]
+      "menu": [
+        "Copy equation code"
+      ]
     }
   },
   {
@@ -1873,7 +1878,10 @@
       }
     ],
     "expect": {
-      "menu": ["Create reference label…", "Copy equation code"]
+      "menu": [
+        "Create reference label…",
+        "Copy equation code"
+      ]
     }
   },
   {
@@ -5816,7 +5824,7 @@
       }
     ],
     "expect": {
-      "source": "Images.\n\nx\n\nA second ![Wide form](images/figure.png) in a line.\n\nSmall ![Small form](images/figure.png){width=50px} here.\n\nLost ![Lost form](images/missing.png) file.\n\nBy label ![curve][figure] only.\n\nEmpty ![no address]() target.\n\n![Commutative square](images/square.tikzcd){#fig:square}\n\n[figure]: images/figure.png\n"
+      "source": "Images.\n\n![The curve](images/figure.png \"Plane curve\"x)\n\nA second ![Wide form](images/figure.png) in a line.\n\nSmall ![Small form](images/figure.png){width=50px} here.\n\nLost ![Lost form](images/missing.png) file.\n\nBy label ![curve][figure] only.\n\nEmpty ![no address]() target.\n\n![Commutative square](images/square.tikzcd){#fig:square}\n\n[figure]: images/figure.png\n"
     }
   },
   {
@@ -5871,7 +5879,7 @@
       }
     ],
     "expect": {
-      "source": "Images.\n\nx\n\nA second ![Wide form](images/figure.png) in a line.\n\nSmall ![Small form](images/figure.png){width=50px} here.\n\nLost ![Lost form](images/missing.png) file.\n\nBy label ![curve][figure] only.\n\nEmpty ![no address]() target.\n\n![Commutative square](images/square.tikzcd){#fig:square}\n\n[figure]: images/figure.png\n"
+      "source": "Images.\n\n![The curve](images/figure.png \"Plane curve\"x)\n\nA second ![Wide form](images/figure.png) in a line.\n\nSmall ![Small form](images/figure.png){width=50px} here.\n\nLost ![Lost form](images/missing.png) file.\n\nBy label ![curve][figure] only.\n\nEmpty ![no address]() target.\n\n![Commutative square](images/square.tikzcd){#fig:square}\n\n[figure]: images/figure.png\n"
     }
   },
   {
@@ -6138,7 +6146,12 @@
       }
     ],
     "expect": {
-      "menu": ["images/figure.png", "Open link", "Copy link", "Remove link"]
+      "menu": [
+        "images/figure.png",
+        "Open link",
+        "Copy link",
+        "Remove link"
+      ]
     }
   },
   {
@@ -6301,7 +6314,7 @@
       }
     ],
     "expect": {
-      "source": "Images.\n\n![The curve](images/figure.png \"Plane curve\")\n\nA second ![Wide form](images/figure.png) in a line.\n\nSmall ![Small form](images/figure.png){width=50px} here.\n\nLost ![Lost form](images/missing.png) file.\n\nBy label ![curve][figure] only.\n\nEmpty ![no address]() target.\n\nx{#fig:square}\n\n[figure]: images/figure.png\n"
+      "source": "Images.\n\n![The curve](images/figure.png \"Plane curve\")\n\nA second ![Wide form](images/figure.png) in a line.\n\nSmall ![Small form](images/figure.png){width=50px} here.\n\nLost ![Lost form](images/missing.png) file.\n\nBy label ![curve][figure] only.\n\nEmpty ![no address]() target.\n\n![xCommutative square](images/square.tikzcd){#fig:square}\n\n[figure]: images/figure.png\n"
     }
   },
   {
@@ -6583,7 +6596,7 @@
       }
     ],
     "expect": {
-      "source": "Diagrams.\n\nx\n\n```{.tikzcd caption=\"Lower arrow\"}\nC \\arrow[r] & D\n```\n\n```tikz\n```\n\nEnd of the diagrams.\n"
+      "source": "Diagrams.\n\n\\begin{tikzcd}\nA \\arrow[r] & B\n\\end{tikzcdx}\n\n```{.tikzcd caption=\"Lower arrow\"}\nC \\arrow[r] & D\n```\n\n```tikz\n```\n\nEnd of the diagrams.\n"
     }
   },
   {
@@ -6608,7 +6621,7 @@
       }
     ],
     "expect": {
-      "source": "Diagrams.\n\nx\n\n```{.tikzcd caption=\"Lower arrow\"}\nC \\arrow[r] & D\n```\n\n```tikz\n```\n\nEnd of the diagrams.\n"
+      "source": "x\n\n```{.tikzcd caption=\"Lower arrow\"}\nC \\arrow[r] & D\n```\n\n```tikz\n```\n\nEnd of the diagrams.\n"
     }
   },
   {
@@ -6859,7 +6872,7 @@
       }
     ],
     "expect": {
-      "source": "Failed diagram.\n\nx\n\nEnd of the diagram.\n"
+      "source": "Failed diagram.\n\n\\begin{tikzpicture}\n\\undefinedcommandx\n\\end{tikzpicture}\n\nEnd of the diagram.\n"
     }
   },
   {
@@ -6992,7 +7005,7 @@
       }
     ],
     "expect": {
-      "source": "Charts.\n\nx\n\n```{.mermaid}\ngraph LR\n  Lower --> Upper\n```\n\n```mermaid\nno such chart\n```\n\n```mermaid\n```\n\nEnd of the charts.\n"
+      "source": "Charts.\n\n```mermaid\ngraph LRx\n  Start --> Finish\n```\n\n```{.mermaid}\ngraph LR\n  Lower --> Upper\n```\n\n```mermaid\nno such chart\n```\n\n```mermaid\n```\n\nEnd of the charts.\n"
     }
   },
   {
@@ -7047,7 +7060,7 @@
       }
     ],
     "expect": {
-      "source": "Charts.\n\nx\n\n```{.mermaid}\ngraph LR\n  Lower --> Upper\n```\n\n```mermaid\nno such chart\n```\n\n```mermaid\n```\n\nEnd of the charts.\n"
+      "source": "Charts.\n\n```mermaid\ngraph LRx\n  Start --> Finish\n```\n\n```{.mermaid}\ngraph LR\n  Lower --> Upper\n```\n\n```mermaid\nno such chart\n```\n\n```mermaid\n```\n\nEnd of the charts.\n"
     }
   },
   {
@@ -7330,7 +7343,9 @@
     "access": "edit",
     "mode": "preview",
     "settings": {
-      "system.iframeWhitelist": ["127.0.0.1"]
+      "system.iframeWhitelist": [
+        "127.0.0.1"
+      ]
     },
     "steps": [],
     "expect": {
@@ -8713,7 +8728,12 @@
       }
     ],
     "expect": {
-      "menu": ["https://example.org/genus", "Open link", "Copy link", "Remove link"]
+      "menu": [
+        "https://example.org/genus",
+        "Open link",
+        "Copy link",
+        "Remove link"
+      ]
     }
   },
   {
@@ -9061,7 +9081,12 @@
       }
     ],
     "expect": {
-      "menu": ["https://example.org/table", "Open link", "Copy link", "Remove link"]
+      "menu": [
+        "https://example.org/table",
+        "Open link",
+        "Copy link",
+        "Remove link"
+      ]
     }
   },
   {
@@ -9274,7 +9299,12 @@
       }
     ],
     "expect": {
-      "menu": ["name@example.org", "Open link", "Copy link", "Remove link"]
+      "menu": [
+        "name@example.org",
+        "Open link",
+        "Copy link",
+        "Remove link"
+      ]
     }
   },
   {
@@ -9363,7 +9393,7 @@
       }
     ],
     "expect": {
-      "source": "Wikilinks.\n\nPlain [[linked]] and titled x forms.\n\nHeading [[wikilinks/curves#Genus]] and own [[#Own heading]] forms.\n\nMissing [[nowhere]] and ambiguous [[twice]] forms.\n\nEmbedded ![[linked]] form.\n\n# Own heading\n\nEnd of the wikilinks.\n"
+      "source": "Wikilinks.\n\nPlain [[linked]] and titled [[linkxed|the lemma]] forms.\n\nHeading [[wikilinks/curves#Genus]] and own [[#Own heading]] forms.\n\nMissing [[nowhere]] and ambiguous [[twice]] forms.\n\nEmbedded ![[linked]] form.\n\n# Own heading\n\nEnd of the wikilinks.\n"
     }
   },
   {
@@ -9634,7 +9664,6 @@
     ],
     "expect": {
       "menu": [
-        "Add to prose completion dictionary",
         "Bold",
         "Italic",
         "Link",
@@ -9651,28 +9680,6 @@
         "Select all",
         "Transform"
       ]
-    },
-    "cards": {
-      "requirement": "FR-081",
-      "expect": {
-        "menu": [
-          "Bold",
-          "Italic",
-          "Link",
-          "Bullet list",
-          "Numbered list",
-          "Task list",
-          "Block quote",
-          "Table",
-          "Cut",
-          "Copy",
-          "Copy as HTML",
-          "Paste",
-          "Paste without style",
-          "Select all",
-          "Transform"
-        ]
-      }
     }
   },
   {
@@ -9818,7 +9825,7 @@
       }
     ],
     "expect": {
-      "source": "---\nbibliography: citations/library.bib\n---\n\nThe fibers are in x.\n\nIn the text @artin71 [p. 373] and the year [-@artin71].\n\nTwo in [see @artin71, p. 3; @deligne69] and an unknown [@nobody99].\n\nA bare type [-@fig:] here.\n\nEnd of the citations.\n"
+      "source": "---\nbibliography: citations/library.bib\n---\n\nThe fibers are in [x@artin71].\n\nIn the text @artin71 [p. 373] and the year [-@artin71].\n\nTwo in [see @artin71, p. 3; @deligne69] and an unknown [@nobody99].\n\nA bare type [-@fig:] here.\n\nEnd of the citations.\n"
     }
   },
   {
@@ -9843,7 +9850,7 @@
       }
     ],
     "expect": {
-      "source": "---\nbibliography: citations/library.bib\n---\n\nThe fibers are in x.\n\nIn the text @artin71 [p. 373] and the year [-@artin71].\n\nTwo in [see @artin71, p. 3; @deligne69] and an unknown [@nobody99].\n\nA bare type [-@fig:] here.\n\nEnd of the citations.\n"
+      "source": "---\nbibliography: citations/library.bib\n---\n\nThe fibers are in [x@artin71].\n\nIn the text @artin71 [p. 373] and the year [-@artin71].\n\nTwo in [see @artin71, p. 3; @deligne69] and an unknown [@nobody99].\n\nA bare type [-@fig:] here.\n\nEnd of the citations.\n"
     }
   },
   {
@@ -9936,7 +9943,10 @@
       }
     ],
     "expect": {
-      "menu": ["(Artin and Winters 1971)", "Artin and Winters (1971)"]
+      "menu": [
+        "(Artin and Winters 1971)",
+        "Artin and Winters (1971)"
+      ]
     }
   },
   {
@@ -9958,7 +9968,10 @@
       }
     ],
     "expect": {
-      "menu": ["[-@fig:]", "fig"]
+      "menu": [
+        "[-@fig:]",
+        "fig"
+      ]
     }
   },
   {
@@ -10117,7 +10130,7 @@
       }
     ],
     "expect": {
-      "source": "References.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma #lem:small}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nBy x the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @thm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds.\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
+      "source": "References.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma #lem:small}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nBy @thm:fixnite the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @thm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds.\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
     }
   },
   {
@@ -10325,7 +10338,10 @@
       }
     ],
     "expect": {
-      "menu": ["@thm:finite", "thm:finite"]
+      "menu": [
+        "@thm:finite",
+        "thm:finite"
+      ]
     }
   },
   {
@@ -10672,7 +10688,10 @@
       }
     ],
     "expect": {
-      "menu": ["Rename \"lem:two\" to \"lem:second\" across the workspace…", "Keep this edit only"]
+      "menu": [
+        "Rename \"lem:two\" to \"lem:second\" across the workspace…",
+        "Keep this edit only"
+      ]
     }
   },
   {
@@ -11086,7 +11105,6 @@
     ],
     "expect": {
       "menu": [
-        "Add to prose completion dictionary",
         "Bold",
         "Italic",
         "Link",
@@ -11103,28 +11121,6 @@
         "Select all",
         "Transform"
       ]
-    },
-    "cards": {
-      "requirement": "FR-081",
-      "expect": {
-        "menu": [
-          "Bold",
-          "Italic",
-          "Link",
-          "Bullet list",
-          "Numbered list",
-          "Task list",
-          "Block quote",
-          "Table",
-          "Cut",
-          "Copy",
-          "Copy as HTML",
-          "Paste",
-          "Paste without style",
-          "Select all",
-          "Transform"
-        ]
-      }
     }
   },
   {

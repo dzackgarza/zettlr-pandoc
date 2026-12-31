@@ -25,7 +25,8 @@ export interface PdfFaults {
 }
 
 /** The key in what TeX says of a reference: "Citation 'FS86'". */
-const KEY = /'([^']+)'/;
+// LaTeX opens the key of a reference with a backquote.
+const KEY = /[`']([^`']+)'/;
 
 /**
  * The faults of a PDF; undefined for a PDF without one.

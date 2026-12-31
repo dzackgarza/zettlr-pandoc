@@ -366,7 +366,7 @@ import type {
   UnsearchedFile,
 } from "source/workspace-service/search/ipc-contract";
 import { compileQuery, expandReplacement } from "source/workspace-service/search/search-query";
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, watch } from "vue";
 import { RecycleScroller } from "vue-virtual-scroller";
 import { fileDirectory } from "../launcher/launcher-rows";
 
@@ -688,12 +688,6 @@ watch(query, () => {
 onUnmounted(() => {
   clearTimeout(debounce);
   running?.abort();
-});
-
-// The view opens because someone means to search: the query takes the
-// focus as it appears, the way the reference implementation does.
-onMounted(() => {
-  focusQueryInput();
 });
 
 /** What the view reads out in place of a count it cannot honestly give. */
