@@ -285,8 +285,11 @@ export function tableEditorKeymap(
   const lineCommands = commandsOfLine();
 
   const isOfCell = ({ run }: KeyBinding): boolean => cellCommands.has(run) || lineCommands.has(run);
-  const nameOf = ({ key, mac }: KeyBinding): string => `${key} ${mac}`;
+  // As the keymap of CodeMirror reads a binding: `mac` replaces `key` on macOS.
+  const nameOf = ({ key, mac }: KeyBinding): string | undefined =>
+    process.platform === "darwin" ? (mac ?? key) : key;
   const cellKeys = new Set(bindings.filter(isOfCell).map(nameOf));
+  cellKeys.delete(undefined);
   const held = bindings.filter((binding) => cellKeys.has(nameOf(binding)));
 
   return [

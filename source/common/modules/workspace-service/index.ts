@@ -31,7 +31,6 @@ import { v4 as uuid4 } from "uuid";
  * started meanwhile holds the pipe of the process open until it ends too.
  */
 function endWithProcess(port: MessagePort, nonce: string): void {
-  const heard = new AbortController();
   const end = (event: MessageEvent<unknown>): void => {
     const { data } = event;
     if (
@@ -45,8 +44,8 @@ function endWithProcess(port: MessagePort, nonce: string): void {
       port.dispatchEvent(new Event("close"));
     }
   };
-  window.addEventListener("message", end, { signal: heard.signal });
-  port.addEventListener("close", () => heard.abort(), { once: true });
+  window.addEventListener("message", end);
+  port.addEventListener("close", () => window.removeEventListener("message", end), { once: true });
 }
 
 /**

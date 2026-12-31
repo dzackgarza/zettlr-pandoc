@@ -371,7 +371,7 @@ The commands find the table at the head of each selection range (M/table-editor/
 
 ### 5.4 Commands
 
-Each acts on each selection range, in this order of cases (M/commands/markdown.ts:198-248):
+Each acts on each selection range (M/commands/inline-markup.ts).
 
 The commands read the syntax tree and act as LibreOffice Writer does ([#305](https://github.com/dzackgarza/zettlr-pandoc/issues/305)):
 

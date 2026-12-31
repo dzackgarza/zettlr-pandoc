@@ -153,6 +153,17 @@ describe("The keys of a table cell", function () {
     assert.equal(text(), DOC);
   });
 
+  it("adds the columns and rows of the table", async function () {
+    await open("red", 1);
+    const alt = { altKey: true, shiftKey: true };
+    await press("ArrowRight", 39, alt);
+    assert.equal(view.contentDOM.querySelectorAll("th").length, 3);
+    await press("ArrowLeft", 37, alt);
+    assert.equal(view.contentDOM.querySelectorAll("th").length, 4);
+    await press("ArrowDown", 40, alt);
+    assert.equal(view.contentDOM.querySelectorAll("tr").length, 4);
+  });
+
   it("keeps the source around the cell", async function () {
     await open("red", 0);
     await press("Backspace", 8);

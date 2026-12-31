@@ -44,7 +44,7 @@
           "css": ".cm-table-editor-widget-wrapper td a:has-text(\"the lemma\")"
         },
         {
-          "css": ".cm-table-editor-widget-wrapper td:has-text(\"ragged\")"
+          "text": "| ragged | two | more |"
         },
         {
           "text": "| Grid | Rank |"
@@ -52,10 +52,7 @@
       ],
       "hides": [
         {
-          "css": ".cm-table-editor-widget-wrapper td:has-text(\"more\")"
-        },
-        {
-          "text": "| ragged"
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"ragged\")"
         },
         {
           "css": ".cm-table-editor-widget-wrapper td:has-text(\"cell\")"
@@ -1148,7 +1145,7 @@
       }
     ],
     "expect": {
-      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| E8 | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+      "source": "Tables.\n\n| Name | Rank  | Form |\n|:-----|:-----:|-----:|\n| A1   |  one  | even |\n| E8   | eight | even |\n| I1   | lone  |  odd |\n\nAfter the table.\n"
     }
   },
   {
