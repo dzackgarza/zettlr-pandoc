@@ -172,6 +172,8 @@ describe("the sidebar views", () => {
       0,
       "no other view is shown",
     );
+    // The window learns of the book when the index of the workspace arrives.
+    await activePage.locator(`${DRAWER} [data-section="book"]`).waitFor();
     const sections = await activePage
       .locator(`${DRAWER} [data-section]`)
       .evaluateAll((elements) =>
