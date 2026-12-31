@@ -132,13 +132,10 @@ async function capture(view, responses, spec) {
     const editorFontPx = Number.parseFloat(
       getComputedStyle(document.querySelector(".cm-content") ?? document.body).fontSize,
     );
+    // The viewBox of a pdf2svg figure is its page in points.
     const naturalWidth = (svg) => {
-      const value = svg.getAttribute("width")?.trim() ?? "";
-      const match = /^([0-9.]+)(pt|px)?$/i.exec(value);
-      if (match === null) return null;
-      const number = Number(match[1]);
-      if (!Number.isFinite(number)) return null;
-      return match[2]?.toLowerCase() === "pt" ? (number * 96) / 72 : number;
+      const widthPt = svg.viewBox.baseVal.width;
+      return widthPt > 0 ? (widthPt * 96) / 72 : null;
     };
     const figureMetrics = Array.from(document.querySelectorAll(".tikz-figure")).flatMap(
       (figure, index) => {

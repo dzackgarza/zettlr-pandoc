@@ -11,8 +11,10 @@ import {
   parsePandocAttributes,
 } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { sanitizedFragment } from "@dzack/pandoc-editor/util/sanitize-html";
 import { type SyntaxNode, type SyntaxNodeRef } from "@lezer/common";
 import { linkImageMenu } from "../context-menu/link-image-menu";
+import { tikzWidthEm } from "../tikz-display-size";
 import { showTikzFigure } from "../tikz-render-client";
 import { configField } from "../util/configuration";
 
@@ -282,6 +284,11 @@ class TikzImageWidget extends WidgetType {
         show: (result) => {
           if (result.ok) {
             img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(result.svg);
+            if (this.attributes.properties?.width === undefined) {
+              const svg = sanitizedFragment(result.svg, "graphic").querySelector("svg");
+              const widthEm = svg === null ? null : tikzWidthEm(svg, result.texFontSizePt);
+              img.style.width = widthEm === null ? "" : `${widthEm}em`;
+            }
             figure.replaceChildren(img, caption);
           } else {
             const failure = "log" in result ? result.log : result.kind;

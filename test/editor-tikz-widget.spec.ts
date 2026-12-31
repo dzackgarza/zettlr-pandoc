@@ -25,7 +25,7 @@ const FENCE_BODY = "\\documentclass[tikz]{standalone}\\begin{document}x\\end{doc
 const DOC = `Prose before keeps the caret away.\n\n${RAW_BLOCK}\n\n\`\`\`tikz\n${FENCE_BODY}\n\`\`\`\n\nProse after.\n`;
 
 const SVG_OK =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><g id="abc12345-glyph0"><use xlink:href="#abc12345-glyph0"/></g></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10"><g id="abc12345-glyph0"><use xlink:href="#abc12345-glyph0"/></g></svg>';
 
 const FIGURE_HTML = `<p><div style="text-align:center;"><span class="tikzcd">${SVG_OK}</span></div></p>`;
 
@@ -889,6 +889,11 @@ describe("TikZ editor widgets (issue #14)", function () {
     assert.equal(
       view.dom.querySelector("figure.image-preview figcaption")?.textContent,
       "The square.",
+    );
+    assert.equal(
+      view.dom.querySelector<HTMLImageElement>("figure.image-preview img")?.style.width,
+      "1.1em",
+      "a captioned figure has the size of the same figure inline",
     );
   });
 

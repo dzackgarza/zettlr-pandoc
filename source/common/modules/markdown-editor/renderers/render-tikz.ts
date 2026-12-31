@@ -45,16 +45,12 @@ function figureNodes(html: string): Node[] {
   return nodes;
 }
 
-function normalizeSvgTypography(
-  frame: HTMLElement,
-  svgMarkup: string,
-  texFontSizePt: number,
-): void {
+function normalizeSvgTypography(frame: HTMLElement, texFontSizePt: number): void {
   const svg = frame.querySelector("svg");
   if (!(svg instanceof SVGSVGElement)) {
     return;
   }
-  const widthEm = tikzWidthEm(svgMarkup, texFontSizePt);
+  const widthEm = tikzWidthEm(svg, texFontSizePt);
   if (widthEm === null) {
     return;
   }
@@ -75,7 +71,7 @@ function populate(
     const frame = document.createElement("div");
     frame.classList.add("tikz-rendered-frame");
     frame.append(...figure, actions);
-    normalizeSvgTypography(frame, result.svg, result.texFontSizePt);
+    normalizeSvgTypography(frame, result.texFontSizePt);
 
     elem.classList.remove("tikz-pending");
     elem.classList.add("tikz-rendered");

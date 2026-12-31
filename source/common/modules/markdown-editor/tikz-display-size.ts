@@ -23,22 +23,17 @@
  */
 export const TIKZ_DISPLAY_MATH_SCALE = 1.1;
 
-/** Returns the SVG width in editor display-math ems. */
-export function tikzWidthEm(svgMarkup: string, texFontSizePt: number): number | null {
-  if (!(texFontSizePt > 0)) {
-    return null;
-  }
-  const svgOpen = /<svg\b[^>]*>/i.exec(svgMarkup)?.[0];
-  if (svgOpen === undefined) {
-    return null;
-  }
-  const width = /\bwidth\s*=\s*["']\s*([0-9]+(?:\.[0-9]+)?)pt\s*["']/i.exec(svgOpen);
-  if (width === null) {
-    return null;
-  }
-  const widthPt = Number(width[1]);
-  if (!Number.isFinite(widthPt) || widthPt <= 0) {
-    return null;
-  }
-  return (widthPt / texFontSizePt) * TIKZ_DISPLAY_MATH_SCALE;
+/**
+ * The width of a TikZ figure in editor display-math ems, or null when the SVG
+ * states no size.
+ *
+ * Cairo, which writes the SVG for pdf2svg, puts the size of the page in points
+ * into the viewBox. The unit of the width attribute depends on its version
+ * ("124.8pt" before 1.17.6, "124.8" since), so that attribute isn't the size.
+ */
+export function tikzWidthEm(svg: SVGSVGElement, texFontSizePt: number): number | null {
+  const widthPt = svg.viewBox.baseVal.width;
+  return widthPt > 0 && texFontSizePt > 0
+    ? (widthPt / texFontSizePt) * TIKZ_DISPLAY_MATH_SCALE
+    : null;
 }
