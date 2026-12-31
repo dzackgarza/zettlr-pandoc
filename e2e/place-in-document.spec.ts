@@ -147,6 +147,16 @@ describe("the place of the author in a long document", function () {
       return { x: right - 4, y: top + scroller.clientHeight / 2 };
     });
     await editorPage.mouse.click(point.x, point.y);
+    // The page moves for a moment after the press. An author types after that.
+    await editorPage.evaluate(async () => {
+      const scroller = document.querySelector(".editor-pane .cm-scroller");
+      if (scroller === null) throw new Error("The pane has no editor");
+      for (let still = 0, top = scroller.scrollTop; still < 10; ) {
+        await new Promise(requestAnimationFrame);
+        still = scroller.scrollTop === top ? still + 1 : 0;
+        top = scroller.scrollTop;
+      }
+    });
     await editorPage.keyboard.type("S");
     const [state] = await paneStates(editorPage);
     assert.ok(state.hasFocus, "the text has the keyboard");

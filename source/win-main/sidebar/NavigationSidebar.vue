@@ -132,7 +132,7 @@ const workspaceStore = useWorkspaceStore();
 
 interface GlobalSearchHandle {
   focusQueryInput: () => void;
-  startSearch: (overrideQuery?: string) => void;
+  startSearch: (terms: string) => void;
 }
 interface ViewContainerHandle {
   setCollapsed: (id: SidebarSectionId, collapsed: boolean) => void;
@@ -234,12 +234,14 @@ async function searchView(): Promise<GlobalSearchHandle> {
   return handle;
 }
 
-/** Reveals the Search view and runs a search for the given terms. */
+/**
+ * Reveals the Search view and runs a search for the terms of a link or of a tag
+ * that the author followed in the text. The author types on in the document, as
+ * after `gf` in Vim, so the view does not take the keyboard.
+ */
 async function startSearch(terms: string): Promise<void> {
-  await holdKeys(async () => {
-    await show({ view: "search", focus: "none" });
-    (await searchView()).startSearch(terms);
-  });
+  await show({ view: "search", focus: "none" });
+  (await searchView()).startSearch(terms);
 }
 
 defineExpose({ reveal, startSearch });

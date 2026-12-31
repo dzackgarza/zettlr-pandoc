@@ -11,6 +11,8 @@
  *                  types on, with the keys of the X server. Each letter goes to
  *                  the new document or to the field of the panel, in its order,
  *                  as in Vim; none goes to the document left behind (#297).
+ *                  After a followed link they go to the document that it opens,
+ *                  not to the search that the link starts (#306).
  *
  * END HEADER
  */
@@ -174,5 +176,25 @@ describe("letters typed right after a switch (#297)", function () {
     await pressKey(xWindow, "ctrl+Tab");
     await pressKey(xWindow, "ctrl+s");
     await editorPage.locator('[role="tab"].modified').first().waitFor({ state: "detached" });
+  });
+
+  it("writes the letters after a followed link into the document that it opens", async function () {
+    const editorPage = requireInitialized(page, "The editor page must be initialized");
+    const xWindow = await windowOfPage(editorPage);
+    const query = editorPage.locator("#navigation-sidebar input").first();
+    // The second document is shown again: the first one is behind its link.
+    if ((await firstLine(editorPage)) === "aa0cc2ee4") {
+      await pressKey(xWindow, "ctrl+Tab");
+    }
+    await firstLineBecomes(editorPage, "bb1dd3ff5");
+    await clickFirstLine(editorPage);
+    await run("xdotool", ["type", "--delay", "15", " #lattice [[first]]"]);
+    await firstLineBecomes(editorPage, "bb1dd3ff5 #lattice [[first]]");
+    await pressKey(xWindow, "Left");
+    await pressKey(xWindow, "Left");
+    await pressKey(xWindow, "Left");
+    await pressAndType(xWindow, "F12", "gg6");
+    assert.equal(await firstLineBecomes(editorPage, "aa0cc2ee4gg6"), "aa0cc2ee4gg6");
+    assert.equal(await query.inputValue(), "first");
   });
 });

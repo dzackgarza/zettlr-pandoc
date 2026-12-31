@@ -879,12 +879,12 @@ function focusQueryInput(): void {
   });
 }
 
-/** The launcher's "Search all files" arrives here with its terms. */
-function startSearch(overrideQuery?: string): void {
-  if (overrideQuery !== undefined) {
-    query.text = overrideQuery;
-  }
-  focusQueryInput();
+/**
+ * Searches for the terms of a link or of a tag that the author followed in the
+ * text. The keyboard stays where it is.
+ */
+function startSearch(terms: string): void {
+  query.text = terms;
   runSearch();
 }
 
