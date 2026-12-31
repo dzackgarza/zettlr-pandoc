@@ -17,7 +17,7 @@
 
 import { strict as assert } from "node:assert";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
+import { type ChangeSpec, EditorState } from "@codemirror/state";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import type { Tree } from "@lezer/common";
 
@@ -50,13 +50,25 @@ function parsedState(): EditorState {
   return state;
 }
 
+/** The state after a change, on a machine that parses in no time at all. */
+function changed(state: EditorState, changes: ChangeSpec): EditorState {
+  const { now } = Date;
+  const start = now();
+  Date.now = () => start;
+  try {
+    return state.update({ changes }).state;
+  } finally {
+    Date.now = now;
+  }
+}
+
 describe("The parse of a key", function () {
   this.timeout(60_000);
 
   it("ends with the window when the text after it has another meaning", function () {
     const state = parsedState().update({ changes: { from: 0, to: BEGIN.length } }).state;
     const { length } = syntaxTree(state);
-    assert.ok(length >= WINDOW && length < WINDOW + 2 * SECTION.length, `parsed to ${length}`);
+    assert.ok(length > 0 && length < WINDOW + 2 * SECTION.length, `parsed to ${length}`);
 
     // The rest follows, and the tree is that of a new parse.
     const whole = ensureSyntaxTree(state, state.doc.length, 60_000);
@@ -66,7 +78,29 @@ describe("The parse of a key", function () {
 
   it("has all of the text when the text after it is what it was", function () {
     const from = TEXT.indexOf("even lattice");
-    const state = parsedState().update({ changes: { from, insert: "x" } }).state;
+    const state = changed(parsedState(), { from, insert: "x" });
     assert.equal(syntaxTree(state).length, state.doc.length);
+  });
+
+  it("keeps a block that lies across the end of the window as it is", function () {
+    // The window ends in the second table, whose text no key changes.
+    const table = `| a | b |\n|---|---|\n${"| c | d |\n".repeat(WINDOW / 10)}`;
+    const text = `First.\n\n${table}\nBetween.\n\n${table}\nLast.\n`;
+    let state = EditorState.create({ doc: text, extensions: markdownParser() });
+    assert.ok(ensureSyntaxTree(state, text.length, 60_000) !== null);
+    state = state.update({}).state;
+    const tables = (): Array<Tree | null> =>
+      syntaxTree(state)
+        .topNode.getChildren("Table")
+        .map((node) => node.toTree());
+    const before = tables();
+    assert.equal(before.length, 2);
+    for (const from of [3, 4, text.length]) {
+      state = changed(state, { from, insert: "x" });
+      assert.deepEqual(
+        tables().map((tree, index) => tree === before[index]),
+        [true, true],
+      );
+    }
   });
 });

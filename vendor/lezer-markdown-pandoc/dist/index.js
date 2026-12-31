@@ -1137,10 +1137,12 @@ class BlockContext {
         this.stoppedAt = pos;
     }
     reuseFragment(start) {
-        if (!this.fragments.moveTo(this.absoluteLineStart + start, this.absoluteLineStart) ||
-            !this.fragments.matches(this.block))
-            return false;
-        let taken = this.fragments.takeNodes(this);
+        let taken = 0;
+        for (let cur = this.fragments; cur && !taken; cur = cur.overlapping()) {
+            if (cur.moveTo(this.absoluteLineStart + start, this.absoluteLineStart) &&
+                cur.matches(this.block))
+                taken = cur.takeNodes(this);
+        }
         if (!taken)
             return false;
         this.absoluteLineStart += taken;
@@ -2430,6 +2432,7 @@ class FragmentCursor {
         // Cursor into the current fragment, if any. When `moveTo` returns
         // true, this points at the first block after `pos`.
         this.cursor = null;
+        this.rest = null;
         if (fragments.length)
             this.fragment = fragments[this.i++];
     }
@@ -2437,6 +2440,17 @@ class FragmentCursor {
         this.fragment = this.i < this.fragments.length ? this.fragments[this.i++] : null;
         this.cursor = null;
         this.fragmentEnd = -1;
+        this.rest = null;
+    }
+    // The fragments after this one, when they begin before it ends. The tree of
+    // a stopped parse (`TreeFragment.addTree`) lies over the fragments of the
+    // tree before it and cuts the block at its end, which the older tree can
+    // hold whole.
+    overlapping() {
+        if (!this.rest && this.fragment && this.i < this.fragments.length &&
+            this.fragments[this.i].from < this.fragment.to)
+            this.rest = new FragmentCursor(this.fragments.slice(this.i), this.input);
+        return this.rest;
     }
     moveTo(pos, lineStart) {
         while (this.fragment && this.fragment.to <= pos)
