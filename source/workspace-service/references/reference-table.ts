@@ -30,6 +30,7 @@ import {
 } from "@dzack/pandoc-editor/references/reference-numbering";
 import type {
   DocumentReferenceSnapshot,
+  MisnamedLabel,
   ProjectReferenceStatus,
   ProjectRootSpec,
   ReferenceDefinition,
@@ -49,6 +50,40 @@ function sameDefinitions(
   );
 }
 
+function sameMisnamed(a: readonly MisnamedLabel[], b: readonly MisnamedLabel[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(({ key, corrected }, index) => key === b[index].key && corrected === b[index].corrected)
+  );
+}
+
+/** Puts a document in the lists of the labels that it names now, and out of those from before. */
+function moveSite(
+  sites: Map<string, string[]>,
+  documentPath: string,
+  before: readonly { key: string }[],
+  now: readonly { key: string }[],
+): void {
+  for (const { key } of before) {
+    const others = (sites.get(key) ?? []).filter((site) => site !== documentPath);
+    if (others.length === 0) {
+      sites.delete(key);
+    } else {
+      sites.set(key, others);
+    }
+  }
+  for (const { key } of now) {
+    sites.set(key, [...(sites.get(key) ?? []), documentPath]);
+  }
+}
+
+/** The keys that a document refers to, those with an unknown prefix among them. */
+function citedKeys(snapshot: DocumentReferenceSnapshot | undefined): { key: string }[] {
+  return snapshot === undefined
+    ? []
+    : [...snapshot.occurrences, ...snapshot.unknownPrefixes.map((key) => ({ key }))];
+}
+
 function countOf(keys: readonly { key: string }[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const { key } of keys) {
@@ -64,6 +99,8 @@ function sameCounts(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, numbe
 export class ReferenceTable {
   /** The documents that define each label; one that defines it twice is there twice. */
   readonly sites = new Map<string, string[]>();
+  /** The documents with a block that has each label, whose prefix no reference finds. */
+  readonly misnamed = new Map<string, string[]>();
   /** What the text of each document defines and refers to. */
   readonly snapshots = new Map<string, DocumentReferenceSnapshot>();
   /** The count of the references of each document to each label. */
@@ -88,24 +125,17 @@ export class ReferenceTable {
       this.snapshots.set(documentPath, snapshot);
     }
 
-    const definitions = !sameDefinitions(previous?.definitions ?? [], snapshot?.definitions ?? []);
+    const definitions =
+      !sameDefinitions(previous?.definitions ?? [], snapshot?.definitions ?? []) ||
+      !sameMisnamed(previous?.misnamed ?? [], snapshot?.misnamed ?? []);
     if (definitions) {
       this.numbersOfDocuments = undefined;
-      for (const { key } of previous?.definitions ?? []) {
-        const others = (this.sites.get(key) ?? []).filter((site) => site !== documentPath);
-        if (others.length === 0) {
-          this.sites.delete(key);
-        } else {
-          this.sites.set(key, others);
-        }
-      }
-      for (const { key } of snapshot?.definitions ?? []) {
-        this.sites.set(key, [...(this.sites.get(key) ?? []), documentPath]);
-      }
+      moveSite(this.sites, documentPath, previous?.definitions ?? [], snapshot?.definitions ?? []);
+      moveSite(this.misnamed, documentPath, previous?.misnamed ?? [], snapshot?.misnamed ?? []);
     }
 
-    const cited = countOf(previous?.occurrences ?? []);
-    const cites = countOf(snapshot?.occurrences ?? []);
+    const cited = countOf(citedKeys(previous));
+    const cites = countOf(citedKeys(snapshot));
     const citations = !sameCounts(cited, cites);
     if (citations) {
       for (const key of cited.keys()) {

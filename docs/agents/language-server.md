@@ -62,6 +62,9 @@
     notation more often than they look for a new one. The client puts the
     macros of the author before the rest of the index, which the server does
     not know.
+  - The labels of the document come first, then those of its Project, and last
+    those of another Project (`reference-completion.ts`), because an author
+    refers most to what stands in the same text.
 - **A list of words opens by itself only where it saves typing**
   (`autocomplete/words.ts`), after the word completion of LibreOffice Writer:
   after three letters, for a word of the prose from eight letters on. The
@@ -75,7 +78,11 @@
   (`source/workspace-service/references`): the documents that define each
   label and those that refer to it. The text of an open document counts before
   its file. A document that changes replaces its own part of the table, and
-  the resolution of a document reads only the labels that it names. No code
+  the resolution of a document reads only the labels that it names. A block
+  whose ID has a prefix that is no reference family (`#q:main` on a
+  `.question`) defines no label, since no export finds it. The table keeps it
+  apart (`misnamed`), so that the lint can name the block where another
+  document refers to it, and not a gap in the bibliography. No code
   makes or sends the resolutions of a whole workspace.
 - **The references of a text are `zettlr/documentReferences`**: its
   definitions with their counts, the numbers and the terms of the labels that

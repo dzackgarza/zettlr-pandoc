@@ -192,6 +192,22 @@ describe("Project-status completion gating (issue #1 Phase 7)", function () {
     apply(view, option, surface.from, view.state.selection.main.head);
   }
 
+  it("lists the labels of the document before those of its Project, and other Projects last", async function () {
+    const view = createEditor("See @");
+    const ctx = new CompletionContext(view.state, view.state.doc.length, false, view);
+    const inOrder = (await citing.entries(ctx, ""))
+      .filter((option) => affordanceOf(option) !== undefined)
+      .map(({ sortText = "", label }) => ({ sortText, label }))
+      .sort((a, b) => (a.sortText < b.sortText ? -1 : 1))
+      .map(({ label }) => label);
+    const own = extractReferences(ACTIVE_PATH, readFileSync(ACTIVE_PATH, "utf-8"));
+    assert.deepStrictEqual(
+      inOrder.slice(0, own.definitions.length),
+      own.definitions.map(({ key }) => key).sort(),
+    );
+    assert.ok(inOrder.indexOf("def:lattice") > inOrder.indexOf("lem:kodaira:embedding"));
+  });
+
   it("disables insertion for another-Project entries while keeping them listed", async function () {
     // def:lattice is defined only in ProjectB/Other_Paper.md.
     const view = createEditor("See @def");

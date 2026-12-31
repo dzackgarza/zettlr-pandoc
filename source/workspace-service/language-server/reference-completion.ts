@@ -30,6 +30,18 @@ import {
 import type { ReferenceTable } from "../references/reference-table";
 import type { TextDocument } from "./text-document";
 
+/**
+ * The place of the labels of a document in the list: those of the document
+ * itself first, then those of its Project, and last those that no export of
+ * it resolves.
+ */
+const RANKS: Record<CompletionInsertionAffordance["kind"], number> = {
+  insert: 1,
+  "insert-with-append": 2,
+  "insert-with-export-warning": 2,
+  "disabled-another-project": 3,
+};
+
 export function referenceCompletion(
   { text }: Pick<TextDocument, "text">,
   position: Position,
@@ -52,10 +64,16 @@ export function referenceCompletion(
       documentPath,
       activePath,
     );
+    const rank = documentPath === activePath ? 0 : RANKS[affordance.kind];
     return definitions.map(({ key, family, title }, index) => {
       const type = referenceFamilyDisplayName(family);
       const data: ReferenceCompletionData = { documentPath, index, affordance };
-      return { label: key, detail: title === undefined ? type : `${type} — ${title}`, data };
+      return {
+        label: key,
+        detail: title === undefined ? type : `${type} — ${title}`,
+        sortText: `${rank} ${key}`,
+        data,
+      };
     });
   };
   return {

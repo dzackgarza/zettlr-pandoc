@@ -306,6 +306,18 @@ export interface AppendAndContinuePlan {
 }
 
 /**
+ * The label of a theorem-like block whose prefix is no reference family, such
+ * as `#q:main` on a `.question`. No reference can find the block, so it is no
+ * definition; the lint names it where the document or another one refers to it.
+ */
+export interface MisnamedLabel {
+  key: string;
+  /** The label with the prefix that the class of the block takes. */
+  corrected: string;
+  range: SourceRange;
+}
+
+/**
  * The complete reference surface of one document. Definitions and
  * occurrences appear in document order. An open editor buffer completely
  * replaces the saved snapshot for the same document.
@@ -315,6 +327,9 @@ export interface DocumentReferenceSnapshot {
   sourceHash: string;
   definitions: ReferenceDefinition[];
   occurrences: ReferenceOccurrence[];
+  misnamed: MisnamedLabel[];
+  /** The cited keys that start as a label does, with a prefix that is no reference family. */
+  unknownPrefixes: string[];
 }
 
 /**

@@ -46,14 +46,22 @@ export interface FlowmarkReferenceContext {
     sourceHash: string;
     definitions: ReferenceDefinition[];
     occurrences: ReferenceOccurrence[];
+    unknownPrefixes: string[];
   };
   resolutions: Record<string, FlowmarkResolution>;
   terms?: Record<string, string[]>;
+  /**
+   * The blocks of other documents that this one refers to by a label with an
+   * unknown prefix, such as `q:main` for a `.question`.
+   */
+  misnamed_labels: Record<string, { documentPath: string; corrected: string }>;
 }
 
 /** The documents that define each label, and what each document defines. */
 export interface WorkspaceDefinitions {
   sites: ReadonlyMap<string, readonly string[]>;
+  /** The documents that give a block each label with an unknown prefix. */
+  misnamed: ReadonlyMap<string, readonly string[]>;
   snapshots: ReadonlyMap<string, DocumentReferenceSnapshot>;
 }
 
@@ -63,7 +71,7 @@ export function flowmarkReferenceContext(
   workspace: WorkspaceDefinitions,
 ): FlowmarkReferenceContext {
   const known = workspace.snapshots.get(documentPath);
-  const { sourceHash, definitions, occurrences } =
+  const { sourceHash, definitions, occurrences, unknownPrefixes } =
     known?.sourceHash === hashDocumentSource(text) ? known : extractReferences(documentPath, text);
   const ownSites = new Map<string, string[]>();
   for (const definition of definitions) {
@@ -124,10 +132,19 @@ export function flowmarkReferenceContext(
       terms.set(definition.key, keys);
     }
   }
+  const misnamed: FlowmarkReferenceContext["misnamed_labels"] = {};
+  for (const key of unknownPrefixes) {
+    const [site] = (workspace.misnamed.get(key) ?? []).filter((file) => file !== documentPath);
+    const label = workspace.snapshots.get(site)?.misnamed.find((block) => block.key === key);
+    if (label !== undefined) {
+      misnamed[key] = { documentPath: site, corrected: label.corrected };
+    }
+  }
   return {
-    snapshot: { documentPath, sourceHash, definitions, occurrences },
+    snapshot: { documentPath, sourceHash, definitions, occurrences, unknownPrefixes },
     resolutions,
     terms: Object.fromEntries(terms),
+    misnamed_labels: misnamed,
   };
 }
 

@@ -72,7 +72,14 @@ function makeDescriptor(documentPath: string): IndexedMarkdownFile {
     yamlTitle: undefined,
     aliases: [],
     frontmatter: null,
-    references: { documentPath, sourceHash: "", definitions: [], occurrences: [] },
+    references: {
+      documentPath,
+      sourceHash: "",
+      definitions: [],
+      occurrences: [],
+      misnamed: [],
+      unknownPrefixes: [],
+    },
   };
 }
 

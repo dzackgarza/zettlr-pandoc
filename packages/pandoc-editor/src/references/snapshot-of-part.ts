@@ -23,5 +23,6 @@ export function snapshotOfPart(
     ...snapshot,
     definitions: inPart(snapshot.definitions),
     occurrences: inPart(snapshot.occurrences),
+    misnamed: inPart(snapshot.misnamed),
   };
 }

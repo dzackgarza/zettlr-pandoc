@@ -23,16 +23,18 @@ import {
   pandocClassesFromTokens,
 } from "../util/parse-pandoc-attributes";
 import { language } from "./generated/authoring";
-import { isReferenceableDivClass } from "./pandoc-quick-reference";
+import { isReferenceableDivClass, THEOREM_CLASS_TO_PREFIX } from "./pandoc-quick-reference";
 import { declaredTerms, semanticTerm } from "./semantic-term";
 import { hashDocumentSource } from "./source-hash";
 import {
   CROSSREF_FAMILIES,
   type DocumentReferenceSnapshot,
+  type MisnamedLabel,
   type ReferenceDefinition,
   type ReferenceFamily,
   type ReferenceOccurrence,
   referenceFamilyOf,
+  referenceKeyParts,
   type SourceRange,
   THEOREM_FAMILIES,
 } from "./types";
@@ -183,6 +185,8 @@ export function extractReferencesFromAST(
   const sourceHash = hashDocumentSource(markdown);
   const definitions: ReferenceDefinition[] = [];
   const occurrences: ReferenceOccurrence[] = [];
+  const misnamed: MisnamedLabel[] = [];
+  const unknownPrefixes = new Set<string>();
   // The clean text of the nearest preceding heading during the walk
   let currentSection: string | undefined;
 
@@ -289,7 +293,18 @@ export function extractReferencesFromAST(
       located.attributes.properties?.name ??
       firstChildHeadingText(node);
 
-    if (classes.some(isReferenceableDivClass)) {
+    const divClass = classes.find(isReferenceableDivClass);
+    if (divClass !== undefined) {
+      const parts = referenceKeyParts(located.key);
+      if (parts?.separator === ":" && referenceFamilyOf(located.key) === undefined) {
+        const prefix = THEOREM_CLASS_TO_PREFIX[divClass.toLowerCase()];
+        misnamed.push({
+          key: located.key,
+          corrected: `${prefix}:${parts.remainder}`,
+          range: located.range,
+        });
+        return;
+      }
       pushDefinition(
         located,
         "theorem-div",
@@ -407,6 +422,9 @@ export function extractReferencesFromAST(
           const family = referenceFamilyOf(key);
           if (family === undefined) {
             // Bibliography citations (e.g. @Ols04) are never occurrences.
+            if (referenceKeyParts(key)?.separator === ":") {
+              unknownPrefixes.add(key);
+            }
             continue;
           }
 
@@ -446,5 +464,12 @@ export function extractReferencesFromAST(
 
   visit(ast);
 
-  return { documentPath, sourceHash, definitions, occurrences };
+  return {
+    documentPath,
+    sourceHash,
+    definitions,
+    occurrences,
+    misnamed,
+    unknownPrefixes: [...unknownPrefixes],
+  };
 }

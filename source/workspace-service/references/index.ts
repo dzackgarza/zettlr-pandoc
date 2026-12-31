@@ -103,7 +103,9 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
     }
     const labels = [
       ...new Set(
-        [previous, snapshot].flatMap((part) => part?.definitions.map(({ key }) => key) ?? []),
+        [previous, snapshot].flatMap((part) =>
+          part === undefined ? [] : [...part.definitions, ...part.misnamed].map(({ key }) => key),
+        ),
       ),
     ];
     const before = labels.map((label) => this.definitionsDigest(label));
@@ -125,7 +127,10 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
     return changed.definitions || changed.citations;
   }
 
-  /** A digest of the documents that define a label and of the terms that they give. */
+  /**
+   * A digest of the documents that define a label, of the terms that they give,
+   * and of the documents that give a block this label with an unknown prefix.
+   */
   definitionsDigest(label: string): string {
     let value = this.digests.get(label);
     if (value === undefined) {
@@ -137,6 +142,7 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
             .filter((definition) => definition.key === label)
             .map((definition) => definition.terms?.map((form) => form.selector) ?? null),
         ),
+        [...(this.misnamed.get(label) ?? [])].sort(),
       ]);
       this.digests.set(label, value);
     }

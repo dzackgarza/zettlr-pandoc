@@ -323,6 +323,24 @@ describe("stored lint results", function () {
     equal((await service.current(notePath)).lintedAt, unconcerned.lintedAt);
   });
 
+  it("reports a reference to a block of another document whose ID has an unknown prefix", async function () {
+    const citingPath = path.join(at.workspace, "citing.md");
+    await writeFile(citingPath, "The argument uses @q:main.\n");
+    const service = await open([citingPath]);
+    const unknown = await service.current(citingPath);
+    deepEqual(referenceRules(unknown), []);
+
+    const definingPath = await service.write(
+      "defining.md",
+      "::: {.question #q:main}\nIs every such lattice unimodular?\n:::\n",
+    );
+    const mismatch = ["reference/class-family-mismatch"];
+    deepEqual(referenceRules(await service.current(definingPath)), mismatch);
+    const reported = await newResult(service, citingPath, unknown);
+    deepEqual(referenceRules(reported), mismatch);
+    ok(!reported.diagnostics.some(({ rule }) => rule.startsWith("citation/")));
+  });
+
   it("reports a label that two documents define in each of them, until one is removed", async function () {
     const definition = "::: {.theorem #thm:main}\nEvery such lattice is unimodular.\n:::\n";
     await writeFile(notePath, definition);

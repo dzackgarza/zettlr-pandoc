@@ -76,7 +76,7 @@ export interface LintInputSources {
   /** The cross-reference labels of the workspace. */
   definitions: Pick<
     WorkspaceReferences,
-    "sites" | "snapshots" | "definitionsDigest" | "allDefinitionsDigest"
+    "sites" | "misnamed" | "snapshots" | "definitionsDigest" | "allDefinitionsDigest"
   >;
   /** The links of the workspace. */
   links: Pick<WorkspaceLinks, "flowmarkResolution" | "resolveText">;
@@ -222,7 +222,7 @@ export class LintInputs {
       ...references.snapshot.definitions.map((definition) => definition.key),
       ...references.snapshot.occurrences.map((occurrence) => occurrence.key),
     ]);
-    for (const label of labels) {
+    for (const label of [...labels, ...references.snapshot.unknownPrefixes]) {
       inputs.set(`reference:${label}`, definitions.definitionsDigest(label));
     }
     if ([...labels].some((label) => references.resolutions[label].status === "missing")) {

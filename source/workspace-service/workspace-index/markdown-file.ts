@@ -88,7 +88,14 @@ export async function parse(
     // (e.g. the >10 MB guard below). Its sourceHash '' can never equal a
     // real 'fnv1a-…' hash, so hash-fenced workspace edits structurally
     // refuse to touch a document that carries it.
-    references: { documentPath: filePath, sourceHash: "", definitions: [], occurrences: [] },
+    references: {
+      documentPath: filePath,
+      sourceHash: "",
+      definitions: [],
+      occurrences: [],
+      misnamed: [],
+      unknownPrefixes: [],
+    },
   };
 
   // In any case, we need the most recent times.

@@ -217,6 +217,8 @@ function tagsOf(markdown: string): string[] {
       sourceHash: "",
       definitions: [],
       occurrences: [],
+      misnamed: [],
+      unknownPrefixes: [],
     },
   };
   getMarkdownFileParser("(\\d{14})", "link|title").parse(descriptor, markdown);

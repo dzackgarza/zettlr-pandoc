@@ -65,4 +65,16 @@ describe("The table of the references", function () {
       path.join(FIXTURE_ROOT, OTHER_PAPER),
     ]);
   });
+
+  it("tells who refers to a block whose label has an unknown prefix, and defines no such label", function () {
+    const own = new ReferenceTable();
+    const defining =
+      "::: {.question #q:main}\nWhy?\n:::\n\n::: {.theorem #main-result}\nIt is.\n:::\n";
+    own.setDocument("/a.md", extractReferences("/a.md", defining));
+    own.setDocument("/b.md", extractReferences("/b.md", "By @q:main and @Huy16.\n"));
+    assert.strictEqual(own.definitionOf("q:main"), undefined);
+    assert.deepStrictEqual(own.misnamed.get("q:main"), ["/a.md"]);
+    assert.deepStrictEqual(own.documentsNaming(["q:main", "Huy16"]), ["/b.md"]);
+    assert.deepStrictEqual(own.misnamed.get("main-result"), undefined);
+  });
 });

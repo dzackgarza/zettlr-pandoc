@@ -95,7 +95,14 @@ export function indexedFile(filePath: string): IndexedMarkdownFile {
     aliases: [],
     frontmatter: null,
     linefeed: "\n",
-    references: { documentPath: filePath, sourceHash: "", definitions: [], occurrences: [] },
+    references: {
+      documentPath: filePath,
+      sourceHash: "",
+      definitions: [],
+      occurrences: [],
+      misnamed: [],
+      unknownPrefixes: [],
+    },
   };
 }
 
