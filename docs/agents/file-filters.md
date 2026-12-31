@@ -93,7 +93,7 @@
   after, on asynchronous `readdir` calls. On 21,226 files in 2,312 folders a
   rule change takes about 300 ms of JavaScript in short steps, in the
   workspace service, and the window has no long task except one of under 90 ms for 2000
-  removed rows (#148).
+  removed rows (#148; measured, not compared with a reference).
 - **`fileManager.showIgnored`** turns the filters off for every consumer,
   not only for the file manager: hidden types and dot paths are listed too.
   The file manager then dims each match.

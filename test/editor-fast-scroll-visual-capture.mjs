@@ -41,14 +41,11 @@ try {
         `fast scroll exposed a viewport with no rendered lines: ${JSON.stringify(sample)}`,
       );
     }
-    // A downward scroll should leave multiple screen-heights of already drawn
-    // content ahead. 1500px is deliberately below the patched 5000px target
-    // to allow block/widget geometry and viewport-boundary rounding.
-    if (sample.renderedBelowPx < 1500) {
-      throw new Error(
-        `fast scroll exhausted CodeMirror's forward render buffer: ${JSON.stringify(sample)}`,
-      );
-    }
+    // `renderedBelowPx` is reported, not judged. The editor draws the margin of
+    // CodeMirror below the window; the limit of 1500 px that stood here was
+    // written for a patch that drew 5000 px (#270). An offscreen window does not
+    // show what Chromium puts on a screen between two frames of the page: look
+    // at a window on a display while the scroll bar is dragged.
   }
 
   console.log(JSON.stringify({ samples }, null, 2));

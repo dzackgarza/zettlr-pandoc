@@ -1,7 +1,33 @@
 # 9. Responsiveness contracts
 
-The application answers a key, a click and a scroll at once, also in a long
-document and in a workspace of thousands of files. That property follows
+**Typing and moving through a text respond as in Vim with the same file on
+the same screen, whatever the size of the file.** Nothing that the
+application adds stands between a key and its letter, or between a movement
+of the page and its text. The text is painted first. Parsing, decorations,
+completion, checks, previews and the save follow it, and they give way to the
+next key, also in a fast burst of keys. A formula or a figure can appear a
+moment after its text. It never holds up a key or the text, and it appears
+sooner than after a new compile of the same content in Overleaf (`latexmk`) or
+Gummi.
+
+- *Reason.* The author writes hundreds of pages of mathematics in a month in
+  this application. An editor that makes the hands wait is not usable for
+  that, whatever else it does.
+
+**The reference decides what is fast enough, and the reference is measured
+first.** A measurement of this application has a verdict only beside the
+reference tool with the same file, screen, machine and pace. Without that
+measurement the verdict is unknown: neither good nor bad. No test, script,
+document or issue gets a limit in milliseconds from the agent that writes it.
+
+- *Reason.* An agent that sets its own limit writes the test and the answer
+  key together, and passes its own work.
+- A limit of that kind that is in the repository already is marked "not
+  compared with a reference". It stays with its measured values, because it
+  can be right, until the reference tool is measured. A time-out that only
+  stops a test that hangs is no such limit.
+
+The structure below serves that requirement. The property follows
 from the place where work is done and from the owner of each value (#132).
 Each rule below states one part of that structure, with its reason, the
 mature implementation that it follows, and the named parts of the code that
@@ -113,6 +139,38 @@ each block costs little.
   - The editor reserves the width of its scrollbar (`MainEditor.vue`), as the
     editor of Visual Studio Code does. If the width depends on the height, the
     browser lays the visible text out twice for each letter.
+  - No plugin asks the browser for a place or a size after a key: a layout
+    before the paint is time between the key and its letter. A background is
+    a decoration of the text (`plugins/code-background.ts`), as the inline
+    decorations of Visual Studio Code are classes of its text. A measured
+    value is kept until the thing that decides it changes: the indent of a
+    line start until the font changes (`plugins/visual-indent.ts`), and the
+    width of the editor until the pane changes (`plugins/editor-width.ts`), as
+    Visual Studio Code computes its layout.
+  - No element around the text is a size container (`container-type`). The
+    browser would go through the styles of the whole text in each layout.
+  - The editor draws the text in the window and the margin of CodeMirror
+    around it, no more. Each key and each movement of the page works on all
+    that is drawn. A page that comes late is a fault of the work that a new
+    page starts, and a larger margin only moves that work into each key.
+  - The page moves together with its text. Chromium moves the last picture of
+    a page by itself, before the page has been painted at the new place, so a
+    scroll bar pulled beyond the drawn margin showed an empty page. The
+    scroller has a background that is fixed to the window
+    (`theme/editor.ts`), so that Chromium moves the page in the frame in which
+    it is painted, and CodeMirror draws the lines of the new place in that
+    frame. The editor of Visual Studio Code sets its scroll position itself
+    and draws the lines in the same frame. *Check.* An offscreen window does not
+    show the difference: pull the scroll bar of the packaged application on a
+    display and look at each picture.
+  - A line is painted by itself (`isolation`), so that a letter does not paint
+    the formulas of the whole page again.
+  - What takes longer than text is drawn after the text. An equation shows
+    its source, with the height that it had or is likely to have, until the
+    browser has an idle period (`util/draw-after-text.ts`,
+    `renderers/draw-equation.ts`). The math widget of the visual editor of
+    Overleaf (on CodeMirror 6, too) works like this. An equation that was
+    typeset before shows at once. *Proof.* `test/editor-math-widget.spec.ts`.
   - No row of a list and no element of a text asks for a layer of its own
     (`will-change`, a three-dimensional transform). After each change of the
     window, a caret that moves included, the browser compares every drawn part

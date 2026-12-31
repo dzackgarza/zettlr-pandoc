@@ -392,7 +392,19 @@ export const editorTheme = EditorView.baseTheme({
     lineHeight: "var(--zettlr-editor-line-height)",
     color: "var(--zettlr-editor-scroller-color)",
     backgroundColor: "var(--zettlr-editor-scroller-bg)",
+    // The page moves together with its text. Chromium otherwise moves the last
+    // picture of the page by itself and shows an empty page until the editor
+    // has drawn the lines of the new place. A background that is fixed to the
+    // window makes Chromium wait for the frame in which the page is painted, and
+    // CodeMirror draws the new lines in that same frame. VS Code scrolls this
+    // way too: its editor sets the scroll position and draws the lines of the
+    // new place in one frame.
+    backgroundImage: "linear-gradient(transparent, transparent)",
+    backgroundAttachment: "fixed",
   },
+  // A line is painted by itself, so that a letter repaints its own line and not
+  // the formulas of the whole page. Typeset formulas hold many small boxes.
+  ".cm-line": { isolation: "isolate" },
   // Copied with my blood from the DOM; the example on the website is wrong.
   "&.cm-focused .cm-scroller .cm-layer.cm-selectionLayer .cm-selectionBackground, ::selection": {
     background: "var(--zettlr-editor-selection-color)",
