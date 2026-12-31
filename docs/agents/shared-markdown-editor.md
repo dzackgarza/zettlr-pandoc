@@ -179,6 +179,14 @@ renderer is covered by it.
   badges are after the end of the line, kept inside the layer, so they add no
   horizontal scroll. Proof: `e2e/titled-fenced-divs.spec.ts`,
   `test/editor-reference-badges.spec.ts`.
+- **What a widget waits for comes to it through the state.** CodeMirror places
+  the drawn caret and selection after a transaction that changed the drawing.
+  It cannot see that a widget replaced the text in its own element: the caret
+  then stays at the place that it had beside the raw text. An inline widget
+  whose answer comes later (a citation) therefore gives the answer to a state
+  field, and the transaction draws the widget again. A block widget fills its
+  own rows, so its answer changes only heights: it calls
+  `view.requestMeasure()` after it changed its element.
 - **A widget measures only in `view.requestMeasure`.**
 
 **The editor takes one new width for one slide of a side pane.** A side pane of

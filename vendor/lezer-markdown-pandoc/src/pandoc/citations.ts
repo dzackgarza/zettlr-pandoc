@@ -12,11 +12,11 @@ import type { InlineParser, InlineContext, Element } from '../markdown'
 import { scanPandocAttributeList } from './attribute-syntax'
 
 // See https://github.com/bwiernik/schema/blob/ff67ae11347a4fb444ef839d96549540e9516cc1/schemas/input/csl-citation.json#L144 ff
-export type CSL_LOCATOR_TERM = 'article-locator' | 'book' | 'canon' | 'chapter'
-    | 'column' | 'elocation' | 'equation' | 'figure' | 'folio' | 'issue' | 'line'
-    | 'note' | 'opus' | 'page' | 'paragraph' | 'part' | 'rule' | 'section'
-    | 'sub-verbo' | 'supplement' | 'table' | 'timestamp' | 'title-locator'
-    | 'verse' | 'volume'
+// Only the terms that Pandoc reads as a locator (`toLocatorMap`, citeproc
+// `Citeproc/Locator.hs`): it prints "Table 5.1" as the author wrote it.
+export type CSL_LOCATOR_TERM = 'book' | 'chapter' | 'column' | 'figure' | 'folio'
+    | 'issue' | 'line' | 'note' | 'opus' | 'page' | 'paragraph' | 'part'
+    | 'section' | 'sub-verbo' | 'verse' | 'volume'
 
 /**
  * The locatorLabels have been sourced from the CSL locale files. These are the
@@ -33,13 +33,9 @@ export type CSL_LOCATOR_TERM = 'article-locator' | 'book' | 'canon' | 'chapter'
  * @var {{ [key: string]: string[] }}}
  */
 const locatorLabels: Record<CSL_LOCATOR_TERM, string[]> = {
-  'article-locator': [ 'Art.', 'Artikel',  'art.', 'arts.', 'article', 'articles' ],
   book: [ 'Buch', 'Bücher', 'B.', 'book', 'books', 'bk.', 'bks.', 'livre', 'livres', 'liv.' ],
-  canon: [ 'can.', 'cann.', 'canon', 'canons' ],
   chapter: [ 'Kapitel', 'Kap.', 'chapter', 'chapters', 'c.', 'cc.', 'chap.', 'chaps.', 'chapitre', 'chapitres' ],
   column: [ 'Spalte', 'Spalten', 'Sp.', 'column', 'columns', 'col.', 'cols', 'colonne', 'colonnes' ],
-  elocation: [ 'emplact', 'emplacement', 'emplacements', 'loc.', 'locs.', 'location', 'locations' ],
-  equation: [ 'équation', 'équations', 'eq.', 'eqq.', 'equation', 'equations' ],
   figure: [ 'Abbildung', 'Abbildungen', 'Abb.', 'figure', 'figures', 'fig.', 'figs' ],
   folio: [ 'Blatt', 'Blätter', 'Fol.', 'folio', 'folios', 'fol.', 'fols', 'fᵒ', 'fᵒˢ' ],
   issue: [ 'Nummer', 'Nummern', 'Nr.', 'number', 'numbers', 'no.', 'nos.', 'numéro', 'numéros', 'nᵒ', 'nᵒˢ' ],
@@ -49,13 +45,8 @@ const locatorLabels: Record<CSL_LOCATOR_TERM, string[]> = {
   page: [ 'Seite', 'Seiten', 'S.', 'page', 'pages', 'p.', 'pp.' ],
   paragraph: [ 'Absatz', 'Absätze', 'Abs.', '¶', '¶¶', 'paragraph', 'paragraphs', 'para.', 'paras', 'paragraphe', 'paragraphes', 'paragr.' ],
   part: [ 'Teil', 'Teile', 'part', 'parts', 'pt.', 'pts', 'partie', 'parties', 'part.' ],
-  rule: [ 'règle', 'règles', 'r.', 'rr.', 'rule', 'rules' ],
   section: [ 'Abschnitt', 'Abschnitte', 'Abschn.', '§', '§§', 'section', 'sections', 'sec.', 'secs', 'sect.' ],
   'sub-verbo': [ 'sub verbo', 'sub verbis', 's.&#160;v.', 's.&#160;vv.', 's.v.', 's.vv.' ],
-  supplement: [ 'supp.', 'supps.', 'supplement', 'supplements' ],
-  table: [ 'tableau', 'tableaux', 'tab.', 'tbl.', 'tbls.', 'table', 'tables' ],
-  timestamp: [],
-  'title-locator': [ 'titre', 'titres', 'tit.', 'titt.', 'title', 'titles' ],
   verse: [ 'Vers', 'Verse', 'V.', 'verse', 'verses', 'v.', 'vv.', 'verset', 'versets' ],
   volume: [ 'Band', 'Bände', 'Bd.', 'Bde.', 'volume', 'volumes', 'vol.', 'vols.' ]
 }
@@ -308,7 +299,8 @@ export function parseCitationSuffix (suffix: string): Pick<CiteItem, 'locator'|'
   const parsed = parseCitationLocator(text)
   const locatorText = parsed.locator
   if (locatorText === undefined) throw new Error('Citation locator text is unavailable')
-  const numeric = /^[0-9]+(?:[.\-–][0-9]+)*/.exec(locatorText)?.[0]
+  // The whole word with the number, as Pandoc's `pLocatorWordIntegrated`: "10A", "2.1(b)".
+  const numeric = /^[0-9][\p{L}\p{N}()]*(?:[.\-–]+[\p{L}\p{N}()]+)*/u.exec(locatorText)?.[0]
   const roman = startsWithRomanNumeralLocator(locatorText) ? /^[CDILMVX]+(?:-[CDILMVX]+)*/i.exec(locatorText)?.[0] : undefined
   const locator = numeric ?? roman
   if (locator === undefined) return { suffix: authored }

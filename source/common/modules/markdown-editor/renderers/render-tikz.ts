@@ -333,6 +333,8 @@ class TikzWidget extends WidgetType {
         },
         show: (result) => {
           populate(elem, result, editTitle, editSource, actions);
+          // The figure has another height than the line that announced it.
+          view.requestMeasure();
         },
       },
     );

@@ -789,7 +789,7 @@ declare function scanPandocFencedDivOpening(source: string, final?: boolean): Pa
  * that revision). Behavioral acceptance is differential against Pandoc JSON.
  */
 
-type CSL_LOCATOR_TERM = 'article-locator' | 'book' | 'canon' | 'chapter' | 'column' | 'elocation' | 'equation' | 'figure' | 'folio' | 'issue' | 'line' | 'note' | 'opus' | 'page' | 'paragraph' | 'part' | 'rule' | 'section' | 'sub-verbo' | 'supplement' | 'table' | 'timestamp' | 'title-locator' | 'verse' | 'volume';
+type CSL_LOCATOR_TERM = 'book' | 'chapter' | 'column' | 'figure' | 'folio' | 'issue' | 'line' | 'note' | 'opus' | 'page' | 'paragraph' | 'part' | 'section' | 'sub-verbo' | 'verse' | 'volume';
 /**
  * The locatorLabels have been sourced from the CSL locale files. These are the
  * label strings that will trigger the parser to detect an explicit locator

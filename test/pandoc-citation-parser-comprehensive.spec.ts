@@ -163,8 +163,9 @@ describe("Comprehensive Pandoc Citation Parser Regression Suite", function () {
       assert.equal(chap.items[0].locator, "4");
 
       const art = parseSingle("[@Lurie2009, art. 12]");
-      assert.equal(art.items[0].label, "article-locator");
-      assert.equal(art.items[0].locator, "12");
+      // Pandoc knows no such label and prints the words as the author wrote them.
+      assert.equal(art.items[0].label, undefined);
+      assert.equal(art.items[0].suffix, ", art. 12");
 
       const liv = parseSingle("[@Lurie2009, liv. 1]");
       assert.equal(liv.items[0].label, "book");

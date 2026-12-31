@@ -68,27 +68,63 @@ export function syncCitationData(document: EditorDocument): void {
   }
 }
 
-function applyRenderedCitation(
-  elem: HTMLElement,
-  rawCitation: string,
-  renderedCitation: string | undefined,
-): void {
-  elem.classList.remove("citeproc-pending");
-  if (renderedCitation !== undefined) {
-    elem.classList.remove("error");
-    setSanitizedHTML(elem, renderedCitation, "document");
-  } else {
-    elem.textContent = rawCitation;
-    elem.classList.add("error");
-  }
-}
-
 function sameLibrary(a: CitationDatabase, b: CitationDatabase): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** The widget whose citation an element shows. */
-const shownCitation = new WeakMap<HTMLElement, WidgetType>();
+/** What the citation engine answered for one citation of the text. */
+interface CitationAnswer {
+  rawCitation: string;
+  /** What the engine was asked: a citation that asks something else is stale. */
+  citation: CitationReading;
+  library: CitationDatabase;
+  dataRevision: number;
+  /** Undefined when the bibliography does not have the citation, or on an error. */
+  html?: string;
+  error?: string;
+}
+
+const citationAnswered = StateEffect.define<CitationAnswer>();
+type CitationAnswers = ReadonlyMap<string, CitationAnswer>;
+const NO_ANSWERS: CitationAnswers = new Map();
+
+function sameQuestion(a: CitationAnswer, b: CitationAnswer): boolean {
+  return (
+    a.dataRevision === b.dataRevision &&
+    sameLibrary(a.library, b.library) &&
+    a.citation.composite === b.citation.composite &&
+    JSON.stringify(a.citation.items) === JSON.stringify(b.citation.items)
+  );
+}
+
+/**
+ * The answers of the citation engine, by the text of the citation. The answer
+ * of a citation has another width than its source. CodeMirror measures the
+ * caret, the selection and the lines after a transaction that changed the
+ * drawing; it does not see a widget that changes its own element. So the
+ * answer comes into the state, and the widget is drawn from the state.
+ */
+const citationAnswersField = StateField.define<CitationAnswers>({
+  create: () => NO_ANSWERS,
+  update(answers, { effects }) {
+    for (const effect of effects) {
+      if (!effect.is(citationAnswered)) {
+        continue;
+      }
+      const answer = effect.value;
+      const known = answers.get(answer.rawCitation);
+      if (
+        known === undefined ||
+        known.html !== answer.html ||
+        known.error !== answer.error ||
+        !sameQuestion(known, answer)
+      ) {
+        answers = new Map(answers).set(answer.rawCitation, answer);
+      }
+    }
+    return answers;
+  },
+});
 
 class CitationWidget extends WidgetType implements RowJoinedWidget {
   readonly rowJoin = "text";
@@ -99,6 +135,7 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
     readonly rawCitation: string,
     readonly library: CitationDatabase,
     readonly dataRevision: number,
+    readonly answer: CitationAnswer | undefined,
     readonly error?: string,
   ) {
     super();
@@ -108,6 +145,7 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
     return (
       sameLibrary(other.library, this.library) &&
       other.dataRevision === this.dataRevision &&
+      other.answer === this.answer &&
       other.rawCitation === this.rawCitation &&
       other.error === this.error &&
       other.citation.composite === this.citation.composite &&
@@ -163,9 +201,12 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
     }
 
     const elem = document.createElement("span");
-    elem.classList.add("citeproc-citation", "citeproc-pending");
-    elem.textContent = this.rawCitation;
-    this.render(elem);
+    elem.classList.add("citeproc-citation");
+    this.show(elem);
+    // A failure can have gone away since: a new element asks again.
+    if (!this.answered || this.answer?.html === undefined) {
+      this.ask(view);
+    }
     elem.addEventListener("mousedown", clickAndSelect(view));
 
     elem.addEventListener("contextmenu", (event) => {
@@ -179,7 +220,7 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
   }
 
   /** A citation keeps its text until the changed bibliography has answered. */
-  updateDOM(dom: HTMLElement, _view: EditorView, from: CitationWidget): boolean {
+  updateDOM(dom: HTMLElement, view: EditorView, from: CitationWidget): boolean {
     if (
       from.rawCitation !== this.rawCitation ||
       from.error !== undefined ||
@@ -189,7 +230,10 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
     ) {
       return false;
     }
-    this.render(dom);
+    this.show(dom);
+    if (!this.answered) {
+      this.ask(view);
+    }
     return true;
   }
 
@@ -197,23 +241,39 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
     return this.citation.items.every((item) => isSupportedPandocCrossref(item.id));
   }
 
-  /** Asks for the text of the citation and shows it when it is here. */
-  private render(elem: HTMLElement): void {
-    const library = this.library === "" ? CITEPROC_MAIN_DB : this.library;
-    shownCitation.set(elem, this);
+  /** What the widget asks the citation engine. */
+  private get question(): CitationAnswer {
+    const { rawCitation, citation, library, dataRevision } = this;
+    return { rawCitation, citation, library, dataRevision };
+  }
 
-    // An answer for a widget that the element no longer shows is dropped.
-    const show = (rendered: string | undefined, error = ""): void => {
-      if (shownCitation.get(elem) === this) {
-        applyRenderedCitation(elem, this.rawCitation, rendered);
-        elem.title = error;
-      }
+  /** Whether the answer in the state is one to the present question. */
+  private get answered(): boolean {
+    return this.answer !== undefined && sameQuestion(this.answer, this.question);
+  }
+
+  private show(elem: HTMLElement): void {
+    elem.classList.toggle("citeproc-pending", !this.answered);
+    elem.classList.toggle("error", this.answer !== undefined && this.answer.html === undefined);
+    elem.title = this.answer?.error ?? "";
+    if (this.answer?.html === undefined) {
+      elem.textContent = this.rawCitation;
+    } else {
+      setSanitizedHTML(elem, this.answer.html, "document");
+    }
+  }
+
+  /** Asks for the text of the citation and gives it to the state. */
+  private ask(view: EditorView): void {
+    const library = this.library === "" ? CITEPROC_MAIN_DB : this.library;
+    const receive = (answer: Pick<CitationAnswer, "html" | "error">): void => {
+      view.dispatch({ effects: citationAnswered.of({ ...this.question, ...answer }) });
     };
     void requestRenderedCitation(library, this.citation).then(
-      (rendered) => show(rendered),
+      (html) => receive({ html }),
       (err: unknown) => {
         reportError("Citation preview IPC failed", err);
-        show(undefined, err instanceof Error ? err.message : String(err));
+        receive({ error: err instanceof Error ? err.message : String(err) });
       },
     );
   }
@@ -232,12 +292,13 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): CitationWidget |
   if (semanticTerm(rawCitation)) return undefined;
   const library = state.field(configField).metadata.library;
   const dataRevision = state.field(citationDataRevisionField);
+  const answer = state.field(citationAnswersField).get(rawCitation);
   const authored = nodeToCiteItem(node.node, rawCitation, node.from);
   // A state without the field has no Pandoc reading; the
   // editor's own reading of the node stands in.
   const references = state.field(documentReferencesField, false);
   if (references === undefined) {
-    return new CitationWidget(authored, rawCitation, library, dataRevision);
+    return new CitationWidget(authored, rawCitation, library, dataRevision, answer);
   }
 
   // Workspace references belong to reference chips; mixed clusters remain authored text.
@@ -251,13 +312,14 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): CitationWidget |
       rawCitation,
       library,
       dataRevision,
+      undefined,
       references.citationError,
     );
   }
   const reading = references.citations?.get(rawCitation);
   return reading === undefined
     ? undefined
-    : new CitationWidget(reading, rawCitation, library, dataRevision);
+    : new CitationWidget(reading, rawCitation, library, dataRevision, answer);
 }
 
 /** The bibliography that a document cites, and the data that it had. */
@@ -272,6 +334,7 @@ const citedValues: RendererOutsideValues = {
     BIBLIOGRAPHY,
     READING_ERROR,
     `citation:${state.sliceDoc(node.from, node.to)}`,
+    `answer:${state.sliceDoc(node.from, node.to)}`,
   ],
   changed(before, after) {
     const changed: string[] = [];
@@ -297,11 +360,18 @@ const citedValues: RendererOutsideValues = {
       );
       changed.push(...readings.map((source) => `citation:${source}`));
     }
+    const answers = changedKeys(
+      before.field(citationAnswersField, false) ?? NO_ANSWERS,
+      after.field(citationAnswersField, false) ?? NO_ANSWERS,
+      Object.is,
+    );
+    changed.push(...answers.map((source) => `answer:${source}`));
     return changed;
   },
 };
 
 export const renderCitations: Extension = [
   citationDataRevisionField,
+  citationAnswersField,
   renderBlockWidgets([NODES.CITATION], shouldHandleNode, createWidget, citedValues),
 ];

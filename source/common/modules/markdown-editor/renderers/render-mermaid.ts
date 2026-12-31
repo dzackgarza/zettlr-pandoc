@@ -73,34 +73,31 @@ class MermaidWidget extends WidgetType {
     elem.dataset.graph = this.graph;
     elem.dataset.darkTheme = String(this.darkMode);
 
-    const id = `graphDiv${Date.now()}`;
-    elem.innerText = trans("Rendering mermaid graph …");
-    mermaid
-      .render(id, this.graph)
-      .then((result) => {
-        setSanitizedHTML(elem, result.svg, "graphic");
-      })
-      .catch((err: unknown) => onError(err, elem));
+    this.draw(elem, view);
 
     elem.addEventListener("mousedown", clickAndSelect(view));
     return elem;
   }
 
-  updateDOM(dom: HTMLElement, _view: EditorView): boolean {
+  updateDOM(dom: HTMLElement, view: EditorView): boolean {
     if (dom.dataset.graph === this.graph && dom.dataset.darkTheme === String(this.darkMode)) {
       return true; // No update necessary
     }
 
-    const id = `graphDiv${Date.now()}`;
-    dom.innerText = trans("Rendering mermaid graph …");
-    mermaid
-      .render(id, this.graph)
-      .then((result) => {
-        setSanitizedHTML(dom, result.svg, "graphic");
-      })
-      .catch((err: unknown) => onError(err, dom));
-
+    this.draw(dom, view);
     return true;
+  }
+
+  private draw(elem: HTMLElement, view: EditorView): void {
+    elem.innerText = trans("Rendering mermaid graph …");
+    mermaid
+      .render(`graphDiv${Date.now()}`, this.graph)
+      .then((result) => {
+        setSanitizedHTML(elem, result.svg, "graphic");
+      })
+      .catch((err: unknown) => onError(err, elem))
+      // The chart has another height than the line that announced it.
+      .finally(() => view.requestMeasure());
   }
 
   ignoreEvent(event: Event): boolean {

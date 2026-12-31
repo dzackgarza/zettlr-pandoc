@@ -3180,13 +3180,9 @@ const pandocAttributesParser = {
  * @var {{ [key: string]: string[] }}}
  */
 const locatorLabels = {
-    'article-locator': ['Art.', 'Artikel', 'art.', 'arts.', 'article', 'articles'],
     book: ['Buch', 'Bücher', 'B.', 'book', 'books', 'bk.', 'bks.', 'livre', 'livres', 'liv.'],
-    canon: ['can.', 'cann.', 'canon', 'canons'],
     chapter: ['Kapitel', 'Kap.', 'chapter', 'chapters', 'c.', 'cc.', 'chap.', 'chaps.', 'chapitre', 'chapitres'],
     column: ['Spalte', 'Spalten', 'Sp.', 'column', 'columns', 'col.', 'cols', 'colonne', 'colonnes'],
-    elocation: ['emplact', 'emplacement', 'emplacements', 'loc.', 'locs.', 'location', 'locations'],
-    equation: ['équation', 'équations', 'eq.', 'eqq.', 'equation', 'equations'],
     figure: ['Abbildung', 'Abbildungen', 'Abb.', 'figure', 'figures', 'fig.', 'figs'],
     folio: ['Blatt', 'Blätter', 'Fol.', 'folio', 'folios', 'fol.', 'fols', 'fᵒ', 'fᵒˢ'],
     issue: ['Nummer', 'Nummern', 'Nr.', 'number', 'numbers', 'no.', 'nos.', 'numéro', 'numéros', 'nᵒ', 'nᵒˢ'],
@@ -3196,13 +3192,8 @@ const locatorLabels = {
     page: ['Seite', 'Seiten', 'S.', 'page', 'pages', 'p.', 'pp.'],
     paragraph: ['Absatz', 'Absätze', 'Abs.', '¶', '¶¶', 'paragraph', 'paragraphs', 'para.', 'paras', 'paragraphe', 'paragraphes', 'paragr.'],
     part: ['Teil', 'Teile', 'part', 'parts', 'pt.', 'pts', 'partie', 'parties', 'part.'],
-    rule: ['règle', 'règles', 'r.', 'rr.', 'rule', 'rules'],
     section: ['Abschnitt', 'Abschnitte', 'Abschn.', '§', '§§', 'section', 'sections', 'sec.', 'secs', 'sect.'],
     'sub-verbo': ['sub verbo', 'sub verbis', 's.&#160;v.', 's.&#160;vv.', 's.v.', 's.vv.'],
-    supplement: ['supp.', 'supps.', 'supplement', 'supplements'],
-    table: ['tableau', 'tableaux', 'tab.', 'tbl.', 'tbls.', 'table', 'tables'],
-    timestamp: [],
-    'title-locator': ['titre', 'titres', 'tit.', 'titt.', 'title', 'titles'],
     verse: ['Vers', 'Verse', 'V.', 'verse', 'verses', 'v.', 'vv.', 'verset', 'versets'],
     volume: ['Band', 'Bände', 'Bd.', 'Bde.', 'volume', 'volumes', 'vol.', 'vols.']
 };
@@ -3411,7 +3402,8 @@ function parseCitationSuffix(suffix) {
     const locatorText = parsed.locator;
     if (locatorText === undefined)
         throw new Error('Citation locator text is unavailable');
-    const numeric = (_a = /^[0-9]+(?:[.\-–][0-9]+)*/.exec(locatorText)) === null || _a === void 0 ? void 0 : _a[0];
+    // The whole word with the number, as Pandoc's `pLocatorWordIntegrated`: "10A", "2.1(b)".
+    const numeric = (_a = /^[0-9][\p{L}\p{N}()]*(?:[.\-–]+[\p{L}\p{N}()]+)*/u.exec(locatorText)) === null || _a === void 0 ? void 0 : _a[0];
     const roman = startsWithRomanNumeralLocator(locatorText) ? (_b = /^[CDILMVX]+(?:-[CDILMVX]+)*/i.exec(locatorText)) === null || _b === void 0 ? void 0 : _b[0] : undefined;
     const locator = numeric !== null && numeric !== void 0 ? numeric : roman;
     if (locator === undefined)
