@@ -52,9 +52,13 @@ export interface ToCEntry {
 export function tocOf(doc: Text, headings: readonly DocumentHeading[]): ToCEntry[] {
   const counters: number[] = [];
   return headings.map(({ from, text, level, id }) => {
-    while (counters.length < level) counters.push(0);
+    while (counters.length < level) {
+      counters.push(0);
+    }
     counters[level - 1]++;
-    for (let i = level; i < counters.length; i++) counters[i] = 0;
+    for (let i = level; i < counters.length; i++) {
+      counters[i] = 0;
+    }
     return {
       line: doc.lineAt(from).number,
       pos: from,

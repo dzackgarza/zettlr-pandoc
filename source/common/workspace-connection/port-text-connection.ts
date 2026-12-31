@@ -39,8 +39,7 @@ export class PortTextReader extends AbstractMessageReader implements MessageRead
     return Disposable.create(
       this.end.onMessage((data) => {
         if (typeof data === "string") {
-          const message: Message = JSON.parse(data);
-          callback(message);
+          callback(JSON.parse(data) as Message);
         }
       }),
     );
