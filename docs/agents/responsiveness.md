@@ -153,6 +153,25 @@ each block costs little.
     the start of the document again; now it says how far it took over the tree
     before (`patches/@lezer%2Fcommon@1.5.7.patch`). *Proof.*
     `test/parse-that-is-stopped.spec.ts` (#270).
+  - A key waits for the parse of the text in the window, and no further. One
+    line can give all the text around it another meaning: without its
+    `\begin{tikzcd}`, or without the `\end{tikzcd}` of the figure before it,
+    pages of source of a figure are headings and formulas again. Vim reads what
+    its window shows, and so does a key here: the text after the window belongs
+    to the key only if its blocks are those of the tree before, which costs
+    nothing. The slice of a key holds for the languages nested in the text too,
+    not only for the blocks. What is left is work of the parse worker, which
+    goes on by one window at a time and gives each of them to the view, so a key
+    that comes in between finds the work done. Until then the view keeps what it
+    drew. CodeMirror gave a key the slice for the blocks alone, and then ended
+    the nested parses of all of them with no limit, also those that the worker
+    had begun (`patches/@codemirror%2Flanguage@6.12.4.patch`). *Proof.*
+    `test/parse-of-the-window.spec.ts` (#270).
+  - No plugin parses text again to learn what the tree of the editor says. The
+    check for a renamed label read the div around the caret with a parser of its
+    own, twice for each key, and a div can hold the rest of the document
+    (`plugins/reference-key-edit-prompt.ts` reads the attribute lists in the
+    tree, #270).
   - `incrementalNodeDecorations` decorates again only the blocks that the
     parser made again and the ranges that the source names
     ([Shared Markdown editor](shared-markdown-editor.md)).

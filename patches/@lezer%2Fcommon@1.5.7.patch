@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 87ec8c59406a9968ffb9b042de0c40a84e5b571b..1d7163eb9a44ab5545597fe57784c8566fee13ef 100644
+index 87ec8c59406a9968ffb9b042de0c40a84e5b571b..49dde2a4b789543de7ae44684dab1a594648937b 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -1891,8 +1891,13 @@ class MixedParse {
@@ -18,8 +18,17 @@ index 87ec8c59406a9968ffb9b042de0c40a84e5b571b..1d7163eb9a44ab5545597fe57784c856
          let pos = this.input.length;
          if (this.scan) {
              // Everything before the walk's position has been looked at, except
+@@ -1907,6 +1912,8 @@ class MixedParse {
+         }
+         return pos;
+     }
++    // Whether the base parse is over, and only nested parses are left.
++    get nesting() { return !this.baseParse; }
+     stopAt(pos) {
+         this.stoppedAt = pos;
+         if (this.baseParse)
 diff --git a/dist/index.js b/dist/index.js
-index 17ab5268e8b28581d74d51ac73fa50e1e1b0f014..358e2153fea9efb75b764f118c53f096d9d632ea 100644
+index 17ab5268e8b28581d74d51ac73fa50e1e1b0f014..39bead03097768eb9f4df08d5d065eb54bc80b94 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -1889,8 +1889,13 @@ class MixedParse {
@@ -38,3 +47,12 @@ index 17ab5268e8b28581d74d51ac73fa50e1e1b0f014..358e2153fea9efb75b764f118c53f096
          let pos = this.input.length;
          if (this.scan) {
              // Everything before the walk's position has been looked at, except
+@@ -1905,6 +1910,8 @@ class MixedParse {
+         }
+         return pos;
+     }
++    // Whether the base parse is over, and only nested parses are left.
++    get nesting() { return !this.baseParse; }
+     stopAt(pos) {
+         this.stoppedAt = pos;
+         if (this.baseParse)

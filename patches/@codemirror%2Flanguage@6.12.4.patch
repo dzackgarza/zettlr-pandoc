@@ -1,0 +1,238 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 68d14f396f563ca15f51a55eec3c943b64ca14c0..2dc006bad5ff9d309e8a458d81bdc0e050c6b15a 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -351,8 +351,11 @@ class ParseContext {
+         }
+         return this.withContext(() => {
+             var _a;
++            let half = Infinity, endTime = Infinity;
+             if (typeof until == "number") {
+-                let endTime = Date.now() + until;
++                let start = Date.now();
++                endTime = start + until;
++                half = start + until / 2;
+                 until = () => Date.now() > endTime;
+             }
+             if (!this.parse)
+@@ -367,17 +370,39 @@ class ParseContext {
+                     this.treeLen = (_a = this.parse.stoppedAt) !== null && _a !== void 0 ? _a : this.state.doc.length;
+                     this.tree = done;
+                     this.parse = null;
++                    half = (Date.now() + endTime) / 2;
+                     if (this.treeLen < (upto !== null && upto !== void 0 ? upto : this.state.doc.length))
+                         this.parse = this.startParse();
+                     else
+                         return true;
+                 }
++                // The parses nested in the text that was read are part of the
++                // slice. Without this, a slice that ends while the blocks are
++                // read leaves all of them to `takeTree`, which has no end.
++                if (this.parse.nesting === false && Date.now() > half) {
++                    let pos = this.parse.parsedPos;
++                    if (pos > this.treeLen) {
++                        if (this.parse.stoppedAt == null || this.parse.stoppedAt > pos)
++                            this.parse.stopAt(pos);
++                        half = Infinity;
++                    }
++                }
+                 if (until())
+                     return false;
+             }
+         });
+     }
+     /**
++    The end of the next piece to parse: as much text again as the
++    viewport holds. Each piece ends with a complete tree, so that a key
++    that comes in between does not wait for more than one, and leaves
++    the pieces before it done. @internal
++    */
++    nextPiece(upto) {
++        let { from, to } = this.viewport;
++        return Math.min(upto, this.treeLen + Math.max(3000 /* Work.InitViewport */, to - from));
++    }
++    /**
+     @internal
+     */
+     takeTree() {
+@@ -535,8 +560,16 @@ class LanguageState {
+         // state updates with parse work beyond the viewport.
+         let upto = this.context.treeLen == tr.startState.doc.length ? undefined
+             : Math.max(tr.changes.mapPos(this.context.treeLen), newCx.viewport.to);
+-        if (!newCx.work(20 /* Work.Apply */, upto))
++        // The text in the viewport comes first. The text after it is part of
++        // the update only when it is done in the same slice, as it is when
++        // its blocks are those of the tree before. When the change gave it
++        // another meaning, the parse worker goes on with it.
++        let start = Date.now(), end = upto == null ? tr.state.doc.length : upto;
++        let shown = Math.min(newCx.viewport.to, end);
++        if (!newCx.work(20 /* Work.Apply */, shown))
+             newCx.takeTree();
++        else if (shown < end && !newCx.work(20 /* Work.Apply */ - (Date.now() - start), end))
++            newCx.parse = null;
+         return new LanguageState(newCx);
+     }
+     static init(state) {
+@@ -614,18 +647,34 @@ const parseWorker = view.ViewPlugin.fromClass(class ParseWorker {
+         if (field.tree == field.context.tree && field.context.isDone(vpTo + 100000 /* Work.MaxParseAhead */))
+             return;
+         let endTime = Date.now() + Math.min(this.chunkBudget, 100 /* Work.Slice */, deadline && !isInputPending ? Math.max(25 /* Work.MinSlice */, deadline.timeRemaining() - 5) : 1e9);
+-        let viewportFirst = field.context.treeLen < vpTo && state.doc.length > vpTo + 1000;
+-        let done = field.context.work(() => {
+-            return isInputPending && isInputPending() || Date.now() > endTime;
+-        }, vpTo + (viewportFirst ? 0 : 100000 /* Work.MaxParseAhead */));
++        let until = () => isInputPending && isInputPending() || Date.now() > endTime;
++        let upto = Math.min(state.doc.length, vpTo + 100000 /* Work.MaxParseAhead */);
++        // From the viewport on, each piece goes to the view when it is done, so
++        // that neither a key nor one update has to show all of them at once.
++        let cx = field.context, done = false;
++        for (;;) {
++            let to = cx.nextPiece(upto);
++            if (!cx.work(until, to))
++                break;
++            done = to >= upto;
++            if (done || to >= vpTo) {
++                this.show(cx);
++                cx = this.view.state.field(Language.state).context;
++            }
++            if (done || until())
++                break;
++        }
+         this.chunkBudget -= Date.now() - now;
+-        if (done || this.chunkBudget <= 0) {
+-            field.context.takeTree();
+-            this.view.dispatch({ effects: Language.setState.of(new LanguageState(field.context)) });
++        if (!done && this.chunkBudget <= 0) {
++            cx.takeTree();
++            this.show(cx);
+         }
+-        if (this.chunkBudget > 0 && !(done && !viewportFirst))
++        if (this.chunkBudget > 0 && !done)
+             this.scheduleWork();
+-        this.checkAsyncSchedule(field.context);
++        this.checkAsyncSchedule(cx);
++    }
++    show(cx) {
++        this.view.dispatch({ effects: Language.setState.of(new LanguageState(cx)) });
+     }
+     checkAsyncSchedule(cx) {
+         if (cx.scheduleOn) {
+diff --git a/dist/index.js b/dist/index.js
+index 1873fde2b33afaf2e35c88a0098cc46ad167a949..f236f31ceacc29b06d863d43632709a111988f70 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -349,8 +349,11 @@ class ParseContext {
+         }
+         return this.withContext(() => {
+             var _a;
++            let half = Infinity, endTime = Infinity;
+             if (typeof until == "number") {
+-                let endTime = Date.now() + until;
++                let start = Date.now();
++                endTime = start + until;
++                half = start + until / 2;
+                 until = () => Date.now() > endTime;
+             }
+             if (!this.parse)
+@@ -365,17 +368,39 @@ class ParseContext {
+                     this.treeLen = (_a = this.parse.stoppedAt) !== null && _a !== void 0 ? _a : this.state.doc.length;
+                     this.tree = done;
+                     this.parse = null;
++                    half = (Date.now() + endTime) / 2;
+                     if (this.treeLen < (upto !== null && upto !== void 0 ? upto : this.state.doc.length))
+                         this.parse = this.startParse();
+                     else
+                         return true;
+                 }
++                // The parses nested in the text that was read are part of the
++                // slice. Without this, a slice that ends while the blocks are
++                // read leaves all of them to `takeTree`, which has no end.
++                if (this.parse.nesting === false && Date.now() > half) {
++                    let pos = this.parse.parsedPos;
++                    if (pos > this.treeLen) {
++                        if (this.parse.stoppedAt == null || this.parse.stoppedAt > pos)
++                            this.parse.stopAt(pos);
++                        half = Infinity;
++                    }
++                }
+                 if (until())
+                     return false;
+             }
+         });
+     }
+     /**
++    The end of the next piece to parse: as much text again as the
++    viewport holds. Each piece ends with a complete tree, so that a key
++    that comes in between does not wait for more than one, and leaves
++    the pieces before it done. @internal
++    */
++    nextPiece(upto) {
++        let { from, to } = this.viewport;
++        return Math.min(upto, this.treeLen + Math.max(3000 /* Work.InitViewport */, to - from));
++    }
++    /**
+     @internal
+     */
+     takeTree() {
+@@ -533,8 +558,16 @@ class LanguageState {
+         // state updates with parse work beyond the viewport.
+         let upto = this.context.treeLen == tr.startState.doc.length ? undefined
+             : Math.max(tr.changes.mapPos(this.context.treeLen), newCx.viewport.to);
+-        if (!newCx.work(20 /* Work.Apply */, upto))
++        // The text in the viewport comes first. The text after it is part of
++        // the update only when it is done in the same slice, as it is when
++        // its blocks are those of the tree before. When the change gave it
++        // another meaning, the parse worker goes on with it.
++        let start = Date.now(), end = upto == null ? tr.state.doc.length : upto;
++        let shown = Math.min(newCx.viewport.to, end);
++        if (!newCx.work(20 /* Work.Apply */, shown))
+             newCx.takeTree();
++        else if (shown < end && !newCx.work(20 /* Work.Apply */ - (Date.now() - start), end))
++            newCx.parse = null;
+         return new LanguageState(newCx);
+     }
+     static init(state) {
+@@ -612,18 +645,34 @@ const parseWorker = /*@__PURE__*/ViewPlugin.fromClass(class ParseWorker {
+         if (field.tree == field.context.tree && field.context.isDone(vpTo + 100000 /* Work.MaxParseAhead */))
+             return;
+         let endTime = Date.now() + Math.min(this.chunkBudget, 100 /* Work.Slice */, deadline && !isInputPending ? Math.max(25 /* Work.MinSlice */, deadline.timeRemaining() - 5) : 1e9);
+-        let viewportFirst = field.context.treeLen < vpTo && state.doc.length > vpTo + 1000;
+-        let done = field.context.work(() => {
+-            return isInputPending && isInputPending() || Date.now() > endTime;
+-        }, vpTo + (viewportFirst ? 0 : 100000 /* Work.MaxParseAhead */));
++        let until = () => isInputPending && isInputPending() || Date.now() > endTime;
++        let upto = Math.min(state.doc.length, vpTo + 100000 /* Work.MaxParseAhead */);
++        // From the viewport on, each piece goes to the view when it is done, so
++        // that neither a key nor one update has to show all of them at once.
++        let cx = field.context, done = false;
++        for (;;) {
++            let to = cx.nextPiece(upto);
++            if (!cx.work(until, to))
++                break;
++            done = to >= upto;
++            if (done || to >= vpTo) {
++                this.show(cx);
++                cx = this.view.state.field(Language.state).context;
++            }
++            if (done || until())
++                break;
++        }
+         this.chunkBudget -= Date.now() - now;
+-        if (done || this.chunkBudget <= 0) {
+-            field.context.takeTree();
+-            this.view.dispatch({ effects: Language.setState.of(new LanguageState(field.context)) });
++        if (!done && this.chunkBudget <= 0) {
++            cx.takeTree();
++            this.show(cx);
+         }
+-        if (this.chunkBudget > 0 && !(done && !viewportFirst))
++        if (this.chunkBudget > 0 && !done)
+             this.scheduleWork();
+-        this.checkAsyncSchedule(field.context);
++        this.checkAsyncSchedule(cx);
++    }
++    show(cx) {
++        this.view.dispatch({ effects: Language.setState.of(new LanguageState(cx)) });
+     }
+     checkAsyncSchedule(cx) {
+         if (cx.scheduleOn) {
