@@ -12,6 +12,7 @@ import {
   undo,
 } from "@codemirror/commands";
 import { EditorSelection, EditorState, Transaction } from "@codemirror/state";
+import { handleAutocorrectSpace } from "source/common/modules/markdown-editor/commands/autocorrect";
 import { undoHistory } from "source/common/modules/markdown-editor/util/undo-history";
 
 /** An author at an editor: every act comes 100 ms after the last one. */
@@ -74,6 +75,15 @@ describe("One undo", function () {
     assert.equal(author.undo(), "every");
     assert.equal(author.undo(), "");
     assert.equal(author.redo(), "every");
+  });
+
+  it("takes back one word with the space before it, which the space key of the editor adds", function () {
+    const author = new Author()
+      .type("even")
+      .run(handleAutocorrectSpace as never)
+      .type("lattice");
+    assert.equal(author.undo(), "even");
+    assert.equal(author.undo(), "");
   });
 
   it("brings back one deleted word", function () {

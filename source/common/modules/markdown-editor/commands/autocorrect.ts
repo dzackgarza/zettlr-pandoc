@@ -128,7 +128,12 @@ export const handleReplacement: Command = (target: EditorView): boolean => {
 export const handleAutocorrectSpace: Command = (target: EditorView) => {
   // By dispatching the Space transaction first, the replacement
   // appears after it in the undo history, providing better undo UX.
-  target.dispatch(target.state.replaceSelection(" "));
+  target.dispatch(
+    target.state.update(target.state.replaceSelection(" "), {
+      userEvent: "input.type",
+      scrollIntoView: true,
+    }),
+  );
 
   handleReplacement(target);
 
