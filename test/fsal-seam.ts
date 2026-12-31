@@ -83,6 +83,9 @@ export class BootedWorkspace {
   /** The descriptor of each path of the workspace, once it is indexed. */
   async indexed(): Promise<AnyDescriptor[]> {
     await this.index.whenIndexed();
+    // An answer arrives after each message that the index sent before it, so
+    // `tasks` is complete.
+    await this.service.invoke("workspace-index", { command: "find-descriptor", payload: "/" });
     return [...this.index.listedDescriptors()];
   }
 }

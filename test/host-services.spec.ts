@@ -19,6 +19,7 @@ import { configField } from "source/common/modules/markdown-editor/util/configur
 import { zettlrHost } from "source/common/modules/markdown-editor/zettlr-host";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
 import { dismissAllNotifications, notificationEntries } from "source/common/util/show-toast";
+import { provideWindowConfig } from "./window-config-double";
 
 interface RecordedCalls {
   drawn: { equation: string; mode: MathMode }[];
@@ -164,6 +165,7 @@ describe("The services of the editor host", function () {
   });
 
   it("answers each service of the Zettlr host", function () {
+    provideWindowConfig({ appLang: "en-US" });
     assert.equal(zettlrHost.ui.translate("%s of %s documents", 2, "three"), "2 of three documents");
     assert.match(zettlrHost.ui.formatDate(Date.UTC(2026, 0, 15, 12)), /2026|26/u);
     assert.equal(zettlrHost.ui.platform, process.platform);
