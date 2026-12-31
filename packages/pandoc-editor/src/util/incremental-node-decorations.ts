@@ -183,17 +183,20 @@ function drawDocument(source: NodeDecorationSource, state: EditorState): NodeDec
 export function incrementalNodeDecorations(
   source: NodeDecorationSource,
 ): StateField<NodeDecorations> {
-  return StateField.define<NodeDecorations>({
+  const field: StateField<NodeDecorations> = StateField.define<NodeDecorations>({
     create: (state) => drawDocument(source, state),
     update(value, transaction) {
-      const state = transaction.state;
-      if (source.constructsChanged?.(transaction.startState, state) === true) {
+      const { startState, state } = transaction;
+      // The transaction that turns these decorations on has nothing to compare:
+      // the state before it lacks this field and the fields that came with it.
+      const isAdded = startState.field(field, false) === undefined;
+      if (isAdded || source.constructsChanged?.(startState, state) === true) {
         return drawDocument(source, state);
       }
 
       const tree = syntaxTree(state);
       const reach = source.changedReach(transaction);
-      const changedValues = source.changedValues(transaction.startState, state);
+      const changedValues = source.changedValues(startState, state);
       if (
         tree === value.tree &&
         reach.length === 0 &&
@@ -259,4 +262,5 @@ export function incrementalNodeDecorations(
     },
     provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
   });
+  return field;
 }

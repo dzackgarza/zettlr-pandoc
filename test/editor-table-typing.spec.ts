@@ -8,7 +8,7 @@ import "./provision-renderer-window-seams";
 import "source/common/modules/markdown-editor/renderers";
 import { history, undo } from "@codemirror/commands";
 import { forceParsing } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { strict as assert } from "assert";
@@ -61,6 +61,20 @@ describe("A pipe table that the author types", function () {
     const from = text().indexOf(needle);
     return head >= from && head <= from + needle.length;
   };
+
+  it("is drawn when the author turns the drawn tables on", function () {
+    const tables = new Compartment();
+    view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({
+        doc: `Before.\n\n${TABLE}\n`,
+        extensions: [markdownParser(), configField, tables.of([])],
+      }),
+    });
+    assert.ok(forceParsing(view, view.state.doc.length, 5000));
+    view.dispatch({ effects: tables.reconfigure(renderTables) });
+    assert.equal(drawn(), 1);
+  });
 
   for (const [name, table] of [
     ["with outer pipes", TABLE],
