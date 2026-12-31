@@ -89,8 +89,12 @@ describe("Completion help link (review A2)", function () {
       assert.strictEqual(panel.firstElementChild?.textContent, label.detail);
       // The panel shows at once, and the excerpt comes with the next answer.
       await new Promise((resolve) => setTimeout(resolve, 0));
+      // It shows its source until it is rendered, which can be the case already
+      // here, so the words before its first formula are compared.
+      const [words] = referenceExcerpt(THEOREMS.definitions[index]).split("$");
+      assert.notEqual(words.trim(), "");
       const shown = panel.querySelector("[data-reference-excerpt]")?.textContent ?? "";
-      assert.ok(shown.startsWith(referenceExcerpt(THEOREMS.definitions[index])), shown);
+      assert.ok(shown.startsWith(words), shown);
     }
   });
 
