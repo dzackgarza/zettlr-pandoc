@@ -37,6 +37,8 @@ export interface FlowmarkLintOptions {
   sourcePath?: string;
   /** JSON-serializable data Flowmark's rules read as lint context. */
   context?: Record<string, unknown>;
+  /** An abort stops the linter; the promise then rejects with the reason. */
+  signal?: AbortSignal;
 }
 
 function severity(value: unknown): value is FlowmarkLintSeverity {
@@ -148,6 +150,7 @@ export async function lintMarkdownText(
       input: text,
       env: options.env,
       timeoutMs: options.timeoutMs,
+      signal: options.signal,
     });
   } finally {
     if (contextDirectory !== undefined) {

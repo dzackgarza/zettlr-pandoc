@@ -134,6 +134,7 @@
     "monaco-editor-core": "0.57.0",
     "nodehun": "^3.0.2",
     "openapi-backend": "^5.21.2",
+    "p-queue": "^10.0.0",
     "picomatch": "^4.0.7",
     "pinia": "^4.0.3",
     "rehype-parse": "^9.0.1",

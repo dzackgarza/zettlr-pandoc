@@ -132,6 +132,8 @@ export interface FlowmarkProcessOptions {
   input?: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs: number;
+  /** An abort stops the process; the promise then rejects with the reason. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -152,6 +154,7 @@ export async function runFlowmarkProcess(
     input: options.input,
     timeLimitMs: options.timeoutMs,
     waitForGroup: false,
+    signal: options.signal,
   });
   switch (outcome.ended) {
     case "exit":
