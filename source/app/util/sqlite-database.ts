@@ -9,8 +9,8 @@
  * License:         GNU GPL v3
  *
  * Description:     The one way in which a process of this application opens
- *                  a SQLite file (`node:sqlite`). Each table has one writer,
- *                  the process that owns its records:
+ *                  a SQLite file (`node:sqlite`). Each table has one writer, the
+ *                  process that owns its records:
  *
  *                  - the collaboration database: the document authority in
  *                    the main process;
@@ -28,13 +28,6 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-
-/**
- * How long a statement waits, in milliseconds, for another process that
- * holds the write lock of the file. The binding does not wait by default: a
- * write that meets one of another process fails at once.
- */
-const LOCK_WAIT_MS = 2000;
 
 /** The file has a schema that only a later version of the application knows. */
 export class SchemaVersionError extends Error {}
@@ -54,10 +47,19 @@ export class SchemaVersionError extends Error {}
  * transaction survives the death of the process, and a loss of power leaves
  * an earlier committed state, never a damaged one. A caller whose commit has
  * to survive a loss of power too asks for that at the transaction.
+ *
+ * `lockWaitMs` is for a file that two processes of the application write:
+ * how long a write waits for the lock of the other. The process does nothing
+ * else during the wait, so a file with one writer has none, and a lock of a
+ * foreign program fails the write at once.
  */
-export function openDatabase(file: string, migrations: readonly string[]): DatabaseSync {
+export function openDatabase(
+  file: string,
+  migrations: readonly string[],
+  options: { lockWaitMs?: number } = {},
+): DatabaseSync {
   mkdirSync(path.dirname(file), { recursive: true });
-  const database = new DatabaseSync(file, { timeout: LOCK_WAIT_MS });
+  const database = new DatabaseSync(file, { timeout: options.lockWaitMs ?? 0 });
   const readVersion = (): number =>
     (database.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
   try {

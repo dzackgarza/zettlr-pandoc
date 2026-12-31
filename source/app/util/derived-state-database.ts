@@ -47,6 +47,12 @@ const MIGRATIONS = [
   `,
 ];
 
+/**
+ * The lint results and the file descriptors can have their writers in two
+ * processes. A transaction of either is a few rows of computed values.
+ */
+const LOCK_WAIT_MS = 500;
+
 // https://www.sqlite.org/rescode.html
 const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
@@ -68,7 +74,7 @@ export function openDerivedState(
 ): DatabaseSync {
   const file = derivedStateFile(userDataDirectory);
   try {
-    return openDatabase(file, MIGRATIONS);
+    return openDatabase(file, MIGRATIONS, { lockWaitMs: LOCK_WAIT_MS });
   } catch (error) {
     if (!cannotBeRead(error)) {
       throw error;
@@ -77,6 +83,6 @@ export function openDerivedState(
     for (const suffix of ["-wal", "-shm", ""]) {
       rmSync(`${file}${suffix}`, { force: true });
     }
-    return openDatabase(file, MIGRATIONS);
+    return openDatabase(file, MIGRATIONS, { lockWaitMs: LOCK_WAIT_MS });
   }
 }
