@@ -7,7 +7,9 @@
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     Maintain the managed Flowmark tool and preserve editable installs.
+ * Description:     Maintain the Flowmark tool. An editable installation stays
+ *                  on its checkout: uv only brings the commands and the
+ *                  dependencies of the tool up to date with that checkout.
  *
  * END HEADER
  */
@@ -31,13 +33,15 @@ export async function updateFlowmark(
 ): Promise<UpdateResult> {
   try {
     const installed = await readFlowmarkInstallation(await locate(), run);
-    if (installed?.editable) return { ok: true, source: "editable" };
+    const editable = installed?.editable === true;
     const result = await run({
       command: "uv",
-      argv: ["tool", "install", "--upgrade", FLOWMARK_SOURCE],
+      argv: editable
+        ? ["tool", "upgrade", "flowmark"]
+        : ["tool", "install", "--upgrade", FLOWMARK_SOURCE],
       timeoutMs: 300_000,
     });
-    return result.ok ? { ok: true, source: "main" } : result;
+    return result.ok ? { ok: true, source: editable ? "editable" : "main" } : result;
   } catch (error) {
     return { ok: false, kind: "flowmark-error", message: String(error) };
   }

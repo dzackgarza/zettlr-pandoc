@@ -55,7 +55,7 @@ export async function bootApplication(): Promise<AppServiceContainer> {
       appServiceContainer.lrt.settleTask(flowmarkTask);
       log.info(
         outcome.source === "editable"
-          ? "[Flowmark] Keeping the editable installation."
+          ? "[Flowmark] The editable installation is up to date with its checkout."
           : "[Flowmark] Up to date with pandoc-flowmark main.",
       );
       askWorkspaceService(appServiceContainer.workspaceService, "document-lint", {
