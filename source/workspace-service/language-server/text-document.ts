@@ -19,7 +19,7 @@
 import { DocInput } from "@codemirror/language";
 import { Text } from "@codemirror/state";
 import { offsetAt } from "@common/language-server/positions";
-import { parserFor, type WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils";
+import { parserFor, type WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
 import {
   type DocumentHeading,
   documentHeadings,
