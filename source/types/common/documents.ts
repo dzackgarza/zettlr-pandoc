@@ -128,6 +128,10 @@ export type SaveRefusalReason =
   | "disk-unreadable"
   // The provider holds no text of the document. Nothing was written.
   | "not-loaded"
+  // The provider has no history from the version of the editor on, so it
+  // cannot apply the edits of the editor. Nothing was written, and the editor
+  // loads the document again.
+  | "session-lost"
   // The disk write itself failed (permissions, a full disk, a removed
   // directory). The buffer keeps the text, and the document stays modified.
   | "write-failed"
@@ -222,4 +226,18 @@ export type SerializedChanges = readonly (number | readonly (number | string)[])
 export interface SerializedUpdate {
   changes: SerializedChanges;
   clientID: string;
+}
+
+/**
+ * The edits of one editor that the document authority has not confirmed to it:
+ * the message of a push in the CodeMirror collaboration protocol. A request
+ * that acts on the text the author sees (a save, a rename preview, a close)
+ * holds them too, because the author can ask for it before a push is answered.
+ */
+export interface EditorEdits {
+  filePath: string;
+  /** The version up to which the editor has the updates of the authority. */
+  version: number;
+  /** Each update of the editor after that version. */
+  updates: SerializedUpdate[];
 }

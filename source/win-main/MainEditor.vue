@@ -120,6 +120,7 @@ import {
 } from "@common/modules/markdown-editor/plugins/create-reference-label";
 import type { ReferenceKeyEditPromptIntent } from "@common/modules/markdown-editor/plugins/reference-key-edit-prompt";
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
+import { unconfirmedEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import {
   selectNextReviewChunk,
   selectPreviousReviewChunk,
@@ -132,7 +133,6 @@ import {
 import { type EditorWindowConfiguration } from "@common/modules/markdown-editor/util/configuration";
 import { documentAuthorityIPCAPI } from "@common/modules/markdown-editor/util/ipc-api";
 import { saveBuffer } from "@common/modules/markdown-editor/util/save-buffer";
-import { whenAuthoritySynced } from "@common/modules/markdown-editor/util/when-authority-synced";
 import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
@@ -566,17 +566,14 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, command) => {
       return; // The save is for another editor
     }
     const editor = currentEditor;
-    // saveBuffer waits until the document authority holds the whole buffer:
-    // the on-disk write goes through the authority.
     const doSave = (): void => {
-      void saveBuffer(() => editor.instance.state, props.file.path);
+      void saveBuffer(editor.instance, props.file.path);
     };
 
     // Format-on-save (issue #26): when enabled for a Markdown file, run flowmark
     // over the buffer first. The format is a single undo step, so one undo
-    // reverts an unwanted auto-format. saveBuffer then waits for the format's
-    // collab update to reach the authority, so the write sees the formatted
-    // bytes; when it cannot, it refuses the save and says so.
+    // reverts an unwanted auto-format. The save then holds the format with the
+    // other edits of the buffer, so the file gets the formatted bytes.
     //
     // A formatter that reports a typed failure (flowmark absent, bad exit) left
     // the buffer untouched, surfaceFormatResult tells the author why, and the
@@ -1821,16 +1818,17 @@ async function runWorkspaceRename(intent: ReferenceKeyEditPromptIntent): Promise
   view.dispatch({
     changes: { from: intent.range.from, to: intent.range.to, insert: "#" + intent.oldKey },
   });
-  // The preview reads the text of the document authority: it must hold
-  // the withdrawal.
-  const preview: IssuedReferenceRenamePreview = await whenAuthoritySynced(() => view.state)
-    .then(
-      async () =>
-        await ipcRenderer.invoke("application", {
-          command: "preview-reference-rename",
-          payload: { oldKey: intent.oldKey, newKey: intent.newKey },
-        }),
-    )
+  // The preview reads the text of the document authority, so the request
+  // holds the withdrawal.
+  const preview: IssuedReferenceRenamePreview = await ipcRenderer
+    .invoke("application", {
+      command: "preview-reference-rename",
+      payload: {
+        oldKey: intent.oldKey,
+        newKey: intent.newKey,
+        edits: unconfirmedEdits(view.state, props.file.path),
+      },
+    })
     .catch((error: Error) => {
       restoreAuthoredKey(view, intent);
       throw error;

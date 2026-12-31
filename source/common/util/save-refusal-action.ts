@@ -98,6 +98,7 @@ export function saveRefusalActions(filePath: string, refusal: SaveRefusal): Toas
     case "review-not-persisted":
       return [saveCopyAction(filePath)];
     case "not-loaded":
+    case "session-lost":
     case "saved-not-refreshed":
     case "discard-failed":
       return [];

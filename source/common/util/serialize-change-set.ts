@@ -19,8 +19,9 @@
  * END HEADER
  */
 
-import type { ChangeSet } from "@codemirror/state";
-import type { SerializedChanges } from "@dts/common/documents";
+import type { Update } from "@codemirror/collab";
+import { ChangeSet } from "@codemirror/state";
+import type { SerializedChanges, SerializedUpdate } from "@dts/common/documents";
 
 /**
  * A ChangeSet's JSON form is an array whose entries are either a number (a
@@ -65,4 +66,14 @@ export default function serializeChangeSet(changes: ChangeSet): SerializedChange
     );
   }
   return json;
+}
+
+/** An update in the form that crosses IPC and that the authority keeps. */
+export function serializeUpdate(update: Update): SerializedUpdate {
+  return { clientID: update.clientID, changes: serializeChangeSet(update.changes) };
+}
+
+/** The update that `serializeUpdate` serialized. */
+export function deserializeUpdate(update: SerializedUpdate): Update {
+  return { clientID: update.clientID, changes: ChangeSet.fromJSON(update.changes) };
 }

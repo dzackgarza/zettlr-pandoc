@@ -15,6 +15,7 @@
  * END HEADER
  */
 
+import { rebaseUpdates, type Update } from "@codemirror/collab";
 import { ChangeSet, Text } from "@codemirror/state";
 import { trans } from "@common/i18n-main";
 import PersistentDataContainer from "@common/modules/persistent-data-container";
@@ -23,7 +24,10 @@ import { countAll } from "@common/util/counter";
 import errorToString from "@common/util/error-to-string";
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
 import isFile from "@common/util/is-file";
-import serializeChangeSet from "@common/util/serialize-change-set";
+import serializeChangeSet, {
+  deserializeUpdate,
+  serializeUpdate,
+} from "@common/util/serialize-change-set";
 import type {
   AgentErrorCode,
   AgentEvent,
@@ -44,6 +48,7 @@ import {
   type BranchNodeJSON,
   DocumentType,
   DP_EVENTS,
+  type EditorEdits,
   FILE_REMOVED_KEPT_CHANNEL,
   type FileRemovedKeptBroadcast,
   type LeafNodeJSON,
@@ -391,11 +396,7 @@ export type DocumentAuthorityIPCContract = {
   };
   "push-updates": {
     request: {
-      payload: {
-        filePath: string;
-        version: number;
-        updates: SerializedUpdate[];
-      };
+      payload: EditorEdits;
     };
     response: boolean;
   };
@@ -566,11 +567,6 @@ export type DocumentManagerIPCContract = {
 
 export type DocumentManagerIPCAPI = IPCMessage<DocumentManagerIPCContract>;
 
-/** The document to save. */
-export interface SaveFileInput {
-  path: string;
-}
-
 /** One chunk decision, fenced on the generation and working text it was formed against. */
 export type ReviewDecisionInput = {
   reviewId: string;
@@ -680,7 +676,7 @@ export interface ReviewRecoveryIpcInput {
 }
 
 export type DocumentIpcHandlers = {
-  "documents:save-file": (input: SaveFileInput) => SaveFileResult;
+  "documents:save-file": (edits: EditorEdits) => SaveFileResult;
   "documents:decide-review-chunk": (
     input: ReviewDecisionInput,
   ) => ChunkDecisionResponse | ReviewFailure;
@@ -986,8 +982,7 @@ export default class DocumentManager
     handleInvokeChannel("documents-authority", {
       "pull-updates": async (_event, { payload }) =>
         await this.pullUpdates(payload.filePath, payload.version),
-      "push-updates": async (_event, { payload }) =>
-        await this.pushUpdates(payload.filePath, payload.version, payload.updates),
+      "push-updates": async (_event, { payload }) => await this.pushUpdates(payload),
       "get-document": async (_event, { payload }) =>
         await this._reviewApplication.withDocumentLock(
           this.ensureDocumentId(payload.filePath),
@@ -999,8 +994,8 @@ export default class DocumentManager
     // one is a single typed handler, so the payload and the response are the
     // handler's own signature rather than a branch of a multiplexer.
     const operations = new IpcListener<DocumentIpcHandlers>();
-    operations.handle("documents:save-file", async (_event, input) => {
-      return await this.saveFile(input.path);
+    operations.handle("documents:save-file", async (_event, edits) => {
+      return await this.saveEditorText(edits);
     });
     operations.handle("documents:decide-review-chunk", async (_event, input) => {
       const { reviewId, chunkId, decision, ...precondition } = input;
@@ -1992,7 +1987,9 @@ export default class DocumentManager
   }
 
   /**
-   * Accept an editor's collab updates into the authority buffer.
+   * Accept an editor's collab updates into the authority buffer. Answers
+   * whether the document holds them now; false means that the session of the
+   * editor is lost (`pushUpdatesLocked`).
    *
    * While a review is open this is a STAGED commit: the incoming changes are
    * applied to a local candidate, suggestion anchors are mapped through the
@@ -2004,15 +2001,37 @@ export default class DocumentManager
    * That is what makes an acknowledgment mean something: a `true` answer here
    * says the reviewed buffer is already on disk, not that it will be.
    */
-  private async pushUpdates(
-    filePath: string,
-    clientVersion: number,
-    clientUpdates: SerializedUpdate[],
-  ): Promise<boolean> {
-    this._lastEditorInputAt = Date.now();
+  private async pushUpdates(edits: EditorEdits): Promise<boolean> {
+    this._noteEditorInput(edits);
     return this._reviewApplication.withDocumentLock(
-      this.ensureDocumentId(filePath),
-      async () => await this.pushUpdatesLocked(filePath, clientVersion, clientUpdates),
+      this.ensureDocumentId(edits.filePath),
+      async () => await this.pushUpdatesLocked(edits),
+    );
+  }
+
+  /**
+   * Takes the edits that a window sent with a command that acts on the text
+   * the author sees. The command runs after this resolves.
+   *
+   * @throws {Error} If the document cannot take the edits. The command would
+   *                 act on other text than the author sees, so it must not run.
+   */
+  public async takeEditorEdits(edits: EditorEdits): Promise<void> {
+    if (!(await this.pushUpdates(edits))) {
+      throw new Error(this._sessionLostMessage(edits.filePath));
+    }
+  }
+
+  private _noteEditorInput(edits: EditorEdits): void {
+    if (edits.updates.length > 0) {
+      this._lastEditorInputAt = Date.now();
+    }
+  }
+
+  private _sessionLostMessage(filePath: string): string {
+    return trans(
+      "The editor lost its connection to the document %s, so the document could not take the last changes of the editor. The editor loads the document again.",
+      path.basename(filePath),
     );
   }
 
@@ -2025,19 +2044,65 @@ export default class DocumentManager
     return this._lastEditorInputAt;
   }
 
-  private async pushUpdatesLocked(
-    filePath: string,
-    clientVersion: number,
-    clientUpdates: SerializedUpdate[],
-  ): Promise<boolean> {
-    // clientUpdates must be produced via "toJSON"
+  /**
+   * The authority of the CodeMirror collaboration protocol
+   * (https://codemirror.net/examples/collab/). An editor sends its confirmed
+   * version and each update that it has not seen confirmed. When the document
+   * has later updates, `rebaseUpdates` moves the updates of the editor over
+   * them and drops those that the document took before. The same updates can
+   * therefore arrive two times, in a push and in a save, in either order.
+   *
+   * The caller holds the lock of the document.
+   *
+   * @return {Promise<boolean>} False when the document has no history from the
+   *                            version of the editor on. The editor must load
+   *                            the document again.
+   */
+  private async pushUpdatesLocked({
+    filePath,
+    version: clientVersion,
+    updates: clientUpdates,
+  }: EditorEdits): Promise<boolean> {
     const doc = this.documents.find((doc) => doc.filePath === filePath);
     if (doc === undefined) {
+      if (!this._pathsShownInPanes().has(filePath)) {
+        // The last pane of the document closed, and the author answered for
+        // its unsaved text. The editor of that pane sends its updates as it
+        // goes, and no document is there to take them.
+        return false;
+      }
       throw new Error(`Could not receive updates for file ${filePath}: Not found.`);
     }
 
-    if (clientVersion !== doc.currentVersion) {
+    if (clientVersion < doc.minimumVersion || clientVersion > doc.currentVersion) {
       return false;
+    }
+
+    // The candidate document: everything the updates produce, computed
+    // without touching the authority's own state.
+    let candidateText = doc.document;
+    let candidateChanges = ChangeSet.empty(doc.document.length);
+    let updates: readonly Update[];
+    try {
+      updates = rebaseUpdates(
+        clientUpdates.map(deserializeUpdate),
+        doc.updates.slice(clientVersion - doc.minimumVersion).map(deserializeUpdate),
+      );
+      for (const { changes } of updates) {
+        candidateText = changes.apply(candidateText);
+        candidateChanges = candidateChanges.compose(changes);
+      }
+    } catch (err: unknown) {
+      dialog.showErrorBox(
+        "Document out of sync",
+        `Your modifications could not be applied to the document in memory.
+This means that saving might fail. Please report this bug to us, copy the
+current contents from the editor somewhere else, and restart the application.`,
+      );
+      throw err;
+    }
+    if (updates.length === 0) {
+      return true; // The document took each of them before
     }
 
     // Before applying any updates, we have to clear any potential timeout so
@@ -2046,26 +2111,7 @@ export default class DocumentManager
     // anymore.
     clearTimeout(doc.saveTimeout);
 
-    // The candidate document: everything the updates produce, computed
-    // without touching the authority's own state.
-    let candidateText = doc.document;
-    let candidateChanges = ChangeSet.empty(doc.document.length);
-    for (const update of clientUpdates) {
-      try {
-        const changes = ChangeSet.fromJSON(update.changes);
-        candidateText = changes.apply(candidateText);
-        candidateChanges = candidateChanges.compose(changes);
-      } catch (err: unknown) {
-        dialog.showErrorBox(
-          "Document out of sync",
-          `Your modifications could not be applied to the document in memory.
-This means that saving might fail. Please report this bug to us, copy the
-current contents from the editor somewhere else, and restart the application.`,
-        );
-        throw err;
-      }
-    }
-    const candidateUpdates = [...doc.updates, ...clientUpdates];
+    const candidateUpdates = [...doc.updates, ...updates.map(serializeUpdate)];
     let candidateMinimumVersion = doc.minimumVersion;
     let candidateVersion = candidateMinimumVersion + candidateUpdates.length;
     // People are lazy, and hence there is a non-zero chance that in a few
@@ -2081,15 +2127,20 @@ current contents from the editor somewhere else, and restart the application.`,
       // TODO: Broadcast a message so that all editor instances can reload the
       // document.
     }
-    // Drop all updates that exceed the amount of updates we allow.
-    while (candidateUpdates.length > MAX_VERSION_HISTORY) {
+    // Drop the updates that exceed the amount of updates we allow, but none
+    // that this editor has not received: it confirms its own updates by
+    // getting them back. Without them it had to load the document again and
+    // lost the text that the author typed meanwhile.
+    while (
+      candidateUpdates.length > MAX_VERSION_HISTORY &&
+      candidateMinimumVersion < clientVersion
+    ) {
       candidateUpdates.shift();
       candidateMinimumVersion += 1;
     }
 
     const documentId = this.ensureDocumentId(filePath);
     const reviewed = this._reviewApplication.getReview(documentId) !== undefined;
-    const candidateWorkingText = normalizeText(candidateText.toString());
     const commitDocument = (): void => {
       doc.document = candidateText;
       doc.updates = candidateUpdates;
@@ -2110,7 +2161,7 @@ current contents from the editor somewhere else, and restart the application.`,
     // document with neither is committed at once.
     await this._reviewApplication.applyWorkingTextEditLocked(
       documentId,
-      candidateWorkingText,
+      candidateText,
       candidateChanges,
       commitDocument,
     );
@@ -3961,6 +4012,27 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /**
+   * Save a document as the author sees it in an editor. The request holds the
+   * edits of that editor that the document has not confirmed: the document
+   * takes them as it takes a push, and the file is written under the same
+   * hold of the document lock. No answer to an earlier push is needed.
+   */
+  private async saveEditorText(edits: EditorEdits): Promise<SaveFileResult> {
+    this._noteEditorInput(edits);
+    const { filePath } = edits;
+    return this._reviewApplication.withDocumentLock(this.ensureDocumentId(filePath), async () => {
+      const isLoaded = this.documents.some((doc) => doc.filePath === filePath);
+      if (isLoaded && !(await this.pushUpdatesLocked(edits))) {
+        return {
+          ok: false,
+          refusal: { reason: "session-lost", message: this._sessionLostMessage(filePath) },
+        };
+      }
+      return await this._saveFileLocked(filePath);
+    });
+  }
+
+  /**
    * Writes the text that the application holds of a document to a file that
    * the author chooses. The document keeps its path, its unsaved text and
    * its review. This is the way out for text that a refused save cannot put
@@ -5086,7 +5158,7 @@ current contents from the editor somewhere else, and restart the application.`,
         const nextText = changes.apply(source);
         await this._reviewApplication.applyWorkingTextEditLocked(
           documentId,
-          normalizeText(nextText.toString()),
+          nextText,
           changes,
           () => {
             document.document = nextText;

@@ -25,6 +25,7 @@ import {
   readApplicationMenu,
   shutdown,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 
 const GLOBAL_RULES = ["*scripts*", "*_files/", "references/", "AGENTS.md"];
 
@@ -443,13 +444,7 @@ describe("assembled app: gitignore rules filter the workspace", function () {
     assert.equal(held, "# Index\nHidden but open.");
     // The IPC call that the save-file shortcut makes: CDP key events do not
     // run the main-process menu accelerators.
-    assert.deepEqual(
-      await activePage().evaluate(
-        async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-        documentPath,
-      ),
-      { ok: true },
-    );
+    assert.deepEqual(await saveDocument(activePage(), documentPath), { ok: true });
     assert.equal(await readFile(documentPath, "utf8"), "# Index\nHidden but open.");
     screenshots.set("hidden-document-open.png", await activePage().screenshot());
   });

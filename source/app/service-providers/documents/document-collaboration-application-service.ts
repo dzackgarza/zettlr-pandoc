@@ -578,7 +578,7 @@ export class CollaborationApplicationService {
    */
   public async applyWorkingTextEdit(
     documentId: string,
-    workingText: string,
+    workingText: Text,
     changes: ChangeSet,
     commitDocument: () => void,
   ): Promise<void> {
@@ -598,7 +598,7 @@ export class CollaborationApplicationService {
    */
   public async applyWorkingTextEditLocked(
     documentId: string,
-    workingText: string,
+    workingText: Text,
     changes: ChangeSet,
     commitDocument: () => void,
   ): Promise<void> {
@@ -614,7 +614,7 @@ export class CollaborationApplicationService {
       throw new Error(`Document ${documentId} has collaboration state but is not open`);
     }
 
-    const nextWorkingText = normalizeText(workingText);
+    const nextWorkingText = normalizeText(workingText.toString());
     const reviewPlan =
       review === undefined
         ? undefined

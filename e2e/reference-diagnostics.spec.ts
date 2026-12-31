@@ -35,6 +35,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-reference-diagnostics-e2e-latest");
 
@@ -228,9 +229,6 @@ describe("assembled app: the diagnostics of labels and references (#47)", functi
     // The author saves the document, so the app quits without a prompt.
     // This is the IPC call that the save-file shortcut makes: CDP key
     // events do not reach the shortcut.
-    await activePage.evaluate(
-      async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-      introPath,
-    );
+    await saveDocument(activePage, introPath);
   });
 });

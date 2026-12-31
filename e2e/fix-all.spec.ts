@@ -25,6 +25,7 @@ import {
   shutdown,
 } from "./support/electron-app";
 import { leafIds, openInLeaf } from "./support/panes";
+import { saveDocument } from "./support/save-document";
 
 const INDEX = "Let $sin x = 0$.\n";
 const OTHER = "Then $cos y + sin z = 1$.\n";
@@ -280,10 +281,7 @@ describe("assembled app: Fix All applies the machine-applicable fixes", function
     // so the app quits without a prompt. This is the IPC call that the
     // save-file shortcut makes: CDP key events do not reach the shortcut.
     await chmod(indexPath, 0o600);
-    await editorPage.evaluate(
-      async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-      indexPath,
-    );
+    await saveDocument(editorPage, indexPath);
     await waitForFile(indexPath, "Let $\\sin x = 0$.\n");
 
     assert.equal(refusals, 1, "one refused save shows one message");

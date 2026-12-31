@@ -46,7 +46,7 @@ async function write(cm: CodeMirror, _params: ExParams): Promise<boolean> {
 
   // `:w` is a save request like any other: it goes through the same path as
   // the Save shortcut in MainEditor.
-  return await saveBuffer(() => cm.cm6.state, filePath);
+  return await saveBuffer(cm.cm6, filePath);
 }
 
 /**

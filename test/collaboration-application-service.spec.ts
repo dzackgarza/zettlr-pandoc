@@ -17,6 +17,7 @@
  * END HEADER
  */
 
+import { Text } from "@codemirror/state";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { createPatch } from "diff";
@@ -104,9 +105,14 @@ describe("CollaborationApplicationService", function () {
     // The user types in an untouched paragraph while the review is open.
     const prepared = authority.prepareWorkingTextReplacement(DOCUMENT_ID, typed);
     assert.ok(prepared.change !== undefined);
-    await service.applyWorkingTextEdit(DOCUMENT_ID, typed, prepared.change.changes, () => {
-      authority.commitWorkingTextReplacement(prepared);
-    });
+    await service.applyWorkingTextEdit(
+      DOCUMENT_ID,
+      Text.of(typed.split("\n")),
+      prepared.change.changes,
+      () => {
+        authority.commitWorkingTextReplacement(prepared);
+      },
+    );
 
     assert.equal(
       service.getStatus(DOCUMENT_ID)?.unresolvedChunks,
@@ -159,9 +165,14 @@ describe("CollaborationApplicationService", function () {
 
     const prepared = authority.prepareWorkingTextReplacement(DOCUMENT_ID, typed);
     assert.ok(prepared.change !== undefined);
-    await service.applyWorkingTextEdit(DOCUMENT_ID, typed, prepared.change.changes, () => {
-      authority.commitWorkingTextReplacement(prepared);
-    });
+    await service.applyWorkingTextEdit(
+      DOCUMENT_ID,
+      Text.of(typed.split("\n")),
+      prepared.change.changes,
+      () => {
+        authority.commitWorkingTextReplacement(prepared);
+      },
+    );
 
     const accepted = await service.acceptAllChunks(submitted.reviewId, {
       expectedReviewGeneration: submitted.reviewGeneration,
@@ -472,9 +483,14 @@ describe("CollaborationApplicationService", function () {
 
     const prepared = authority.prepareWorkingTextReplacement(DOCUMENT_ID, edited);
     assert.ok(prepared.change !== undefined);
-    await service.applyWorkingTextEdit(DOCUMENT_ID, edited, prepared.change.changes, () => {
-      authority.commitWorkingTextReplacement(prepared);
-    });
+    await service.applyWorkingTextEdit(
+      DOCUMENT_ID,
+      Text.of(edited.split("\n")),
+      prepared.change.changes,
+      () => {
+        authority.commitWorkingTextReplacement(prepared);
+      },
+    );
 
     const [outstanding] = service.getOutstandingChunks(DOCUMENT_ID) ?? [];
     assert.equal(
@@ -514,9 +530,14 @@ describe("CollaborationApplicationService", function () {
 
     const prepared = authority.prepareWorkingTextReplacement(DOCUMENT_ID, edited);
     assert.ok(prepared.change !== undefined);
-    await service.applyWorkingTextEdit(DOCUMENT_ID, edited, prepared.change.changes, () => {
-      authority.commitWorkingTextReplacement(prepared);
-    });
+    await service.applyWorkingTextEdit(
+      DOCUMENT_ID,
+      Text.of(edited.split("\n")),
+      prepared.change.changes,
+      () => {
+        authority.commitWorkingTextReplacement(prepared);
+      },
+    );
     assert.equal(service.getOutstandingChunks(DOCUMENT_ID)?.[0].workingText, "AGENT ");
 
     const rejected = await service.clearReview(submitted.reviewId, {
@@ -546,9 +567,14 @@ describe("CollaborationApplicationService", function () {
 
     const prepared = authority.prepareWorkingTextReplacement(DOCUMENT_ID, edited);
     assert.ok(prepared.change !== undefined);
-    await service.applyWorkingTextEdit(DOCUMENT_ID, edited, prepared.change.changes, () => {
-      authority.commitWorkingTextReplacement(prepared);
-    });
+    await service.applyWorkingTextEdit(
+      DOCUMENT_ID,
+      Text.of(edited.split("\n")),
+      prepared.change.changes,
+      () => {
+        authority.commitWorkingTextReplacement(prepared);
+      },
+    );
     const [outstanding] = service.getOutstandingChunks(DOCUMENT_ID) ?? [];
     assert.equal(outstanding.workingText, "");
     assert.equal(outstanding.workingSpans.length, 1);
@@ -600,9 +626,14 @@ describe("CollaborationApplicationService", function () {
 
     const prepared = authority.prepareWorkingTextReplacement(DOCUMENT_ID, edited);
     assert.ok(prepared.change !== undefined);
-    await service.applyWorkingTextEdit(DOCUMENT_ID, edited, prepared.change.changes, () => {
-      authority.commitWorkingTextReplacement(prepared);
-    });
+    await service.applyWorkingTextEdit(
+      DOCUMENT_ID,
+      Text.of(edited.split("\n")),
+      prepared.change.changes,
+      () => {
+        authority.commitWorkingTextReplacement(prepared);
+      },
+    );
     const beforeRestart = service.getOutstandingChunks(DOCUMENT_ID);
     assert.ok(beforeRestart !== undefined);
     const first = beforeRestart.find((chunk) => chunk.workingText === "ONE");
@@ -727,9 +758,14 @@ describe("CollaborationApplicationService", function () {
     const edited = "ALPHA\nbeta later\n";
     const prepared = authority.prepareWorkingTextReplacement(DOCUMENT_ID, edited);
     assert.ok(prepared.change !== undefined);
-    await service.applyWorkingTextEdit(DOCUMENT_ID, edited, prepared.change.changes, () => {
-      authority.commitWorkingTextReplacement(prepared);
-    });
+    await service.applyWorkingTextEdit(
+      DOCUMENT_ID,
+      Text.of(edited.split("\n")),
+      prepared.change.changes,
+      () => {
+        authority.commitWorkingTextReplacement(prepared);
+      },
+    );
 
     await service.discardCollaboration(DOCUMENT_ID, DOCUMENT_PATH, proposed);
     assert.equal(
@@ -763,9 +799,14 @@ describe("CollaborationApplicationService", function () {
 
     const prepared = authority.prepareWorkingTextReplacement(DOCUMENT_ID, edited);
     assert.ok(prepared.change !== undefined);
-    await service.applyWorkingTextEdit(DOCUMENT_ID, edited, prepared.change.changes, () => {
-      authority.commitWorkingTextReplacement(prepared);
-    });
+    await service.applyWorkingTextEdit(
+      DOCUMENT_ID,
+      Text.of(edited.split("\n")),
+      prepared.change.changes,
+      () => {
+        authority.commitWorkingTextReplacement(prepared);
+      },
+    );
     assert.equal(authority.readWorkingText(DOCUMENT_ID), edited);
     assert.equal((await service.readSidecar(DOCUMENT_PATH))?.workingText, edited);
 

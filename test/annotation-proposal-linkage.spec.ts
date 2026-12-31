@@ -28,6 +28,7 @@
  * END HEADER
  */
 
+import { Text } from "@codemirror/state";
 import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
@@ -423,7 +424,12 @@ describe("cross-section proposal linkage", function () {
         to: working.length,
         insert: "\nAn ordinary sentence of the owner.",
       });
-      await service.applyWorkingTextEdit(DOCUMENT_ID, edit.nextText, edit.changes, edit.commit);
+      await service.applyWorkingTextEdit(
+        DOCUMENT_ID,
+        Text.of(edit.nextText.split("\n")),
+        edit.changes,
+        edit.commit,
+      );
 
       assert.equal(authority.readWorkingText(DOCUMENT_ID), edit.nextText);
       assert.deepEqual(

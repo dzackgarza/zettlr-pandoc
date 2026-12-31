@@ -259,13 +259,20 @@
   When no editor of the window holds it (the focus is on a message, in the
   file manager or in a sidebar), the save is for the active document of the
   pane that the author used last (`savesThisDocument` in `MainEditor.vue`).
-- **A save writes only text that the document holds.** `saveBuffer` waits
-  until the document authority took each change of the editor
-  (`whenAuthoritySynced`). The wait follows the collab session of its start
-  (the client id): when the editor loads the document again before the
-  authority took the changes, the changes are gone with the old state, and
-  the save is refused with that cause. Proof:
-  `test/editor-authority-sync-guard.spec.ts`.
+- **A save holds the edits of its editor.** The request has the confirmed
+  version of the editor and its unconfirmed updates (`unconfirmedEdits`), as
+  a push has. The document takes them and the file is written under one hold
+  of the document lock (`saveEditorText`), so a save does not wait for a
+  push. The authority follows the CodeMirror collaboration example: it moves
+  updates made at an earlier version over the later ones and drops those
+  that it took before (`rebaseUpdates`), so the same update can arrive in a
+  push and in a save, in either order. An editor confirms its updates only
+  when it pulls them. A version that the document has no history for is a
+  lost session (`session-lost`): nothing is written, and the editor loads
+  the document again. A command of the main process that acts on the text
+  that the author sees takes the same edits first (`takeEditorEdits`).
+  Proof: `test/document-edit-protocol.spec.ts`,
+  `e2e/save-after-typing.spec.ts`.
 - **A refused action of the Annotations view is shown.** An action of the
   view on one document ("Resolve all", "Clear resolved", "Accept all", the
   recovery of a review) that the main process rejects shows the cause with

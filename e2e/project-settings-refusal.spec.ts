@@ -35,6 +35,7 @@ import {
   shutdown,
 } from "./support/electron-app";
 import { findProjectPropertiesPage } from "./support/project-properties";
+import { saveDocument } from "./support/save-document";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-project-settings-refusal-e2e-latest");
 const NOTE = "# Lattices\n\nThe genus of a lattice: see @def\n";
@@ -195,10 +196,7 @@ describe("a refused change of Project settings", function () {
       "@def:genus-of-a-lattice",
       { timeout: 20_000 },
     );
-    const saved = await editorPage.evaluate(
-      async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-      notePath,
-    );
+    const saved = await saveDocument(editorPage, notePath);
     assert.deepEqual(saved, { ok: true }, "the document with the completed reference is saved");
     assert.match(await readFile(notePath, "utf8"), /@def:genus-of-a-lattice/);
   });

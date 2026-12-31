@@ -41,6 +41,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 
 const BASELINE = [
   "# Authority sync",
@@ -785,14 +786,7 @@ describe("a review decision waits for the document authority", function () {
       [],
       "a decision that recovers from a stale snapshot reports no failure",
     );
-    assert.deepEqual(
-      await activePage.evaluate(
-        async (pathInPage: string) =>
-          await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-        activePath,
-      ),
-      { ok: true },
-    );
+    assert.deepEqual(await saveDocument(activePage, activePath), { ok: true });
     assert.equal(
       await readFile(activePath, "utf8"),
       await workingText(activeApi),

@@ -49,6 +49,7 @@ import {
   shutdown,
 } from "./support/electron-app";
 import { pressKey, windowOfPage } from "./support/native-dialog";
+import { saveDocument } from "./support/save-document";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-command-launcher-e2e-latest");
 
@@ -573,10 +574,7 @@ describe("the Ctrl+P command launcher", function () {
       "workspace",
       "index.md",
     );
-    await activePage.evaluate(
-      async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-      indexPath,
-    );
+    await saveDocument(activePage, indexPath);
     const saved = await readFile(indexPath, "utf8");
     assert.equal(
       saved.slice(cursor, cursor + 4),

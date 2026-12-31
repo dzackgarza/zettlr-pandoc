@@ -24,6 +24,7 @@
 import "./document-collaboration-ipc-double";
 import { collab } from "@codemirror/collab";
 import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { strict as assert } from "assert";
 import { createPinia, setActivePinia } from "pinia";
 import { saveBuffer } from "source/common/modules/markdown-editor/util/save-buffer";
@@ -48,9 +49,11 @@ interface Request {
 
 describe("A save or a reload that the window asked for and that did not happen", function () {
   let requests: Request[];
-  const state = EditorState.create({
-    doc: "An even unimodular lattice has a rank that 8 divides.",
-    extensions: [collab({ startVersion: 0 })],
+  const view = new EditorView({
+    state: EditorState.create({
+      doc: "An even unimodular lattice has a rank that 8 divides.",
+      extensions: [collab({ startVersion: 0 })],
+    }),
   });
 
   beforeEach(function () {
@@ -80,7 +83,7 @@ describe("A save or a reload that the window asked for and that did not happen",
       throw new Error(cause);
     });
 
-    assert.equal(await saveBuffer(() => state, FILE), false);
+    assert.equal(await saveBuffer(view, FILE), false);
 
     assert.equal(errors().length, 1, "one error is shown");
     assert.ok(
@@ -93,7 +96,7 @@ describe("A save or a reload that the window asked for and that did not happen",
     const message = "The document changed on disk after this review opened.";
     providerAnswers(async () => ({ ok: false, refusal: { reason: "disk-changed", message } }));
 
-    assert.equal(await saveBuffer(() => state, FILE), false);
+    assert.equal(await saveBuffer(view, FILE), false);
 
     assert.deepEqual(
       errors().map((entry) => entry.message),
@@ -129,7 +132,7 @@ describe("A save or a reload that the window asked for and that did not happen",
     const windowState = useWindowStateStore();
     windowState.distractionFreeMode = "/notes";
 
-    assert.equal(await saveBuffer(() => state, FILE), false);
+    assert.equal(await saveBuffer(view, FILE), false);
     runNotificationAction(errors()[0].id, 1);
 
     assert.deepEqual(
@@ -155,7 +158,7 @@ describe("A save or a reload that the window asked for and that did not happen",
       refusal: { reason: "write-failed", message: "Could not save file lattices.md: EROFS" },
     }));
 
-    assert.equal(await saveBuffer(() => state, FILE), false);
+    assert.equal(await saveBuffer(view, FILE), false);
 
     assert.deepEqual(
       errors().map((entry) => entry.message),
@@ -177,7 +180,7 @@ describe("A save or a reload that the window asked for and that did not happen",
       refusal: { reason: "not-loaded", message: "The application holds no text of lattices.md." },
     }));
 
-    assert.equal(await saveBuffer(() => state, FILE), false);
+    assert.equal(await saveBuffer(view, FILE), false);
 
     assert.deepEqual(
       errors().map((entry) => [entry.message, entry.actions]),

@@ -35,6 +35,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-command-refusal-e2e-latest");
 const CONTENTS = "# Lattices\n\nAn even unimodular lattice has a rank that 8 divides.\n";
@@ -119,14 +120,7 @@ describe("an application command that cannot do its work", function () {
     // The save is the IPC call that the save-file shortcut makes: CDP key
     // events do not run the main-process menu accelerators.
     if (page !== undefined) {
-      assert.deepEqual(
-        await page.evaluate(
-          async (pathInPage) =>
-            await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-          notePath,
-        ),
-        { ok: true },
-      );
+      assert.deepEqual(await saveDocument(page, notePath), { ok: true });
       await page
         .locator(`[role="tab"][data-path="${notePath}"]:not(.modified)`)
         .waitFor({ state: "visible", timeout: 20_000 });

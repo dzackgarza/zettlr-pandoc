@@ -19,6 +19,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 
 // One directory per theme: preserveArtifacts clears its target, so a shared
 // directory would leave only whichever theme tore down last.
@@ -243,11 +244,7 @@ for (const theme of ["light", "dark"] as const) {
       const dirtyPath = await dirtyTab.getAttribute("data-path");
       assert.ok(dirtyPath !== null, "The dirty tab must identify its document");
       assert.deepEqual(
-        await page.evaluate(
-          async ([documentPath]) =>
-            await window.ipc.invoke("documents:save-file", { path: documentPath }),
-          [dirtyPath],
-        ),
+        await saveDocument(page, dirtyPath),
         { ok: true },
         "The dirty fixture document must save before teardown",
       );
@@ -302,11 +299,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.evaluate(() => document.body.classList.replace("darwin", "linux"));
       const dirtyPath = await attributeOf(tab, "data-path");
       assert.deepEqual(
-        await page.evaluate(
-          async ([documentPath]) =>
-            await window.ipc.invoke("documents:save-file", { path: documentPath }),
-          [dirtyPath],
-        ),
+        await saveDocument(page, dirtyPath),
         { ok: true },
         "The dirty fixture document must save before teardown",
       );

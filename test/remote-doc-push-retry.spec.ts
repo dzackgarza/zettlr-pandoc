@@ -29,7 +29,7 @@ import {
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
 import { dismissAllNotifications, notificationEntries } from "source/common/util/show-toast";
-import type { SerializedUpdate } from "source/types/common/documents";
+import type { EditorEdits, SerializedUpdate } from "source/types/common/documents";
 
 const FILE = "/notes/lattices.md";
 const SOURCE = "An even unimodular lattice has a rank that 8 divides.";
@@ -45,11 +45,7 @@ class Authority {
   refusals = 0;
   private waiting: Array<() => void> = [];
 
-  push = async (
-    _filePath: string,
-    version: number,
-    updates: SerializedUpdate[],
-  ): Promise<boolean> => {
+  push = async ({ version, updates }: EditorEdits): Promise<boolean> => {
     if (this.refusing) {
       this.refusals += 1;
       // The cause of a real rejection names the temporary file of that write,

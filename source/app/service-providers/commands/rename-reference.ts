@@ -16,7 +16,7 @@
  *
  *                  CONTRACT (test/reference-rename-atomicity.spec.ts):
  *
- *                  - 'preview-reference-rename' { oldKey, newKey } returns
+ *                  - 'preview-reference-rename' { oldKey, newKey, edits } returns
  *                    the provider's previewRename() result: the previewed
  *                    WorkspaceReferenceEdit with each changed line of each
  *                    document (#6) and the id under which the command keeps
@@ -47,22 +47,26 @@
 
 import { randomUUID } from "node:crypto";
 import { trans } from "@common/i18n-main";
+import type { EditorEdits } from "@dts/common/documents";
 import type {
   CommitRenameOutcome,
   IssuedReferenceRenamePreview,
   UndoRenameOutcome,
 } from "@dts/common/reference-rename";
 import type { WorkspaceReferenceEdit } from "@dzack/pandoc-editor/references/types";
+import type DocumentManager from "@providers/documents";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import ZettlrCommand from "./zettlr-command";
 
-export default class RenameReference extends ZettlrCommand<
-  Pick<AppServiceContainer, "references">
-> {
+interface RenameReferenceServices extends Pick<AppServiceContainer, "references"> {
+  documents: Pick<DocumentManager, "takeEditorEdits">;
+}
+
+export default class RenameReference extends ZettlrCommand<RenameReferenceServices> {
   /** The edit of the last accepted preview, under the id the window got. */
   private _previewed: { id: string; edit: WorkspaceReferenceEdit } | undefined;
 
-  constructor(app: Pick<AppServiceContainer, "references">) {
+  constructor(app: RenameReferenceServices) {
     super(app);
     this._previewed = undefined;
   }
@@ -72,8 +76,18 @@ export default class RenameReference extends ZettlrCommand<
     return await this._app.references.undoRename();
   }
 
-  async preview(arg: { oldKey: string; newKey: string }): Promise<IssuedReferenceRenamePreview> {
+  /**
+   * Previews the rename against the text that the author sees: the document
+   * first takes the edits of the editor that asks, which hold the withdrawal
+   * of the key.
+   */
+  async preview(arg: {
+    oldKey: string;
+    newKey: string;
+    edits: EditorEdits;
+  }): Promise<IssuedReferenceRenamePreview> {
     this._previewed = undefined;
+    await this._app.documents.takeEditorEdits(arg.edits);
     const preview = await this._app.references.previewRename(arg.oldKey, arg.newKey);
     if (preview.status === "rejected") {
       return preview;

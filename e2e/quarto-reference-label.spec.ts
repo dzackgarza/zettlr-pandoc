@@ -36,6 +36,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-quarto-reference-label-e2e-latest");
 const DOCUMENT = [
@@ -68,17 +69,6 @@ async function documentText(page: Page, documentPath: string): Promise<string> {
       payload: target,
     })) as string;
   }, documentPath);
-}
-
-/**
- * Saves the document, so the app quits without a prompt. This is the IPC
- * call of the save shortcut: CDP key events do not reach the shortcut.
- */
-async function saveDocument(page: Page, documentPath: string): Promise<void> {
-  await page.evaluate(
-    async (target) => await window.ipc.invoke("documents:save-file", { path: target }),
-    documentPath,
-  );
 }
 
 /**

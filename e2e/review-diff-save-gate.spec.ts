@@ -35,6 +35,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 
 const ORIGINAL_PHRASE = "A simple normal crossings divisor bounds the fibre.";
 const PROPOSED_PHRASE = "A SNC divisor bounds the fibre.";
@@ -211,21 +212,9 @@ async function clearReviewAndFlush(page: Page, documentPath: string): Promise<vo
     .first()
     .waitFor({ state: "detached", timeout: 20_000 });
   assert.deepEqual(
-    await invokeSave(page, documentPath),
+    await saveDocument(page, documentPath),
     { ok: true },
     "Saving must succeed once the review is cleared.",
-  );
-}
-
-/**
- * The save-file IPC call MainEditor makes, issued from the page context.
- * `window.ipc` is the preload bridge, typed globally in source/global.d.ts.
- */
-function invokeSave(page: Page, documentPath: string): Promise<unknown> {
-  return page.evaluate(
-    async ([documentPathInPage]) =>
-      await window.ipc.invoke("documents:save-file", { path: documentPathInPage }),
-    [documentPath],
   );
 }
 
@@ -410,7 +399,7 @@ describe("saving after accepting a reviewed change", function () {
     // accelerators, so a keypress here saves nothing. This is the same IPC call
     // MainEditor makes, so it covers the provider contract end to end; what it
     // does not cover is MainEditor's own presentation of the result.
-    const saved = await invokeSave(page, activeDocumentPath);
+    const saved = await saveDocument(page, activeDocumentPath);
 
     assert.deepEqual(
       saved,
@@ -514,7 +503,7 @@ describe("saving after accepting a reviewed change", function () {
     screenshots.set("review-note-before-save.png", await page.screenshot());
 
     assert.deepEqual(
-      await invokeSave(page, activeDocumentPath),
+      await saveDocument(page, activeDocumentPath),
       { ok: true },
       "An annotated review must save as-is.",
     );
@@ -587,7 +576,7 @@ describe("saving after accepting a reviewed change", function () {
     const before = await reviewCounts(activeClient, pendingReviewId);
     assert.ok(before.unresolvedChunks > 0, "The pending chunk must be open before the save.");
 
-    const saved = await invokeSave(page, activeDocumentPath);
+    const saved = await saveDocument(page, activeDocumentPath);
     assert.deepEqual(
       saved,
       { ok: true },
@@ -628,7 +617,7 @@ describe("saving after accepting a reviewed change", function () {
     // The fence moved to the saved content, so the document is clean: a fresh
     // save is not refused as external drift and the review survives it too.
     assert.deepEqual(
-      await invokeSave(page, activeDocumentPath),
+      await saveDocument(page, activeDocumentPath),
       { ok: true },
       "A second save of the already-saved pending review must succeed.",
     );

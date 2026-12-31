@@ -31,6 +31,7 @@ import {
   requireInitialized,
   shutdown,
 } from "../support/electron-app";
+import { saveDocument } from "../support/save-document";
 
 const run = promisify(execFile);
 
@@ -172,10 +173,7 @@ describe("editing a diagram in Visual TikZ Editor", function () {
     // The edit is an ordinary change of the document: Save writes it. This
     // is the IPC call that the save-file shortcut makes; CDP key events do
     // not reach the menu accelerator.
-    await editor.evaluate(
-      async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-      documentPath,
-    );
+    await saveDocument(editor, documentPath);
     const deadline = Date.now() + 30_000;
     while (
       (await readFile(documentPath, "utf8")) !== DOCUMENT.replace(SQUARE, EDITED) &&

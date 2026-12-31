@@ -14,22 +14,16 @@
  * END HEADER
  */
 
-import {
-  collab,
-  getSyncedVersion,
-  receiveUpdates,
-  sendableUpdates,
-  type Update,
-} from "@codemirror/collab";
-import { ChangeSet, type Extension, StateEffect } from "@codemirror/state";
+import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from "@codemirror/collab";
+import { type EditorState, type Extension, StateEffect } from "@codemirror/state";
 import { type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 // This plugin implements remote callbacks that keep the editor's document in
 // sync with a central authority
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
-import serializeChangeSet from "@common/util/serialize-change-set";
+import { deserializeUpdate, serializeUpdate } from "@common/util/serialize-change-set";
 import showToast from "@common/util/show-toast";
-import type { SerializedUpdate } from "@dts/common/documents";
+import type { EditorEdits, SerializedUpdate } from "@dts/common/documents";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { configField } from "../util/configuration";
 
@@ -37,11 +31,7 @@ export type PullUpdateCallback = (
   filePath: string,
   version: number,
 ) => Promise<SerializedUpdate[] | false>;
-export type PushUpdateCallback = (
-  filePath: string,
-  version: number,
-  updates: SerializedUpdate[],
-) => Promise<boolean>;
+export type PushUpdateCallback = (edits: EditorEdits) => Promise<boolean>;
 
 /**
  * NOTE: The caller MUST listen for this state effect. If this effect is being
@@ -49,6 +39,20 @@ export type PushUpdateCallback = (
  * and the entire state must be reinitialized.
  */
 export const reloadStateEffect = StateEffect.define<boolean>();
+
+/**
+ * The edits of an editor that the authority has not confirmed to it. A push
+ * sends them, and so does each request to main that acts on the text the
+ * author sees. The authority takes the updates that it does not have yet, so a
+ * request needs no answer to a push that is under way.
+ */
+export function unconfirmedEdits(state: EditorState, filePath: string): EditorEdits {
+  return {
+    filePath,
+    version: getSyncedVersion(state),
+    updates: sendableUpdates(state).map(serializeUpdate),
+  };
+}
 
 /** The time between an answered push and the push of the updates made since. */
 const NEXT_PUSH_DELAY = 100;
@@ -122,18 +126,12 @@ export function hookDocumentAuthority(
           return; // Another push is going on, or the editor is gone
         }
 
-        const updates = sendableUpdates(this.view.state);
-        if (updates.length === 0) {
+        if (sendableUpdates(this.view.state).length === 0) {
           return; // No updates available
         }
 
         this.isCurrentlyPushing = true;
-        const version = getSyncedVersion(this.view.state);
-        const serializedUpdates: SerializedUpdate[] = updates.map((u) => {
-          return { clientID: u.clientID, changes: serializeChangeSet(u.changes) };
-        });
-
-        const delay = await pushUpdates(filePath, version, serializedUpdates).then(
+        const delay = await pushUpdates(unconfirmedEdits(this.view.state, filePath)).then(
           () => {
             this.rejectionShown = false;
             return NEXT_PUSH_DELAY;
@@ -209,14 +207,7 @@ export function hookDocumentAuthority(
 
         try {
           // Deserialize & apply updates
-          const deserializedUpdates = updates.map((u) => {
-            return {
-              clientID: u.clientID,
-              changes: ChangeSet.fromJSON(u.changes),
-            };
-          });
-          const transaction = receiveUpdates(this.view.state, deserializedUpdates);
-          this.view.dispatch(transaction);
+          this.view.dispatch(receiveUpdates(this.view.state, updates.map(deserializeUpdate)));
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           reportError(`Pulling updates for failed (retrying): ${message}`, err);
@@ -234,6 +225,13 @@ export function hookDocumentAuthority(
         // a smooth shutdown of the application)
         this.pluginDestroyed = true;
         clearTimeout(this.scheduledPush);
+        // The state goes with the editor (its tab is hidden) or is replaced (a
+        // reload). No later push sends its updates, so they go now.
+        if (sendableUpdates(this.view.state).length > 0) {
+          pushUpdates(unconfirmedEdits(this.view.state, filePath)).catch((err: Error) => {
+            reportError(`Pushing the last updates of ${filePath} failed: ${err.message}`, err);
+          });
+        }
       }
     },
   );

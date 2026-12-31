@@ -286,7 +286,11 @@ async function setUpScratchWorkspace(
   // The REAL command object CommandProvider dispatches 'application'-channel
   // rename events to, bound to this provider at the exact injection point
   // (this._app.references) — the renderer-reachable production route.
-  const command = new RenameReference({ references: provider });
+  const command = new RenameReference({
+    references: provider,
+    // The editors of this workspace hold no unconfirmed edit.
+    documents: { takeEditorEdits: async () => {} },
+  });
 
   // Halphen_Surfaces.md is OPEN in the document authority (content identical
   // to disk), and the authority reported the load (issue #53). The commit
@@ -341,6 +345,7 @@ describe("Workspace rename commit protocol", function () {
       const preview = await scratch.command.preview({
         oldKey: OLD_KEY,
         newKey: NEW_KEY,
+        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
       });
       const edit = editOf(preview, "command preview-reference-rename");
 
@@ -379,6 +384,7 @@ describe("Workspace rename commit protocol", function () {
       const preview = await scratch.command.preview({
         oldKey: OLD_KEY,
         newKey: NEW_KEY,
+        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
       });
       const edit = editOf(preview, "conflict-path preview");
 
@@ -458,6 +464,7 @@ describe("Workspace rename commit protocol", function () {
       const preview = await scratch.command.preview({
         oldKey: OLD_KEY,
         newKey: NEW_KEY,
+        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
       });
       editOf(preview, "preview of the forged commit");
 
@@ -488,6 +495,7 @@ describe("Workspace rename commit protocol", function () {
       const preview = await scratch.command.preview({
         oldKey: OLD_KEY,
         newKey: NEW_KEY,
+        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
       });
       previewedEdit = editOf(preview, "applied-path preview");
 
@@ -672,6 +680,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
       const preview = await scratch.command.preview({
         oldKey: OLD_KEY,
         newKey: NEW_KEY,
+        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
       });
       const edit = editOf(preview, "rollback-path preview");
 
@@ -739,6 +748,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
       const preview = await scratch.command.preview({
         oldKey: OLD_KEY,
         newKey: NEW_KEY,
+        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
       });
       const edit = editOf(preview, "read-only folder preview");
       // The author may write the file but not create a file beside it, so
@@ -789,6 +799,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
       const preview = await scratch.command.preview({
         oldKey: OLD_KEY,
         newKey: NEW_KEY,
+        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
       });
       const edit = editOf(preview, "authority-failure preview");
 
@@ -855,6 +866,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
         const preview = await scratch.command.preview({
           oldKey: OLD_KEY,
           newKey: NEW_KEY,
+          edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
         });
         const edit = editOf(preview, `${fault} preview`);
 
@@ -902,6 +914,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
       const preview = await scratch.command.preview({
         oldKey: OLD_KEY,
         newKey: NEW_KEY,
+        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
       });
       const edit = editOf(preview, "journal-failure preview");
 
@@ -954,6 +967,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
       const preview = await scratch.command.preview({
         oldKey: OLD_KEY,
         newKey: NEW_KEY,
+        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
       });
 
       // The journal is written; then its folder refuses each write, so the

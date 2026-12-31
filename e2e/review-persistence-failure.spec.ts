@@ -58,6 +58,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-review-persistence-e2e-latest");
 
@@ -468,11 +469,7 @@ describe("a review that cannot be persisted", function () {
     const beforeSidecars = await sidecarBytes(directory);
 
     await breakSidecarWrites(directory);
-    const refused = await activePage.evaluate(
-      async (pathInPage: string) =>
-        await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-      activePath,
-    );
+    const refused = await saveDocument(activePage, activePath);
     assert.ok(
       isRecord(refused) && !refused.ok && isRecord(refused.refusal),
       `the save must refuse with a reason: ${JSON.stringify(refused)}`,
@@ -493,11 +490,7 @@ describe("a review that cannot be persisted", function () {
 
     await allowSidecarWrites(directory);
     assert.deepEqual(
-      await activePage.evaluate(
-        async (pathInPage: string) =>
-          await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-        activePath,
-      ),
+      await saveDocument(activePage, activePath),
       { ok: true },
       "the same save must succeed once the sidecar can be written",
     );
@@ -565,11 +558,7 @@ describe("a review that cannot be persisted", function () {
     await allowSidecarWrites(directory);
     await waitForWorkingText(activeApi, (text) => text.includes("refused-edit"), 30_000);
     assert.deepEqual(
-      await activePage.evaluate(
-        async (pathInPage: string) =>
-          await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-        activePath,
-      ),
+      await saveDocument(activePage, activePath),
       { ok: true },
       "the text typed during the failure is saved",
     );
@@ -650,14 +639,7 @@ describe("a review that cannot be persisted", function () {
       1,
       "the annotated chunk is the only one the editor offers a decision on",
     );
-    assert.deepEqual(
-      await activePage.evaluate(
-        async (pathInPage: string) =>
-          await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-        activePath,
-      ),
-      { ok: true },
-    );
+    assert.deepEqual(await saveDocument(activePage, activePath), { ok: true });
   });
 
   it("leaves the document open when the close cannot persist its review", async function () {

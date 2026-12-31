@@ -13,7 +13,12 @@
  * END HEADER
  */
 
-import { type DocumentType, DP_EVENTS, type SerializedUpdate } from "@dts/common/documents";
+import {
+  type DocumentType,
+  DP_EVENTS,
+  type EditorEdits,
+  type SerializedUpdate,
+} from "@dts/common/documents";
 import { type DocumentAuthorityAPI } from "..";
 
 const ipcRenderer = window.ipc;
@@ -21,10 +26,18 @@ const ipcRenderer = window.ipc;
 async function pullUpdates(filePath: string, version: number): Promise<false | SerializedUpdate[]> {
   // Requests new updates from the authority. It may be that the returned
   // promise pends for minutes or even hours -- until new changes are available.
+  // The authority can take an update between two pulls. Its broadcast has gone
+  // out then, so a pull first asks for the updates since its version.
   // Notice how we're not returning the promise from the IPC channel. The reason
   // is mainly to prevent pollution -- I don't want to try out what happens if
   // a dozen IPC calls are hanging in the air with no resolution in sight.
   return await new Promise((resolve, reject) => {
+    const ask = async (): Promise<false | SerializedUpdate[]> =>
+      await ipcRenderer.invoke("documents-authority", {
+        command: "pull-updates",
+        payload: { filePath, version },
+      });
+
     // Begin listening for the correct event
     const stopListening = ipcRenderer.on("documents-update", (evt, payload) => {
       const { event, context } = payload;
@@ -32,30 +45,31 @@ async function pullUpdates(filePath: string, version: number): Promise<false | S
         return;
       }
 
-      ipcRenderer
-        .invoke("documents-authority", {
-          command: "pull-updates",
-          payload: { filePath, version },
-        })
-        .then((result: false | SerializedUpdate[]) => {
+      ask()
+        .then((result) => {
           // Clean up to not pollute the event listener with millions of callbacks
           stopListening();
           resolve(result);
         })
         .catch((err) => reject(err));
     });
+
+    ask()
+      .then((result) => {
+        if (result === false || result.length > 0) {
+          stopListening();
+          resolve(result);
+        }
+      })
+      .catch((err) => reject(err));
   });
 }
 
-function pushUpdates(
-  filePath: string,
-  version: number,
-  updates: SerializedUpdate[],
-): Promise<boolean> {
+function pushUpdates(edits: EditorEdits): Promise<boolean> {
   // Submits new updates to the authority, returns true if successful
   return ipcRenderer.invoke("documents-authority", {
     command: "push-updates",
-    payload: { filePath, version, updates },
+    payload: edits,
   });
 }
 

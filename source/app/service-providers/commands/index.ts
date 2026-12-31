@@ -11,7 +11,7 @@ import enumDictFiles from "@common/util/enum-dict-files";
 import enumLangFiles from "@common/util/enum-lang-files";
 import type { LinkPreviewResult } from "@common/util/fetch-link-preview";
 import { COMMAND_FAILED_CHANNEL, type CommandFailedBroadcast } from "@dts/common/command-failure";
-import type { DocumentType } from "@dts/common/documents";
+import type { DocumentType, EditorEdits } from "@dts/common/documents";
 import type { FixAllOutcome, FixAllPlan, FixAllRequest } from "@dts/common/fix-all";
 import type { ProjectSettings } from "@dts/common/fsal";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
@@ -315,7 +315,7 @@ export type ApplicationIPCContract = {
     response: FixAllPlan;
   };
   "preview-reference-rename": {
-    request: { payload: { oldKey: string; newKey: string } };
+    request: { payload: { oldKey: string; newKey: string; edits: EditorEdits } };
     response: IssuedReferenceRenamePreview;
   };
   print: {

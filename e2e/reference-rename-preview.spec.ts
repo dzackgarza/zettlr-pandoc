@@ -28,6 +28,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 import { PREVIEW, previewRows, textOnceItIs } from "./support/workspace-edit-preview";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-reference-rename-preview-e2e-latest");
@@ -206,10 +207,7 @@ describe("assembled app: a reference rename shows its edits before it changes a 
     // The author saves the renamed buffer, so the app quits without a
     // prompt. This is the IPC call that the save-file shortcut makes: CDP
     // key events do not reach the shortcut.
-    await activePage.evaluate(
-      async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-      definitionsPath,
-    );
+    await saveDocument(activePage, definitionsPath);
     assert.equal(await textOnceItIs(definitionsPath, buffer), buffer);
   });
 
@@ -245,9 +243,6 @@ describe("assembled app: a reference rename shows its edits before it changes a 
 
     // The open document keeps what the author typed; the author saves it, so
     // the app quits without a prompt.
-    await activePage.evaluate(
-      async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-      definitionsPath,
-    );
+    await saveDocument(activePage, definitionsPath);
   });
 });

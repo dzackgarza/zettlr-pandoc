@@ -131,7 +131,6 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | util/reference-search.ts:48 | Search data of the application overlay (ReferenceSearchView.vue:155). |
 | util/save-buffer.ts:47 | Saving. |
 | util/save-clipboard-image.ts:33 | File import. |
-| util/when-authority-synced.ts:47 | Document authority. |
 | util/word-count.ts:26 | Counts for the status bar. |
 
 ### 1.5 Extensions composed in ME/editor-extension-sets.ts

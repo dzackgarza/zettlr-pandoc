@@ -30,6 +30,7 @@ import {
   shutdown,
   startDeadline,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 
 /** The editor pane: every review control sits inside it, at its chunk or in the review bar. */
 function reviewPane(page: Page): Locator {
@@ -109,13 +110,6 @@ function documentIdOf(payload: unknown): string {
   const document = documents[0];
   assert.ok(isRecord(document) && "documentId" in document);
   return stringField(document, "documentId");
-}
-
-async function invokeSave(page: Page, filePath: string): Promise<unknown> {
-  return page.evaluate(
-    async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-    filePath,
-  );
 }
 
 async function waitForReview(page: Page): Promise<void> {
@@ -431,7 +425,7 @@ describe("review-diff closure contract composite lifecycle", function () {
 
     // The annotated chunk is still outstanding, and the save persists the
     // document as-is with the review — the note included — alongside it.
-    const annotatedSave = await invokeSave(page, documentPath);
+    const annotatedSave = await saveDocument(page, documentPath);
     assert.deepEqual(annotatedSave, { ok: true });
     const mixedExpected = blankProposed.replace("DIFF\n\nDIFF", "DIFF edited\n\nsame");
     assert.equal(await readFile(documentPath, "utf8"), mixedExpected);
@@ -511,7 +505,7 @@ describe("review-diff closure contract composite lifecycle", function () {
     const cards = chunkControls(restartedPage);
     await cards.first().locator(".suggestion-decision.accept").click();
     await cards.first().waitFor({ state: "detached", timeout: 30_000 });
-    const resolvedSave = await invokeSave(restartedPage, documentPath);
+    const resolvedSave = await saveDocument(restartedPage, documentPath);
     assert.ok(isRecord(resolvedSave) && resolvedSave.ok === true);
     assert.equal(await readFile(documentPath, "utf8"), mixedExpected);
 
@@ -535,7 +529,7 @@ describe("review-diff closure contract composite lifecycle", function () {
     await reviewPane(restartedPage).locator(".suggestion-clear").click();
     await chunkControls(restartedPage).first().waitFor({ state: "detached", timeout: 30_000 });
     assert.deepEqual(
-      await invokeSave(restartedPage, documentPath),
+      await saveDocument(restartedPage, documentPath),
       { ok: true },
       "the clear result must be saveable through the ordinary editor",
     );
@@ -559,7 +553,7 @@ describe("review-diff closure contract composite lifecycle", function () {
       ],
     });
     await writeFile(documentPath, finalText.replace("tail", "external disk edit"), "utf8");
-    const refused = await invokeSave(restartedPage, documentPath);
+    const refused = await saveDocument(restartedPage, documentPath);
     assert.ok(isRecord(refused) && refused.ok === false);
     assert.equal((await readFile(documentPath, "utf8")).includes("external disk edit"), true);
     const driftReviewId = stringField(driftReview, "reviewId");

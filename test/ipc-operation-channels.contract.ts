@@ -35,7 +35,7 @@ type InputOf<C extends keyof DocumentIpcHandlers> = Parameters<DocumentIpcHandle
 
 /** The handler's own response type reaches the call site. */
 export async function respondsWithTheHandlerType(): Promise<SaveFileResult> {
-  return await invoke("documents:save-file", { path: "/tmp/a.md" });
+  return await invoke("documents:save-file", { filePath: "/tmp/a.md", version: 0, updates: [] });
 }
 
 /** A valid payload compiles against the typed overload. */
@@ -73,3 +73,6 @@ export const commentCarriesNoHash: InputOf<"documents:add-review-comment"> = {
   // @ts-expect-error A comment fences on the generation alone; there is no working hash.
   expectedWorkingSha256: "0".repeat(64),
 };
+
+// @ts-expect-error A save without the version and the updates of the editor can write older text.
+export const saveWithoutEdits: InputOf<"documents:save-file"> = { filePath: "/tmp/a.md" };

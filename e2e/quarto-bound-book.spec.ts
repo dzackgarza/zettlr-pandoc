@@ -39,6 +39,7 @@ import {
   shutdown,
 } from "./support/electron-app";
 import { leafIds, openInLeaf } from "./support/panes";
+import { saveDocument } from "./support/save-document";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-quarto-bound-book-e2e-latest");
 
@@ -560,13 +561,7 @@ describe("a workspace bound to the manifest in its assembly directory", function
     // The author saves the manifest; the same edit then applies to that text.
     // The save is the IPC call of the save shortcut: CDP key events do not
     // run the main-process menu accelerators.
-    assert.deepEqual(
-      await activePage.evaluate(
-        async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-        manifestPath,
-      ),
-      { ok: true },
-    );
+    assert.deepEqual(await saveDocument(activePage, manifestPath), { ok: true });
     await activePage
       .locator(CHAPTER)
       .filter({ hasText: DISCRIMINANT_FORMS })

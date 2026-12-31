@@ -28,6 +28,7 @@
  * END HEADER
  */
 
+import { Text } from "@codemirror/state";
 import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
@@ -1009,7 +1010,12 @@ describe("the annotation transaction boundary", function () {
     const { service, authority } = harness();
     const annotation = await createOne(service);
     const edit = authority.ownerEdit({ from: 0, to: 0, insert: "Once upon a time. " });
-    await service.applyWorkingTextEdit(DOCUMENT_ID, edit.nextText, edit.changes, edit.commit);
+    await service.applyWorkingTextEdit(
+      DOCUMENT_ID,
+      Text.of(edit.nextText.split("\n")),
+      edit.changes,
+      edit.commit,
+    );
 
     const moved = service.getAnnotations(DOCUMENT_ID).items[0];
     assert.equal(moved.annotationId, annotation.annotationId);
@@ -1032,7 +1038,12 @@ describe("the annotation transaction boundary", function () {
     const { service, authority, sidecarDirectory } = harness();
     await createOne(service);
     const edit = authority.ownerEdit({ from: 0, to: 0, insert: "Once upon a time. " });
-    await service.applyWorkingTextEdit(DOCUMENT_ID, edit.nextText, edit.changes, edit.commit);
+    await service.applyWorkingTextEdit(
+      DOCUMENT_ID,
+      Text.of(edit.nextText.split("\n")),
+      edit.changes,
+      edit.commit,
+    );
 
     const savedSha256 = sha256Text(edit.nextText);
     const preparation = await service.prepareSave(DOCUMENT_ID, savedSha256);
@@ -1174,7 +1185,12 @@ describe("the annotation transaction boundary", function () {
     const { service, authority } = harness();
     const annotation = await createOne(service);
     const edit = authority.ownerEdit({ from: 0, to: 0, insert: "An unsaved thought. " });
-    await service.applyWorkingTextEdit(DOCUMENT_ID, edit.nextText, edit.changes, edit.commit);
+    await service.applyWorkingTextEdit(
+      DOCUMENT_ID,
+      Text.of(edit.nextText.split("\n")),
+      edit.changes,
+      edit.commit,
+    );
 
     await service.discardCollaboration(DOCUMENT_ID, DOCUMENT_PATH, BASELINE);
 

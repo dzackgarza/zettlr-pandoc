@@ -35,6 +35,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-reference-completion-e2e-latest");
 
@@ -282,10 +283,7 @@ describe("assembled app: completions and Project status of references (#47)", fu
     // The completions changed the document; the author saves it, so the app
     // quits without a prompt. This is the IPC call that the save-file
     // shortcut makes: CDP key events do not reach the shortcut.
-    await activePage.evaluate(
-      async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-      notePath,
-    );
+    await saveDocument(activePage, notePath);
     assert.equal(
       await readFile(notePath, "utf8"),
       await editorText(activePage),

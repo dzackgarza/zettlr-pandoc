@@ -49,6 +49,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { saveDocument } from "./support/save-document";
 
 type LintResponse = AgentApiComponents["schemas"]["LintResponse"];
 
@@ -458,10 +459,7 @@ describe("a lint that did not run", function () {
       // A document with unsaved text stops the close of the window with a
       // native prompt. This is the IPC call that the save-file shortcut
       // makes: CDP key events do not reach the accelerators of the menu.
-      const saved = await page.evaluate(
-        async (pathInPage) => await window.ipc.invoke("documents:save-file", { path: pathInPage }),
-        indexPath,
-      );
+      const saved = await saveDocument(page, indexPath);
       assert.deepEqual(saved, { ok: true }, "the edited document is saved");
     });
   });
