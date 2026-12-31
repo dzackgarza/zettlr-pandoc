@@ -29,7 +29,7 @@ import { type LatexInline, type LatexList, latexListOf } from "../util/latex-lis
 import { rawBlockSourceFromNode } from "../util/raw-latex-block";
 import { onlyTexDefinitions } from "../util/tex-commands";
 import { renderBlockWidgets } from "./base-renderer";
-import clickAndSelect from "./click-and-select";
+import clickToEdit from "./click-to-edit";
 
 function sourceOf(state: EditorState, node: SyntaxNodeRef): string {
   return rawBlockSourceFromNode(node.node, (from, to) => state.sliceDoc(from, to));
@@ -129,7 +129,7 @@ class LatexListWidget extends WidgetType {
     const element = document.createElement("div");
     element.className = "raw-tex-list";
     element.append(drawList(this.list, requireEditorHost(view.state), this.definitions));
-    element.addEventListener("mousedown", clickAndSelect(view));
+    element.addEventListener("mousedown", clickToEdit(view));
     return element;
   }
 
@@ -152,7 +152,7 @@ class DefinitionsWidget extends WidgetType {
     element.className = "raw-tex-definitions";
     const label = requireEditorHost(view.state).ui.translate("TeX definitions:");
     element.textContent = `${label} ${this.names}`;
-    element.addEventListener("mousedown", clickAndSelect(view));
+    element.addEventListener("mousedown", clickToEdit(view));
     return element;
   }
 

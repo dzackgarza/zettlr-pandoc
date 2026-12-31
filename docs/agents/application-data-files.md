@@ -2,7 +2,7 @@
 
 - **What they are.** The application keeps its state in files of `userData`:
   `config.json`, `tags.json`, `targets.json`, `stats.json`, `documents.yaml`,
-  `document-places.json` (the place of the author in the last 100 documents)
+  `document-places.json` (the place of the author in the last 100 documents, by line and column)
   and `window_state.yml`. A `PersistentDataContainer`
   (`common/modules/persistent-data-container`) holds each one in memory and
   writes it one second after its last change. Reviews, annotations and
