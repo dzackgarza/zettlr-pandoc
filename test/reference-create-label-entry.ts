@@ -47,7 +47,7 @@
  *   reference-key-edit-prompt.ts:
  *   referenceKeyEditPrompt({ documentPath, onPrompt }): Extension
  * - after the primary selection LEAVES an edited definition-id range whose
- *   key differs from the last snapshot's key, the extension calls onPrompt
+ *   key differs from the key before the edit, the extension calls onPrompt
  *   ONCE with { documentPath, oldKey, newKey, range } where range spans the
  *   post-edit authored id token including its '#' sigil. Declining the
  *   prompt is host behavior (the edit stays; Phase 4 diagnostics already
@@ -56,6 +56,7 @@
 
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import CreateReferenceLabelDialog from "source/win-main/CreateReferenceLabelDialog.vue";
@@ -161,7 +162,7 @@ window.keyEditPromptProbeRun = async (
   const promptIntents: KeyEditPromptIntent[] = [];
 
   const promptKey = promptContext.keys().find((key) => key.includes("reference-key-edit-prompt"));
-  const extensions: Extension[] = [];
+  const extensions: Extension[] = [markdownParser()];
   let extensionFailure: string | null = null;
   if (promptKey === undefined) {
     extensionFailure =
