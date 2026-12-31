@@ -26,8 +26,9 @@
  *
  *                  The edited ids are a state field, so an edit that the
  *                  author has not left yet stays with the state of a hidden
- *                  tab. An edit reads the attribute lists that it touches and
- *                  the blocks that they belong to, never the document (#262).
+ *                  tab. An edit reads the attribute lists that it touches, in
+ *                  the syntax tree of the editor, never the blocks that they
+ *                  belong to (#270) nor the document (#262).
  *
  * END HEADER
  */
@@ -35,9 +36,9 @@
 import { type EditorState, type Extension, StateField, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
-import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { definitionInAttributeList } from "@dzack/pandoc-editor/references/extract-references";
 import type { SourceRange } from "@dzack/pandoc-editor/references/types";
-import type { SyntaxNode } from "@lezer/common";
+import { scanPandocAttributeList } from "@lezer/markdown";
 
 /**
  * The prompt intent emitted when the selection leaves an edited
@@ -84,46 +85,41 @@ interface EditedIds {
 
 const NONE: EditedIds = { edited: [], left: [] };
 
-/**
- * The block that an attribute list belongs to. The source of a block at the
- * top level of the document or of a div is Markdown of its own, without the
- * prefix of a list or a quote.
- */
-function blockOf(node: SyntaxNode): SyntaxNode {
-  let block = node;
-  while (
-    block.parent !== null &&
-    !block.parent.type.isTop &&
-    (block === node || block.parent.name !== "PandocDiv")
-  ) {
-    block = block.parent;
-  }
-  return block;
+/** Whether Pandoc reads all of a text as one attribute list. */
+function isAttributeList(text: string): boolean {
+  const scanned = scanPandocAttributeList(text, 0);
+  return scanned.status === "match" && scanned.value.to === text.length;
 }
 
 /** The definition ids of the attribute lists that touch a range. */
 function definitionIds(state: EditorState, from: number, to: number): DefinitionId[] {
-  const blocks = new Map<number, SyntaxNode>();
+  const ids: DefinitionId[] = [];
   syntaxTree(state).iterate({
     from,
     to,
     enter: ({ name, node }) => {
+      if (name !== "PandocAttribute" && name !== "CodeInfo") {
+        return;
+      }
+      const source = state.sliceDoc(node.from, node.to);
       // The info string of a fenced code block can be an attribute list.
-      if (name === "PandocAttribute" || name === "CodeInfo") {
-        const block = blockOf(node);
-        blocks.set(block.from, block);
+      if (name === "CodeInfo" && !isAttributeList(source)) {
+        return;
+      }
+      const definition = definitionInAttributeList(source, node.parent?.name === "PandocDiv");
+      if (definition !== undefined) {
+        const id = {
+          key: definition.key,
+          from: node.from + definition.range.from,
+          to: node.from + definition.range.to,
+        };
+        if (id.from <= to && id.to >= from) {
+          ids.push(id);
+        }
       }
     },
   });
-  return [...blocks.values()].flatMap((block) =>
-    extractReferences("", state.sliceDoc(block.from, block.to))
-      .definitions.map(({ key, range }) => ({
-        key,
-        from: block.from + range.from,
-        to: block.from + range.to,
-      }))
-      .filter((id) => id.from <= to && id.to >= from),
-  );
+  return ids;
 }
 
 function mapEdits(edited: readonly EditedId[], transaction: Transaction): EditedId[] {

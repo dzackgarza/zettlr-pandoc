@@ -102,6 +102,37 @@ export function locateAttribute(
   };
 }
 
+/** Whether divs of these classes, such as a proof, never are a target. */
+function isUntargetableDiv(classes: readonly string[]): boolean {
+  return classes.some(
+    (name) =>
+      SEMANTIC_DIV_CLASSES[name.toLowerCase()] === "proof" ||
+      Object.hasOwn(language.numberedOnly, name),
+  );
+}
+
+/**
+ * The definition that an attribute list supplies, if it supplies one. The list
+ * and the kind of its owner decide this, not the content of the owner, so an
+ * editor can ask it for one list of a long div.
+ *
+ * @param   {string}   list    The source of the `{…}` list
+ * @param   {boolean}  ofADiv  Whether a fenced div owns the list
+ *
+ * @return  {LocatedAttribute|undefined}  The id, with its range in the list
+ */
+export function definitionInAttributeList(
+  list: string,
+  ofADiv: boolean,
+): LocatedAttribute | undefined {
+  const located = locateAttribute(list, { from: 0, to: list.length });
+  return located === undefined ||
+    referenceFamilyOf(located.key) === undefined ||
+    (ofADiv && isUntargetableDiv(located.classes))
+    ? undefined
+    : located;
+}
+
 /**
  * Returns the alt text of the first image descendant, used as the title of
  * figure definitions.
@@ -514,11 +545,7 @@ export function extractReferencesFromAST(
     // Theorem-like divs define targets through their class registry;
     // proof-like and other non-referenceable div classes never do.
     const classes = located.classes;
-    const isProofLike = classes.some((divClass) => {
-      const lower = divClass.toLowerCase();
-      return SEMANTIC_DIV_CLASSES[lower] === "proof";
-    });
-    if (isProofLike || classes.some((name) => Object.hasOwn(language.numberedOnly, name))) {
+    if (isUntargetableDiv(classes)) {
       return;
     }
 
