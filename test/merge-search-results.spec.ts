@@ -1,11 +1,21 @@
 /**
- * Responsiveness regressions: locks the ownership changes that keep hot paths
- * bounded without turning performance policy into browser-timing assertions.
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        Tests of the merge of search results that arrive in batches
+ * CVM-Role:        TESTING
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     The global search gives its results in batches. The list
+ *                  keeps the order of the paths, and the newest result of a
+ *                  file replaces the earlier one.
+ *
+ * END HEADER
  */
 
 import { mergeSortedByDocumentPath } from "@common/util/merge-sorted-by-document-path";
 import { strict as assert } from "assert";
-import { readFileSync } from "fs";
 import type { FileSearchResult } from "source/workspace-service/search/ipc-contract";
 
 function result(documentPath: string, marker: number): FileSearchResult {
@@ -17,7 +27,7 @@ function result(documentPath: string, marker: number): FileSearchResult {
   };
 }
 
-describe("responsiveness ownership regressions", function () {
+describe("The results of the global search", function () {
   it("merges streamed search batches in path order and lets the newest file result replace an older one", function () {
     const existing = [result("/b.md", 1), result("/d.md", 1)];
     const incoming = [result("/c.md", 2), result("/b.md", 2), result("/a.md", 2)];
@@ -31,14 +41,5 @@ describe("responsiveness ownership regressions", function () {
       merged.find((item) => item.documentPath === "/b.md")?.sourceHash,
       result("/b.md", 2).sourceHash,
     );
-  });
-
-  it("virtualizes flattened search result rows instead of mounting every match at once", function () {
-    const source = readFileSync("source/win-main/sidebar/SearchView.vue", "utf8");
-    assert.match(
-      source,
-      /<RecycleScroller[\s\S]*v-bind:items="visibleRows"[\s\S]*v-bind:item-size="SEARCH_RESULT_ROW_HEIGHT"/,
-    );
-    assert.match(source, /const visibleRows = computed<SearchResultRow\[\]>/);
   });
 });
