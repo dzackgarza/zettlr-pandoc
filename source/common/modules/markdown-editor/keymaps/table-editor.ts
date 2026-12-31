@@ -269,9 +269,10 @@ const commandsOfLine = (): ReadonlySet<Command | undefined> =>
   ]);
 
 /**
- * The keys of the editor of a table cell. It handles the keys of the document
- * that run one of the commands above, and it lets none of them reach the source
- * around the cell. Every other key goes to the document.
+ * The keys of the editor of a table cell: the keys of the document, in their
+ * order. The commands above act on the cell, and all others on the document. A
+ * key of a command above never reaches the source around the cell, also when no
+ * command takes it. A key that is not in this list goes to the document.
  *
  * NOTE that this keymap is not updated when the shortcuts change. The author
  * leaves the cell to change them, and the cell gets a new editor when the author
@@ -293,16 +294,10 @@ export function tableEditorKeymap(
   const lineCommands = commandsOfLine();
 
   const isOfCell = ({ run }: KeyBinding): boolean => cellCommands.has(run) || lineCommands.has(run);
-  // As the keymap of CodeMirror reads a binding: `mac` replaces `key` on macOS.
-  const nameOf = ({ key, mac }: KeyBinding): string | undefined =>
-    process.platform === "darwin" ? (mac ?? key) : key;
-  const cellKeys = new Set(bindings.filter(isOfCell).map(nameOf));
-  cellKeys.delete(undefined);
-  const held = bindings.filter((binding) => cellKeys.has(nameOf(binding)));
 
   return [
     keymap.of([
-      ...held.map((binding) => {
+      ...bindings.map((binding) => {
         const { run, shift } = binding;
         const inCell = (command: Command): Command => {
           const cellCommand = cellCommands.get(command);
@@ -312,7 +307,7 @@ export function tableEditorKeymap(
         };
         return { ...binding, run: run && inCell(run), shift: shift && inCell(shift) };
       }),
-      ...held.map(({ key, mac, shift }) => ({
+      ...bindings.filter(isOfCell).map(({ key, mac, shift }) => ({
         key,
         mac,
         run: () => true,

@@ -177,6 +177,17 @@ describe("The keys of a table cell", function () {
     caretIsIn("red", 0);
   });
 
+  it("adds and moves rows and columns with their keys", async function () {
+    await open("red");
+    await press("ArrowDown", 40, { altKey: true, shiftKey: true });
+    assert.match(text(), /red \| tan \|\n\| +\| +\|\n\| sky/);
+    await press("z", 90, { ctrlKey: true });
+    await press("ArrowDown", 40, { altKey: true });
+    assert.match(text(), /sky \| ash \|\n\| red \| tan \|/);
+    await press("ArrowRight", 39, { altKey: true, shiftKey: true });
+    assert.match(text(), /sky \| +\| ash \|\n\| red \| +\| tan \|/);
+  });
+
   it("types into the next cell after an undo took a row away", async function () {
     await open("ash", 3);
     await press("Tab", 9);
