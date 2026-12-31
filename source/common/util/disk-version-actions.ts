@@ -18,7 +18,7 @@
 
 import { trans } from "@common/i18n-renderer";
 import { windowEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
-import { saveRefusalActions } from "@common/util/save-refusal-action";
+import { showSaveRefusal } from "@common/util/save-refusal-action";
 import showToast, { type ToastAction } from "@common/util/show-toast";
 import type { SaveFileResult } from "@dts/common/documents";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -61,8 +61,7 @@ export function overwriteOnDiskAction(filePath: string): ToastAction {
         })
         .then((result: SaveFileResult) => {
           if (!result.ok) {
-            const { refusal } = result;
-            showToast(refusal.message, "error", 12000, ...saveRefusalActions(filePath, refusal));
+            showSaveRefusal(filePath, result.refusal.message, result.refusal);
           }
         })
         .catch((err: unknown) => {

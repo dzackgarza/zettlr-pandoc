@@ -210,9 +210,11 @@ import localiseNumber from "@common/util/localise-number";
 import { mainWindowId } from "@common/util/main-window-id";
 import { recordRendererError, runRecoverably } from "@common/util/run-recoverably";
 import {
+  endDiskVersionMessages,
   saveCopyAction,
-  saveRefusalActions,
+  showDiskVersionMessage,
   showReviewAction,
+  showSaveRefusal,
 } from "@common/util/save-refusal-action";
 import showToast from "@common/util/show-toast";
 import WorkspaceEditProposals from "@common/vue/WorkspaceEditProposals.vue";
@@ -725,6 +727,18 @@ function applyPaneVisibility(pane: DraggablePane, visible: boolean): void {
   }
 }
 
+// A message about the file of a document ends when both agree again.
+watch(
+  () => documentTreeStore.diskStates,
+  (states, previous) => {
+    for (const filePath of Object.keys(previous)) {
+      if (states[filePath] === undefined) {
+        endDiskVersionMessages(filePath);
+      }
+    }
+  },
+);
+
 watch([fileManagerVisible, sidebarVisible], ([sidebar, panel], [wasSidebar, wasPanel]) => {
   const toggled = new Map<DraggablePane, boolean>();
   if (sidebar !== wasSidebar) {
@@ -997,7 +1011,7 @@ onMounted(() => {
     const message = `${name}: ${payload.refusal.message}`;
     const refused = payload.refused;
     if (refused === undefined) {
-      showToast(message, "error", 12000, ...saveRefusalActions(payload.filePath, payload.refusal));
+      showSaveRefusal(payload.filePath, message, payload.refusal);
       return;
     }
     // The refusal stopped a close, a reload or a quit. The author can
@@ -1099,13 +1113,13 @@ onMounted(() => {
       // The review of the document refuses a save over the new file, so the
       // text of the editor reaches a file only through a copy or a decision
       // on the review.
-      showToast(
+      showDiskVersionMessage(
+        payload.filePath,
         trans(
           "%s changed on disk. The editor keeps your unsaved changes, and the review of the document is frozen: a save is refused until you reapply or discard the review.",
           name,
         ),
         "info",
-        12000,
         loadFromDiskAction(payload.filePath),
         showReviewAction(),
         saveCopyAction(payload.filePath),
@@ -1115,10 +1129,10 @@ onMounted(() => {
     const message = payload.unsavedChanges
       ? trans("%s changed on disk. The editor keeps your unsaved changes.", name)
       : trans("%s changed on disk. The editor keeps its contents.", name);
-    showToast(
+    showDiskVersionMessage(
+      payload.filePath,
       message,
       "info",
-      12000,
       compareWithDiskAction(payload.filePath),
       loadFromDiskAction(payload.filePath),
     );
@@ -1133,23 +1147,23 @@ onMounted(() => {
     }
     const name = pathBasename(payload.filePath);
     if (payload.saveWritesFile) {
-      showToast(
+      showDiskVersionMessage(
+        payload.filePath,
         trans(
           "%s was removed from disk or renamed. The editor keeps its text; a save writes the file again.",
           name,
         ),
         "info",
-        12000,
       );
       return;
     }
-    showToast(
+    showDiskVersionMessage(
+      payload.filePath,
       trans(
         "%s was removed from disk or renamed. The editor keeps its text. A save compares the file with the review of the document, so it is refused while the file is not there.",
         name,
       ),
       "info",
-      12000,
       saveCopyAction(payload.filePath),
     );
   });

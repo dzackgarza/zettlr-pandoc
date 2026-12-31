@@ -16,7 +16,7 @@
 import { getClientID } from "@codemirror/collab";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
-import { saveRefusalActions } from "@common/util/save-refusal-action";
+import { showSaveRefusal } from "@common/util/save-refusal-action";
 import showToast from "@common/util/show-toast";
 import type { SaveFileResult } from "@dts/common/documents";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -75,6 +75,6 @@ export async function saveBuffer(document: EditorDocument, filePath: string): Pr
   if (refusal.reason === "session-lost" && getClientID(document.state) === session) {
     document.dispatch({ effects: reloadStateEffect.of(true) });
   }
-  showToast(refusal.message, "error", 12000, ...saveRefusalActions(filePath, refusal));
+  showSaveRefusal(filePath, refusal.message, refusal);
   return false;
 }

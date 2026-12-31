@@ -24,7 +24,7 @@ import {
   loadFromDiskAction,
   overwriteOnDiskAction,
 } from "@common/util/disk-version-actions";
-import showToast, { type ToastAction } from "@common/util/show-toast";
+import showToast, { dismissNotification, type ToastAction } from "@common/util/show-toast";
 import type { SaveRefusal, UnsavedDocument } from "@dts/common/documents";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useWindowStateStore } from "source/pinia/window-state-store";
@@ -95,7 +95,7 @@ export function showReviewAction(): ToastAction {
  * cannot be written. The other refusals leave no text that only the
  * application holds.
  */
-export function saveRefusalActions(filePath: string, refusal: SaveRefusal): ToastAction[] {
+function saveRefusalActions(filePath: string, refusal: SaveRefusal): ToastAction[] {
   switch (refusal.reason) {
     case "disk-changed":
       return [
@@ -117,6 +117,39 @@ export function saveRefusalActions(filePath: string, refusal: SaveRefusal): Toas
   }
 }
 
+const diskVersionMessages = new Map<string, number[]>();
+
+/**
+ * Shows a message about the file of a document that has another text. The
+ * message ends with that state, as the save conflict of VS Code does: its
+ * actions would act on a file that agrees with the document again.
+ */
+export function showDiskVersionMessage(
+  filePath: string,
+  message: string,
+  kind: "info" | "error",
+  ...actions: ToastAction[]
+): void {
+  const id = showToast(message, kind, 12000, ...actions);
+  diskVersionMessages.set(filePath, [...(diskVersionMessages.get(filePath) ?? []), id]);
+}
+
+/** The file and the document agree again. */
+export function endDiskVersionMessages(filePath: string): void {
+  diskVersionMessages.get(filePath)?.forEach(dismissNotification);
+  diskVersionMessages.delete(filePath);
+}
+
+/** Shows why a save was refused, with the actions of the refusal. */
+export function showSaveRefusal(filePath: string, message: string, refusal: SaveRefusal): void {
+  const actions = saveRefusalActions(filePath, refusal);
+  if (refusal.reason === "disk-changed" || refusal.reason === "disk-changed-under-review") {
+    showDiskVersionMessage(filePath, message, "error", ...actions);
+  } else {
+    showToast(message, "error", 12000, ...actions);
+  }
+}
+
 /**
  * One message for each open document that a workspace edit (Fix All, a
  * replace) changed and whose save was refused: the document holds the
@@ -124,15 +157,14 @@ export function saveRefusalActions(filePath: string, refusal: SaveRefusal): Toas
  */
 export function showUnsavedDocuments(unsaved: UnsavedDocument[]): void {
   for (const { documentPath, refusal } of unsaved) {
-    showToast(
+    showSaveRefusal(
+      documentPath,
       trans(
         "%s has the changes, but is not saved: %s",
         pathBasename(documentPath),
         refusal.message,
       ),
-      "error",
-      12000,
-      ...saveRefusalActions(documentPath, refusal),
+      refusal,
     );
   }
 }

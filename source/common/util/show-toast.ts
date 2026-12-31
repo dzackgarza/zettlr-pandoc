@@ -240,6 +240,12 @@ function renderToast(entry: NotificationEntry, timeout: number): HTMLElement {
     controls.append(button);
   }
 
+  // A press on a button leaves the keyboard in the document: the toast
+  // goes away with its buttons, and a focus in it would go nowhere.
+  controls.addEventListener("mousedown", (event) => {
+    event.preventDefault();
+  });
+
   const close = document.createElement("button");
   close.type = "button";
   close.textContent = "✕";
@@ -279,13 +285,15 @@ function renderToast(entry: NotificationEntry, timeout: number): HTMLElement {
  * @param   {'info'|'error'}             kind     The visual severity
  * @param   {number}                     timeout  Toast display time in ms
  * @param   {ToastAction[]}              actions  The labeled action buttons
+ *
+ * @return  {number}                              The message, for `dismissNotification`
  */
 export default function showToast(
   message: string,
   kind: "info" | "error" = "info",
   timeout = 6000,
   ...actions: ToastAction[]
-): void {
+): number {
   const entry: NotificationEntry = { id: nextId++, kind, message, time: new Date(), actions };
   entries.push(entry);
   if (!centerOpen) {
@@ -294,4 +302,5 @@ export default function showToast(
     toastContainer().appendChild(toast);
   }
   notifyListeners();
+  return entry.id;
 }
