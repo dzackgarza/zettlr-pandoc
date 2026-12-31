@@ -1,0 +1,36 @@
+# 32. The language server
+
+- **What it is.** The one owner of what the application derives from the
+  texts of the workspace, on the language server protocol: `LanguageServer`
+  (`source/workspace-service/language-server`) in the workspace service
+  ([§31](workspace-service.md)), and `languageClient`
+  (`source/common/modules/language-client`) in each window. The server is
+  `vscode-languageserver`, the client is `@codemirror/lsp-client`, and the
+  structure of the server is that of the Markdown language service of VS Code
+  (`vscode-markdown-languageservice`). The analysis is the Pandoc parser of
+  this repository (#261).
+- **The server has the text that the author sees.** A window opens each of its
+  documents at the server (`MarkdownEditor.loadDocument`), also one that a
+  pane does not show, and closes it with the document. It sends the changes
+  half a second after the last one, and at once before a request
+  (`LanguageDocument.sync`). No text goes to the main process for this, and
+  the main process relays none.
+- **Which text counts.** A request is answered from the text that its window
+  has. A document that the window does not have open has the open text of
+  another window, the one that changed last, and otherwise the text of its
+  file (`DocumentTexts`). Code of the service that reads a document reads it
+  there too, so an unsaved text counts for it.
+- **Two panes with one document are one file at the server.** The server gets
+  the text of the document that the author changed last or that a request is
+  about. The other document gets the same changes from the authority.
+- **A value is computed when a request needs it, and kept for that text**
+  (`TextDocument`). An edit makes a new `TextDocument`; it parses only what the
+  edit changed. Do not compute at an edit, and do not send a result that no
+  window asked for.
+- **A request ends with its answer or with the connection.** It has no time
+  limit. After the end of the service process, the client opens its documents
+  at the next one, and a request made in between waits for it.
+- **The outline is `textDocument/documentSymbol`.** A symbol has the fields of
+  the standard only. `source/common/language-server/heading-symbols.ts` makes
+  it from the headings and makes the headings from it.
+- **Proof:** `test/language-server.spec.ts`.

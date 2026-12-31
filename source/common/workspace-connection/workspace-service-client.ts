@@ -62,6 +62,10 @@ export class WorkspaceServiceClient {
 
   private readonly endListeners = new Set<() => void>();
 
+  /** The port of the open connection. */
+  private port: PortEnd | undefined;
+  private readonly portListeners = new Set<(end: PortEnd) => void>();
+
   /**
    * @param  {Function}  acquire  Gives a port to a running service process
    * @param  {Function}  prepare  Adds further handlers to each new connection
@@ -141,6 +145,22 @@ export class WorkspaceServiceClient {
     };
   }
 
+  /**
+   * Gives the listener the port to the service, and the port of each next
+   * service process. The language server protocol runs on this port beside the
+   * messages of this client.
+   */
+  onPort(listener: (end: PortEnd) => void): void {
+    this.portListeners.add(listener);
+    if (this.port !== undefined) {
+      listener(this.port);
+      return;
+    }
+    this.connect().catch((failure) => {
+      reportError("[Workspace service] No connection for the language server protocol", failure);
+    });
+  }
+
   /** Gives each event of a connection to the listeners of this client. */
   private receive<E extends ServiceEvent>(connection: MessageConnection, event: E): void {
     connection.onNotification(event, (...args: Parameters<ServiceEventListener<E>>) => {
@@ -176,7 +196,11 @@ export class WorkspaceServiceClient {
       // Rejects the requests that wait for an answer.
       connection.dispose();
       this.connection = undefined;
-      if (Object.values(this.listeners).some((listeners) => listeners.size > 0)) {
+      this.port = undefined;
+      if (
+        this.portListeners.size > 0 ||
+        Object.values(this.listeners).some((listeners) => listeners.size > 0)
+      ) {
         this.connect().then(
           () => {
             for (const listener of this.reconnectListeners) {
@@ -193,6 +217,10 @@ export class WorkspaceServiceClient {
       }
     });
     connection.listen();
+    this.port = end;
+    for (const listener of this.portListeners) {
+      listener(end);
+    }
     return connection;
   }
 }

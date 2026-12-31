@@ -37,7 +37,8 @@ export type WikilinkFormat = "link|title" | "title|link";
 // The parser of each link format.
 const parsers = new Map<WikilinkFormat, Parser>();
 
-function parserFor(linkFormat: WikilinkFormat): Parser {
+/** The parser of Markdown documents whose wikilinks have this format. */
+export function parserFor(linkFormat: WikilinkFormat): Parser {
   const known = parsers.get(linkFormat);
   if (known !== undefined) {
     return known;

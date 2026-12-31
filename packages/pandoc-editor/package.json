@@ -45,6 +45,7 @@
     "codemirror-lang-hcl": "^0.1.0",
     "diff": "^9.0.0",
     "dompurify": "^3.4.16",
+    "entities": "^8.0.0",
     "lang-criticmarkup": "^0.3.0",
     "lru-cache": "11.5.2",
     "path-browserify": "^1.0.1",

@@ -34,6 +34,7 @@ import {
 import type { MessageEvent, MessagePortMain } from "electron";
 import path from "path";
 import { Dictionaries } from "./dictionary";
+import { LanguageServer } from "./language-server";
 import { MainProcess } from "./main-process";
 import { createProcessQueue } from "./process-queue";
 import { ServiceConfig } from "./service-config";
@@ -45,11 +46,17 @@ import { WorkspaceIndex } from "./workspace-index";
 
 type StartMessage = Extract<ServiceProcessMessage, { type: "start" }>;
 
+/** What each client of the service gets on its port. */
+interface Service {
+  registry: ServiceRegistry;
+  languageServer: LanguageServer;
+}
+
 /**
  * Starts the providers. The promise settles when each one booted; no
  * connection answers a request before it.
  */
-async function start(message: StartMessage, port: MessagePortMain): Promise<ServiceRegistry> {
+async function start(message: StartMessage, port: MessagePortMain): Promise<Service> {
   const connection = createPortConnection(mainPortEnd(port));
   const main = new MainProcess(connection);
   installErrorReporter((entry, details) => {
@@ -85,10 +92,10 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     await provider.boot();
   }
   connection.listen();
-  return registry;
+  return { registry, languageServer: new LanguageServer(config) };
 }
 
-let service: Promise<ServiceRegistry> | undefined;
+let service: Promise<Service> | undefined;
 
 process.parentPort.on("message", ({ data, ports }: MessageEvent) => {
   const message: ServiceProcessMessage = data;
@@ -99,9 +106,12 @@ process.parentPort.on("message", ({ data, ports }: MessageEvent) => {
     service = start(message, port);
     return;
   }
-  void service?.then((registry) => {
-    const connection = createPortConnection(mainPortEnd(port));
+  void service?.then(({ registry, languageServer }) => {
+    const end = mainPortEnd(port);
+    const connection = createPortConnection(end);
     registry.add(connection);
+    // The port delivers nothing before the application's connection listens.
+    languageServer.connect(end);
     connection.listen();
   });
 });

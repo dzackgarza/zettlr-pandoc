@@ -39,6 +39,8 @@ import {
 } from "@codemirror/state";
 // CodeMirror imports
 import { closeHoverTooltips, Decoration, EditorView } from "@codemirror/view";
+import { languageClient } from "@common/modules/language-client";
+import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
 import type { PhraseDictionaryEntry } from "@common/util/phrase-dictionary";
 import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
@@ -164,6 +166,14 @@ import {
 import { copyAsHTML, pasteAsPlain } from "./util/copy-paste-cut";
 import { countRange } from "./util/word-count";
 
+/** The names that the language server protocol has for the document types. */
+const LANGUAGE_IDS: Record<DocumentType, string> = {
+  [DocumentType.Markdown]: "markdown",
+  [DocumentType.LaTeX]: "latex",
+  [DocumentType.YAML]: "yaml",
+  [DocumentType.JSON]: "json",
+};
+
 /**
  * This is basically the old Codemirror 5 way of representing positions. While
  * Codemirror 6 is way more efficient describing everything as a string offset,
@@ -253,6 +263,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   private connection: DocumentConnection | null = null;
   /** The link to the external editors of the diagrams of the document. */
   private tikzEdits: TikzEditConnection | null = null;
+  /** This document at the language server of the workspace. */
+  private languageDocument: LanguageDocument | null = null;
   /**
    * The absolute path to the document represented by this MainEditor instance.
    *
@@ -427,6 +439,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   /** What each change of the state causes outside of the state. */
   private transactionsApplied(startState: EditorState, transactions: readonly Transaction[]): void {
     this.connection?.stateChanged(startState);
+    this.languageDocument?.transactionsApplied(transactions);
     if (this.recordsWait) {
       // The transactions can hold the version that the records are in. A view
       // takes no transaction while it updates.
@@ -685,6 +698,11 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       this.authority.pullUpdates,
       this.authority.pushUpdates,
     );
+    this.languageDocument = languageClient.openDocument(
+      this.representedDocument,
+      LANGUAGE_IDS[type],
+      this,
+    );
     if (state.field(tikzEditSessionsField, false) !== undefined) {
       this.tikzEdits = new TikzEditConnection(this);
     }
@@ -787,6 +805,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   private closeConnections(): void {
     this.connection?.close();
     this.connection = null;
+    this.languageDocument?.close();
+    this.languageDocument = null;
     this.tikzEdits?.close();
     this.tikzEdits = null;
   }

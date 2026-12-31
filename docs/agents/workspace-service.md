@@ -30,7 +30,7 @@
   sees `context.signal` aborted. An answer that supersedes an earlier one
   aborts the earlier request; it needs no generation number of its own. The
   language server protocol uses the same port with messages that are strings
-  (#261).
+  ([§32](language-server.md)).
 - **A failure keeps its message.** The error of a handler reaches the caller
   with its own message, and with its name and code in `data`.
 - **The service gets what it needs from Electron at its start.** A utility
