@@ -16,7 +16,7 @@
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
-import { type SyntaxNode, type SyntaxNodeRef } from "@lezer/common";
+import { type SyntaxNodeRef } from "@lezer/common";
 
 /**
  * Returns an iframe element with the given source as its src attribute.
@@ -90,10 +90,7 @@ function getPlaceholder(source: string, hostname: string): HTMLDivElement {
 class IFrameWidget extends WidgetType {
   readonly rowJoin = "row";
 
-  constructor(
-    readonly source: string,
-    readonly node: SyntaxNode,
-  ) {
+  constructor(readonly source: string) {
     super();
   }
 
@@ -138,7 +135,7 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): IFrameWidget | u
 
   const source = match[1];
 
-  return new IFrameWidget(source, node.node);
+  return new IFrameWidget(source);
 }
 
 export const renderIframes = [

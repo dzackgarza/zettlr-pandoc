@@ -103,6 +103,17 @@ each block costs little.
     It has no function that gives the rest of the document
     (`test/pandoc-block-lookahead.spec.ts`).
 
+  - What is drawn holds no position of the document. A widget, a block
+    wrapper and a mark in the gutter are compared by their content (`eq`), so
+    one that names its place, or that has no `eq`, is another one after each
+    edit, and the editor takes its element, with all lines, equations and
+    figures in it, out of the page and puts it back.
+    A click asks the view where its element is (`EditorView.posAtDOM`).
+    *Proof.* `test/editor-writing-keeps-page.spec.ts` (#270).
+  - The editor reserves the width of its scrollbar (`MainEditor.vue`), as the
+    editor of Visual Studio Code does. If the width depends on the height, the
+    browser lays the visible text out twice for each letter.
+
 ## 4. Outside values
 
 **A value from outside the document that changes replaces the decorations

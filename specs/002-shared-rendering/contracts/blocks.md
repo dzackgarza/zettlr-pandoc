@@ -522,7 +522,7 @@ A div is touched by the selection rule of 0.2, applied to the whole div from the
 - Family, which sets the colour: result, definition, explanation, task, warning, proof, float, generic (pandoc-div-model.ts:148-181; colours :642-647). Order of decision: a proof class; the first class in the registry; the prefix of the `id` (thm, lem, prop, cor, conj, clm: result; def, ass, cons, not, conv: definition; rmk, ex, obs: explanation; qst, prob, exr: task; warn: warning; fig, tbl, lst: float); else generic.
 - The classes of the author are also put on the body box (:357-363).
 - With an `id`, the header has a place for the reference badges (key, and "1 reference" / "N references") (M/renderers/render-reference-definitions.ts:243-257). A click on the count opens the reference search (258-265). They follow `renderCitations` (0.1).
-- Test hooks: `data-pandoc-div-state`, `-family`, `-label`, `-from`, `-depth` (:343-355).
+- Test hooks: `data-pandoc-div-state`, `-family`, `-label`, `-depth`.
 
 ### 5.4 Click, hover, right-click, keys
 

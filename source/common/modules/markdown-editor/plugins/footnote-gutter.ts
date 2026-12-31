@@ -24,6 +24,10 @@ import { trans } from "@common/i18n-renderer";
  * A footnote gutter marker: Basically only a large circle arrow CDS icon
  */
 class FootnoteGutterMarker extends GutterMarker {
+  eq(_other: FootnoteGutterMarker): boolean {
+    return true;
+  }
+
   toDOM(_view: EditorView): Node {
     const icon = document.createElement("cds-icon");
     icon.setAttribute("shape", "circle-arrow");

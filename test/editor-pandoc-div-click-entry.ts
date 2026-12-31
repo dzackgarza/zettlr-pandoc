@@ -154,7 +154,7 @@ async function mount(): Promise<void> {
     const rect = header.getBoundingClientRect();
     const x = rect.left + Math.min(rect.width / 2, 32);
     const y = rect.top + rect.height / 2;
-    const expectedFrom = Number(element.dataset.pandocDivFrom);
+    const expectedFrom = view.posAtDOM(element);
     return {
       x,
       y,

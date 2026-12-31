@@ -142,6 +142,10 @@ class HeadingMarkGutter extends GutterMarker {
     super();
   }
 
+  eq(other: HeadingMarkGutter): boolean {
+    return other.level === this.level;
+  }
+
   toDOM() {
     const mark = document.createElement("div");
     mark.textContent = `h${this.level}`;

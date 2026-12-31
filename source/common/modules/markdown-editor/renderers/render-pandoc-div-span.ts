@@ -266,6 +266,13 @@ function stateForDiv(div: PandocDivModel, active: Set<PandocDivModel>): PandocDi
   return containsActiveDiv ? "ancestor" : "inactive";
 }
 
+/**
+ * What a wrapper shows of its div. A position is not among it: a wrapper is
+ * compared by its attributes, so one that names its place in the text is
+ * another wrapper after each edit above it, and the editor takes the box and
+ * all lines, equations and figures in it out of the page and puts them back.
+ * The view knows where an element is (`EditorView.posAtDOM`).
+ */
 function presentationAttributes(
   div: PandocDivModel,
   state: PandocDivState,
@@ -275,7 +282,6 @@ function presentationAttributes(
     "data-pandoc-div-state": state,
     "data-pandoc-div-family": div.family,
     "data-pandoc-div-label": div.label,
-    "data-pandoc-div-from": String(div.from),
     "data-pandoc-div-depth": String(Math.min(div.depth, 3)),
   };
 }
@@ -467,6 +473,30 @@ function createDivDecorations(view: EditorView): RangeSet<BlockWrapper> {
   return BlockWrapper.set(ranges, true);
 }
 
+const CONTENT_WRAPPERS =
+  "pandoc-div-wrapper, pandoc-div-ancestor-wrapper, pandoc-div-active-wrapper";
+
+/**
+ * The div whose content a panel shows. Each div around a place has one wrapper
+ * around that place, and the wrappers lie in each other as the divs do. The
+ * start of a panel alone does not name the div: it is that of the inner div
+ * when the outer one begins above the drawn part of the document.
+ */
+function divOfPanel(view: EditorView, panel: Element): PandocDivModel | undefined {
+  const position = view.posAtDOM(panel);
+  let depth = 0;
+  for (
+    let outer = panel.parentElement?.closest(CONTENT_WRAPPERS);
+    outer !== null && outer !== undefined;
+    outer = outer.parentElement?.closest(CONTENT_WRAPPERS)
+  ) {
+    depth++;
+  }
+  return collectVisibleDivs(view)
+    .filter((div) => div.contentFrom <= position && position <= div.contentTo)
+    .sort((a, b) => a.contentFrom - b.contentFrom)[depth];
+}
+
 /**
  * Handles activating an inactive div's source from its rendered open-fence
  * label. Shared by the mousedown and keydown plugin event handlers.
@@ -478,9 +508,8 @@ function revealDivSource(event: MouseEvent | KeyboardEvent, view: EditorView): b
   }
 
   const label = target.closest('pandoc-div-open-wrapper[data-pandoc-div-state="inactive"]');
-  const from = label?.getAttribute("data-pandoc-div-from");
-  if (from !== null && from !== undefined) {
-    const anchor = Number(from);
+  if (label !== null) {
+    const anchor = view.posAtDOM(label);
     if (event instanceof MouseEvent) {
       placeCursorAt(view, event, anchor);
       return true;
@@ -507,8 +536,7 @@ function revealDivSource(event: MouseEvent | KeyboardEvent, view: EditorView): b
   if (panel === null) {
     return false;
   }
-  const panelFrom = Number(panel.dataset.pandocDivFrom);
-  const panelModel = collectVisibleDivs(view).find((div) => div.from === panelFrom);
+  const panelModel = divOfPanel(view, panel);
   if (panelModel === undefined) {
     return false;
   }

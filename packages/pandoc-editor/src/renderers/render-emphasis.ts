@@ -31,12 +31,8 @@ import {
 import { syntaxTreeChanged, visitVisibleSyntaxNodes } from "../util/visible-syntax-nodes";
 
 class BulletWidget extends WidgetType {
-  constructor(readonly node: SyntaxNode) {
-    super();
-  }
-
-  eq(other: BulletWidget): boolean {
-    return other.node.from === this.node.from && other.node.to === this.node.to;
+  eq(_other: BulletWidget): boolean {
+    return true;
   }
 
   toDOM(_view: EditorView): HTMLElement {
@@ -48,19 +44,12 @@ class BulletWidget extends WidgetType {
 }
 
 export class SpaceWidget extends WidgetType {
-  constructor(
-    readonly numChars: number,
-    readonly node?: SyntaxNode,
-  ) {
+  constructor(readonly numChars: number) {
     super();
   }
 
   eq(other: SpaceWidget): boolean {
-    if (this.node === undefined || other.node === undefined) {
-      return false;
-    }
-
-    return other.node.from === this.node.from && other.node.to === this.node.to;
+    return other.numChars === this.numChars;
   }
 
   toDOM(_view: EditorView): HTMLElement {
@@ -180,9 +169,7 @@ function hideFormattingCharacters(view: EditorView): RangeSet<Decoration> {
         }
         const marks = node.node.getChildren("ListMark");
         for (const mark of marks) {
-          ranges.push(
-            Decoration.replace({ widget: new BulletWidget(mark.node) }).range(mark.from, mark.to),
-          );
+          ranges.push(Decoration.replace({ widget: new BulletWidget() }).range(mark.from, mark.to));
         }
         break;
       }

@@ -1694,7 +1694,14 @@ function highlightSearchResults({ editor, path }: PaneDocument): void {
     // The size container of the side padding of the scroller.
     container-type: inline-size;
 
-    > .cm-editor { width: 100%; }
+    > .cm-editor {
+      width: 100%;
+
+      // The width of the text does not depend on its height. Without a gutter
+      // the browser lays the whole text out without a scrollbar and again with
+      // one, for each letter.
+      > .cm-scroller { scrollbar-gutter: stable; }
+    }
   }
 
   .tikz-edit-external {

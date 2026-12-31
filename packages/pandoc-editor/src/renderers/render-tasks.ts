@@ -14,24 +14,17 @@
 
 import { type EditorState } from "@codemirror/state";
 import { type EditorView, WidgetType } from "@codemirror/view";
-import { type SyntaxNode, type SyntaxNodeRef } from "@lezer/common";
+import { type SyntaxNodeRef } from "@lezer/common";
 import { renderInlineWidgets } from "./base-renderer";
 import clickToEdit from "./click-to-edit";
 
 class TaskWidget extends WidgetType {
-  constructor(
-    readonly isChecked: boolean,
-    readonly node: SyntaxNode,
-  ) {
+  constructor(readonly isChecked: boolean) {
     super();
   }
 
   eq(other: TaskWidget): boolean {
-    return (
-      other.isChecked === this.isChecked &&
-      other.node.from === this.node.from &&
-      other.node.to === this.node.to
-    );
+    return other.isChecked === this.isChecked;
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -51,7 +44,10 @@ class TaskWidget extends WidgetType {
         return;
       }
       const insert = this.isChecked ? "[ ]" : "[x]";
-      view.dispatch({ changes: [{ from: this.node.from, to: this.node.to, insert }] });
+      // The box stays while the author writes above it, so the view says where
+      // its marker is now. Each marker has the length of its replacement.
+      const from = view.posAtDOM(elem);
+      view.dispatch({ changes: [{ from, to: from + insert.length, insert }] });
       view.contentDOM.focus();
     });
     return elem;
@@ -70,7 +66,7 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): TaskWidget | und
   const task = state.sliceDoc(node.from, node.to); // Will be either [ ] or [x]
   const isChecked = task !== "[ ]";
 
-  return new TaskWidget(isChecked, node.node);
+  return new TaskWidget(isChecked);
 }
 
 export const renderTasks = renderInlineWidgets(["TaskMarker"], shouldHandleNode, createWidget);

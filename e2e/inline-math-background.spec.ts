@@ -28,7 +28,8 @@ const DOCUMENT =
   "but $\\lvert -2K_S \\rvert \\neq \\emptyset$.\n" +
   "The curve decomposes as $C = C_1 + C_2$ with $C_i^2 = -4$.\n" +
   ":::\n\n" +
-  "Outside the div, $\\lvert -K_S \\rvert = \\emptyset$ and $C = C_1 + C_2$.\n";
+  "Outside the div, $\\lvert -K_S \\rvert = \\emptyset$ and $C = C_1 + C_2$.\n" +
+  "The other delimiters: \\(C_1 \\cdot C_2 = 0\\), and \\[C_1^2 = -4\\] here.\n";
 
 interface PaintedMath {
   math: string;
@@ -228,5 +229,12 @@ describe("inline math in the live editor", function () {
       painted.push(...hits);
     }
     assert.deepEqual(painted, [], "no inline math may receive its own background");
+    if (process.env.REPRO_DOC === undefined) {
+      assert.equal(
+        await page.locator(".cm-inlineCodeBackgroundLayer > *").count(),
+        0,
+        "a text without inline code has no background of inline code",
+      );
+    }
   });
 });
