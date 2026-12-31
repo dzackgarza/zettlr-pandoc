@@ -174,7 +174,8 @@ An operation writes the rows that it changes.
 - *Follows.* SQLite, and the storage of Visual Studio Code, which keeps its
   state in SQLite databases (#243).
 - *Held by.*
-  - `userData/collaboration.sqlite` with the reviews and the annotations.
+  - `userData/collaboration.sqlite` with the reviews, the annotations and
+    the unsaved text of each document. An edit appends its change set.
     `CollaborationStore` in the main process is its one writer
     ([§14](document-identity.md)).
   - `userData/derived-state.sqlite` with the values that can be computed

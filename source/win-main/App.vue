@@ -229,6 +229,7 @@ import showToast from "@common/util/show-toast";
 import WorkspaceEditProposals from "@common/vue/WorkspaceEditProposals.vue";
 import WindowChrome from "@common/vue/window/WindowChrome.vue";
 import {
+  BACKUP_FAILED_CHANNEL,
   COLLABORATION_FILE_UNREADABLE_CHANNEL,
   COLLABORATION_FILE_UNWRITABLE_CHANNEL,
 } from "@dts/common/document-collaboration";
@@ -1071,6 +1072,20 @@ onMounted(() => {
     showToast(
       trans(
         "%s opened without its annotations and its review. Their file cannot be written: %s",
+        pathBasename(payload.filePath),
+        payload.cause,
+      ),
+      "error",
+      12000,
+    );
+  });
+
+  // The unsaved text of a document is only in memory until a backup or a save
+  // of it succeeds.
+  ipcRenderer.on(BACKUP_FAILED_CHANNEL, (event, payload) => {
+    showToast(
+      trans(
+        "The unsaved text of %s could not be backed up. Save it to keep it if the application stops: %s",
         pathBasename(payload.filePath),
         payload.cause,
       ),

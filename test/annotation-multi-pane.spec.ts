@@ -86,6 +86,7 @@ function harness(): { authority: DocumentAuthority; service: CollaborationApplic
     legacySidecarDirectory: directory,
     emit: () => undefined,
     warn: () => undefined,
+    backupFailed: () => undefined,
   });
   return { authority, service };
 }

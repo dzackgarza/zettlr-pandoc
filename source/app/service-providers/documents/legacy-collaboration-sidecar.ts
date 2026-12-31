@@ -276,7 +276,10 @@ export function assertCollaborationSidecarSemantics(
   target: string,
 ): void {
   if (sidecar.review !== null) {
-    assertReviewSemantics(sidecar.review, sidecar.workingText.length, target);
+    // The coordinates of a frozen review index the text that it froze with.
+    const { review } = sidecar;
+    const text = review.invalidated ? review.frozenText : sidecar.workingText;
+    assertReviewSemantics(review, text.length, target);
   }
   assertValidAnnotationSet(sidecar.annotations, `Collaboration sidecar ${target}`);
 }

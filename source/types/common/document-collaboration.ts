@@ -125,3 +125,15 @@ export type CollaborationFileUnwritableBroadcast = {
 };
 
 export const COLLABORATION_FILE_UNWRITABLE_CHANNEL = "collaboration-sidecar-unwritable";
+
+/**
+ * Broadcast on BACKUP_FAILED_CHANNEL when the unsaved text of a document
+ * could not be backed up. The document keeps the text, and the next edit
+ * starts the backup again; only the first of a row of failures is sent.
+ */
+export type BackupFailedBroadcast = {
+  filePath: string;
+  cause: string;
+};
+
+export const BACKUP_FAILED_CHANNEL = "backup-failed";

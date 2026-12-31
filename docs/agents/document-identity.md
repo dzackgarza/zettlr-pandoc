@@ -25,6 +25,27 @@
   (`write`). A new operation adds or changes rows; it does not write the
   state of a document, or a list of all documents, again. "Stored state"
   below is these rows. Proof: `test/collaboration-store.spec.ts`.
+- **Unsaved text of each document is backed up in the same rows.** A
+  document with neither a review nor an annotation has a row while its text
+  is not the text of its file (`holdsUnsavedText`). The first unsaved edit
+  writes the row one second later, also while the author goes on to type
+  (`scheduleBackup`), and each later edit appends its change set. An
+  appended edit survives the end of the process; a pause of one second
+  flushes it to the disk, so that it survives a loss of power too
+  (`CollaborationStore.flush`). A save, a discard and an undo back to the
+  file remove the row (`removeBackup`). Visual Studio Code does this with its
+  backups of dirty working copies and Vim with its swap file. A failed
+  backup refuses no edit and no save: the window names the document and the
+  cause one time (`BACKUP_FAILED_CHANNEL`). The lists of the Annotations view
+  and of the Agent API have no such row.
+- **A start restores unsaved text.** `boot` keeps or opens the tab of each
+  document with unsaved text (`documentsWithUnsavedText`), also when its file
+  is gone. When a window asks for its tabs, the provider loads each such
+  document of the window (`_loadUnsavedDocuments`), so that its tab is
+  modified before an editor shows it. The load attaches the stored text as
+  it attaches a review (`reattachCollaboration`); the file is not written.
+  Proof: `test/documents-unsaved-text-backup.spec.ts`,
+  `e2e/unsaved-text-after-crash.spec.ts`.
 - **The files of earlier versions are imported one time.** Earlier versions
   kept a JSON file for each document in `userData/review-sidecars`. The first
   operation of the store imports each file in one transaction, reads it back
@@ -93,11 +114,14 @@
   A discard goes back to the file; when another program removed the file,
   it goes back to the text that the app last read from it or wrote to it,
   and the close goes on. Proof: `test/documents-removed-file.spec.ts`.
-- **A discard changes only the state in memory.** `discardCollaboration`
-  does nothing for a document with no review and no annotations in memory.
-  The stored state of such a document is of another time (the author
-  closed the document without it, or this version cannot read the file),
-  and the discard leaves the file as it is.
+- **A discard removes the backup and no record that is not in memory.**
+  `discardCollaboration` removes only the backup of a document with no
+  review and no annotations in memory. A stored review or annotation of such
+  a document is of another time (the author closed the document without it,
+  or this version cannot read the file), and the discard leaves it as it is.
+  When the discard cannot be written and the author closes the document
+  anyway, the next load drops the text that the author discarded
+  (`dropCollaboration`).
 - **A delete in the application moves the review state aside.**
   `file-delete` and `dir-delete` close each document at or inside the path
   (`closeDocumentsForDelete`; a refused close keeps the file), remove the
@@ -248,12 +272,12 @@
   "Save a copy…". The watcher follows the path through the removal: a
   file that is written again arrives as `add`, which the provider handles
   as a change (the `add` of its own save is not a change).
-- **Accepted text of a closed document stays when its file changes.** The
-  stored state of a closed document holds the text that the author accepted from
-  a review and did not save. When another program changed the file before
+- **Unsaved text of the author stays when its file changes.** The stored
+  state holds the text that the author typed, or accepted from a review of a
+  document that is closed now, and did not save. When another program changed the file before
   the next load (`driftedCollaboration`), the document loads with that text,
   as an open document keeps its text (`REMOTE_CHANGE_KEPT_CHANNEL`):
-  the review is frozen, the annotations keep their anchors, the window gets
+  a review is frozen, the annotations keep their anchors, the window gets
   the message of a kept change, and a save is refused with `disk-changed`
   until the author loads the file or reapplies or discards the review. A
   review with a proposal opens on the file. A kept change of a document with

@@ -36,6 +36,14 @@ mapped window. Concurrent desktop launches share a launcher lock so they cannot
 overwrite each other's build or completion log. The application process does
 not inherit that lock.
 
+## A start after a crash
+
+A process that is killed runs no shutdown. The next start needs nothing from
+it: the unsaved text of each document is in the application data while the
+author types, and the start opens the document with that text and leaves its
+file alone ([Document identity](agents/document-identity.md)). The text that
+can be lost is the first second of a document's unsaved edits.
+
 ## Acceptance
 
 Acceptance uses isolated profiles and real Electron processes. A suspended

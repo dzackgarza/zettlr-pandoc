@@ -237,6 +237,7 @@ describe("CollaborationApplicationService", function () {
       "ALPHA\nbeta\ngamma\ndelta\nepsilon\nzeta\neta\niota\nkappa\nlambda\nmu\nTHETA\n";
     const firstOnly =
       "ALPHA\nbeta\ngamma\ndelta\nepsilon\nzeta\neta\niota\nkappa\nlambda\nmu\ntheta\n";
+    const OTHER_TEXT = "The text of another program.\n";
     const claims = [
       { patch: makePatch(baseline, firstOnly), description: "capitalize the first word" },
       { patch: makePatch(firstOnly, proposed), description: "capitalize the last word" },
@@ -412,6 +413,25 @@ describe("CollaborationApplicationService", function () {
       assert.equal(await service.readSidecar(DOCUMENT_PATH), undefined);
       assert.equal(authority.currentDiskText(), proposed);
       assert.ok(emitted.some((event) => event.event === "review.discarded"));
+    });
+
+    it("takes the text of its proposals with it when the author discards it", async function () {
+      const { service, authority, reviewId } = await detachedThenDrifted(OTHER_TEXT);
+      authority.reopen();
+      authority.reloadFromDisk();
+      const restored = await service.reattachCollaboration(DOCUMENT_ID, DOCUMENT_PATH, OTHER_TEXT);
+      assert.ok(restored?.review?.invalidated);
+      await service.detachCollaboration(DOCUMENT_ID);
+      authority.close();
+
+      const discarded = await service.discardInvalidatedReview({
+        ...target(reviewId),
+        expectedReviewGeneration: restored.review.generation,
+      });
+
+      assert.ok(discarded.ok);
+      assert.equal(await service.readSidecar(DOCUMENT_PATH), undefined);
+      assert.deepEqual(await service.documentsWithUnsavedText(), []);
     });
 
     it("goes back to its agent as a review comment, and stays frozen", async function () {
@@ -618,6 +638,7 @@ describe("CollaborationApplicationService", function () {
       legacySidecarDirectory: sidecarDirectory,
       emit: () => undefined,
       warn: () => undefined,
+      backupFailed: () => undefined,
     });
     await restarted.reattachCollaboration(DOCUMENT_ID, DOCUMENT_PATH, baseline);
     assert.deepEqual(

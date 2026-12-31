@@ -34,6 +34,8 @@ import type {
   ProposalClaim,
 } from "@dts/common/agent-api";
 import {
+  BACKUP_FAILED_CHANNEL,
+  type BackupFailedBroadcast,
   COLLABORATION_FILE_UNREADABLE_CHANNEL,
   COLLABORATION_FILE_UNWRITABLE_CHANNEL,
   type CollaborationFileUnreadableBroadcast,
@@ -210,7 +212,8 @@ type DocumentMessageChannel =
   | typeof FILE_REMOVED_KEPT_CHANNEL
   | typeof REMOTE_CHANGE_KEPT_CHANNEL
   | typeof COLLABORATION_FILE_UNREADABLE_CHANNEL
-  | typeof COLLABORATION_FILE_UNWRITABLE_CHANNEL;
+  | typeof COLLABORATION_FILE_UNWRITABLE_CHANNEL
+  | typeof BACKUP_FAILED_CHANNEL;
 
 // Keep no more than this many updates.
 const MAX_VERSION_HISTORY = 100;
@@ -913,6 +916,10 @@ export default class DocumentManager
       warn: (message) => {
         this._app.log.warning(`[DocumentManager] ${message}`);
       },
+      backupFailed: (filePath, cause) => {
+        const payload: BackupFailedBroadcast = { filePath, cause };
+        this._tellAbout(filePath, undefined, BACKUP_FAILED_CHANNEL, payload);
+      },
     });
     this._documentIdByPath = new Map();
     this._documentPathById = new Map();
@@ -1197,7 +1204,11 @@ export default class DocumentManager
         this.setPinnedStatus(windowId, leafId, path, pinned);
       },
       // Some main window has requested its tab/split view state
-      "retrieve-tab-config": (_event, { payload }) => this._windows[payload.windowId].toJSON(),
+      "retrieve-tab-config": (_event, { payload }) => {
+        // A window asks when it starts, and it can show the messages of a load.
+        void this._loadUnsavedDocuments(payload.windowId);
+        return this._windows[payload.windowId].toJSON();
+      },
       "open-file": async (event, { payload }) => {
         const { windowId, leafId, path, newTab, targetRange, sourceLocation } = payload;
         return await this.openFile(windowId, leafId, path, newTab, {
@@ -1619,6 +1630,7 @@ export default class DocumentManager
       await this._config.init({ [key]: tree.toJSON() });
     }
 
+    const unsaved = await this._documentsWithUnsavedText();
     const treedata = await this._config.get();
     for (const key in treedata) {
       try {
@@ -1640,7 +1652,7 @@ export default class DocumentManager
                   return false;
                 },
               );
-            if (gone) {
+            if (gone && !unsaved.includes(file)) {
               leaf.tabMan.closeFile(file);
               continue;
             }
@@ -1674,12 +1686,58 @@ export default class DocumentManager
       this.broadcastEvent(DP_EVENTS.NEW_WINDOW, { key });
     }
 
+    // The panes are written to disk after they change, so the last session can
+    // have ended before the tab of a document with unsaved text was in them.
+    const shown = this._pathsShownInPanes();
+    const tabs = Object.values(this._windows)[0]?.getAllLeafs()[0]?.tabMan;
+    for (const filePath of unsaved) {
+      if (tabs !== undefined && !shown.has(filePath)) {
+        const active = tabs.activeFile;
+        tabs.openFile(filePath, false);
+        if (active !== null) {
+          tabs.activeFile = active;
+        }
+      }
+    }
+
     // Sync everything after boot
     this.syncWatchedFilePaths();
     this.startDatabaseSynchronization();
     this.syncToConfig();
 
     this._app.log.info(`[Document Manager] Restored ${this.windowCount()} open windows.`);
+  }
+
+  /**
+   * The documents whose text the last session did not save or discard
+   * before it ended. State that cannot be read gives none here, and the
+   * document reports that error when it loads.
+   */
+  private async _documentsWithUnsavedText(): Promise<string[]> {
+    return await this._reviewApplication.documentsWithUnsavedText().catch((err: unknown) => {
+      this._app.log.error("[Document Manager] Could not read the backups of unsaved text", err);
+      return [];
+    });
+  }
+
+  /**
+   * Loads each document of a window that has unsaved text of the last
+   * session. Any other tab loads its document when an editor shows it; this
+   * one is modified before that, so its tab says so and its close asks.
+   */
+  private async _loadUnsavedDocuments(windowId: string): Promise<void> {
+    const shown = new Set(
+      this._windows[windowId]
+        .getAllLeafs()
+        .flatMap((leaf) => leaf.tabMan.openFiles.map((file) => file.path)),
+    );
+    for (const filePath of await this._documentsWithUnsavedText()) {
+      if (shown.has(filePath)) {
+        await this.getDocument(filePath).catch((err: unknown) => {
+          this._app.log.error(`[Document Manager] Could not load ${filePath}`, err);
+        });
+      }
+    }
   }
 
   public windowCount(): number {
@@ -1937,7 +1995,12 @@ export default class DocumentManager
     filePath: string,
   ): Promise<{ content: string; type: DocumentType; startVersion: number }> {
     // TODO: We also need to be able to load files not present in the file tree!
-    const file = await this._app.fsal.readDocument(filePath);
+    // The unsaved text of a document outlives its file (§14).
+    const removed =
+      !existsSync(filePath) && (await this._documentsWithUnsavedText()).includes(filePath);
+    const file = removed
+      ? { text: "", bom: "", linefeed: "\n", modtime: 0 }
+      : await this._app.fsal.readDocument(filePath);
     const content = file.text;
     const type = hasMarkdownExt(filePath)
       ? DocumentType.Markdown
@@ -3164,7 +3227,7 @@ current contents from the editor somewhere else, and restart the application.`,
     const replacedId = this.getDocumentId(filePath);
     if (replacedId !== undefined) {
       await this._reviewApplication.withDocumentLock(replacedId, async () => {
-        this._reviewApplication.dropCollaboration(replacedId);
+        this._reviewApplication.dropCollaboration(replacedId, false);
       });
     }
     const replaced = this.documents.find((doc) => doc.filePath === filePath);
@@ -4551,7 +4614,7 @@ current contents from the editor somewhere else, and restart the application.`,
     const document = this.documents.find((doc) => doc.documentId === documentId);
     const heldUndecidedProposal = document !== undefined && this._holdsUndecidedProposal(document);
     await this._reviewApplication.withDocumentLock(documentId, async () => {
-      this._reviewApplication.dropCollaboration(documentId);
+      this._reviewApplication.dropCollaboration(documentId, refused.textDiscarded);
     });
     if (document !== undefined) {
       if (heldUndecidedProposal) {
@@ -4755,9 +4818,10 @@ current contents from the editor somewhere else, and restart the application.`,
    * and announced invalidated, and the file opens with the disk content.
    * The document's annotations survive that; their anchors become
    * `orphaned` and wait for the owner to reattach them. Text that the
-   * author accepted from the review and did not save stays the text of the
-   * document: the window is told that the file changed on disk, as for an
-   * open document whose file changed (`REMOTE_CHANGE_KEPT_CHANNEL`).
+   * author typed or accepted, and did not save, stays the text of the
+   * document: the window is told that the file changed on disk or is gone,
+   * as for an open document (`REMOTE_CHANGE_KEPT_CHANNEL`,
+   * `FILE_REMOVED_KEPT_CHANNEL`).
    */
   private async _reattachCollaborationSidecar(doc: Document): Promise<void> {
     try {
@@ -4769,16 +4833,16 @@ current contents from the editor somewhere else, and restart the application.`,
       if (restored === undefined) {
         return;
       }
-      // Only a restored review gives the working text of the sidecar a
-      // claim on the buffer.
       if (restored.workingText !== undefined) {
         this._applyWorkingTextToDocument(doc.filePath, restored.workingText);
       }
-      if (restored.keptOverDisk) {
+      if (restored.keptOverDisk && !existsSync(doc.filePath)) {
+        this._announceRemovedFileKept(doc.filePath);
+      } else if (restored.keptOverDisk) {
         const payload: RemoteChangeKeptBroadcast = {
           filePath: doc.filePath,
           unsavedChanges: true,
-          frozenReview: true,
+          frozenReview: restored.review !== undefined,
         };
         this._tellAbout(doc.filePath, undefined, REMOTE_CHANGE_KEPT_CHANNEL, payload);
       }

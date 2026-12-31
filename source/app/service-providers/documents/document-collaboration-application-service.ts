@@ -33,6 +33,11 @@
  *                  the owner formed by reading the annotations panel, and an
  *                  annotation reply does not invalidate an adjudication.
  *
+ *                  A document with neither half has a sidecar while its text
+ *                  is unsaved. That is its backup: a process that ends
+ *                  without a save or a discard leaves it, and the next load
+ *                  gives the text back (see `applyWorkingTextEditLocked`).
+ *
  *                  Nothing here decides anything. What a mutation MEANS is
  *                  review-transitions.ts and annotation-transitions.ts,
  *                  which are pure; what it is allowed to do to a document is
@@ -79,7 +84,12 @@ import {
   settleProposalActions,
 } from "./annotation-transitions";
 import type { CollaborationSidecarData } from "./collaboration-sidecar-schema";
-import { type CollaborationInventory, CollaborationStore } from "./collaboration-store";
+import {
+  type CollaborationInventory,
+  CollaborationStore,
+  holdsRecords,
+  holdsUnsavedText,
+} from "./collaboration-store";
 import {
   collaborationSidecar,
   normalizeText,
@@ -231,6 +241,8 @@ interface CollaborationApplicationDependencies {
   legacySidecarDirectory: string;
   emit: (event: AgentEventType, payload: AgentEventPayload) => void;
   warn: (message: string) => void;
+  /** The unsaved text of a document could not be backed up: `cause` says why. */
+  backupFailed: (documentPath: string, cause: string) => void;
 }
 
 export type ReviewStoreView = Pick<
@@ -301,13 +313,11 @@ type RecoverableReview =
     };
 
 /**
- * What a document got back when it opened. `workingText` is present only
- * when a review was restored: only a review gives the persisted text a claim
- * on the buffer, and an annotation-bearing document without one opens on
- * its file. `keptOverDisk` is true when that text is text that the author
- * accepted and did not save, and another program changed the file after the
- * sidecar was written: the buffer keeps the text, and the file is not the
- * text of the document.
+ * What a document got back when it opened. `workingText` is the text of the
+ * buffer when it is not the text of the file: text that the author typed, or
+ * accepted from a review, and did not save. `keptOverDisk` is true when
+ * another program changed the file after that text was stored: the buffer
+ * keeps the text, and the author decides between the two.
  */
 export interface ReattachedCollaboration {
   review: ActiveReviewState | undefined;
@@ -415,16 +425,26 @@ export class CollaborationApplicationService {
   private readonly annotationStates = new Map<string, AnnotationDocumentState>();
   private readonly store: CollaborationStore;
   /**
-   * The scheduled backup of each document whose edits are stored behind its
-   * working text: see `applyWorkingTextEditLocked`.
+   * The scheduled backup of each document with edits that are not stored, or
+   * are stored behind its working text: see `applyWorkingTextEditLocked`.
    */
   private readonly backups = new Map<string, ReturnType<typeof setTimeout>>();
   /**
-   * The documents whose state in memory is not the stored one: a move could
-   * not carry the rows to the new path. Their next edit stores the state
-   * whole.
+   * The loaded documents whose rows, with the edits behind them, are their
+   * state in memory: the next edit appends to them. The next backup of any
+   * other document stores its state whole.
    */
-  private readonly unstored = new Set<string>();
+  private readonly stored = new Set<string>();
+  /**
+   * The documents whose last backup failed. The author is told of the first
+   * failure only. Rows of an earlier backup can be left.
+   */
+  private readonly failedBackups = new Set<string>();
+  /**
+   * The documents that closed after a discard whose write failed: the rows
+   * have the discarded text, and their next load drops it.
+   */
+  private readonly discardedTexts = new Set<string>();
 
   constructor(private readonly deps: CollaborationApplicationDependencies) {
     this.store = new CollaborationStore(deps.databaseFile, deps.legacySidecarDirectory);
@@ -435,14 +455,49 @@ export class CollaborationApplicationService {
    * covered by it, so a scheduled backup has nothing left to do.
    */
   private writeState(documentId: string, record: CollaborationSidecarData): void {
-    this.store.write(record);
+    if (this.store.write(record)) {
+      this.stored.add(documentId);
+    } else {
+      this.stored.delete(documentId);
+    }
     this.cancelBackup(documentId);
-    this.unstored.delete(documentId);
+    this.failedBackups.delete(documentId);
   }
 
   private cancelBackup(documentId: string): void {
     clearTimeout(this.backups.get(documentId));
     this.backups.delete(documentId);
+  }
+
+  /** Whether the document has a review or an annotation in memory. */
+  private hasRecords(documentId: string): boolean {
+    return (
+      this.reviews.getReview(documentId) !== undefined ||
+      (this.annotationStates.get(documentId)?.annotations.items.length ?? 0) > 0
+    );
+  }
+
+  /**
+   * End the backup of a document with no records, because its text is saved,
+   * discarded or given up.
+   */
+  private removeBackup(documentId: string, documentPath: string): void {
+    this.cancelBackup(documentId);
+    if (this.stored.has(documentId) || this.failedBackups.has(documentId)) {
+      this.store.removeBackup(documentPath);
+      this.stored.delete(documentId);
+      this.failedBackups.delete(documentId);
+    }
+  }
+
+  /** The text stays in memory, and the next edit schedules the backup again. */
+  private reportFailedBackup(documentId: string, documentPath: string, error: unknown): void {
+    const cause = error instanceof Error ? error.message : String(error);
+    this.deps.warn(`[Collaboration] The backup of ${documentPath} failed: ${cause}`);
+    if (!this.failedBackups.has(documentId)) {
+      this.failedBackups.add(documentId);
+      this.deps.backupFailed(documentPath, cause);
+    }
   }
 
   /** Read projections and persistence are owned by this service. */
@@ -504,13 +559,14 @@ export class CollaborationApplicationService {
       documentPath: next.documentPath,
       workingText: next.workingText,
       // One place decides the fence: the caller's, else the open review's,
-      // else the annotations'. The last branch is reached only by a document
-      // with neither half, whose sidecar the store deletes rather than
-      // writes, so the value never reaches a file.
+      // else the annotations', else the text that the document was last
+      // loaded from or saved to. The last branch is a document that is not
+      // open and has neither half: its text is the text of its file.
       diskFenceSha256:
         next.diskFenceSha256 ??
         next.review?.diskFenceSha256 ??
         committed?.diskFenceSha256 ??
+        this.deps.authority.readSavedDiskSha256(documentId) ??
         sha256Text(next.workingText),
       review: next.review,
       endedReview:
@@ -649,8 +705,11 @@ export class CollaborationApplicationService {
    * later: by a backup that is scheduled after the edit and replaced by the
    * next one, and by each save, close and decision on the review.
    *
-   * A document with neither a review nor an annotation has nothing to map,
-   * and the edit is simply committed.
+   * A document with neither a review nor an annotation has nothing to map.
+   * Its edit is committed first and is never refused, and its text is backed
+   * up as Visual Studio Code and Vim back up a modified buffer: whole within
+   * BACKUP_DELAY_MS of its first unsaved edit, and from then on each edit is
+   * stored behind that text. A save and a discard remove the backup.
    */
   public applyWorkingTextEditLocked(
     documentId: string,
@@ -659,8 +718,9 @@ export class CollaborationApplicationService {
   ): void {
     const review = this.reviews.getReview(documentId);
     const annotationState = this.annotationStates.get(documentId);
-    if (review === undefined && !((annotationState?.annotations.items.length ?? 0) > 0)) {
+    if (!this.hasRecords(documentId)) {
       commitDocument();
+      this.backUpEdits(documentId, edits);
       return;
     }
 
@@ -685,7 +745,7 @@ export class CollaborationApplicationService {
       }
     }
 
-    if (this.unstored.has(documentId)) {
+    if (!this.stored.has(documentId)) {
       this.writeState(documentId, this.currentRecord(documentId));
     }
     this.store.appendEdits(review?.documentPath ?? annotationState!.documentPath, edits);
@@ -712,22 +772,50 @@ export class CollaborationApplicationService {
     }
   }
 
+  /** Store committed edits of a document that has no records. */
+  private backUpEdits(documentId: string, edits: readonly ChangeSet[]): void {
+    const documentPath = this.deps.authority.resolveDocumentPath(documentId);
+    if (documentPath === undefined) {
+      throw new Error(`Document ${documentId} has no path`);
+    }
+    if (this.stored.has(documentId)) {
+      try {
+        this.store.appendEdits(documentPath, edits);
+      } catch (error) {
+        this.stored.delete(documentId);
+        this.reportFailedBackup(documentId, documentPath, error);
+      }
+    }
+    this.scheduleBackup(documentId);
+  }
+
   /** The state in memory of an open document, as `writeState` takes it. */
   private currentRecord(documentId: string): CollaborationSidecarData {
     const review = this.reviews.getReview(documentId);
     const annotationState = this.annotationStates.get(documentId);
     const workingText = this.deps.authority.readWorkingText(documentId);
-    if (workingText === undefined) {
+    const documentPath =
+      review?.documentPath ??
+      annotationState?.documentPath ??
+      this.deps.authority.resolveDocumentPath(documentId);
+    if (workingText === undefined || documentPath === undefined) {
       throw new Error(`Document ${documentId} has collaboration state but is not open`);
     }
     return this.sidecarFor(documentId, {
-      documentPath: review?.documentPath ?? annotationState!.documentPath,
+      documentPath,
       workingText,
       review,
     });
   }
 
+  /**
+   * The backup of text that no row has yet runs after the first edit, also
+   * while the author goes on to type. Each other backup waits for a pause.
+   */
   private scheduleBackup(documentId: string): void {
+    if (!this.stored.has(documentId) && this.backups.has(documentId)) {
+      return;
+    }
     this.cancelBackup(documentId);
     this.backups.set(
       documentId,
@@ -740,22 +828,39 @@ export class CollaborationApplicationService {
   }
 
   /**
-   * Store the state of the document whole when edits are stored behind it.
-   * A failure loses nothing: the edits stay stored, and the next edit
-   * schedules the backup again.
+   * Run the scheduled backup of a document. The state is stored whole. The
+   * text of a document with no records that has a row is not written again:
+   * its edits are behind it, and they are flushed to the disk.
+   *
+   * A failure loses nothing that is stored, and the next edit schedules the
+   * backup again.
    */
   private backUp(documentId: string): void {
     if (!this.backups.has(documentId)) {
       return;
     }
+    this.cancelBackup(documentId);
+    if (this.deps.authority.readWorkingText(documentId) === undefined) {
+      return;
+    }
+    const record = this.currentRecord(documentId);
     try {
-      this.writeState(documentId, this.currentRecord(documentId));
+      if (this.hasRecords(documentId)) {
+        this.writeState(documentId, record);
+      } else if (this.stored.has(documentId)) {
+        this.store.flush();
+      } else {
+        // A document that opened without its stored review or annotations
+        // leaves them for its next load. The read throws for state that this
+        // version cannot read.
+        const left = this.store.read(record.documentPath);
+        if (left !== undefined && holdsRecords(left)) {
+          throw new Error("The stored review or annotations of the document were not attached.");
+        }
+        this.writeState(documentId, record);
+      }
     } catch (error) {
-      this.cancelBackup(documentId);
-      this.deps.warn(
-        `[Collaboration] The backup of the review state of document ${documentId} failed: ` +
-          (error instanceof Error ? error.message : String(error)),
-      );
+      this.reportFailedBackup(documentId, record.documentPath, error);
     }
   }
 
@@ -820,6 +925,10 @@ export class CollaborationApplicationService {
    * move with the file exactly as a review's does, or the next open reads
    * drift where the owner only pressed save. An open annotation never makes
    * this refuse (I5) — it only decides that the sidecar survives.
+   *
+   * A document with neither writes nothing here. Its backup goes in
+   * `completeSave`; a process that ends between the two leaves a backup
+   * whose text is the text of the file, which the next load drops.
    */
   public async prepareSave(
     documentId: string,
@@ -827,10 +936,13 @@ export class CollaborationApplicationService {
   ): Promise<ReviewSavePreparation | undefined> {
     const review = this.reviews.getReview(documentId);
     const annotationState = this.annotationStates.get(documentId);
-    if (review === undefined && annotationState === undefined) {
-      return undefined;
-    }
     const workingText = this.deps.authority.readWorkingText(documentId);
+    if (review === undefined && annotationState === undefined) {
+      const documentPath = this.deps.authority.resolveDocumentPath(documentId);
+      return documentPath === undefined || workingText === undefined
+        ? undefined
+        : { documentId, documentPath, reviewId: undefined, workingText, survivesSave: false };
+    }
     if (workingText === undefined) {
       throw new Error(`Document ${documentId} has collaboration state but is not open`);
     }
@@ -873,6 +985,9 @@ export class CollaborationApplicationService {
    * A completed review does NOT delete the sidecar outright. It writes one
    * with no review and the document's annotations, and the store's own
    * survival rule removes the file when that leaves nothing worth keeping.
+   *
+   * A backup that cannot be removed does not refuse the save of a document
+   * with neither half: the text is in the file.
    */
   public async completeSave(
     preparation: ReviewSavePreparation,
@@ -881,6 +996,15 @@ export class CollaborationApplicationService {
     const review = this.reviews.getReview(preparation.documentId);
     if (preparation.reviewId !== undefined && review?.reviewId !== preparation.reviewId) {
       throw new Error(`Review ${preparation.reviewId} changed during save`);
+    }
+    if (review === undefined && !this.annotationStates.has(preparation.documentId)) {
+      try {
+        this.removeBackup(preparation.documentId, preparation.documentPath);
+      } catch (error) {
+        this.stored.delete(preparation.documentId);
+        this.reportFailedBackup(preparation.documentId, preparation.documentPath, error);
+      }
+      return;
     }
     const annotations = this.getAnnotations(preparation.documentId);
     const reviewSurvives =
@@ -927,11 +1051,20 @@ export class CollaborationApplicationService {
    * Persist and drop a document's collaboration state when it detaches. An
    * invalidated review is written back frozen, like any other: only the
    * owner's explicit Discard removes it.
+   *
+   * A document with no review closes after its text was saved, discarded or
+   * given up for the file, so nothing of it is unsaved text any more: its
+   * backup goes, and the fence of its annotations is of the text that they
+   * are anchored in.
    */
   public async detachCollaboration(documentId: string): Promise<void> {
     const review = this.reviews.getReview(documentId);
     const annotationState = this.annotationStates.get(documentId);
     if (review === undefined && annotationState === undefined) {
+      const openPath = this.deps.authority.resolveDocumentPath(documentId);
+      if (openPath !== undefined) {
+        this.removeBackup(documentId, openPath);
+      }
       return;
     }
     const documentPath = review?.documentPath ?? annotationState!.documentPath;
@@ -945,10 +1078,12 @@ export class CollaborationApplicationService {
         documentPath,
         workingText,
         review,
+        diskFenceSha256: review === undefined ? sha256Text(workingText) : undefined,
       }),
     );
     this.reviews.removeReview(documentId);
     this.annotationStates.delete(documentId);
+    this.stored.delete(documentId);
   }
 
   /**
@@ -978,9 +1113,13 @@ export class CollaborationApplicationService {
     if (review !== undefined) {
       this.reviews.replaceReview(documentId, { ...review, documentPath: newPath });
     }
-    this.unstored.add(documentId);
+    // A move that cannot carry the rows leaves the document without rows at
+    // its path, and its next edit stores its state whole.
+    const wasStored = this.stored.delete(documentId);
     this.store.rename(oldPath, newPath);
-    this.unstored.delete(documentId);
+    if (wasStored) {
+      this.stored.add(documentId);
+    }
   }
 
   /**
@@ -990,10 +1129,18 @@ export class CollaborationApplicationService {
    *
    * Two callers: a document whose file another file replaced, and the
    * author's decision to close a document whose state could not be written.
+   * `textDiscarded` is true when the author discarded the unsaved text of
+   * that document: the next load attaches the state without that text.
    */
-  public dropCollaboration(documentId: string): void {
+  public dropCollaboration(documentId: string, textDiscarded: boolean): void {
+    if (textDiscarded) {
+      this.discardedTexts.add(documentId);
+    }
     this.reviews.removeReview(documentId);
     this.annotationStates.delete(documentId);
+    this.cancelBackup(documentId);
+    this.stored.delete(documentId);
+    this.failedBackups.delete(documentId);
   }
 
   /**
@@ -1005,10 +1152,11 @@ export class CollaborationApplicationService {
    * `orphaned` and the owner's Reattach — never a search for text that looks
    * like what the comment was about. The threads themselves survive.
    *
-   * A document with no state in memory has none that the discarded bytes
-   * belong to. Its sidecar is the state of another time: the author closed
-   * the document without it (dropCollaboration), or this version cannot
-   * read the file. The discard leaves that file as it is.
+   * A document with neither half in memory has the backup of the discarded
+   * bytes, which goes. A stored review or annotation of such a document is
+   * of another time: the author closed the document without it
+   * (dropCollaboration), or this version cannot read it. The discard leaves
+   * that state as it is.
    */
   public async discardCollaboration(
     documentId: string,
@@ -1017,6 +1165,7 @@ export class CollaborationApplicationService {
   ): Promise<void> {
     const review = this.reviews.getReview(documentId);
     if (review === undefined && !this.annotationStates.has(documentId)) {
+      this.removeBackup(documentId, documentPath);
       return;
     }
     const persisted = review === undefined ? undefined : this.store.read(documentPath);
@@ -1136,6 +1285,9 @@ export class CollaborationApplicationService {
    * is frozen until it is reapplied or discarded; annotations that cannot be
    * fenced are still the owner's comments and become `orphaned` (I6).
    *
+   * Text that the author did not save is the text of the buffer again, with
+   * or without a review or annotations.
+   *
    * This broadcasts nothing. A session has the text of the buffer, and the
    * buffer gets the restored working text from the caller: the caller
    * broadcasts the state after that.
@@ -1145,12 +1297,42 @@ export class CollaborationApplicationService {
     documentPath: string,
     diskText: string,
   ): Promise<ReattachedCollaboration | undefined> {
+    try {
+      return await this.attachStoredState(documentId, documentPath, diskText);
+    } catch (error) {
+      // Nothing of the rows is in memory.
+      this.stored.delete(documentId);
+      throw error;
+    }
+  }
+
+  private async attachStoredState(
+    documentId: string,
+    documentPath: string,
+    diskText: string,
+  ): Promise<ReattachedCollaboration | undefined> {
+    this.stored.delete(documentId);
     let sidecar = this.store.read(documentPath);
     if (sidecar === undefined) {
       return undefined;
     }
     const normalizedDisk = normalizeText(diskText);
     const diskSha256 = sha256Text(normalizedDisk);
+    if (this.discardedTexts.has(documentId)) {
+      if (sidecar.review === null && sidecar.workingText !== normalizedDisk) {
+        sidecar = {
+          ...sidecar,
+          workingText: normalizedDisk,
+          diskFenceSha256: diskSha256,
+          annotations:
+            prepareAnnotationOrphaning(sidecar.annotations, "unmapped-document-change")
+              ?.nextAnnotations ?? sidecar.annotations,
+        };
+        delete sidecar.pendingSave;
+        this.writeState(documentId, sidecar);
+      }
+      this.discardedTexts.delete(documentId);
+    }
     if (sidecar.pendingSave !== undefined) {
       const pendingSave = sidecar.pendingSave;
       const fence =
@@ -1165,47 +1347,42 @@ export class CollaborationApplicationService {
       sidecar = { ...sidecar, diskFenceSha256: fence };
       delete sidecar.pendingSave;
       this.writeState(documentId, sidecar);
+    } else if (sidecar.review === null && sidecar.workingText === normalizedDisk) {
+      // The text was saved, and the process ended before its backup went, or
+      // the author undid each unsaved edit.
+      if (diskSha256 !== sidecar.diskFenceSha256 || !holdsRecords(sidecar)) {
+        sidecar = { ...sidecar, diskFenceSha256: diskSha256 };
+        this.writeState(documentId, sidecar);
+      }
     } else if (diskSha256 !== sidecar.diskFenceSha256) {
       return await this.driftedCollaboration(documentId, documentPath, sidecar, normalizedDisk);
     }
 
-    // The review has a claim on the buffer while it has a proposal to decide
-    // on, or while its working text is not the text of the file: text that
-    // the author accepted and did not save (`resolved-awaiting-save`). The
-    // author accepts the proposals of a closed document in the Annotations
-    // view, and a quit parks a document that no pane shows; the sidecar is
-    // then the one place that has the accepted text.
-    const restoresReview =
-      sidecar.review !== null &&
-      (sidecar.review.suggestions.some((suggestion) => suggestion.state === "proposed") ||
-        sidecar.workingText !== normalizedDisk);
-
-    // Without a review to restore, the persisted working text has no claim
-    // on the buffer: the buffer is the file. If the two disagree, the
-    // anchors were measured against text nobody is looking at, and there is
-    // no change set to carry them across the difference.
+    // The file is the text that the stored text was made from. Stored text
+    // that differs from it is text that the author typed, or accepted from a
+    // review, and did not save: the process ended without a save or a
+    // discard, the proposals of a closed document were accepted in the
+    // Annotations view, or a quit parked a document that no pane shows. The
+    // sidecar is then the one place that has that text, and it is the text
+    // of the buffer again. The annotations are anchored in it.
+    //
+    // A review comes back with that text, and while it has a proposal to
+    // decide on.
+    const workingText = sidecar.workingText;
+    const unsaved = workingText !== normalizedDisk;
     const stored = sidecar.review === null ? undefined : reviewFromSidecar(documentId, sidecar);
-    const endedReview = restoresReview ? undefined : stored;
-    const mapped =
-      restoresReview || sidecar.workingText === normalizedDisk
-        ? sidecar.annotations
-        : (prepareAnnotationOrphaning(sidecar.annotations, "unmapped-document-change")
-            ?.nextAnnotations ?? sidecar.annotations);
-    const annotations =
-      endedReview === undefined ? mapped : settleProposalActions(mapped, endedReview, true);
-
+    const restoresReview =
+      unsaved || stored?.suggestions.some((suggestion) => suggestion.state === "proposed") === true;
     const review = restoresReview ? stored : undefined;
-    const workingText = restoresReview ? sidecar.workingText : normalizedDisk;
+    const endedReview = restoresReview ? undefined : stored;
+    const annotations =
+      endedReview === undefined
+        ? sidecar.annotations
+        : settleProposalActions(sidecar.annotations, endedReview, true);
 
-    // State that already says exactly this is left alone. The orphaning
-    // above, a review that did not survive and a buffer that opens on the
-    // text of the file make it stale. The store deletes it when neither
-    // half is left.
-    if (
-      annotations !== sidecar.annotations ||
-      workingText !== sidecar.workingText ||
-      (sidecar.review !== null && review === undefined)
-    ) {
+    // State that already says exactly this is left alone. A review that
+    // ended makes it stale, and the store deletes it when nothing is left.
+    if (endedReview !== undefined) {
       this.writeState(
         documentId,
         collaborationSidecar({
@@ -1217,6 +1394,8 @@ export class CollaborationApplicationService {
           annotations,
         }),
       );
+    } else if (unsaved || review !== undefined || annotations.items.length > 0) {
+      this.stored.add(documentId);
     }
     if (review !== undefined) {
       this.reviews.replaceReview(documentId, review);
@@ -1228,13 +1407,13 @@ export class CollaborationApplicationService {
         annotations,
       });
     }
-    if (review === undefined && annotations.items.length === 0) {
+    if (!unsaved && review === undefined && annotations.items.length === 0) {
       return undefined;
     }
     return {
       review,
       annotations,
-      workingText: review === undefined ? undefined : workingText,
+      workingText: unsaved ? workingText : undefined,
       keptOverDisk: false,
     };
   }
@@ -1246,12 +1425,12 @@ export class CollaborationApplicationService {
    * it. The sidecar is re-fenced to the bytes that are actually there.
    *
    * A review with a proposal opens on those bytes, and the annotations are
-   * orphaned. A review whose working text is text that the author accepted
-   * and did not save keeps that text in the buffer, as an open document
-   * keeps its text when its file changes (`invalidateOnDiskDrift`): the
-   * anchors of the annotations index that text and stay, and the frozen
-   * review refuses a save over the file until the author loads the file or
-   * reapplies or discards the review.
+   * orphaned. Text that the author typed or accepted, and did not save, is
+   * kept in the buffer, as an open document keeps its text when its file
+   * changes (`invalidateOnDiskDrift`): the anchors of the annotations index
+   * that text and stay. A frozen review refuses a save over the file until
+   * the author loads the file or reapplies or discards the review; without
+   * a review, a save writes the text over the file, as for an open document.
    */
   private async driftedCollaboration(
     documentId: string,
@@ -1262,10 +1441,7 @@ export class CollaborationApplicationService {
     const diskSha256 = sha256Text(diskText);
     const proposes =
       sidecar.review?.suggestions.some((suggestion) => suggestion.state === "proposed") === true;
-    const keptOverDisk =
-      sidecar.review !== null &&
-      !proposes &&
-      sha256Text(sidecar.workingText) !== sidecar.diskFenceSha256;
+    const keptOverDisk = !proposes && holdsUnsavedText(sidecar);
     const mapped = keptOverDisk
       ? sidecar.annotations
       : (prepareAnnotationOrphaning(sidecar.annotations, "external-drift")?.nextAnnotations ??
@@ -1273,7 +1449,7 @@ export class CollaborationApplicationService {
     // A review with nothing proposed and no accepted text has no text that
     // is in no file, and ends here.
     const review =
-      proposes || keptOverDisk
+      sidecar.review !== null && (proposes || keptOverDisk)
         ? freezeReview(reviewFromSidecar(documentId, sidecar), sidecar.workingText)
         : undefined;
     const endedReview =
@@ -1282,17 +1458,23 @@ export class CollaborationApplicationService {
         : undefined;
     const annotations =
       endedReview === undefined ? mapped : settleProposalActions(mapped, endedReview, true);
-    this.writeState(
-      documentId,
-      collaborationSidecar({
-        documentPath,
-        workingText: keptOverDisk ? sidecar.workingText : diskText,
-        diskFenceSha256: diskSha256,
-        review,
-        endedReview,
-        annotations,
-      }),
-    );
+    const refenced = collaborationSidecar({
+      documentPath,
+      workingText: keptOverDisk ? sidecar.workingText : diskText,
+      diskFenceSha256: diskSha256,
+      review,
+      endedReview,
+      annotations,
+    });
+    try {
+      this.writeState(documentId, refenced);
+    } catch (error) {
+      if (holdsRecords(refenced)) {
+        throw error;
+      }
+      // The rows still have the text, and the buffer gets it.
+      this.reportFailedBackup(documentId, documentPath, error);
+    }
     if (review !== undefined) {
       this.reviews.replaceReview(documentId, review);
       if (sidecar.review?.invalidated === false) {
@@ -1306,7 +1488,7 @@ export class CollaborationApplicationService {
         annotations,
       });
     }
-    if (review === undefined && annotations.items.length === 0) {
+    if (!keptOverDisk && review === undefined && annotations.items.length === 0) {
       return undefined;
     }
     return {
@@ -1338,7 +1520,12 @@ export class CollaborationApplicationService {
     return this.store.inventory();
   }
 
-  /** The path of each document that has persisted collaboration state. */
+  /** The path of each document that has a stored backup of unsaved text and no review. */
+  public async documentsWithUnsavedText(): Promise<string[]> {
+    return this.store.pathsOfUnsavedText();
+  }
+
+  /** The path of each document that has persisted collaboration state or a backup. */
   public async documentsWithState(): Promise<string[]> {
     return this.store.documentPaths();
   }
@@ -1620,6 +1807,7 @@ export class CollaborationApplicationService {
         // The load attached the annotations of the sidecar. They are on
         // disk (I2), and a document that is not loaded has no state here.
         this.annotationStates.delete(input.documentId);
+        this.stored.delete(input.documentId);
       }
       return result;
     });
@@ -2121,6 +2309,17 @@ export class CollaborationApplicationService {
           message: "This review is still current. Clear it to reject its suggestions.",
         };
       }
+      // A closed document with an undecided proposal keeps the text of its
+      // file. Text that the author accepted and did not save stays stored,
+      // as the buffer of an open document keeps it.
+      const keepsFileText =
+        !located.attached &&
+        (located.sidecar.workingText === located.diskText ||
+          review.suggestions.some((suggestion) => suggestion.state === "proposed"));
+      const orphaned =
+        keepsFileText && located.sidecar.workingText !== located.diskText
+          ? prepareAnnotationOrphaning(located.sidecar.annotations, "external-drift")
+          : undefined;
       try {
         this.writeState(
           input.documentId,
@@ -2133,16 +2332,21 @@ export class CollaborationApplicationService {
               })
             : collaborationSidecar({
                 documentPath: input.documentPath,
-                workingText: located.sidecar.workingText,
-                diskFenceSha256: located.sidecar.diskFenceSha256,
+                workingText: keepsFileText ? located.diskText : located.sidecar.workingText,
+                diskFenceSha256: keepsFileText
+                  ? sha256Text(located.diskText)
+                  : located.sidecar.diskFenceSha256,
                 review: undefined,
                 endedReview: review,
-                annotations: located.sidecar.annotations,
-                pendingSave: located.sidecar.pendingSave,
+                annotations: orphaned?.nextAnnotations ?? located.sidecar.annotations,
+                pendingSave: keepsFileText ? undefined : located.sidecar.pendingSave,
               }),
         );
       } catch (error) {
         return persistenceFailure("the review discard", error);
+      }
+      for (const draft of orphaned?.events ?? []) {
+        this.deps.emit(draft.event, draft.payload);
       }
       this.deps.emit("review.discarded", {
         reviewId: review.reviewId,

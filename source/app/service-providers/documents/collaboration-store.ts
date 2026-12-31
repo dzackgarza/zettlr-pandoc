@@ -10,8 +10,11 @@
  * Description:     The durable home of the collaboration state of each
  *                  document: its review with the proposals, its annotations,
  *                  the working text, and the hash of the file that these
- *                  belong to. The state is in rows of one SQLite database in
- *                  Electron's userData, never in the workspace.
+ *                  belong to. A document with neither a review nor an
+ *                  annotation has a row while its text is unsaved: that row
+ *                  is the backup of the text. The state is in rows of one
+ *                  SQLite database in Electron's userData, never in the
+ *                  workspace.
  *
  *                  The path of a document, the id of a review and the id of
  *                  a proposal are keys of the tables. SQLite keeps their
@@ -47,6 +50,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { ChangeSet, Text } from "@codemirror/state";
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { inTransaction, isSqliteError, openDatabase } from "source/app/util/sqlite-database";
 import { prepareAnnotationMappingThroughOwnerEdit } from "./annotation-transitions";
 import type { CollaborationSidecarData } from "./collaboration-sidecar-schema";
@@ -183,10 +187,26 @@ function isDatabaseFailure(error: unknown): boolean {
   return isSqliteError(error) && (error.errcode & 0xff) !== 19;
 }
 
-/** Whether a document has collaboration state to keep. */
-function holdsState(record: CollaborationSidecarData): boolean {
+/** Whether the text of a document is not the text of its file. */
+export function holdsUnsavedText(record: CollaborationSidecarData): boolean {
+  return sha256Text(record.workingText) !== record.diskFenceSha256;
+}
+
+/** Whether a document has a review or annotations. */
+export function holdsRecords(record: CollaborationSidecarData): boolean {
   return record.review !== null || record.annotations.items.length > 0;
 }
+
+/** Whether a document has state to keep: its records, or text that is in no file. */
+function holdsState(record: CollaborationSidecarData): boolean {
+  return holdsRecords(record) || holdsUnsavedText(record);
+}
+
+/** Holds for a row of `document` that has a review or an annotation. */
+const HAS_RECORDS = `(
+  EXISTS (SELECT 1 FROM review WHERE review.document_key = document.document_key)
+  OR EXISTS (SELECT 1 FROM annotation WHERE annotation.document_key = document.document_key)
+)`;
 
 /**
  * `record` after the edits of the author that were stored behind it. Each
@@ -282,10 +302,10 @@ export class CollaborationStore {
   }
 
   /**
-   * The state of every document. State that cannot be read fails the whole
-   * listing, because a partial answer would present the rest as the complete
-   * set. A caller that can show the unreadable file to the author reads
-   * inventory() instead.
+   * The state of every document with a review or an annotation. State that
+   * cannot be read fails the whole listing, because a partial answer would
+   * present the rest as the complete set. A caller that can show the
+   * unreadable file to the author reads inventory() instead.
    */
   list(): CollaborationSidecarData[] {
     const { records, unreadable } = this.inventory();
@@ -296,8 +316,9 @@ export class CollaborationStore {
   }
 
   /**
-   * The state of every document that can be read, and each file that cannot,
-   * with its cause. The two lists together are the complete set.
+   * The state of every document with a review or an annotation that can be
+   * read, and each file that cannot, with its cause. The two lists together
+   * are the complete set.
    */
   inventory(): CollaborationInventory {
     let database: DatabaseSync;
@@ -310,7 +331,7 @@ export class CollaborationStore {
       throw error;
     }
     const rows = database
-      .prepare("SELECT * FROM document WHERE path IS NOT NULL ORDER BY path")
+      .prepare(`SELECT * FROM document WHERE path IS NOT NULL AND ${HAS_RECORDS} ORDER BY path`)
       .all() as unknown as DocumentRow[];
     return {
       records: rows.map((row) => this.recordOf(database, row)),
@@ -324,6 +345,22 @@ export class CollaborationStore {
       .prepare("SELECT path FROM document WHERE path IS NOT NULL ORDER BY path")
       .all() as unknown as Array<{ path: string }>;
     return rows.map((row) => row.path);
+  }
+
+  /** The path of each document with unsaved text and no review. */
+  pathsOfUnsavedText(): string[] {
+    const database = this.open();
+    const rows = database
+      .prepare(
+        `SELECT * FROM document
+         WHERE path IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM review WHERE review.document_key = document.document_key)
+         ORDER BY path`,
+      )
+      .all() as unknown as DocumentRow[];
+    return rows
+      .filter((row) => holdsUnsavedText(this.recordOf(database, row)))
+      .map((row) => row.path);
   }
 
   private unreadable(): UnreadableStateFile[] {
@@ -398,22 +435,41 @@ export class CollaborationStore {
   // ==========================================================================
 
   /**
-   * Store the state of a document. A document with neither a review nor an
-   * annotation has nothing to restore, so its rows go: this is the one place
-   * of that rule.
+   * Store the state of a document. A document with no review, no annotation
+   * and no unsaved text has nothing to restore, so its rows go: this is the
+   * one place of that rule. Answers whether the document has rows now.
    */
-  write(record: CollaborationSidecarData): void {
+  write(record: CollaborationSidecarData): boolean {
     const database = this.open();
     this.assertReadable(record.documentPath);
-    inTransaction(database, () => this.store(database, record), { survivesPowerLoss: true });
+    return inTransaction(database, () => this.store(database, record), {
+      survivesPowerLoss: true,
+    });
+  }
+
+  /**
+   * Remove the backup of a document whose text is saved or discarded. The
+   * rows of a document with a review or an annotation stay.
+   */
+  removeBackup(documentPath: string): void {
+    const database = this.open();
+    inTransaction(
+      database,
+      () => {
+        database
+          .prepare(`DELETE FROM document WHERE path = ? AND NOT ${HAS_RECORDS}`)
+          .run(path.resolve(documentPath));
+      },
+      { survivesPowerLoss: true },
+    );
   }
 
   /** Runs in a transaction of the caller. */
-  private store(database: DatabaseSync, record: CollaborationSidecarData): void {
+  private store(database: DatabaseSync, record: CollaborationSidecarData): boolean {
     const documentPath = path.resolve(record.documentPath);
     if (!holdsState(record)) {
       database.prepare("DELETE FROM document WHERE path = ?").run(documentPath);
-      return;
+      return false;
     }
     assertCollaborationSidecarSemantics(record, `of ${documentPath}`);
     const { document_key: documentKey } = database
@@ -452,6 +508,7 @@ export class CollaborationStore {
       documentKey,
     );
     this.storeReview(database, documentKey, record.review);
+    return true;
   }
 
   private storeReview(
@@ -527,7 +584,7 @@ export class CollaborationStore {
         .prepare("SELECT document_key FROM document WHERE path = ?")
         .get(path.resolve(documentPath)) as { document_key: number } | undefined;
       if (row === undefined) {
-        throw new Error(`No collaboration state is stored for ${documentPath}`);
+        throw new Error(`No state is stored for ${documentPath}`);
       }
       const insert = database.prepare(
         `INSERT INTO document_update (document_key, sequence, changes)
@@ -538,6 +595,15 @@ export class CollaborationStore {
         insert.run(row.document_key, JSON.stringify(changes.toJSON()));
       }
     });
+  }
+
+  /**
+   * Flush the edits that `appendEdits` committed to the disk, so that they
+   * survive a loss of power too. A checkpoint syncs the write-ahead log
+   * before it moves its pages (https://www.sqlite.org/wal.html).
+   */
+  flush(): void {
+    this.open().exec("PRAGMA wal_checkpoint(PASSIVE)");
   }
 
   /**

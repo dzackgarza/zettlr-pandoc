@@ -4,7 +4,8 @@
   `config.json`, `tags.json`, `targets.json`, `stats.json`, `documents.yaml`
   and `window_state.yml`. A `PersistentDataContainer`
   (`common/modules/persistent-data-container`) holds each one in memory and
-  writes it one second after its last change.
+  writes it one second after its last change. Reviews, annotations and
+  unsaved text are rows of a database ([§14](document-identity.md)).
 - **A write that fails is shown.** The constructor of a container requires a
   `StoreWriteFailureHandler`. In the app it is `showStoreWriteFailure`
   (`app/util/show-store-write-failure.ts`): it logs the failure and opens one

@@ -211,6 +211,7 @@ export interface Harness {
   sidecarDirectory: string;
   emitted: Array<{ event: AgentEventType; payload: AgentEventPayload }>;
   warnings: string[];
+  failedBackups: Array<{ documentPath: string; cause: string }>;
 }
 
 const temporaryDirectories: string[] = [];
@@ -264,18 +265,21 @@ export function harness(options: HarnessOptions): Harness {
   const authority = new DocumentAuthority(diskText, documentId, documentPath);
   const emitted: Array<{ event: AgentEventType; payload: AgentEventPayload }> = [];
   const warnings: string[] = [];
+  const failedBackups: Harness["failedBackups"] = [];
   const directory = sidecarDirectory ?? temporarySidecarDirectory(tmpPrefix);
   return {
     authority,
     sidecarDirectory: directory,
     emitted,
     warnings,
+    failedBackups,
     service: new CollaborationApplicationService({
       authority,
       databaseFile: collaborationDatabase(directory),
       legacySidecarDirectory: directory,
       emit: (event, payload) => emitted.push({ event, payload }),
       warn: (message) => warnings.push(message),
+      backupFailed: (failedPath, cause) => failedBackups.push({ documentPath: failedPath, cause }),
     }),
   };
 }

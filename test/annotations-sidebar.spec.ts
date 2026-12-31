@@ -249,6 +249,7 @@ describe("annotation-panel-model", function () {
       legacySidecarDirectory: directory,
       emit: () => undefined,
       warn: () => undefined,
+      backupFailed: () => undefined,
     });
 
     const from = baseline.indexOf("target sentence");

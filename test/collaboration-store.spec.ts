@@ -23,6 +23,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { ChangeSet } from "@codemirror/state";
 import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import {
   existsSync,
@@ -254,7 +255,7 @@ describe("CollaborationStore", function () {
     it("takes no text edit without a stored state", function () {
       assert.throws(
         () => store.appendEdits(documentPath, [ChangeSet.of({ from: 0, insert: "a" }, 0)]),
-        /No collaboration state is stored/,
+        /No state is stored/,
       );
     });
 
@@ -623,6 +624,7 @@ describe("CollaborationStore", function () {
   it("keeps state alive on annotations alone, and removes it once both clear", function () {
     const annotationOnly: CollaborationSidecarData = {
       ...sidecar(documentPath),
+      diskFenceSha256: sha256Text("ALPHA\n"),
       review: null,
       annotations: { generation: 1, items: [annotation("annotation-1")] },
     };
@@ -632,6 +634,38 @@ describe("CollaborationStore", function () {
     store.write({ ...annotationOnly, annotations: { generation: 1, items: [] } });
     assert.equal(store.read(documentPath), undefined);
     assert.deepEqual(store.documentPaths(), []);
+  });
+
+  it("keeps the unsaved text of a document without a review or an annotation", function () {
+    const unsaved: CollaborationSidecarData = {
+      ...sidecar(documentPath),
+      review: null,
+      diskFenceSha256: sha256Text("alpha\n"),
+    };
+    assert.equal(store.write(unsaved), true);
+    store.appendEdits(documentPath, [ChangeSet.of({ from: 5, insert: " beta" }, 6)]);
+
+    assert.equal(store.read(documentPath)?.workingText, "ALPHA beta\n");
+    assert.deepEqual(store.pathsOfUnsavedText(), [documentPath]);
+    assert.deepEqual(store.list(), [], "a backup is not a review or an annotation");
+
+    assert.equal(store.write({ ...unsaved, workingText: "alpha\n" }), false, "saved text");
+    assert.equal(store.read(documentPath), undefined);
+  });
+
+  it("removes the backup of a document, and leaves a review or an annotation", function () {
+    const annotated: CollaborationSidecarData = {
+      ...sidecar(documentPath),
+      review: null,
+      annotations: { generation: 1, items: [annotation("annotation-1")] },
+    };
+    store.write(annotated);
+    store.removeBackup(documentPath);
+    assert.deepEqual(store.read(documentPath), annotated);
+
+    store.write({ ...annotated, annotations: { generation: 2, items: [] } });
+    store.removeBackup(documentPath);
+    assert.equal(store.read(documentPath), undefined);
   });
 
   describe("the files of earlier versions", function () {

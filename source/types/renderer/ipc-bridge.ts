@@ -68,6 +68,8 @@ import type {
   CommandFailedBroadcast,
 } from "source/types/common/command-failure";
 import type {
+  BACKUP_FAILED_CHANNEL,
+  BackupFailedBroadcast,
   COLLABORATION_FILE_UNREADABLE_CHANNEL,
   COLLABORATION_FILE_UNWRITABLE_CHANNEL,
   CollaborationFileUnreadableBroadcast,
@@ -151,6 +153,7 @@ export interface IpcBroadcastContracts {
   [FILE_REMOVED_KEPT_CHANNEL]: [message: FileRemovedKeptBroadcast];
   [COLLABORATION_FILE_UNREADABLE_CHANNEL]: [message: CollaborationFileUnreadableBroadcast];
   [COLLABORATION_FILE_UNWRITABLE_CHANNEL]: [message: CollaborationFileUnwritableBroadcast];
+  [BACKUP_FAILED_CHANNEL]: [message: BackupFailedBroadcast];
   [COMMAND_FAILED_CHANNEL]: [failure: CommandFailedBroadcast];
   [WORKSPACE_EDIT_PROPOSAL_CHANNEL]: [proposal: WorkspaceEditProposal];
   "documents-update": [update: DocumentsUpdateBroadcast];

@@ -229,6 +229,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   /** The host of the provider of a test. */
   let agentHost: AgentApiHost;
   /** The walk of the workspace routes: the disk walker, or the real FSAL that a case boots. */
+  let search: SearchProvider;
   let walk: (directoryPath: string) => Promise<DirectoryListing> = walkWorkspace;
   let indexed: BootedWorkspace | undefined;
 
@@ -453,6 +454,33 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     });
   }
 
+  /** Starts the application over the stored state that is on the disk. */
+  async function start(): Promise<void> {
+    provider = await createProvider();
+    search = createSearch();
+    httpProvider = new AgentHTTPProvider(new LogProvider(), provider, agentHost, {
+      homeDirectory: authoringHome,
+      env: TOKEN_ENVIRONMENT,
+    });
+    await httpProvider.boot();
+    httpPort = parseAgentApiDiscovery(
+      readFileSync(path.join(userData, AGENT_API_DISCOVERY_FILE), "utf8"),
+    ).port;
+    assert.ok(Number.isInteger(httpPort) && httpPort > 0);
+  }
+
+  /**
+   * Starts the application again with a state file of a later version for the
+   * document. The application finds such a file when it starts.
+   */
+  async function startWithUnreadableState(documentPath: string): Promise<{ file: string }> {
+    await httpProvider.shutdown();
+    await provider.shutdown();
+    const written = writeUnreadableStateFile(documentPath);
+    await start();
+    return written;
+  }
+
   beforeEach(async function () {
     scratch = mkdtempSync(path.join(os.tmpdir(), "zettlr-http-api-"));
     authoringHome = mkdtempSync(path.join(os.tmpdir(), "zettlr-http-authoring-"));
@@ -509,7 +537,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     );
 
     removeStoredState();
-    provider = await createProvider();
     const config = {
       get: () => ({
         export: { cslLibrary: "" },
@@ -556,7 +583,10 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         invoke: async (...request) =>
           await (request[0] === "document-lint" ? lintClient : onDisk).invoke(...request),
       };
-      public readonly search = createSearch();
+      public get search() {
+        return search;
+      }
+
       public readonly workspaceFsal = {
         // The workspace-entry routes create against the real filesystem, so a
         // test creates an entry and then reads it back rather than asserting a
@@ -574,15 +604,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         readDirectoryRecursively: async (directoryPath: string) => await walk(directoryPath),
       };
     })();
-    httpProvider = new AgentHTTPProvider(new LogProvider(), provider, agentHost, {
-      homeDirectory: authoringHome,
-      env: TOKEN_ENVIRONMENT,
-    });
-    await httpProvider.boot();
-    httpPort = parseAgentApiDiscovery(
-      readFileSync(path.join(userData, AGENT_API_DISCOVERY_FILE), "utf8"),
-    ).port;
-    assert.ok(Number.isInteger(httpPort) && httpPort > 0);
+    await start();
   });
 
   afterEach(async function () {
@@ -2633,7 +2655,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
 
   it("reads the review of a closed document while the state of another document cannot be read", async function () {
     // The state of another document, as a later version of the app writes it.
-    writeUnreadableStateFile(path.join(scratch, "later.md"));
+    await startWithUnreadableState(path.join(scratch, "later.md"));
     const windowId = provider.windowKeys()[0];
     const leafId = provider.leafIds(windowId)[0];
     assert.ok(leafId !== undefined);
@@ -2911,7 +2933,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
 
   it("answers a retraction of an unknown proposal with 404, and of a closed review with its review (#57)", async function () {
     // The state of another document, as a later version of the app writes it.
-    const later = writeUnreadableStateFile(path.join(scratch, "later-retraction.md"));
+    const later = await startWithUnreadableState(path.join(scratch, "later-retraction.md"));
     const windowId = provider.windowKeys()[0];
     const reviewedPath = path.join(scratch, "closed-retraction.md");
     const documentId = await openInPane(reviewedPath, "before\n");

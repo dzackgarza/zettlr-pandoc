@@ -249,22 +249,20 @@ describe("Annotation Agent API (/v1/annotations)", function () {
 
   /**
    * Opens and closes a document whose state is in a file that this version
-   * cannot read. Answers the document id.
+   * cannot read. The application finds that file when it starts. Answers the
+   * document id.
    */
   async function closedWithUnreadableState(filePath: string, content: string): Promise<string> {
+    await stop();
     writeUnreadableStateFile(filePath);
+    await start();
     const documentId = await openFile(filePath, content);
     await provider.closeFileEverywhere(filePath);
     return documentId;
   }
 
-  beforeEach(async function () {
-    scratch = mkdtempSync(path.join(os.tmpdir(), "zettlr-annotation-api-"));
-    mkdirSync(path.join(scratch, ".pandoc", "styles"), { recursive: true });
-    writeFileSync(path.join(scratch, ".pandoc", "styles", "shortcuts.json"), "{}");
-    removeStoredState();
-    openWorkspaces = [scratch];
-
+  /** Starts the application over the stored state that is on the disk. */
+  async function start(): Promise<void> {
     provider = await createProvider();
     const config = {
       get: () => ({
@@ -295,11 +293,25 @@ describe("Annotation Agent API (/v1/annotations)", function () {
       readFileSync(path.join(userData, AGENT_API_DISCOVERY_FILE), "utf8"),
     ).port;
     assert.ok(Number.isInteger(httpPort) && httpPort > 0);
+  }
+
+  async function stop(): Promise<void> {
+    await httpProvider.shutdown();
+    await provider.shutdown();
+  }
+
+  beforeEach(async function () {
+    scratch = mkdtempSync(path.join(os.tmpdir(), "zettlr-annotation-api-"));
+    mkdirSync(path.join(scratch, ".pandoc", "styles"), { recursive: true });
+    writeFileSync(path.join(scratch, ".pandoc", "styles", "shortcuts.json"), "{}");
+    removeStoredState();
+    openWorkspaces = [scratch];
+
+    await start();
   });
 
   afterEach(async function () {
-    await httpProvider.shutdown();
-    await provider.shutdown();
+    await stop();
     rmSync(scratch, { recursive: true, force: true });
   });
 
