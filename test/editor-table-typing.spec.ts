@@ -15,7 +15,10 @@ import { strict as assert } from "assert";
 import { renderTables } from "source/common/modules/markdown-editor/table-editor";
 import { deleteCol } from "source/common/modules/markdown-editor/table-editor/commands/columns";
 import { deleteRow } from "source/common/modules/markdown-editor/table-editor/commands/rows";
-import { alignTables } from "source/common/modules/markdown-editor/table-editor/commands/tables";
+import {
+  alignTables,
+  insertEmptyTable,
+} from "source/common/modules/markdown-editor/table-editor/commands/tables";
 import {
   configField,
   getDefaultConfig,
@@ -124,6 +127,32 @@ describe("A pipe table that the author types", function () {
     open(`${TABLE}\n`, 5);
     view.dispatch({ selection: { anchor: 0 } });
     assert.equal(view.state.selection.main.head, 0);
+  });
+
+  it("puts text typed after the last table, or before the first, in a paragraph there", function () {
+    open(TABLE);
+    // The browser reports another place for a caret that has no line.
+    for (const letter of "After") {
+      const handled = view.state
+        .facet(EditorView.inputHandler)
+        .some((handler) => handler(view, 0, 0, letter, () => view.state.update({})));
+      if (!handled) {
+        type(letter);
+      }
+    }
+    assert.equal(text(), `${TABLE}\n\nAfter`);
+    view.dispatch({ selection: { anchor: 0 } });
+    type("Above");
+    assert.equal(text(), `Above\n\n${TABLE}\n\nAfter`);
+    assert.equal(view.state.selection.main.head, 5);
+  });
+
+  it("puts the caret in the first cell of an inserted table", function () {
+    open("Before.\n\n");
+    insertEmptyTable(view, 2, 2);
+    type("x");
+    assert.equal(text(), "Before.\n\n| x  |   |\n|---|---|\n|   |   |");
+    assert.equal(drawn(), 1);
   });
 
   it("keeps the caret in a cell when a row or a column goes or the table is aligned", function () {

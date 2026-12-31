@@ -16,6 +16,7 @@
 
 import { type ChangeSpec, EditorSelection, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { emptyPipeTable } from "@common/commands/editing-menu-items";
 import type { SyntaxNode } from "@lezer/common";
 import {
   dispatchWithCaretInCell,
@@ -23,6 +24,24 @@ import {
   getDelimiterLineCellOffsets,
   mapSelectionsWithTables,
 } from "./util";
+
+/**
+ * Inserts a table with empty cells, with the caret in the first one, as
+ * LibreOffice Writer does.
+ */
+export function insertEmptyTable(target: EditorView, rows: number, cols: number): void {
+  const table = target.state.replaceSelection(emptyPipeTable(rows, cols));
+  const { from } = target.state.selection.main;
+  // The main selection is mapped, as the ranges before it insert a table too.
+  const start = target.state.changes(table.changes).mapPos(from, -1);
+  target.dispatch({
+    ...table,
+    selection: { anchor: start + "| ".length },
+    userEvent: "input",
+    scrollIntoView: true,
+  });
+  target.focus();
+}
 
 /**
  * Utility function that will return a CodeMirror command based on the `which`

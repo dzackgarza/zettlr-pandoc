@@ -907,6 +907,13 @@ watch(toRef(props.editorCommands, "insertPandoc"), () => {
   }
 });
 
+watch(toRef(props.editorCommands, "insertTable"), () => {
+  const data = props.editorCommands.data;
+  if (typeof data === "object" && data !== undefined && "rows" in data) {
+    commandTarget()?.insertTable(data.rows, data.cols);
+  }
+});
+
 // WATCHERS
 watch([editorConfiguration, snippets, quickTex, phraseCompletions], () => {
   if (shownDocument.value !== null) {

@@ -17,6 +17,7 @@ import {
   EditorSelection,
   EditorState,
   type Extension,
+  Prec,
   type Range,
   StateField,
   type Transaction,
@@ -584,8 +585,69 @@ const caretInCellFilter = EditorState.transactionFilter.of((transaction) => {
     : [transaction, { selection: EditorSelection.create(ranges, selection.mainIndex) }];
 });
 
+/**
+ * The caret after a table that ends the document, or before one that starts it.
+ * No line of text is there, as at the gap cursor of ProseMirror.
+ */
+function gapBesideTable(state: EditorState): "before" | "after" | undefined {
+  const { main, ranges } = state.selection;
+  const table = drawnTableAt(state, main.head);
+  if (table === null || ranges.length > 1 || !main.empty) {
+    return undefined;
+  }
+  if (main.head === table.to && table.to === state.doc.length) {
+    return "after";
+  }
+  return main.head === table.from && table.from === 0 ? "before" : undefined;
+}
+
+/** What the author writes in the gap beside a table becomes a paragraph there. */
+const paragraphBesideTable = EditorState.transactionFilter.of((transaction) => {
+  const { startState, changes, state } = transaction;
+  if (!transaction.docChanged || !transaction.isUserEvent("input")) {
+    return transaction;
+  }
+  const gap = gapBesideTable(startState);
+  if (gap === undefined) {
+    return transaction;
+  }
+  const { head } = startState.selection.main;
+  const from = changes.mapPos(head, -1);
+  const to = changes.mapPos(head, 1);
+  const inserted = state.sliceDoc(from, to);
+  if (inserted.trim() === "") {
+    return transaction;
+  }
+  const breaks = gap === "after" ? /^\n*/u.exec(inserted) : /\n*$/u.exec(inserted);
+  const missing = "\n".repeat(Math.max(0, 2 - (breaks?.[0].length ?? 0)));
+  return [
+    transaction,
+    { changes: { from: gap === "after" ? from : to, insert: missing }, sequential: true },
+  ];
+});
+
+/** The browser has no place for that caret, and types into the line next to it. */
+const typeBesideTable = Prec.highest(
+  EditorView.inputHandler.of((view, _from, _to, text) => {
+    if (gapBesideTable(view.state) === undefined) {
+      return false;
+    }
+    view.dispatch(view.state.replaceSelection(text), {
+      userEvent: "input.type",
+      scrollIntoView: true,
+    });
+    return true;
+  }),
+);
+
 /** Draws the tables of a document. */
-export const drawnTables: Extension = [typedTable, tableDecorations, caretInCellFilter];
+export const drawnTables: Extension = [
+  typedTable,
+  tableDecorations,
+  caretInCellFilter,
+  paragraphBesideTable,
+  typeBesideTable,
+];
 
 /**
  * Returns the Table node that a widget replaces in a state.

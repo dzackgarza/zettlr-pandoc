@@ -192,7 +192,6 @@
 
 import { EditorView } from "@codemirror/view";
 import type { CommandId } from "@common/commands/command-registry";
-import { emptyPipeTable } from "@common/commands/editing-menu-items";
 import { trans } from "@common/i18n-renderer";
 import { languageClient } from "@common/modules/language-client";
 import type {
@@ -665,6 +664,7 @@ const editorCommands = ref<EditorCommands>({
   addKeywords: false,
   replaceSelection: false,
   insertPandoc: false,
+  insertTable: false,
   executeCommand: false,
   setLanguageToolLanguage: false,
   data: undefined,
@@ -1305,8 +1305,8 @@ onMounted(() => {
 });
 
 function insertTable(spec: { rows: number; cols: number }): void {
-  editorCommands.value.data = emptyPipeTable(spec.rows, spec.cols);
-  editorCommands.value.replaceSelection = !editorCommands.value.replaceSelection;
+  editorCommands.value.data = spec;
+  editorCommands.value.insertTable = !editorCommands.value.insertTable;
 }
 
 function insertPandoc(spec: { type: string; attributes: string }): void {

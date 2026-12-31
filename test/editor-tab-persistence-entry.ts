@@ -33,6 +33,7 @@ const editorCommands: EditorCommands = {
   addKeywords: false,
   replaceSelection: false,
   insertPandoc: false,
+  insertTable: false,
   executeCommand: false,
   setLanguageToolLanguage: false,
   data: undefined,

@@ -177,4 +177,14 @@ describe("The keys of a table cell", function () {
     cellEditor()!.dispatch({ selection: { anchor: DOC.indexOf("red") + 1 } });
     caretIsIn("red", 1);
   });
+
+  it("opens a panel in the document, not in the cell", async function () {
+    await open("red", 1);
+    for (let time = 0; time < 2; time++) {
+      await press("g", 71, { ctrlKey: true, altKey: true });
+      assert.equal(document.querySelectorAll(".cm-dialog, .cm-panel").length, 1);
+      assert.equal(cellEditor()?.dom.querySelector(".cm-panels") ?? null, null);
+      await press("Escape", 27);
+    }
+  });
 });

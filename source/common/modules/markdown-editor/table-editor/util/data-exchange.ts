@@ -14,7 +14,13 @@
  * END HEADER
  */
 
-import { Annotation, EditorSelection, type SelectionRange, Transaction } from "@codemirror/state";
+import {
+  Annotation,
+  EditorSelection,
+  type SelectionRange,
+  StateEffect,
+  Transaction,
+} from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
 
 /**
@@ -39,6 +45,16 @@ function syncAnnotations(tr: Transaction): SyncAnnotations {
     annotations.push(Transaction.userEvent.of(userEvent));
   }
   return annotations;
+}
+
+/**
+ * The effects for the other one of the two views. The extensions of a view are
+ * its own: a command that adds a panel, such as Go to line, adds it there only.
+ */
+function sharedEffects(tr: Transaction): ReadonlyArray<StateEffect<unknown>> {
+  return tr.effects.filter(
+    (effect) => !effect.is(StateEffect.appendConfig) && !effect.is(StateEffect.reconfigure),
+  );
 }
 
 /**
@@ -89,16 +105,19 @@ export function dispatchFromSubview(
       return;
     }
     const annotations = syncAnnotations(tr);
-    if (tr.docChanged || tr.effects.length > 0) {
-      // The TransactionSpecs will be merged, with
-      // the new annotations being appended to the
-      // end of the existing annotations list
+    const effects = sharedEffects(tr);
+    if ((tr.docChanged || effects.length > 0) && effects.length === tr.effects.length) {
+      // The transaction keeps its other annotations, and the new ones are
+      // appended to them.
       mainView.dispatch(tr, { annotations });
-    } else if (tr.selection !== undefined) {
-      const { ranges, mainIndex } = tr.selection;
+    } else if (tr.docChanged || effects.length > 0 || tr.selection !== undefined) {
+      const { ranges, mainIndex } = tr.newSelection;
       mainView.dispatch({
-        selection: EditorSelection.create(ranges.map(withoutColumn), mainIndex),
+        changes: tr.changes,
+        effects,
+        selection: tr.selection && EditorSelection.create(ranges.map(withoutColumn), mainIndex),
         annotations,
+        scrollIntoView: tr.scrollIntoView,
       });
     }
   };
@@ -129,10 +148,11 @@ export function maybeDispatchToSubview(
       tr.changes.mapPos(cellRange[0], -1),
       tr.changes.mapPos(cellRange[1], 1),
     ]);
-  if (tr.docChanged || tr.effects.length > 0 || selection !== undefined) {
+  const effects = sharedEffects(tr);
+  if (tr.docChanged || effects.length > 0 || selection !== undefined) {
     subview.dispatch({
       changes: tr.changes,
-      effects: tr.effects,
+      effects,
       selection,
       annotations: syncAnnotations(tr),
     });

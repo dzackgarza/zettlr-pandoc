@@ -36,6 +36,7 @@ export type EditorCommandData =
   | { filePath: string; lineNumber: number }
   | { from: number; to: number }
   | { type: string; attributes: string }
+  | { rows: number; cols: number }
   | undefined;
 
 /**
@@ -72,6 +73,7 @@ export interface EditorCommands {
   addKeywords: boolean;
   replaceSelection: boolean;
   insertPandoc: boolean;
+  insertTable: boolean;
   executeCommand: boolean;
   /** The status bar's LanguageTool language choice; data carries the language code. */
   setLanguageToolLanguage: boolean;

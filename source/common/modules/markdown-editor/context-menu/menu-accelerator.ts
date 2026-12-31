@@ -27,7 +27,6 @@ import { commandAccelerator, commandForMenuItem } from "@common/commands/command
 import {
   type EditMenuItem,
   type EditorCommandMenuItem,
-  emptyPipeTable,
   tableMenu,
 } from "@common/commands/editing-menu-items";
 import { trans } from "@common/i18n-renderer";
@@ -35,6 +34,7 @@ import { type AnyMenuItem } from "@common/modules/window-register/application-me
 import { cmShortcutToElectron } from "source/common/util/shortcuts";
 import { runEditorCommand } from "../commands/editor-commands";
 import { type EditorShortcutName, getCustomShortcut } from "../keymaps/shortcuts";
+import { insertEmptyTable } from "../table-editor/commands/tables";
 import { configField } from "../util/configuration";
 
 /** The accelerator of an editor command, as the author configured it. */
@@ -84,8 +84,7 @@ export function tableSubmenu(view: EditorView): AnyMenuItem {
         label,
         type: "normal",
         action() {
-          view.dispatch(view.state.replaceSelection(emptyPipeTable(rows, cols)));
-          view.focus();
+          insertEmptyTable(view, rows, cols);
         },
       }),
     ),

@@ -144,6 +144,7 @@ import {
 import { EMPTY_QUICKTEX, quickTexUpdate } from "./quicktex";
 import { syncCitationData } from "./renderers/render-citations";
 import { type DiagnosticCounts, diagnosticCounts } from "./statusbar/diagnostics";
+import { insertEmptyTable } from "./table-editor/commands/tables";
 import { TikzEditConnection } from "./tikz-edit-client";
 import { tikzEditSessionsField } from "./tikz-edit-sessions";
 import {
@@ -1156,6 +1157,16 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    */
   insertPandocDivOrSpan(type: "div" | "span", attributes: string): void {
     applyPandocDivOrSpan(this.instance, type, parsePandocAttributes(attributes));
+  }
+
+  /**
+   * Inserts a table with empty cells, with the caret in the first one.
+   *
+   * @param   {number}  rows  The number of rows
+   * @param   {number}  cols  The number of columns
+   */
+  insertTable(rows: number, cols: number): void {
+    insertEmptyTable(this.instance, rows, cols);
   }
 
   /**
