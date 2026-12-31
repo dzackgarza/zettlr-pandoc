@@ -25,6 +25,13 @@ reads `state.selection`: while a press of the pointer makes the selection, the
 nodes under it stay drawn, and the release shows their source
 (`revealingSelection`, `util/revealing-selection.ts`). A node that turned into
 its source in the middle of a drag moves the text that the author selects.
+Page Up and Page Down leave it as it was too, until the next act of the author
+in the text: who turns pages reads, and the caret comes along to wherever the
+page ends, so a formula, a figure or a panel that opened there would move the
+text at each page. In Vim the text stays as it is under such a caret. The live
+pane of a TikZ figure opens for the block that shows its source
+(`activeTikzBlock`), not for the block that has the caret. Proof:
+`test/editor-paging-keeps-layout.spec.ts`.
 A display equation that shows its source is also drawn below it
 (`equationPreviewField`, `renderers/render-math.ts`), after the frame of the
 key, so that no key waits for MathJax. Proof:

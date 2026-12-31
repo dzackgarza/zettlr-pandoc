@@ -51,8 +51,9 @@ Zettlr starts it on one diagram.
   creates widgets again while the author types and scrolls: a widget shows
   the figure that the window has and sends no request.
 - **The live pane belongs to a block, not to a position.** `activeTikzField`
-  (`markdown-editor/plugins/active-tikz-block.ts`) names the block with the
-  caret and maps it through each edit, so neither an edit above it nor a move
+  (`markdown-editor/plugins/active-tikz-block.ts`) names the block that shows its
+  source for the caret (a caret that turns pages opens none) and maps it
+  through each edit, so neither an edit above it nor a move
   of the caret out of it and back discards its last good figure. `MainEditor.vue` has one `TikzLivePreviewController`
   for its lifetime and gives it that block; the pane shows its state, and to
   open or close the pane starts nothing. The controller waits for a pause of

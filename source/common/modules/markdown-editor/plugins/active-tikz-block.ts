@@ -2,12 +2,12 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        activeTikzField
+ * Contains:        activeTikzField, activeTikz
  * CVM-Role:        CodeMirror 6 StateField
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     The TikZ block that has the caret, with an identity that
+ * Description:     The TikZ block that the author is at, with an identity that
  *                  stays while the author edits in the block or anywhere else
  *                  in the document, and while the caret is outside every
  *                  block. The live preview keeps the last good figure of a
@@ -20,6 +20,10 @@ import { type ChangeDesc, type EditorState, MapMode, StateField } from "@codemir
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type { TikzSourceBlock } from "@dzack/pandoc-editor/tikz/source-block";
 import { documentTexCommands } from "@dzack/pandoc-editor/util/document-tex-commands";
+import {
+  revealingSelection,
+  revealingSelectionField,
+} from "@dzack/pandoc-editor/util/revealing-selection";
 import { v4 as uuid4 } from "uuid";
 import { activeTikzBlock } from "../tikz-block";
 
@@ -63,10 +67,16 @@ export const activeTikzField = StateField.define<CaretBlocks>({
   create: (state) => caretBlocks(state, null),
   update: (value, tr) =>
     !tr.docChanged &&
-    tr.selection === undefined &&
+    revealingSelection(tr.startState) === revealingSelection(tr.state) &&
     syntaxTree(tr.startState) === syntaxTree(tr.state)
       ? value
       : caretBlocks(tr.state, mapped(value.last, tr.changes)),
-  // The block carries the definitions that its figure uses.
-  provide: () => documentTexCommands,
+  // The block carries the definitions that its figure uses, and it is the one
+  // that shows its source.
+  provide: () => [documentTexCommands, revealingSelectionField],
 });
+
+/** The TikZ block that the author is at. A document that still loads has none. */
+export function activeTikz(state: EditorState): ActiveTikzBlock | null {
+  return state.field(activeTikzField, false)?.active ?? null;
+}

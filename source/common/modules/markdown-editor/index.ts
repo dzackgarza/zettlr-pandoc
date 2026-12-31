@@ -89,6 +89,7 @@ import {
   getYAMLExtensions,
   inputModeCompartment,
 } from "./editor-extension-sets";
+import { activeTikz } from "./plugins/active-tikz-block";
 import { clickListeners } from "./plugins/click-listeners";
 import {
   collaborationControls,
@@ -544,11 +545,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       filePath,
       startVersion,
       updateListener: (update) => {
-        // Listen for changes and emit events appropriately
-        if (update.docChanged) {
-          this.emit("change");
-        }
-
         if (update.focusChanged && update.view.hasFocus) {
           this.emit("focus");
         }
@@ -557,8 +553,11 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
           this.placeSender.schedule();
         }
 
+        if (activeTikz(update.startState) !== activeTikz(update.state)) {
+          this.emit("active-tikz");
+        }
+
         if (update.selectionSet) {
-          this.emit("cursorActivity");
           this.emit("docUpdate");
         }
 

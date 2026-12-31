@@ -1,7 +1,16 @@
-import { type EditorSelection, type EditorState, StateEffect, StateField } from "@codemirror/state";
-import { type EditorView, ViewPlugin } from "@codemirror/view";
+import {
+  type EditorSelection,
+  type EditorState,
+  StateEffect,
+  StateField,
+  Transaction,
+} from "@codemirror/state";
+import { type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 
 const pointerReleased = StateEffect.define();
+
+/** The user event of a selection that Page Up and Page Down move. */
+export const PAGE_USER_EVENT = "select.page";
 
 /**
  * The end of a press of the pointer. The listeners are on the window, after
@@ -12,6 +21,8 @@ const pointerReleased = StateEffect.define();
 const pointerRelease = ViewPlugin.fromClass(
   class {
     readonly window: Window;
+    /** Whether a press in this editor goes on. */
+    pressed = false;
 
     constructor(readonly view: EditorView) {
       this.window = view.dom.ownerDocument.defaultView ?? window;
@@ -19,7 +30,15 @@ const pointerRelease = ViewPlugin.fromClass(
       this.window.addEventListener("mousemove", this.move);
     }
 
+    update(update: ViewUpdate): void {
+      this.pressed ||= update.transactions.some((tr) => tr.isUserEvent("select.pointer"));
+    }
+
     readonly release = (): void => {
+      if (!this.pressed) {
+        return;
+      }
+      this.pressed = false;
       if (!revealingSelection(this.view.state).eq(this.view.state.selection)) {
         this.view.dispatch({ effects: pointerReleased.of(null) });
       }
@@ -36,14 +55,26 @@ const pointerRelease = ViewPlugin.fromClass(
       this.window.removeEventListener("mousemove", this.move);
     }
   },
+  {
+    eventObservers: {
+      // A click where the caret is already makes no selection.
+      mousedown(event) {
+        this.pressed ||= event.button === 0;
+      },
+    },
+  },
 );
 
 /**
  * The selection whose constructs show their source. It is the selection of
- * the editor, except while a press of the pointer makes the selection: then
- * it stays what it was, and follows on the release. A construct that turned
- * into its source under a pressed pointer would move the text that the author
- * is selecting. Obsidian does the same.
+ * the editor, except in two cases, in which it stays what it was.
+ *
+ * - While a press of the pointer makes the selection. It follows on the
+ *   release. A construct that turned into its source under a pressed pointer
+ *   would move the text that the author is selecting. Obsidian does the same.
+ * - After Page Up and Page Down, until the next act of the author in the text.
+ *   Who turns pages reads, and the caret comes along to wherever the page
+ *   ends. In Vim the text stays as it is under such a caret.
  */
 export const revealingSelectionField = StateField.define<EditorSelection>({
   create: (state) => state.selection,
@@ -51,12 +82,21 @@ export const revealingSelectionField = StateField.define<EditorSelection>({
     if (transaction.effects.some((effect) => effect.is(pointerReleased))) {
       return transaction.newSelection;
     }
-    if (transaction.isUserEvent("select.pointer")) {
+    if (transaction.isUserEvent("select.pointer") || transaction.isUserEvent(PAGE_USER_EVENT)) {
       return transaction.docChanged ? value.map(transaction.changes) : value;
     }
-    return transaction.docChanged || transaction.selection !== undefined
+    if (transaction.selection !== undefined) {
+      return transaction.newSelection;
+    }
+    if (!transaction.docChanged) {
+      return value;
+    }
+    // A change that is no act of the author, such as one from another window,
+    // opens nothing under a caret that turned pages.
+    const ofAuthor = transaction.annotation(Transaction.userEvent) !== undefined;
+    return ofAuthor || value.eq(transaction.startState.selection)
       ? transaction.newSelection
-      : value;
+      : value.map(transaction.changes);
   },
   provide: () => pointerRelease,
 });

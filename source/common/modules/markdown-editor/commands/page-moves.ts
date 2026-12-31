@@ -11,9 +11,13 @@
  * distances, in the frame that shows them. A page of the text is as much
  * movement as that. A press turns the page at once. The presses of a held key
  * that come before the next frame turn their pages together in that frame.
+ *
+ * What the caret comes to by a page stays drawn, and no panel opens for it:
+ * see `revealingSelectionField`.
  */
 import { EditorSelection, type SelectionRange, type StateEffect } from "@codemirror/state";
 import { type Command, EditorView, ViewPlugin } from "@codemirror/view";
+import { PAGE_USER_EVENT } from "@dzack/pandoc-editor/util/revealing-selection";
 
 /** What a page is for this view: its height, and the free place around it. */
 function pageOf(view: EditorView): { height: number; top: number; bottom: number } {
@@ -69,7 +73,7 @@ function turnPages(view: EditorView, pages: number, extend: boolean): void {
     const { head } = selection.main;
     effects.push(EditorView.scrollIntoView(head, { y: "start", yMargin: caret.top - page.top }));
   }
-  view.dispatch({ selection, effects, scrollIntoView: true, userEvent: "select" });
+  view.dispatch({ selection, effects, scrollIntoView: true, userEvent: PAGE_USER_EVENT });
 }
 
 class PageMoves {

@@ -122,7 +122,7 @@ import {
 } from "@common/modules/markdown-editor/commands/format-document-ipc";
 import {
   type ActiveTikzBlock,
-  activeTikzField,
+  activeTikz,
 } from "@common/modules/markdown-editor/plugins/active-tikz-block";
 import { ANNOTATE_SELECTION_EVENT } from "@common/modules/markdown-editor/plugins/annotate-selection";
 import type { CollaborationControl } from "@common/modules/markdown-editor/plugins/collaboration-controls";
@@ -371,8 +371,7 @@ function updateActiveTikzSource(document: PaneDocument): void {
   if (!ownsWindowActiveState(document) || !hasMarkdownExt(document.path)) {
     return;
   }
-  // A document that still loads has no Markdown extensions.
-  activeTikzSource.value = document.editor.state.field(activeTikzField, false)?.active ?? null;
+  activeTikzSource.value = activeTikz(document.editor.state);
 }
 
 function publishActiveEditorState(document: PaneDocument): void {
@@ -1076,22 +1075,14 @@ function listenToEditor(document: PaneDocument): void {
     }
   });
 
-  editor.on("change", () => {
-    if (ownsWindowActiveState(document)) {
-      updateActiveTikzSource(document);
-    }
-  });
-
   editor.on("outline", () => {
     if (ownsWindowActiveState(document)) {
       windowStateStore.tableOfContents = editor.tableOfContents;
     }
   });
 
-  editor.on("cursorActivity", () => {
-    if (ownsWindowActiveState(document)) {
-      updateActiveTikzSource(document);
-    }
+  editor.on("active-tikz", () => {
+    updateActiveTikzSource(document);
   });
 
   editor.on("docUpdate", () => {

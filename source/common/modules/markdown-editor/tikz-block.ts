@@ -32,6 +32,7 @@ import {
   rawBlockLineRangesFromNode,
   rawBlockSourceFromNode,
 } from "@dzack/pandoc-editor/util/raw-latex-block";
+import { revealingSelection } from "@dzack/pandoc-editor/util/revealing-selection";
 import type { SyntaxNodeRef } from "@lezer/common";
 
 /**
@@ -99,14 +100,16 @@ export function tikzBlockForNode(
 }
 
 /**
- * Returns the supported TikZ block containing the main caret, if any.
+ * Returns the supported TikZ block that the author is at, if any: the one that
+ * shows its source for the main caret. A caret that came into a block by
+ * turning pages, or that a pressed pointer still moves, opens none.
  *
  * The syntax node under the caret may be a link/attribute/etc. nested inside
  * the paragraph, or CodeText inside a fenced block, so walk upward until the
  * renderer-level block node is reached rather than inspecting only the leaf.
  */
 export function activeTikzBlock(state: EditorState): TikzSourceBlock | null {
-  const selection = state.selection.main;
+  const selection = revealingSelection(state).main;
   // Rendered widgets use the editor's normal edit-first activation semantics:
   // clicking one selects the full source range. In that state the selection
   // head is exactly at the block's closing boundary, where resolveInner(...,
