@@ -15,11 +15,12 @@
  */
 
 import { configField } from "../../util/configuration";
-import { transformSelectedText } from "./transform-selected-text";
+import { INLINE_MARK } from "./prose-text";
+import { replaceMatches, transformSelectedText } from "./transform-selected-text";
 
 // Characters that indicate the next quote should be an opening quote.
 // Reused from autocorrect.ts handleQuote logic.
-const startChars = " ([{-\u2013\u2014\n\r\t\v\f/\\";
+const START_CHARS = "\\s([{\\-\u2013\u2014/\\\\";
 
 /**
  * Convert straight quotes to curly (smart) quotes, using the user's configured
@@ -27,26 +28,16 @@ const startChars = " ([{-\u2013\u2014\n\r\t\v\f/\\";
  *
  * @return  {StateCommand}       A `StateCommand` that curls straight quotes.
  */
-export const curlQuotes = transformSelectedText((text, state) => {
-  const { primary, secondary } = state.field(configField).autocorrect.magicQuotes;
-  const [primaryOpen, primaryClose] = primary.split("\u2026");
-  const [secondaryOpen, secondaryClose] = secondary.split("\u2026");
-
-  let result = "";
-
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-
-    if (ch === '"') {
-      const charBefore = i === 0 ? " " : text[i - 1];
-      result += startChars.includes(charBefore) ? primaryOpen : primaryClose;
-    } else if (ch === "'") {
-      const charBefore = i === 0 ? " " : text[i - 1];
-      result += startChars.includes(charBefore) ? secondaryOpen : secondaryClose;
-    } else {
-      result += ch;
-    }
+export const curlQuotes = transformSelectedText(function* (selected) {
+  const { primary, secondary } = selected.state.field(configField).autocorrect.magicQuotes;
+  for (const [quote, pair] of [
+    ['"', primary],
+    ["'", secondary],
+  ]) {
+    const [open, close] = pair.split("\u2026");
+    const opening = new RegExp(`(?<=(?:^|[${START_CHARS}])${INLINE_MARK}*)${quote}`, "g");
+    const closing = new RegExp(`(?<!(?:^|[${START_CHARS}])${INLINE_MARK}*)${quote}`, "g");
+    yield* replaceMatches(selected, opening, () => open);
+    yield* replaceMatches(selected, closing, () => close);
   }
-
-  return result;
 });

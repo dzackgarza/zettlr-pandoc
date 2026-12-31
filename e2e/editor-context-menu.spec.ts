@@ -276,7 +276,7 @@ describe("The context menu of the editor (#202)", function () {
     const afterMenu = await textOnceChanged(activePage, before);
     const rest = before.slice(two + "Two".length);
     assert.ok(afterMenu.endsWith(rest), "Insert → Table replaces the selection");
-    const table = afterMenu.slice(two, afterMenu.length - rest.length);
+    const table = afterMenu.slice(two, afterMenu.length - rest.length).trim();
     assert.ok(table.includes("|"), `Insert → Table inserts a table: ${JSON.stringify(table)}`);
     const menu = await readApplicationMenu(activePage);
     const tableLabel = findMenuNode(menu, "menu.insert_table")?.label;
@@ -284,7 +284,7 @@ describe("The context menu of the editor (#202)", function () {
     assert.ok(tableLabel !== undefined && sizeLabel !== undefined, "the menu has the table items");
 
     // The table of the context menu replaces the selected word "Genus" of the
-    // heading; the paragraph after the first table is a row of that table.
+    // heading, as a block of its own.
     const word = afterMenu.indexOf("Genus");
     const point = await select(activePage, word, word + "Genus".length, word + 2);
     await activePage.mouse.click(point.x, point.y, { button: "right" });
@@ -301,10 +301,12 @@ describe("The context menu of the editor (#202)", function () {
     await tableItem.hover();
     await activePage.locator(".application-menu .menu-item .label", { hasText: sizeLabel }).click();
     const afterContext = await textOnceChanged(activePage, afterMenu);
+    const below = afterMenu.slice(word + "Genus".length);
+    assert.ok(afterContext.endsWith(below), "the text after the word stays");
     assert.equal(
-      afterContext,
-      afterMenu.slice(0, word) + table + afterMenu.slice(word + "Genus".length),
-      "the two tables are one table",
+      afterContext.slice(0, afterContext.length - below.length).trimEnd(),
+      `${afterMenu.slice(0, word)}\n\n${table}`,
+      "the two menus insert the same table",
     );
   });
 

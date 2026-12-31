@@ -11,7 +11,9 @@
  *
  * END HEADER
  */
+
 import type { ConfigOptions } from "source/app/service-providers/config/get-config-template";
+import { capitalizer, words } from "./support/words";
 import { transformSelectedText } from "./transform-selected-text";
 
 /**
@@ -31,43 +33,13 @@ import { transformSelectedText } from "./transform-selected-text";
  *                                  to title case.
  */
 export const toTitleCase = (locale: ConfigOptions["appLang"]) => {
-  const toWords = new Intl.Segmenter(locale, { granularity: "word" });
+  const capitalize = capitalizer(locale);
 
-  const capitalize = capitalizeFor(locale);
-
-  return transformSelectedText((text) => {
-    const titleCasedWords: string[] = [];
-
-    const words = toWords.segment(text);
-
-    for (const word of words) {
-      if (word.isWordLike === true) {
-        titleCasedWords.push(capitalize(word));
-      } else {
-        // it's a number/emoji/whitespace: don't bother capitalizing it
-        titleCasedWords.push(word.segment);
+  return transformSelectedText(function* (selected) {
+    for (const word of words(selected, locale)) {
+      if (!word.isAttached) {
+        yield capitalize(word);
       }
     }
-
-    return titleCasedWords.join("");
   });
 };
-
-/**
- * Return a function that'll capitalize words using the `locale`'s rules.
- *
- * @param   {string}  locale   the locale.
- *
- * @return  {Function}         a capitalizing function.
- */
-function capitalizeFor(locale: ConfigOptions["appLang"]) {
-  const toCharacters = new Intl.Segmenter(locale);
-
-  return (word: Intl.SegmentData): string => {
-    const [first, ...rest] = [...toCharacters.segment(word.segment)];
-
-    return [first.segment.toLocaleUpperCase(locale), ...rest.map(({ segment }) => segment)].join(
-      "",
-    );
-  };
-}

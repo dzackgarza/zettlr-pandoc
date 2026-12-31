@@ -11,26 +11,16 @@
  *
  * END HEADER
  */
-import { delimit, replaceWith } from "./support/delimit";
+
+import { changeQuotes } from "./support/quote-pairs";
 import { transformSelectedText } from "./transform-selected-text";
 
 /**
- * Convert paired single quotes and paired backticks to double-quotes.
+ * Convert paired single quotes to double quotes. Paired backticks are code in
+ * Markdown, so they stay.
  *
  * @example `Oh 'such' joy` ➡️ `Oh "such" joy`
- * @example `Oh `such` joy` ➡️ `Oh "such" joy`
- *
- * @param   {string}  text  The text to be transformed.
- *
- * @return  {string}        The text with paired single quotes and paired
- *                          backticks converted to double-quotes.
  */
-export const toDoubleQuotes = transformSelectedText((text) => {
-  const replace = replaceWith('"');
-
-  // replace paired single quotes
-  const interim = replace(delimit("'")(text));
-
-  // replace paired backticks
-  return replace(delimit("`")(interim));
-});
+export const toDoubleQuotes = transformSelectedText((selected) =>
+  changeQuotes(selected, "'", '"'),
+);

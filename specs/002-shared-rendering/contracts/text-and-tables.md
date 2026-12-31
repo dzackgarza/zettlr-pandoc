@@ -782,7 +782,7 @@ Opens below the last line of the target; at line 1 when the target is lost (M/pl
 3. separator; Emdash — Add spaces around; Emdash — Remove spaces around
 4. separator; To sentence case; To title case
 
-Source: M/context-menu/transform-items.ts:43-165. They act on the selected text.
+Source: M/context-menu/transform-items.ts:43-165. They act on the prose of the selected text. Formulas, code, raw TeX, citation keys, labels, addresses, attributes and the front matter stay byte for byte ([#300](https://github.com/dzackgarza/zettlr-pandoc/issues/300)). Zap gremlins takes the control characters from all of the selection.
 
 ### 24.5 Services, failures
 

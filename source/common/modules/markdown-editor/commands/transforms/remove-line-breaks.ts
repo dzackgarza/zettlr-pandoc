@@ -11,30 +11,20 @@
  *
  * END HEADER
  */
-import { transformSelectedText } from "./transform-selected-text";
 
-const SEPARATOR_WORD = " ";
-const SEPARATOR_PARAGRAPH = "\n\n";
+import { BLOCK_BREAK } from "./prose-text";
+import { replaceMatches, transformSelectedText } from "./transform-selected-text";
+
+const EMPTY_LINES = new RegExp(`${BLOCK_BREAK}(?:[ \\t]*${BLOCK_BREAK}){2,}`, "g");
 
 /**
  * Remove unwanted line breaks from selected text.
  *
- * Note that paragraphs will still be preserved. In this implementation a
- * paragraph is indicated by two line breaks in sequence. (`\n\n`)
- *
- * @param   {string}  text  The text to be transformed.
- *
- * @return  {string}        The text with unwanted line breaks removed.
+ * Paragraphs will still be preserved, as will a break that Pandoc prints: one
+ * after a backslash and those around a displayed formula. Several empty lines
+ * become one.
  */
-export const removeLineBreaks = transformSelectedText((text) => {
-  return text
-    .split(SEPARATOR_PARAGRAPH)
-    .filter((paragraph) => paragraph.length > 0)
-    .map((line) =>
-      line
-        .split("\n")
-        .map((word) => word.trim())
-        .join(SEPARATOR_WORD),
-    )
-    .join(SEPARATOR_PARAGRAPH);
+export const removeLineBreaks = transformSelectedText(function* (selected) {
+  yield* replaceMatches(selected, /[ \t]*\n[ \t]*/g, () => " ");
+  yield* replaceMatches(selected, EMPTY_LINES, () => "\n\n");
 });

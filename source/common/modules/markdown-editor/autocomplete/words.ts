@@ -28,6 +28,7 @@ import type {
 } from "@codemirror/autocomplete";
 import type { EditorState } from "@codemirror/state";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
+import { MARKUP_NODES, SOURCE_NODES } from "../util/not-prose";
 import { withCompletionSource } from "./completion-presentation";
 
 /** The letters after which a list of words opens without a request of the author. */
@@ -39,34 +40,6 @@ const PROSE_WORD_LENGTH = 8;
 /** The part of a document around the cursor whose words count: that of CodeMirror's `completeAnyWord`. */
 const RANGE = 50_000;
 
-/** Math, TeX, code and front matter. */
-const SOURCE = new Set([
-  "CodeBlock",
-  "FencedCode",
-  "InlineCode",
-  "RawBlock",
-  "RawInline",
-  "YAMLFrontmatter",
-]);
-
-/** What is neither prose nor code: addresses, keys, attributes, tags and comments. */
-const MARKUP = new Set([
-  "Autolink",
-  "Citation",
-  "Comment",
-  "CommentBlock",
-  "FootnoteRefLabel",
-  "HTMLBlock",
-  "HTMLTag",
-  "LinkLabel",
-  "PandocAttribute",
-  "ProcessingInstruction",
-  "ProcessingInstructionBlock",
-  "URL",
-  "ZknLinkContent",
-  "ZknTag",
-]);
-
 /** A word of the prose, up to a space or a mark of punctuation on each side. */
 const PROSE_WORD =
   /(?<=^|[\s\p{Ps}\p{Pi}\p{Pd}"'*_])\p{L}(?:[\p{L}\p{M}'’]*[\p{L}\p{M}])?(?=$|[\s\p{Pe}\p{Pf}\p{Pd}"'*_.,;:!?])/gu;
@@ -77,10 +50,10 @@ type Place = "prose" | "source" | "markup";
 
 function placeOf(state: EditorState, pos: number): Place {
   for (let node = syntaxTree(state).resolveInner(pos, -1); ; node = node.parent!) {
-    if (SOURCE.has(node.name)) {
+    if (SOURCE_NODES.has(node.name)) {
       return "source";
     }
-    if (MARKUP.has(node.name)) {
+    if (MARKUP_NODES.has(node.name)) {
       return "markup";
     }
     if (node.parent === null) {
@@ -119,8 +92,8 @@ function wordsAround(state: EditorState, pos: number, place: "prose" | "source")
     from,
     to,
     enter(node) {
-      const isSource = SOURCE.has(node.name);
-      if (!isSource && !MARKUP.has(node.name)) {
+      const isSource = SOURCE_NODES.has(node.name);
+      if (!isSource && !MARKUP_NODES.has(node.name)) {
         return true;
       }
       if (place === "prose") {

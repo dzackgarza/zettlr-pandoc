@@ -311,3 +311,16 @@ the highlighter goes into the groups of blocks that the tree keeps
 Without the patch each call walks every top-level block before the visible
 ones. A version update of the package must keep the patch until the package
 has the change.
+
+**A command that rewrites text reads the syntax tree.** An author who changes the case or the quotes of a paragraph means its words. A
+letter of a formula, of a citation key, of a label or of an address names
+something, so another letter there breaks the document without a word (#300).
+Patterns on the source cannot tell the two apart. So each entry of the menu
+Transform gets the selection from `proseText`
+(`commands/transforms/prose-text.ts`), which reads the syntax tree and puts a
+sign in the place of each character that is not prose. The places stay those of
+the document, and a transformation gives edits of the prose only
+(`transformSelectedText`). A new command that rewrites selected text does the
+same. A new node of the parser that is not prose joins `util/not-prose.ts`, which
+completion and the transformations share. Proof:
+`test/transform-selected-text.spec.ts`.

@@ -11,7 +11,10 @@
  *
  * END HEADER
  */
+
 import type { ConfigOptions } from "source/app/service-providers/config/get-config-template";
+import { INLINE_MARK, OBJECT } from "./prose-text";
+import { capitalizer, words } from "./support/words";
 import { transformSelectedText } from "./transform-selected-text";
 
 /**
@@ -34,32 +37,25 @@ import { transformSelectedText } from "./transform-selected-text";
  *                                  to sentence case.
  */
 export const toSentenceCase = (locale: ConfigOptions["appLang"]) => {
-  const toWords = new Intl.Segmenter(locale, { granularity: "word" });
-  const toCharacters = new Intl.Segmenter(locale);
+  const capitalize = capitalizer(locale);
 
-  return transformSelectedText((text) => {
-    const sentenceCasedWords = [];
+  return transformSelectedText(function* (selected) {
+    let isStart = true;
+    for (const word of words(selected, locale)) {
+      let lowerFrom = word.from;
+      // A sentence that begins with a formula goes on with a small letter.
+      if (isStart && !selected.text.slice(0, word.from - selected.from).includes(OBJECT)) {
+        const capital = capitalize(word);
+        yield capital;
+        lowerFrom = capital.to;
+      }
+      isStart = false;
 
-    const words = toWords.segment(text);
-    for (const word of words) {
-      if (word.index === 0) {
-        let theWord = "";
-
-        const characters = toCharacters.segment(word.segment);
-        for (const character of characters) {
-          if (character.index === 0) {
-            theWord += character.segment.toLocaleUpperCase(locale);
-          } else {
-            theWord += character.segment.toLocaleLowerCase(locale);
-          }
-        }
-
-        sentenceCasedWords.push(theWord);
-      } else {
-        sentenceCasedWords.push(word.segment.toLocaleLowerCase(locale));
+      let at = lowerFrom;
+      for (const part of word.text.slice(lowerFrom - word.from).split(INLINE_MARK)) {
+        yield { from: at, to: at + part.length, insert: part.toLocaleLowerCase(locale) };
+        at += part.length + INLINE_MARK.length;
       }
     }
-
-    return sentenceCasedWords.join("");
   });
 };

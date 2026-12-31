@@ -5232,7 +5232,7 @@
       }
     ],
     "expect": {
-      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA \"quoted\" word\n\nA “curly” word\n\nA 'single' word\n\nOne—two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\n Last line\n"
+      "source": "Transforms.\n\nZero­width sign\n\nTwo  spaces   here\n\nAn *italic* word\n\nA \"quoted\" word\n\nA “curly” word\n\nA 'single' word\n\nOne—two\n\nOne — two\n\nTHE GENUS OF A CURVE\n\nFirst line\n\nLast line\n"
     }
   },
   {

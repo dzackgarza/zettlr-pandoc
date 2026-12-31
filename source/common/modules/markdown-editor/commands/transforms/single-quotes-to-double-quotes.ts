@@ -11,19 +11,18 @@
  *
  * END HEADER
  */
+
+import { changeQuotes } from "./support/quote-pairs";
 import { transformSelectedText } from "./transform-selected-text";
 
 /**
- * Convert single quotes to double quotes in the selected text.
+ * Convert paired single quotes to double quotes in the selected text. An
+ * apostrophe stays.
  *
  * @example `'I love you,' said Elric` ➡️ `"I love you," said Elric`
  * @example `"I love you," said Elric` ➡️ `"I love you," said Elric`
- *
- * @param   {string}  text  The text to be transformed.
- *
- * @return  {string}        The text with single quotes converted to double
- *                          quotes.
+ * @example `I don't` ➡️ `I don't`
  */
-export const singleQuotesToDouble = transformSelectedText((text) => {
-  return text.replaceAll("'", '"');
-});
+export const singleQuotesToDouble = transformSelectedText((selected) =>
+  changeQuotes(selected, "'", '"'),
+);
