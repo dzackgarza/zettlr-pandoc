@@ -230,6 +230,12 @@ export interface ReferenceDefinition {
   classes: string[];
   title: string | undefined;
   previewSource: string;
+  /**
+   * The definitions that the document gives before the target for the TeX
+   * commands in `previewSource`. The excerpt leaves its document, and its
+   * formulas need them.
+   */
+  texDefinitions?: string;
   enclosingSection: string | undefined;
   sourceHash: string;
 }

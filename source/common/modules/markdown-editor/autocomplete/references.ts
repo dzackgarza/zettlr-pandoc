@@ -44,9 +44,16 @@ async function showExcerpt(
   document: EditorRequests,
   zknLinkFormat: "link|title" | "title|link",
 ): Promise<void> {
-  const { documentation } = await document.resolveCompletion(item);
+  const { documentation, data } = await document.resolveCompletion(item);
   if (MarkupContent.is(documentation)) {
-    renderReferenceExcerpt(target, documentation.value, documentPath, zknLinkFormat);
+    const { texDefinitions }: ReferenceCompletionData = data;
+    renderReferenceExcerpt(
+      target,
+      documentation.value,
+      documentPath,
+      zknLinkFormat,
+      texDefinitions,
+    );
   }
 }
 

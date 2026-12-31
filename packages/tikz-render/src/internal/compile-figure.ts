@@ -86,12 +86,15 @@ export async function compileFigure(
 
   await mkdir(config.cacheDir, { recursive: true });
 
-  const markdown =
+  const figure =
     request.kind === "raw"
       ? `${request.source.trim()}\n`
       : request.language === "tikzcd"
         ? `\\begin{tikzcd}\n${request.source}\n\\end{tikzcd}\n`
         : `\`\`\`tikz\n${request.source}\n\`\`\`\n`;
+  // The filter takes the commands of a figure from the raw TeX before it.
+  const { definitions = "" } = request;
+  const markdown = definitions === "" ? figure : `${definitions}\n\n${figure}`;
 
   const filterPath = path.join(config.tikzAssetDir, TIKZ_FILTER);
   const scratchDir = await mkdtemp(path.join(tmpdir(), "tikz-render-"));

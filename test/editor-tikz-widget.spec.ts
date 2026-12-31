@@ -5,10 +5,12 @@ import { EditorView } from "@codemirror/view";
 import { workspaceService } from "@common/modules/workspace-service";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import { documentTexCommands } from "@dzack/pandoc-editor/util/document-tex-commands";
 import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import { strict as assert } from "assert";
 import { collectTikzCompilerFindings } from "source/app/util/tikz-compiler-findings";
 import { activeTikzField } from "source/common/modules/markdown-editor/plugins/active-tikz-block";
+import { editorMetadataFacet } from "source/common/modules/markdown-editor/plugins/editor-metadata";
 import { renderImages } from "source/common/modules/markdown-editor/renderers/render-images";
 import { renderTikzFigures } from "source/common/modules/markdown-editor/renderers/render-tikz";
 import { activeTikzBlock } from "source/common/modules/markdown-editor/tikz-block";
@@ -210,7 +212,7 @@ describe("TikZ editor widgets (issue #14)", function () {
     const editState = EditorState.create({
       doc,
       selection: { anchor: doc.indexOf("\\draw") + 2 },
-      extensions: [markdownParser(), configField],
+      extensions: [markdownParser(), configField, documentTexCommands],
     });
     assert.strictEqual(
       activeTikzBlock(editState)?.source,
@@ -482,6 +484,14 @@ describe("TikZ editor widgets (issue #14)", function () {
       text.includes("\\draw (missing-node) -- (0,0);"),
       `the compiler-cited source is visible: ${text}`,
     );
+    const box = view.dom.querySelector<HTMLElement>(".tikz-error");
+    assert.match(
+      box?.firstElementChild?.textContent ?? "",
+      /No shape named `missing-node` is known/u,
+    );
+    const output = box?.querySelector("details");
+    assert.equal(output?.open, false, "the log does not push the text of the author away");
+    assert.ok(output?.textContent?.includes("Package metadata 59"));
     assert.ok(text.includes("Package metadata 0"), "the start of the log is available");
     assert.ok(text.includes("Package metadata 59"), "the end of the log is available");
     assert.ok(
@@ -693,7 +703,7 @@ describe("TikZ editor widgets (issue #14)", function () {
         anchor: DOC.indexOf(RAW_BLOCK),
         head: DOC.indexOf(RAW_BLOCK) + RAW_BLOCK.length,
       },
-      extensions: [markdownParser(), configField],
+      extensions: [markdownParser(), configField, documentTexCommands],
     });
     assert.strictEqual(
       activeTikzBlock(selectedRawState)?.source,
@@ -713,7 +723,7 @@ describe("TikZ editor widgets (issue #14)", function () {
     const snippetState = EditorState.create({
       doc: snippetDoc,
       selection: { anchor: snippetDoc.indexOf("draw") + 2 },
-      extensions: [markdownParser(), configField],
+      extensions: [markdownParser(), configField, documentTexCommands],
     });
     const fence = activeTikzBlock(snippetState);
     assert.deepStrictEqual(
@@ -727,7 +737,7 @@ describe("TikZ editor widgets (issue #14)", function () {
     const tikzCdState = EditorState.create({
       doc: tikzCdDoc,
       selection: { anchor: tikzCdDoc.indexOf("arrow") + 2 },
-      extensions: [markdownParser(), configField],
+      extensions: [markdownParser(), configField, documentTexCommands],
     });
     const tikzCdFence = activeTikzBlock(tikzCdState);
     assert.deepStrictEqual(
@@ -822,6 +832,92 @@ describe("TikZ editor widgets (issue #14)", function () {
       invocations.map((call) => call.payload.source),
       [source],
     );
+  });
+
+  it("gives a figure the commands of the document, and draws it again when they change", async function () {
+    respond = {
+      ok: true,
+      html: FIGURE_HTML,
+      svg: SVG_OK,
+      svgPath: "/cache/a.svg",
+      texFontSizePt: 10,
+    };
+    const doc = `\\newcommand{\\base}{A}\n\n\\newcommand{\\other}{C}\n\n\\begin{tikzcd}\n\\base & B\n\\end{tikzcd}\n\nEnd.\n`;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        selection: { anchor: doc.length },
+        extensions: [markdownParser(), configField, renderTikzFigures],
+      }),
+      parent: document.body,
+    });
+    views.push(view);
+    assert.ok(forceParsing(view, doc.length, 5000));
+    await waitFor(() => view.dom.querySelector(".tikz-rendered") !== null, "the figure");
+    const definitions = (): Array<string | undefined> =>
+      invocations.map(({ payload }) => payload.definitions);
+    assert.deepEqual(definitions(), ["\\newcommand{\\base}{A}"]);
+    const change = (old: string, insert: string): void => {
+      const from = doc.indexOf(old);
+      view.dispatch({ changes: { from, to: from + old.length, insert } });
+      assert.ok(forceParsing(view, view.state.doc.length, 5000));
+    };
+    change("{C}", "{D}");
+    change("{A}", "{E}");
+    await waitFor(() => invocations.length > 1, "the figure with the new command");
+    assert.deepEqual(definitions(), ["\\newcommand{\\base}{A}", "\\newcommand{\\base}{E}"]);
+  });
+
+  it("opens the file that a figure inputs", async function () {
+    respond = {
+      ok: true,
+      html: FIGURE_HTML,
+      svg: SVG_OK,
+      svgPath: "/cache/a.svg",
+      texFontSizePt: 10,
+    };
+    const config = getDefaultConfig();
+    config.metadata.path = "/work/talk/main.md";
+    const opened: string[] = [];
+    Object.defineProperty(window, "ipc", {
+      configurable: true,
+      value: {
+        ...window.ipc,
+        invoke: async (
+          channel: string,
+          { command, payload }: { command: string; payload: { input?: string; path?: string } },
+        ) => {
+          if (channel === "application" && command === "tikz-input-file") {
+            return `/work/talk/${payload.input}`;
+          }
+          assert.equal(`${channel} ${command}`, "documents-provider open-file");
+          opened.push(payload.path ?? "");
+        },
+      },
+    });
+    const doc = "Prose.\n\n\\input{figures/fan.tikz}\n\nEnd.\n";
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        extensions: [
+          markdownParser(),
+          configField.init(() => config),
+          editorMetadataFacet.of({ windowId: "window", leafId: "leaf" }),
+          renderTikzFigures,
+        ],
+      }),
+      parent: document.body,
+    });
+    views.push(view);
+    assert.ok(forceParsing(view, doc.length, 5000));
+    const button = (): HTMLButtonElement | undefined =>
+      Array.from(view.dom.querySelectorAll("button")).find(
+        (b) => b.textContent === "Open fan.tikz",
+      );
+    await waitFor(() => button() !== undefined, "the action of the figure");
+    button()?.click();
+    await waitFor(() => opened.length > 0, "the file");
+    assert.deepEqual(opened, ["/work/talk/figures/fan.tikz"]);
   });
 
   it("extracts a labeled diagram and keeps its caption and ID at the occurrence", async function () {
@@ -938,7 +1034,7 @@ describe("TikZ editor widgets (issue #14)", function () {
       EditorState.create({
         doc: inputDoc,
         selection: { anchor: inputDoc.indexOf("sterk-cusp-diagram") },
-        extensions: [markdownParser(), configField],
+        extensions: [markdownParser(), configField, documentTexCommands],
       }),
     );
     assert.deepStrictEqual(
@@ -956,7 +1052,7 @@ describe("TikZ editor widgets (issue #14)", function () {
       EditorState.create({
         doc: inputDoc,
         selection: { anchor: inputDoc.indexOf("chapters/intro.tex") },
-        extensions: [markdownParser(), configField],
+        extensions: [markdownParser(), configField, documentTexCommands],
       }),
     );
     assert.strictEqual(nonTikzBlock, null, "ordinary .tex \\input is not treated as a TikZ block");

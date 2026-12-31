@@ -21,6 +21,7 @@ import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { citationsOf } from "@common/util/rendered-citations";
 import showToast from "@common/util/show-toast";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
+import { texCommandsAt } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { documentOf } from "../plugins/editor-document";
 import { configField } from "./configuration";
 
@@ -44,6 +45,7 @@ export function copyAsHTML(view: EditorView): void {
   md2html(plainText, {
     onCitation: citationsOf(library),
     mathToHTML: mathJaxToHTML,
+    texCommands: texCommandsAt(view.state, view.state.selection.main.from),
     zknLinkFormat,
   })
     .then(

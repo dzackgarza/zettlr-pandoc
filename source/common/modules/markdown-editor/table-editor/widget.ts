@@ -31,6 +31,11 @@ import { nodeToHTML } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { WIDGET_LINE_STYLE_RESET_CLASS } from "@dzack/pandoc-editor/renderers/base-renderer";
 import {
+  changedTexCommands,
+  texCommandKeys,
+  texCommandsAt,
+} from "@dzack/pandoc-editor/util/document-tex-commands";
+import {
   incrementalNodeDecorations,
   NO_CHANGED_VALUES,
   type NodeDrawing,
@@ -339,7 +344,12 @@ function tableDecorationsBetween(state: EditorState, from: number, to: number): 
             block: true,
           }).range(node.from, node.to),
         );
-        shownValues.push(new ShownValues([CELL_SETTINGS]).range(node.from, node.to));
+        shownValues.push(
+          new ShownValues([
+            CELL_SETTINGS,
+            ...texCommandKeys(state.sliceDoc(node.from, node.to)),
+          ]).range(node.from, node.to),
+        );
       }
       return false;
     },
@@ -349,7 +359,6 @@ function tableDecorationsBetween(state: EditorState, from: number, to: number): 
 
 /** The settings that a cell reads to render a wikilink and a citation. */
 const CELL_SETTINGS = "cell-settings";
-const CHANGED_CELL_SETTINGS: ReadonlySet<string> = new Set([CELL_SETTINGS]);
 
 function cellSettingsChanged(before: EditorState, after: EditorState): boolean {
   const previous = before.field(configField);
@@ -366,8 +375,10 @@ function cellSettingsChanged(before: EditorState, after: EditorState): boolean {
  */
 export const tableDecorations = incrementalNodeDecorations({
   decorate: tableDecorationsBetween,
-  changedValues: (before, after) =>
-    cellSettingsChanged(before, after) ? CHANGED_CELL_SETTINGS : NO_CHANGED_VALUES,
+  changedValues: (before, after) => {
+    const changed = new Set(changedTexCommands(before, after));
+    return cellSettingsChanged(before, after) ? changed.add(CELL_SETTINGS) : changed;
+  },
   // The selection (the cell that holds it is an editor) and the review
   // suggestions (a table shows how many touch it) decide more of a table
   // than its own source; the review field names the extents of the
@@ -428,7 +439,13 @@ function renderCellContent(
 ): void {
   const { zknLinkFormat, metadata } = view.state.field(configField);
   const library = metadata.library === "" ? CITEPROC_MAIN_DB : metadata.library;
-  const rendering = JSON.stringify([cell.textContent, zknLinkFormat, library]);
+  const texCommands = texCommandsAt(view.state, cell.from);
+  const rendering = JSON.stringify([
+    cell.textContent,
+    zknLinkFormat,
+    library,
+    texCommands.usedBy(cell.textContent),
+  ]);
   if (contentWrapper.dataset.rendering === rendering) {
     return;
   }
@@ -443,6 +460,7 @@ function renderCellContent(
         return undefined;
       },
       mathToHTML: mathJaxToHTML,
+      texCommands,
       zknLinkFormat,
     },
     0,

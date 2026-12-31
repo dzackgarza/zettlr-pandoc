@@ -17,7 +17,7 @@
 import { DocumentType } from "@dts/common/documents";
 import { hasExt, hasMarkdownExt, MD_EXT } from "@dzack/pandoc-editor/util/file-extension";
 
-export const LATEX_EXT = [".tex", ".latex", ".sty", ".cls"];
+export const LATEX_EXT = [".tex", ".latex", ".sty", ".cls", ".tikz", ".tikzcd"];
 export const YAML_EXT = [".yaml", ".yml"];
 export const JSON_EXT = [".json"];
 export const CODE_EXT = [...LATEX_EXT, ...YAML_EXT, ...JSON_EXT, ".dic"];

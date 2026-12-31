@@ -24,6 +24,11 @@ export interface TikzSourceBlock {
   sourceLineRanges: ReadonlyArray<{ from: number; to: number }>;
   kind: "raw" | "fence";
   language: "tikz" | "tikzcd";
+  /**
+   * The TeX definitions that the document gives before the figure and that the
+   * figure uses. A figure of another file (`\\input`) gets every definition.
+   */
+  definitions?: string;
 }
 
 export function contiguousSourceLineRanges(

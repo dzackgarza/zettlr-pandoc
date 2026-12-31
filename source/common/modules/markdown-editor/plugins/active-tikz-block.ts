@@ -19,6 +19,7 @@
 import { type ChangeDesc, type EditorState, MapMode, StateField } from "@codemirror/state";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type { TikzSourceBlock } from "@dzack/pandoc-editor/tikz/source-block";
+import { documentTexCommands } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { v4 as uuid4 } from "uuid";
 import { activeTikzBlock } from "../tikz-block";
 
@@ -66,4 +67,6 @@ export const activeTikzField = StateField.define<CaretBlocks>({
     syntaxTree(tr.startState) === syntaxTree(tr.state)
       ? value
       : caretBlocks(tr.state, mapped(value.last, tr.changes)),
+  // The block carries the definitions that its figure uses.
+  provide: () => documentTexCommands,
 });

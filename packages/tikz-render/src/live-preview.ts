@@ -41,9 +41,15 @@ export interface TikzLivePreviewTarget extends TikzSourceBlock {
 export type TikzRenderSuccess = Extract<TikzRenderResult, { ok: true }>;
 export type TikzRenderFailure = Extract<TikzRenderResult, { ok: false }>;
 
+export interface LastGoodFigure {
+  source: string;
+  definitions?: string;
+  result: TikzRenderSuccess;
+}
+
 export interface TikzLivePreviewState {
   target: TikzLivePreviewTarget | null;
-  lastGood: { source: string; result: TikzRenderSuccess } | null;
+  lastGood: LastGoodFigure | null;
   failure: TikzRenderFailure | null;
   /** A debounce, queued render, or actual subprocess request is outstanding. */
   pending: boolean;
@@ -64,23 +70,25 @@ function asRequest(
     kind: target.kind,
     language: target.language,
     docPath: target.docPath,
+    definitions: target.definitions,
     cachePolicy,
   };
 }
 
 /** Whether both targets ask for the same figure. */
-function sameFigure(one: TikzLivePreviewTarget, other: TikzLivePreviewTarget): boolean {
+function sameFigure(one: TikzRenderRequest, other: TikzRenderRequest): boolean {
   return (
     one.source === other.source &&
     one.kind === other.kind &&
     one.language === other.language &&
-    one.docPath === other.docPath
+    one.docPath === other.docPath &&
+    one.definitions === other.definitions
   );
 }
 
 export class TikzLivePreviewController {
   private target: TikzLivePreviewTarget | null = null;
-  private lastGood: { source: string; result: TikzRenderSuccess } | null = null;
+  private lastGood: LastGoodFigure | null = null;
   private failure: TikzRenderFailure | null = null;
   /** The key of the answer to the present source. */
   private answered: string | null = null;
@@ -170,7 +178,7 @@ export class TikzLivePreviewController {
     if (known === undefined) {
       this.scheduleDebouncedRender();
     } else {
-      this.accept(target.source, known);
+      this.accept(target, known);
     }
     this.publish();
   }
@@ -257,15 +265,18 @@ export class TikzLivePreviewController {
       .then((answer) => {
         this.running = null;
         if (answer !== null && !running.signal.aborted) {
-          this.accept(request.source, answer);
+          this.accept(request, answer);
         }
         this.startNext();
         this.publish();
       });
   }
 
-  private accept(source: string, answer: { key: string | null; result: TikzRenderResult }): void {
-    const current = this.target?.source === source;
+  private accept(
+    request: TikzRenderRequest,
+    answer: { key: string | null; result: TikzRenderResult },
+  ): void {
+    const current = this.target !== null && sameFigure(this.target, request);
     if (current) {
       this.answered = answer.key;
     }
@@ -273,8 +284,12 @@ export class TikzLivePreviewController {
     if (answer.result.ok) {
       // A completed successful render remains useful as the visual baseline
       // even if the author typed newer source while it was compiling.
-      if (current || this.lastGood?.source !== this.target?.source) {
-        this.lastGood = { source, result: answer.result };
+      if (current || !this.lastGoodIsCurrent()) {
+        this.lastGood = {
+          source: request.source,
+          definitions: request.definitions,
+          result: answer.result,
+        };
       }
       if (current) {
         this.failure = null;
@@ -289,6 +304,15 @@ export class TikzLivePreviewController {
     }
   }
 
+  /** Whether the last good figure is that of the present text. */
+  private lastGoodIsCurrent(): boolean {
+    return (
+      this.lastGood !== null &&
+      this.lastGood.source === this.target?.source &&
+      this.lastGood.definitions === this.target.definitions
+    );
+  }
+
   private snapshot(): TikzLivePreviewState {
     return {
       target: this.target,
@@ -296,10 +320,7 @@ export class TikzLivePreviewController {
       failure: this.failure,
       pending: this.running !== null || this.queued !== null || this.debounceTimer !== null,
       rendering: this.running !== null,
-      stale:
-        this.lastGood !== null &&
-        this.target !== null &&
-        this.lastGood.source !== this.target.source,
+      stale: this.lastGood !== null && this.target !== null && !this.lastGoodIsCurrent(),
     };
   }
 

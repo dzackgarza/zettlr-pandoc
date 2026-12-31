@@ -334,6 +334,9 @@ Fence in a blockquote or an indented list item:
 | 2 | "✎" | "Edit in Visual TikZ Editor" | disabled when the source is not one range of the document | opens the external editor (:283-308) |
 | 3 | "Extract for reuse" | none | shown when the source is one range, is not an `\input`, and the document has a path (:310). Disabled while it runs (:316, :358) | see 2.6 |
 
+| 4 | "Open <file name>" | none | shown when the source is a raw `\input` and the document has a path | opens the input file in a new tab |
+
+- The preview gives the file that the renderer reads (the lookup of the filter: the folder of the document, then the central figures).
 - Tooltip of a disabled "✎": "Visual TikZ Editor opens a diagram whose source is one range of the document. Move this diagram out of the quote or list." (:289-292). The accessible name stays "Edit in Visual TikZ Editor" (:287).
 - While a rebuild runs, the old figure stays, with the class `tikz-pending` (:235-237). Only the newest render is shown (:246, :252).
 - The buttons are also in the pending state and in the error box (:363, :188).
@@ -379,13 +382,13 @@ Sources: M/tikz-edit-client.ts, M/tikz-edit-sessions.ts, CMD/tikz-edit.ts:55-89,
 
 - Loading: "Rendering TikZ figure…", class `tikz-pending` (:216-219).
 - Empty fence: not rendered (2.1).
-- Error box `.tikz-error`, in order: button "Copy diagnostics", button "Edit source", bold summary, details, action buttons (:94-97, :171-188).
+- Error box `.tikz-error`, in order: one line with the summary, "Copy diagnostics" and "Edit source"; a closed disclosure "Compiler output" with the details; the action buttons. The log of a figure is hundreds of lines, so it stands in the document only when the author asks for it.
 
 | Kind | Summary | Details |
 | --- | --- | --- |
 | missing tools | "TikZ rendering requires tools that were not found: <a>, <b>" (:103) | none |
 | tool not usable | "TikZ cannot use <tool>: <cause>" (:106) | none |
-| compile error | "TikZ compilation failed" (:109) | per error "line <N>: <message> " and the source line; then the log in `.tikz-compiler-log`; without log and errors "The compiler returned no output." (:110-134) |
+| compile error | "TikZ compilation failed, line <N>: <message>" of the first error; without one, the error line of the log; without a log, "the compiler returned no output" | per error "line <N>: <message> " and the source line; then the log in `.tikz-compiler-log` |
 | Pandoc error, also a failed IPC call | "TikZ render failed (pandoc error)" (:138, :251-267) | log |
 | ended by a signal | "TikZ render was killed by <signal> before it finished" (:146) | log |
 | time limit | "TikZ render did not finish in <N> s and was stopped" (:154) | log |
@@ -697,3 +700,15 @@ The packaged application settled each point. The case of [cases.json](../../../p
 | 6 | Iframe with an address that `new URL` refuses (4) | The document does not open. A toast says `Could not load "<file>": Failed to construct 'URL': Invalid URL`. | None: a case needs an open document |
 | 7 | Frame whose page does not load (4) | An empty frame, with no text. | `frames.allowed` |
 | 8 | Empty front matter block (8.6) | A card with the count "YAML" and an empty body. A write puts the draft and the closing `---` on one line, so the block has no end line. | `front-matter.empty`, `front-matter.empty-edit` |
+
+## 10. Raw TeX that is no figure and no formula
+
+Pandoc keeps a LaTeX list and a block of definitions as raw TeX. Both are ordinary writing in a note, and a page of source in the preview hides the text around it.
+
+| Block | Rendered |
+| --- | --- |
+| `itemize`, `enumerate` or `description`, also nested, with an enumitem label | the list, class `raw-tex-list`; formulas in it are drawn |
+| a block of more than one line that holds only definitions and comments | one line, class `raw-tex-definitions`: "TeX definitions:" and the names of the commands |
+| any other raw TeX, also a list with a command that the reader does not know | the source, as before |
+
+The touch rule (0.2) and the click (0.3) hold. Renderer: `packages/pandoc-editor/src/renderers/render-raw-tex.ts`. Tests: `test/editor-document-tex-commands.spec.ts`.

@@ -59,6 +59,7 @@ import { darkModeEffect, useDarkModeEditor } from "@dzack/pandoc-editor/theme/da
 import { editorThemes } from "@dzack/pandoc-editor/theme/index";
 import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
 import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
+import { texCommandsAt } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 // Keymaps/Input modes
 import { emacs } from "@replit/codemirror-emacs";
@@ -1380,7 +1381,13 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * @return {Array} An array containing objects with all headings
    */
   get tableOfContents(): ToCEntry[] | undefined {
-    return this.state.field(tableOfContents.field, false);
+    const { state } = this;
+    return state.field(tableOfContents.field, false)?.map((entry) => ({
+      ...entry,
+      texDefinitions: texCommandsAt(state, Math.min(entry.pos, state.doc.length)).usedBy(
+        entry.text,
+      ),
+    }));
   }
 
   /**

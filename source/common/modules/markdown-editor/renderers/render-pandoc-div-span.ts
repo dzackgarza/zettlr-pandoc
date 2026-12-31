@@ -37,9 +37,16 @@ import {
   selectRenderedSourceRange,
 } from "@dzack/pandoc-editor/renderers/reveal-rendered-source";
 import {
+  changedTexCommands,
+  documentTexCommands,
+  texCommandKeys,
+  texCommandsAt,
+} from "@dzack/pandoc-editor/util/document-tex-commands";
+import {
   incrementalNodeDecorations,
   NO_CHANGED_VALUES,
   type NodeDrawing,
+  ShownValues,
   type SourceRange,
 } from "@dzack/pandoc-editor/util/incremental-node-decorations";
 import { MATH_DELIMITERS } from "@dzack/pandoc-editor/util/math-delimiters";
@@ -196,7 +203,7 @@ function inlineTitleParts(title: string): InlineTitlePart[] {
   return parts;
 }
 
-function appendRenderedTitle(target: HTMLElement, title: string): void {
+function appendRenderedTitle(target: HTMLElement, title: string, texDefinitions: string): void {
   for (const part of inlineTitleParts(title)) {
     if (part.kind === "text") {
       target.append(document.createTextNode(part.value));
@@ -204,7 +211,7 @@ function appendRenderedTitle(target: HTMLElement, title: string): void {
     }
     const math = document.createElement("span");
     math.classList.add("pandoc-div-header-math");
-    mathJaxToElem(part.value, math, "inline");
+    mathJaxToElem(part.value, math, "inline", texDefinitions);
     target.append(math);
   }
 }
@@ -214,12 +221,19 @@ class PandocDivHeaderWidget extends WidgetType {
     readonly label: string,
     readonly title: string | undefined,
     readonly id: string | undefined,
+    /** The document's definitions of the commands in the title, as TeX. */
+    readonly texDefinitions: string,
   ) {
     super();
   }
 
   eq(other: PandocDivHeaderWidget): boolean {
-    return other.label === this.label && other.title === this.title && other.id === this.id;
+    return (
+      other.label === this.label &&
+      other.title === this.title &&
+      other.id === this.id &&
+      other.texDefinitions === this.texDefinitions
+    );
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -234,7 +248,7 @@ class PandocDivHeaderWidget extends WidgetType {
     if (this.title !== undefined && this.title.trim() !== "") {
       const title = document.createElement("span");
       title.classList.add("pandoc-div-header-title");
-      appendRenderedTitle(title, this.title);
+      appendRenderedTitle(title, this.title, this.texDefinitions);
       header.append(title);
     }
 
@@ -418,6 +432,7 @@ function addFenceWrappers(
  */
 function divHeaderDecorations(state: EditorState, from: number, to: number): NodeDrawing {
   const ranges: Range<Decoration>[] = [];
+  const shownValues: Range<ShownValues>[] = [];
   const includeAdjacent = state.field(configField).previewModeShowSyntaxWhenCursorIsAdjacent;
   syntaxTree(state).iterate({
     from,
@@ -441,16 +456,27 @@ function divHeaderDecorations(state: EditorState, from: number, to: number): Nod
         return;
       }
       if (!rangeInSelection(state.selection, div.from, div.to, includeAdjacent)) {
+        const { title } = div.properties;
+        if (title !== undefined) {
+          shownValues.push(
+            new ShownValues(texCommandKeys(title)).range(div.openFrom, div.contentFrom),
+          );
+        }
         ranges.push(
           Decoration.replace({
-            widget: new PandocDivHeaderWidget(div.label, div.properties.title, div.id),
+            widget: new PandocDivHeaderWidget(
+              div.label,
+              title,
+              div.id,
+              title === undefined ? "" : texCommandsAt(state, div.from).usedBy(title),
+            ),
             block: true,
           }).range(div.openFrom, div.contentFrom),
         );
       }
     },
   });
-  return { decorations: ranges, shownValues: [] };
+  return { decorations: ranges, shownValues };
 }
 
 /**
@@ -476,7 +502,7 @@ function divHeaderReach(state: EditorState, ranges: readonly SourceRange[]): Sou
 
 const pandocDivHeaderField = incrementalNodeDecorations({
   decorate: divHeaderDecorations,
-  changedValues: () => NO_CHANGED_VALUES,
+  changedValues: (before, after) => new Set(changedTexCommands(before, after)),
   // The start of each div that the old or the new selection touches.
   changedReach: (transaction) => {
     if (
@@ -646,6 +672,7 @@ const SEMANTIC_FAMILY_ACCENTS = Object.fromEntries(
 );
 
 export const renderPandoc = [
+  documentTexCommands,
   pandocDivHeaderField,
   pandocDivSpanPlugin,
   EditorView.baseTheme({

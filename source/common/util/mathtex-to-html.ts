@@ -16,8 +16,10 @@ import { type MathDocument } from "@mathjax/src/cjs/core/MathDocument.js";
 import { type MmlNode } from "@mathjax/src/cjs/core/MmlTree/MmlNode.js";
 import { HTMLDocument } from "@mathjax/src/cjs/handlers/html/HTMLDocument.js";
 import { HandlerType } from "@mathjax/src/cjs/input/tex/HandlerTypes.js";
+import { NewcommandTables } from "@mathjax/src/cjs/input/tex/newcommand/NewcommandUtil.js";
 import { AbstractParseMap } from "@mathjax/src/cjs/input/tex/TokenMap.js";
 
+import { documentCommandsPackage } from "./mathjax-document-commands";
 import "./mathjax-newcm-dynamic";
 
 MathJaxNewcmFont.addExtension({
@@ -28,6 +30,7 @@ MathJaxNewcmFont.addExtension({
 type BrowserDocument = MathDocument<HTMLElement, Text, Document>;
 
 let browserRenderer: BrowserDocument | undefined;
+let browserInput: TeX<HTMLElement, Text, Document> | undefined;
 let browserAdaptorInstance: ReturnType<typeof browserAdaptor> | undefined;
 
 type MathJaxDisplay = "inline" | "display";
@@ -35,8 +38,17 @@ type MathJaxDisplay = "inline" | "display";
 const BROWSER_RENDER_CACHE_LIMIT = 2048;
 const browserRenderCache = new Map<string, HTMLElement>();
 
-function browserRenderCacheKey(equation: string, display: MathJaxDisplay): string {
-  return `${display}\0${equation}`;
+/**
+ * MathJax keeps the commands that a formula defines in these tables, for every
+ * formula after it. Here a formula has the commands of its own document only.
+ */
+function forgetDefinitions(tex: TeX<HTMLElement, Text, Document>): void {
+  for (const name of Object.values(NewcommandTables)) {
+    const table = tex.parseOptions.handlers.retrieve(name);
+    for (const key of tableKeys(table)) {
+      (table as AbstractParseMap<unknown>).remove(key);
+    }
+  }
 }
 
 function cacheBrowserNode(key: string, node: HTMLElement): void {
@@ -65,6 +77,13 @@ let completionCatalogue: MathJaxCompletionCatalogue = {
   environments: [],
 };
 
+/** The names in a table of the TeX parser. */
+function tableKeys(table: unknown): string[] {
+  const entries: unknown =
+    table instanceof AbstractParseMap ? Reflect.get(table, "map") : undefined;
+  return entries instanceof Map ? [...entries.keys()].filter((key) => typeof key === "string") : [];
+}
+
 function mapKeysForHandler<N, T, D>(tex: TeX<N, T, D>, handlerType: HandlerType): string[] {
   const handler = tex.parseOptions.handlers.get(handlerType);
   if (handler === undefined) {
@@ -73,19 +92,7 @@ function mapKeysForHandler<N, T, D>(tex: TeX<N, T, D>, handlerType: HandlerType)
 
   const keys: string[] = [];
   for (const mapName of handler.toString().split(", ").filter(Boolean)) {
-    const tokenMap = handler.retrieve(mapName);
-    if (!(tokenMap instanceof AbstractParseMap)) {
-      continue;
-    }
-    const enumerableMap: unknown = Reflect.get(tokenMap, "map");
-    if (!(enumerableMap instanceof Map)) {
-      continue;
-    }
-    for (const key of enumerableMap.keys()) {
-      if (typeof key === "string") {
-        keys.push(key);
-      }
-    }
+    keys.push(...tableKeys(handler.retrieve(mapName)));
   }
   return keys;
 }
@@ -115,8 +122,8 @@ function buildCompletionCatalogue<N, T, D>(tex: TeX<N, T, D>): MathJaxCompletion
   };
 }
 
-function texInput(macros: Record<string, MathJaxMacro>) {
-  return new TeX({ packages: [...mathJaxPackages], macros });
+function texInput<N, T, D>(macros: Record<string, MathJaxMacro>): TeX<N, T, D> {
+  return new TeX<N, T, D>({ packages: [...mathJaxPackages, documentCommandsPackage], macros });
 }
 
 export function buildMathJaxCompletionCatalogue(
@@ -134,7 +141,8 @@ export function initializeMathJax(macros: Record<string, MathJaxMacro>): Promise
     return initializing;
   }
 
-  const tex = texInput(macros);
+  const tex = texInput<HTMLElement, Text, Document>(macros);
+  browserInput = tex;
   completionCatalogue = buildCompletionCatalogue(tex);
 
   browserAdaptorInstance = browserAdaptor();
@@ -161,12 +169,16 @@ function isMmlNode(node: HTMLElement | MmlNode): node is MmlNode {
   return "isToken" in node;
 }
 
-function mathJaxToBrowserNode(equation: string, display: MathJaxDisplay): HTMLElement {
-  if (browserRenderer === undefined) {
+function mathJaxToBrowserNode(
+  equation: string,
+  display: MathJaxDisplay,
+  definitions: string,
+): HTMLElement {
+  if (browserRenderer === undefined || browserInput === undefined) {
     throw new Error("Browser MathJax renderer is unavailable");
   }
 
-  const key = browserRenderCacheKey(equation, display);
+  const key = [display, definitions, equation].join("\0");
   const cached = browserRenderCache.get(key);
   if (cached !== undefined) {
     browserRenderCache.delete(key);
@@ -174,7 +186,9 @@ function mathJaxToBrowserNode(equation: string, display: MathJaxDisplay): HTMLEl
     return cached.cloneNode(true) as HTMLElement;
   }
 
-  const node = browserRenderer.convert(equation, { display: display === "display" });
+  const source = definitions === "" ? equation : `${definitions}\n${equation}`;
+  const node = browserRenderer.convert(source, { display: display === "display" });
+  forgetDefinitions(browserInput);
   if (isMmlNode(node)) {
     throw new Error("MathJax did not produce HTML");
   }
@@ -183,15 +197,24 @@ function mathJaxToBrowserNode(equation: string, display: MathJaxDisplay): HTMLEl
   return node;
 }
 
-export function mathJaxToElem(equation: string, element: HTMLElement, display: MathJaxDisplay) {
+/**
+ * Draws an equation in an element. `definitions` is the TeX of the commands of
+ * its document that the equation uses.
+ */
+export function mathJaxToElem(
+  equation: string,
+  element: HTMLElement,
+  display: MathJaxDisplay,
+  definitions = "",
+): void {
   if (!initialized) {
     throw new Error("MathJax must be initialized before rendering");
   }
 
-  element.replaceChildren(mathJaxToBrowserNode(equation, display));
+  element.replaceChildren(mathJaxToBrowserNode(equation, display, definitions));
 }
 
-export function mathJaxToHTML(equation: string, display: MathJaxDisplay): string {
+export function mathJaxToHTML(equation: string, display: MathJaxDisplay, definitions = ""): string {
   if (!initialized) {
     throw new Error("MathJax must be initialized before rendering");
   }
@@ -199,5 +222,5 @@ export function mathJaxToHTML(equation: string, display: MathJaxDisplay): string
   if (browserAdaptorInstance === undefined) {
     throw new Error("Browser MathJax adaptor is unavailable");
   }
-  return browserAdaptorInstance.outerHTML(mathJaxToBrowserNode(equation, display));
+  return browserAdaptorInstance.outerHTML(mathJaxToBrowserNode(equation, display, definitions));
 }

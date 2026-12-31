@@ -171,7 +171,7 @@ function sha1(value: string | Buffer): string {
 
 function figureKey(request: TikzRenderRequest, context: FigureContext): string {
   return sha1(
-    `${TIKZ_RENDER_PROTOCOL}\0${request.kind}\0${request.language}\0${path.dirname(request.docPath)}\0${request.source}\0${figuresSourceDir(context.config)}\0${context.templateHash}`,
+    `${TIKZ_RENDER_PROTOCOL}\0${request.kind}\0${request.language}\0${path.dirname(request.docPath)}\0${request.definitions ?? ""}\0${request.source}\0${figuresSourceDir(context.config)}\0${context.templateHash}`,
   );
 }
 

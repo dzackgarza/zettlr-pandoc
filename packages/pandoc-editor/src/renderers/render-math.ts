@@ -20,6 +20,12 @@ import {
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
+import {
+  changedTexCommands,
+  documentTexCommands,
+  texCommandKeys,
+  texCommandsAt,
+} from "@dzack/pandoc-editor/util/document-tex-commands";
 import { stripMathDelimiters } from "@dzack/pandoc-editor/util/math-delimiters";
 import { rangeInPreviewSuppression } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
 import { type SyntaxNodeRef } from "@lezer/common";
@@ -41,6 +47,8 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
   constructor(
     readonly equation: string,
     readonly displayMode: boolean,
+    /** The document's definitions of the commands in the equation, as TeX. */
+    readonly definitions: string,
   ) {
     super();
   }
@@ -51,7 +59,11 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
   }
 
   eq(other: MathWidget): boolean {
-    return other.equation === this.equation && other.displayMode === this.displayMode;
+    return (
+      other.equation === this.equation &&
+      other.displayMode === this.displayMode &&
+      other.definitions === this.definitions
+    );
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -70,6 +82,7 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
   updateDOM(dom: HTMLElement, view: EditorView): boolean {
     if (
       dom.dataset.equation === this.equation &&
+      dom.dataset.definitions === this.definitions &&
       dom.dataset.mathMode === (this.displayMode ? "display" : "inline")
     ) {
       return true; // No need to update
@@ -82,8 +95,9 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
   private draw(dom: HTMLElement, host: EditorHost): void {
     const mode = this.displayMode ? "display" : "inline";
     dom.dataset.equation = this.equation;
+    dom.dataset.definitions = this.definitions;
     dom.dataset.mathMode = mode;
-    host.math.render(this.equation, dom, mode);
+    host.math.render(this.equation, dom, mode, this.definitions);
   }
 
   ignoreEvent(_event: Event): boolean {
@@ -121,6 +135,25 @@ function shouldHandleNode(node: SyntaxNodeRef): boolean {
   return true; // There's reason to assume we are indeed dealing with a math equation
 }
 
+/** The equation of a node, or null for code that is no math. */
+function equationOf(
+  state: EditorState,
+  node: SyntaxNodeRef,
+): { equation: string; display: boolean } | null {
+  const nodeText = state.sliceDoc(node.from, node.to);
+
+  if (node.type.name === "RawInline") {
+    const environment = pandocLatexMathEnvironmentAtStart(nodeText);
+    if (environment === null || environment.end !== nodeText.length) {
+      return null;
+    }
+    return { equation: nodeText, display: environment.display };
+  }
+
+  // Recognizes $…$, $$…$$, \(…\) and \[…\]; returns null for regular code.
+  return stripMathDelimiters(nodeText);
+}
+
 function createWidget(state: EditorState, node: SyntaxNodeRef): MathWidget | undefined {
   const includeAdjacent = previewConfiguration(state).previewModeShowSyntaxWhenCursorIsAdjacent;
 
@@ -129,27 +162,25 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): MathWidget | und
     return undefined;
   }
 
-  const nodeText = state.sliceDoc(node.from, node.to);
-
-  if (node.type.name === "RawInline") {
-    const environment = pandocLatexMathEnvironmentAtStart(nodeText);
-    if (environment === null || environment.end !== nodeText.length) {
-      return undefined;
-    }
-    return new MathWidget(nodeText, environment.display);
-  }
-
-  // Recognizes $…$, $$…$$, \(…\) and \[…\]; returns null for regular code.
-  const math = stripMathDelimiters(nodeText);
-  if (math === null) {
-    return undefined; // It's regular FencedCode/InlineCode
-  }
-
-  return new MathWidget(math.equation, math.display);
+  const math = equationOf(state, node);
+  return math === null
+    ? undefined
+    : new MathWidget(
+        math.equation,
+        math.display,
+        texCommandsAt(state, node.from).usedBy(math.equation),
+      );
 }
 
 export const renderMath = [
-  renderBlockWidgets(["InlineCode", "FencedCode", "RawInline"], shouldHandleNode, createWidget),
+  documentTexCommands,
+  renderBlockWidgets(["InlineCode", "FencedCode", "RawInline"], shouldHandleNode, createWidget, {
+    shownBy: (state, node) => {
+      const math = equationOf(state, node);
+      return math === null ? [] : texCommandKeys(math.equation);
+    },
+    changed: changedTexCommands,
+  }),
   EditorView.baseTheme({
     // MathJax CommonHTML overrides
     "mjx-container": {

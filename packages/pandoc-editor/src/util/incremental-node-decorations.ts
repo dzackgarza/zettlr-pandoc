@@ -61,11 +61,15 @@ interface TopLevelBlocks {
   index: Map<Tree | TreeBuffer, number>;
 }
 
-interface NodeDecorations {
-  decorations: DecorationSet;
-  shownValues: RangeSet<ShownValues>;
+/** The blocks that a field knows, to name those that a transaction changed. */
+export interface KnownBlocks {
   tree: Tree;
   blocks: TopLevelBlocks;
+}
+
+interface NodeDecorations extends KnownBlocks {
+  decorations: DecorationSet;
+  shownValues: RangeSet<ShownValues>;
 }
 
 function collectBlocks(tree: Tree, offset: number, blocks: TopLevelBlocks): void {
@@ -127,7 +131,27 @@ function blocksAfterShortTree(
   return blocks;
 }
 
+// Every field of a state asks for the same two block lists.
+const rangesAfter = new WeakMap<
+  TopLevelBlocks,
+  { before: TopLevelBlocks; docLength: number; ranges: SourceRange[] }
+>();
+
 function changedRanges(
+  before: TopLevelBlocks,
+  after: TopLevelBlocks,
+  docLength: number,
+): SourceRange[] {
+  const known = rangesAfter.get(after);
+  if (known?.before === before && known.docLength === docLength) {
+    return known.ranges;
+  }
+  const ranges = compareBlocks(before, after, docLength);
+  rangesAfter.set(after, { before, docLength, ranges });
+  return ranges;
+}
+
+function compareBlocks(
   before: TopLevelBlocks,
   after: TopLevelBlocks,
   docLength: number,
@@ -169,7 +193,43 @@ function mergeTouching(ranges: SourceRange[]): SourceRange[] {
   return merged;
 }
 
-function inRegion(from: number, to: number, region: SourceRange): boolean {
+export function knownBlocks(state: EditorState): KnownBlocks {
+  const tree = syntaxTree(state);
+  return { tree, blocks: topLevelBlocks(tree) };
+}
+
+/**
+ * The ranges of the blocks that a transaction changed, with the ranges that
+ * the caller names, and the blocks after the transaction. A field that maps
+ * its ranges through the transaction reads only these regions again.
+ */
+export function changedRegions(
+  known: KnownBlocks,
+  transaction: Transaction,
+  named: readonly SourceRange[] = [],
+): { regions: SourceRange[]; known: KnownBlocks } {
+  const state = transaction.state;
+  const tree = syntaxTree(state);
+  const dirty: SourceRange[] = [...named];
+  let blocks = known.blocks;
+  if (tree !== known.tree) {
+    blocks = topLevelBlocks(tree);
+    const parsedTo = Math.min(tree.length, state.doc.length);
+    for (const range of changedRanges(known.blocks, blocks, parsedTo)) {
+      if (range.from < range.to) {
+        dirty.push(range);
+      }
+    }
+  }
+  const regions = mergeTouching(dirty);
+  if (tree.length < state.doc.length) {
+    blocks = blocksAfterShortTree(tree, known.blocks, transaction, regions);
+  }
+  return { regions, known: { tree, blocks } };
+}
+
+/** Whether a range belongs to a region, and not to the block beside it. */
+export function inRegion(from: number, to: number, region: SourceRange): boolean {
   const before = from < region.from && to <= region.from;
   const after = from >= region.to && to > region.to;
   return !before && !after;
@@ -192,13 +252,11 @@ function rangesShowing(
 }
 
 function drawDocument(source: NodeDecorationSource, state: EditorState): NodeDecorations {
-  const tree = syntaxTree(state);
   const drawing = source.decorate(state, 0, state.doc.length);
   return {
     decorations: Decoration.set(drawing.decorations, true),
     shownValues: RangeSet.of(drawing.shownValues, true),
-    tree,
-    blocks: topLevelBlocks(tree),
+    ...knownBlocks(state),
   };
 }
 
@@ -225,23 +283,10 @@ export function incrementalNodeDecorations(
         return value;
       }
 
-      const dirty: SourceRange[] = [];
-      let blocks = value.blocks;
-      if (tree !== value.tree) {
-        blocks = topLevelBlocks(tree);
-        const parsedTo = Math.min(tree.length, state.doc.length);
-        for (const range of changedRanges(value.blocks, blocks, parsedTo)) {
-          if (range.from < range.to) {
-            dirty.push(range);
-          }
-        }
-      }
-      for (const range of reach) {
-        dirty.push({
-          from: Math.max(0, range.from - 1),
-          to: Math.min(state.doc.length, range.to + 1),
-        });
-      }
+      const named: SourceRange[] = reach.map((range) => ({
+        from: Math.max(0, range.from - 1),
+        to: Math.min(state.doc.length, range.to + 1),
+      }));
 
       let { decorations, shownValues } = value;
       if (transaction.docChanged) {
@@ -249,12 +294,9 @@ export function incrementalNodeDecorations(
         shownValues = shownValues.map(transaction.changes);
       }
       if (changedValues.size > 0) {
-        dirty.push(...rangesShowing(shownValues, changedValues));
+        named.push(...rangesShowing(shownValues, changedValues));
       }
-      const regions = mergeTouching(dirty);
-      if (tree.length < state.doc.length) {
-        blocks = blocksAfterShortTree(tree, value.blocks, transaction, regions);
-      }
+      const { regions, known } = changedRegions(value, transaction, named);
       const add: Array<Range<Decoration>> = [];
       const addShown: Array<Range<ShownValues>> = [];
       let previous: SourceRange | undefined;
@@ -293,7 +335,7 @@ export function incrementalNodeDecorations(
       if (addShown.length > 0) {
         shownValues = shownValues.update({ add: addShown, sort: true });
       }
-      return { decorations, shownValues, tree, blocks };
+      return { decorations, shownValues, ...known };
     },
     provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
   });

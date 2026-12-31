@@ -27,6 +27,7 @@ import {
   tikzLanguageForFenceInfo,
   usesOwnedTikzTemplate,
 } from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
+import { texCommandsAt } from "@dzack/pandoc-editor/util/document-tex-commands";
 import {
   rawBlockLineRangesFromNode,
   rawBlockSourceFromNode,
@@ -46,6 +47,7 @@ export function tikzBlockForNode(
     const environment = rawTikzEnvironment(source);
     const inputPath = rawTikzInput(source);
     if (environment !== null || inputPath !== null) {
+      const commands = texCommandsAt(state, node.from);
       return {
         from: node.from,
         to: node.to,
@@ -58,6 +60,7 @@ export function tikzBlockForNode(
         kind: "raw",
         language:
           environment === "tikzcd" || inputPath?.endsWith(".tikzcd") === true ? "tikzcd" : "tikz",
+        definitions: inputPath === null ? commands.usedBy(source) : commands.all(),
       };
     }
 
@@ -81,15 +84,17 @@ export function tikzBlockForNode(
   if (body === null) {
     return undefined;
   }
+  const source = state.sliceDoc(body.from, body.to);
   return {
     from: node.from,
     to: node.to,
     sourceFrom: body.from,
     sourceTo: body.to,
-    source: state.sliceDoc(body.from, body.to),
-    sourceLineRanges: contiguousSourceLineRanges(state.sliceDoc(body.from, body.to), body.from),
+    source,
+    sourceLineRanges: contiguousSourceLineRanges(source, body.from),
     kind: "fence",
     language,
+    definitions: texCommandsAt(state, node.from).usedBy(source),
   };
 }
 

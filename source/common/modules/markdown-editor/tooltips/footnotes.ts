@@ -21,6 +21,7 @@ import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { citationsOf } from "@common/util/rendered-citations";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
+import { texCommandsAt } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
@@ -108,6 +109,7 @@ function footnotesTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip 
       md2html(source, {
         onCitation: citationsOf(library),
         mathToHTML: mathJaxToHTML,
+        texCommands: texCommandsAt(view.state, nodeAt.from),
         zknLinkFormat,
         onImageSrc: (src) => imageSourceUri(src, basePath),
       }).then(

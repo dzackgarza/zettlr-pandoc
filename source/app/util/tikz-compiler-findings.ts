@@ -36,6 +36,7 @@ export async function collectTikzCompilerFindings(
         kind: block.kind,
         language: block.language,
         docPath,
+        definitions: block.definitions,
       }),
     })),
   );

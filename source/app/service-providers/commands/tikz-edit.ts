@@ -48,6 +48,17 @@ export default class TikzEdit extends ZettlrCommand {
     return path.relative(dir, file).split(path.sep).join("/");
   }
 
+  /** The file that a figure of a document inputs, found as the filter finds it. */
+  async inputFile(input: string, docPath: string): Promise<string> {
+    const config = await resolveTikzRenderConfig(
+      this._app.config.get().tikz,
+      app.getPath("home"),
+      app.getPath("userData"),
+      process.env,
+    );
+    return await resolveTikzInput(input, docPath, config);
+  }
+
   async open(arg: TikzEditOpenRequest): Promise<TikzEditOutcome> {
     const config = this._app.config.get().tikz;
     const context = {
@@ -59,19 +70,7 @@ export default class TikzEdit extends ZettlrCommand {
     if (input !== null && arg.docPath === "") {
       return { outcome: "document-unsaved" };
     }
-    const file =
-      input === null
-        ? null
-        : await resolveTikzInput(
-            input,
-            arg.docPath,
-            await resolveTikzRenderConfig(
-              config,
-              app.getPath("home"),
-              app.getPath("userData"),
-              process.env,
-            ),
-          );
+    const file = input === null ? null : await this.inputFile(input, arg.docPath);
     const outcome =
       file === null
         ? await this.sessions.openSource(arg.id, arg.source, arg.language, context)

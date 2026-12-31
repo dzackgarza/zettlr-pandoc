@@ -91,6 +91,17 @@ Zettlr starts it on one diagram.
   `packages/tikz-render/test/tikz-render.spec.ts`.
 - **Markdown detection:** `markdown-editor/tikz-block.ts` and
   `packages/pandoc-editor/src/tikz/tikz-source-blocks.ts` turn Markdown into a `TikzSourceBlock`.
+- **A figure draws with the commands of its document.** Each figure is a TeX
+  job of its own, and Pandoc expands the `\newcommand` lines of a document
+  only in its formulas. So the request of a figure carries `definitions`: the
+  definitions before the figure that it uses, also through one another
+  (`documentTexCommands`, [macro-system.md](macro-system.md)). An edit of a
+  definition draws again the figures that use it and no other. An `\input`
+  figure gets all of them, because the window does not read its file. The
+  filter collects them itself in an export, so both draw the same figure.
+- **A failure is one line.** The log of a figure is hundreds of lines and
+  would push the text of the author away. The line names the first error; the
+  rest is under "Compiler output". Proof: `test/editor-tikz-widget.spec.ts`.
 - **Controls:** `render-tikz.ts` places a rebuild button and an "Edit in Visual
   TikZ Editor" button over each figure; the preview pane has the same edit
   button. Rebuild bypasses the compiler cache. A click on the figure selects
@@ -120,7 +131,9 @@ Zettlr starts it on one diagram.
   with `TIKZ_EDIT_INPUT`, the document path and the same figure root as the
   preview. It passes the selected file and its parent directory to the
   visual editor. A missing input fails before the editor starts.
-  The editor saves to that file. The Markdown stays unchanged.
+  The editor saves to that file. The Markdown stays unchanged. "Open
+  <file name>" on the figure opens the same file as text in a new tab
+  (`tikz-input-file` gives the path, from the same lookup).
   When Pandoc runs in a container, select a temporary directory mounted at
   the same absolute path on both sides. The test fixture, cache and lookup
   record must all be visible. On this workstation use

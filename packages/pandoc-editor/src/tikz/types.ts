@@ -3,6 +3,8 @@ export interface TikzRenderRequest {
   kind: "raw" | "fence";
   language: "tikz" | "tikzcd";
   docPath: string;
+  /** The TeX definitions of the document that the figure uses. */
+  definitions?: string;
   cachePolicy?: "use" | "refresh";
 }
 

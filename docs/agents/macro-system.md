@@ -61,6 +61,23 @@
     enumeration of a parse map; the catalogue reads the private `map` of
     `AbstractParseMap` (MathJax-src `ts/input/tex/TokenMap.ts`) and only
     control words, not control symbols such as `\%`.
+- **The definitions of a document:** a `\newcommand`, `\def`,
+  `\DeclareMathOperator` or `\NewDocumentCommand` in raw TeX of a document
+  holds from its place to the end of the document, as Pandoc's
+  `latex_macros` reads it. `documentTexCommands`
+  (`packages/pandoc-editor/src/util/document-tex-commands.ts`) is the only
+  reader of them in the editor. It reads again only the blocks that an edit
+  changed. A consumer asks `texCommandsAt(state, position)` for the
+  definitions that a text uses and gives them to the renderer with the text
+  (`texCommands` of `markdownToHTML`, `definitions` of a formula and of a
+  figure), so the renderer never keeps the commands of one document for
+  another: `mathtex-to-html.ts` takes them out of MathJax after each formula.
+  A renderer that draws TeX of a document and does not pass them is a defect:
+  the text is right and shows as an error. A command of a document that the
+  central macros also define wins, as it does in LaTeX.
+  `mathjax-document-commands.ts` reads the defining commands that MathJax
+  does not have (the starred forms, `\providecommand`, `\gdef`,
+  `\NewDocumentCommand`). Proof: `test/editor-document-tex-commands.spec.ts`.
 - **TikZ:** TeX compilation follows the real central `dzg-tikz` template/include
   graph.
 - **`~/.pandoc` owns the math of an export.** The application assembles no

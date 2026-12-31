@@ -27,7 +27,8 @@ const extensions = markdownEditor({
   of a date, and the platform.
 - `menus.show`: a context menu at a position.
 - `math`: an equation as a drawn element, and as HTML. The host owns its MathJax
-  runtime and macros.
+  runtime and macros. The package gives it the definitions of the document that
+  the equation uses.
 
 The package owns equation widgets and the interaction that reveals source.
 `equationMenus` (`src/renderers/render-math.ts`) takes the menu of a drawn equation.

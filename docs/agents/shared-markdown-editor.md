@@ -198,6 +198,14 @@ renderer is covered by it.
   field, and the transaction draws the widget again. A block widget fills its
   own rows, so its answer changes only heights: it calls
   `view.requestMeasure()` after it changed its element.
+- **A widget that depends on more than its own source says so.**
+  `RendererOutsideValues` of `renderBlockWidgets` and
+  `incrementalNodeDecorations` names the values that a construct shows
+  (`shownBy`) and those that a transaction changed (`changed`). The field then
+  draws again exactly the constructs that show a changed value. A formula with
+  a command of the document is such a construct. A renderer that instead
+  draws everything again on such a change makes an edit cost the length of
+  the document.
 - **A widget measures only in `view.requestMeasure`.**
 
 **The editor takes one new width for one slide of a side pane.** A side pane of

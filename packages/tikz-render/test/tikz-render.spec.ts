@@ -938,6 +938,34 @@ describe("TikZ render service (issue #14)", function () {
     }
   });
 
+  it("draws a figure with the commands of its document, and keeps the lines of its errors", async function () {
+    this.timeout(120000);
+    const render = async (source: string, definitions: string) =>
+      await renderOnce(
+        { source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH, definitions },
+        {
+          tikzAssetDir: TIKZ_ASSET_DIR,
+          timeoutMs: TIME_LIMIT_MS,
+          templatePath: TIKZ_TEMPLATE,
+          cacheDir,
+          env: process.env,
+        },
+      );
+    const definitions = "\\newcommand{\\ringof}[1]{R_{#1}}\n\\newcommand{\\basering}{\\ringof{0}}";
+    const drawn = await render(
+      "\\begin{tikzcd}\n\\basering \\arrow[r] & B\n\\end{tikzcd}",
+      definitions,
+    );
+    const broken = await render(TIKZCD_BROKEN, definitions);
+    if (!toolchainPresent) {
+      assert.ok(!drawn.ok && drawn.kind === "missing-tools");
+      return;
+    }
+    assert.ok(drawn.ok, JSON.stringify(drawn).slice(0, 600));
+    assert.ok(!broken.ok && broken.kind === "compile-error");
+    assert.equal(broken.errors[0].line, 2);
+  });
+
   it("preserves the compiler error for concurrent renders of the same figure", async function () {
     this.timeout(120000);
     if (!toolchainPresent) this.skip();

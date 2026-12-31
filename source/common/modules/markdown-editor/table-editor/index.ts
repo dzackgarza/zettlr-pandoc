@@ -12,6 +12,7 @@
  * END HEADER
  */
 import { EditorView } from "@codemirror/view";
+import { documentTexCommands } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { cellEditorPlugin } from "./subview";
 import { tableDecorations } from "./widget";
 
@@ -62,6 +63,7 @@ const COLORS = {
 // Define a StateField that handles the entire TableEditor Schischi, as well as
 // a few helper extensions that are necessary for the functioning of the widgets
 export const renderTables = [
+  documentTexCommands,
   // The actual TableEditor provider
   tableDecorations,
   // A theme for the various elements

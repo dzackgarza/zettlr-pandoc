@@ -50,8 +50,12 @@ export interface EditorHost {
     show(position: MenuPosition, items: MenuItem[]): () => void;
   };
   math: {
-    render(equation: string, element: HTMLElement, mode: MathMode): void;
-    toHTML(equation: string, mode: MathMode): string;
+    /**
+     * `definitions` is the TeX of the commands that the equation uses and that
+     * the document defines. They hold for this equation alone.
+     */
+    render(equation: string, element: HTMLElement, mode: MathMode, definitions?: string): void;
+    toHTML(equation: string, mode: MathMode, definitions?: string): string;
   };
 }
 

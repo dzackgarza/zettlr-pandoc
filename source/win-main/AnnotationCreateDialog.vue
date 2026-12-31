@@ -146,6 +146,7 @@ import type {
   AnnotationAnchor,
   TextAnnotation,
 } from "@dzack/pandoc-editor/types/annotation-domain";
+import { texCommandsAt } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 import { useDocumentCollaborationStore } from "source/pinia";
 import type { AnnotationPlacement } from "source/pinia/document-collaboration-store";
@@ -277,6 +278,7 @@ onMounted(() => {
           zknLinkFormat: "link|title",
           onCitation: citationsOf(library),
           mathToHTML: mathJaxToHTML,
+          texCommands: texCommandsAt(props.editor.state, props.from),
         }),
     )
     .then(

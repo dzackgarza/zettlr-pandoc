@@ -95,6 +95,7 @@ export function resolveReferenceCompletion(
   return definition?.key === item.label
     ? {
         ...item,
+        data: { ...item.data, texDefinitions: definition.texDefinitions },
         documentation: { kind: MarkupKind.Markdown, value: referenceExcerpt(definition) },
       }
     : item;

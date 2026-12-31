@@ -226,7 +226,7 @@ export interface MDFileDescriptor extends FSMetaInfo {
 }
 
 /**
- * The FSAL code file descriptor (.tex, .yml)
+ * The FSAL code file descriptor (.tex, .tikz, .yml)
  */
 export interface CodeFileDescriptor extends FSMetaInfo {
   ext: string;

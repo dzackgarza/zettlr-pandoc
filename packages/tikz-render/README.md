@@ -71,7 +71,13 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
 - **The template is not part of the data directory.**
   `resolveTikzTemplatePath` gives `~/.pandoc/templates/standalone-tikz.tex`
   for each data directory, so a configured filter is never a second owner
-  of the preamble. The package makes no preamble and adds no macros.
+  of the preamble. The package makes no preamble and adds no macros of its
+  own. `definitions` of a request holds the `\newcommand` lines of the
+  document that the figure uses: a figure is a TeX job of its own, so without
+  them a command that the document defines is undefined in the figure. The
+  request puts them before the figure, and the filter puts them into the
+  preamble, as it does in an export. The lines of an error count from the
+  figure.
 - **The cache key holds the template graph.** `tikzTemplateDependencyHash`
   hashes each file that the template reaches through `\usepackage`,
   `\input` and `\include` under `~/.pandoc`, by its path relative to

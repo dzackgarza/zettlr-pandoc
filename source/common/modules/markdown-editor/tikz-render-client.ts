@@ -29,8 +29,9 @@ import { LRUCache } from "lru-cache";
 // The figures of some long documents. An older one is one request away.
 const KNOWN_FIGURES = 200;
 
-function requestIdentity({ kind, language, docPath, source }: TikzRenderRequest): string {
-  return [kind, language, pathDirname(docPath), source].join("\0");
+function requestIdentity(request: TikzRenderRequest): string {
+  const { kind, language, docPath, definitions = "", source } = request;
+  return [kind, language, pathDirname(docPath), definitions, source].join("\0");
 }
 
 export class TikzFigureClient implements TikzFigureSource {

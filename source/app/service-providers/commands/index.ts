@@ -334,6 +334,11 @@ export type ApplicationIPCContract = {
     request: { payload: { docPath: string; source: string } };
     response: string | null;
   };
+  /** The path of the file that a figure inputs (`\\input{figure.tikz}`). */
+  "tikz-input-file": {
+    request: { payload: { docPath: string; input: string } };
+    response: string;
+  };
   "tikz-edit-open": {
     request: { payload: TikzEditOpenRequest };
     response: TikzEditOutcome;
@@ -603,6 +608,7 @@ export default class CommandProvider extends ProviderContract {
       },
       "tikz-edit-open": async (request) => await tikzEdit.open(request),
       "tikz-extract": async (request) => await tikzEdit.extract(request),
+      "tikz-input-file": async ({ docPath, input }) => await tikzEdit.inputFile(input, docPath),
       "tutorial-open": async () => {
         await tutorialOpen.run("tutorial-open", undefined);
       },

@@ -9,6 +9,7 @@ import { referenceExcerpt } from "@dzack/pandoc-editor/references/reference-exce
 import type { ReferenceDefinition } from "@dzack/pandoc-editor/references/types";
 import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
+import { TexCommands, texDefinitionsIn } from "@dzack/pandoc-editor/util/tex-commands";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 
 /**
@@ -18,7 +19,10 @@ import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-prev
  */
 export function renderReferencePreview(
   target: HTMLElement,
-  definition: Pick<ReferenceDefinition, "family" | "sourceKind" | "previewSource" | "documentPath">,
+  definition: Pick<
+    ReferenceDefinition,
+    "family" | "sourceKind" | "previewSource" | "documentPath" | "texDefinitions"
+  >,
   zknLinkFormat: "link|title" | "title|link",
 ): void {
   renderReferenceExcerpt(
@@ -26,6 +30,7 @@ export function renderReferencePreview(
     referenceExcerpt(definition),
     definition.documentPath,
     zknLinkFormat,
+    definition.texDefinitions,
   );
 }
 
@@ -35,6 +40,7 @@ export function renderReferenceExcerpt(
   source: string,
   documentPath: string,
   zknLinkFormat: "link|title" | "title|link",
+  texDefinitions = "",
 ): void {
   target.textContent = source;
   documentCitationDatabase(documentPath)
@@ -44,6 +50,7 @@ export function renderReferenceExcerpt(
           zknLinkFormat,
           onCitation: citationsOf(library),
           mathToHTML: mathJaxToHTML,
+          texCommands: new TexCommands(texDefinitionsIn(texDefinitions)),
           onImageSrc: (src) => imageSourceUri(src, pathDirname(documentPath)),
         }),
     )

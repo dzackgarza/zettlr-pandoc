@@ -1,5 +1,6 @@
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
+import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import showToast from "@common/util/show-toast";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
@@ -8,14 +9,24 @@ import {
   type TikzSourceBlock,
   tikzBlockHasContiguousSource,
 } from "@dzack/pandoc-editor/tikz/source-block";
+import type { TikzCompileError } from "@dzack/pandoc-editor/tikz/types";
+import {
+  changedTexCommands,
+  documentTexCommands,
+  EVERY_TEX_COMMAND,
+  texCommandKeys,
+} from "@dzack/pandoc-editor/util/document-tex-commands";
 import {
   formatPandocAttributes,
   parsePandocAttributes,
 } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { sanitizedFragment } from "@dzack/pandoc-editor/util/sanitize-html";
+import { tikzCompilerLogHeadline } from "@dzack/tikz-render/compiler-log";
 import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { documentOf } from "../plugins/editor-document";
+import { editorMetadataFacet } from "../plugins/editor-metadata";
 import { tikzBlockForNode } from "../tikz-block";
 import { tikzWidthEm } from "../tikz-display-size";
 import { EDIT_IN_VISUAL_TIKZ_EDITOR, editTikzInVisualEditor } from "../tikz-edit-client";
@@ -59,12 +70,66 @@ function normalizeSvgTypography(frame: HTMLElement, texFontSizePt: number): void
   svg.style.width = "100%";
 }
 
+/** What a failed figure says: one line in its place, and the rest on request. */
+interface FigureFailure {
+  headline: string;
+  errors: readonly TikzCompileError[];
+  log: string;
+  /** The text for the clipboard. */
+  diagnostics: string;
+}
+
+function failureOf(result: Extract<TikzRenderResult, { ok: false }>): FigureFailure {
+  const said = (headline: string, log = ""): FigureFailure => ({
+    headline,
+    errors: [],
+    log,
+    diagnostics: log === "" ? headline : log,
+  });
+  switch (result.kind) {
+    case "missing-tools":
+      return said(
+        `TikZ rendering requires tools that were not found: ${result.missing.join(", ")}`,
+      );
+    case "toolchain-probe-failed":
+      return said(`TikZ cannot use ${result.tool}: ${result.cause}`);
+    case "compile-error": {
+      const { errors, log } = result;
+      const cause =
+        errors.length > 0
+          ? `line ${errors[0].line}: ${errors[0].message}`
+          : (tikzCompilerLogHeadline(log) ?? "the compiler returned no output");
+      return {
+        headline: `TikZ compilation failed, ${cause}`,
+        errors,
+        log,
+        diagnostics:
+          log ||
+          errors
+            .map((error) => `line ${error.line}: ${error.message}\n${error.sourceLine}`)
+            .join("\n\n") ||
+          `TikZ compilation failed, ${cause}`,
+      };
+    }
+    case "pandoc-error":
+      return said("TikZ render failed (pandoc error)", result.log);
+    case "render-terminated":
+      return said(`TikZ render was killed by ${result.signal} before it finished`, result.log);
+    case "render-timeout":
+      return said(
+        `TikZ render did not finish in ${String(result.timeoutMs / 1000)} s and was stopped`,
+        result.log,
+      );
+  }
+}
+
 function populate(
   elem: HTMLElement,
   result: TikzRenderResult,
   editTitle: string,
   editSource: () => void,
   actions: HTMLElement,
+  resized: () => void,
 ): void {
   if (result.ok) {
     const figure = figureNodes(result.html);
@@ -86,102 +151,63 @@ function populate(
   elem.removeAttribute("title");
   delete elem.dataset.tikzSvgPath;
   delete elem.dataset.tikzTexFontSizePt;
+  const failure = failureOf(result);
   const box = document.createElement("div");
   box.classList.add("tikz-error");
-  const title = document.createElement("strong");
-  box.appendChild(title);
-  let diagnosticText = "";
-  let summary: string;
 
-  switch (result.kind) {
-    case "missing-tools":
-      summary = `TikZ rendering requires tools that were not found: ${result.missing.join(", ")}`;
-      break;
-    case "toolchain-probe-failed":
-      summary = `TikZ cannot use ${result.tool}: ${result.cause}`;
-      break;
-    case "compile-error": {
-      summary = "TikZ compilation failed";
-      for (const error of result.errors) {
-        const line = document.createElement("div");
-        const where = document.createElement("span");
-        where.textContent = `line ${error.line}: ${error.message} `;
-        const source = document.createElement("code");
-        source.textContent = error.sourceLine;
-        line.appendChild(where);
-        line.appendChild(source);
-        box.appendChild(line);
-      }
-      diagnosticText =
-        result.log ||
-        result.errors
-          .map((error) => `line ${error.line}: ${error.message}\n${error.sourceLine}`)
-          .join("\n\n");
-      if (result.log !== "") {
-        const log = document.createElement("pre");
-        log.classList.add("tikz-compiler-log");
-        log.textContent = result.log;
-        box.appendChild(log);
-      } else if (result.errors.length === 0) {
-        const note = document.createElement("div");
-        note.textContent = "The compiler returned no output.";
-        box.appendChild(note);
-      }
-      break;
-    }
-    case "pandoc-error": {
-      summary = "TikZ render failed (pandoc error)";
-      diagnosticText = result.log;
-      const log = document.createElement("pre");
-      log.textContent = result.log;
-      box.appendChild(log);
-      break;
-    }
-    case "render-terminated": {
-      summary = `TikZ render was killed by ${result.signal} before it finished`;
-      diagnosticText = result.log;
-      const log = document.createElement("pre");
-      log.textContent = result.log;
-      box.appendChild(log);
-      break;
-    }
-    case "render-timeout": {
-      summary = `TikZ render did not finish in ${String(result.timeoutMs / 1000)} s and was stopped`;
-      diagnosticText = result.log;
-      const log = document.createElement("pre");
-      log.textContent = result.log;
-      box.appendChild(log);
-      break;
-    }
-    default: {
-      const unhandled: never = result;
-      throw new Error(
-        `render-tikz: unhandled TikzRenderResult case ${JSON.stringify(unhandled)}. ` +
-          "The union lives in packages/tikz-render/src/tikz-render.ts; every case it declares must be presented here.",
-      );
-    }
-  }
-  title.textContent = summary;
-
+  const headline = document.createElement("div");
+  headline.append(failure.headline);
   const copy = document.createElement("button");
   copy.type = "button";
   copy.textContent = "Copy diagnostics";
   copy.addEventListener("click", () => {
-    void navigator.clipboard
-      .writeText(diagnosticText === "" ? summary : diagnosticText)
-      .catch((error) => {
-        reportError("Could not copy TikZ diagnostics", error);
-      });
+    void navigator.clipboard.writeText(failure.diagnostics).catch((error) => {
+      reportError("Could not copy TikZ diagnostics", error);
+    });
   });
-  box.insertBefore(copy, title);
   const edit = document.createElement("button");
   edit.type = "button";
   edit.textContent = "Edit source";
   edit.addEventListener("click", editSource);
-  box.insertBefore(edit, title);
+  headline.append(copy, edit);
+  box.append(headline);
+
+  if (failure.errors.length > 0 || failure.log !== "") {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Compiler output";
+    details.append(summary);
+    for (const error of failure.errors) {
+      const line = document.createElement("div");
+      const source = document.createElement("code");
+      source.textContent = error.sourceLine;
+      line.append(`line ${error.line}: ${error.message} `, source);
+      details.append(line);
+    }
+    if (failure.log !== "") {
+      const log = document.createElement("pre");
+      log.classList.add("tikz-compiler-log");
+      log.textContent = failure.log;
+      details.append(log);
+    }
+    details.addEventListener("toggle", resized);
+    box.append(details);
+  }
 
   box.append(actions);
   elem.replaceChildren(box);
+}
+
+async function openInputFile(view: EditorView, input: string, docPath: string): Promise<void> {
+  const file = await window.ipc.invoke("application", {
+    command: "tikz-input-file",
+    payload: { docPath, input },
+  });
+  const { windowId, leafId } = view.state.facet(editorMetadataFacet);
+  await window.ipc.invoke("documents-provider", {
+    command: "open-file",
+    payload: { path: file, windowId, leafId, newTab: true },
+  });
 }
 
 const closeFigure = new WeakMap<HTMLElement, () => void>();
@@ -193,6 +219,7 @@ class TikzWidget extends WidgetType {
     readonly language: TikzSourceBlock["language"],
     readonly blockLength: number,
     readonly authored: { offset: number; length: number } | null,
+    readonly definitions: string | undefined,
   ) {
     super();
   }
@@ -202,6 +229,7 @@ class TikzWidget extends WidgetType {
       other.source === this.source &&
       other.kind === this.kind &&
       other.language === this.language &&
+      other.definitions === this.definitions &&
       other.blockLength === this.blockLength &&
       other.authored?.offset === this.authored?.offset &&
       other.authored?.length === this.authored?.length
@@ -268,7 +296,23 @@ class TikzWidget extends WidgetType {
       });
     }
     actions.append(refresh, visual);
-    if (authored !== null && rawTikzInput(this.source) === null && docPath !== "") {
+    const input = this.kind === "raw" ? rawTikzInput(this.source) : null;
+    if (input !== null && docPath !== "") {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "tikz-figure-action";
+      open.textContent = trans("Open %s", pathBasename(input));
+      open.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openInputFile(view, input, docPath).catch((error: unknown) => {
+          reportError("Could not open the file of a TikZ figure", error);
+          showToast(String(error), "error", 12000);
+        });
+      });
+      actions.append(open);
+    }
+    if (authored !== null && input === null && docPath !== "") {
       const extract = document.createElement("button");
       extract.type = "button";
       extract.className = "tikz-figure-action";
@@ -326,15 +370,24 @@ class TikzWidget extends WidgetType {
     }
     elem.append(actions);
     const figure = showTikzFigure(
-      { source: this.source, kind: this.kind, language: this.language, docPath },
+      {
+        source: this.source,
+        kind: this.kind,
+        language: this.language,
+        docPath,
+        definitions: this.definitions,
+      },
       {
         waiting: () => {
           elem.classList.add("tikz-pending");
         },
         show: (result) => {
-          populate(elem, result, editTitle, editSource, actions);
+          const resized = (): void => {
+            view.requestMeasure();
+          };
+          populate(elem, result, editTitle, editSource, actions, resized);
           // The figure has another height than the line that announced it.
-          view.requestMeasure();
+          resized();
         },
       },
     );
@@ -391,11 +444,24 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): TikzWidget | und
         tikzBlockHasContiguousSource(block)
           ? { offset: block.sourceFrom - block.from, length: block.sourceTo - block.sourceFrom }
           : null,
+        block.definitions,
       );
 }
 
 export const renderTikzFigures = [
-  renderBlockWidgets(["RawBlock", "FencedCode"], shouldHandleNode, createWidget),
+  documentTexCommands,
+  renderBlockWidgets(["RawBlock", "FencedCode"], shouldHandleNode, createWidget, {
+    shownBy: (state, node) => {
+      const block = tikzBlockForNode(state, node);
+      if (block === undefined) {
+        return [];
+      }
+      return rawTikzInput(block.source) === null
+        ? texCommandKeys(block.source)
+        : [EVERY_TEX_COMMAND];
+    },
+    changed: changedTexCommands,
+  }),
   EditorView.baseTheme({
     ".tikz-figure-block": {
       display: "block",
@@ -481,8 +547,10 @@ export const renderTikzFigures = [
       WebkitUserSelect: "text",
     },
     ".tikz-error button": {
-      display: "block",
-      marginBottom: "0.4em",
+      marginLeft: "0.8em",
+      cursor: "pointer",
+    },
+    ".tikz-error summary": {
       cursor: "pointer",
     },
     ".tikz-compiler-log": {

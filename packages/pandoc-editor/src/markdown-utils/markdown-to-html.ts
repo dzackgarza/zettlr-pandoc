@@ -23,6 +23,7 @@
 
 import _ from "underscore";
 import { mathDisplayForOpen, mathFromCodeNode } from "../util/math-delimiters";
+import { TexCommands, type TexScope, texDefinitionsIn } from "../util/tex-commands";
 import { extractASTNodes, markdownToAST } from "./index";
 import type { ASTNode, CitationNode, FootnoteRef, GenericNode } from "./markdown-ast/index";
 
@@ -58,9 +59,12 @@ export interface MD2HTMLOptions {
    */
   zknLinkFormat: "link|title" | "title|link"; // = 'link|title'
   /**
-   * Turns the TeX of an equation, without its delimiters, into HTML.
+   * Turns the TeX of an equation, without its delimiters, into HTML. The
+   * definitions are the TeX of the commands of the document that it uses.
    */
-  mathToHTML: (equation: string, mode: "display" | "inline") => string;
+  mathToHTML: (equation: string, mode: "display" | "inline", definitions: string) => string;
+  /** The commands of the document around the source. */
+  texCommands?: TexScope;
   /**
    * An optional section heading for the reference section. Will only be used if
    * there is a bibliography to render.
@@ -356,7 +360,12 @@ export function nodeToHTML(
     const mathDisplay = mathDisplayForOpen(node.info);
     if (mathDisplay !== null) {
       return (
-        node.whitespaceBefore + options.mathToHTML(node.source, mathDisplay ? "display" : "inline")
+        node.whitespaceBefore +
+        options.mathToHTML(
+          node.source,
+          mathDisplay ? "display" : "inline",
+          options.texCommands?.usedBy(node.source) ?? "",
+        )
       );
     } else {
       addAttribute(node, "class", `language-${node.info}`);
@@ -370,19 +379,24 @@ export function nodeToHTML(
     if (math !== null) {
       return (
         node.whitespaceBefore +
-        options.mathToHTML(math.equation, math.display ? "display" : "inline")
+        options.mathToHTML(
+          math.equation,
+          math.display ? "display" : "inline",
+          options.texCommands?.usedBy(math.equation) ?? "",
+        )
       );
     } else {
       const attr = renderNodeAttributes(node);
       return `${node.whitespaceBefore}<code${attr}>${_.escape(node.source)}</code>`;
     }
-  } else if (node.type === "RawBlock") {
+  } else if (node.type === "RawBlock" || node.type === "RawInline") {
     // Match Pandoc's HTML writer: raw TeX is not emitted into HTML. Specialized
     // editor renderers (TikZ) may visualize a subset, but copy/preview HTML
-    // must not expose TeX source as prose.
-    return "";
-  } else if (node.type === "RawInline") {
-    // Same Pandoc HTML-writer rule as RawBlock(tex): TeX source is omitted.
+    // must not expose TeX source as prose. The formulas after it use the
+    // commands that it defines, as in Pandoc.
+    if (options.texCommands instanceof TexCommands) {
+      options.texCommands.add(texDefinitionsIn(node.source));
+    }
     return "";
   } else if (node.type === "PandocDiv") {
     const attr = renderNodeAttributes(node);
@@ -469,7 +483,11 @@ export async function md2html(
       }),
     ),
   );
-  const options: MD2HTMLOptions = { ...conversion, onCitation: (items) => rendered.get(items) };
+  const options: MD2HTMLOptions = {
+    ...conversion,
+    onCitation: (items) => rendered.get(items),
+    texCommands: new TexCommands([], conversion.texCommands),
+  };
 
   const noFootnotes = ast.children.filter((node) => node.type !== "FootnoteRef");
   const onlyFootnotes = ast.children.filter((node) => node.type === "FootnoteRef");

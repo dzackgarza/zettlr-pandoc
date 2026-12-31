@@ -1,0 +1,177 @@
+import {
+  type EditorState,
+  type Range,
+  RangeSet,
+  RangeValue,
+  StateField,
+  type Transaction,
+} from "@codemirror/state";
+import { syntaxTree } from "../language";
+import {
+  changedRegions,
+  inRegion,
+  type KnownBlocks,
+  knownBlocks,
+} from "./incremental-node-decorations";
+import { rawBlockSourceFromNode } from "./raw-latex-block";
+import {
+  TexCommands,
+  type TexDefinition,
+  type TexScope,
+  texCommandNames,
+  texDefinitionsIn,
+} from "./tex-commands";
+
+/** The definitions of one piece of raw TeX. */
+class Definitions extends RangeValue {
+  constructor(readonly definitions: readonly TexDefinition[]) {
+    super();
+  }
+
+  eq(other: Definitions): boolean {
+    return (
+      other === this ||
+      (other.definitions.length === this.definitions.length &&
+        other.definitions.every(({ text }, index) => text === this.definitions[index].text))
+    );
+  }
+}
+
+interface DocumentCommands extends KnownBlocks {
+  ranges: RangeSet<Definitions>;
+  /** Stays the same object while no definition changes. */
+  commands: TexCommands;
+  /** The names whose definitions differ from those of the object before. */
+  changedNames: ReadonlySet<string>;
+}
+
+function definitionsBetween(state: EditorState, from: number, to: number): Range<Definitions>[] {
+  const found: Range<Definitions>[] = [];
+  syntaxTree(state).iterate({
+    from,
+    to,
+    enter: (node) => {
+      if (node.name !== "RawBlock" && node.name !== "RawInline") {
+        return undefined;
+      }
+      const source =
+        node.name === "RawBlock"
+          ? rawBlockSourceFromNode(node.node, (start, end) => state.sliceDoc(start, end))
+          : state.sliceDoc(node.from, node.to);
+      const definitions = texDefinitionsIn(source);
+      if (definitions.length > 0) {
+        found.push(new Definitions(definitions).range(node.from, node.to));
+      }
+      return false;
+    },
+  });
+  return found;
+}
+
+function* valuesOf(ranges: RangeSet<Definitions>): Iterable<TexDefinition> {
+  for (const cursor = ranges.iter(); cursor.value !== null; cursor.next()) {
+    yield* cursor.value.definitions;
+  }
+}
+
+function update(value: DocumentCommands, transaction: Transaction): DocumentCommands {
+  const { state } = transaction;
+  if (syntaxTree(state) === value.tree && !transaction.docChanged) {
+    return value;
+  }
+  const { regions, known } = changedRegions(value, transaction);
+  let ranges = transaction.docChanged ? value.ranges.map(transaction.changes) : value.ranges;
+  const changedNames = new Set<string>();
+  for (const region of regions) {
+    const removed: Definitions[] = [];
+    ranges = ranges.update({
+      filterFrom: region.from,
+      filterTo: region.to,
+      filter: (from, to, definitions) => {
+        if (!inRegion(from, to, region)) {
+          return true;
+        }
+        removed.push(definitions);
+        return false;
+      },
+    });
+    const add = definitionsBetween(state, region.from, region.to).filter(({ from, to }) =>
+      inRegion(from, to, region),
+    );
+    if (add.length > 0) {
+      ranges = ranges.update({ add, sort: true });
+    }
+    const same =
+      add.length === removed.length && add.every((range, index) => range.value.eq(removed[index]));
+    if (!same) {
+      for (const { definitions } of [...removed, ...add.map((range) => range.value)]) {
+        for (const { name } of definitions) {
+          changedNames.add(name);
+        }
+      }
+    }
+  }
+  if (changedNames.size === 0) {
+    return { ...value, ranges, ...known };
+  }
+  return { ranges, commands: new TexCommands(valuesOf(ranges)), changedNames, ...known };
+}
+
+/**
+ * The TeX commands that the document of a state defines. A transaction reads
+ * again only the blocks that it changed.
+ */
+export const documentTexCommands = StateField.define<DocumentCommands>({
+  create: (state) => {
+    const ranges = RangeSet.of(definitionsBetween(state, 0, state.doc.length), true);
+    return {
+      ranges,
+      commands: new TexCommands(valuesOf(ranges)),
+      changedNames: new Set(),
+      ...knownBlocks(state),
+    };
+  },
+  update,
+});
+
+/** The commands that a piece of TeX at a position can use. */
+export interface TexCommandsAt extends TexScope {
+  /** Every definition before the position, as TeX. */
+  all: () => string;
+}
+
+export function texCommandsAt(state: EditorState, position: number): TexCommandsAt {
+  const { ranges, commands } = state.field(documentTexCommands);
+  let place = 0;
+  ranges.between(0, position, (from, _to, { definitions }) => {
+    if (from < position) {
+      place += definitions.length;
+    }
+  });
+  return {
+    usedBy: (source) => commands.usedBy(source, place),
+    all: () => commands.before(place),
+  };
+}
+
+/** The key of a construct whose TeX is in another file (`\input`). */
+export const EVERY_TEX_COMMAND = "\\";
+
+/** The keys of the commands that a piece of TeX shows (`RendererOutsideValues`). */
+export function texCommandKeys(source: string): string[] {
+  return Array.from(new Set(texCommandNames(source)), (name) => `\\${name}`);
+}
+
+/** The keys of the commands that differ between two states. */
+export function changedTexCommands(before: EditorState, after: EditorState): string[] {
+  const old = before.field(documentTexCommands).commands;
+  const { commands, changedNames } = after.field(documentTexCommands);
+  if (commands === old) {
+    return [];
+  }
+  const names = new Set([
+    ...old.dependentsOf(changedNames),
+    ...commands.dependentsOf(changedNames),
+  ]);
+  return [EVERY_TEX_COMMAND, ...Array.from(names, (name) => `\\${name}`)];
+}

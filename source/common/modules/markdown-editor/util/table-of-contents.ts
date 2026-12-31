@@ -40,6 +40,8 @@ export interface ToCEntry {
    * An ID used to link to this heading
    */
   id: string;
+  /** The TeX commands of the document that the heading uses, as their definitions. */
+  texDefinitions?: string;
 }
 
 /** The table of contents that the headings of a document make. */

@@ -6809,7 +6809,14 @@
     "text": "tikz-error.md",
     "access": "edit",
     "mode": "preview",
-    "steps": [],
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".tikz-error summary"
+        }
+      }
+    ],
     "expect": {
       "shows": [
         {

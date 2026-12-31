@@ -9,6 +9,7 @@ import {
 import { EditorState } from "@codemirror/state";
 import { buildMathJaxCompletionCatalogue } from "@common/util/mathtex-to-html";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { documentTexCommands } from "@dzack/pandoc-editor/util/document-tex-commands";
 import {
   __resetProseCompletionCacheForTests,
   proseDictionarySource,
@@ -25,7 +26,11 @@ import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-dou
 
 function contextFor(doc: string, pos = doc.length): CompletionContext {
   return new CompletionContext(
-    EditorState.create({ doc, selection: { anchor: pos }, extensions: [markdownParser()] }),
+    EditorState.create({
+      doc,
+      selection: { anchor: pos },
+      extensions: [markdownParser(), documentTexCommands],
+    }),
     pos,
     false,
   );

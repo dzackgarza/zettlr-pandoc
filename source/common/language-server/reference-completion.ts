@@ -20,6 +20,11 @@ export interface ReferenceCompletionData {
   documentPath: string;
   /** The place of the definition among those of its document. */
   index: number;
+  /**
+   * The document's definitions of the TeX commands in the excerpt. The answer
+   * to a resolve request has it, as it has the excerpt itself.
+   */
+  texDefinitions?: string;
   /** What the insertion into the document of the request does. */
   affordance: CompletionInsertionAffordance;
 }

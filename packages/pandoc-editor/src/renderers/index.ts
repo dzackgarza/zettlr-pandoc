@@ -8,6 +8,7 @@ import { renderHeadings } from "./render-headings";
 import { renderHorizontalRules } from "./render-hr";
 import { renderLinks } from "./render-links";
 import { renderMath } from "./render-math";
+import { renderRawTex } from "./render-raw-tex";
 import { renderTasks } from "./render-tasks";
 
 export type RendererSet = (configuration: RenderingConfiguration) => Extension[];
@@ -24,7 +25,7 @@ export const markdownRenderers: RendererSet = (configuration) => {
     ...(configuration.renderHeadings ? [renderHeadings] : []),
     ...(configuration.renderEmphasis ? [renderEmphasis, renderBlockquotes] : []),
     ...(configuration.renderHorizontalRules ? [renderHorizontalRules] : []),
-    ...(configuration.renderMath ? [renderMath] : []),
+    ...(configuration.renderMath ? [renderMath, renderRawTex] : []),
   ];
 };
 

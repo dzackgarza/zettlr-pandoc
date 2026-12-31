@@ -1,5 +1,6 @@
 import { markdownToAST } from "../markdown-utils/index";
 import { type ASTNode, childNodes } from "../markdown-utils/markdown-ast/index";
+import { TexCommands, texDefinitionsIn } from "../util/tex-commands";
 import {
   contiguousSourceLineRanges,
   rawTikzEnvironment,
@@ -41,6 +42,7 @@ function fencedSourceOffset(markdown: string, node: ASTNode & { source: string }
 
 export function tikzSourceBlocksInMarkdown(markdown: string): TikzSourceBlock[] {
   const blocks: TikzSourceBlock[] = [];
+  const texCommands = new TexCommands();
   walkAST(markdownToAST(markdown), (node) => {
     if (node.type === "FencedCode") {
       const language = tikzLanguageForFenceInfo(node.info);
@@ -57,7 +59,13 @@ export function tikzSourceBlocksInMarkdown(markdown: string): TikzSourceBlock[] 
         sourceLineRanges: contiguousSourceLineRanges(node.source, sourceFrom),
         kind: "fence",
         language,
+        definitions: texCommands.usedBy(node.source),
       });
+      return;
+    }
+
+    if (node.type === "RawInline") {
+      texCommands.add(texDefinitionsIn(node.source));
       return;
     }
 
@@ -65,6 +73,7 @@ export function tikzSourceBlocksInMarkdown(markdown: string): TikzSourceBlock[] 
       const environment = rawTikzEnvironment(node.source);
       const inputPath = rawTikzInput(node.source);
       if (environment === null && inputPath === null) {
+        texCommands.add(texDefinitionsIn(node.source));
         return;
       }
       blocks.push({
@@ -77,6 +86,10 @@ export function tikzSourceBlocksInMarkdown(markdown: string): TikzSourceBlock[] 
         kind: "raw",
         language:
           environment === "tikzcd" || inputPath?.endsWith(".tikzcd") === true ? "tikzcd" : "tikz",
+        definitions:
+          inputPath === null
+            ? texCommands.usedBy(node.source)
+            : texCommands.before(texCommands.size),
       });
       return;
     }

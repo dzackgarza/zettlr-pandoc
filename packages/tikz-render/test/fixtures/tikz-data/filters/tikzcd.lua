@@ -232,6 +232,132 @@ local function find_input_file(filename, base_dir, figures_dir)
   return nil
 end
 
+local ONE_DEFINITION = {
+  newcommand = "counted", renewcommand = "counted", providecommand = "counted",
+  DeclareRobustCommand = "counted", DeclareMathOperator = "operator",
+  DeclarePairedDelimiter = "delimiter", DeclarePairedDelimiterX = "delimiterX",
+  NewDocumentCommand = "document", RenewDocumentCommand = "document",
+  ProvideDocumentCommand = "document", DeclareDocumentCommand = "document",
+  def = "def", gdef = "def", edef = "def", xdef = "def", let = "let",
+}
+local REPLACES = {
+  renewcommand = true, DeclareRobustCommand = true, RenewDocumentCommand = true,
+  DeclareDocumentCommand = true, def = true, gdef = true, edef = true, xdef = true, let = true,
+}
+local ONLY_WHEN_NEW = { providecommand = true, ProvideDocumentCommand = true }
+
+local function without_tex_comments(text)
+  local lines = {}
+  for line in (text .. "\n"):gmatch("(.-)\n") do
+    local from = 1
+    while true do
+      local at = line:find("%", from, true)
+      if not at then break end
+      local slashes = #line:sub(1, at - 1):match("\\*$")
+      if slashes % 2 == 0 then
+        line = line:sub(1, at - 1)
+        break
+      end
+      from = at + 1
+    end
+    lines[#lines + 1] = line
+  end
+  return table.concat(lines, "\n")
+end
+
+local function definition_end(text, declarer, at)
+  local shape = ONE_DEFINITION[declarer]
+  if shape == "let" then
+    return select(2, text:find("^%s*=?%s*\\%a+", at)) or select(2, text:find("^%s*=?%s*[^%s]", at))
+  end
+  if shape == "def" then
+    local body = text:find("{", at, true)
+    return body and select(2, text:find("^%b{}", body))
+  end
+  local groups = shape == "delimiter" and 2 or shape == "delimiterX" and 3
+    or shape == "document" and 2 or 1
+  while true do
+    local _, option = text:find("^%s*%b[]", at)
+    if not option then break end
+    at = option + 1
+  end
+  for _ = 1, groups do
+    local _, group = text:find("^%s*%b{}", at)
+    if not group then return nil end
+    at = group + 1
+  end
+  return at - 1
+end
+
+local function each_definition(text, visit)
+  text = without_tex_comments(text)
+  local at = 1
+  while true do
+    local from, to, declarer = text:find("\\(%a+)%*?", at)
+    if not from then return end
+    at = to + 1
+    if ONE_DEFINITION[declarer] then
+      local _, name_end, name = text:find("^%s*{%s*\\([%a@]+)%s*}", at)
+      if not name then
+        _, name_end, name = text:find("^%s*\\([%a@]+)", at)
+      end
+      local last = name and definition_end(text, declarer, name_end + 1)
+      if last then
+        visit(name, declarer, text:sub(from, last))
+        at = last + 1
+      end
+    end
+  end
+end
+
+-- The commands that the document defined before the block that the filter
+-- reads now: name -> definition, in the document's order.
+local document_commands = {}
+local document_command_order = {}
+
+local function collect_definitions(el)
+  if el.format ~= "tex" and el.format ~= "latex" then
+    return
+  end
+  each_definition(el.text, function(name, declarer, text)
+    local known = document_commands[name]
+    if not known then
+      document_command_order[#document_command_order + 1] = name
+    end
+    if not known or REPLACES[declarer] then
+      document_commands[name] = { declarer = declarer, text = text }
+    end
+  end)
+end
+
+local function document_definitions_in(source)
+  local own = {}
+  each_definition(source, function(name) own[name] = true end)
+  local used = {}
+  local function visit(text)
+    for name in text:gmatch("\\([%a@]+)") do
+      if document_commands[name] and not used[name] and not own[name] then
+        used[name] = true
+        visit(document_commands[name].text)
+      end
+    end
+  end
+  visit(source)
+  local lines = {}
+  for _, name in ipairs(document_command_order) do
+    if used[name] then
+      local definition = document_commands[name]
+      if definition.declarer == "renewcommand" or definition.declarer == "RenewDocumentCommand" then
+        lines[#lines + 1] = "\\providecommand\\" .. name .. "{}"
+      elseif not REPLACES[definition.declarer] and not ONLY_WHEN_NEW[definition.declarer] then
+        lines[#lines + 1] = "\\let\\" .. name .. "\\relax"
+      end
+      lines[#lines + 1] = definition.text
+    end
+  end
+  return table.concat(lines, "\n")
+end
+
 local function resolve_inputs(text, base_dir, depth)
   if not depth then depth = 1 end
   if depth > 10 then
@@ -273,7 +399,12 @@ local function compile_tikz(source)
   local tikz_doc_template, template_str = figure_template()
   local render_context_hash = os.getenv("TIKZ_RENDER_CONTEXT_HASH") or ""
 
-  local hash = pandoc.sha1(resolved_source .. "\0" .. template_str .. "\0" .. render_context_hash .. "\0" .. doc_dir)
+  local definitions = document_definitions_in(resolved_source)
+  local preamble = template_str
+  if definitions ~= "" then
+    preamble = template_str .. "\0" .. definitions
+  end
+  local hash = pandoc.sha1(resolved_source .. "\0" .. preamble .. "\0" .. render_context_hash .. "\0" .. doc_dir)
 
   local ctx = {}
   local rendered = pandoc.layout.render(pandoc.template.apply(tikz_doc_template, ctx))
@@ -281,8 +412,16 @@ local function compile_tikz(source)
   if not marker_at then
     error("tikzcd.lua: per-figure template carries no `<>` source marker (QTikz convention)")
   end
-  local preamble_lines = select(2, rendered:sub(1, marker_at - 1):gsub("\n", "\n"))
-  local tex_source = rendered:gsub("<>", function() return resolved_source end)
+  local head = rendered:sub(1, marker_at - 1)
+  if definitions ~= "" then
+    local body_at = head:find("\\begin{document}", 1, true)
+    if not body_at then
+      error("tikzcd.lua: per-figure template carries no \\begin{document} before its `<>` marker")
+    end
+    head = head:sub(1, body_at - 1) .. definitions .. "\n" .. head:sub(body_at)
+  end
+  local preamble_lines = select(2, head:gsub("\n", "\n"))
+  local tex_source = head .. resolved_source .. rendered:sub(marker_at + 2)
 
   log("compile_tikz: hash=" .. hash .. " source_length=" .. #resolved_source)
   if debug_mode then
@@ -342,12 +481,15 @@ local function make_html_output(svg_path, css_class)
   return pandoc.Para(pandoc.RawInline('html', html))
 end
 
+local figures = { traverse = "topdown" }
+
 if FORMAT:match 'latex' or FORMAT:match 'pdf' or FORMAT:match 'markdown' then
-  function RawBlock(el)
+  function figures.RawBlock(el)
     local is_tikzcd = starts_with('\\begin{tikzcd}', el.text)
     local is_tikzpic = starts_with('\\begin{tikzpicture}', el.text)
     local is_tikz = el.text:match("\\input%s-{%s*(.-%.tikz)%s*}") or el.text:match("\\input%s-{%s*(.-%.tikzcd)%s*}")
     if not is_tikzcd and not is_tikzpic and not is_tikz then
+      collect_definitions(el)
       return el
     end
 
@@ -364,12 +506,12 @@ if FORMAT:match 'latex' or FORMAT:match 'pdf' or FORMAT:match 'markdown' then
     return el
   end
 
-  function Para(el)
+  function figures.Para(el)
     if #el.content == 1 and el.content[1].t == 'RawInline' then
       local inline = el.content[1]
       if inline.format == 'tex' or inline.format == 'latex' then
         local raw = pandoc.RawBlock(inline.format, inline.text)
-        local processed = RawBlock(raw)
+        local processed = figures.RawBlock(raw)
         if processed ~= raw then
           return processed
         end
@@ -378,7 +520,7 @@ if FORMAT:match 'latex' or FORMAT:match 'pdf' or FORMAT:match 'markdown' then
     return el
   end
 
-  function CodeBlock(el)
+  function figures.CodeBlock(el)
     if not el.classes:includes("tikz") then
       return el
     end
@@ -388,15 +530,21 @@ if FORMAT:match 'latex' or FORMAT:match 'pdf' or FORMAT:match 'markdown' then
 
     return pandoc.RawBlock('latex', make_latex_output(pdf_path, false))
   end
+
+  function figures.RawInline(el)
+    collect_definitions(el)
+    return el
+  end
 end
 
 if FORMAT:match 'html' then
-  function RawBlock(el)
+  function figures.RawBlock(el)
     local is_tikzcd = starts_with('\\begin{tikzcd}', el.text)
     local is_tikzpic = starts_with('\\begin{tikzpicture}', el.text)
     local is_pdftex = el.text:match("\\input%s-{(.-%.pdf_tex)}")
     local is_tikz = el.text:match("\\input%s-{%s*(.-%.tikz)%s*}") or el.text:match("\\input%s-{%s*(.-%.tikzcd)%s*}")
     if not is_tikzcd and not is_tikzpic and not is_pdftex and not is_tikz then
+      collect_definitions(el)
       return el
     end
 
@@ -419,12 +567,12 @@ if FORMAT:match 'html' then
     return make_html_output(svg_path, css_class)
   end
 
-  function Para(el)
+  function figures.Para(el)
     if #el.content == 1 and el.content[1].t == 'RawInline' then
       local inline = el.content[1]
       if inline.format == 'tex' or inline.format == 'latex' then
         local raw = pandoc.RawBlock(inline.format, inline.text)
-        local processed = RawBlock(raw)
+        local processed = figures.RawBlock(raw)
         if processed ~= raw then
           return processed
         end
@@ -433,7 +581,7 @@ if FORMAT:match 'html' then
     return el
   end
 
-  function CodeBlock(el)
+  function figures.CodeBlock(el)
     if not el.classes:includes("tikz") then
       return el
     end
@@ -448,4 +596,11 @@ if FORMAT:match 'html' then
 
     return make_html_output(svg_path, "tikzcode")
   end
+
+  function figures.RawInline(el)
+    collect_definitions(el)
+    return el
+  end
 end
+
+return { figures }

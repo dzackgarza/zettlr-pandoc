@@ -22,6 +22,7 @@ import {
   pandocAttributesFromTokens,
   pandocClassesFromTokens,
 } from "../util/parse-pandoc-attributes";
+import { TexCommands, texDefinitionsIn } from "../util/tex-commands";
 import { language } from "./generated/authoring";
 import { isReferenceableDivClass, THEOREM_CLASS_TO_PREFIX } from "./pandoc-quick-reference";
 import { declaredTerms, semanticTerm } from "./semantic-term";
@@ -187,6 +188,7 @@ export function extractReferencesFromAST(
   const occurrences: ReferenceOccurrence[] = [];
   const misnamed: MisnamedLabel[] = [];
   const unknownPrefixes = new Set<string>();
+  const texCommands = new TexCommands();
   // The clean text of the nearest preceding heading during the walk
   let currentSection: string | undefined;
 
@@ -202,6 +204,7 @@ export function extractReferencesFromAST(
       return;
     }
 
+    const texDefinitions = texCommands.usedBy(previewSource);
     const terms = declaredTerms(located.classes, located.attributes.properties?.defines);
     definitions.push({
       ...(terms ? { terms } : {}),
@@ -213,6 +216,7 @@ export function extractReferencesFromAST(
       classes: located.classes,
       title,
       previewSource,
+      ...(texDefinitions === "" ? {} : { texDefinitions }),
       enclosingSection: currentSection,
       sourceHash,
     });
@@ -451,6 +455,11 @@ export function extractReferencesFromAST(
         }
         break;
       }
+      case "RawBlock":
+      case "RawInline":
+        texCommands.add(texDefinitionsIn(node.source));
+        visitAttributedBlock(node, previousSibling);
+        break;
       default:
         visitAttributedBlock(node, previousSibling);
     }

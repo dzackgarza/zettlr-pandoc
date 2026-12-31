@@ -80,7 +80,13 @@ const tableOfContents = computed(() => windowStateStore.tableOfContents);
 const tocEntryHTML = ref<string[]>([]);
 
 // An edit of the text between the headings changes only their lines.
-watch(() => JSON.stringify(tableOfContents.value?.map(({ text }) => text)), updateToCHTML);
+watch(
+  () =>
+    JSON.stringify(
+      tableOfContents.value?.map(({ text, texDefinitions }) => [text, texDefinitions]),
+    ),
+  updateToCHTML,
+);
 onMounted(updateToCHTML);
 
 const activeFile = computed(() => documentTreeStore.lastLeafActiveFile);
@@ -151,6 +157,7 @@ function updateToCHTML() {
       await md2html(entry.text, {
         onCitation: citationsOf(library.value),
         mathToHTML: mathJaxToHTML,
+        texCommands: { usedBy: () => entry.texDefinitions ?? "" },
         zknLinkFormat: configStore.config.zkn.linkFormat,
       }).then(
         (html) => html,
