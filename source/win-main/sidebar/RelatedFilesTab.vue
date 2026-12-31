@@ -28,7 +28,7 @@
             <span
               class="filename"
               draggable="true"
-            >{{ listedName(item.props.path) }}</span>
+            ><DocumentName :label="labelOf(item.props.path)" /></span>
             <span class="icons">
               <cds-icon
                 v-if="item.props.tags.length > 0"
@@ -65,11 +65,12 @@ import { trans } from "@common/i18n-renderer";
 import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { mainWindowId } from "@common/util/main-window-id";
+import DocumentName from "@common/vue/DocumentName.vue";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useDocumentTreeStore } from "source/pinia";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { RecycleScroller } from "vue-virtual-scroller";
-import { useDocumentTitles } from "../util/get-document-title";
+import { useDocumentTitles } from "../util/document-labels";
 
 export interface RelatedFile {
   file: string;
@@ -85,7 +86,7 @@ const documentTreeStore = useDocumentTreeStore();
 const windowId = mainWindowId();
 
 const relatedFiles = ref<RelatedFile[]>([]);
-const { listedName } = useDocumentTitles(() => relatedFiles.value.map(({ path }) => path));
+const { label: labelOf } = useDocumentTitles(() => relatedFiles.value.map(({ path }) => path));
 
 const noRelatedFilesMessage = trans("No related files");
 const bidirectionalLinkLabel = trans("This relation is based on a bidirectional link.");
@@ -230,11 +231,7 @@ function getTagsLabel(tagList: string[]): string {
     span.filename {
       font-size: var(--chrome-section-font-size);
       flex-grow: 8;
-      // At most two lines, with an ellipsis for cut-off lines.
-      overflow: hidden;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
+      min-width: 0;
     }
 
     span.icons {

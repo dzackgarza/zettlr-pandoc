@@ -13,22 +13,22 @@
  * END HEADER
  */
 
-import { documentTitle, listedDocumentName } from "@common/util/document-title";
+import { type DocumentLabel, documentLabel, documentTitle } from "@common/util/document-title";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useConfigStore, useDescriptors } from "source/pinia";
 import type { AnyDescriptor, FileNameDisplay, ListedFile } from "source/types/common/fsal";
 
 /**
- * The name that the file manager lists for a document, by the settings of the
- * file manager. `displayOverride` is the display of a folder that sets its own.
- * Only the renderer has the stores.
+ * The label of a document by the settings of the file manager.
+ * `displayOverride` is the display of a folder that sets its own. Only the
+ * renderer has the stores.
  */
-export default function getDocumentTitle(
+export default function getDocumentLabel(
   descriptor: AnyDescriptor | ListedFile,
   displayOverride?: FileNameDisplay,
-): string {
+): DocumentLabel {
   const config = useConfigStore().config;
-  return listedDocumentName(
+  return documentLabel(
     descriptor,
     displayOverride === undefined ? config.fileNameDisplay : displayOverride,
     config.display.markdownFileExtensions,
@@ -36,9 +36,9 @@ export default function getDocumentTitle(
 }
 
 export interface DocumentTitles {
-  /** The name that the file manager lists for a path. */
-  listedName: (path: string) => string;
-  /** The title of the document at a path, as its tab and the window show it. */
+  /** The label of the document at a path, as every list and tab shows it. */
+  label: (path: string) => DocumentLabel;
+  /** The title of the document at a path: what the contents of a book show. */
   title: (path: string) => string;
 }
 
@@ -48,12 +48,16 @@ export interface DocumentTitles {
  */
 export function useDocumentTitles(paths: () => Iterable<string>): DocumentTitles {
   const descriptors = useDescriptors(paths);
-  const nameOf = (path: string, name: (descriptor: AnyDescriptor) => string): string => {
-    const descriptor = descriptors.value.get(path);
-    return descriptor === undefined ? pathBasename(path) : name(descriptor);
-  };
   return {
-    listedName: (path) => nameOf(path, getDocumentTitle),
-    title: (path) => nameOf(path, documentTitle),
+    label: (path) => {
+      const descriptor = descriptors.value.get(path);
+      return descriptor === undefined
+        ? { name: pathBasename(path), fileNameIs: "name" }
+        : getDocumentLabel(descriptor);
+    },
+    title: (path) => {
+      const descriptor = descriptors.value.get(path);
+      return descriptor === undefined ? pathBasename(path) : documentTitle(descriptor);
+    },
   };
 }

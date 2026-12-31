@@ -16,6 +16,7 @@
  */
 
 import type { CommandId } from "@common/commands/command-registry";
+import type { DocumentLabel } from "@common/util/document-title";
 import type { JustRecipeCommand, JustRecipeParameter } from "@dts/common/justfile-commands";
 import type { PreferencesGroups } from "@dts/common/preferences";
 import type { SerializedMenuItem, SerializedSubmenu } from "@dts/common/serialized-menu";
@@ -76,7 +77,9 @@ export interface RegisteredCommandRow {
 export interface FileRow {
   kind: "file";
   path: string;
+  /** The name and its addition, as one text. */
   label: string;
+  documentLabel: DocumentLabel;
   /** The directory of the file, relative to the workspace root that holds it; absolute outside every root. */
   breadcrumb: readonly string[];
 }
@@ -372,9 +375,6 @@ export function launcherRowSearchText(row: LauncherRow): string {
     case "registered-command":
       return [...row.breadcrumb, row.label].join(" ");
     case "file":
-      // A file's display label is often its YAML title or first heading, so
-      // quick-open must also match the actual filename/path. Otherwise a file
-      // called index.md titled "Lattice Notes" is impossible to find by name.
       return [row.label, ...row.breadcrumb, row.path].join(" ");
     case "preference":
       return ["Preferences", ...row.breadcrumb, row.label, ...row.aliases].join(" ");

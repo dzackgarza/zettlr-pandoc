@@ -56,6 +56,9 @@
           <template v-if="row.kind === 'heading'">
             {{ row.line }}. {{ row.label }}
           </template>
+          <template v-else-if="row.kind === 'file'">
+            <DocumentName :label="row.documentLabel" />
+          </template>
         </LauncherRow>
         <ComboboxEmpty class="launcher-empty">
           {{ emptyLabel }}
@@ -86,6 +89,7 @@
 
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
+import DocumentName from "@common/vue/DocumentName.vue";
 import {
   ComboboxContent,
   ComboboxEmpty,

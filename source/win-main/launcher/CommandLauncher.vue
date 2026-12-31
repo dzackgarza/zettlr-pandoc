@@ -91,6 +91,7 @@ import type { ListedDefinition } from "@common/language-server/document-referenc
 import { languageClient } from "@common/modules/language-client";
 import { workspaceService } from "@common/modules/workspace-service";
 import { SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
+import type { DocumentLabel } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
 import { runRecoverably } from "@common/util/run-recoverably";
 import { cmShortcutToElectron } from "@common/util/shortcuts";
@@ -121,7 +122,7 @@ import {
 import { buildPreferenceIndex } from "source/win-preferences/schema";
 import { computed, onBeforeMount, ref, shallowRef } from "vue";
 import type { ReferenceJumpIntent } from "../component-contracts";
-import getDocumentTitle from "../util/get-document-title";
+import getDocumentLabel from "../util/document-labels";
 import JustRecipeArgumentsView from "./JustRecipeArgumentsView.vue";
 import {
   allMenuLeafRows,
@@ -388,17 +389,21 @@ function rememberExportProfile(profile: string): void {
 }
 
 /**
- * A document as a row: its title when the workspace knows it, else its file
- * name; and its directory relative to the root that holds it.
+ * A document as a row: its label, which is only the file name until the
+ * workspace knows the document; and its directory relative to the root that holds it.
  */
 function fileRowFor(filePath: string): FileRow {
   const listed = workspaceFiles.value.get(filePath);
-  const label = listed === undefined ? pathBasename(filePath) : getDocumentTitle(listed);
+  const documentLabel: DocumentLabel =
+    listed === undefined
+      ? { name: pathBasename(filePath), fileNameIs: "name" }
+      : getDocumentLabel(listed);
+  const label = [documentLabel.name, documentLabel.addition].join(" ").trimEnd();
   const breadcrumb = fileBreadcrumb(
     filePath,
     workspaceStore.rootDescriptors.map((root) => root.path),
   );
-  return { kind: "file", path: filePath, label, breadcrumb };
+  return { kind: "file", path: filePath, label, documentLabel, breadcrumb };
 }
 
 /** Every workspace document as a row. */

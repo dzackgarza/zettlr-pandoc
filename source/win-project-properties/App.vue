@@ -115,7 +115,7 @@
       <div class="export-file-list">
         <div
           v-for="(file, i) in exportFileList"
-          :key="file.displayName"
+          :key="file.relativePath"
           :class="{ 'export-file-item': true, active: file.included }"
         >
           <div class="actions">
@@ -158,9 +158,7 @@
             </button>
           </div>
           <div class="display-name">
-            <span>
-              {{ file.displayName }}
-            </span>
+            <DocumentName :label="file.label" />
             <span class="relative-dirname">
               {{ file.relativePath }}
             </span>
@@ -189,9 +187,11 @@
 import { trans } from "@common/i18n-renderer";
 import { workspaceService } from "@common/modules/workspace-service";
 import { SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
+import type { DocumentLabel } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
 import { remoteErrorMessage } from "@common/util/ipc-rejection";
 import showToast from "@common/util/show-toast";
+import DocumentName from "@common/vue/DocumentName.vue";
 import FileControl from "@common/vue/form/elements/FileControl.vue";
 import ListControl from "@common/vue/form/elements/ListControl.vue";
 import TextControl from "@common/vue/form/elements/TextControl.vue";
@@ -207,7 +207,7 @@ import {
 import { parseReaderWriter } from "source/common/pandoc-util/parse-reader-writer";
 import { pathToUnix } from "source/common/util/path-to-unix";
 import { useConfigStore, useDescriptors, useFilesInside } from "source/pinia";
-import getDocumentTitle from "source/win-main/util/get-document-title";
+import getDocumentLabel from "source/win-main/util/document-labels";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 
 const ipcRenderer = window.ipc;
@@ -307,7 +307,7 @@ const availableFiles = useFilesInside(() => dirPath);
 // Returns a list of all files, prepared for enabling the user to add/remove
 // files from the export list
 const exportFileList = computed(() => {
-  const files: Array<{ displayName: string; included: boolean; relativePath: string }> = [];
+  const files: Array<{ label: DocumentLabel; included: boolean; relativePath: string }> = [];
   const projectFiles = projectSettings.value.files;
 
   for (const file of availableFiles.value) {
@@ -316,7 +316,7 @@ const exportFileList = computed(() => {
     files.push({
       // NOTE: We must map the files to the relative paths from the directory!
       relativePath,
-      displayName: getDocumentTitle(file),
+      label: getDocumentLabel(file),
       included: projectFiles.includes(relativePath),
     });
   }

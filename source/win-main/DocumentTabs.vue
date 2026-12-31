@@ -36,12 +36,12 @@
             v-if="file.pinned"
             shape="pin"
           />
-          {{ titleOf(file.path) }}
+          {{ labelOf(file.path).name }}
         </span>
         <span
-          v-if="hasDuplicate(file)"
+          v-if="distinctionOf(file) !== undefined"
           class="deduplicate"
-        >{{ getDirBasename(file) }}</span>
+        >{{ distinctionOf(file) }}</span>
         <span
           v-if="modifiedPaths.includes(file.path)"
           class="modification-indicator"
@@ -101,7 +101,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { closeRoots } from "./file-manager/util/item-composable";
 import { openRowRenameField } from "./file-manager/util/name-fields";
 import { displayTabbarContext } from "./tabs-context";
-import { useDocumentTitles } from "./util/get-document-title";
+import { useDocumentTitles } from "./util/document-labels";
 
 const ipcRenderer = window.ipc;
 
@@ -126,7 +126,7 @@ const node = computed<LeafNodeJSON | undefined>(() =>
 const openFiles = computed(() => node.value?.openFiles ?? []);
 const activeFile = computed(() => node.value?.activeFile ?? null);
 const openPaths = (): string[] => openFiles.value.map((file) => file.path);
-const { title: titleOf } = useDocumentTitles(openPaths);
+const { label: labelOf } = useDocumentTitles(openPaths);
 const descriptors = useDescriptors(openPaths);
 const modifiedPaths = computed(() => documentTreeStore.modifiedDocuments);
 const unsavedChangesLabel = trans("Unsaved changes");
@@ -292,29 +292,35 @@ function scrollActiveFileIntoView(): void {
   }
 }
 
-function hasDuplicate(doc: OpenDocument): boolean {
-  const focalTabname = titleOf(doc.path).toLowerCase();
-  const duplicates = openFiles.value.filter((doc) => {
-    return titleOf(doc.path).toLowerCase() === focalTabname;
-  });
-
-  // NOTE that `doc` is also contained in `openFiles`, i.e. we should have 1
-  return duplicates.length !== 1;
-}
-
-function getDirBasename(doc: OpenDocument): string {
-  return pathBasename(pathDirname(doc.path));
+/**
+ * What tells a tab from the open tabs of the same name, as VS Code adds a
+ * description to such tabs: the part that differs. Two documents can share
+ * their title, and then their file names differ; two documents of one file
+ * name lie in different folders.
+ */
+function distinctionOf({ path }: OpenDocument): string | undefined {
+  const { name } = labelOf(path);
+  const namesakes = openFiles.value.filter(
+    (other) => other.path !== path && labelOf(other.path).name.toLowerCase() === name.toLowerCase(),
+  );
+  if (namesakes.length === 0) {
+    return undefined;
+  }
+  const fileName = pathBasename(path);
+  return namesakes.some((other) => pathBasename(other.path) === fileName)
+    ? pathBasename(pathDirname(path))
+    : fileName;
 }
 
 /**
- * The accessible name of a tab: what the tab shows, as words. A tab whose
- * title another tab has also names its folder, as the visible tab does
- * (`.deduplicate`), so a screen reader tells the two apart.
+ * The accessible name of a tab: what the tab shows, as words, so a screen
+ * reader tells two tabs of one name apart as the visible tab does.
  */
 function getAccessibleTabLabel(doc: OpenDocument): string {
-  const parts = [titleOf(doc.path)];
-  if (hasDuplicate(doc)) {
-    parts.push(getDirBasename(doc));
+  const parts = [labelOf(doc.path).name];
+  const distinction = distinctionOf(doc);
+  if (distinction !== undefined) {
+    parts.push(distinction);
   }
   if (modifiedPaths.value.includes(doc.path)) {
     parts.push(unsavedChangesLabel);

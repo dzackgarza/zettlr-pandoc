@@ -181,7 +181,7 @@ import {
 import type { QuartoBookEdit, QuartoChapterPlacement } from "source/app/util/quarto-book-editor";
 import { useDescriptors, useFilesInside } from "source/pinia";
 import { computed, ref, watch } from "vue";
-import { useDocumentTitles } from "../util/get-document-title";
+import { useDocumentTitles } from "../util/document-labels";
 import { buildQuartoBookOutline } from "./quarto-book-outline";
 
 const props = defineProps<{

@@ -31,24 +31,55 @@ export function listedFileName(
   return descriptor.name.slice(0, descriptor.name.length - descriptor.ext.length);
 }
 
+/** A document as a list, a tree or a search shows it. */
+export interface DocumentLabel {
+  name: string;
+  /**
+   * The rest of what names the document: the file name when `name` is a title,
+   * and the title when `name` is the file name. Undefined when it says no more
+   * than `name`.
+   */
+  addition?: string;
+  /** Which of the two is the file name: a narrow row cuts the title first. */
+  fileNameIs: "name" | "addition";
+}
+
 /**
- * The name that the file manager lists: the YAML title and then the first
- * heading, each where `fileNameDisplay` asks for it, and then the file name.
+ * The label of a document. Its name is the YAML title or the first heading,
+ * each where `fileNameDisplay` asks for it, and else the file name. Titles
+ * repeat (each folder has a README with a like heading), and an author looks
+ * for a file by the name that it has on disk, so the label always carries the
+ * file name.
  */
+export function documentLabel(
+  descriptor: AnyDescriptor | ListedFile,
+  display: FileNameDisplay,
+  showMarkdownExtensions: boolean,
+): DocumentLabel {
+  const fileName = listedFileName(descriptor, showMarkdownExtensions);
+  if (descriptor.type !== "file") {
+    return { name: fileName, fileNameIs: "name" };
+  }
+  const { yamlTitle, firstHeading } = descriptor;
+  const chosen =
+    (display.includes("title") ? yamlTitle : undefined) ??
+    (display.includes("heading") ? firstHeading : null);
+  const known = chosen ?? yamlTitle ?? firstHeading;
+  if (known === null || known === fileName || known === listedFileName(descriptor, false)) {
+    return { name: fileName, fileNameIs: "name" };
+  }
+  return chosen === null
+    ? { name: fileName, addition: known, fileNameIs: "name" }
+    : { name: chosen, addition: fileName, fileNameIs: "addition" };
+}
+
+/** The name that the file manager lists, without its addition. */
 export function listedDocumentName(
   descriptor: AnyDescriptor | ListedFile,
   display: FileNameDisplay,
   showMarkdownExtensions: boolean,
 ): string {
-  if (descriptor.type === "file") {
-    if (display.includes("title") && descriptor.yamlTitle !== undefined) {
-      return descriptor.yamlTitle;
-    }
-    if (display.includes("heading") && descriptor.firstHeading !== null) {
-      return descriptor.firstHeading;
-    }
-  }
-  return listedFileName(descriptor, showMarkdownExtensions);
+  return documentLabel(descriptor, display, showMarkdownExtensions).name;
 }
 
 /**

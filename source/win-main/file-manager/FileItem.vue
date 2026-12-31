@@ -70,9 +70,10 @@
           v-on:blur="onNameFieldBlur($event, () => (operationType = undefined))"
           v-on:click.stop=""
         >
-        <span v-else>
-          {{ basename }}
-        </span>
+        <DocumentName
+          v-else
+          :label="label"
+        />
         <span
           v-if="projectMembership !== undefined"
           v-bind:class="['project-membership', projectMembership.status]"
@@ -194,6 +195,7 @@ import {
 import formatDate from "@common/util/format-date";
 import formatSize from "@common/util/format-size";
 import localiseNumber from "@common/util/localise-number";
+import DocumentName from "@common/vue/DocumentName.vue";
 import type { AnyDescriptor, DirDescriptor, MDFileDescriptor } from "@dts/common/fsal";
 import {
   useConfigStore,
@@ -203,7 +205,7 @@ import {
   useWritingTargetsStore,
 } from "source/pinia";
 import { computed, ref } from "vue";
-import getDocumentTitle from "../util/get-document-title";
+import getDocumentLabel from "../util/document-labels";
 import { useItemComposable } from "./util/item-composable";
 import { onNameFieldBlur } from "./util/name-field-blur";
 import PopoverDirProps from "./util/PopoverDirProps.vue";
@@ -288,9 +290,9 @@ const {
 
 // We have to explicitly transform ALL properties to computed ones for
 // the reactivity in conjunction with the recycle-scroller.
-const basename = computed(() => {
+const label = computed(() => {
   if (props.item.type === "directory") {
-    return getDocumentTitle(props.item);
+    return getDocumentLabel(props.item);
   }
   const display =
     props.owner !== undefined
@@ -300,7 +302,7 @@ const basename = computed(() => {
           configStore.config.fileNameDisplay,
         )
       : configStore.config.fileNameDisplay;
-  return getDocumentTitle(props.item, display);
+  return getDocumentLabel(props.item, display);
 });
 
 const projectMembership = computed(() =>

@@ -360,7 +360,7 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
     fileManagerMode: "combined", // thin = Preview or directories visible --- expanded = both visible --- combined = tree view displays also files
     fileManagerShowFiles: true, // Allow users to persistently collapse or uncollapse the files and workspaces sections.
     fileManagerShowWorkspaces: true,
-    fileNameDisplay: "title+heading", // Controls what info is displayed as filenames
+    fileNameDisplay: "title", // The YAML title names a file, a heading only adds to its name
     fileManager: {
       twoStepCollapseWorkspaces: false,
       sortWorkspacesManually: false, // By default, let Zettlr sort workspaces

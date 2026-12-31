@@ -203,6 +203,7 @@ describe("command launcher: rows", function () {
       kind: "file" as const,
       path: "/workspace/index.md",
       label: "Lattice Notes",
+      documentLabel: { name: "Lattice Notes", fileNameIs: "addition" as const },
       breadcrumb: [],
     };
     assert.deepEqual(rankRows([file], "index"), [file]);

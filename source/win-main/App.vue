@@ -298,7 +298,7 @@ import {
   resolveDirectoryHere,
   resolveExternalFile,
 } from "./util/desktop-command-target";
-import { useDocumentTitles } from "./util/get-document-title";
+import { useDocumentTitles } from "./util/document-labels";
 import { EDITOR_FILLS_ITS_PANE, type EditorSlide, paneSlide } from "./util/pane-slide";
 import { showQuickTexProblem } from "./util/quicktex-problem-toast";
 import { REFUSED_ACTION_TEXT } from "./util/refused-action-text";
@@ -893,7 +893,7 @@ function openTerminalHere(): void {
     .catch((err) => reportError(`Could not open a terminal in ${target}`, err));
 }
 
-const { title: documentTitleOf } = useDocumentTitles(() =>
+const { label: documentLabelOf } = useDocumentTitles(() =>
   activeFile.value === undefined ? [] : [activeFile.value.path],
 );
 const windowTitle = computed<string>(() => {
@@ -901,7 +901,7 @@ const windowTitle = computed<string>(() => {
     return "Zettlr";
   }
 
-  return `Zettlr - ${documentTitleOf(activeFile.value.path)}`;
+  return `Zettlr - ${documentLabelOf(activeFile.value.path).name}`;
 });
 
 // Simple state machine to trigger which of the three shows up when. Below's the

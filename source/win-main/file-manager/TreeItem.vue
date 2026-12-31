@@ -82,7 +82,10 @@
         v-on:drag="onDragHandler"
       >
         <template v-if="!nameEditing">
-          <span class="display-name">{{ basename }}</span>
+          <DocumentName
+            class="display-name"
+            :label="label"
+          />
         </template>
         <template v-else>
           <input
@@ -187,6 +190,7 @@ import {
   effectiveExplorerDisplayForDirectory,
   projectMembershipForPath,
 } from "@common/util/explorer-ordering";
+import DocumentName from "@common/vue/DocumentName.vue";
 import RingProgress from "@common/vue/window/toolbar-controls/RingProgress.vue";
 import type { AnyDescriptor, DirDescriptor } from "@dts/common/fsal";
 import { hasExt } from "@dzack/pandoc-editor/util/file-extension";
@@ -207,7 +211,7 @@ import {
   useWritingTargetsStore,
 } from "source/pinia";
 import { computed, onUnmounted, ref, watch } from "vue";
-import getDocumentTitle from "../util/get-document-title";
+import getDocumentLabel from "../util/document-labels";
 import { useItemComposable } from "./util/item-composable";
 import { onNameFieldBlur } from "./util/name-field-blur";
 import PopoverDirProps from "./util/PopoverDirProps.vue";
@@ -433,7 +437,7 @@ const hasShownChildren = computed(() =>
   ),
 );
 
-const basename = computed(() => {
+const label = computed(() => {
   const display =
     props.owner === undefined
       ? configStore.config.fileNameDisplay
@@ -442,7 +446,7 @@ const basename = computed(() => {
           workspaceStore.projectDirectories,
           configStore.config.fileNameDisplay,
         );
-  return getDocumentTitle(props.item, display);
+  return getDocumentLabel(props.item, display);
 });
 
 const projectMembership = computed(() =>
@@ -657,8 +661,6 @@ body {
 
         .display-name {
           min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
         }
 
         .dir {

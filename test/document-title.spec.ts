@@ -7,19 +7,18 @@
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     A document has one title and one listed name (#203). The
- *                  title is what a tab shows: the YAML title, the first
- *                  heading, the first sentence, the file name without its
- *                  extension. The listed name follows the setting
- *                  `fileNameDisplay` and the setting that shows Markdown
- *                  extensions, as the file manager does. The hover preview of
- *                  a wikilink shows the listed name of its target.
+ * Description:     A document has one label in every tab, tree and search
+ *                  (#203, #283). It follows the setting `fileNameDisplay` and
+ *                  the setting that shows Markdown extensions, and the file
+ *                  name is always part of it. The hover preview of a wikilink
+ *                  shows the name of its target.
  *
  * END HEADER
  */
 
 // The harness must load before any provider module.
 import "./headless-electron-harness.cjs";
+import { documentLabel } from "@common/util/document-title";
 import { strict as assert } from "assert";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import os from "os";
@@ -80,5 +79,51 @@ describe("document title", function () {
       await hoverTitle("genus.md", "# Genus of a lattice\n\nText.\n", "title+heading", false),
       "Genus of a lattice",
     );
+  });
+});
+
+describe("label of a document in the tabs, the tree and the search", function () {
+  const file = (filePath: string, yamlTitle?: string, firstHeading: string | null = null) => ({
+    type: "file" as const,
+    path: filePath,
+    dir: path.dirname(filePath),
+    name: path.basename(filePath),
+    ext: path.extname(filePath),
+    yamlTitle,
+    firstHeading,
+    firstSentence: null,
+  });
+
+  it("names a file by its file name, with its first heading as an addition", function () {
+    assert.deepEqual(documentLabel(file("/w/README.md", undefined, "K3 moduli"), "title", false), {
+      name: "README",
+      addition: "K3 moduli",
+      fileNameIs: "name",
+    });
+  });
+
+  it("keeps the file name beside a title in every display", function () {
+    const note = file("/w/2024-02-05.md", "Kummer surfaces", "Setup");
+    for (const display of ["filename", "title", "heading", "title+heading"] as const) {
+      const { name, addition } = documentLabel(note, display, false);
+      assert.ok([name, addition].includes("2024-02-05"), `${display}: ${name}, ${addition}`);
+    }
+  });
+
+  it("tells two files with the same heading apart", function () {
+    const labels = ["/w/main.md", "/w/README.md"].map((filePath) =>
+      documentLabel(file(filePath, undefined, "K3 moduli"), "title+heading", false),
+    );
+    assert.deepEqual(
+      labels.map(({ addition }) => addition),
+      ["main", "README"],
+    );
+  });
+
+  it("does not say a name twice", function () {
+    assert.deepEqual(documentLabel(file("/w/Genus.md", undefined, "Genus"), "title", true), {
+      name: "Genus.md",
+      fileNameIs: "name",
+    });
   });
 });
