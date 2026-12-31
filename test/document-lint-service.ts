@@ -40,8 +40,10 @@ import type {
   DocumentLintLookup,
   DocumentLintRecord,
 } from "source/workspace-service/document-lint/ipc-contract";
+import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
 import { WorkspaceLinks } from "source/workspace-service/links";
 import { createProcessQueue, enqueueProcess } from "source/workspace-service/process-queue";
+import { WorkspaceReferences } from "source/workspace-service/references";
 import { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
 import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
@@ -133,19 +135,17 @@ export class LintService {
         this.errors.push({ message: "figure", cause: error });
       },
     });
-    const links = new WorkspaceLinks(
-      {
-        onEvents: (listener) => {
-          this.followers.push(listener);
-        },
-        onIndexed: () => {},
-        listedDescriptor: (listedPath) => this.listed.get(listedPath),
-        listedDescriptors: () => this.listed.values(),
-        whenIndexed: async () => {},
+    const index: ConstructorParameters<typeof WorkspaceLinks>[0] = {
+      onEvents: (listener) => {
+        this.followers.push(listener);
       },
-      this.config,
-      registry,
-    );
+      onIndexed: () => {},
+      listedDescriptor: (listedPath) => this.listed.get(listedPath),
+      listedDescriptors: () => this.listed.values(),
+      whenIndexed: async () => {},
+    };
+    const links = new WorkspaceLinks(index, this.config, registry);
+    const references = new WorkspaceReferences(index, new DocumentTexts(), this.config);
     this.lint = new DocumentLint({
       main: {
         error: (message, cause) => {
@@ -170,6 +170,7 @@ export class LintService {
       service: registry,
       queue: this.queue,
       links,
+      references,
       directories: { getAnyDirectoryDescriptor: FSALDirectory.parse },
       readDocument: async (documentPath) => await this.read(documentPath),
       figures: {

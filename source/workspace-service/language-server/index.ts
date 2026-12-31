@@ -31,7 +31,7 @@ import type { WorkspaceLinks } from "../links";
 import type { ServiceConfig } from "../service-config";
 import type { WorkspaceTags } from "../tags";
 import { DocumentLinks } from "./document-links";
-import { DocumentTexts } from "./document-texts";
+import type { DocumentTexts } from "./document-texts";
 import { linkCompletion } from "./link-completion";
 import { tagCompletion } from "./tag-completion";
 
@@ -45,11 +45,10 @@ const CAPABILITIES: InitializeResult = {
 };
 
 export class LanguageServer {
-  readonly texts = new DocumentTexts();
-
   private readonly documentLinks = new Set<DocumentLinks>();
 
   constructor(
+    private readonly texts: DocumentTexts,
     private readonly config: Pick<ServiceConfig, "get" | "on">,
     private readonly links: Pick<WorkspaceLinks, "resolve" | "onNamesChanged" | "linkTargets">,
     private readonly tags: Pick<WorkspaceTags, "tags" | "coloredTag">,

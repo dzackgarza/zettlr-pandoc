@@ -37,10 +37,10 @@ import {
   type FlowmarkLintDocumentOptions,
   flowmarkReferenceContext,
 } from "source/app/util/flowmark-lint-context";
+import { digest } from "../digest";
 import type { WorkspaceLinks } from "../links";
-import { digest } from "./digest";
+import type { WorkspaceReferences } from "../references";
 import type { RecordedInputs } from "./lint-result-store";
-import type { DefinitionIndex } from "./workspace-definitions";
 
 // flowmark/config.py searches each directory upward for these names.
 const FLOWMARK_CONFIG_NAMES = [".flowmark.toml", "flowmark.toml", "pyproject.toml"];
@@ -61,7 +61,11 @@ export interface LintInputSources {
   flowmark: () => string | undefined;
   /** A digest of the template and the packages that each TikZ figure compiles with. */
   tikzTemplate: () => Promise<string>;
-  definitions: DefinitionIndex;
+  /** The cross-reference labels of the workspace. */
+  definitions: Pick<
+    WorkspaceReferences,
+    "sites" | "snapshots" | "definitionsDigest" | "allDefinitionsDigest"
+  >;
   /** The links of the workspace. */
   links: Pick<WorkspaceLinks, "flowmarkResolution" | "resolveText">;
   directories: Parameters<typeof documentBibliography>[0];
@@ -207,10 +211,10 @@ export class LintInputs {
       ...references.snapshot.occurrences.map((occurrence) => occurrence.key),
     ]);
     for (const label of labels) {
-      inputs.set(`reference:${label}`, definitions.value(label));
+      inputs.set(`reference:${label}`, definitions.definitionsDigest(label));
     }
     if ([...labels].some((label) => references.resolutions[label].status === "missing")) {
-      inputs.set("labels", definitions.allValue());
+      inputs.set("labels", definitions.allDefinitionsDigest());
     }
     const resolutions = links.resolveText(text, documentPath);
     for (const [target, resolution] of Object.entries(resolutions)) {
@@ -256,9 +260,9 @@ export class LintInputs {
       case "flowmark":
         return sources.flowmark() ?? "";
       case "reference":
-        return sources.definitions.value(subject);
+        return sources.definitions.definitionsDigest(subject);
       case "labels":
-        return sources.definitions.allValue();
+        return sources.definitions.allDefinitionsDigest();
       case "wikilink":
         return digest(sources.links.flowmarkResolution(subject, documentPath));
       default:

@@ -18,8 +18,15 @@
 
 import { DocInput } from "@codemirror/language";
 import { Text } from "@codemirror/state";
+import { pathOfFileUri } from "@common/language-server/file-uri";
 import { offsetAt } from "@common/language-server/positions";
-import { parserFor, type WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
+import {
+  markdownToAST,
+  parserFor,
+  type WikilinkFormat,
+} from "@dzack/pandoc-editor/markdown-utils/index";
+import { extractReferencesFromAST } from "@dzack/pandoc-editor/references/extract-references";
+import type { DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
 import {
   type DocumentHeading,
   documentHeadings,
@@ -43,6 +50,7 @@ interface Reading {
   tree: Tree;
   headings?: DocumentHeading[];
   wikilinks?: DocumentWikilink[];
+  references?: DocumentReferenceSnapshot;
 }
 
 export class TextDocument {
@@ -115,5 +123,16 @@ export class TextDocument {
     const reading = this.read(linkFormat);
     reading.wikilinks ??= documentWikilinks(this.text, reading.tree);
     return reading.wikilinks;
+  }
+
+  /** What the text defines and refers to. */
+  references(linkFormat: WikilinkFormat): DocumentReferenceSnapshot {
+    const reading = this.read(linkFormat);
+    if (reading.references === undefined) {
+      const markdown = this.text.toString();
+      const ast = markdownToAST(markdown, reading.tree);
+      reading.references = extractReferencesFromAST(pathOfFileUri(this.uri), markdown, ast);
+    }
+    return reading.references;
   }
 }

@@ -8,7 +8,6 @@ import {
   THEOREM_CLASS_TO_PREFIX,
   THEOREM_FAMILY_METADATA,
 } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
-import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import { semanticTerm } from "@dzack/pandoc-editor/references/semantic-term";
 import {
   type DocumentReferenceSnapshot,
@@ -54,28 +53,10 @@ export interface FlowmarkReferenceContext {
   terms?: Record<string, string[]>;
 }
 
+/** The documents that define each label, and what each document defines. */
 export interface WorkspaceDefinitions {
   sites: ReadonlyMap<string, readonly string[]>;
   snapshots: ReadonlyMap<string, DocumentReferenceSnapshot>;
-}
-
-export function workspaceDefinitions(
-  referenceState: WorkspaceReferenceState,
-): WorkspaceDefinitions {
-  const sites = new Map<string, string[]>();
-  const snapshots = new Map<string, DocumentReferenceSnapshot>();
-  for (const snapshot of referenceState.snapshots) {
-    snapshots.set(snapshot.documentPath, snapshot);
-    for (const definition of snapshot.definitions) {
-      const known = sites.get(definition.key);
-      if (known === undefined) {
-        sites.set(definition.key, [snapshot.documentPath]);
-      } else {
-        known.push(snapshot.documentPath);
-      }
-    }
-  }
-  return { sites, snapshots };
 }
 
 export function flowmarkReferenceContext(

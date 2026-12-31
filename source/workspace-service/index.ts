@@ -37,9 +37,11 @@ import { BUNDLED_CITATION_RESOURCES, Citations } from "./citations";
 import { Dictionaries } from "./dictionary";
 import { DocumentLint } from "./document-lint";
 import { LanguageServer } from "./language-server";
+import { DocumentTexts } from "./language-server/document-texts";
 import { WorkspaceLinks } from "./links";
 import { MainProcess } from "./main-process";
 import { createProcessQueue } from "./process-queue";
+import { WorkspaceReferences } from "./references";
 import { WorkspaceSearch } from "./search";
 import { ServiceConfig } from "./service-config";
 import type { ServiceProvider } from "./service-provider";
@@ -81,7 +83,9 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
   const index = new WorkspaceIndex(main, config, registry, userData, clearDerivedState);
   const links = new WorkspaceLinks(index, config, registry);
   const tags = new WorkspaceTags(main, index, registry, userData);
-  const languageServer = new LanguageServer(config, links, tags);
+  const texts = new DocumentTexts();
+  const references = new WorkspaceReferences(index, texts, config);
+  const languageServer = new LanguageServer(texts, config, links, tags);
   const figures = new TikzFigureService(
     main,
     config,
@@ -98,13 +102,15 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     queue: processes,
     directories: index,
     links,
+    references,
     readDocument: async (documentPath) => await index.readMarkdownFile(documentPath),
     figures,
     home,
     env: process.env,
     userDataDirectory: userData,
   });
-  // The lint hears of each document from the index, before the index starts.
+  // The lint hears of each document from the index, before the index starts, and
+  // after the owners of the links and references.
   index.onEvents((events) => {
     lint.workspaceChanged(events);
   });

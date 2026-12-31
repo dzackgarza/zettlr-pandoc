@@ -17,16 +17,14 @@
 import "./provision-renderer-window-seams";
 import { CompletionContext } from "@codemirror/autocomplete";
 import { ensureSyntaxTree } from "@codemirror/language";
-import { EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
+import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { fileUriOf, pathOfFileUri } from "@common/language-server/file-uri";
-import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
 import {
   LanguageClient,
   LanguageServerEnded,
 } from "@common/modules/language-client/language-client";
-import { createPortConnection } from "@common/workspace-connection/port-connection";
-import { type PortEnd, pagePortEnd } from "@common/workspace-connection/port-end";
+import type { PortEnd } from "@common/workspace-connection/port-end";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { documentHeadings } from "@dzack/pandoc-editor/util/document-headings";
 import { type ConfigOptions, getConfigTemplate } from "@providers/config/get-config-template";
@@ -37,108 +35,21 @@ import path from "path";
 import { autocompleteSourceFor } from "source/common/modules/markdown-editor/autocomplete";
 import { files } from "source/common/modules/markdown-editor/autocomplete/files";
 import { tags } from "source/common/modules/markdown-editor/autocomplete/tags";
-import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
 import { languageDocument } from "source/common/modules/markdown-editor/plugins/language-document";
-import type { FSALEventPayload, MDFileDescriptor } from "source/types/common/fsal";
-import { LanguageServer } from "source/workspace-service/language-server";
-import { WorkspaceLinks } from "source/workspace-service/links";
 import { ServiceConfig } from "source/workspace-service/service-config";
-import { ServiceRegistry } from "source/workspace-service/service-registry";
-import { WorkspaceTags } from "source/workspace-service/tags";
 import type { DocumentSymbol } from "vscode-languageserver-protocol";
-import { unexpectedStoreWriteFailure } from "./store-write-failure";
+import {
+  IndexedFiles,
+  LanguageService,
+  openTestDocument,
+  type TestDocument,
+} from "./language-service-seam";
 
 const LONG_TEXT = "A line of the text.\n".repeat(100);
 
-/** A document of a window: a state that the language client follows. */
-class TestDocument implements EditorDocument {
-  languageDocument: LanguageDocument | undefined;
-
-  constructor(public state: EditorState) {}
-
-  dispatch(...input: TransactionSpec[] | [readonly Transaction[]]): void {
-    const transaction = this.state.update(...(input as TransactionSpec[]));
-    this.state = transaction.state;
-    this.languageDocument?.transactionsApplied([transaction]);
-  }
-}
-
-/** A Markdown file without content, as the index of the workspace has it. */
-function indexedFile(filePath: string): MDFileDescriptor {
-  return {
-    path: filePath,
-    dir: path.dirname(filePath),
-    name: path.basename(filePath),
-    type: "file",
-    size: 0,
-    modtime: 0,
-    creationtime: 0,
-    ext: ".md",
-    id: "",
-    tags: [],
-    links: [],
-    fileLinks: [],
-    citekeys: [],
-    bom: "",
-    wordCount: 0,
-    charCount: 0,
-    firstHeading: null,
-    firstSentence: null,
-    yamlTitle: undefined,
-    aliases: [],
-    frontmatter: null,
-    linefeed: "\n",
-    references: { documentPath: filePath, sourceHash: "", definitions: [], occurrences: [] },
-  };
-}
-
-/** The files that the index of the workspace lists. */
-class IndexedFiles {
-  private readonly files = new Map<string, MDFileDescriptor>();
-  private readonly listeners: Array<(events: FSALEventPayload[]) => void> = [];
-  indexed: () => void = () => {};
-
-  onEvents(listener: (events: FSALEventPayload[]) => void): void {
-    this.listeners.push(listener);
-  }
-
-  private tell(events: FSALEventPayload[]): void {
-    for (const listener of this.listeners) {
-      listener(events);
-    }
-  }
-
-  onIndexed(listener: () => void): void {
-    this.indexed = listener;
-  }
-
-  async whenIndexed(): Promise<void> {}
-
-  listedDescriptor(filePath: string): MDFileDescriptor | undefined {
-    return this.files.get(filePath);
-  }
-
-  listedDescriptors(): Iterable<MDFileDescriptor> {
-    return this.files.values();
-  }
-
-  /** The file is new or has other keys. */
-  write(filePath: string, keys: Partial<MDFileDescriptor> = {}): void {
-    const descriptor = { ...indexedFile(filePath), ...keys };
-    this.files.set(filePath, descriptor);
-    this.tell([{ event: "change", descriptor }]);
-  }
-
-  remove(filePath: string): void {
-    this.files.delete(filePath);
-    this.tell([{ event: "unlink", path: filePath }]);
-  }
-}
-
 describe("The language server", function () {
-  let server: LanguageServer;
+  let service: LanguageService;
   let directory: string;
-  let serviceEnds: PortEnd[];
   let config: ServiceConfig;
   let indexed: IndexedFiles;
 
@@ -153,42 +64,13 @@ describe("The language server", function () {
     config.replace(options, "zkn.linkFormat");
   }
 
-  function startServer(): void {
-    const registry = new ServiceRegistry();
-    const workspaceTags = new WorkspaceTags(
-      { storeWriteFailed: unexpectedStoreWriteFailure },
-      indexed,
-      registry,
-      directory,
-    );
-    server = new LanguageServer(
-      config,
-      new WorkspaceLinks(indexed, config, registry),
-      workspaceTags,
-    );
-  }
-
   /** The port of a client to the server that runs now. */
   function connect(): PortEnd {
-    const { port1, port2 } = new MessageChannel();
-    const end = pagePortEnd(port1);
-    serviceEnds.push(end);
-    server.connect(end);
-    // The connection of the application starts the port.
-    createPortConnection(end).listen();
-    const clientEnd = pagePortEnd(port2);
-    clientEnd.start();
-    return clientEnd;
+    return service.connect();
   }
 
   function open(client: LanguageClient, name: string, text: string): TestDocument {
-    const document = new TestDocument(EditorState.create({ doc: text }));
-    document.languageDocument = client.openDocument(
-      path.join(directory, name),
-      "markdown",
-      document,
-    );
-    return document;
+    return openTestDocument(client, path.join(directory, name), text);
   }
 
   /** The names of the files that the targets of the document name, by target. */
@@ -205,18 +87,15 @@ describe("The language server", function () {
   }
 
   beforeEach(function () {
-    serviceEnds = [];
     directory = mkdtempSync(path.join(tmpdir(), "language-server-"));
     config = new ServiceConfig(getConfigTemplate("en-US"));
     configure("link|title");
     indexed = new IndexedFiles();
-    startServer();
+    service = new LanguageService(indexed, config, directory);
   });
 
   afterEach(function () {
-    for (const end of serviceEnds) {
-      end.close();
-    }
+    service.close();
     rmSync(directory, { recursive: true });
   });
 
@@ -286,7 +165,7 @@ describe("The language server", function () {
     right.dispatch({ changes: { from: 2, insert: "Far " } });
     client.sync();
     await client.request("textDocument/documentSymbol", { textDocument: { uri: fileUriOf(file) } });
-    assert.equal(server.texts.openText(file)?.text.line(1).text, "# Far Right");
+    assert.equal(service.texts.openText(file)?.text.line(1).text, "# Far Right");
     right.languageDocument?.close();
     assert.deepEqual(await headingsOf(left), ["Right"]);
   });
@@ -308,7 +187,7 @@ describe("The language server", function () {
     assert.deepEqual(await headingsOf(unsaved), ["Unsaved"]);
     assert.deepEqual(await ask(), ["# Unsaved"]);
     unsaved.languageDocument?.close();
-    serviceEnds[1].close();
+    service.ends[1].close();
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert.deepEqual(await ask(), ["# On disk"]);
   });
@@ -462,9 +341,9 @@ describe("The language server", function () {
     const pending = client.request("textDocument/documentSymbol", {
       textDocument: { uri: "file:///nothing" },
     });
-    serviceEnds[0].close();
+    service.ends[0].close();
     await assert.rejects(pending, LanguageServerEnded);
-    startServer();
+    service = new LanguageService(indexed, config, directory);
     document.dispatch({ changes: { from: 3, insert: "gain" } });
     const answer = headingsOf(document);
     next.resolve(connect());

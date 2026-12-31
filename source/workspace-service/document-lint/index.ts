@@ -37,10 +37,7 @@ import type { FixAllPlan } from "@dts/common/fix-all";
 import type { FSALEventPayload, MDFileDescriptor } from "@dts/common/fsal";
 import type { ApplyProblemFixRequest, ProblemDocument } from "@dts/common/problems";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
-import {
-  extractReferences,
-  hashDocumentSource,
-} from "@dzack/pandoc-editor/references/extract-references";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import type PQueue from "p-queue";
@@ -57,6 +54,7 @@ import { trans } from "source/common/i18n-main";
 import type { WorkspaceLinks } from "../links";
 import type { MainProcess, ServiceTask } from "../main-process";
 import { PROCESS_PRIORITY } from "../process-queue";
+import type { WorkspaceReferences } from "../references";
 import type { ServiceConfig } from "../service-config";
 import type { ServiceProvider } from "../service-provider";
 import type { ServiceRegistry } from "../service-registry";
@@ -73,7 +71,6 @@ import type {
 import { type LintInputSources, LintInputs } from "./lint-inputs";
 import { type LintResult, LintResultStore, type RecordedInputs } from "./lint-result-store";
 import { LintRun } from "./lint-run";
-import { DefinitionIndex } from "./workspace-definitions";
 
 export interface DocumentLintDependencies {
   main: Pick<MainProcess, "error" | "warning" | "startTask">;
@@ -84,6 +81,8 @@ export interface DocumentLintDependencies {
   directories: LintInputSources["directories"];
   /** The links of the workspace. */
   links: Pick<WorkspaceLinks, "flowmarkResolution" | "resolveText" | "onNamesChanged">;
+  /** The cross-reference labels of the workspace. */
+  references: LintInputSources["definitions"] & Pick<WorkspaceReferences, "onDefinitionsChanged">;
   /** Reads a Markdown file for the workspace index: a failure is in its `readError`. */
   readDocument: (documentPath: string) => Promise<MDFileDescriptor>;
   /** The owner of the TikZ figures. */
@@ -150,7 +149,6 @@ function recordOf(result: LintResult): DocumentLintRecord {
 export class DocumentLint implements ServiceProvider {
   private readonly store: LintResultStore;
   private readonly inputs: LintInputs;
-  private readonly definitions = new DefinitionIndex();
   private readonly documents = new Map<string, TrackedDocument>();
   /** The last run of each document that gave no result. */
   private readonly failures = new Map<string, FailedRun>();
@@ -195,7 +193,7 @@ export class DocumentLint implements ServiceProvider {
       },
       flowmark: () => this.flowmark,
       tikzTemplate: async () => await deps.figures.templateHash(),
-      definitions: this.definitions,
+      definitions: deps.references,
       links: deps.links,
       directories: deps.directories,
       changed: (name) => {
@@ -206,6 +204,9 @@ export class DocumentLint implements ServiceProvider {
       },
     });
     this.ready.promise.catch(() => {}); // Each run that waits for it hears of it.
+    deps.references.onDefinitionsChanged((labels, documentPath) => {
+      this.definitionsChanged(labels, documentPath);
+    });
     deps.links.onNamesChanged(() => {
       this.linkNamesChanged();
     });
@@ -303,7 +304,6 @@ export class DocumentLint implements ServiceProvider {
     if (document.open?.revision === document.saved) {
       document.open = undefined;
     }
-    this.takeDefinitions(descriptor.path, document);
     this.textChanged(descriptor.path, document);
   }
 
@@ -316,7 +316,6 @@ export class DocumentLint implements ServiceProvider {
     document.descriptor = undefined;
     document.saved = undefined;
     if (document.shown) {
-      this.takeDefinitions(documentPath, document);
       this.touch(documentPath);
     } else {
       this.forget(documentPath, document);
@@ -374,17 +373,7 @@ export class DocumentLint implements ServiceProvider {
     this.guardStore(() => {
       this.store.delete(documentPath);
     });
-    this.definitionsChanged(this.definitions.set(documentPath, undefined), documentPath);
     this.touch(documentPath);
-  }
-
-  /** The labels of the text that the author sees: the open one before that of the file. */
-  private takeDefinitions(documentPath: string, document: TrackedDocument): void {
-    const snapshot =
-      document.open === undefined
-        ? document.descriptor?.references
-        : extractReferences(documentPath, document.open.text);
-    this.definitionsChanged(this.definitions.set(documentPath, snapshot), documentPath);
   }
 
   // ----- What a change makes outdated ---------------------------------------
@@ -883,7 +872,6 @@ export class DocumentLint implements ServiceProvider {
     if ((document.open?.revision ?? document.saved) !== source.revision) {
       document.open =
         document.saved === source.revision ? undefined : { text, revision: source.revision };
-      this.takeDefinitions(documentPath, document);
       this.textChanged(documentPath, document);
     }
     try {
@@ -931,10 +919,7 @@ export class DocumentLint implements ServiceProvider {
       this.forget(documentPath, document);
       return;
     }
-    if (document.open !== undefined) {
-      document.open = undefined;
-      this.takeDefinitions(documentPath, document);
-    }
+    document.open = undefined;
     this.textChanged(documentPath, document);
   }
 

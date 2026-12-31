@@ -42,6 +42,18 @@ export class ClientDocuments {
 export class DocumentTexts {
   private readonly clients = new Set<ClientDocuments>();
   private changes = 0;
+  private readonly listeners: Array<(filePath: string) => void> = [];
+
+  /** Listens for each path whose text a client opened, changed or closed. */
+  onChange(listener: (filePath: string) => void): void {
+    this.listeners.push(listener);
+  }
+
+  private changed(filePath: string): void {
+    for (const listener of this.listeners) {
+      listener(filePath);
+    }
+  }
 
   /** Follows the documents of a client until `remove`. */
   add(connection: Connection): ClientDocuments {
@@ -53,10 +65,14 @@ export class DocumentTexts {
     // The manager announces the open of a document as a change too.
     documents.onDidChangeContent(({ document }) => {
       this.changes += 1;
-      client.texts.set(pathOfFileUri(document.uri), { document, change: this.changes });
+      const filePath = pathOfFileUri(document.uri);
+      client.texts.set(filePath, { document, change: this.changes });
+      this.changed(filePath);
     });
     documents.onDidClose(({ document }) => {
-      client.texts.delete(pathOfFileUri(document.uri));
+      const filePath = pathOfFileUri(document.uri);
+      client.texts.delete(filePath);
+      this.changed(filePath);
     });
     documents.listen(connection);
     this.clients.add(client);
@@ -65,6 +81,14 @@ export class DocumentTexts {
 
   remove(client: ClientDocuments): void {
     this.clients.delete(client);
+    for (const filePath of client.texts.keys()) {
+      this.changed(filePath);
+    }
+  }
+
+  /** The files that a client has open. */
+  openPaths(): Set<string> {
+    return new Set([...this.clients].flatMap(({ texts }) => [...texts.keys()]));
   }
 
   /** The text that a client changed last, if one has the document open. */
