@@ -16,9 +16,8 @@
 
 import type { IpcValue } from "@dts/common/ipc";
 import type { IpcSend } from "@dts/renderer/ipc-bridge";
-import type { ConfigProviderBroadcast } from "@providers/config";
+import type { ConfigRevision } from "@providers/config";
 import type { ConfigJsonValue } from "@providers/config/config-validation";
-import type { ConfigOptions } from "@providers/config/get-config-template";
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 import { ConfigReplica } from "./config-replica";
 
@@ -36,17 +35,15 @@ const send: IpcSend = (channel, ...message) => ipcRenderer.send(channel, ...mess
 // The listener of the copy is the first of its channel, so a listener of the
 // page finds the new value in the copy.
 const configReplica = new ConfigReplica({
-  read: async (): Promise<ConfigOptions> =>
+  read: async (): Promise<ConfigRevision> =>
     await ipcRenderer.invoke("config-provider", { command: "get-config" }),
-  write: async (key, val): Promise<string | null> =>
+  write: async (key, val) =>
     await ipcRenderer.invoke("config-provider", {
       command: "set-config-single",
       payload: { key, val },
     }),
   onUpdate: (listener) => {
-    ipcRenderer.on("config-provider", (_event, message: ConfigProviderBroadcast) =>
-      listener(message),
-    );
+    ipcRenderer.on("config-provider", (_event, update: ConfigRevision) => listener(update));
   },
 });
 

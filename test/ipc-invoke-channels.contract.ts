@@ -79,8 +79,10 @@ export async function runsACommandOutsideTheContract(): Promise<void> {
 
 /** The answer of a request has the type of the response of its command. */
 export async function readsTheConfiguration(): Promise<void> {
-  const whole: ConfigOptions = await invoke("config-provider", { command: "get-config" });
-  const refusal: string | null = await invoke("config-provider", {
+  const { config: whole }: { config: ConfigOptions } = await invoke("config-provider", {
+    command: "get-config",
+  });
+  const { refusal }: { refusal: string | null } = await invoke("config-provider", {
     command: "set-config-single",
     payload: { key: "zkn.idGen", val: "%Y" },
   });

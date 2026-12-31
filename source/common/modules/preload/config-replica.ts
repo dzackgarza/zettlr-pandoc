@@ -15,39 +15,55 @@
  * END HEADER
  */
 
-import type { ConfigProviderBroadcast } from "@providers/config";
+import type { ConfigProviderIPCContract, ConfigRevision } from "@providers/config";
 import type { ConfigJsonValue } from "@providers/config/config-validation";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 import { locateOption } from "@providers/config/locate-option";
 
 /** The connection of the copy to the main process. */
 export interface ConfigSource {
-  read: () => Promise<ConfigOptions>;
-  /** Gives null for a saved value, else the reason of the refusal. */
-  write: (option: string, value: ConfigJsonValue) => Promise<string | null>;
-  onUpdate: (listener: (message: ConfigProviderBroadcast) => void) => void;
+  read: () => Promise<ConfigRevision>;
+  write: (
+    option: string,
+    value: ConfigJsonValue,
+  ) => Promise<ConfigProviderIPCContract["set-config-single"]["response"]>;
+  onUpdate: (listener: (update: ConfigRevision) => void) => void;
 }
 
 interface PendingWrite {
   option: string;
   value: ConfigJsonValue;
+  /** The first revision that has the value, when the main process saved it. */
+  savedAt?: number;
 }
 
 export class ConfigReplica {
   private config: ConfigOptions | undefined;
-  // The writes of this window that the main process has not answered, oldest
-  // first. The window reads its own writes at once.
+  private revision = -1;
+  // The writes of this window that the copy does not have yet, oldest first.
+  // The window reads its own writes at once.
   private pending: PendingWrite[] = [];
   private readonly loading: Promise<void>;
 
   constructor(private readonly source: ConfigSource) {
-    source.onUpdate(({ config }) => {
-      this.config = config;
-    });
-    this.loading = source.read().then((config) => {
-      // An update that arrived before this answer is newer.
-      this.config ??= config;
-    });
+    source.onUpdate((update) => this.take(update));
+    this.loading = source.read().then((answer) => this.take(answer));
+  }
+
+  private take({ config, revision }: ConfigRevision): void {
+    // An update can arrive before the answer of an earlier read.
+    if (revision < this.revision) {
+      return;
+    }
+    this.config = config;
+    this.revision = revision;
+    this.dropSavedWrites();
+  }
+
+  private dropSavedWrites(): void {
+    this.pending = this.pending.filter(
+      ({ savedAt }) => savedAt === undefined || savedAt > this.revision,
+    );
   }
 
   /** Settles when the copy is there; rejects when the main process did not give it. */
@@ -90,11 +106,21 @@ export class ConfigReplica {
     locateOption(this.config ?? {}, option);
     const write: PendingWrite = { option, value };
     this.pending.push(write);
+    let saved = false;
     try {
-      // The update of a saved value arrives before this answer.
-      return await this.source.write(option, value);
+      const { refusal, revision } = await this.source.write(option, value);
+      if (refusal === null) {
+        saved = true;
+        // The write stays until the copy has it: its update can arrive after
+        // this answer.
+        write.savedAt = revision;
+        this.dropSavedWrites();
+      }
+      return refusal;
     } finally {
-      this.pending = this.pending.filter((candidate) => candidate !== write);
+      if (!saved) {
+        this.pending = this.pending.filter((candidate) => candidate !== write);
+      }
     }
   }
 }

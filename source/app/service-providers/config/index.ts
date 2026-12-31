@@ -100,22 +100,29 @@ const guardOptions = {
  * configuration after the change, which each window keeps a copy of
  * (`source/common/modules/preload/config-replica.ts`).
  */
-export type ConfigProviderBroadcast = {
+export type ConfigProviderBroadcast = ConfigRevision & {
   command: "update";
   payload: string | undefined;
-  config: ConfigOptions;
 };
+
+/** The configuration, and the number of broadcasts that went out until it was so. */
+export interface ConfigRevision {
+  config: ConfigOptions;
+  revision: number;
+}
 
 /**
  * The `config-provider` commands of a window. `set-config-single` gives null
- * for a saved value, else the reason of the refusal. The broadcast of a saved
- * value goes out before the answer.
+ * for a saved value, else the reason of the refusal. Its `revision` is that
+ * of the configuration with the saved value: Electron delivers the answer of a
+ * request and a broadcast in no fixed order, so the window can have the answer
+ * before the configuration.
  */
 export type ConfigProviderIPCContract = {
-  "get-config": { request: { payload?: undefined }; response: ConfigOptions };
+  "get-config": { request: { payload?: undefined }; response: ConfigRevision };
   "set-config-single": {
     request: { payload: { key: string; val: ConfigJsonValue } };
-    response: string | null;
+    response: { refusal: string | null; revision: number };
   };
 };
 
@@ -138,6 +145,8 @@ export default class ConfigProvider extends ProviderContract {
    * @var {ValidationRule[]}
    */
   private readonly _rules: ValidationRule[];
+  /** Counts the broadcasts of the configuration. */
+  private _revision = 0;
   /**
    * Contains the actual configuration
    *
@@ -191,19 +200,19 @@ export default class ConfigProvider extends ProviderContract {
     handleBareChannel("i18n", () => loadedTranslations());
 
     handleInvokeChannel("config-provider", {
-      "get-config": () => this.get(),
+      "get-config": () => ({ config: this.get(), revision: this._revision }),
       "set-config-single": (_event, { payload: { key, val } }) => {
         // A refusal goes back to the window as the reason: the author entered
         // the value, and its field shows why it is not saved.
         try {
           assertConfigPath(this.config, key);
           this.setValue(key, val, false);
-          return null;
+          return { refusal: null, revision: this._revision };
         } catch (err) {
           if (!(err instanceof Error)) {
             throw err;
           }
-          return err.message;
+          return { refusal: err.message, revision: this._revision };
         }
       },
     });
@@ -561,10 +570,12 @@ export default class ConfigProvider extends ProviderContract {
 
   /** Sends the windows the configuration after a change of `option`. */
   private broadcastUpdate(option: string | undefined): void {
+    this._revision++;
     broadcastIpcMessage("config-provider", {
       command: "update",
       payload: option,
       config: this.config,
+      revision: this._revision,
     });
   }
 

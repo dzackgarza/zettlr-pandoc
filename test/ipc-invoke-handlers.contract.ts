@@ -104,11 +104,11 @@ export function answersTheEnvironmentWithAnotherValue(): void {
   handleBare("environment-info", async () => true);
 }
 
-/** A refused value has its reason; a saved value has null. */
+/** A refused value has its reason; a saved value has null and the revision with it. */
 export function answersTheConfigurationWithAnotherResponse(config: ConfigOptions): void {
   handleInvoke("config-provider", {
-    "get-config": () => config,
-    // @ts-expect-error set-config-single answers null or the reason, not a boolean.
+    "get-config": () => ({ config, revision: 0 }),
+    // @ts-expect-error set-config-single answers the refusal with the revision, not a boolean.
     "set-config-single": () => true,
   });
 }

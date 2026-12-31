@@ -176,7 +176,10 @@ of an isolated instance are in the first comment of #132.
   its settings from a copy that the preload script keeps
   (`source/common/modules/preload/config-replica.ts`): `windowRegister` waits
   for the first copy, each `config-provider` update brings the next one, and
-  a setting that the window writes shows at once. `window.config.set` rejects
+  a setting that the window writes shows at once. Electron delivers the
+  answer of an `invoke` and a message of `webContents.send` in no fixed order,
+  so each copy of the configuration has a revision, and the window shows its
+  own write until the revision with it arrives. `window.config.set` rejects
   and `window.config.submit` answers with the reason when the main process
   refuses the value; the window then shows the old value again. A renderer of
   Markdown asks for its citations first and converts then (`md2html`,
