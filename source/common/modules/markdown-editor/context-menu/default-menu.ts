@@ -161,12 +161,9 @@ export async function defaultMenu(
     });
   }
 
-  // If we have a diagnostic, we can extract the word & select it
+  // The word stays unselected: a letter typed after Escape would replace it.
   if (diagnostic !== undefined) {
     misspelledWord = view.state.sliceDoc(diagnostic.from, diagnostic.to);
-    view.dispatch({
-      selection: { anchor: diagnostic.from, head: diagnostic.to },
-    });
   }
 
   // If we have a word, we can fetch suggestions ...

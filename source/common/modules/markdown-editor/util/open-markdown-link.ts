@@ -13,13 +13,14 @@
  * END HEADER
  */
 
-import { EditorView } from "@codemirror/view";
+import type { EditorView } from "@codemirror/view";
 import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { mainWindowId } from "@common/util/main-window-id";
 import makeValidUri from "@common/util/make-valid-uri";
 import { isAbsolutePath, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { documentOf } from "../plugins/editor-document";
+import { jumpTo } from "../plugins/jump";
 import { languageDocument } from "../plugins/language-document";
 import { configField } from "./configuration";
 
@@ -38,11 +39,7 @@ async function jumpToHeading(headingId: string, view: EditorView): Promise<void>
   if (heading === undefined || documentOf(view) !== document) {
     return;
   }
-  const { from, to } = view.state.doc.line(heading.line);
-  view.dispatch({
-    selection: { anchor: from, head: to },
-    effects: EditorView.scrollIntoView(from, { y: "center" }),
-  });
+  jumpTo(view, view.state.doc.line(heading.line));
 }
 
 /**

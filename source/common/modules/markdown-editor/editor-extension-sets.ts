@@ -63,6 +63,7 @@ import { footnoteGutter } from "./plugins/footnote-gutter";
 import { highlightRanges } from "./plugins/highlight-ranges";
 import { highlightWhitespace } from "./plugins/highlight-whitespace";
 import { bracketsOfText, insertedBrackets } from "./plugins/inserted-brackets";
+import { jumpTarget } from "./plugins/jump";
 import { type EditorRequests, languageDocument } from "./plugins/language-document";
 import { showLineNumbers } from "./plugins/line-numbers";
 import { mdPasteDropHandlers } from "./plugins/md-paste-drop-handlers";
@@ -216,6 +217,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     // that this counts.
     documentAuthority(options.startVersion),
     highlightRanges,
+    jumpTarget,
     revealUndoneChange,
     pressBesideText,
     wheelOverTooltips,

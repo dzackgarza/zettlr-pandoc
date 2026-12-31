@@ -175,7 +175,7 @@
   one flat list of groups and findings, and the view draws the rows in its
   visible part only (`@tanstack/vue-virtual`): a long document can have tens of
   thousands of findings. Clicking a finding opens
-  its document and selects its source range. A finding with a current
+  its document with the caret at the finding. A finding with a current
   machine `fix` uses `apply-lint-fix`, which checks the kept finding and
   applies its edit through the guarded Fix All transaction.
 - **Background work is visible:** a Flowmark format, the background lint

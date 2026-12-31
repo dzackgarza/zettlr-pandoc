@@ -20,6 +20,7 @@ import { type Extension } from "@codemirror/state";
 import { type BlockInfo, EditorView, GutterMarker } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { marginMarks } from "@dzack/pandoc-editor/plugins/margin-marks";
+import { jumpTo } from "./jump";
 
 /**
  * A footnote gutter marker: Basically only a large circle arrow CDS icon
@@ -76,10 +77,8 @@ export const footnoteGutter: Extension[] = [
           return false; // Corresponding ref not found
         }
 
-        view.dispatch({
-          selection: { anchor: reference.value.from, head: reference.value.to },
-          scrollIntoView: true,
-        });
+        // The author goes on after the mark, which stays as it is.
+        jumpTo(view, reference.value, reference.value.to);
         return true;
       },
     },

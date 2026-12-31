@@ -102,7 +102,7 @@ describe("assembled app: Problems view", function () {
     assertCleanExit(getOutput());
   });
 
-  it("lists a background finding and selects its exact source range", async function () {
+  it("lists a background finding and puts the caret at its exact source", async function () {
     await page.locator('[data-activity="problems"]').click();
     const finding = page
       .locator(".problems-finding")
@@ -115,21 +115,18 @@ describe("assembled app: Problems view", function () {
       const content = [...document.querySelectorAll<EditorContent>(".cm-content")].find((element) =>
         element.cmTile?.root.view.state.doc.toString().includes("Residue ???"),
       );
-      return (
-        content?.cmTile?.root.view.state.selection.main.to !==
-        content?.cmTile?.root.view.state.selection.main.from
-      );
+      return (content?.cmTile?.root.view.state.selection.main.head ?? 0) > 0;
     });
-    const selected = await page.evaluate(() => {
+    const reached = await page.evaluate(() => {
       const content = [...document.querySelectorAll<EditorContent>(".cm-content")].find((element) =>
         element.cmTile?.root.view.state.doc.toString().includes("Residue ???"),
       );
       if (content?.cmTile === undefined) throw new Error("The problem document did not open");
       const view = content.cmTile.root.view;
-      const range = view.state.selection.main;
-      return view.state.doc.sliceString(range.from, range.to);
+      const { empty, head } = view.state.selection.main;
+      return { empty, text: view.state.doc.sliceString(head, head + 3) };
     });
-    assert.equal(selected, "???");
+    assert.deepEqual(reached, { empty: true, text: "???" });
   });
 
   it("filters and groups findings, then applies a guarded machine fix", async function () {

@@ -52,6 +52,22 @@ then shows the source, and the click of a button that a person holds arrives at
 that source text (#131). Proof: `e2e/shift-click-widgets.spec.ts`,
 `e2e/math-click-to-edit.spec.ts`, `test/editor-tikz-widget.spec.ts`.
 
+**A jump puts the caret at its target and selects nothing**, because the next
+letter replaces a selected text. `jumpTo` (`plugins/jump.ts`) is the only way
+there: the definition of a reference, a footnote and the arrow beside it, a
+heading, a problem, a result of the workspace search. The target has the color
+of a search match for a moment, as in "Go to Definition" of Visual Studio Code;
+Vim puts the cursor at the start of the target too. "Find next" in the document
+selects its match, as in both CodeMirror and Visual Studio Code. Proof:
+`test/editor-jump.spec.ts`.
+
+**Up and Down stop at each line of the text**, as in Vim. CodeMirror moves by
+height, and a rendered formula, figure or fence has one place there for all
+lines of its source, so the caret would pass lines of it.
+`moveToPassedLine` (`commands/line-moves.ts`) takes it to the next line, and
+the part shows its source. A folded line is passed. In a table the commands of
+`table-editor/commands/caret.ts` take the caret to a cell.
+
 **An undo takes back one step of the author**, with the steps of Visual Studio
 Code. `undoHistory()` (`markdown-editor/util/undo-history.ts`) is the
 `history()` of CodeMirror with that rule in `joinToEvent`: a word that is typed

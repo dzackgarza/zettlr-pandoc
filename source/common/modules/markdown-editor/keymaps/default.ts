@@ -113,6 +113,7 @@ import {
   handleQuote,
 } from "../commands/autocorrect";
 import { addNewFootnote, selectFootnoteBeforeDelete } from "../commands/footnotes";
+import { moveToPassedLine } from "../commands/line-moves";
 import {
   customMoveLineDown,
   customMoveLineUp,
@@ -175,6 +176,10 @@ import { type CustomEditorShortcut, type EditorShortcutName, getCustomShortcut }
 
 export const caretToRowAbove = moveCaretAcrossRows(false);
 export const caretToRowBelow = moveCaretAcrossRows(true);
+export const caretToLineAbove = moveToPassedLine(false, false);
+export const caretToLineBelow = moveToPassedLine(true, false);
+export const selectToLineAbove = moveToPassedLine(false, true);
+export const selectToLineBelow = moveToPassedLine(true, true);
 
 export const pasteAsPlainText: Command = (view) => {
   pasteAsPlain(view);
@@ -271,12 +276,14 @@ export function mainEditorKeybindings(
     // Arrow Up
     { key: "ArrowUp", run: moveInCompletions(false) },
     { key: "ArrowUp", run: caretToRowAbove },
+    { key: "ArrowUp", run: caretToLineAbove },
     { key: "ArrowUp", run: cursorLineUp, preventDefault: true },
     { key: sc("table-swap-prev-row"), run: swapPrevRow },
     { key: "Alt-ArrowUp", run: customMoveLineUp },
     { key: "Alt-ArrowUp", run: moveLineUp },
     { key: sc("table-add-row-before"), run: addRowBefore },
     { key: "Alt-Shift-ArrowUp", run: copyLineUp },
+    { key: "Shift-ArrowUp", run: selectToLineAbove },
     { key: "Shift-ArrowUp", run: selectLineUp, preventDefault: true },
     // Mac-only
     { mac: "Cmd-ArrowUp", run: cursorDocStart },
@@ -314,10 +321,12 @@ export function mainEditorKeybindings(
     // Arrow Down
     { key: "ArrowDown", run: moveInCompletions(true) },
     { key: "ArrowDown", run: caretToRowBelow },
+    { key: "ArrowDown", run: caretToLineBelow },
     { key: "ArrowDown", run: cursorLineDown, preventDefault: true },
     { key: sc("table-swap-next-row"), run: swapNextRow },
     { key: "Alt-ArrowDown", run: customMoveLineDown },
     { key: "Alt-ArrowDown", run: moveLineDown },
+    { key: "Shift-ArrowDown", run: selectToLineBelow },
     { key: "Shift-ArrowDown", run: selectLineDown, preventDefault: true },
     { key: sc("table-add-row-after"), run: addRowAfter },
     { key: "Alt-Shift-ArrowDown", run: copyLineDown },
@@ -482,6 +491,8 @@ export function mainEditorKeybindings(
 
     { mac: "Ctrl-p", run: caretToRowAbove },
     { mac: "Ctrl-n", run: caretToRowBelow },
+    { mac: "Ctrl-p", run: caretToLineAbove, shift: selectToLineAbove },
+    { mac: "Ctrl-n", run: caretToLineBelow, shift: selectToLineBelow },
     { mac: "Ctrl-p", run: cursorLineUp, shift: selectLineUp },
     { mac: "Ctrl-n", run: cursorLineDown, shift: selectLineDown },
 

@@ -33,6 +33,7 @@ import {
   showPanel,
 } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import { jumpTo } from "../plugins/jump";
 
 /** A diagnostic at the place where the edits since its run moved it. */
 interface Finding {
@@ -70,12 +71,26 @@ function placeOf(state: EditorState, diagnostic: Diagnostic): { from: number; to
   return place;
 }
 
-function selectFinding(view: EditorView, { from, to }: { from: number; to: number }): void {
-  view.dispatch({
-    selection: { anchor: from, head: to },
-    effects: EditorView.scrollIntoView(from, { y: "center" }),
-    userEvent: "select",
-  });
+const reachProblem = StateEffect.define<number>();
+
+/**
+ * The start of the problem that the author went to, until they go elsewhere. A
+ * caret that they put at a problem themselves has not been there yet.
+ */
+const reachedProblem = StateField.define<number | null>({
+  create: () => null,
+  update(reached, { effects, docChanged, selection }) {
+    for (const effect of effects) {
+      if (effect.is(reachProblem)) {
+        return effect.value;
+      }
+    }
+    return docChanged || selection !== undefined ? null : reached;
+  },
+});
+
+function goToFinding(view: EditorView, place: { from: number; to: number }): void {
+  jumpTo(view, place, place.from, reachProblem.of(place.from));
 }
 
 /**
@@ -85,34 +100,34 @@ function selectFinding(view: EditorView, { from, to }: { from: number; to: numbe
  * from the end to the first of all.
  */
 function goToProblem(view: EditorView, forward: boolean): boolean {
-  // One stop for each place. Its tooltip has the messages of all.
-  const places = new Map<string, Finding>();
+  // One stop for each start. Its tooltip has the messages of all.
+  const places = new Map<number, Finding>();
   for (const finding of findingsOf(view.state)) {
-    const place = `${finding.from}:${finding.to}`;
-    if (!isHint(finding.diagnostic) && !places.has(place)) {
-      places.set(place, finding);
+    if (!isHint(finding.diagnostic) && !places.has(finding.from)) {
+      places.set(finding.from, finding);
     }
   }
   const problems = [...places.values()];
   if (problems.length === 0) {
     return false;
   }
-  const { from, to, head } = view.state.selection.main;
-  const selected = problems.findIndex((problem) => problem.from === from && problem.to === to);
+  const { head } = view.state.selection.main;
+  const reached = view.state.field(reachedProblem);
+  const last = problems.findIndex((problem) => problem.from === reached);
   let next: number;
-  if (selected !== -1) {
-    next = selected + (forward ? 1 : -1);
+  if (last !== -1) {
+    next = last + (forward ? 1 : -1);
   } else {
     const ahead = problems.findIndex((problem) => head <= problem.to);
     const onIt = ahead !== -1 && problems[ahead].from <= head;
     next = ahead === -1 ? (forward ? 0 : -1) : ahead - (forward || onIt ? 0 : 1);
   }
   const problem = problems.at(next % problems.length) ?? problems[0];
-  selectFinding(view, problem);
+  goToFinding(view, problem);
   // The tooltip stays until the author goes on.
   activateHover(view, problem.from, 1, {
     until: ({ docChanged, newSelection: { main } }) =>
-      docChanged || main.from !== problem.from || main.to !== problem.to,
+      docChanged || !main.empty || main.head !== problem.from,
   });
   return true;
 }
@@ -176,7 +191,7 @@ function problemsPanel(view: EditorView): Panel {
     }
     chosen = diagnostic;
     render();
-    selectFinding(view, place);
+    goToFinding(view, place);
   };
 
   const actionsOf = (diagnostic: Diagnostic): HTMLElement =>
@@ -388,6 +403,7 @@ const problemsTheme = EditorView.baseTheme({
 /** The panel with the problems of a document, and the looks of its marks. */
 export function documentProblems(): Extension {
   return [
+    reachedProblem,
     problemsPanelField,
     problemsTheme,
     linter(null, { tooltipFilter: (diagnostics) => [...diagnostics].sort(bySeverity) }),

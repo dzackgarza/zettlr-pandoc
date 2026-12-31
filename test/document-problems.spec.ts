@@ -144,6 +144,15 @@ describe("The problems of a document", function () {
       assert.deepEqual(stops, [35, 5, 20, 35]);
       previousProblem(view);
       assert.equal(selectedLine(), 20);
+      assert.ok(view.state.selection.main.empty, "the next letter must replace nothing");
+    });
+
+    it("starts with the problem that the author put the caret at", function () {
+      view.dispatch({ selection: { anchor: view.state.doc.line(35).from } });
+      nextProblem(view);
+      assert.equal(selectedLine(), 35);
+      nextProblem(view);
+      assert.equal(selectedLine(), 5);
     });
   });
 

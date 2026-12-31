@@ -111,6 +111,7 @@ import { type EditorDocument, editorDocument } from "./plugins/editor-document";
 import { editorMetadataFacet } from "./plugins/editor-metadata";
 import { formatDocumentEffect } from "./plugins/format-document-effect";
 import { highlightRangesEffect } from "./plugins/highlight-ranges";
+import { jumpTo } from "./plugins/jump";
 import { openPandocQuickHelpEffect } from "./plugins/pandoc-quick-help-effect";
 import { projectInfoField, projectInfoUpdateEffect } from "./plugins/project-info-field";
 import { openReferenceSearchEffect } from "./plugins/reference-search-effect";
@@ -969,22 +970,19 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   }
 
   /**
-   * Selects the given source range and scrolls it into view (issue #1
+   * Puts the caret at the given source range and marks it (issue #1
    * Phase 5): the landing step of a cross-file reference jump, targeting the
    * authored definition id token.
    *
-   * @param   {SourceRange}  range  The range to select
+   * @param   {SourceRange}  range  The range to go to
    */
-  selectSourceRange(range: SourceRange): void {
+  goToSourceRange(range: SourceRange): void {
     const docLength = this.state.doc.length;
     if (range.from < 0 || range.to > docLength || range.from > range.to) {
       return; // The document changed since the range was computed.
     }
 
-    this.dispatch({
-      selection: { anchor: range.from, head: range.to },
-      effects: EditorView.scrollIntoView(range.from, { y: "center" }),
-    });
+    jumpTo(this, range);
     this.focus();
   }
 

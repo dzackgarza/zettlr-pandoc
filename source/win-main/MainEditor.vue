@@ -319,7 +319,7 @@ function mountCollaborationControl(dom: HTMLElement, control: CollaborationContr
 }
 
 function revealRange(range: SourceRange): void {
-  shownDocument.value?.editor.selectSourceRange(range);
+  shownDocument.value?.editor.goToSourceRange(range);
 }
 
 function stepReviewChunk(direction: 1 | -1): void {
@@ -464,7 +464,7 @@ function applyPendingNavigation(): void {
   if (location !== undefined) {
     document.editor.restoreDocumentLocation(location);
   } else if (targetRange !== undefined) {
-    document.editor.selectSourceRange(targetRange);
+    document.editor.goToSourceRange(targetRange);
   }
 }
 

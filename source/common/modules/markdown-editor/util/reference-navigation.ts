@@ -19,8 +19,7 @@
  *                  the language server for the definition of the label,
  *                  the capture and the restoration of a DocumentLocation
  *                  (also the place that a document keeps for its next editor),
- *                  the selection in
- *                  the same document, and the outgoing documents-provider
+ *                  the jump in the same document, and the outgoing documents-provider
  *                  'open-file' request for another one. The MAIN-PROCESS half
  *                  (per-pane history entries, tab reuse/opening, and
  *                  Back/Forward restoration) is owned by the documents
@@ -47,6 +46,7 @@ import type {
 import type { SyntaxNode } from "@lezer/common";
 import { documentReferencesField } from "../plugins/document-references-field";
 import { editorMetadataFacet } from "../plugins/editor-metadata";
+import { jumpTo } from "../plugins/jump";
 import { languageDocument } from "../plugins/language-document";
 import { citedKeys } from "./cited-labels";
 import { configField } from "./configuration";
@@ -200,22 +200,15 @@ function followedLabel(
   return targets.find((key) => key === preferredKey) ?? targets.at(0);
 }
 
-function select(view: EditorView, { from, to }: SourceRange): void {
-  view.dispatch({
-    selection: { anchor: from, head: to },
-    effects: EditorView.scrollIntoView(from, { y: "center" }),
-  });
-}
-
-/** Selects the definition of a label, in this view or in the tab of its document. */
+/** Goes to the definition of a label, in this view or in the tab of its document. */
 export function followLabel(view: EditorView, label: string): void {
   // The keys that the author presses from here on are for the definition.
-  holdKeys(() => selectDefinition(view, label)).catch((error: unknown) => {
+  holdKeys(() => goToDefinition(view, label)).catch((error: unknown) => {
     reportError("Following the reference failed", error);
   });
 }
 
-async function selectDefinition(view: EditorView, label: string): Promise<void> {
+async function goToDefinition(view: EditorView, label: string): Promise<void> {
   const { state } = view;
   const documentPath = currentDocumentPath(view);
   const located = await state.facet(languageDocument)()?.referenceDefinition(label);
@@ -226,7 +219,7 @@ async function selectDefinition(view: EditorView, label: string): Promise<void> 
 
   const { definition } = located;
   if (definition.documentPath === documentPath) {
-    select(view, definition.range);
+    jumpTo(view, definition.range);
     return;
   }
 
@@ -249,13 +242,18 @@ async function selectDefinition(view: EditorView, label: string): Promise<void> 
   );
 }
 
-/** The body ([^label]: ...) of a footnote reference in the same document. */
-function footnoteBody(state: EditorState, footnote: SyntaxNode): SourceRange | null {
+/** The body ([^label]: ...) of a footnote, and where its text starts. */
+interface FootnoteBody extends SourceRange {
+  readonly text: number;
+}
+
+/** The body of a footnote reference in the same document. */
+export function footnoteBody(state: EditorState, footnote: SyntaxNode): FootnoteBody | null {
   const label = state.sliceDoc(footnote.from, footnote.to);
   if (label.startsWith("^[")) {
     return null; // Inline footnotes have no separate body to follow.
   }
-  let body: SourceRange | null = null;
+  let body: FootnoteBody | null = null;
   syntaxTree(state).iterate({
     enter(node) {
       if (node.name !== "FootnoteRef") {
@@ -263,7 +261,8 @@ function footnoteBody(state: EditorState, footnote: SyntaxNode): SourceRange | n
       }
       const refLabel = node.node.getChild("FootnoteRefLabel");
       if (refLabel !== null && state.sliceDoc(refLabel.from, refLabel.to) === `${label}:`) {
-        body = { from: node.from, to: node.to };
+        const [space] = /^\s*/.exec(state.sliceDoc(refLabel.to, node.to)) ?? [""];
+        body = { from: node.from, to: node.to, text: refLabel.to + space.length };
       }
       return false;
     },
@@ -301,7 +300,7 @@ export function followReferenceAt(view: EditorView, pos: number, preferredKey?: 
   if (body === null) {
     return false;
   }
-  select(view, body);
+  jumpTo(view, body, body.text);
   return true;
 }
 

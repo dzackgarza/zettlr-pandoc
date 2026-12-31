@@ -12,7 +12,6 @@
  * END HEADER
  */
 
-import { type EditorState } from "@codemirror/state";
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
@@ -25,51 +24,9 @@ import { texCommandsAt } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
+import { jumpTo } from "../plugins/jump";
 import { configField } from "../util/configuration";
-
-/**
- * Given fn in the format [^some-identifier], this function attempts to find a
- * footnote's body in the document.
- *
- * @param   {EditorState}       state  The state
- * @param   {string}            fn     The footnote to match with a ref
- *
- * @return  {{ from: number, to: number, text: string }|undefined}         Either the body, or undefined
- */
-function findRefForFootnote(
-  state: EditorState,
-  fn: string,
-): { from: number; to: number; text: string } | undefined {
-  let text: { from: number; to: number; text: string } | undefined;
-  // Find the corresponding ref
-  syntaxTree(state).iterate({
-    enter(node) {
-      if (node.name !== "FootnoteRef") {
-        return;
-      }
-
-      const label = node.node.getChild("FootnoteRefLabel");
-      if (!label) {
-        return false;
-      }
-
-      // Check the contents
-      const ref = state.sliceDoc(label.from, label.to);
-
-      if (ref !== fn + ":") {
-        return false; // Not the right one
-      }
-
-      text = {
-        from: node.from,
-        to: node.to,
-        text: state.sliceDoc(node.from, node.to),
-      };
-    },
-  });
-
-  return text;
-}
+import { footnoteBody } from "../util/reference-navigation";
 
 /**
  * If the user currently hovers over a footnote, this function returns the specs
@@ -87,7 +44,7 @@ function footnotesTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip 
     return null; // It's an inline footnote
   }
 
-  const fnBody = findRefForFootnote(view.state, fn);
+  const body = footnoteBody(view.state, nodeAt);
   const { zknLinkFormat } = view.state.field(configField);
 
   const { library, path } = view.state.field(configField).metadata;
@@ -105,7 +62,7 @@ function footnotesTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip 
       dom.appendChild(content);
 
       const source =
-        fnBody === undefined || fnBody.text === "" ? trans("No footnote text found.") : fnBody.text;
+        body === null ? trans("No footnote text found.") : view.state.sliceDoc(body.from, body.to);
       md2html(source, {
         onCitation: citationsOf(library),
         mathToHTML: mathJaxToHTML,
@@ -120,7 +77,7 @@ function footnotesTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip 
         },
       );
 
-      if (fnBody === undefined) {
+      if (body === null) {
         return { dom };
       }
 
@@ -129,10 +86,8 @@ function footnotesTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip 
       dom.appendChild(editButton);
 
       editButton.addEventListener("click", (_e) => {
-        view.dispatch({
-          selection: { anchor: fnBody.from, head: fnBody.to },
-          scrollIntoView: true,
-        });
+        jumpTo(view, body, body.text);
+        view.focus();
       });
       return { dom };
     },

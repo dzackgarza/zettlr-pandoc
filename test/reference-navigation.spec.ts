@@ -150,7 +150,7 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
 
   const footnoteBody = "[^note]: The footnote body clarifies the reduction step.";
   const footnoteBodyFrom = sceneSource.indexOf(footnoteBody);
-  const footnoteBodyRange = { from: footnoteBodyFrom, to: footnoteBodyFrom + footnoteBody.length };
+  const footnoteTextFrom = footnoteBodyFrom + "[^note]: ".length;
 
   before(async function () {
     this.timeout(240000);
@@ -310,8 +310,8 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
       );
       assert.deepEqual(
         modClick.selectionAfter,
-        { anchor: localIdRange.from, head: localIdRange.to },
-        "a same-file Mod-click must select the definition id token in the SAME view",
+        { anchor: localIdRange.from, head: localIdRange.from },
+        "a same-file Mod-click must put the caret at the definition id token in the SAME view",
       );
       assert.equal(
         modClick.invocations.length,
@@ -331,8 +331,8 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
       );
       assert.deepEqual(
         modClick.selectionAfter,
-        { anchor: footnoteBodyRange.from, head: footnoteBodyRange.to },
-        "a footnote Mod-click must select the footnote body",
+        { anchor: footnoteTextFrom, head: footnoteTextFrom },
+        "a footnote Mod-click must put the caret at the text of the footnote",
       );
       assert.equal(modClick.invocations.length, 0, "a footnote jump never leaves the document");
     });

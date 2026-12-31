@@ -96,7 +96,9 @@ describe("The keys of a table cell", function () {
 
   it("goes through the cells of a column and out of the table", async function () {
     await open("one");
-    assert.ok(cellEditor()?.hasFocus);
+    while (cellEditor()?.hasFocus !== true) {
+      await nextFrame();
+    }
     await press("ArrowDown", 40);
     caretIsIn("red", 0);
     await press("ArrowDown", 40);

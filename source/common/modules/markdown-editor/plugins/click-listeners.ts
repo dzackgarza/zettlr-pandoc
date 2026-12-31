@@ -83,7 +83,7 @@ function followLinkAt(view: EditorView, pos: number, side: -1 | 0 | 1): boolean 
   }
 
   // Reference occurrences (supported-family Citation clusters) and footnote
-  // refs (issue #1 Phase 5): a definition in this document is selected, and
+  // refs (issue #1 Phase 5): the caret goes to a definition in this document, and
   // the documents provider opens the document of another one.
   if (followReferenceAt(view, pos)) {
     return true;

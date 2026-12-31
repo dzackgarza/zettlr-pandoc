@@ -97,10 +97,14 @@ import { moveCaretAcrossCells, moveCaretAcrossRows } from "../table-editor/comma
 import { hiddenSpanField } from "../table-editor/subview";
 import { configField } from "../util/configuration";
 import {
+  caretToLineAbove,
+  caretToLineBelow,
   caretToRowAbove,
   caretToRowBelow,
   mainEditorKeybindings,
   pasteAsPlainText,
+  selectToLineAbove,
+  selectToLineBelow,
 } from "./default";
 import { type CustomEditorShortcut } from "./shortcuts";
 
@@ -187,6 +191,10 @@ const commandsOfCell = (): ReadonlyMap<Command | undefined, CellCommand> =>
     // The lines of the cell come first; `acrossRows` leaves the cell after them.
     [caretToRowAbove, () => false],
     [caretToRowBelow, () => false],
+    [caretToLineAbove, () => false],
+    [caretToLineBelow, () => false],
+    [selectToLineAbove, () => false],
+    [selectToLineBelow, () => false],
     [cursorLineUp, acrossRows(cursorLineUp, false)],
     [cursorLineDown, acrossRows(cursorLineDown, true)],
     [selectAll, selectAllCommand],
