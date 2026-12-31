@@ -53,28 +53,45 @@ what it shows. No window holds the state of the whole workspace.
     descriptors ([§24](missing-workspace.md)).
   - The events of the service carry names and paths, no descriptors
     (`source/types/workspace-service/contract.ts`).
-  - The launcher asks for the names, paths and titles of all files
-    (`list-files`) when the author opens a list of files in it. It does not
-    keep that list current; the next opening asks again.
+  - The launcher asks the service for the files that match the typed text
+    (`find-files`, `source/common/util/file-search.ts`) at each letter, and
+    gets the best of them with their count. It opens before any answer, so
+    the letters go into its field, and Enter waits for the answer to the text
+    that is typed. No window has a list of all files, ranks one or draws one.
+    This follows Quick Open of Visual Studio Code (#271). *Proof.*
+    `test/go-to-file.spec.ts`, `test/command-launcher.spec.ts`.
 
 ## 3. Editor transactions
 
 **A transaction works on the changed ranges and the viewport, with the
 syntax tree that exists.** A value of the whole document (the outline, the
 counts, the spelling, the links, the references) comes from the language
-server; the state of the editor holds the last answer.
+server; the state of the editor holds the last answer. **The work of a key
+does not grow with the number of blocks of the document**: a list of all
+top-level blocks is as much a walk of the document as its text is, also when
+each block costs little.
 
 - *Reason.* A transaction runs between the key and the character on the
   screen.
 - *Follows.* The contracts of CodeMirror for its parser (`syntaxTree` can end
   before the document; parsing goes on in the background) and for decorations
   (`RangeSet.map`, `visibleRanges`) (#262), and the block parser of
-  `@lezer/markdown`, which reads forward line by line (#266).
+  `@lezer/markdown`, which reads forward line by line (#266) and takes whole
+  groups of blocks from the tree before the edit (1.8.1, #270).
 - *Held by.*
   - `packages/pandoc-editor/src/language.ts`, the language functions of the
     editor, has no `ensureSyntaxTree` and no `forceParsing`.
     `webpack.renderer.config.js` refuses `@codemirror/language` elsewhere in
     the editor, except in the commands that the author starts.
+  - The syntax tree keeps the blocks in balanced groups. The parser takes a
+    group that an edit did not touch as one node (`FragmentCursor.takeNodes`),
+    so the new tree has the same objects as the old one everywhere but on the
+    path to the edit. Whatever follows the tree goes down that path only: the
+    nested parses (`@lezer/common`), the highlighter
+    (`patches/@lezer%2Fhighlight@1.2.5.patch`), the decorations
+    (`changedBlockRanges`, `util/syntax-tree-reuse.ts`) and the folding of
+    sections. Code that visits the children of the document for a key breaks
+    this, also when it does nothing with them.
   - `incrementalNodeDecorations` decorates again only the blocks that the
     parser made again and the ranges that the source names
     ([Shared Markdown editor](shared-markdown-editor.md)).
@@ -143,8 +160,15 @@ priority says who waits: the author asked for the result, the author edits
 the document, an editor shows it, no one waits. The tasks that no one waits
 for have places of their own, so the author never waits for one of them to
 end: the lint of a long document takes half a minute, and a program that runs is
-not interrupted. A task whose result nobody needs ends. No task is held back
-by a clock of the author's input.
+not interrupted. A task whose result nobody needs ends, also when it runs: the
+work for a document ends when the document closed or left the workspace. No
+task is held back by a clock of the author's input.
+
+**Each external program of the service has a lower priority of the system than
+the app**, and a program that no one waits for the lowest. A bound on the
+number of programs alone leaves the window in which the author types to compete
+with them for each processor. With the priority the window has the processor
+when a key comes, and the programs have the rest of the time.
 
 - *Reason.* A program that starts too early or for an old text takes the
   processor from the author. A guess about when the author pauses is wrong in
@@ -154,13 +178,21 @@ by a clock of the author's input.
   runner of rust-analyzer (a new check ends the old one), the build
   scheduling of LaTeX Workshop (#242, #263), and the background index of
   clangd: it has its own thread pool and priority queue beside the threads of
-  the open files, and a task moves ahead when the author asks for it
+  the open files, those threads run with a low priority of the system
+  (`llvm::ThreadPriority`), and a task moves ahead when the author asks for it
   (`BackgroundQueue::boost` in `clangd/index/Background.h`).
 - *Held by.*
   - `source/workspace-service/process-queue.ts` (`ProcessQueue`, two queues of
     `p-queue`, `PROCESS_PRIORITY`). The author's tasks take at most half of the
     processors, and those of the workspace at most two and half of the workers
-    of `flowmark-server`.
+    of `flowmark-server`. A figure in the view comes first (`inView`), before
+    the figures that the lint of the same document asks for.
+  - `OS_PRIORITY` of the same file and `osPriority` of
+    `packages/external-process`. On Linux the package gives the priority to the
+    session of the program too: the kernel compares nice values only within one
+    session (`autogroup` in sched(7)), and each program leads its own.
+  - `TikzFigures.documentGone`, which the lint calls for a document that
+    closed or left the workspace (#272).
   - The lint has no input for the last key press. The automatic lint of the
     document that the author edits is a request of its editor, after the
     `delay` of `@codemirror/lint`, as in the TypeScript extension of Visual
