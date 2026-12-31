@@ -57,8 +57,11 @@ export default class FSAL extends ProviderContract {
   async shutdown(): Promise<void> {}
 
   /**
-   * Tells the workspace index of a change that this process made. A service
-   * that is down reads the files again when it starts.
+   * Tells the workspace index of a change that this process made. The watcher
+   * of the index is for the changes of other programs: chokidar reports one
+   * change of a path in 50 ms and drops the others, so of two settings that
+   * the author chooses one after the other the index could keep the first. A
+   * service that is down reads the files again when it starts.
    */
   private tellIndex(command: "file-written" | "directory-changed", payload: string): void {
     this.service.invoke("workspace-index", { command, payload }).catch((failure) => {
@@ -197,6 +200,7 @@ export default class FSAL extends ProviderContract {
     settings: Partial<DirDescriptor["settings"]>,
   ): Promise<void> {
     await FSALDir.setSetting(src, settings);
+    this.tellIndex("directory-changed", src.path);
   }
 
   /**
@@ -212,7 +216,9 @@ export default class FSAL extends ProviderContract {
     src: DirDescriptor,
     manifestPath: string,
   ): Promise<FSALDir.QuartoManifestBinding> {
-    return await FSALDir.bindQuartoManifest(src, manifestPath);
+    const binding = await FSALDir.bindQuartoManifest(src, manifestPath);
+    this.tellIndex("directory-changed", src.path);
+    return binding;
   }
 
   /**
@@ -222,6 +228,7 @@ export default class FSAL extends ProviderContract {
    */
   public async unbindQuartoManifest(src: DirDescriptor): Promise<void> {
     await FSALDir.unbindQuartoManifest(src);
+    this.tellIndex("directory-changed", src.path);
   }
 
   /**
@@ -246,6 +253,7 @@ export default class FSAL extends ProviderContract {
     initialProps: Partial<ProjectSettings>,
   ): Promise<void> {
     await FSALDir.makeProject(src, initialProps);
+    this.tellIndex("directory-changed", src.path);
   }
 
   /**
@@ -260,6 +268,7 @@ export default class FSAL extends ProviderContract {
     }
     // Updates the project properties on a directory.
     await FSALDir.updateProjectProperties(src, options);
+    this.tellIndex("directory-changed", src.path);
   }
 
   /**
@@ -269,6 +278,7 @@ export default class FSAL extends ProviderContract {
    */
   public async removeProject(src: DirDescriptor): Promise<void> {
     await FSALDir.removeProject(src);
+    this.tellIndex("directory-changed", src.path);
   }
 
   /**

@@ -74,7 +74,10 @@ describe("A refused attachment open", function () {
     getOutput = app.getOutput;
     page = await findEditorPage(app.browser, this.timeout());
 
-    await page.locator(".cm-content").waitFor({ state: "visible", timeout: this.timeout() });
+    await page
+      .locator(".cm-content")
+      .first()
+      .waitFor({ state: "visible", timeout: this.timeout() });
   });
 
   after(async function () {

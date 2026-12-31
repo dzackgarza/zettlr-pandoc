@@ -362,7 +362,10 @@ describe("saving after accepting a reviewed change", function () {
     );
     assert.ok(running.browser, "The application must be running");
     const page = await findEditorPage(running.browser, this.timeout());
-    await page.locator(".cm-content").waitFor({ state: "visible", timeout: this.timeout() });
+    await page
+      .locator(".cm-content")
+      .first()
+      .waitFor({ state: "visible", timeout: this.timeout() });
 
     const documentId = documentIdOf(await activeClient.get("/v1/documents"));
     const baselineSha256 = readSha256(

@@ -467,7 +467,11 @@ async function mount(): Promise<void> {
   activityApp.mount(activityHost);
 
   const documentTreeStore = useDocumentTreeStore();
-  documentTreeStore.lastLeafActiveFile = { path: SCENE_DOCUMENT_PATH, pinned: false };
+  const sceneFile = { path: SCENE_DOCUMENT_PATH, pinned: false };
+  documentTreeStore.paneData = [
+    { type: "leaf", id: "scene-pane", openFiles: [sceneFile], activeFile: sceneFile },
+  ];
+  documentTreeStore.lastLeafId = "scene-pane";
   const collaborationStore = useDocumentCollaborationStore();
 
   window.annotationsSceneActivityBadgeDiagnostics = () => {

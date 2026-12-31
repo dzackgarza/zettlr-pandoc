@@ -29,7 +29,7 @@ import {
   type LeafNodeJSON,
   type OpenDocument,
 } from "source/types/common/documents";
-import { type Ref, ref, shallowRef } from "vue";
+import { computed, type Ref, ref, shallowRef } from "vue";
 
 const ipcRenderer = window.ipc;
 type DocumentTree = BranchNodeJSON | LeafNodeJSON;
@@ -150,7 +150,15 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
   const diskStates = ref<Record<string, DiskState>>({});
 
   const lastLeafId = ref<undefined | string>(undefined);
-  const lastLeafActiveFile = ref<OpenDocument | undefined>(undefined);
+  /**
+   * The document that the pane shows which has or last had the keyboard. A
+   * window shows documents before one of its panes gets the keyboard, so this
+   * follows the panes and waits for no focus, as the active editor of VS Code
+   * is the one of its active group.
+   */
+  const lastLeafActiveFile = computed<OpenDocument | undefined>(
+    () => paneData.value.find(({ id }) => id === lastLeafId.value)?.activeFile ?? undefined,
+  );
   const pendingRangeNavigation = ref<{ leafId: string; filePath: string; range: SourceRange }>();
 
   /**
@@ -178,11 +186,9 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
   function followActivePane(leaf: LeafNodeJSON, filePath: string | undefined): void {
     lastLeafId.value = leaf.id;
     if (leaf.activeFile !== null && filePath !== undefined) {
-      lastLeafActiveFile.value = leaf.activeFile;
       // If applicable, uncollapse the parent directory(s).
       maybeUncollapseDirectories(leaf.activeFile.path);
     } else {
-      lastLeafActiveFile.value = undefined;
       // The editor that published these values closed: no document is active,
       // so the window shows none.
       windowStateStore.activeDocumentInfo = undefined;
@@ -248,6 +254,9 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
         payload: { windowId },
       });
       recoverState(paneStructure, paneData, lastLeafId, panes);
+      if (lastLeafActiveFile.value !== undefined) {
+        maybeUncollapseDirectories(lastLeafActiveFile.value.path);
+      }
     }
   };
   const readModifiedDocuments = async (): Promise<void> => {

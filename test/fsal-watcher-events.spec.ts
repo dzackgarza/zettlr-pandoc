@@ -308,6 +308,25 @@ describe("FSAL watcher events with the file filters on", function () {
     );
   });
 
+  it("publishes the last of the settings that the author chooses one after the other", async function () {
+    for (const projectFilter of ["included", "omitted", "all", "omitted"] as const) {
+      const folder = await booted.fsal.getAnyDirectoryDescriptor(chapter);
+      await booted.fsal.setDirectorySetting(folder, {
+        explorer: { ...folder.settings.explorer, projectFilter },
+      });
+    }
+    // The time for each event of the writes.
+    await sleep(1_000);
+
+    const last = published
+      .flatMap((payload) => ("descriptor" in payload ? [payload.descriptor] : []))
+      .findLast((descriptor) => descriptor.path === chapter);
+    assert.equal(
+      last?.type === "directory" ? last.settings.explorer.projectFilter : undefined,
+      "omitted",
+    );
+  });
+
   it("keeps a folder whose content the filesystem refuses, with the cause, and lists its files again", async function () {
     const untilIndexed = async (holds: () => Promise<boolean>, what: string): Promise<void> => {
       const deadline = Date.now() + 20_000;

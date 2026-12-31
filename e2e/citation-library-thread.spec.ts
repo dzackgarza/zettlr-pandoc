@@ -172,7 +172,10 @@ describe("packaged app: a citation library is read on a thread of its own", func
     );
     page = await findEditorPage(browser, this.timeout());
     observeRenderer(page, rendererEvents);
-    await page.locator(".cm-content").waitFor({ state: "visible", timeout: this.timeout() });
+    await page
+      .locator(".cm-content")
+      .first()
+      .waitFor({ state: "visible", timeout: this.timeout() });
     agent = agentClient(await readAgentApiPort(fixture.configDirectory, 60_000));
   });
 

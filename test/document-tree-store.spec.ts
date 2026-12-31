@@ -254,6 +254,15 @@ describe("The panes and the modified documents of a window", function () {
     assert.deepEqual(plain(store.modifiedDocuments), []);
   });
 
+  it("name the document that a new window shows before a pane has the keyboard", async function () {
+    const filePath = write("restored.md");
+    await open(filePath);
+    setActivePinia(createPinia());
+    newMessages(); // The messages of a time without this window
+    await startStore();
+    assert.equal(store.lastLeafActiveFile?.path, filePath);
+  });
+
   it("apply the messages that arrive before the first answer after it", async function () {
     const filePath = write("early.md");
     let answer = (): void => {};

@@ -213,8 +213,8 @@ async function statusBarCountsErrors(page: Page, errors: number): Promise<void> 
       Number(match[0]),
     );
   const deadline = Date.now() + 10_000;
-  // The item shows the counts of info, warning and error, in this order.
-  while ((await counts())[2] !== errors) {
+  // The item shows the counts of error, warning and info, in this order.
+  while ((await counts())[0] !== errors) {
     assert.ok(
       Date.now() < deadline,
       `the status bar counts ${String(await counts())}, not ${errors} errors`,

@@ -172,6 +172,11 @@ export class WorkspaceIndex implements ServiceProvider {
   private readonly pendingEvents: IndexEvent[] = [];
   /** The pending events that come from an index and not from a change of the files */
   private readonly pendingIndexEvents = new Set<IndexEvent>();
+  /**
+   * The directories that are read again, and whether each one can have changed
+   * since its read began
+   */
+  private readonly directoryReads = new Map<string, boolean>();
   /** Whether a pending event is of a directory that is or was a Project */
   private projectsChanged = false;
   private readonly publishPendingEvents = _.throttle(
@@ -654,7 +659,7 @@ export class WorkspaceIndex implements ServiceProvider {
 
     // The watcher reports a folder whose content the filesystem refuses as
     // removed. The folder is still there: its descriptor names the cause.
-    if (event === "unlinkDir" && this.isStillDirectory(absPath)) {
+    if ((event === "unlinkDir" || event === "change") && this.isStillDirectory(absPath)) {
       this.publishDirectory(absPath);
       return;
     }
@@ -751,8 +756,17 @@ export class WorkspaceIndex implements ServiceProvider {
     }
   }
 
-  /** Publishes a listed directory again after a change of a file that describes it. */
+  /**
+   * Publishes a listed directory again after a change of a file that describes
+   * it. One read of a directory runs at a time and a change during it causes
+   * another one, so the last descriptor that is published is of the files as
+   * they are now.
+   */
   private publishDirectory(directory: string): void {
+    if (this.directoryReads.has(directory)) {
+      this.directoryReads.set(directory, true);
+      return;
+    }
     if (!this.isListed(directory, true)) {
       return;
     }
@@ -760,7 +774,15 @@ export class WorkspaceIndex implements ServiceProvider {
     if (!this.isDir(directory)) {
       return;
     }
+    this.directoryReads.set(directory, false);
     this.getAnyDirectoryDescriptor(directory)
+      .finally(() => {
+        const isOutdated = this.directoryReads.get(directory) === true;
+        this.directoryReads.delete(directory);
+        if (isOutdated) {
+          this.publishDirectory(directory);
+        }
+      })
       .then((descriptor) => {
         this.publishEvent({ event: "change", descriptor });
       })

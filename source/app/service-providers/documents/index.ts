@@ -2551,14 +2551,7 @@ current contents from the editor somewhere else, and restart the application.`,
     }
 
     // If windowId is not provided, then use the last focused window
-    if (windowId === undefined) {
-      const mainWindow: BrowserWindow | undefined = this._app.windows.getFirstMainWindow();
-      const key =
-        mainWindow !== undefined ? this._app.windows.getMainWindowKey(mainWindow) : undefined;
-      if (key !== undefined) {
-        windowId = key;
-      }
-    }
+    windowId ??= this._firstMainWindowId();
 
     if (windowId === undefined) {
       this._app.log.warning(`Could not open file ${filePath}: windowId was undefined.`);
@@ -4520,6 +4513,12 @@ current contents from the editor somewhere else, and restart the application.`,
     return { ok: true };
   }
 
+  /** The id of the main window that has or last had the focus, if one is open. */
+  private _firstMainWindowId(): string | undefined {
+    const mainWindow = this._app.windows.getFirstMainWindow();
+    return mainWindow === undefined ? undefined : this._app.windows.getMainWindowKey(mainWindow);
+  }
+
   private _updateFocusLeaf(windowId: string, leafId: string): void {
     if (this._windows[windowId].findLeaf(leafId) === undefined) {
       return; // The leaf closed while the window told of its focus
@@ -5117,8 +5116,9 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /**
-   * Resolve the currently focused view.
-   * Returns the viewId, windowId, leafId, and documentId of the active pane.
+   * The view that has or last had the keyboard. Before a pane had it, and
+   * after that pane closed, it is the first pane of the first main window, as
+   * in the window itself (`recoverState` of the document tree store).
    */
   public getFocusedView():
     | {
@@ -5128,17 +5128,25 @@ current contents from the editor somewhere else, and restart the application.`,
         documentId: string | undefined;
       }
     | undefined {
-    if (this._lastEditor.windowId === undefined || this._lastEditor.leafId === undefined) {
+    const { windowId: lastWindowId, leafId: lastLeafId } = this._lastEditor;
+    const windowId =
+      lastWindowId !== undefined && lastWindowId in this._windows
+        ? lastWindowId
+        : this._firstMainWindowId();
+    if (windowId === undefined || !(windowId in this._windows)) {
       return undefined;
     }
-    const activePath = this.getActiveFile(this._lastEditor.leafId);
+    const tree = this._windows[windowId];
+    const leaf =
+      (lastLeafId === undefined ? undefined : tree.findLeaf(lastLeafId)) ?? tree.getAllLeafs()[0];
+    const activePath = leaf === undefined ? undefined : this.getActiveFile(leaf.id);
     if (activePath === undefined) {
       return undefined;
     }
     return {
-      viewId: `view-${this._lastEditor.windowId}-${this._lastEditor.leafId}`,
-      windowId: this._lastEditor.windowId,
-      leafId: this._lastEditor.leafId,
+      viewId: `view-${windowId}-${leaf.id}`,
+      windowId,
+      leafId: leaf.id,
       documentId: this.getDocumentId(activePath),
     };
   }
