@@ -134,6 +134,21 @@ each block costs little.
     div. For the same reason the model of a div (`pandoc-div-model.ts`) reads
     its first nodes and its last one, not all that it holds. *Proof.*
     `test/incremental-block-reuse.spec.ts` (#270).
+  - A key gives the parser a slice of time, and a held key may start the next
+    parse before the last one has ended. What the parser did in a slice stays:
+    the next parse takes it over. A key that takes out the closing fence of a
+    div has the most to parse, because all that follows is then in the div.
+    Two things kept the result of a slice from the next one. The languages in a
+    document (YAML, formulas, TikZ, code, HTML) were found by one `parseMixed`
+    each, one around the other, and a `parseMixed` has no result until the parse
+    inside it is through all of the text; so one `parseMixed` now asks for all
+    of them (`nest` of `MarkdownConfig`, in `vendor/lezer-markdown-pandoc`), and
+    an extension that brings a language adds a function there, not a `wrap`. And
+    a parse that was stopped among the blocks, before it looked for languages,
+    said that it had come nowhere, so the next one looked for the languages from
+    the start of the document again; now it says how far it took over the tree
+    before (`patches/@lezer%2Fcommon@1.5.7.patch`). *Proof.*
+    `test/parse-that-is-stopped.spec.ts` (#270).
   - `incrementalNodeDecorations` decorates again only the blocks that the
     parser made again and the ranges that the source names
     ([Shared Markdown editor](shared-markdown-editor.md)).

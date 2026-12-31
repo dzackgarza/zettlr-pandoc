@@ -1,5 +1,5 @@
 import {Tree, TreeBuffer, NodeType, NodeProp, NodePropSource, TreeFragment, NodeSet, TreeCursor,
-        Input, Parser, PartialParse, SyntaxNode, ParseWrapper, IterMode} from "@lezer/common"
+        Input, Parser, PartialParse, SyntaxNode, ParseWrapper, parseMixed, IterMode} from "@lezer/common"
 import {styleTags, tags as t, Tag} from "@lezer/highlight"
 import {Lookahead} from "./pandoc/input-lines"
 
@@ -1279,7 +1279,18 @@ export interface MarkdownConfig {
   /// Add a parse wrapper (such as a [mixed-language
   /// parser](#common.parseMixed)) to this parser.
   wrap?: ParseWrapper
+  /// Languages nested in nodes of this parser. All of them, from all extensions,
+  /// are found by one [mixed-language parse](#common.parseMixed), which asks
+  /// each function in turn and takes the first answer. A `parseMixed` for each
+  /// language, passed as `wrap`, would put one mixed parse in another. The outer
+  /// one has no result until the inner one has gone through all of its text, so
+  /// a parse that is interrupted loses what it did.
+  nest?: readonly NestedLanguage[]
 }
+
+/// Says which language is nested in a node, or `null` for none, like the
+/// argument of [`parseMixed`](#common.parseMixed).
+export type NestedLanguage = Parameters<typeof parseMixed>[0]
 
 /// To make it possible to group extensions together into bigger
 /// extensions (such as the [Github-flavored Markdown](#GFM)
@@ -1291,6 +1302,9 @@ export type MarkdownExtension = MarkdownConfig | readonly MarkdownExtension[]
 export class MarkdownParser extends Parser {
   /// @internal
   nodeTypes: {[name: string]: number} = Object.create(null)
+
+  /// @internal
+  readonly wrapNested: ParseWrapper | null
 
   /// @internal
   constructor(
@@ -1318,14 +1332,24 @@ export class MarkdownParser extends Parser {
     /// @internal
     readonly pandocParagraphContinuation: boolean,
     /// @internal
-    readonly wrappers: readonly ParseWrapper[]
+    readonly wrappers: readonly ParseWrapper[],
+    /// @internal
+    readonly nested: readonly NestedLanguage[]
   ) {
     super()
     for (let t of nodeSet.types) this.nodeTypes[t.name] = t.id
+    this.wrapNested = !nested.length ? null : parseMixed((node, input) => {
+      for (let nest of nested) {
+        let found = nest(node, input)
+        if (found) return found
+      }
+      return null
+    })
   }
 
   createParse(input: Input, fragments: readonly TreeFragment[], ranges: readonly {from: number, to: number}[]): PartialParse {
     let parse: PartialParse = new BlockContext(this, input, fragments, ranges)
+    if (this.wrapNested) parse = this.wrapNested(parse, input, fragments, ranges)
     for (let w of this.wrappers) parse = w(parse, input, fragments, ranges)
     return parse
   }
@@ -1341,7 +1365,7 @@ export class MarkdownParser extends Parser {
         referenceLabelBlockers = this.referenceLabelBlockers.slice(),
         lazyBlockquotes = this.lazyBlockquotes || config.lazyBlockquotes === true,
         pandocParagraphContinuation = this.pandocParagraphContinuation || config.pandocParagraphContinuation === true,
-        wrappers = this.wrappers
+        wrappers = this.wrappers, nested = this.nested
 
     if (nonEmpty(config.defineNodes)) {
       skipContextMarkup = Object.assign({}, skipContextMarkup)
@@ -1419,12 +1443,13 @@ export class MarkdownParser extends Parser {
     }
 
     if (config.wrap) wrappers = wrappers.concat(config.wrap)
+    if (nonEmpty(config.nest)) nested = nested.concat(config.nest)
 
     return new MarkdownParser(nodeSet,
                               blockParsers, leafBlockParsers, blockNames,
                               endLeafBlock, skipContextMarkup,
                               inlineParsers, inlineNames, referenceLabelBlockers,
-                              lazyBlockquotes, pandocParagraphContinuation, wrappers)
+                              lazyBlockquotes, pandocParagraphContinuation, wrappers, nested)
   }
 
   /// @internal
@@ -1487,6 +1512,7 @@ function resolveConfig(spec: MarkdownExtension): MarkdownConfig | null {
     pandocParagraphContinuation:
       conf.pandocParagraphContinuation === true || rest.pandocParagraphContinuation === true,
     remove: conc(conf.remove, rest.remove),
+    nest: conc(conf.nest, rest.nest),
     wrap: !wrapA ? wrapB : !wrapB ? wrapA :
       (inner, input, fragments, ranges) => wrapA!(wrapB!(inner, input, fragments, ranges), input, fragments, ranges)
   }
@@ -2330,5 +2356,6 @@ export const parser = new MarkdownParser(
   [],
   false,
   false,
+  [],
   []
 )

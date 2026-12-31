@@ -1,0 +1,40 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 87ec8c59406a9968ffb9b042de0c40a84e5b571b..1d7163eb9a44ab5545597fe57784c8566fee13ef 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -1891,8 +1891,13 @@ class MixedParse {
+         return null;
+     }
+     get parsedPos() {
+-        if (this.baseParse)
+-            return 0;
++        if (this.baseParse) {
++            // No nested region was looked for yet, but none has to be in what
++            // the base parse takes over from the parse before.
++            let start = this.ranges[0].from, first = this.fragments.length ? this.fragments[0] : null;
++            return !first || first.from > start ? start
++                : Math.max(start, Math.min(this.baseParse.parsedPos, fragEnd(first)));
++        }
+         let pos = this.input.length;
+         if (this.scan) {
+             // Everything before the walk's position has been looked at, except
+diff --git a/dist/index.js b/dist/index.js
+index 17ab5268e8b28581d74d51ac73fa50e1e1b0f014..358e2153fea9efb75b764f118c53f096d9d632ea 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1889,8 +1889,13 @@ class MixedParse {
+         return null;
+     }
+     get parsedPos() {
+-        if (this.baseParse)
+-            return 0;
++        if (this.baseParse) {
++            // No nested region was looked for yet, but none has to be in what
++            // the base parse takes over from the parse before.
++            let start = this.ranges[0].from, first = this.fragments.length ? this.fragments[0] : null;
++            return !first || first.from > start ? start
++                : Math.max(start, Math.min(this.baseParse.parsedPos, fragEnd(first)));
++        }
+         let pos = this.input.length;
+         if (this.scan) {
+             // Everything before the walk's position has been looked at, except

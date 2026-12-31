@@ -5,7 +5,7 @@
 
 import { strict as assert } from "node:assert";
 import { toggleComment } from "@codemirror/commands";
-import { forceParsing, syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, forceParsing, syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
@@ -28,7 +28,11 @@ function syntaxNodeNames(state: EditorState): Set<string> {
 }
 
 function stateFor(doc: string): EditorState {
-  return EditorState.create({ doc, extensions: [markdownParser()] });
+  // A new state has what the parser did in one slice of time, which on a busy
+  // machine is not all of the text.
+  const state = EditorState.create({ doc, extensions: [markdownParser()] });
+  assert.ok(ensureSyntaxTree(state, doc.length, 60_000));
+  return state.update({}).state;
 }
 
 describe("TikZ grammar integration", function () {

@@ -345,18 +345,7 @@ export default function markdownParser(config?: MarkdownParserConfig): LanguageS
       }),
       {
         props: [customFoldNodeProp, pandocStyleProps],
-        wrap: (inner, input, fragments, ranges) =>
-          yamlCodeParse()(
-            mathCodeParse()(
-              rawLatexLanguageParse()(inner, input, fragments, ranges),
-              input,
-              fragments,
-              ranges,
-            ),
-            input,
-            fragments,
-            ranges,
-          ),
+        nest: [yamlCodeParse, mathCodeParse, rawLatexLanguageParse],
         // These are application syntax, not Pandoc Markdown. They intentionally
         // remain as thin extensions on top of the fork-owned dialect.
         parseInline: [zknTagParser, highlightParser],

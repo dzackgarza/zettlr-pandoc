@@ -1,4 +1,4 @@
-import { Input, PartialParse, Tree, NodeType, NodePropSource, ParseWrapper, Parser, NodeSet, TreeFragment } from '@lezer/common';
+import { Input, PartialParse, Tree, NodeType, NodePropSource, ParseWrapper, parseMixed, Parser, NodeSet, TreeFragment } from '@lezer/common';
 import { Tag } from '@lezer/highlight';
 import { InlineParser as InlineParser$1 } from './markdown';
 
@@ -459,7 +459,21 @@ interface MarkdownConfig {
     parser](#common.parseMixed)) to this parser.
     */
     wrap?: ParseWrapper;
+    /**
+    Languages nested in nodes of this parser. All of them, from all extensions,
+    are found by one [mixed-language parse](#common.parseMixed), which asks
+    each function in turn and takes the first answer. A `parseMixed` for each
+    language, passed as `wrap`, would put one mixed parse in another. The outer
+    one has no result until the inner one has gone through all of its text, so
+    a parse that is interrupted loses what it did.
+    */
+    nest?: readonly NestedLanguage[];
 }
+/**
+Says which language is nested in a node, or `null` for none, like the
+argument of [`parseMixed`](#common.parseMixed).
+*/
+type NestedLanguage = Parameters<typeof parseMixed>[0];
 /**
 To make it possible to group extensions together into bigger
 extensions (such as the [Github-flavored Markdown](#GFM)
@@ -1066,4 +1080,4 @@ declare const Emoji: MarkdownConfig;
 declare function Pandoc(options?: PandocMarkdownOptions): MarkdownExtension;
 declare function createPandocParser(options?: PandocMarkdownOptions): MarkdownParser;
 
-export { Autolink, BlockContext, BlockParser, NODES as CITATION_NODES, CSL_LOCATOR_TERM, Citation, CiteItem, DelimiterType, Element, Emoji, GFM, InlineContext, InlineParser, LeafBlock, LeafBlockParser, Line, MarkdownConfig, MarkdownExtension, MarkdownParser, NodeSpec, Pandoc, PandocAttributeListScan, PandocAttributeToken, PandocFencedDivOpeningScan, PandocLatexMathEnvironment, PandocMarkdownOptions, PandocSyntaxScan, RawBlockSyntaxNode, Strikethrough, Subscript, Superscript, Table, TaskList, ZknLinkParserConfig, citationParser, createPandocParser, pandocLatexMathEnvironmentAtStart, parseCitationLocator, parseCitationSuffix, parseCode, parser, rawBlockLineRangesFromNode, rawBlockSourceFromNode, rawLatexBlockEndAtStart, rawLatexBlockSequenceEndAtStart, rawLatexBlockStartsAt, rawLatexEnvironmentAtStart, rawLatexEnvironmentEnd, rawLatexInlineEndAtStart, scanPandocAttributeList, scanPandocFencedDivOpening };
+export { Autolink, BlockContext, BlockParser, NODES as CITATION_NODES, CSL_LOCATOR_TERM, Citation, CiteItem, DelimiterType, Element, Emoji, GFM, InlineContext, InlineParser, LeafBlock, LeafBlockParser, Line, MarkdownConfig, MarkdownExtension, MarkdownParser, NestedLanguage, NodeSpec, Pandoc, PandocAttributeListScan, PandocAttributeToken, PandocFencedDivOpeningScan, PandocLatexMathEnvironment, PandocMarkdownOptions, PandocSyntaxScan, RawBlockSyntaxNode, Strikethrough, Subscript, Superscript, Table, TaskList, ZknLinkParserConfig, citationParser, createPandocParser, pandocLatexMathEnvironmentAtStart, parseCitationLocator, parseCitationSuffix, parseCode, parser, rawBlockLineRangesFromNode, rawBlockSourceFromNode, rawLatexBlockEndAtStart, rawLatexBlockSequenceEndAtStart, rawLatexBlockStartsAt, rawLatexEnvironmentAtStart, rawLatexEnvironmentEnd, rawLatexInlineEndAtStart, scanPandocAttributeList, scanPandocFencedDivOpening };

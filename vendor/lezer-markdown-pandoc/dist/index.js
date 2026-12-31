@@ -1,4 +1,4 @@
-import { NodeType, NodeProp, NodeSet, Tree, Parser, IterMode, parseMixed } from '@lezer/common';
+import { NodeType, NodeProp, NodeSet, Tree, Parser, parseMixed, IterMode } from '@lezer/common';
 import { styleTags, tags, Tag } from '@lezer/highlight';
 import { decodeHTMLStrict } from 'entities';
 
@@ -1379,7 +1379,11 @@ class MarkdownParser extends Parser {
     /**
     @internal
     */
-    wrappers) {
+    wrappers, 
+    /**
+    @internal
+    */
+    nested) {
         super();
         this.nodeSet = nodeSet;
         this.blockParsers = blockParsers;
@@ -1393,15 +1397,26 @@ class MarkdownParser extends Parser {
         this.lazyBlockquotes = lazyBlockquotes;
         this.pandocParagraphContinuation = pandocParagraphContinuation;
         this.wrappers = wrappers;
+        this.nested = nested;
         /**
         @internal
         */
         this.nodeTypes = Object.create(null);
         for (let t of nodeSet.types)
             this.nodeTypes[t.name] = t.id;
+        this.wrapNested = !nested.length ? null : parseMixed((node, input) => {
+            for (let nest of nested) {
+                let found = nest(node, input);
+                if (found)
+                    return found;
+            }
+            return null;
+        });
     }
     createParse(input, fragments, ranges) {
         let parse = new BlockContext(this, input, fragments, ranges);
+        if (this.wrapNested)
+            parse = this.wrapNested(parse, input, fragments, ranges);
         for (let w of this.wrappers)
             parse = w(parse, input, fragments, ranges);
         return parse;
@@ -1414,7 +1429,7 @@ class MarkdownParser extends Parser {
         if (!config)
             return this;
         let { nodeSet, skipContextMarkup } = this;
-        let blockParsers = this.blockParsers.slice(), leafBlockParsers = this.leafBlockParsers.slice(), blockNames = this.blockNames.slice(), inlineParsers = this.inlineParsers.slice(), inlineNames = this.inlineNames.slice(), endLeafBlock = this.endLeafBlock.slice(), referenceLabelBlockers = this.referenceLabelBlockers.slice(), lazyBlockquotes = this.lazyBlockquotes || config.lazyBlockquotes === true, pandocParagraphContinuation = this.pandocParagraphContinuation || config.pandocParagraphContinuation === true, wrappers = this.wrappers;
+        let blockParsers = this.blockParsers.slice(), leafBlockParsers = this.leafBlockParsers.slice(), blockNames = this.blockNames.slice(), inlineParsers = this.inlineParsers.slice(), inlineNames = this.inlineNames.slice(), endLeafBlock = this.endLeafBlock.slice(), referenceLabelBlockers = this.referenceLabelBlockers.slice(), lazyBlockquotes = this.lazyBlockquotes || config.lazyBlockquotes === true, pandocParagraphContinuation = this.pandocParagraphContinuation || config.pandocParagraphContinuation === true, wrappers = this.wrappers, nested = this.nested;
         if (nonEmpty(config.defineNodes)) {
             skipContextMarkup = Object.assign({}, skipContextMarkup);
             let nodeTypes = nodeSet.types.slice(), styles;
@@ -1499,7 +1514,9 @@ class MarkdownParser extends Parser {
         }
         if (config.wrap)
             wrappers = wrappers.concat(config.wrap);
-        return new MarkdownParser(nodeSet, blockParsers, leafBlockParsers, blockNames, endLeafBlock, skipContextMarkup, inlineParsers, inlineNames, referenceLabelBlockers, lazyBlockquotes, pandocParagraphContinuation, wrappers);
+        if (nonEmpty(config.nest))
+            nested = nested.concat(config.nest);
+        return new MarkdownParser(nodeSet, blockParsers, leafBlockParsers, blockNames, endLeafBlock, skipContextMarkup, inlineParsers, inlineNames, referenceLabelBlockers, lazyBlockquotes, pandocParagraphContinuation, wrappers, nested);
     }
     /**
     @internal
@@ -1573,6 +1590,7 @@ function resolveConfig(spec) {
         lazyBlockquotes: conf.lazyBlockquotes === true || rest.lazyBlockquotes === true,
         pandocParagraphContinuation: conf.pandocParagraphContinuation === true || rest.pandocParagraphContinuation === true,
         remove: conc(conf.remove, rest.remove),
+        nest: conc(conf.nest, rest.nest),
         wrap: !wrapA ? wrapB : !wrapB ? wrapA :
             (inner, input, fragments, ranges) => wrapA(wrapB(inner, input, fragments, ranges), input, fragments, ranges)
     };
@@ -2480,7 +2498,7 @@ const markdownHighlighting = styleTags({
 /**
 The default CommonMark parser.
 */
-const parser = new MarkdownParser(new NodeSet(nodeTypes).extend(markdownHighlighting), Object.keys(DefaultBlockParsers).map(n => DefaultBlockParsers[n]), Object.keys(DefaultBlockParsers).map(n => DefaultLeafBlocks[n]), Object.keys(DefaultBlockParsers), DefaultEndLeaf, DefaultSkipMarkup, Object.keys(DefaultInline).map(n => DefaultInline[n]), Object.keys(DefaultInline), [], false, false, []);
+const parser = new MarkdownParser(new NodeSet(nodeTypes).extend(markdownHighlighting), Object.keys(DefaultBlockParsers).map(n => DefaultBlockParsers[n]), Object.keys(DefaultBlockParsers).map(n => DefaultLeafBlocks[n]), Object.keys(DefaultBlockParsers), DefaultEndLeaf, DefaultSkipMarkup, Object.keys(DefaultInline).map(n => DefaultInline[n]), Object.keys(DefaultInline), [], false, false, [], []);
 
 const StrikethroughDelim = { resolve: "Strikethrough", mark: "StrikethroughMark" };
 /**
@@ -7376,7 +7394,7 @@ blocks and/or embedded HTML.
 */
 function parseCode(config) {
     let { codeParser, htmlParser } = config;
-    let wrap = parseMixed((node, input) => {
+    let nest = (node, input) => {
         let id = node.type.id;
         if (codeParser && (id == Type.CodeBlock || id == Type.FencedCode)) {
             let info = "";
@@ -7393,8 +7411,8 @@ function parseCode(config) {
             return { parser: htmlParser, overlay: leftOverSpace(node.node, node.from, node.to) };
         }
         return null;
-    });
-    return { wrap };
+    };
+    return { nest: [nest] };
 }
 
 /**

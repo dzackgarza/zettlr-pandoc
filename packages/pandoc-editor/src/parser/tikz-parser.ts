@@ -16,8 +16,7 @@
  */
 
 import { stex } from "@codemirror/legacy-modes/mode/stex";
-import { type ParseWrapper, parseMixed } from "@lezer/common";
-import { rawLatexEnvironmentAtStart } from "@lezer/markdown";
+import { type NestedLanguage, rawLatexEnvironmentAtStart } from "@lezer/markdown";
 import { tikzLanguage } from "@tikz-editor/lang-tikz";
 import { StreamLanguage, type StreamParser, type StringStream } from "../language";
 
@@ -142,22 +141,20 @@ const rawTexLanguage = StreamLanguage.define(stex);
 
 /**
  * Mount language support into a structurally recognized raw LaTeX block.
- * The block parser owns extent; this wrapper owns only syntax highlighting.
+ * The block parser owns extent; this function owns only syntax highlighting.
  */
-export function rawLatexLanguageParse(): ParseWrapper {
-  return parseMixed((node, input) => {
-    if (node.type.name !== "RawBlock") {
-      return null;
-    }
-    const environment = rawLatexEnvironmentAtStart(input.read(node.from, node.to));
-    if (environment === null) {
-      return null;
-    }
-    const language =
-      RAW_TIKZ_ENVIRONMENTS.get(environment as "tikzpicture" | "tikzcd") ?? rawTexLanguage;
-    return {
-      parser: language.parser,
-      overlay: (child) => child.type.name === "RawBlockContent",
-    };
-  });
-}
+export const rawLatexLanguageParse: NestedLanguage = (node, input) => {
+  if (node.type.name !== "RawBlock") {
+    return null;
+  }
+  const environment = rawLatexEnvironmentAtStart(input.read(node.from, node.to));
+  if (environment === null) {
+    return null;
+  }
+  const language =
+    RAW_TIKZ_ENVIRONMENTS.get(environment as "tikzpicture" | "tikzcd") ?? rawTexLanguage;
+  return {
+    parser: language.parser,
+    overlay: (child) => child.type.name === "RawBlockContent",
+  };
+};

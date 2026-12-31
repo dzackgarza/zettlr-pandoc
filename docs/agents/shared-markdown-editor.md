@@ -348,6 +348,14 @@ one transaction and two editor states alive for each typed character. A
 version update of the package must keep the patch until the package has the
 change.
 
+**`@lezer/common` is patched** (`patches/@lezer%2Fcommon@1.5.7.patch`): a
+mixed-language parse that is stopped during its base parse names the end of what
+the base parse takes over from the tree before (`parsedPos`), not 0. Without the
+patch the tree that it leaves has no nested language that a later parse can take
+over, and the next key looks for the languages from the start of the document.
+A version update of the package must keep the patch until the package has the
+change.
+
 **`@lezer/highlight` is patched** (`patches/@lezer%2Fhighlight@1.2.5.patch`):
 the highlighter goes into the groups of blocks that the tree keeps
 (`IterMode.IncludeAnonymous`) and passes over a group outside of its range.

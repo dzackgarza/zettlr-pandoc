@@ -4,14 +4,13 @@
  */
 
 import { yaml } from "@codemirror/lang-yaml";
-import { type ParseWrapper, parseMixed } from "@lezer/common";
+import type { NestedLanguage } from "@lezer/markdown";
 
-export function yamlCodeParse(): ParseWrapper {
-  const parser = yaml().language.parser;
-  return parseMixed((node) => {
-    if (node.type.name !== "YAMLFrontmatter") {
-      return null;
-    }
-    return { parser, overlay: (child) => child.type.name === "CodeText" };
-  });
-}
+const yamlParser = yaml().language.parser;
+
+export const yamlCodeParse: NestedLanguage = (node) => {
+  if (node.type.name !== "YAMLFrontmatter") {
+    return null;
+  }
+  return { parser: yamlParser, overlay: (child) => child.type.name === "CodeText" };
+};

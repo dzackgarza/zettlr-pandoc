@@ -1,5 +1,5 @@
-import {SyntaxNode, Parser, Input, parseMixed, SyntaxNodeRef} from "@lezer/common"
-import {Type, MarkdownExtension} from "./markdown"
+import {SyntaxNode, Parser} from "@lezer/common"
+import {Type, MarkdownExtension, NestedLanguage} from "./markdown"
 
 function leftOverSpace(node: SyntaxNode, from: number, to: number) {
   let ranges = []
@@ -26,7 +26,7 @@ export function parseCode(config: {
   htmlParser?: Parser,
 }): MarkdownExtension {
   let {codeParser, htmlParser} = config
-  let wrap = parseMixed((node: SyntaxNodeRef, input: Input) => {
+  let nest: NestedLanguage = (node, input) => {
     let id = node.type.id
     if (codeParser && (id == Type.CodeBlock || id == Type.FencedCode)) {
       let info = ""
@@ -41,6 +41,6 @@ export function parseCode(config: {
       return {parser: htmlParser, overlay: leftOverSpace(node.node, node.from, node.to)}
     }
     return null
-  })
-  return {wrap}
+  }
+  return {nest: [nest]}
 }

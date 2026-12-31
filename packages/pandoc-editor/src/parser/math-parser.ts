@@ -7,27 +7,25 @@
  */
 
 import { stexMath } from "@codemirror/legacy-modes/mode/stex";
-import { type ParseWrapper, parseMixed } from "@lezer/common";
+import type { NestedLanguage } from "@lezer/markdown";
 import { StreamLanguage } from "../language";
 import { mathDisplayForOpen } from "../util/math-delimiters";
 
 const stexParser = StreamLanguage.define(stexMath).parser;
 
-export function mathCodeParse(): ParseWrapper {
-  return parseMixed((node, input) => {
-    if (node.type.name !== "InlineCode" && node.type.name !== "FencedCode") {
-      return null;
-    }
-    const mark = node.node.getChild("CodeMark");
-    if (mark === null) {
-      return null;
-    }
-    if (mathDisplayForOpen(input.read(mark.from, mark.to)) === null) {
-      return null;
-    }
-    return {
-      parser: stexParser,
-      overlay: (child) => child.type.name === "CodeText",
-    };
-  });
-}
+export const mathCodeParse: NestedLanguage = (node, input) => {
+  if (node.type.name !== "InlineCode" && node.type.name !== "FencedCode") {
+    return null;
+  }
+  const mark = node.node.getChild("CodeMark");
+  if (mark === null) {
+    return null;
+  }
+  if (mathDisplayForOpen(input.read(mark.from, mark.to)) === null) {
+    return null;
+  }
+  return {
+    parser: stexParser,
+    overlay: (child) => child.type.name === "CodeText",
+  };
+};
