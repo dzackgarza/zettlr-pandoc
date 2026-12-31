@@ -11,7 +11,7 @@ import { describeProbe, probeTool } from "@dzack/external-process/probe-tool";
 
 | Module        | Content                                                                                                                                               |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `run-process` | `runProcess`: one run of a program and its outcome. `describeOutcome`, `requireExit` and `requireSuccess` turn an outcome into a cause or a value. |
+| `run-process` | `runProcess`: one run of a program and its outcome. `describeOutcome`, `requireExit` and `requireSuccess` turn an outcome into a cause or a value. `startProcess`: a program that runs until it is stopped. |
 | `probe-tool`  | `probeTool`: whether a tool answers `<tool> --version` on a PATH. `describeProbe` names why a tool was not found.                                    |
 
 ## A run
@@ -37,6 +37,16 @@ argument.
   `not-started`. A program that does not start names its cause: `absent`,
   `not-executable`, `no-working-directory`, or `failed` with the errno. The
   promise rejects only for an abort and for a fault of the function.
+
+## A server
+
+`startProcess` starts a program that keeps running, such as a language
+server, in a process group of its own. The caller has its standard input and
+output. `outcome` resolves with the exit code or the signal and the end of the
+standard error. `stop` sends SIGTERM to the group and SIGKILL `KILL_GRACE_MS`
+later. The exit of the calling process sends SIGTERM, so that the server can
+stop the processes that it started outside of the group. A program that does
+not start names its cause as a run does.
 
 ## A probe
 

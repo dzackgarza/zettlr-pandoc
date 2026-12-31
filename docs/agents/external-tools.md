@@ -12,7 +12,11 @@
   the program is absent, is not executable, or its working folder cannot be
   used. `describeOutcome` gives the sentence; `requireExit` and
   `requireSuccess` throw it for a caller whose work stops there.
-- **The callers.** The TikZ render, Flowmark, Pandoc of the export, the
+- **A server is not a run.** `startProcess` starts a program that runs until
+  it is stopped and gives the caller its streams: `flowmark-server`, which the
+  workspace service talks to (`source/workspace-service/flowmark`). It has no
+  time limit; a request has one. The exit of the app stops it.
+- **The callers.** The TikZ render, the installation of Flowmark, Pandoc of the export, the
   import and the citation reader (`runPandoc`, `pandoc-citations.ts`),
   `latexpand`, the PDF recipe, the shell commands of the author
   (`runShellCommand`: the command is shell text, each path an argument),
