@@ -264,12 +264,12 @@ describe("language-aware completion sources in the assembled editor", function (
   it("offers a command of a package that the document loads, from Flowmark's index", async function () {
     assert.ok(page !== undefined);
     await completionLabelsAfter("Package command: $\\xmapst", "\\xmapsto");
-    const details = await page
+    // MathJax has a command of the same name, which is there at once.
+    await page
       .locator(".cm-tooltip-autocomplete li")
       .filter({ has: page.locator(".cm-completionLabel", { hasText: /^\\xmapsto$/u }) })
-      .locator(".cm-completionDetail")
-      .allTextContents();
-    assert.ok(details.includes("[mathtools]"), `no mathtools option: ${JSON.stringify(details)}`);
+      .filter({ has: page.locator(".cm-completionDetail", { hasText: "[mathtools]" }) })
+      .waitFor({ state: "visible", timeout: 10_000 });
   });
 
   it("adds a phrase through the real provider to the portable file and completes it without restart", async function () {

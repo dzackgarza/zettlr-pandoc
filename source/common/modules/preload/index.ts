@@ -55,6 +55,12 @@ ipcRenderer.on("workspace-service-port", (event, nonce: string) => {
   window.postMessage(nonce, "*", event.ports);
 });
 
+// The process at the other side of that port ended. The page hears of it in
+// the same way, so never before it has the port.
+ipcRenderer.on("workspace-service-ended", (_event, nonce: string) => {
+  window.postMessage({ endedPort: nonce }, "*");
+});
+
 // We need a few ipc methods
 contextBridge.exposeInMainWorld("ipc", {
   send,

@@ -26,6 +26,30 @@ import { WorkspaceServiceClient } from "@common/workspace-connection/workspace-s
 import { v4 as uuid4 } from "uuid";
 
 /**
+ * Closes the port when the main process tells that the service process at the
+ * other side ended. The port itself tells it late: each program that the app
+ * started meanwhile holds the pipe of the process open until it ends too.
+ */
+function endWithProcess(port: MessagePort, nonce: string): void {
+  const heard = new AbortController();
+  const end = (event: MessageEvent<unknown>): void => {
+    const { data } = event;
+    if (
+      event.source === window &&
+      typeof data === "object" &&
+      data !== null &&
+      "endedPort" in data &&
+      data.endedPort === nonce
+    ) {
+      port.close();
+      port.dispatchEvent(new Event("close"));
+    }
+  };
+  window.addEventListener("message", end, { signal: heard.signal });
+  port.addEventListener("close", () => heard.abort(), { once: true });
+}
+
+/**
  * Asks the main process for a port to the service. The preload script hands
  * the port over with `window.postMessage`, because a port cannot cross the
  * context bridge
@@ -48,6 +72,7 @@ async function acquirePort(): Promise<PortEnd> {
         );
         return;
       }
+      endWithProcess(port, nonce);
       resolve(pagePortEnd(port));
     };
     window.addEventListener("message", receive);

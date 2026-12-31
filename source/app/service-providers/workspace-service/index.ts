@@ -42,8 +42,10 @@ import {
 import {
   type IpcMainEvent,
   MessageChannelMain,
+  type MessagePortMain,
   type UtilityProcess,
   utilityProcess,
+  type WebContents,
 } from "electron";
 import path from "path";
 import { onSendChannel } from "source/app/util/handle-ipc-channel";
@@ -67,6 +69,12 @@ export default class WorkspaceServiceProvider extends ProviderContract {
   private process = Promise.withResolvers<UtilityProcess>();
   /** The port of the main process to the next service process, taken once. */
   private ownPort = Promise.withResolvers<PortEnd>();
+  /** The same port, to close it when the process ends. */
+  private runningPort: MessagePortMain | undefined;
+  /** Whether the client has that port. */
+  private portTaken = false;
+  /** The windows with a port to the running process, by the nonce of their request. */
+  private windowPorts: Array<{ sender: WebContents; nonce: string }> = [];
   private connection: MessageConnection | undefined;
   private readonly ends: number[] = [];
   private shuttingDown = false;
@@ -89,6 +97,7 @@ export default class WorkspaceServiceProvider extends ProviderContract {
     this.client = new WorkspaceServiceClient(
       async () => {
         const end = await this.ownPort.promise;
+        this.portTaken = true;
         this.ownPort = Promise.withResolvers<PortEnd>();
         this.ownPort.promise.catch(() => {});
         return end;
@@ -181,7 +190,33 @@ export default class WorkspaceServiceProvider extends ProviderContract {
     child.postMessage(message, [port2]);
     this.clearDerivedState = false;
     this.process.resolve(child);
+    this.runningPort = port1;
+    this.portTaken = false;
     this.ownPort.resolve(mainPortEnd(port1));
+  }
+
+  /**
+   * Closes the ports to a process that ended. A port tells the end of the
+   * other side only when the pipe of that process has no holder left, and
+   * each program that the app started in the meantime (the update of
+   * Flowmark, a LaTeX run) holds it until it ends itself. The main process
+   * owns the service process and hears of its end at once, so it tells the
+   * others, as `onDynamicExit` of VS Code's extension host starter does.
+   */
+  private closePorts(): void {
+    if (this.portTaken) {
+      this.runningPort?.close();
+      this.runningPort?.emit("close");
+    } else {
+      this.ownPort = Promise.withResolvers<PortEnd>();
+      this.ownPort.promise.catch(() => {});
+    }
+    for (const { sender, nonce } of this.windowPorts) {
+      if (!sender.isDestroyed()) {
+        sender.postMessage("workspace-service-ended", nonce);
+      }
+    }
+    this.windowPorts = [];
   }
 
   /** The process ended without a request to end. */
@@ -192,6 +227,7 @@ export default class WorkspaceServiceProvider extends ProviderContract {
     );
     this.process = Promise.withResolvers<UtilityProcess>();
     this.process.promise.catch(() => {});
+    this.closePorts();
     const now = Date.now();
     this.ends.push(now);
     if (this.ends.length > MAX_ENDS) {
@@ -286,5 +322,9 @@ export default class WorkspaceServiceProvider extends ProviderContract {
     const message: ServiceProcessMessage = { type: "connect" };
     child.postMessage(message, [port2]);
     event.sender.postMessage("workspace-service-port", nonce, [port1]);
+    this.windowPorts = [
+      ...this.windowPorts.filter(({ sender }) => !sender.isDestroyed()),
+      { sender: event.sender, nonce },
+    ];
   }
 }

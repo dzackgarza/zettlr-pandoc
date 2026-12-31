@@ -56,7 +56,11 @@
   reject, each client takes a port of the next process, and its listeners
   stay. After five ends within three minutes the service stays down and the
   author gets a message, the rule of `vscode-languageclient`. The log has
-  what the process wrote to its error output.
+  what the process wrote to its error output. The main process tells each
+  window that the process at the other side of its port ended
+  (`workspace-service-ended`): the port alone tells it only when no program
+  that the app started holds the pipe any longer, which can be a LaTeX run
+  later, and until then a request waits for a dead process.
 - **The shutdown reaches each provider.** The main process asks for it, and
   the process ends after the answer. `answerShutdown`
   (`source/workspace-service/service-provider.ts`) shuts the providers down
