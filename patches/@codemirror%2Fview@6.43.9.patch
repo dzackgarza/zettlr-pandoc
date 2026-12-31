@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index f1d7845..d7efe7e 100644
+index f1d7845..6a3e988 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -4748,6 +4748,7 @@ class MouseSelection {
@@ -54,7 +54,7 @@ index f1d7845..d7efe7e 100644
              this.scrollAnchorPos = update.changes.mapPos(scrollAnchor.from, -1);
              this.scrollAnchorHeight = scrollAnchor.top;
          }
-@@ -6328,8 +6335,12 @@ class ViewState {
+@@ -6328,8 +6343,12 @@ class ViewState {
          this.defaultTextDirection = style.direction == "rtl" ? exports.Direction.RTL : exports.Direction.LTR;
          let refresh = this.heightOracle.mustRefreshForWrapping(whiteSpace) || this.mustMeasureContent === "refresh";
          let domRect = dom.getBoundingClientRect();
@@ -70,7 +70,7 @@ index f1d7845..d7efe7e 100644
          let result = 0, bias = 0;
          if (domRect.width && domRect.height) {
 diff --git a/dist/index.js b/dist/index.js
-index c2513c7..54f2503 100644
+index c2513c7..ec3d7ce 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -4744,6 +4744,7 @@ class MouseSelection {
@@ -125,7 +125,7 @@ index c2513c7..54f2503 100644
              this.scrollAnchorPos = update.changes.mapPos(scrollAnchor.from, -1);
              this.scrollAnchorHeight = scrollAnchor.top;
          }
-@@ -6323,8 +6330,12 @@ class ViewState {
+@@ -6323,8 +6338,12 @@ class ViewState {
          this.defaultTextDirection = style.direction == "rtl" ? Direction.RTL : Direction.LTR;
          let refresh = this.heightOracle.mustRefreshForWrapping(whiteSpace) || this.mustMeasureContent === "refresh";
          let domRect = dom.getBoundingClientRect();
