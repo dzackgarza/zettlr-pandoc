@@ -152,4 +152,45 @@ describe("Documents-provider remote change of a saved document", function () {
     assert.equal(provider.isModified(filePath), false);
     assert.deepEqual(events, [DP_EVENTS.FILE_LOADED_AGAIN]);
   });
+
+  const diskStates = async (): Promise<unknown> =>
+    await invokeMain("documents-provider", { command: "get-disk-states" });
+
+  it("keeps its text when the file loses all of it, and takes the text that follows", async function () {
+    writeOutside("");
+    await until(() => provider.isModified(filePath));
+
+    assert.equal(text(), FIRST + LAST, "an empty file replaces nothing");
+    assert.deepEqual(await diskStates(), { [filePath]: "changed" });
+    const save = await provider.saveFile(filePath);
+    assert.equal(save.ok ? undefined : save.refusal.reason, "disk-changed");
+    assert.equal(readFileSync(filePath, "utf-8"), "");
+
+    writeOutside(`${FIRST}Written later.\n`);
+    await until(() => text().includes("Written later."));
+    assert.equal(text(), `${FIRST}Written later.\n`);
+    assert.deepEqual(await diskStates(), {});
+    assert.equal(provider.isModified(filePath), false);
+  });
+
+  it("keeps the letters that the author typed between the empty file and its text", async function () {
+    writeOutside("");
+    await until(() => provider.isModified(filePath));
+    await type(ChangeSet.of({ from: 0, insert: "Typed. " }, (FIRST + LAST).length));
+    writeOutside(`${FIRST}Written later.\n`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    assert.equal(text(), `Typed. ${FIRST}${LAST}`);
+    assert.deepEqual(await diskStates(), { [filePath]: "changed" });
+  });
+
+  it("takes a file that another program replaces with an older one", async function () {
+    writeFileSync(filePath, `${FIRST}Older.\n`, "utf-8");
+    const past = new Date(Date.now() - 1_000_000);
+    utimesSync(filePath, past, past);
+    emitWatchdogEvent("change", filePath);
+    await until(() => text().includes("Older."));
+
+    assert.equal(text(), `${FIRST}Older.\n`);
+  });
 });

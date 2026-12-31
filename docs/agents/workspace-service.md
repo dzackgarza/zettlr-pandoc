@@ -96,14 +96,15 @@
   (`indexedRoots`): a file that the author opens beside large folders costs
   the read of this file, and no search waits for the folders. Proof:
   `test/fsal-watcher-events.spec.ts`, `test/fsal-reindex.spec.ts`.
-- **A file that the watcher reported as changed is read again.** chokidar
-  reports one `change` of a path in 50 ms and drops the others
-  (`FSWatcher._emit`), so a second write of a file in that time has no event
-  of its own. The index reads the modification time of each changed file
-  100 ms after the change (`recheckAfterChangeWindow`) and handles a file
-  that has another modification time as a new change. A failed workspace
-  edit writes a file and writes its old text back at once. Proof:
-  `test/fsal-watcher-events.spec.ts`.
+- **A new or a changed file is reported when it has settled.** Another
+  program empties a file and then writes it, in one or in many steps, and
+  chokidar reports one `change` of a path in 50 ms and drops the others
+  (`FSWatcher._emit`). `FSALWatchdog` reports a file 200 ms after its last
+  event, as Kate does (`m_modOnHdTimer`), so the index and the documents
+  provider read the text that the program leaves. The paths that the first scan
+  finds are reported at once. A new reader of files that
+  other programs write takes its events from `FSALWatchdog`, or gives chokidar
+  `awaitWriteFinish`. Proof: `test/fsal-watcher-events.spec.ts`.
 - **What another process gets of a file is its descriptor**, which has the
   facts that a row, a title or a sort needs. The links, the references and the
   parser of a file stay in the service (`IndexedMarkdownFile`, `describe` in

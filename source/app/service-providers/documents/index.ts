@@ -416,6 +416,17 @@ function hasUnsavedText(doc: Document): boolean {
   return doc.savedText === undefined || !doc.document.eq(doc.savedText);
 }
 
+/**
+ * Whether the document has text that the author did not save. It is not so for
+ * a document that another program's change left with the text of its last load
+ * or save.
+ */
+function hasTextOfAuthor(doc: Document): boolean {
+  return doc.savedText === undefined
+    ? !doc.document.eq(Text.of(doc.lastSavedContent.split("\n")))
+    : hasUnsavedText(doc);
+}
+
 export type DocumentAuthorityIPCContract = {
   "get-document": {
     request: { payload: { filePath: string } };
@@ -3179,41 +3190,46 @@ current contents from the editor somewhere else, and restart the application.`,
         if (doc === undefined) {
           return undefined; // It closed while the event waited.
         }
+        const file = await this._app.fsal.readDocument(filePath);
         const { modtime } = await this._app.fsal.getFilesystemMetadata(filePath);
-
-        // In response to issue #1621: We will not check for equal modtime but only
-        // for newer modtime to prevent sluggish cloud synchronization services
-        // (e.g. OneDrive and Box) from having text appear to "jump" from time to time.
-        if (modtime <= doc.modtime && !this._diskStates.has(filePath)) {
+        if (modtime !== file.modtime) {
+          // Another program wrote the file during the read, so the text can be
+          // a part of it. The watcher reports that write when the file has
+          // settled. Visual Studio Code compares the two states of the file
+          // too (`reconcileExternalChanges` in textFileEditorModel.ts).
           return undefined;
         }
 
-        // ... however, some cloud services may still emit additional change events
-        // that merely change attributes, but not the content. We handle this case
-        // next
-        const file = await this._app.fsal.readDocument(filePath);
+        // The text decides, and not the time of the file: a program can give a
+        // file an older time, and a cloud service can change only the time.
         if (file.text === doc.lastSavedContent) {
+          doc.modtime = modtime;
           // The other program can have written the same text in another format.
           this._setFormat(doc, file.format);
           this._fileHasSavedText(doc);
           return undefined;
         }
 
-        const isModified = hasUnsavedText(doc);
-        if (!isModified && this._app.config.get().alwaysReloadFiles) {
-          if (await this._takeFileText(doc)) {
+        // A file that is empty now can be one that a slow program goes on to
+        // write, or one that a failed command left. The editor then has the
+        // only copy of the text, so the author decides, as Kate asks for each
+        // change of a file. The text that the program writes next is taken.
+        const isEmptied = file.text === "";
+        const isModified = hasTextOfAuthor(doc);
+        if (!isModified && !isEmptied && this._app.config.get().alwaysReloadFiles) {
+          if (await this._takeFileText(doc, file)) {
             this.broadcastEvent(DP_EVENTS.FILE_REMOTELY_CHANGED, { filePath });
           }
           return undefined;
         }
 
-        // The buffer has unsaved changes, or the user does not reload changes
-        // automatically. The editor keeps its contents, which now differ from
+        // The buffer has unsaved changes, the file has lost its text, or the
+        // user does not reload changes automatically. The editor keeps its contents, which now differ from
         // the disk, and the author decides which of the two stays.
         doc.savedText = undefined;
         this._setDiskState(filePath, "changed");
         this._broadcastModifiedStates();
-        if ((this._announcedRemoteModtime.get(filePath) ?? -Infinity) >= modtime) {
+        if (this._announcedRemoteModtime.get(filePath) === modtime) {
           return "announced";
         }
         this._announcedRemoteModtime.set(filePath, modtime);
@@ -3612,7 +3628,10 @@ current contents from the editor somewhere else, and restart the application.`,
     }
     const loaded = await this._reviewApplication.withDocumentLock(documentId, async () => {
       const doc = this.documents.find((doc) => doc.filePath === filePath);
-      return doc !== undefined && (await this._takeFileText(doc));
+      return (
+        doc !== undefined &&
+        (await this._takeFileText(doc, await this._app.fsal.readDocument(filePath)))
+      );
     });
     if (loaded) {
       this.broadcastEvent(DP_EVENTS.FILE_LOADED_AGAIN, { filePath });
@@ -3620,7 +3639,7 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /**
-   * Gives a loaded document the text that its file has now, as an edit of the
+   * Gives a loaded document the text that was read from its file, as an edit of the
    * document and not as a new document: an update that an editor sends for the
    * text before it, a letter that the author typed meanwhile, moves over that
    * edit as over the edit of any other editor (`pushUpdatesLocked`). Visual
@@ -3634,9 +3653,8 @@ current contents from the editor somewhere else, and restart the application.`,
    *                            document keeps its text and its review then,
    *                            and the window says why (`_detachForClose`).
    */
-  private async _takeFileText(doc: Document): Promise<boolean> {
+  private async _takeFileText(doc: Document, file: DocumentFile): Promise<boolean> {
     const { documentId, filePath } = doc;
-    const file = await this._app.fsal.readDocument(filePath);
     // The review and the annotations are stored with the text that goes, and
     // attached to the text that comes as at a load: the review is frozen until
     // it is reapplied or discarded.

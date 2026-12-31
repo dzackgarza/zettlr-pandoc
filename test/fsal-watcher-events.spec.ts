@@ -16,7 +16,8 @@
 
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "node:assert";
-import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { appendFile, chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -218,9 +219,50 @@ describe("FSAL watcher events", function () {
     }
   });
 
+  it("reports a file that is written in steps when the last step is there", async function () {
+    // Another program empties the file and writes it a moment later, or
+    // writes a long text in parts. The documents provider reads the file when
+    // the watchdog reports it.
+    const written = path.join(root, "written.md");
+    await writeFile(written, "# Before\n");
+    const watchdog = booted.fsal.getWatchdog();
+    let read: string[] = [];
+    watchdog.on("change", (event, reportedPath) => {
+      if (event === "change" && reportedPath === written) {
+        read.push(readFileSync(written, "utf-8"));
+      }
+    });
+    watchdog.watchPath(written);
+    try {
+      // The watcher reports nothing before its first scan ends.
+      await sleep(1_000);
+      for (const wait of [0, 5, 20, 45, 100]) {
+        read = [];
+        const text = `# After ${wait}\n`;
+        await writeFile(written, "");
+        await sleep(wait);
+        await writeFile(written, text);
+        await sleep(600);
+        assert.deepEqual(read, [text], `the file is written ${wait} ms after it was emptied`);
+      }
+
+      read = [];
+      const parts = Array.from({ length: 30 }, (_, part) => `Part ${part} of the text.\n`);
+      await writeFile(written, "");
+      for (const part of parts) {
+        await appendFile(written, part);
+        await sleep(10);
+      }
+      await sleep(600);
+      assert.deepEqual(read, [parts.join("")], "a text that is written in parts is read once");
+    } finally {
+      await watchdog.shutdown();
+    }
+  });
+
   it("gives the text of the second of two writes that follow each other at once", async function () {
     // A workspace edit that fails writes a file and then writes its old
-    // text back (#6). The watcher reports one change of a path in 50 ms and
+    // text back (#6). chokidar reports one change of a path in 50 ms and
     // drops the others, so the second write has no event of its own.
     const burst = path.join(root, "burst.md");
     await writeFile(burst, "# Burst\n\nStart #ready.\n");

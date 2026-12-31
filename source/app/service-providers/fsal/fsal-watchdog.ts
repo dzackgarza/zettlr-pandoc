@@ -30,6 +30,21 @@ export interface WatchdogEvent {
   path: string;
 }
 
+/**
+ * How long a file has no further event before the watchdog reports it. A
+ * program empties a file and then writes it, in one or in many steps, and the
+ * file is complete when the steps end. Kate waits this time after each event
+ * of a file before it looks at the file (`m_modOnHdTimer` in its
+ * katedocument.cpp), and Visual Studio Code collects the events of its watcher
+ * in the same way (`FILE_CHANGES_HANDLER_DELAY`).
+ *
+ * The wait also covers the events that chokidar drops: it reports one `change`
+ * of a path in 50 ms and drops the others (`FSWatcher._emit`:
+ * `_throttle(EV.CHANGE, path, 50)`), so the last write of a file can have no
+ * event of its own.
+ */
+const SETTLE_MS = 200;
+
 export default class FSALWatchdog {
   private readonly process: FSWatcher;
   /**
@@ -39,6 +54,8 @@ export default class FSALWatchdog {
    */
   private readonly watched = new Set<string>();
   private scanned = false;
+  /** The files with an event that waits until the file has settled. */
+  private readonly settling = new Map<string, { event: EventName; timer: NodeJS.Timeout }>();
   private readonly _logger: ServiceLogger;
   private readonly _config: Pick<ServiceConfig, "get">;
 
@@ -101,6 +118,10 @@ export default class FSALWatchdog {
    * is an `add` or `addDir` with the path as the watcher found it; from then on
    * each change is an event. So whoever read the path before compares the two.
    *
+   * After the first scan, a new or a changed file is reported when it has
+   * settled, so its reader finds the text that the other program leaves. Each
+   * other event is reported at once.
+   *
    * @param   {change}    channel  The change channel
    * @param   {Function}  report   A reporter that gets called with eventName and eventPath
    */
@@ -109,21 +130,25 @@ export default class FSALWatchdog {
     report: (eventName: EventName, eventPath: string, stats?: Stats) => void,
   ): void {
     this.process.on("all", (event, p, stats) => {
-      const basename = path.basename(p);
-      const dirname = path.dirname(p);
+      const waiting = this.settling.get(p);
+      clearTimeout(waiting?.timer);
+      this.settling.delete(p);
 
-      // Specials: .ztr-directory
-      if (basename === ".ztr-directory") {
-        // Even on add or unlink, it's strictly speaking a change for the dir
-        this._logger.info(`[WATCHDOG] Emitting event (.ztr-directory): change:${dirname}`);
-        report("change", dirname);
+      // A file that the first scan finds while a program writes it has a change
+      // after this event.
+      if (event === "change" || (event === "add" && this.scanned)) {
+        this.settling.set(p, {
+          // A new file that is written in steps is still a new file.
+          event: waiting?.event ?? event,
+          timer: setTimeout(() => {
+            this.settling.delete(p);
+            this.report(report, waiting?.event ?? event, p, stats);
+          }, SETTLE_MS),
+        });
+        return;
       }
 
-      // The first scan would fill the log with a line for each path.
-      if (this.scanned || (event !== "add" && event !== "addDir")) {
-        this._logger.info(`[WATCHDOG] Emitting event: ${event}:${p}`);
-      }
-      report(event, p, stats);
+      this.report(report, event, p, stats);
 
       if (event === "unlink" && this.watched.has(p)) {
         // The watcher forgets a removed file. Asked for it again, it reports
@@ -137,12 +162,42 @@ export default class FSALWatchdog {
     });
   }
 
+  private report(
+    report: (eventName: EventName, eventPath: string, stats?: Stats) => void,
+    event: EventName,
+    p: string,
+    stats?: Stats,
+  ): void {
+    // Specials: .ztr-directory
+    if (path.basename(p) === ".ztr-directory") {
+      // Even on add or unlink, it's strictly speaking a change for the dir
+      const dirname = path.dirname(p);
+      this._logger.info(`[WATCHDOG] Emitting event (.ztr-directory): change:${dirname}`);
+      report("change", dirname);
+    }
+
+    // The first scan would fill the log with a line for each path.
+    if (this.scanned || (event !== "add" && event !== "addDir")) {
+      this._logger.info(`[WATCHDOG] Emitting event: ${event}:${p}`);
+    }
+    report(event, p, stats);
+  }
+
+  /** Forgets the events that wait for these files. */
+  private stopSettling(paths: Iterable<string>): void {
+    for (const p of paths) {
+      clearTimeout(this.settling.get(p)?.timer);
+      this.settling.delete(p);
+    }
+  }
+
   /**
    * Shuts down the service provider.
    * @return {void} No return.
    */
   async shutdown(): Promise<void> {
     this.watched.clear();
+    this.stopSettling([...this.settling.keys()]);
     this.process.removeAllListeners();
     // We MUST under all circumstances properly call the close() function on
     // every chokidar process we utilize. Otherwise, the fsevents dylib will
@@ -172,6 +227,7 @@ export default class FSALWatchdog {
       if (!paths.has(path)) {
         this.watched.delete(path);
         this.process.unwatch(path);
+        this.stopSettling([path]);
       }
     }
     for (const path of paths) {

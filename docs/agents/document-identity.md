@@ -283,6 +283,16 @@
   file has its text again. A toast tells of it only when no pane of the window
   shows the document. Proof: `test/documents-remote-change-kept.spec.ts`,
   `e2e/changed-on-disk-save.spec.ts`.
+- **A part of a file never replaces a document.** The watchdog reports a file
+  when it has settled ([§31](workspace-service.md)), and
+  `handleRemoteChange` drops a text whose file was written during the read:
+  that write has its own event. A file that is empty then, of a document
+  that had text, is a kept change (`changed`), also with `alwaysReloadFiles`:
+  a slow program can still write the file, or a failed command emptied it and
+  the editor has the only copy. The text that the program writes next is
+  taken, while the author has typed nothing. Proof:
+  `test/documents-remote-change-taken.spec.ts`,
+  `test/fsal-watcher-events.spec.ts`, `e2e/rewritten-outside.spec.ts`.
 - **A removed file closes nothing.** The watcher reports the removal of the
   file of a tab (`unlink`): another program removed or renamed it. The tab,
   the pane and the text stay, as in VS Code (`workbench.editor.closeOnFileDelete`
