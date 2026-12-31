@@ -39,12 +39,42 @@
   ([§8](wikilinks.md)).
 - **A completion is `textDocument/completion`.** The client asks only at a
   place that the source of that completion knows (`wikilinkStart` for a link,
-  `tagStart` for a tag; `source/common/language-server/completion-start.ts`),
+  `tagStart` for a tag, `referenceStart` for a label;
+  `source/common/language-server/completion-start.ts`),
   and one time for that place: the answer holds every entry, and CodeMirror
   filters it as the author types (`validFor`). An extension reaches the
   document through the facet `languageDocument`. The answer has the default
   range and format of the list (`itemDefaults`), which
-  `language-client/completions.ts` reads; no other client reads it.
+  `language-client/completions.ts` reads; no other client reads it. The item
+  of a label holds in `data` what an insertion does to the Project of the
+  document. The excerpt of its definition comes with `completionItem/resolve`,
+  when the author selects the item. The works of the library after the same
+  `@` are a source of their own (`autocomplete/citations.ts`).
+- **The references have one owner**, `WorkspaceReferences`
+  (`source/workspace-service/references`): the documents that define each
+  label and those that refer to it. The text of an open document counts before
+  its file. A document that changes replaces its own part of the table, and
+  the resolution of a document reads only the labels that it names. No code
+  makes or sends the resolutions of a whole workspace.
+- **The references of a text are `zettlr/documentReferences`**: its
+  definitions with their counts, the numbers and the terms of the labels that
+  it cites, and Pandoc's reading of its citations. The protocol has no request
+  for these. The definition of one label
+  (`zettlr/referenceDefinition`: hover, follow), each definition
+  (`zettlr/referenceDefinitions`: the launcher) and each use of a label
+  (`zettlr/referenceOccurrences`: the badge) are requests of this repository
+  too, because each answer has fields that a `Location` has no place for, such
+  as the status of the file in the Projects.
+- **Pandoc reads the citations of a text in a process of its own.** The answer
+  comes without them while a process runs, and the server tells the client when
+  it ended. A later text ends a process whose citations it does not have.
+- **The rename of a label is `zettlr/renameReference`** (`ReferenceRename`).
+  The answer is the preview, with the lines of closed files, or the reason of a
+  refusal; `textDocument/rename` has neither. The service keeps the edit of
+  the last preview. A window commits it by its id, and the main process takes
+  the edit from the service (`workspace-references`, `take-rename`), so
+  only an edit that an author saw can be applied
+  ([§28](multi-document-edits.md)).
 - **The tags have one owner**, `WorkspaceTags`
   (`source/workspace-service/tags`), which also has the colours and the
   descriptions of `tags.json`. A document that changes replaces its own tags.
@@ -71,10 +101,16 @@
   CodeMirror runs it when the document shows and after each pause.
 - **An editor asks when it shows a document and after a pause in the edits**
   (`plugins/server-value.ts`), and holds the last answer in its state, so a
-  tab that comes back shows its outline and counts at once. An answer about a
+  tab that comes back shows its outline and counts at once. What it shows of
+  other files (the resolved wikilinks and the references) it asks for also
+  when the server says that the answer is another, and for a document that no
+  pane shows (`plugins/server-answer.ts`). An answer about a
   text that the document does not have any more is `undefined`
   (`LanguageDocument.ask`); the next request follows the change that made it
   old. A command that needs exact positions (move a section, jump to a
   heading) asks at that time.
 - **Proof:** `test/language-server.spec.ts`, `test/workspace-tags.spec.ts`,
-  `e2e/reference-completion.spec.ts`.
+  `test/workspace-references.spec.ts`,
+  `test/reference-rename-atomicity.spec.ts`,
+  `e2e/reference-completion.spec.ts`, `e2e/reference-unsaved-text.spec.ts`,
+  `e2e/reference-rename-preview.spec.ts`.

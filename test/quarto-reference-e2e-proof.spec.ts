@@ -4,10 +4,10 @@
  */
 
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
+import { ReferenceTable } from "source/workspace-service/references/reference-table";
 
 describe("Quarto theorem cross-reference E2E reference proof", function () {
   // Repo-owned fixtures (never the user's private research documents): a
@@ -46,16 +46,12 @@ describe("Quarto theorem cross-reference E2E reference proof", function () {
   });
 
   it("resolves def-core end-to-end across workspace snapshots", function () {
-    const defSnap = extractReferences(DEF_PATH, defText);
-    const occSnap = extractReferences(OCC_PATH, occText);
-    const resolutions = resolveWorkspace([defSnap, occSnap]);
-
-    const resolution = resolutions.get("def-core");
-    assert.ok(resolution !== undefined, "Resolution must exist for def-core");
-    assert.strictEqual(resolution.status, "resolved");
-    if (resolution.status === "resolved") {
-      assert.strictEqual(resolution.definition.documentPath, DEF_PATH);
-      assert.strictEqual(resolution.definition.title, "Underlying homotopy type and core");
-    }
+    const table = new ReferenceTable();
+    table.setDocument(DEF_PATH, extractReferences(DEF_PATH, defText));
+    table.setDocument(OCC_PATH, extractReferences(OCC_PATH, occText));
+    const definition = table.definitionOf("def-core");
+    assert.strictEqual(definition?.documentPath, DEF_PATH);
+    assert.strictEqual(definition.title, "Underlying homotopy type and core");
+    assert.ok(table.citationCount("def-core") > 0);
   });
 });

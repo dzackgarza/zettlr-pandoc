@@ -263,7 +263,7 @@ Layout of the application window (Z/source/win-main/MainEditor.vue:2073-2170) st
 
 Each consumer of a moved module changes its import path in the same commit, and no file stays at the old path. Search for the old path in `source/`, `packages/`, `test/` and `e2e/` to find them. The largest groups are `types/common/references`, `markdown-utils`, `types/common/citeproc` and `types/common/annotation-domain`.
 
-`resolveWorkspace` (Z/source/common/pandoc-util/resolve-references.ts:23) also moves. The card host needs it to answer `documents.references`.
+`ReferenceTable` (Z/source/workspace-service/references/reference-table.ts) also moves. The card host needs it to answer `documents.references`.
 
 ### 2.4 New dependencies of the package
 

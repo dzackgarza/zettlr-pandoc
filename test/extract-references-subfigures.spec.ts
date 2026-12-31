@@ -26,10 +26,10 @@
  */
 
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
+import { ReferenceTable } from "source/workspace-service/references/reference-table";
 
 // The gallery lives OUTSIDE reference-workspace: the rename-atomicity spec
 // pins that directory's exact listing as its no-debris oracle.
@@ -103,12 +103,10 @@ describe("Subfigure/wrapping crossref extraction (review A1)", function () {
     );
     assert.ok(occurrence !== undefined, "the fixture must cite the subfigure group");
 
-    const resolutions = resolveWorkspace([snapshot]);
-    const resolution = resolutions.get("fig:coble-panels");
-    assert.ok(resolution !== undefined, "the group key must resolve in the workspace");
-    assert.strictEqual(resolution.status, "resolved");
+    const table = new ReferenceTable();
+    table.setDocument(snapshot.documentPath, snapshot);
     assert.strictEqual(
-      resolution.status === "resolved" ? resolution.definition.range.from : undefined,
+      table.definitionOf("fig:coble-panels")?.range.from,
       source.indexOf("#fig:coble-panels"),
       "the resolution must land on the div id token, not on a nested image",
     );

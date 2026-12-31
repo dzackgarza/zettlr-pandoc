@@ -79,8 +79,8 @@ of an isolated instance are in the first comment of #132.
   badges are after the end of the line, kept inside the layer, so they add no
   horizontal scroll. Proof: `e2e/titled-fenced-divs.spec.ts`,
   `test/editor-reference-badges.spec.ts`.
-- **An equal value causes no transaction.** `setWorkspaceReferences`,
-  `WikilinkCheck`, `setCompletionDatabase`, the collaboration session
+- **An equal value causes no transaction.** `showDocumentReferences`,
+  `showWikilinkResolutions`, `setCompletionDatabase`, the collaboration session
   store and `switchedRenderers` (`packages/pandoc-editor/src/renderers/index.ts`)
   dispatch or reconfigure only
   for a changed value. A `Compartment.reconfigure` makes the view draw its
@@ -207,7 +207,7 @@ of an isolated instance are in the first comment of #132.
   format. Editor code passes the tree that the editor has
   (`markdownToAST(text, tree)`).
 - **Pandoc reads one citation candidate once.**
-  `references/pandoc-citations.ts` keeps the reading of each candidate source;
+  `source/workspace-service/references/pandoc-citations.ts` keeps the reading of each candidate source;
   an edit that changes no citation starts no Pandoc process.
 - **One probe of an external tool in a session** (`probeTool`, [§25](external-tools.md);
   `flowmarkToolPython`).

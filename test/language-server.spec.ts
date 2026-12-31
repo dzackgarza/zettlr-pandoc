@@ -289,9 +289,11 @@ describe("The language server", function () {
     const counts = async (): Promise<Array<[string, number]>> =>
       (await referencesOf(defining)).definitions.map(({ key, citations }) => [key, citations]);
     await counts();
+    // Pandoc reads the citations once, and the server tells when it has.
     while ((await referencesOf(citing)).citations === undefined) {
-      await toldSince(); // Pandoc reads the citations once.
+      await toldSince();
     }
+    await toldSince();
     assert.deepEqual(await numbers(), [["thm:main", "1.1.1"]]);
     assert.deepEqual(await counts(), [["thm:main", 1]]);
 

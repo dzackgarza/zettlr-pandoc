@@ -14,7 +14,7 @@ import type { CiteItem } from "./parser/citation-parser";
 import type { CitationDatabase } from "./references/citation-database";
 import type { CreateReferenceLabelRequest } from "./plugins/create-reference-label";
 import type { DocumentLocation, ReferenceLabel, SourceRange } from "./references/types";
-import type { EditorWorkspaceReferences } from "./plugins/workspace-references-field";
+import type { EditorReferences } from "./plugins/document-references-field";
 import type { WikilinkResolution, WikilinkResolutions } from "./plugins/wikilink-resolutions-field";
 import type { MarkdownParserConfig } from "./parser/markdown-parser";
 import type { TikzEditEvent, TikzEditOutcome, TikzRenderRequest, TikzRenderResult } from "./tikz/types";
@@ -86,7 +86,7 @@ export interface EditorHost {
     onChanged(listener: () => void): Unsubscribe;
   };
   documents: {
-    references(documentPath: string, publish: (references: EditorWorkspaceReferences) => void): Unsubscribe;
+    references(documentPath: string, publish: (references: EditorReferences) => void): Unsubscribe;
     wikilinks(documentPath: string, publish: (resolutions: WikilinkResolutions) => void): Unsubscribe;
     labels(documentPath: string, publish: (labels: ReferenceLabel[]) => void): Unsubscribe;
   };
@@ -163,8 +163,8 @@ export interface MarkdownEditorOptions {
 | citations.documentDatabase | ME/tooltips/file-preview.ts:130; Z/source/common/util/document-citation-database.ts:16 |
 | citations.openAttachment | ME/context-menu/citation-menu.ts:83 |
 | citations.onChanged | ME/renderers/render-citations.ts:59 |
-| documents.references | ME/plugins/workspace-references-field.ts:55, :75; feed ME/index.ts:1142 |
-| documents.wikilinks | ME/plugins/wikilink-resolutions-field.ts:22, :24; feed ME/index.ts:1167 |
+| documents.references | ME/plugins/document-references-field.ts; the answer of the language server to `zettlr/documentReferences` (Z/source/workspace-service/language-server/document-references.ts), which `ServerAnswer` asks for in ME/index.ts |
+| documents.wikilinks | ME/plugins/wikilink-resolutions-field.ts; the answer of the language server to `textDocument/documentLink` |
 | documents.labels | ME/autocomplete/references.ts; the answer of the language server to `textDocument/completion` (Z/source/workspace-service/language-server/reference-completion.ts). `ReferenceLabel` is an item without `data`, which holds the fields on the Project. |
 | completion.citations | ME/autocomplete/citations.ts:153: the options before the labels in the list for `@`. Cards return an empty list. |
 | completion.label | ME/autocomplete/references.ts (insertion by the status of the Project), :131-146 (button of the panel). On a card each label is insertable, `inserted` does nothing, and the panel has no action (FR-022). |

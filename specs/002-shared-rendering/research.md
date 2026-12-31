@@ -403,10 +403,9 @@ Risks: the released archive of tikz-render has the ui files for other programs (
 | Part in Z | Pure | Goes to |
 | --- | --- | --- |
 | source/common/pandoc-util/extract-references.ts:47, :169, :189 | yes | PE/references (T004) |
-| source/common/pandoc-util/resolve-references.ts:23 | yes | PE/references (T004) |
 | source/common/pandoc-util/compute-reference-edits.ts:81-195 | yes | PE/references |
 | source/common/util/workspace-edit-preview.ts:36-123 | yes, npm `diff` | PE/references |
-| SP/references/reference-index.ts:59 (`ReferenceIndex`, saved and live text) | yes | PE/references |
+| Z/source/workspace-service/references/reference-table.ts (`ReferenceTable`, the definitions and the uses of each label by document) | yes | PE/references |
 | ME/util/reference-search.ts:62-90 | yes, npm `fzf` | stays; cards do not use it |
 | ME/plugins/reference-key-edit-prompt.ts:84 | CodeMirror | PE/plugins |
 | describeRenameRejection and the prompt flow, MainEditor.vue:1810-1960 | texts and steps are pure | texts to PE; steps stay |
@@ -421,14 +420,14 @@ Risks: the released archive of tikz-render has the ui files for other programs (
 
 ### Decision
 
-- One index for the workspace in C, with `ReferenceIndex` of PE. Saved text comes from `sourceRecords`, live text from the open deck.
+- One index for the workspace in C, with `ReferenceTable` of Z, which moves to PE for it. Saved text comes from `sourceRecords`, live text from the open deck: `setDocument` takes the one that counts.
 - A field shows a part of a deck. Ranges of a snapshot are positions in the deck, but the renderers use them as positions in the field (ME/renderers/render-reference-definitions.ts:363-373). So the host shifts them.
 - C draws its own list of uses and its own rename dialog with Mantine. Texts and data come from PE.
 
 ```ts
 // PE/references
 export function snapshotOfPart(snapshot: DocumentReferenceSnapshot, part: SourceRange): DocumentReferenceSnapshot;
-export function usesOfReference(state: WorkspaceReferenceState, key: string): ReferenceOccurrence[];
+// The uses of a label: ReferenceTable.occurrencesOf(key).
 export function previewReferenceRename(snapshots: readonly DocumentReferenceSnapshot[], oldKey: string, newKey: string): ReferenceRenamePreview;
 export function editedText(source: string, edits: readonly SourceEdit[]): string;
 export function previewOf(documents: readonly ProposedDocument[]): WorkspaceEditDocumentPreview[];
@@ -447,7 +446,7 @@ export function locateInDeck(source: string, position: number): { cardId: string
 - Wikilinks and tags (FR-024, FR-025): deck paths and titles feed the `WikilinkIndex` of the package (now Z/source/common/util/wikilink-resolution.ts:76), which T004 moves with its path functions from `path-browserify`; a tag opens the present search of C. T145 and T146 have both.
 
 Files: Z PE/references/*, PE/plugins/reference-key-edit-prompt.ts, ME/editor-extension-sets.ts:84, :372, SP/references/index.ts, SP/commands/rename-reference.ts, app/util/workspace-edit-proposal.ts, MainEditor.vue, ReferenceSearchView.vue. C MF/src/references.ts, MF/src/reference-dialogs.tsx, MF/src/editor-host.ts, MF/src/App.tsx. MF/backend.py needs no change.
-Tests: Z compute-reference-edits, extract-references, resolve-references, reference-index-overlay, reference-create-label ("leaving an edited definition id emits exactly one workspace-rename prompt intent"), workspace-edit-proposal, reference-rename-atomicity, reference-rename-authority, reference-search-overlay, editor-reference-badges ("emits the Mod-P signal family keyed to the definition when the count badge is clicked"); e2e reference-rename-preview, reference-unsaved-text. C MF/tests/organization.py for the write path. New Z: `snapshotOfPart`. New C: tests/references.test.ts (two decks, offsets, live text); scenario `references` (target in another deck, invalid open deck stops the move, count and list, rename with preview, Cancel, Apply, undo).
+Tests: Z compute-reference-edits, extract-references, workspace-references, language-server, reference-create-label ("leaving an edited definition id emits exactly one workspace-rename prompt intent"), workspace-edit-proposal, reference-rename-atomicity, reference-rename-authority, reference-search-overlay, editor-reference-badges ("emits the Mod-P signal family keyed to the definition when the count badge is clicked"); e2e reference-rename-preview, reference-unsaved-text. C MF/tests/organization.py for the write path. New Z: `snapshotOfPart`. New C: tests/references.test.ts (two decks, offsets, live text); scenario `references` (target in another deck, invalid open deck stops the move, count and list, rename with preview, Cancel, Apply, undo).
 Risks: `organize` checks each changed deck with the exporter; a rename over many decks can take long. One invalid deck gives no text for the index; the present problem list names it. Extraction on the main thread can stop the UI; measure in T127.
 
 

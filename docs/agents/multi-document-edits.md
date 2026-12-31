@@ -23,9 +23,10 @@
   Markdown link to a file (`[text](./file.md)`, a link reference
   definition) whose target is the moved file.
 - **The reference rename uses the same dialog.** `MainEditor.vue` shows the
-  rename of a reference key with the old and the new key. Its apply goes
-  through `ReferenceProvider`, leaves the open documents unsaved and offers
-  Undo; a rejected or failed rename gives back the key that the author typed.
+  rename of a reference key with the old and the new key. The language server
+  makes and keeps the edit ([§32](language-server.md)). Its apply goes
+  through `ReferenceProvider`, which takes the edit from the service, leaves
+  the open documents unsaved and offers Undo; a rejected or failed rename gives back the key that the author typed.
 - **A value that a window sends over IPC is no deep reactive proxy.** The
   structured clone of IPC refuses a Vue proxy ("An object could not be
   cloned"). A window keeps an IPC payload in a `shallowRef` or sends

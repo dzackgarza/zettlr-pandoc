@@ -306,15 +306,6 @@ export interface AppendAndContinuePlan {
 }
 
 /**
- * The workspace resolution outcome for one key. Duplicates always retain
- * every definition and never select one silently.
- */
-export type Resolution =
-  | { status: "resolved"; definition: ReferenceDefinition }
-  | { status: "missing"; candidates?: string[] }
-  | { status: "duplicate"; definitions: ReferenceDefinition[] };
-
-/**
  * The complete reference surface of one document. Definitions and
  * occurrences appear in document order. An open editor buffer completely
  * replaces the saved snapshot for the same document.
