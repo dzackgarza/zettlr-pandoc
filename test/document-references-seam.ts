@@ -49,8 +49,8 @@ export class AnsweredReferences {
     for (const document of documents) {
       this.table.setDocument(document.documentPath, document);
     }
-    for (const { rootPath, files } of projects) {
-      this.table.setProject(rootPath, files);
+    for (const { rootPath, ...project } of projects) {
+      this.table.setProject(rootPath, project);
     }
   }
 

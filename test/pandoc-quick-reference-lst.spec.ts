@@ -212,8 +212,8 @@ describe("lst crossref family (issue #1 Phase 8)", function () {
     assert.equal(chips[0].dataset.referenceFamily, "lst");
     assert.equal(
       chips[0].textContent,
-      "Listing 1.1.1",
-      "the chip must show the family display name and the deterministic editor-local number",
+      "lst. 1",
+      "the chip must show the word and number of the PDF",
     );
     assert.ok(
       !chips[0].textContent?.includes("Sage session"),

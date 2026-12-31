@@ -175,13 +175,14 @@ export function previewReferenceRename(
 
     for (const definition of snapshot.definitions) {
       if (definition.key === oldKey) {
+        const sigil = definition.sourceKind === "tex-label" ? "" : "#";
         documentEdits.push({
           edit: {
             documentPath: snapshot.documentPath,
             range: { ...definition.range },
-            insert: "#" + newKey,
+            insert: sigil + newKey,
           },
-          inverseInsert: "#" + oldKey,
+          inverseInsert: sigil + oldKey,
         });
       }
     }

@@ -241,6 +241,17 @@ describe("previewReferenceRename", function () {
     assert.equal(applyEdits(applied, edit.undo), original);
   });
 
+  it("renames the label of a row of raw TeX", function () {
+    const text = "\\begin{align}\na &= b \\label{eq:row}\n\\end{align}\n\nBy @eq:row it holds.\n";
+    const edit = editOf(
+      previewReferenceRename([extractReferences("/a.md", text)], "eq:row", "eq:line"),
+      "eq:row -> eq:line",
+    );
+    const renamed = applyEdits(text, edit.edits);
+    assert.equal(renamed, text.replaceAll("eq:row", "eq:line"));
+    assert.equal(applyEdits(renamed, edit.undo), text);
+  });
+
   it("renames a colon-bearing key without touching the prefix-similar occurrence", function () {
     // lem:kodaira:embedding keeps its inner colon; Halphen authors the
     // DIFFERENT key @lem:embedding, which must remain untouched.

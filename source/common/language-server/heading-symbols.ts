@@ -22,19 +22,31 @@ import type { DocumentHeading } from "@dzack/pandoc-editor/util/document-heading
 import { type DocumentSymbol, SymbolKind } from "vscode-languageserver-protocol";
 import { offsetAt, positionAt, rangeAt } from "./positions";
 
-export function headingSymbols(text: Text, headings: readonly DocumentHeading[]): DocumentSymbol[] {
-  const roots: DocumentSymbol[] = [];
+/** A heading with the number that the PDF prints in front of it; empty for none. */
+export interface NumberedHeading extends DocumentHeading {
+  number: string;
+}
+
+/** The standard has no field for the number of a section. */
+export interface HeadingSymbol extends DocumentSymbol {
+  number: string;
+  children: HeadingSymbol[];
+}
+
+export function headingSymbols(text: Text, headings: readonly NumberedHeading[]): HeadingSymbol[] {
+  const roots: HeadingSymbol[] = [];
   /** The sections that the next heading can be in, the outermost first. */
-  const open: Array<{ level: number; symbol: DocumentSymbol; children: DocumentSymbol[] }> = [];
-  for (const { from, to, text: title, level, id } of headings) {
+  const open: Array<{ level: number; symbol: HeadingSymbol; children: HeadingSymbol[] }> = [];
+  for (const { from, to, text: title, level, id, number } of headings) {
     for (let last = open.at(-1); last !== undefined && last.level >= level; last = open.at(-1)) {
       last.symbol.range.end = positionAt(text, from);
       open.pop();
     }
-    const children: DocumentSymbol[] = [];
-    const symbol: DocumentSymbol = {
+    const children: HeadingSymbol[] = [];
+    const symbol: HeadingSymbol = {
       name: `${"#".repeat(level)} ${title}`,
       detail: id,
+      number,
       kind: SymbolKind.String,
       range: rangeAt(text, from, text.length),
       selectionRange: rangeAt(text, from, to),
@@ -47,8 +59,8 @@ export function headingSymbols(text: Text, headings: readonly DocumentHeading[])
 }
 
 /** The headings that `headingSymbols` made the symbols of, in the order of the text. */
-export function symbolHeadings(text: Text, symbols: readonly DocumentSymbol[]): DocumentHeading[] {
-  return symbols.flatMap(({ name, detail = "", selectionRange, children = [] }) => {
+export function symbolHeadings(text: Text, symbols: readonly HeadingSymbol[]): NumberedHeading[] {
+  return symbols.flatMap(({ name, detail = "", selectionRange, number, children }) => {
     const level = name.indexOf(" ");
     return [
       {
@@ -57,6 +69,7 @@ export function symbolHeadings(text: Text, symbols: readonly DocumentSymbol[]): 
         text: name.slice(level + 1),
         level,
         id: detail,
+        number,
       },
       ...symbolHeadings(text, children),
     ];

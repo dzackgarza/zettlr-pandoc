@@ -91,3 +91,12 @@ the next tree (#270).
 - *Proof.* `test/incremental-block-reuse.spec.ts`: after each of a series of
   edits the tree is the tree of a full parse, and the blocks away from the edit
   are the same objects.
+
+## Label of a displayed formula
+
+pandoc-crossref reads `$$x$$ {#eq:label}` as a labelled formula, also when
+text follows in the same paragraph; pandoc itself reads the braces as text.
+`src/pandoc/attributes-parser.ts` makes them a `PandocAttribute` behind the
+closing `$$` or `\\]` (`followsDisplayMath`), so the label is hidden, counted
+and renamed as at the end of a paragraph. Behind any other text the braces
+stay text, as in pandoc.

@@ -17,6 +17,7 @@
 
 import type { IssuedReferenceRenamePreview } from "@dts/common/reference-rename";
 import type { Citation } from "@dzack/pandoc-editor/parser/citation-parser";
+import type { PrintedReference } from "@dzack/pandoc-editor/references/reference-numbering";
 import type {
   ProjectReferenceStatus,
   ReferenceDefinition,
@@ -36,8 +37,12 @@ export type CitationReading = Pick<Citation, "source" | "composite" | "items">;
 export interface ShownReferences {
   /** Each label that the text defines, with the count of the references to it. */
   definitions: ReadonlyArray<{ key: string; range: SourceRange; citations: number }>;
-  /** The number of each label that the text cites and that has one definition. */
-  numbers: ReadonlyMap<string, string>;
+  /**
+   * What a reference to each label prints, for the labels that the text cites
+   * and that have one definition: the word and number of the PDF. Both are
+   * empty for a label on something that the PDF does not number.
+   */
+  numbers: ReadonlyMap<string, PrintedReference>;
   /** The form of each term of those labels, by `label/selector`. */
   terms: ReadonlyMap<string, string>;
   /**
@@ -51,7 +56,7 @@ export interface ShownReferences {
 /** `ShownReferences` in the answer of the server, with the citations. */
 export interface DocumentReferences {
   definitions: Array<{ key: string; range: Range; citations: number }>;
-  numbers: Array<[label: string, number: string]>;
+  numbers: Array<[label: string, printed: PrintedReference]>;
   terms: Array<[term: string, form: string]>;
   misnamed: Array<[label: string, corrected: string]>;
   /**

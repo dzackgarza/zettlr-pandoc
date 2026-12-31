@@ -80,6 +80,8 @@ const MIGRATIONS = [
 
   CREATE INDEX lint_failure_input_name ON lint_failure_input (name);
   `,
+  // The descriptors from before have no numbered elements in their references.
+  "DELETE FROM file_descriptor;",
 ];
 
 /**

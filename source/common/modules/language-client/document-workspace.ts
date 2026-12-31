@@ -39,7 +39,11 @@ import {
   type ShownReferences,
 } from "@common/language-server/document-references";
 import { pathOfFileUri } from "@common/language-server/file-uri";
-import { symbolHeadings } from "@common/language-server/heading-symbols";
+import {
+  type HeadingSymbol,
+  type NumberedHeading,
+  symbolHeadings,
+} from "@common/language-server/heading-symbols";
 import { offsetAt, positionAt } from "@common/language-server/positions";
 import {
   type TextStatistics,
@@ -59,7 +63,6 @@ import {
   type DocumentFormattingParams,
   type DocumentLink,
   DocumentLinkRequest,
-  type DocumentSymbol,
   DocumentSymbolRequest,
   type TextDocumentIdentifier,
   type TextEdit,
@@ -297,8 +300,8 @@ export class LanguageDocument {
     return undefined;
   }
 
-  async headings(): Promise<DocumentHeading[] | undefined> {
-    const symbols = await this.ask<DocumentSymbol[]>(DocumentSymbolRequest.method);
+  async headings(): Promise<NumberedHeading[] | undefined> {
+    const symbols = await this.ask<HeadingSymbol[]>(DocumentSymbolRequest.method);
     return symbols === undefined ? undefined : symbolHeadings(this.text, symbols);
   }
 

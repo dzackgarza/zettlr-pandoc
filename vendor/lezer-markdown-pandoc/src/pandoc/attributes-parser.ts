@@ -23,6 +23,15 @@
 import type { InlineParser } from '../markdown'
 import { scanPandocAttributeList } from './attribute-syntax'
 
+/** Whether a displayed formula ends in front of the white space at this position. */
+function followsDisplayMath(text: string, position: number): boolean {
+  let end = position
+  while (end > 0 && /\s/.test(text.charAt(end - 1))) {
+    end--
+  }
+  return text.endsWith('$$', end) || text.endsWith('\\]', end)
+}
+
 /** Parses Pandoc attribute lists (for example `{#id .class key="value"}`). */
 export const pandocAttributesParser: InlineParser = {
   name: 'pandoc-attributes',
@@ -41,8 +50,9 @@ export const pandocAttributesParser: InlineParser = {
     const whitespaceBefore = /^\s*$/.test(ctx.slice(pos - 1, pos))
     const whitespaceAfter = /^\s*$/.test(ctx.text.slice(attr.to))
     // Pandoc attributes are either attached directly to a carrier or finish
-    // the inline line. A free-standing brace group in running prose is text.
-    if (whitespaceBefore && !whitespaceAfter) {
+    // the inline line. A free-standing brace group in running prose is text,
+    // but pandoc-crossref reads one behind a displayed formula as its label.
+    if (whitespaceBefore && !whitespaceAfter && !followsDisplayMath(ctx.text, localFrom)) {
       return -1
     }
 

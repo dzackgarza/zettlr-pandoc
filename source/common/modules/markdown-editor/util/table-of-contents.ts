@@ -13,7 +13,7 @@
  */
 
 import type { Text } from "@codemirror/state";
-import type { DocumentHeading } from "@dzack/pandoc-editor/util/document-headings";
+import type { NumberedHeading } from "@common/language-server/heading-symbols";
 
 export interface ToCEntry {
   /**
@@ -33,7 +33,7 @@ export interface ToCEntry {
    */
   level: number;
   /**
-   * A human-readable title numbering (e.g. 1.2, 2.5.1)
+   * The number of the heading in the PDF (e.g. 1.2, A.1); empty for none
    */
   renderedLevel: string;
   /**
@@ -45,23 +45,13 @@ export interface ToCEntry {
 }
 
 /** The table of contents that the headings of a document make. */
-export function tocOf(doc: Text, headings: readonly DocumentHeading[]): ToCEntry[] {
-  const counters: number[] = [];
-  return headings.map(({ from, text, level, id }) => {
-    while (counters.length < level) {
-      counters.push(0);
-    }
-    counters[level - 1]++;
-    for (let i = level; i < counters.length; i++) {
-      counters[i] = 0;
-    }
-    return {
-      line: doc.lineAt(from).number,
-      pos: from,
-      text,
-      level,
-      renderedLevel: counters.slice(0, level).join("."),
-      id,
-    };
-  });
+export function tocOf(doc: Text, headings: readonly NumberedHeading[]): ToCEntry[] {
+  return headings.map(({ from, text, level, id, number }) => ({
+    line: doc.lineAt(from).number,
+    pos: from,
+    text,
+    level,
+    renderedLevel: number,
+    id,
+  }));
 }

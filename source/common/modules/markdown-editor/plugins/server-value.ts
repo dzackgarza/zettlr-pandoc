@@ -32,6 +32,8 @@ export interface ServerValue<Value> {
   field: StateField<Value | undefined>;
   /** Carries an answer of the server into the state. */
   received: StateEffectType<Value>;
+  /** Has the server asked again although the text did not change. */
+  outdated: StateEffectType<null>;
   /** Carries the value of a state into the state that replaces it at a reload. */
   carriedFrom: (state: EditorState) => Array<StateEffect<unknown>>;
   extension: Extension;
@@ -48,6 +50,7 @@ export function serverValue<Value>(
   delay: number,
 ): ServerValue<Value> {
   const received = StateEffect.define<Value>();
+  const outdated = StateEffect.define<null>();
   const field = StateField.define<Value | undefined>({
     create: () => undefined,
     update(value, { effects }) {
@@ -68,8 +71,11 @@ export function serverValue<Value>(
         this.askAfter(0);
       }
 
-      update({ docChanged }: ViewUpdate): void {
-        if (docChanged) {
+      update({ docChanged, transactions }: ViewUpdate): void {
+        if (
+          docChanged ||
+          transactions.some(({ effects }) => effects.some((effect) => effect.is(outdated)))
+        ) {
           this.askAfter(delay);
         }
       }
@@ -98,6 +104,7 @@ export function serverValue<Value>(
   return {
     field,
     received,
+    outdated,
     carriedFrom: (state) => {
       const value = state.field(field, false);
       return value === undefined ? [] : [received.of(value)];

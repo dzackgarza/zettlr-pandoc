@@ -481,6 +481,27 @@ The theorem body.
     );
   });
 
+  it("defines the label of each formula and image of a paragraph, and of a row of raw TeX", function () {
+    const formula = "$$\na = b\n$$ {#eq:one}";
+    const align = "\\begin{align}\na &= b \\\\\nc &= d \\label{eq:row}\n\\end{align}";
+    const text = `Then\n${formula}\nand ![One](1.png){#fig:one}![Two](2.png){#fig:two}.\n\n${align}\n`;
+    const { definitions } = extractReferences("/a.md", text);
+    assert.deepStrictEqual(
+      definitions.map(({ key, title, range }) => [key, title, text.slice(range.from, range.to)]),
+      [
+        ["eq:one", undefined, "#eq:one"],
+        ["fig:one", "One", "#fig:one"],
+        ["fig:two", "Two", "#fig:two"],
+        ["eq:row", undefined, "eq:row"],
+      ],
+    );
+    // A preview draws the whole formula.
+    assert.deepStrictEqual(
+      [definitions[0], definitions[3]].map((definition) => definition.previewSource),
+      [formula, align],
+    );
+  });
+
   it("reads a raw-attribute code block as raw content, not as an attribute list", function () {
     const content = [
       "```{=html}",

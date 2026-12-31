@@ -154,9 +154,8 @@ const REFERENCE_FAMILY_DISPLAYS = [
 /**
  * The display name of a reference family ('thm' -> 'Theorem', 'fig' ->
  * 'Figure'): the single authority every reference view labels its rows from.
- * The name itself carries no number. Renderer surfaces may append a
- * deterministic Zettlr-local number; export tools and templates independently
- * own the number appearing in exported documents.
+ * It is not the word of a reference: that word and its number depend on the
+ * LaTeX template and come from the numbering (`reference-numbering.ts`).
  *
  * @param   {ReferenceFamily}  family  The reference family
  *
@@ -186,11 +185,11 @@ export interface SourceRange {
 
 /**
  * How a definition was authored: an explicit pandoc-crossref attribute id
- * (`{#fig:key}` on a figure, table caption, equation, heading, or listing) or
- * a theorem-like fenced div (`::: {.theorem #thm:key}`). Proof-like divs are
- * never definitions.
+ * (`{#fig:key}` on a figure, table caption, equation, heading, or listing), a
+ * theorem-like fenced div (`::: {.theorem #thm:key}`), or the `\label{eq:key}`
+ * of a row of raw TeX. Proof-like divs are never definitions.
  */
-export type ReferenceSourceKind = "crossref-attr" | "theorem-div";
+export type ReferenceSourceKind = "crossref-attr" | "theorem-div" | "tex-label";
 
 /**
  * A single authored reference target.
@@ -199,15 +198,16 @@ export type ReferenceSourceKind = "crossref-attr" | "theorem-div";
  *
  * - `range` spans the authored attribute that supplies the identifier (for
  *   `{#thm:key}` exactly `#thm:key`, for `{id="thm:key"}` exactly
- *   `id="thm:key"`).
+ *   `id="thm:key"`), or the argument of a `\label`.
  * - `title` is the authored `title="…"` attribute for theorem divs, the
  *   caption text for tables, the alt text for figures, the `caption="…"`
  *   attribute for listings, the heading text for sections, and `undefined`
  *   when nothing was authored (equations). The property is always present.
  * - `previewSource` is the bounded authored excerpt shown in hovers: the
  *   complete fenced div block (opening `:::` line through the closing `:::`
- *   line) for theorem divs, the complete fenced code block for listings, and
- *   otherwise the complete authored line bearing the id attribute.
+ *   line) for theorem divs, the complete fenced code block for listings, the
+ *   complete lines of the formula for equations, and otherwise the complete
+ *   authored line bearing the id attribute.
  * - `enclosingSection` is the text of the nearest preceding heading (without
  *   its attribute block), or `undefined` when no heading precedes. The
  *   property is always present.
@@ -290,6 +290,8 @@ export interface ProjectRootSpec {
   rootPath: string;
   /** The ordered project-relative export file list (ProjectSettings.files) */
   files: string[];
+  /** The LaTeX template of the Project, if it has one that is not that of the settings */
+  texTemplate?: string;
 }
 
 /**
@@ -324,6 +326,29 @@ export interface MisnamedLabel {
 }
 
 /**
+ * An element of a document that a PDF numbers, or a heading. Those without a
+ * label are here too, because the numbers after them depend on them.
+ */
+export type NumberedElement =
+  | {
+      kind: "heading";
+      level: number;
+      /** It has the class `unnumbered`, or it is in an element that has one number. */
+      unnumbered?: true;
+      /** It is in a list or a quote, and the outline does not list it. */
+      unlisted?: true;
+      label?: string;
+    }
+  | { kind: "theorem"; divClass: string; label?: string }
+  | {
+      kind: "fig";
+      label?: string;
+      /** The label of each image of a figure of many; null for an image without one */
+      parts?: Array<string | null>;
+    }
+  | { kind: "eq" | "tbl" | "lst"; label?: string };
+
+/**
  * The complete reference surface of one document. Definitions and
  * occurrences appear in document order. An open editor buffer completely
  * replaces the saved snapshot for the same document.
@@ -336,6 +361,8 @@ export interface DocumentReferenceSnapshot {
   misnamed: MisnamedLabel[];
   /** The cited keys that start as a label does, with a prefix that is no reference family. */
   unknownPrefixes: string[];
+  /** What the PDF of the document numbers, in the order of the text. */
+  numbered: NumberedElement[];
 }
 
 /** A position by its line and its column, both counted from zero. */

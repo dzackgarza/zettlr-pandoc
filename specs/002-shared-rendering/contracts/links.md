@@ -503,7 +503,8 @@ Opening the PDF (CMD/open-attachment.ts):
 ### 8.2 Rendered
 
 - The source text of the cluster without its brackets. A chip replaces each `@key` (M/renderers/render-reference-chips.ts:111-149). Prefixes, locators, suffixes, punctuation and the `-` of a suppressed author stay as text.
-- Chip label: "<Type> <number>", for example "Theorem 1.2.1" (M/renderers/render-reference-chips.ts:225). The number comes from the display numbers of the editor (M/plugins/workspace-references-field.ts:86-87, 119-129). It does not depend on the numbering of an export.
+- Chip label: the word and the number that an export of the document prints for the key, for example "theorem 1A.1", "fig. 1" or "eq. (2)". The LaTeX template of the document, the Project or the app decides them (`docs/agents/export.md`, "One numbering for each output"). `-@key` shows the number alone.
+- A key whose definition has no number in the export, for example a heading that the template does not number, stays as source text.
 - Classes and attributes: `reference-chip-cluster`, `reference-chip`, `data-reference-key`, `data-reference-family` (M/renderers/render-reference-chips.ts:109, 133-135). No icon.
 - A key in braces, `@{fig:key}`, is drawn as `@fig:key` is. The chip replaces the braces too. A rename keeps the braces.
 

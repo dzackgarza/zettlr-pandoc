@@ -100,6 +100,7 @@ export function indexedFile(filePath: string): IndexedMarkdownFile {
       occurrences: [],
       misnamed: [],
       unknownPrefixes: [],
+      numbered: [],
     },
   };
 }

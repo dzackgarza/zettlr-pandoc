@@ -77,6 +77,7 @@ function makeDescriptor(documentPath: string): IndexedMarkdownFile {
       occurrences: [],
       misnamed: [],
       unknownPrefixes: [],
+      numbered: [],
     },
   };
 }

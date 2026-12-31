@@ -8,7 +8,7 @@
  * License:         GNU GPL v3
  *
  * Description:     Renders every RESOLVED workspace reference occurrence as
- *                  an independent compact editor-local numbered chip.
+ *                  an independent compact numbered chip.
  *
  *                  CONTRACT (locked by test/editor-reference-chips.spec.ts):
  *
@@ -22,9 +22,10 @@
  *                    diagnostic from the standalone Flowmark reference rules.
  *                  - Each resolved item renders as one independent chip
  *                    (span.reference-chip with data-reference-key and
- *                    data-reference-family) whose text is `<Type> N.N.N`.
- *                    These numbers are deterministic inside Zettlr and are
- *                    deliberately independent of export numbering.
+ *                    data-reference-family) whose text is the word and the
+ *                    number that an export prints for the key, for example
+ *                    `Theorem 1A.1` or `fig. 1`; a key with a suppressed
+ *                    author (`-@key`) shows the number alone, as there.
  *                  - Authored cluster punctuation, prefixes, suffixes, and
  *                    locators are preserved verbatim around the chips: the
  *                    widget text is the authored cluster text with each
@@ -34,9 +35,9 @@
  *                    NO chip: the authored source stays raw (diagnostics own
  *                    those states; duplicates never select one definition
  *                    silently).
- *                  - Export tools and templates still exclusively own the
- *                    number appearing in exported documents. The editor-local
- *                    number is a stable authoring aid, not an export preview.
+ *                  - An occurrence whose definition has no number (a
+ *                    heading that the template does not number) renders no
+ *                    chip either: an export prints no number for it.
  *                  - The numbers and the term forms come exclusively from
  *                    documentReferencesField: the language server answers
  *                    them for the labels that the document cites.
@@ -61,7 +62,6 @@ import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
 import { semanticTerm } from "@dzack/pandoc-editor/references/semantic-term";
 import {
   type ReferenceFamily,
-  referenceFamilyDisplayName,
   referenceFamilyOf,
   type SourceRange,
 } from "@dzack/pandoc-editor/references/types";
@@ -80,7 +80,7 @@ import {
   texCommandsAt,
 } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { type SyntaxNodeRef } from "@lezer/common";
-import { documentReferencesField } from "../plugins/document-references-field";
+import { documentReferencesField, samePrinted } from "../plugins/document-references-field";
 import { linkModifier } from "../plugins/link-modifier";
 import { citedKeys } from "../util/cited-labels";
 import { followReferenceAt } from "../util/reference-navigation";
@@ -240,19 +240,22 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
       return undefined;
     }
 
-    // Only a uniquely resolved key has a display number. A missing or
-    // duplicate key stays raw: diagnostics own those states, and a duplicate
-    // never selects one definition silently.
-    const displayNumber = references.numbers.get(key);
-    if (displayNumber === undefined) {
+    // Only a uniquely resolved key has a number. A missing or duplicate key
+    // stays raw: diagnostics own those states, and a duplicate never selects
+    // one definition silently. So does a label on something without a number.
+    const { word, number } = references.numbers.get(key) ?? { word: "", number: "" };
+    if (word === "" && number === "") {
       return undefined;
     }
+    // Pandoc prints the number alone for `-@key`.
+    const from = range.from - node.from;
+    const numberOnly = rawCluster.charAt(from - 1) === "-";
     chips.push({
       key,
       family,
-      label: `${referenceFamilyDisplayName(family)} ${displayNumber}`,
+      label: numberOnly ? number : `${word} ${number}`.trim(),
       texDefinitions: "",
-      range: { from: range.from - node.from, to: range.to - node.from },
+      range: { from: numberOnly ? from - 1 : from, to: range.to - node.from },
     });
   }
 
@@ -283,7 +286,9 @@ const presentedReferences: RendererOutsideValues = {
     return [
       ...commands,
       ...changedKeys(previous.terms, references.terms, sameText).map((key) => `term:${key}`),
-      ...changedKeys(previous.numbers, references.numbers, sameText).map((key) => `number:${key}`),
+      ...changedKeys(previous.numbers, references.numbers, samePrinted).map(
+        (key) => `number:${key}`,
+      ),
     ];
   },
 };

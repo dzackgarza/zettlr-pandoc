@@ -885,6 +885,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       );
       languageDocument.onReferencesChanged = () => {
         references.ask();
+        this.dispatch({ effects: tableOfContents.outdated.of(null) });
       };
       this.serverAnswers.push(references);
     }

@@ -34,7 +34,7 @@ interface CitationRun {
 }
 
 export class DocumentReferencesAnswers {
-  /** The last answer for each open document, as JSON, by its path. */
+  /** The last answer for each open document and the numbers of its headings, as JSON, by its path. */
   private readonly answers = new Map<string, { document: TextDocument; json: string }>();
   private readonly runs = new Map<string, CitationRun>();
   /** Why Pandoc did not read the citations of a text. A later text starts it again. */
@@ -43,7 +43,7 @@ export class DocumentReferencesAnswers {
   constructor(
     private readonly connection: Pick<Connection, "sendNotification">,
     private readonly documents: ClientDocuments,
-    private readonly references: Pick<WorkspaceReferences, "shownBy">,
+    private readonly references: Pick<WorkspaceReferences, "shownBy" | "headingNumbers">,
     private readonly citations: Pick<CitationReadings, "known" | "read">,
     private readonly config: Pick<ServiceConfig, "get">,
     private readonly main: Pick<MainProcess, "error">,
@@ -53,7 +53,7 @@ export class DocumentReferencesAnswers {
     const document = await this.documents.get(filePath);
     this.readCitations(filePath, document);
     const answer = this.read(document);
-    this.answers.set(filePath, { document, json: JSON.stringify(answer) });
+    this.answers.set(filePath, { document, json: this.shown(filePath, answer) });
     return answer;
   }
 
@@ -69,12 +69,17 @@ export class DocumentReferencesAnswers {
     // The client asks again by itself after a change of the text.
     if (answer === undefined || this.documents.texts.get(filePath)?.document !== answer.document) {
       this.answers.delete(filePath);
-    } else if (answer.json !== JSON.stringify(this.read(answer.document))) {
+    } else if (answer.json !== this.shown(filePath, this.read(answer.document))) {
       this.answers.delete(filePath);
       void this.connection.sendNotification(DocumentReferencesRefresh, {
         uri: answer.document.uri,
       });
     }
+  }
+
+  /** The outline of the client shows the numbers of the headings. */
+  private shown(filePath: string, answer: DocumentReferences): string {
+    return JSON.stringify([answer, this.references.headingNumbers(filePath)]);
   }
 
   private read(document: TextDocument): DocumentReferences {

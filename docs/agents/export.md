@@ -142,6 +142,16 @@
   heading without its number, or an article with chapters, makes a reference
   wrong. Proof: `test/export-cross-references.spec.ts`,
   `test/export-resolved.spec.ts`.
+- **The editor counts by the same file.** The chips and the outline
+  show numbers while no Pandoc runs, so the workspace service counts
+  on its own syntax tree (`packages/pandoc-editor/src/references/`:
+  `extract-references.ts` finds what is numbered, `reference-numbering.ts`
+  counts). Its rules are the same `authoring.json`; a rule in TypeScript alone
+  would be a second numbering that differs from the PDF at the next change.
+  `reference-table.ts` chooses the template as an export does: the document,
+  then its Project, then the setting, and counts through the files of a Project
+  in their order. Proof: `test/reference-numbering.spec.ts` holds the editor to
+  Pandoc with the filter on pandoc-config's own document for each template.
 - **A window offers what can read the document.** `readsFile`
   (`export-items.ts`) compares the reader of an item with the extension of the
   document, so "LaTeX to Markdown" is no export of a Markdown document. Proof:

@@ -8,11 +8,11 @@
  *
  * Description:     Locks the reference-chip presentation contract: every
  *                  RESOLVED workspace reference occurrence renders as an
- *                  independent compact `Type N.N.N` chip, authored cluster punctuation, prefixes,
+ *                  independent compact chip with the word and number of the export, authored cluster punctuation, prefixes,
  *                  suffixes, and locators are preserved, mixed
  *                  bibliography/reference clusters stay raw, unresolved
- *                  occurrences stay raw, and editor-local numbers remain
- *                  deterministic independently of export numbering.
+ *                  occurrences stay raw, and a
+ *                  definition without a number leaves its reference raw.
  *
  *                  The takeover differential drives real headless
  *                  EditorViews over the CURRENT render-citations extension
@@ -256,14 +256,14 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       );
       assert.strictEqual(rendered[0].dataset.referenceKey, "eq:intersection-form");
       assert.strictEqual(rendered[0].dataset.referenceFamily, "eq");
-      assert.strictEqual(rendered[0].textContent, "Equation 1.2.1");
+      assert.strictEqual(rendered[0].textContent, "eq. (1)");
       assert.ok(
         !view.contentDOM.textContent.includes("@eq:intersection-form"),
         "the authored token must be replaced by the chip",
       );
     });
 
-    it("renders a titled theorem occurrence as a compact editor-local number instead of inlining its title", function () {
+    it("renders a titled theorem occurrence as its compact number instead of inlining its title", function () {
       const doc = "By @thm:torelli the two surfaces agree.";
       const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
 
@@ -271,7 +271,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       assert.strictEqual(rendered.length, 1);
       assert.strictEqual(rendered[0].dataset.referenceKey, "thm:torelli");
       assert.strictEqual(rendered[0].dataset.referenceFamily, "thm");
-      assert.strictEqual(rendered[0].textContent, "Theorem 1.1.1");
+      assert.strictEqual(rendered[0].textContent, "theorem 1A.1");
       assert.ok(
         !rendered[0].textContent?.includes("Torelli for Enriques"),
         "the potentially long title belongs in hover/detail surfaces, not inline prose",
@@ -291,8 +291,8 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       assert.deepStrictEqual(
         rendered.map((chip) => [chip.dataset.referenceKey, chip.textContent]),
         [
-          ["tbl:coble-lattices", "Table 1.2.1"],
-          ["eq:intersection-form", "Equation 1.2.1"],
+          ["tbl:coble-lattices", "tbl. 1"],
+          ["eq:intersection-form", "eq. (1)"],
         ],
       );
 
@@ -300,7 +300,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       assert.ok(cluster !== null, "the cluster renders as one widget wrapping its chips");
       assert.strictEqual(
         cluster.textContent,
-        "see Table 1.2.1; Equation 1.2.1",
+        "see tbl. 1; eq. (1)",
         "the authored prefix and separator punctuation must be preserved verbatim around the chips",
       );
     });
@@ -311,7 +311,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
 
       const cluster = view.dom.querySelector<HTMLElement>(".reference-chip-cluster");
       assert.ok(cluster !== null, "the bracketed cluster renders as one widget");
-      assert.strictEqual(cluster.textContent, "Equation 1.2.1, p. 3");
+      assert.strictEqual(cluster.textContent, "eq. (1), p. 3");
       assert.strictEqual(chips(view).length, 1);
     });
 
@@ -325,10 +325,17 @@ describe("Reference chips (issue #1 Phase 4)", function () {
           cluster.querySelectorAll(".reference-chip").length,
         ]),
         [
-          ["Equation 1.2.1", 1],
-          ["see Theorem 1.1.1, p. 3", 1],
+          ["eq. (1)", 1],
+          ["see theorem 1A.1, p. 3", 1],
         ],
       );
+    });
+
+    it("shows the number alone for a key behind a minus sign, as Pandoc prints it", function () {
+      const doc = "By [-@eq:intersection-form] the square is even.";
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
+      const cluster = view.dom.querySelector(".reference-chip-cluster");
+      assert.strictEqual(cluster?.textContent, "(1)");
     });
 
     it("takes over the supported-family cluster from render-citations", function () {
@@ -340,7 +347,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       const rendered = chips(view);
       assert.strictEqual(rendered.length, 1);
       assert.strictEqual(rendered[0].dataset.referenceKey, "fig:root-diagram");
-      assert.strictEqual(rendered[0].textContent, "Figure 1.2.1");
+      assert.strictEqual(rendered[0].textContent, "fig. 1");
       assert.strictEqual(
         view.dom.querySelectorAll(".citeproc-citation").length,
         0,
@@ -430,7 +437,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
       const before = decorations(view);
       const shown = view.state.field(documentReferencesField);
-      assert.strictEqual(shown.numbers.get("thm:torelli"), "1.1.1");
+      assert.deepEqual(shown.numbers.get("thm:torelli"), { word: "theorem", number: "1A.1" });
 
       showDocumentReferences(view, answerFor(doc, RESOLVED_FILES));
       assert.ok(

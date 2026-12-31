@@ -18,7 +18,7 @@
       v-on:dragover="dragOver"
       v-on:drop="drop"
     >
-      <span class="chrome-row-detail toc-level">
+      <span v-if="entry.renderedLevel !== ''" class="chrome-row-detail toc-level">
         {{ entry.renderedLevel }}
       </span>
       <span

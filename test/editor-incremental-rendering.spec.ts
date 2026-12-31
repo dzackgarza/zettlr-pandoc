@@ -496,7 +496,7 @@ describe("The production renderers", function () {
       return view.dom.querySelector(".reference-chip")?.textContent ?? undefined;
     };
     const before = storedDecorations(view);
-    assert.equal(chipText(), "Theorem 1.1.1");
+    assert.equal(chipText(), "theorem 1.1");
 
     const renumbered = AGGREGATE_DOC.replace(
       "::: {.theorem #thm:main",
@@ -504,7 +504,7 @@ describe("The production renderers", function () {
     );
     showDocumentReferences(view, answerFor(renumbered));
 
-    assert.equal(chipText(), "Theorem 1.1.2");
+    assert.equal(chipText(), "theorem 1.2");
     const replaced = storedDecorations(view).filter(
       ({ decoration }, index) => decoration !== before[index].decoration,
     );

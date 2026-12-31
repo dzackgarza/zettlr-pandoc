@@ -22,6 +22,7 @@
 import { StateEffect, StateField } from "@codemirror/state";
 import type { CitationReading } from "@common/language-server/document-references";
 import type { EditorReferences } from "@common/modules/language-client/document-workspace";
+import type { PrintedReference } from "@dzack/pandoc-editor/references/reference-numbering";
 import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
 import type { EditorDocument } from "./editor-document";
 
@@ -35,6 +36,10 @@ const NO_REFERENCES: EditorReferences = {
 };
 
 const sameText = (a: string, b: string): boolean => a === b;
+
+export function samePrinted(a: PrintedReference, b: PrintedReference): boolean {
+  return a.word === b.word && a.number === b.number;
+}
 
 export function sameReading(a: CitationReading, b: CitationReading): boolean {
   return a.composite === b.composite && JSON.stringify(a.items) === JSON.stringify(b.items);
@@ -71,7 +76,7 @@ function withAnswer(shown: EditorReferences, answer: EditorReferences): EditorRe
     definitions: sameDefinitions(shown.definitions, answer.definitions)
       ? shown.definitions
       : answer.definitions,
-    numbers: kept(shown.numbers, answer.numbers, sameText),
+    numbers: kept(shown.numbers, answer.numbers, samePrinted),
     terms: kept(shown.terms, answer.terms, sameText),
     misnamed: kept(shown.misnamed, answer.misnamed, sameText),
     // An answer has no citations while Pandoc reads one of them. The last

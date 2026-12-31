@@ -40,6 +40,7 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
     private readonly config: Pick<ServiceConfig, "get" | "on">,
   ) {
     super();
+    this.setTexTemplate(config.get("export.latexTemplate"));
     files.onEvents((events) => {
       this.follow(events.map((event) => ("path" in event ? event.path : event.descriptor.path)));
     });
@@ -49,6 +50,9 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
     config.on("update", (option) => {
       if (option === "zkn.linkFormat") {
         this.follow(texts.openPaths());
+      } else if (option === "export.latexTemplate") {
+        this.setTexTemplate(config.get("export.latexTemplate"));
+        this.reportChange();
       }
     });
   }
@@ -62,8 +66,8 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
   }
 
   /**
-   * Listens for a change of what the documents define or refer to, or of the
-   * Projects. A label that only moved in its text is no change.
+   * Listens for a change of what the documents define, number or refer to, or
+   * of the Projects. A label that only moved in its text is no change.
    */
   onChanged(listener: () => void): void {
     this.listeners.push(listener);
@@ -85,13 +89,21 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
     for (const filePath of paths) {
       const descriptor = this.files.listedDescriptor(filePath);
       const project = descriptor?.type === "directory" ? descriptor.settings.project : null;
-      changed = this.setProject(filePath, project?.files) || changed;
+      changed =
+        this.setProject(
+          filePath,
+          project ? { files: project.files, texTemplate: project.templates.tex } : undefined,
+        ) || changed;
       changed = this.followText(filePath) || changed;
     }
     if (changed) {
-      for (const listener of this.listeners) {
-        listener();
-      }
+      this.reportChange();
+    }
+  }
+
+  private reportChange(): void {
+    for (const listener of this.listeners) {
+      listener();
     }
   }
 
@@ -124,7 +136,7 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
         }
       }
     }
-    return changed.definitions || changed.citations;
+    return changed.definitions || changed.citations || changed.numbers;
   }
 
   /**

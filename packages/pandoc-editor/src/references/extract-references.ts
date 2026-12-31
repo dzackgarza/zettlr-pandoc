@@ -13,8 +13,11 @@ import {
   childNodes,
   type FencedCode,
   type Heading,
+  type InlineCode,
+  type LinkOrImage,
   type PandocDiv,
 } from "../markdown-utils/markdown-ast/index";
+import { mathDisplayForOpen } from "../util/math-delimiters";
 import { SEMANTIC_DIV_CLASSES } from "../util/pandoc-div-model";
 import {
   isPandocIdentifierToken,
@@ -24,13 +27,16 @@ import {
 } from "../util/parse-pandoc-attributes";
 import { TexCommands, texDefinitionsIn } from "../util/tex-commands";
 import { language } from "./generated/authoring";
+import { numberedTex } from "./numbered-tex";
 import { isReferenceableDivClass, THEOREM_CLASS_TO_PREFIX } from "./pandoc-quick-reference";
+import { numbersTheorem } from "./reference-numbering";
 import { declaredTerms, semanticTerm } from "./semantic-term";
 import { hashDocumentSource } from "./source-hash";
 import {
   CROSSREF_FAMILIES,
   type DocumentReferenceSnapshot,
   type MisnamedLabel,
+  type NumberedElement,
   type ReferenceDefinition,
   type ReferenceFamily,
   type ReferenceOccurrence,
@@ -39,6 +45,10 @@ import {
   type SourceRange,
   THEOREM_FAMILIES,
 } from "./types";
+
+type FloatKind = "fig" | "tbl" | "lst";
+const FLOAT_KINDS: ReadonlySet<string> = new Set<FloatKind>(["fig", "tbl", "lst"]);
+const TABLE_CAPTION = /^(?:Table)?:/u;
 
 /**
  * An authored `{…}` attribute list with an identifier, and the exact range of
@@ -115,6 +125,34 @@ function firstImageAlt(node: ASTNode): string | undefined {
   return undefined;
 }
 
+function classesOf(node: ASTNode): string[] {
+  const classes = node.attributes.class ?? [];
+  return typeof classes === "string" ? [classes] : classes;
+}
+
+function isParagraph(node: ASTNode | undefined): node is ASTNode {
+  return node?.name === "Paragraph";
+}
+
+function isDisplayMath(node: ASTNode): node is InlineCode {
+  return node.type === "InlineCode" && mathDisplayForOpen(node.info) === true;
+}
+
+/** The images in a node, in their order. */
+function imagesIn(node: ASTNode): LinkOrImage[] {
+  return node.type === "Image" ? [node] : childNodes(node).flatMap(imagesIn);
+}
+
+/** Whether Pandoc makes paragraphs of the texts in the items of a list: a blank line is between two of its blocks. */
+function isLoose(markdown: string, items: readonly ASTNode[]): boolean {
+  const gaps = (nodes: readonly ASTNode[]): boolean =>
+    nodes.some(
+      (node, index) =>
+        index > 0 && /\n[ \t>]*\n/u.test(markdown.slice(nodes[index - 1].to, node.from)),
+    );
+  return gaps(items) || items.some((item) => gaps(childNodes(item)));
+}
+
 /**
  * Returns the offset of the first character of the line containing pos.
  */
@@ -188,12 +226,15 @@ export function extractReferencesFromAST(
   const occurrences: ReferenceOccurrence[] = [];
   const misnamed: MisnamedLabel[] = [];
   const unknownPrefixes = new Set<string>();
+  const numbered: NumberedElement[] = [];
+  /** The texts of the items of tight lists, which are no paragraphs to Pandoc. */
+  const plainTexts = new Set<ASTNode>();
   const texCommands = new TexCommands();
   // The clean text of the nearest preceding heading during the walk
   let currentSection: string | undefined;
 
   const pushDefinition = (
-    located: LocatedAttribute,
+    located: Pick<LocatedAttribute, "key" | "range" | "classes" | "attributes">,
     sourceKind: ReferenceDefinition["sourceKind"],
     title: string | undefined,
     previewSource: string,
@@ -222,7 +263,196 @@ export function extractReferencesFromAST(
     });
   };
 
-  const visitHeading = (node: Heading): void => {
+  /** The label of an element that counts, if a reference finds it. */
+  const labelled = (
+    key: string | undefined,
+    family?: ReferenceFamily,
+  ): { label: string } | Record<string, never> => {
+    const own = key === undefined ? undefined : referenceFamilyOf(key);
+    return key === undefined || own === undefined || (family !== undefined && own !== family)
+      ? {}
+      : { label: key };
+  };
+
+  /**
+   * The attribute list behind an image or a formula. pandoc-crossref reads
+   * that of a formula after a space too.
+   */
+  const attributesAfter = (node: ASTNode): LocatedAttribute | undefined => {
+    const from =
+      node.type === "Image"
+        ? node.to
+        : node.to + (/^[ \t]*\n?[ \t]*/u.exec(markdown.slice(node.to))?.[0].length ?? 0);
+    if (markdown[from] !== "{") {
+      return undefined;
+    }
+    const scanned = scanPandocAttributeList(markdown, from);
+    return scanned.status === "match"
+      ? locateAttribute(markdown, { from, to: scanned.value.to })
+      : undefined;
+  };
+
+  /** The attribute list that an image or a formula defines itself with. */
+  const ownAttributes = (node: ASTNode): LocatedAttribute | undefined => {
+    if (node.type !== "Image" && !isDisplayMath(node)) {
+      return undefined;
+    }
+    const located = attributesAfter(node);
+    return located !== undefined &&
+      (node.type === "Image" || referenceFamilyOf(located.key) === "eq")
+      ? located
+      : undefined;
+  };
+
+  /** The lines from the start of a node to the end of the line at `to`. */
+  const linesFrom = (node: ASTNode, to: number): string => {
+    const end = markdown.indexOf("\n", to);
+    return markdown.slice(lineStart(markdown, node.from), end === -1 ? markdown.length : end);
+  };
+
+  /** Counts what a piece of raw TeX numbers, and defines the labels of its rows. */
+  const visitTex = (node: ASTNode, source: string, counts: boolean): void => {
+    const rows = numberedTex(source);
+    if (counts) {
+      numbered.push(...rows.map(({ kind, label }) => ({ kind, ...labelled(label, "eq") })));
+    }
+    const text = rows.some(({ label }) => label !== undefined)
+      ? markdown.slice(node.from, node.to)
+      : "";
+    const places = new Map(
+      Array.from(text.matchAll(/(\\label\s*\{)([^{}]*)\}/gu), ({ 1: before, 2: key, index }) => {
+        const from = node.from + index + before.length;
+        return [key, { from, to: from + key.length }];
+      }),
+    );
+    for (const { label } of rows) {
+      const range = label === undefined ? undefined : places.get(label);
+      if (label !== undefined && range !== undefined && referenceFamilyOf(label) === "eq") {
+        pushDefinition(
+          { key: label, range, classes: [], attributes: {} },
+          "tex-label",
+          undefined,
+          text,
+        );
+      }
+    }
+  };
+
+  const visitDisplayMath = (node: InlineCode, counts: boolean): void => {
+    const located = ownAttributes(node);
+    if (located !== undefined) {
+      pushDefinition(located, "crossref-attr", undefined, linesFrom(node, located.range.to));
+      if (counts) {
+        numbered.push({ kind: "eq", label: located.key });
+      }
+      return;
+    }
+    visitTex(node, node.source, counts);
+  };
+
+  const visitImage = (node: LinkOrImage): void => {
+    const located = attributesAfter(node);
+    if (located !== undefined) {
+      pushDefinition(
+        located,
+        "crossref-attr",
+        node.alt.value,
+        lineAt(markdown, located.range.from),
+      );
+    }
+  };
+
+  /**
+   * Counts a paragraph that is an image with a caption, which Pandoc makes a
+   * figure, or the caption of a table.
+   */
+  const countParagraph = (
+    node: ASTNode,
+    previous: ASTNode | undefined,
+    next: ASTNode | undefined,
+  ): void => {
+    const text = markdown.slice(node.from, node.to);
+    if (TABLE_CAPTION.test(text) && (previous?.type === "Table" || next?.type === "Table")) {
+      const located =
+        node.attributeRange === undefined
+          ? undefined
+          : locateAttribute(markdown, node.attributeRange);
+      numbered.push({ kind: "tbl", ...labelled(located?.key, "tbl") });
+      return;
+    }
+    const [image, ...others] = childNodes(node);
+    if (
+      plainTexts.has(node) ||
+      image?.type !== "Image" ||
+      others.length > 0 ||
+      image.alt.value.trim() === ""
+    ) {
+      return;
+    }
+    const attributes = scanPandocAttributeList(markdown, image.to);
+    const end = attributes.status === "match" ? attributes.value.to : image.to;
+    if (
+      markdown.slice(node.from, image.from).trim() === "" &&
+      markdown.slice(end, node.to).trim() === ""
+    ) {
+      numbered.push({ kind: "fig", ...labelled(attributesAfter(image)?.key, "fig") });
+    }
+  };
+
+  /** Counts a div that is numbered. The answer says whether the blocks in it count too. */
+  const countDiv = (node: PandocDiv): boolean => {
+    const located =
+      node.attributeRange === undefined
+        ? undefined
+        : locateAttribute(markdown, node.attributeRange);
+    const family = located === undefined ? undefined : referenceFamilyOf(located.key);
+    const [divClass] = classesOf(node);
+    if (divClass !== undefined && numbersTheorem(divClass)) {
+      numbered.push({ kind: "theorem", divClass, ...labelled(located?.key) });
+      return true;
+    }
+    if (located === undefined || family === undefined) {
+      return true;
+    }
+    if (FLOAT_KINDS.has(family)) {
+      const kind = family as FloatKind;
+      numbered.push(
+        kind === "fig"
+          ? {
+              kind,
+              label: located.key,
+              parts: imagesIn(node).map(
+                (image) => labelled(attributesAfter(image)?.key, "fig").label ?? null,
+              ),
+            }
+          : { kind, label: located.key },
+      );
+      return false;
+    }
+    // Quarto numbers a theorem by its label alone.
+    const theorem = language.theorems.find(({ prefix }) => prefix === family);
+    if (
+      divClass === undefined &&
+      theorem !== undefined &&
+      referenceKeyParts(located.key)?.separator === "-"
+    ) {
+      numbered.push({ kind: "theorem", divClass: theorem.divClass, label: located.key });
+    }
+    return true;
+  };
+
+  const visitHeading = (node: Heading, counts: boolean, listed: boolean): void => {
+    const key =
+      node.attributeRange === undefined
+        ? undefined
+        : locateAttribute(markdown, node.attributeRange)?.key;
+    numbered.push({
+      kind: "heading",
+      level: node.level,
+      ...(counts && !classesOf(node).includes("unnumbered") ? {} : { unnumbered: true }),
+      ...(listed ? {} : { unlisted: true }),
+      ...labelled(key, "sec"),
+    });
     if (node.attributeRange !== undefined) {
       const located = locateAttribute(markdown, node.attributeRange);
       if (located !== undefined) {
@@ -342,7 +572,7 @@ export function extractReferencesFromAST(
     }
   };
 
-  const visitFencedCode = (node: FencedCode): void => {
+  const visitFencedCode = (node: FencedCode, counts: boolean): void => {
     if (node.attributeRange === undefined) {
       return;
     }
@@ -355,6 +585,9 @@ export function extractReferencesFromAST(
         located.attributes.properties?.caption,
         markdown.slice(lineStart(markdown, node.from), node.to),
       );
+      if (counts && referenceFamilyOf(located.key) === "lst") {
+        numbered.push({ kind: "lst", label: located.key });
+      }
     }
   };
 
@@ -372,16 +605,19 @@ export function extractReferencesFromAST(
     return markdown.slice(precedingNode.from, captionNode.to);
   };
 
-  // Handles attributes the parser attached to an enclosing block (table
-  // caption lines, display math paragraphs, image paragraphs): the attribute
-  // list trails the structure.
+  // Handles attributes the parser attached to an enclosing block, such as the
+  // caption line of a table. The list behind an image or a formula is read
+  // with it.
   const visitAttributedBlock = (node: ASTNode, previousSibling: ASTNode | undefined): void => {
     if (node.attributeRange === undefined) {
       return;
     }
 
     const located = locateAttribute(markdown, node.attributeRange);
-    if (located === undefined) {
+    if (
+      located === undefined ||
+      childNodes(node).some((child) => ownAttributes(child)?.range.from === located.range.from)
+    ) {
       return;
     }
 
@@ -406,16 +642,57 @@ export function extractReferencesFromAST(
     );
   };
 
-  const visit = (node: ASTNode, previousSibling?: ASTNode): void => {
+  /**
+   * @param  {boolean}  counts  Whether the elements in the node have numbers of their own
+   * @param  {boolean}  listed  Whether the outline lists the headings in the node
+   */
+  const visit = (
+    node: ASTNode,
+    counts: boolean,
+    listed: boolean,
+    previousSibling?: ASTNode,
+    nextSibling?: ASTNode,
+  ): void => {
+    let countsInside = counts;
     switch (node.type) {
       case "Heading":
-        visitHeading(node);
+        visitHeading(node, counts, listed);
         break;
       case "PandocDiv":
+        countsInside = counts && countDiv(node);
         visitPandocDiv(node);
         break;
+      case "PandocSpan": {
+        // A label can be on a span around a formula.
+        const located =
+          node.attributeRange === undefined
+            ? undefined
+            : locateAttribute(markdown, node.attributeRange);
+        if (counts && located !== undefined && referenceFamilyOf(located.key) === "eq") {
+          numbered.push({ kind: "eq", label: located.key });
+          countsInside = false;
+        }
+        visitAttributedBlock(node, previousSibling);
+        break;
+      }
       case "FencedCode":
-        visitFencedCode(node);
+        visitFencedCode(node, counts);
+        break;
+      case "OrderedList":
+      case "BulletList":
+        if (!isLoose(markdown, node.items)) {
+          for (const text of node.items.flatMap(childNodes).filter(isParagraph)) {
+            plainTexts.add(text);
+          }
+        }
+        break;
+      case "Image":
+        visitImage(node);
+        break;
+      case "InlineCode":
+        if (isDisplayMath(node)) {
+          visitDisplayMath(node, counts);
+        }
         break;
       case "Citation": {
         const cluster = node.value;
@@ -458,20 +735,24 @@ export function extractReferencesFromAST(
       case "RawBlock":
       case "RawInline":
         texCommands.add(texDefinitionsIn(node.source));
+        visitTex(node, node.source, counts);
         visitAttributedBlock(node, previousSibling);
         break;
       default:
+        if (counts && isParagraph(node)) {
+          countParagraph(node, previousSibling, nextSibling);
+        }
         visitAttributedBlock(node, previousSibling);
     }
 
-    let previousChild: ASTNode | undefined;
-    for (const child of childNodes(node)) {
-      visit(child, previousChild);
-      previousChild = child;
+    const children = childNodes(node);
+    const listsHeadings = listed && (node.type === "PandocDiv" || node.name === "Document");
+    for (const [index, child] of children.entries()) {
+      visit(child, countsInside, listsHeadings, children[index - 1], children[index + 1]);
     }
   };
 
-  visit(ast);
+  visit(ast, true, true);
 
   return {
     documentPath,
@@ -480,5 +761,6 @@ export function extractReferencesFromAST(
     occurrences,
     misnamed,
     unknownPrefixes: [...unknownPrefixes],
+    numbered,
   };
 }

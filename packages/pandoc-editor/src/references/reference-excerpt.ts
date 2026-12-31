@@ -20,6 +20,10 @@ export function referenceExcerpt(
     return definition.previewSource.replace(/\s*\{#tbl[:-][^}]+\}\s*$/u, "").trim();
   }
 
+  if (definition.sourceKind === "tex-label") {
+    return definition.previewSource.trim();
+  }
+
   const line = lines.join("\n");
   const brace = line.lastIndexOf("{");
   const clean = brace === -1 ? line : line.slice(0, brace);

@@ -103,6 +103,7 @@ export interface LanguageServerSources {
   references: Pick<
     WorkspaceReferences,
     | "shownBy"
+    | "headingNumbers"
     | "onChanged"
     | "definitionOf"
     | "definitions"
@@ -236,9 +237,16 @@ export class LanguageServer {
     };
     connection.onDocumentSymbol(async ({ textDocument }) => {
       const document = await markdown(textDocument);
-      return document === null
-        ? []
-        : headingSymbols(document.text, document.headings(this.linkFormat));
+      if (document === null) {
+        return [];
+      }
+      const numbers = references.headingNumbers(pathOfFileUri(textDocument.uri));
+      return headingSymbols(
+        document.text,
+        document
+          .headings(this.linkFormat)
+          .map((heading, index) => ({ ...heading, number: numbers.at(index) ?? "" })),
+      );
     });
     connection.onRequest(TextStatisticsRequest, async ({ textDocument }) => {
       const document = await markdown(textDocument);

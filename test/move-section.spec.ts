@@ -174,7 +174,10 @@ describe("MarkdownEditor#moveSection()", function () {
 
       const tree = ensureSyntaxTree(state, baseDocument.length, 5000);
       ok(tree !== null);
-      const toc = tocOf(state.doc, documentHeadings(state.doc, tree));
+      const toc = tocOf(
+        state.doc,
+        documentHeadings(state.doc, tree).map((heading) => ({ ...heading, number: "" })),
+      );
 
       const { from, to, expected } = test;
 

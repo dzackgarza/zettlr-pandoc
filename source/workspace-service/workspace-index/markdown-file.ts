@@ -93,6 +93,7 @@ export async function parse(
       occurrences: [],
       misnamed: [],
       unknownPrefixes: [],
+      numbered: [],
     },
   };
 

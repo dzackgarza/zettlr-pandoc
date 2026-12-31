@@ -18,15 +18,19 @@
  */
 
 import type { ShownReferences } from "@common/language-server/document-references";
+import { numberingScheme } from "@dzack/pandoc-editor/references/numbering-scheme";
 import {
   type CompletionInsertionAffordance,
   completionAffordanceFor,
   computeAppendAndContinuePlan,
   computeProjectReferenceStatus,
+  containingRoot,
+  projectRelativePath,
 } from "@dzack/pandoc-editor/references/project-reference-status";
 import {
-  documentNumbers,
-  familyOrdinals,
+  type DocumentNumbers,
+  NumberCounters,
+  type PrintedReference,
 } from "@dzack/pandoc-editor/references/reference-numbering";
 import type {
   DocumentReferenceSnapshot,
@@ -106,8 +110,14 @@ export class ReferenceTable {
   /** The count of the references of each document to each label. */
   private readonly citing = new Map<string, Map<string, number>>();
   private readonly roots = new Map<string, ProjectRootSpec>();
-  /** Undefined after a change of the definitions or the Projects. */
-  private numbersOfDocuments: Map<string, string> | undefined;
+  /** The LaTeX template of the settings, which prints a document without one of its own. */
+  private texTemplate = "";
+  /**
+   * The numbers of each document of a PDF, by the root of the Project or by
+   * the path of a document that is printed alone. They are counted when an
+   * editor asks for them.
+   */
+  private readonly numbersOfPdfs = new Map<string, Map<string, DocumentNumbers>>();
 
   /**
    * Takes what the text of a document defines and refers to now; undefined
@@ -117,7 +127,7 @@ export class ReferenceTable {
   setDocument(
     documentPath: string,
     snapshot: DocumentReferenceSnapshot | undefined,
-  ): { definitions: boolean; citations: boolean } {
+  ): { definitions: boolean; citations: boolean; numbers: boolean } {
     const previous = this.snapshots.get(documentPath);
     if (snapshot === undefined) {
       this.snapshots.delete(documentPath);
@@ -129,9 +139,13 @@ export class ReferenceTable {
       !sameDefinitions(previous?.definitions ?? [], snapshot?.definitions ?? []) ||
       !sameMisnamed(previous?.misnamed ?? [], snapshot?.misnamed ?? []);
     if (definitions) {
-      this.numbersOfDocuments = undefined;
       moveSite(this.sites, documentPath, previous?.definitions ?? [], snapshot?.definitions ?? []);
       moveSite(this.misnamed, documentPath, previous?.misnamed ?? [], snapshot?.misnamed ?? []);
+    }
+
+    const numbers = JSON.stringify(previous?.numbered) !== JSON.stringify(snapshot?.numbered);
+    if (numbers) {
+      this.numbersOfPdfs.delete(this.printingRoot(documentPath)?.rootPath ?? documentPath);
     }
 
     const cited = countOf(citedKeys(previous));
@@ -154,22 +168,28 @@ export class ReferenceTable {
         documents.set(documentPath, count);
       }
     }
-    return { definitions, citations };
+    return { definitions, citations, numbers };
   }
 
-  /** Takes the files of the Project in a folder. Returns whether they differ from before. */
-  setProject(rootPath: string, files: string[] | undefined): boolean {
-    const previous = this.roots.get(rootPath);
-    if (JSON.stringify(previous?.files) === JSON.stringify(files)) {
+  /** Takes the Project in a folder. Returns whether it differs from before. */
+  setProject(rootPath: string, project: Omit<ProjectRootSpec, "rootPath"> | undefined): boolean {
+    const root = project && { rootPath, ...project };
+    if (JSON.stringify(this.roots.get(rootPath)) === JSON.stringify(root)) {
       return false;
     }
-    if (files === undefined) {
+    if (root === undefined) {
       this.roots.delete(rootPath);
     } else {
-      this.roots.set(rootPath, { rootPath, files });
+      this.roots.set(rootPath, root);
     }
-    this.numbersOfDocuments = undefined;
+    this.numbersOfPdfs.clear();
     return true;
+  }
+
+  /** Takes the LaTeX template of the settings. */
+  setTexTemplate(template: string): void {
+    this.texTemplate = template;
+    this.numbersOfPdfs.clear();
   }
 
   /** The definition of a label that has exactly one. */
@@ -212,36 +232,61 @@ export class ReferenceTable {
           .flatMap(({ occurrences }) => occurrences.filter(({ key }) => key === label));
   }
 
-  /** The number of each of these labels that has exactly one definition. */
-  numbersOf(labels: Iterable<string>): Map<string, string> {
-    const ordinals = new Map<string, Map<string, number>>();
-    const numbers = new Map<string, string>();
+  /**
+   * What a reference to each of these labels prints, for a label that has
+   * exactly one definition. The text is empty where the PDF has no number.
+   */
+  numbersOf(labels: Iterable<string>): Map<string, PrintedReference> {
+    const numbers = new Map<string, PrintedReference>();
     for (const label of labels) {
       const documentPath = this.definitionOf(label)?.documentPath;
-      if (documentPath === undefined) {
-        continue;
-      }
-      let inDocument = ordinals.get(documentPath);
-      if (inDocument === undefined) {
-        const definitions = this.snapshots.get(documentPath)?.definitions ?? [];
-        inDocument = familyOrdinals(
-          definitions.filter(({ key }) => this.sites.get(key)?.length === 1),
+      if (documentPath !== undefined) {
+        numbers.set(
+          label,
+          this.numbersIn(documentPath)?.references.get(label) ?? { word: "", number: "" },
         );
-        ordinals.set(documentPath, inDocument);
       }
-      numbers.set(label, `${this.documentNumber(documentPath)}.${inDocument.get(label)}`);
     }
     return numbers;
   }
 
-  private documentNumber(documentPath: string): string | undefined {
-    if (this.numbersOfDocuments === undefined) {
-      const documents = new Set(
-        [...this.sites.values()].flatMap((sites) => (sites.length === 1 ? sites : [])),
-      );
-      this.numbersOfDocuments = documentNumbers(documents, [...this.roots.values()]);
+  /** The numbers of the headings that the outline of a document lists. */
+  headingNumbers(documentPath: string): string[] {
+    const headings = this.numbersIn(documentPath)?.headings ?? [];
+    return (this.snapshots.get(documentPath)?.numbered ?? [])
+      .filter((element) => element.kind === "heading")
+      .flatMap(({ unlisted }, index) => (unlisted === true ? [] : [headings[index]]));
+  }
+
+  /** The Project that prints a document in its PDF. */
+  private printingRoot(documentPath: string): ProjectRootSpec | undefined {
+    const root = containingRoot(documentPath, [...this.roots.values()]);
+    return root?.files.includes(projectRelativePath(documentPath, root.rootPath)) === true
+      ? root
+      : undefined;
+  }
+
+  /** The files of a Project are one PDF, and each other document is a PDF alone. */
+  private numbersIn(documentPath: string): DocumentNumbers | undefined {
+    const root = this.printingRoot(documentPath);
+    const pdf = root?.rootPath ?? documentPath;
+    let numbers = this.numbersOfPdfs.get(pdf);
+    if (numbers === undefined) {
+      numbers = new Map();
+      const counters = new NumberCounters(numberingScheme(root?.texTemplate || this.texTemplate));
+      const separator = documentPath.charAt(pdf.length);
+      const files = root?.files.map(
+        (file) => root.rootPath + separator + file.replaceAll("/", separator),
+      ) ?? [documentPath];
+      for (const file of files) {
+        const snapshot = this.snapshots.get(file);
+        if (snapshot !== undefined && !numbers.has(file)) {
+          numbers.set(file, counters.number(snapshot.numbered));
+        }
+      }
+      this.numbersOfPdfs.set(pdf, numbers);
     }
-    return this.numbersOfDocuments.get(documentPath);
+    return numbers.get(documentPath);
   }
 
   projectStatus(definitionPath: string, activePath: string): ProjectReferenceStatus {

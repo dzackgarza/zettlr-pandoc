@@ -81,7 +81,7 @@ export type CompletionInsertionAffordance =
  *
  * @return  {string}                The relative path, '/'-separated
  */
-function projectRelativePath(documentPath: string, rootPath: string): string {
+export function projectRelativePath(documentPath: string, rootPath: string): string {
   return documentPath.slice(rootPath.length + 1).replace(/\\/g, "/");
 }
 

@@ -135,7 +135,10 @@ describe("The language server", function () {
     assert(tree !== null);
     assert.deepEqual(
       await document.languageDocument?.headings(),
-      documentHeadings(state.doc, tree),
+      documentHeadings(state.doc, tree).map((heading, index) => ({
+        ...heading,
+        number: ["1", "1.1", "1A", "2", "2A"][index],
+      })),
     );
   });
 
@@ -307,9 +310,11 @@ describe("The language server", function () {
       "a.md",
       "By @thm:main and @thm:first.\n",
     );
-    const numbers = async (): Promise<Array<[string, string]>> => [
-      ...(await referencesOf(citing)).numbers,
-    ];
+    const numbers = async (): Promise<Array<[string, string]>> =>
+      [...(await referencesOf(citing)).numbers].map(([key, { word, number }]) => [
+        key,
+        `${word} ${number}`,
+      ]);
     const counts = async (): Promise<Array<[string, number]>> =>
       (await referencesOf(defining)).definitions.map(({ key, citations }) => [key, citations]);
     await counts();
@@ -318,7 +323,7 @@ describe("The language server", function () {
       await toldSince();
     }
     await toldSince();
-    assert.deepEqual(await numbers(), [["thm:main", "1.1.1"]]);
+    assert.deepEqual(await numbers(), [["thm:main", "theorem 0.1"]]);
     assert.deepEqual(await counts(), [["thm:main", 1]]);
 
     await replaceText(defining, `Words before.\n\n${main}`);
@@ -326,18 +331,18 @@ describe("The language server", function () {
     await replaceText(defining, `::: {.theorem #thm:first}\nA.\n:::\n\n${main}`);
     assert.deepEqual(await toldSince(), ["a.md"]);
     assert.deepEqual(await numbers(), [
-      ["thm:main", "1.1.2"],
-      ["thm:first", "1.1.1"],
+      ["thm:main", "theorem 0.2"],
+      ["thm:first", "theorem 0.1"],
     ]);
     indexed.write(path.join(directory, "c.md"), {
       references: extractReferences(path.join(directory, "c.md"), "::: {.lemma #lem:c}\nC.\n:::\n"),
     });
     assert.deepEqual(await toldSince(), []);
-    indexed.writeProject(directory, ["a.md", "b.md"]);
+    indexed.writeProject(directory, ["c.md", "b.md"]);
     assert.deepEqual(await toldSince(), ["a.md"]);
     assert.deepEqual(await numbers(), [
-      ["thm:main", "1.2.2"],
-      ["thm:first", "1.2.1"],
+      ["thm:main", "theorem 0.3"],
+      ["thm:first", "theorem 0.2"],
     ]);
 
     await replaceText(citing, "By @thm:first, @thm:main and @thm:main.\n");

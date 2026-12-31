@@ -66,20 +66,20 @@ describe("Pandoc attribute-block rendering (issue #11)", function () {
     document.body.replaceChildren();
   });
 
-  function createEditor(anchor: number, showSyntaxWhenAdjacent?: boolean): EditorView {
+  function createEditor(anchor: number, showSyntaxWhenAdjacent?: boolean, doc = DOC): EditorView {
     const config = getDefaultConfig();
     config.renderingMode = "preview";
     if (showSyntaxWhenAdjacent !== undefined) {
       config.previewModeShowSyntaxWhenCursorIsAdjacent = showSyntaxWhenAdjacent;
     }
     const state = EditorState.create({
-      doc: DOC,
+      doc,
       selection: { anchor },
       extensions: [markdownParser(), configField.init(() => config), renderers(config)],
     });
     const view = new EditorView({ state, parent: document.body });
     assert.ok(
-      forceParsing(view, DOC.length, 5000),
+      forceParsing(view, doc.length, 5000),
       "the syntax tree must be fully parsed before asserting",
     );
     views.push(view);
@@ -156,6 +156,15 @@ describe("Pandoc attribute-block rendering (issue #11)", function () {
       text.includes("Coble lattices of Halphen type"),
       "the caption text itself must stay visible",
     );
+  });
+
+  it("hides the label of a formula of many lines, at the end of a paragraph and inside one", function () {
+    const doc =
+      "Away.\n\n$$\na = b\n$$ {#eq:last}\n\nThen\n$$\nc = d\n$$ {#eq:inside}\nfollows, but {not a label} here.\n";
+    const view = createEditor(0, undefined, doc);
+    const text = view.contentDOM.textContent;
+    assert.ok(!text.includes("#eq:"), text);
+    assert.ok(text.includes("follows, but {not a label} here."));
   });
 
   it("reveals the attribute block while the cursor is on the carrier line", function () {
