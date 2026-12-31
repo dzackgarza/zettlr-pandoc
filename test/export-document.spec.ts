@@ -381,6 +381,8 @@ describe("Export of one document", function () {
     });
 
     it("names it before the export runs, and runs nothing when the author cancels", async function () {
+      await lint.index(notes);
+      await lint.current(notes);
       exportAnyway = false;
       await exportDocument(services, { file: notes, item: PDF, exportTo: "cwd" });
 
@@ -389,7 +391,20 @@ describe("Export of one document", function () {
       assert.deepEqual(errorWindows, []);
     });
 
+    it("exports at once a text that has no lint yet, and names what the recipe found", async function () {
+      await just.print(RECIPE_OUTPUT_WITH_UNDEFINED_REFERENCE);
+      await exportDocument(services, { file: notes, item: PDF, exportTo: "cwd" });
+
+      assert.deepEqual(asked, []);
+      assert.deepEqual(
+        errorWindows.map(({ title, contents }) => [title, contents]),
+        [["The PDF has undefined references", "Reference 'thm:genus'"]],
+      );
+    });
+
     it("exports all the same on request, and does not repeat what the author knows", async function () {
+      await lint.index(notes);
+      await lint.current(notes);
       exportAnyway = true;
       await just.print(RECIPE_OUTPUT_WITH_UNDEFINED_REFERENCE);
       await exportDocument(services, { file: notes, item: PDF, exportTo: "cwd" });

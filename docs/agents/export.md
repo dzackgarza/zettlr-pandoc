@@ -68,11 +68,13 @@
   `e2e/pdf-export.spec.ts`.
 - **An undefined citation or reference is named before the run.** The editor
   knows it, so an author must not wait for LaTeX to hear of it.
-  `undefinedReferences` (`exporter/undefined-references.ts`) asks the lint for
-  each input, and `WindowProvider.askExportAnyway` names what it finds with
+  `undefinedReferences` (`exporter/undefined-references.ts`) reads what the lint
+  has found in each input, and `WindowProvider.askExportAnyway` names it with
   "Export anyway" and "Cancel", as the debugger of VS Code asks for a build
   with errors ("Debug Anyway"). A Project asks one time for all its profiles.
-  When the lint does not run, the log says so and the export goes on.
+  It starts no lint and waits for none: Flowmark needs a minute for a thesis,
+  and a Project has many chapters. A document that has no lint of its present
+  text yet exports at once, and the recipe names what it finds (next point).
 - **The recipe of an application run warns.** `compile-pandoc` fails by
   default when the PDF has an undefined citation or reference, for a check in
   a terminal or a hosted run. The application sets

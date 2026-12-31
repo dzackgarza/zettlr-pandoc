@@ -455,6 +455,8 @@ describe("Project export", function () {
       asked.length = 0;
       try {
         await writeFile(chapter, `${before}\nSee @thm:genus.\n`);
+        await lint.index(chapter);
+        await lint.current(chapter);
         services.workspaceService = {
           invoke: async (channel, ...request) =>
             channel === "document-lint"
