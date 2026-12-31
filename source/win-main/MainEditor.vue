@@ -485,13 +485,13 @@ const stopCiteprocUpdates = onCitationDataChange(() => {
 });
 
 /**
- * Whether a save is for the document of this editor. The editor that holds
- * the focus saves. When no editor of the window holds it (the focus is on a
- * message, in the file manager or in a sidebar), the save is for the active
- * document of the pane that the author used last: a save never does nothing
- * while a document is open.
+ * Whether a save or a find is for the document of this editor. The editor that
+ * holds the focus takes it. When no editor of the window holds it (the focus is
+ * on a message, in the file manager or in a sidebar), it is for the active
+ * document of the pane that the author used last, as in Visual Studio Code: a
+ * save or a find never does nothing while a document is open.
  */
-function savesThisDocument(document: PaneDocument): boolean {
+function isForThisDocument(document: PaneDocument): boolean {
   if (document.editor.hasFocusWithin()) {
     return true;
   }
@@ -507,7 +507,7 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, command) => {
   const { editor, path } = document;
 
   if (command === "save-file") {
-    if (!savesThisDocument(document)) {
+    if (!isForThisDocument(document)) {
       return; // The save is for another editor
     }
     const doSave = (): void => {
@@ -549,15 +549,22 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, command) => {
     return;
   }
 
+  if (command === "search" || command === "search-replace") {
+    if (isForThisDocument(document)) {
+      if (command === "search") {
+        editor.openSearchPanel();
+      } else {
+        openReplacePanel(editor.instance);
+      }
+    }
+    return;
+  }
+
   if (!editor.hasFocusWithin()) {
     return; // The other shortcuts act on the editor that holds the focus
   }
 
-  if (command === "search") {
-    editor.toggleSearchPanel();
-  } else if (command === "search-replace") {
-    openReplacePanel(editor.instance);
-  } else if (command === "toggle-typewriter-mode") {
+  if (command === "toggle-typewriter-mode") {
     editor.hasTypewriterMode = !editor.hasTypewriterMode;
   } else if (command === "copy-as-html") {
     editor.copyAsHTML();

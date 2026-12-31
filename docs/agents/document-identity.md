@@ -362,7 +362,7 @@
 - **A save always has a document.** The editor that holds the focus saves.
   When no editor of the window holds it (the focus is on a message, in the
   file manager or in a sidebar), the save is for the active document of the
-  pane that the author used last (`savesThisDocument` in `MainEditor.vue`).
+  pane that the author used last (`isForThisDocument` in `MainEditor.vue`).
 - **A save holds the edits of its editor.** The request has the confirmed
   version of the editor and its unconfirmed updates (`unconfirmedEdits`), as
   a push has. The document takes them and the file is written under one hold

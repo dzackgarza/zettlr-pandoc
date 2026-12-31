@@ -31,7 +31,7 @@
         <div
           id="directories-files-header"
           :title="showFilesSection ? hideFilesLabel : showFilesLabel"
-          @click="configStore.setConfigValue('fileManagerShowFiles', !showFilesSection)"
+          @click="toggleSection('fileManagerShowFiles')"
           @contextmenu="fileRootContextMenu"
         >
           <cds-icon
@@ -78,7 +78,7 @@
         <div
           id="directories-dirs-header"
           :title="showWorkspacesSection ? hideWorkspacesLabel : showWorkspacesLabel"
-          @click="configStore.setConfigValue('fileManagerShowWorkspaces', !showWorkspacesSection)"
+          @click="toggleSection('fileManagerShowWorkspaces')"
           @contextmenu="workspaceRootContextMenu"
         >
           <cds-icon
@@ -294,8 +294,6 @@ const hasWorkspaceRoots = computed(() => {
   return rootDescriptors.value.some((desc) => desc.type === "directory");
 });
 
-const showFilesSection = computed(() => configStore.config.fileManagerShowFiles);
-const showWorkspacesSection = computed(() => configStore.config.fileManagerShowWorkspaces);
 const lastLeafId = computed(() => documentTreeStore.lastLeafId);
 const selectedFile = computed(() => documentTreeStore.lastLeafActiveFile);
 const selectedDir = computed(() => configStore.config.openDirectory);
@@ -341,6 +339,21 @@ const matchingChildren = computed(() => {
   }
   return byFolder;
 });
+
+// A search opens both sections, as it opens each folder on the way to a match.
+const isSearching = computed(() => pathMatches.value !== undefined);
+const showFilesSection = computed(
+  () => configStore.config.fileManagerShowFiles || isSearching.value,
+);
+const showWorkspacesSection = computed(
+  () => configStore.config.fileManagerShowWorkspaces || isSearching.value,
+);
+
+function toggleSection(section: "fileManagerShowFiles" | "fileManagerShowWorkspaces"): void {
+  if (!isSearching.value) {
+    configStore.setConfigValue(section, !configStore.config[section]);
+  }
+}
 
 // The folders that the author selected or asked to change
 const namedFolders = useDescriptors(() =>

@@ -36,6 +36,12 @@ export const PROCESS_PRIORITY = {
   visible: 10,
   /** The author edits the document. */
   edited: 20,
+  /**
+   * The author looks at the place of the result, a figure that is not drawn yet.
+   * The lint of the edited document asks for all of its figures at once, and
+   * the one on the screen does not wait for them.
+   */
+  shown: 25,
   /** The author, or an agent, asked for the result. */
   explicit: 30,
 } as const;

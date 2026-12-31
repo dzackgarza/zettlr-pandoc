@@ -117,17 +117,14 @@ describe("The owner of the TikZ figures", function () {
   it("compiles one time for every request of one figure", async function () {
     await input("a", "drawn");
     const [seen, linted, again] = await Promise.all([
-      figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible }),
+      figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown }),
       figures.check(figure("a"), { priority: PROCESS_PRIORITY.workspace }),
-      figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible }),
+      figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown }),
     ]);
     assert.ok(seen.result.ok && seen.result.svg.includes("drawn"));
     assert.deepEqual(linted.result, { ok: true });
     assert.deepEqual(again, seen);
-    assert.deepEqual(
-      await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible }),
-      seen,
-    );
+    assert.deepEqual(await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown }), seen);
     assert.equal(
       await readFile(seen.result.svgPath, "utf8"),
       `<?xml version="1.0" encoding="UTF-8"?>\n${seen.result.svg}\n`,
@@ -136,10 +133,7 @@ describe("The owner of the TikZ figures", function () {
 
     const later = owner();
     try {
-      assert.deepEqual(
-        await later.figure(figure("a"), { priority: PROCESS_PRIORITY.visible }),
-        seen,
-      );
+      assert.deepEqual(await later.figure(figure("a"), { priority: PROCESS_PRIORITY.shown }), seen);
       assert.equal((await runs()).length, 2, "the next owner reads the stored figure");
     } finally {
       await later.close();
@@ -149,7 +143,7 @@ describe("The owner of the TikZ figures", function () {
   it("does not compile a figure that nobody waits for any longer", async function () {
     await input("a", "hold");
     await input("b", "drawn");
-    const first = figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible });
+    const first = figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown });
     await started("a");
     const left = new AbortController();
     const waiting = figures.check(figure("b"), {
@@ -169,14 +163,14 @@ describe("The owner of the TikZ figures", function () {
     await input("a", "hold");
     const left = new AbortController();
     const seen = figures.figure(figure("a"), {
-      priority: PROCESS_PRIORITY.visible,
+      priority: PROCESS_PRIORITY.shown,
       signal: left.signal,
     });
     await started("a");
     const reason = new Error("Scrolled away");
     left.abort(reason);
     await assert.rejects(seen, reason);
-    const back = figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible });
+    const back = figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown });
     await writeFile(path.join(root, "release"), "");
     assert.ok((await back).result.ok);
     assert.deepEqual(await runs(), ["start figure-a", "end figure-a"]);
@@ -190,9 +184,9 @@ describe("The owner of the TikZ figures", function () {
     const last = figures.check(figure("b"), { priority: PROCESS_PRIORITY.workspace });
     const waiting = figures.check(figure("c"), { priority: PROCESS_PRIORITY.workspace });
     await Promise.all([
-      figures.figure(figure("d"), { priority: PROCESS_PRIORITY.visible }),
+      figures.figure(figure("d"), { priority: PROCESS_PRIORITY.shown }),
       // A view asks for a figure that the lint already waits for.
-      figures.figure(figure("c"), { priority: PROCESS_PRIORITY.visible }),
+      figures.figure(figure("c"), { priority: PROCESS_PRIORITY.shown }),
     ]);
     const starts = async () => (await runs()).filter((line) => line.startsWith("start"));
     assert.deepEqual((await starts()).sort(), [
@@ -205,9 +199,24 @@ describe("The owner of the TikZ figures", function () {
     assert.equal((await starts()).length, 4);
   });
 
+  it("compiles the figure on the screen before the other figures of the open documents", async function () {
+    await input("a", "hold");
+    for (const name of ["b", "c", "d"]) await input(name, "drawn");
+    const running = figures.check(figure("a"), { priority: PROCESS_PRIORITY.edited });
+    await started("a");
+    const ofLint = ["b", "c"].map((name) =>
+      figures.check(figure(name), { priority: PROCESS_PRIORITY.edited }),
+    );
+    const onScreen = figures.figure(figure("d"), { priority: PROCESS_PRIORITY.shown });
+    await writeFile(path.join(root, "release"), "");
+    await Promise.all([running, onScreen, ...ofLint]);
+    const starts = (await runs()).filter((line) => line.startsWith("start"));
+    assert.deepEqual(starts.slice(0, 2), ["start figure-a", "start figure-d"]);
+  });
+
   it("answers from memory until an input file changes, also for a figure that fails", async function () {
     await input("a", "broken");
-    const broken = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible });
+    const broken = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown });
     assert.ok(!broken.result.ok && broken.result.kind === "compile-error");
     assert.equal(broken.result.errors[0].message, "bad label");
     assert.deepEqual(
@@ -220,7 +229,7 @@ describe("The owner of the TikZ figures", function () {
     await input("a", "repaired");
     await changed;
     assert.deepEqual(invalidated, [[broken.key]]);
-    const repaired = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible });
+    const repaired = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown });
     assert.ok(repaired.result.ok && repaired.result.svg.includes("repaired"));
 
     // An editor replaces the file by a rename.
@@ -228,7 +237,7 @@ describe("The owner of the TikZ figures", function () {
     await writeFile(path.join(root, "draft"), "replaced");
     await rename(path.join(root, "draft"), path.join(root, "figure-a"));
     await changed;
-    const replaced = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible });
+    const replaced = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown });
     assert.ok(replaced.result.ok && replaced.result.svg.includes("replaced"));
     assert.notEqual(replaced.result.svgPath, repaired.result.svgPath);
     assert.equal((await runs()).length, 6);
@@ -236,7 +245,7 @@ describe("The owner of the TikZ figures", function () {
 
   it("drops every figure when a file of the template changes", async function () {
     await input("a", "drawn");
-    const before = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible });
+    const before = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown });
     const hash = await figures.contextHash();
     const changed = once(changes, "change");
     await mkdir(path.join(root, "data", "styles"));
@@ -245,18 +254,18 @@ describe("The owner of the TikZ figures", function () {
     await changed;
     assert.deepEqual(invalidated, [[before.key]]);
     assert.notEqual(await figures.contextHash(), hash);
-    const after = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible });
+    const after = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown });
     assert.notEqual(after.key, before.key);
     assert.equal((await runs()).length, 4);
   });
 
   it("compiles again for a rebuild, one time, and tells the other views", async function () {
     await input("a", "drawn");
-    const before = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible });
+    const before = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown });
     const rebuild = { ...figure("a"), cachePolicy: "refresh" as const };
     const [one, two] = await Promise.all([
-      figures.figure(rebuild, { priority: PROCESS_PRIORITY.visible }),
-      figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible }),
+      figures.figure(rebuild, { priority: PROCESS_PRIORITY.shown }),
+      figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown }),
     ]);
     assert.deepEqual(one, before);
     assert.deepEqual(two, before);

@@ -19,8 +19,9 @@ Zettlr starts it on one diagram.
   A figure has one key: source, directory of the document, settings and
   template. Requests of one key share one compile. The executor of
   the workspace service (`source/workspace-service/process-queue.ts`) runs the
-  compiles, and a figure that somebody sees does not wait for the lint of the
-  workspace.
+  compiles, and a figure that a view draws (`PROCESS_PRIORITY.shown`) does not
+  wait for the lint: neither that of the workspace nor that of the open
+  documents, which can ask for hundreds of figures.
   A task of that queue does not wait for a figure: it would hold the place that
   the compile needs. A caller gives an `AbortSignal` when it goes. The end
   of a view says nothing about its figure: CodeMirror ends the widget of a

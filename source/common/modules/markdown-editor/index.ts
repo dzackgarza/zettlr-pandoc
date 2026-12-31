@@ -23,7 +23,7 @@ import "@dzack/pandoc-editor/editor.css";
 
 import { closeCompletion } from "@codemirror/autocomplete";
 import { setDiagnosticsEffect } from "@codemirror/lint";
-import { closeSearchPanel, openSearchPanel, searchPanelOpen } from "@codemirror/search";
+import { openSearchPanel } from "@codemirror/search";
 import {
   type ChangeDesc,
   Compartment,
@@ -1012,14 +1012,10 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   }
 
   /**
-   * Toggles the visibility of the search panel in this editor state.
+   * Opens the find bar, or gives the keyboard to its field when it is open.
    */
-  toggleSearchPanel() {
-    if (searchPanelOpen(this.instance.state)) {
-      closeSearchPanel(this.instance);
-    } else {
-      openSearchPanel(this.instance);
-    }
+  openSearchPanel() {
+    openSearchPanel(this.instance);
   }
 
   /**
