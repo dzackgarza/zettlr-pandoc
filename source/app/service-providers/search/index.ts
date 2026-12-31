@@ -22,6 +22,7 @@
 import type { UnsavedDocument } from "@dts/common/documents";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
+import { openDocumentTexts } from "source/app/util/open-document-texts";
 import type {
   FileSearchResult,
   OpenDocumentTexts,
@@ -98,7 +99,7 @@ export class SearchProvider implements ProviderContract {
     private readonly _journalDirectory: string,
   ) {
     handleInvokeChannel("search-provider", {
-      "get-open-texts": () => this.openTexts(),
+      "get-open-texts": () => openDocumentTexts(this._documents),
       "replace-in-files": async (_event, { payload }) => await this.replaceInFiles(payload),
       "undo-last-replace": async () => await this.undoLastReplace(),
     });
@@ -107,17 +108,6 @@ export class SearchProvider implements ProviderContract {
   async boot(): Promise<void> {}
 
   async shutdown(): Promise<void> {}
-
-  private openTexts(): OpenDocumentTexts {
-    const texts: OpenDocumentTexts = {};
-    for (const { filePath } of this._documents.loadedDocuments) {
-      const text = this._documents.readMarkdownBufferContent(filePath);
-      if (text !== undefined) {
-        texts[filePath] = text;
-      }
-    }
-    return texts;
-  }
 
   /**
    * Runs a query to completion and returns every file's matches at once, for
@@ -134,7 +124,7 @@ export class SearchProvider implements ProviderContract {
       "search",
       {
         command: "full-text-search",
-        payload: { query, openTexts: this.openTexts(), maxMatches },
+        payload: { query, openTexts: openDocumentTexts(this._documents), maxMatches },
       },
       undefined,
       (found) => {

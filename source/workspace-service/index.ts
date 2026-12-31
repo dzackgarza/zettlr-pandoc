@@ -36,6 +36,7 @@ import path from "path";
 import { BUNDLED_CITATION_RESOURCES, Citations } from "./citations";
 import { Dictionaries } from "./dictionary";
 import { LanguageServer } from "./language-server";
+import { WorkspaceLinks } from "./links";
 import { MainProcess } from "./main-process";
 import { createProcessQueue } from "./process-queue";
 import { WorkspaceSearch } from "./search";
@@ -45,7 +46,6 @@ import { ServiceRegistry } from "./service-registry";
 import { Statistics } from "./stats";
 import { TikzFigureService } from "./tikz";
 import { WorkspaceIndex } from "./workspace-index";
-import { WorkspaceLinks } from "./workspace-links";
 
 type StartMessage = Extract<ServiceProcessMessage, { type: "start" }>;
 
@@ -77,7 +77,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
 
   const processes = createProcessQueue();
   const index = new WorkspaceIndex(main, config, registry, userData, clearDerivedState);
-  const languageServer = new LanguageServer(config, new WorkspaceLinks(index, config));
+  const languageServer = new LanguageServer(config, new WorkspaceLinks(index, config, registry));
   const providers: ServiceProvider[] = [
     index,
     new WorkspaceSearch(main, config, registry, index),

@@ -158,7 +158,6 @@ export class AppServiceContainer {
     this._linkProvider = new LinkProvider(
       this._logProvider,
       this._configProvider,
-      this._fsal,
       this._workspaceService,
     );
     // The document provider accesses only the FSAL in its constructor

@@ -25,7 +25,6 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import AssetsProvider, {
   BUNDLED_EXPORT_MATHJAX,
   BUNDLED_EXPORT_REVEALJS,
@@ -188,7 +187,7 @@ describe("Bibliography of a PDF export", function () {
       config,
       log,
       lrt: new LongRunningTaskProvider(log),
-      links: { index: new WikilinkIndex([]) },
+      workspaceService: booted.service,
       windows: {
         askDir: async () => {
           throw new Error("No export of this spec asks for a folder");

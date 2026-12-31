@@ -15,6 +15,7 @@
 import { trans } from "@common/i18n-main";
 import { showNativeNotification } from "@common/util/show-notification";
 import type LogProvider from "@providers/log";
+import type WorkspaceServiceProvider from "@providers/workspace-service";
 import { dialog } from "electron";
 import { stat } from "fs/promises";
 import path from "path";
@@ -26,7 +27,6 @@ import type { DirDescriptor, ProjectSettings } from "source/types/common/fsal";
 import type AssetsProvider from "../assets";
 import type ConfigProvider from "../config";
 import type FSAL from "../fsal";
-import type LinkProvider from "../links";
 import type LongRunningTaskProvider from "../long-running-tasks";
 import type WindowProvider from "../windows";
 import { makeExport } from "./exporter";
@@ -38,6 +38,7 @@ import {
 } from "./exporter/export-items";
 import { projectOverride } from "./exporter/resolve-export";
 import type { ExporterOptions } from "./exporter/types";
+import { workspaceWikilinks } from "./exporter/wikilink-map-file";
 import ZettlrCommand from "./zettlr-command";
 
 /**
@@ -73,7 +74,7 @@ export interface ProjectExportServices {
   config: ConfigProvider;
   log: LogProvider;
   lrt: LongRunningTaskProvider;
-  links: Pick<LinkProvider, "index">;
+  workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
   windows: Pick<WindowProvider, "showErrorMessage">;
 }
 
@@ -331,7 +332,7 @@ async function exportUsingItem(
     app.log,
     app.config,
     app.assets,
-    app.links.index,
+    workspaceWikilinks(app.workspaceService),
     app.fsal,
   ).catch(stop);
   if (result.code !== 0) {

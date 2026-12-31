@@ -9,23 +9,30 @@
   with a match decides; two matches in it are ambiguous, never a first match.
   The written form (`canonical`) is the shortest suffix that names the file alone.
 - **Owner:** `WorkspaceLinks` in the workspace service
-  (`source/workspace-service/workspace-links.ts`). It follows the index of the
+  (`source/workspace-service/links`). It follows the index of the
   files: a changed file changes the keys of that file only
   (`WikilinkIndex.set`, `delete`). The root
   of a file is the innermost open workspace that contains it. The language
-  server answers the editor from it ([§32](language-server.md)).
+  server answers the editor from it ([§32](language-server.md)). Each request
+  that the protocol does not have is a command of the channel
+  `workspace-links`: the target of a link (force-open with `#heading` →
+  `jump-to-line`, the hover preview), the related files, the graph, the
+  written form of a link to a file, the map of an export, and the links that a
+  move breaks. An answer waits for the first index. A resolved link is kept
+  until a name of the workspace changes; `workspace-links-changed` tells a
+  window that shows such an answer to ask again. `[[#heading]]` (empty target)
+  resolves to the linking document; related files and the graph leave that
+  self link out.
+- **A move changes only the links whose document it changed.** The request
+  `retarget-links` comes before the move (`linkUpdateOf`,
+  `app/util/link-update.ts`), as `workspace/willRenameFiles` of the language
+  server protocol does: the names after the move follow from the names before
+  it. It reads an open document from its text. The author sees the edit after
+  the move and before it is made ([§28](multi-document-edits.md)).
+  Proof: `test/workspace-links.spec.ts`.
 - **The main process** still has a second index, `LinkProvider`
-  (`service-providers/links`), for the consumers that are not at the language
-  server yet (#261). It rebuilds that index once
-  for each batch of index events that holds a Markdown file or a removal, and
-  broadcasts `links` only when the links or the index entries changed.
-  These consumers resolve through it: force-open (with `#heading` → `jump-to-line`),
-  hover preview, backlinks, graph, autocomplete (`get-link-targets`), and
-  file rename, move and directory rename (`LinkProvider.filesChangedByMove` and
-  `retargetProposal` change only the links whose document the move changed;
-  the author sees the edit before it is made, [§28](multi-document-edits.md)).
-  `[[#heading]]` (empty target) resolves to the linking document; backlinks and
-  the graph leave that self link out.
+  (`service-providers/links`), for the link completion and the lint (#261).
+  Give it no new consumer.
 - **A line that arrives before the text waits for it.** The window gets the
   line of a `[[file#heading]]` link (`jump-to-line`) when the tab of the
   file exists; the pane gets the text of the file later. It keeps the line for
@@ -62,7 +69,7 @@
   the identity of its parser (`parsedWith`: the version, `zkn.idRE` and
   `zkn.linkFormat`); a cached descriptor of another parser is parsed again.
 - **Exports:** each export that runs Pandoc writes `wikilinkExportMap`
-  (`common/util/wikilink-export.ts`) through `withWikilinkMap`
+  (`source/workspace-service/links/export-map.ts`) through `withWikilinkMap`
   (`exporter/wikilink-map-file.ts`): the heading count of each input and, per
   raw target, the input and heading it resolves to. `PANDOC_WIKILINKS` names
   that file. The PDF recipe runs `filters/wikilinks.lua` of pandoc-config

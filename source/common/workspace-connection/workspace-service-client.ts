@@ -61,6 +61,7 @@ export class WorkspaceServiceClient {
     "fsal-events": new Set(),
     "fsal-ignore-rules": new Set(),
     "workspace-indexed": new Set(),
+    "workspace-links-changed": new Set(),
   };
   private readonly reconnectListeners = new Set<() => void>();
   /** The token of the last request that listens to its progress. */
@@ -209,14 +210,9 @@ export class WorkspaceServiceClient {
     }
     const connection = createPortConnection(end);
     this.prepare(connection);
-    this.receive(connection, "citeproc-database-updated");
-    this.receive(connection, "citeproc-problems");
-    this.receive(connection, "dictionary-provider");
-    this.receive(connection, "stats-updated");
-    this.receive(connection, "tikz-figures-invalidated");
-    this.receive(connection, "fsal-events");
-    this.receive(connection, "fsal-ignore-rules");
-    this.receive(connection, "workspace-indexed");
+    for (const event of Object.keys(this.listeners) as ServiceEvent[]) {
+      this.receive(connection, event);
+    }
     connection.onClose(() => {
       // Rejects the requests that wait for an answer.
       connection.dispose();

@@ -27,6 +27,7 @@ import type {
   DictionaryProviderBroadcast,
   DictionaryProviderIPCContract,
 } from "source/workspace-service/dictionary/ipc-contract";
+import type { WorkspaceLinksIPCContract } from "source/workspace-service/links/ipc-contract";
 import type { SearchIPCContract } from "source/workspace-service/search/ipc-contract";
 import type { Stats, StatsProviderIPCContract } from "source/workspace-service/stats/ipc-contract";
 import type { TikzFiguresIPCContract } from "source/workspace-service/tikz/ipc-contract";
@@ -40,6 +41,7 @@ export interface ServiceInvokeContracts {
   "stats-provider": StatsProviderIPCContract;
   "tikz-figures": TikzFiguresIPCContract;
   "workspace-index": WorkspaceIndexIPCContract;
+  "workspace-links": WorkspaceLinksIPCContract;
 }
 
 /** The channels of the events, with the arguments of each one. */
@@ -56,6 +58,8 @@ export interface ServiceEventContracts {
   "fsal-events": [events: FSALEventPayload[]];
   /** An index of the open roots ended, and every request answers with its result. */
   "workspace-indexed": [];
+  /** A document has other links, or its links can name other documents. */
+  "workspace-links-changed": [];
   /** The ignore rules changed. */
   "fsal-ignore-rules": [sources: IgnoreRuleSources];
 }

@@ -14,17 +14,9 @@
  * END HEADER
  */
 
-/** A wikilink target, and the document it resolves to when it names exactly one. */
-export interface WikilinkEdge {
-  target: string;
-  path: string | undefined;
-}
+import type { WikilinkEdge } from "source/workspace-service/links/ipc-contract";
 
 export type LinkProviderIPCContract = {
-  "get-inbound-links": {
-    request: { payload: { filePath: string } };
-    response: { inbound: string[]; outbound: string[] };
-  };
   "get-link-database": {
     request: { payload?: undefined };
     response: Record<string, WikilinkEdge[]>;

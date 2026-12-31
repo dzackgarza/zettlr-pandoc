@@ -21,7 +21,6 @@ import {
 } from "@common/pandoc-util/parse-reader-writer";
 // Utilities
 import isFile from "@common/util/is-file";
-import type { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type AssetsProvider from "@providers/assets";
 import type ConfigProvider from "@providers/config";
 import type { ConfigOptions } from "@providers/config/get-config-template";
@@ -55,7 +54,7 @@ import {
 import { runScriptExport } from "./script-exporter";
 import { plugin as TextbundleExporter } from "./textbundle-exporter";
 import type { DefaultsOverride, ExporterAPI, ExporterOptions, ExporterOutput } from "./types";
-import { exportInputs, withWikilinkMap } from "./wikilink-map-file";
+import { exportInputs, type ResolveWikilinks, withWikilinkMap } from "./wikilink-map-file";
 
 const PLUGINS = {
   pandoc: DefaultExporter,
@@ -115,7 +114,7 @@ type DefaultsWriterConfig = {
  * Runs the exporter.
  *
  * @param   {ExporterOptions}  options    The options needed to facilitate the export.
- * @param   {WikilinkIndex}    wikilinks  The index that resolves the wikilinks.
+ * @param   {ResolveWikilinks} resolveWikilinks  Gives where the wikilinks lead.
  * @param   fsal                          The folders of the documents, for the
  *                                        bibliography of a PDF export.
  *
@@ -126,7 +125,7 @@ export async function makeExport(
   logger: LogProvider,
   config: ConfigProvider,
   assets: AssetsProvider,
-  wikilinks: WikilinkIndex,
+  resolveWikilinks: ResolveWikilinks,
   fsal: Pick<FSAL, "getAnyDirectoryDescriptor">,
 ): Promise<ExporterOutput> {
   // The text of each document. Pandoc resolves relative resources against
@@ -145,7 +144,6 @@ export async function makeExport(
   // the file that PANDOC_WIKILINKS names, and it runs before each other
   // filter, which can add headings.
   const inputs = await exportInputs(options.sourceFiles);
-  const reading = { index: wikilinks, linkFormat: config.get().zkn.linkFormat };
   const filters = leadingFilters(
     wikilinkFilterOf(math.pandocDirectory),
     config.get().export.filters,
@@ -164,7 +162,7 @@ export async function makeExport(
     runPandoc: async (defaults: string) => {
       const output = await withWikilinkMap(
         inputs,
-        reading,
+        resolveWikilinks,
         async (mapFile) =>
           await runPandoc(defaults, options.cwd, { ...process.env, PANDOC_WIKILINKS: mapFile }),
       );
@@ -201,7 +199,7 @@ export async function makeExport(
       const ownTemplate = options.defaultsOverride?.template;
       return await runRecipeExport(options, {
         latexTemplate: ownTemplate !== undefined ? ownTemplate : config.get().export.latexTemplate,
-        wikilinks: reading,
+        resolveWikilinks,
         fsal,
         mainLibrary: config.get().export.cslLibrary,
       });

@@ -71,7 +71,7 @@
   removal, the settings of a folder) it tells the index (`file-written`,
   `path-moved`, `path-removed`, `directory-changed`). The answer to
   `path-moved` and `path-removed` comes when the index lists the files as they
-  are now, because the retargeting of the links reads the index next; the
+  are now, because the next request of the command reads the index; the
   watcher reports the same change later. A document has the text
   and the modification time of its file (`DocumentFile`), not a descriptor.
 - **The start of the app does not wait for the index.** A request for one path

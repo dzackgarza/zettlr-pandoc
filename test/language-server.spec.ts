@@ -34,8 +34,9 @@ import path from "path";
 import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
 import type { FSALEventPayload, MDFileDescriptor } from "source/types/common/fsal";
 import { LanguageServer } from "source/workspace-service/language-server";
+import { WorkspaceLinks } from "source/workspace-service/links";
 import { ServiceConfig } from "source/workspace-service/service-config";
-import { WorkspaceLinks } from "source/workspace-service/workspace-links";
+import { ServiceRegistry } from "source/workspace-service/service-registry";
 import type { DocumentSymbol } from "vscode-languageserver-protocol";
 
 const LONG_TEXT = "A line of the text.\n".repeat(100);
@@ -96,6 +97,8 @@ class IndexedFiles {
     this.indexed = listener;
   }
 
+  async whenIndexed(): Promise<void> {}
+
   listedDescriptor(filePath: string): MDFileDescriptor | undefined {
     return this.files.get(filePath);
   }
@@ -132,7 +135,7 @@ describe("The language server", function () {
   }
 
   function startServer(): void {
-    server = new LanguageServer(config, new WorkspaceLinks(files, config));
+    server = new LanguageServer(config, new WorkspaceLinks(files, config, new ServiceRegistry()));
   }
 
   /** The port of a client to the server that runs now. */

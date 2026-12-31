@@ -8,7 +8,7 @@ import { strictEqual } from "assert";
 
 /**
  * The text after the retargeting replacements, applied as a workspace edit
- * applies them. `files` are the files on disk after the move.
+ * applies them. `files` are the files on disk before the move.
  */
 function retargeted(
   markdown: string,
@@ -116,7 +116,7 @@ describe("Markdown link and image retargeting after a move", function () {
   const empty = new WikilinkIndex([]);
   const move = { from: `${root}/programs/chain.md`, to: `${root}/archive/2026/chain.md` };
   const files = [
-    `${root}/archive/2026/chain.md`,
+    `${root}/programs/chain.md`,
     `${root}/programs/plot.png`,
     `${root}/notes/basis.md`,
   ];
@@ -158,7 +158,7 @@ describe("Markdown link and image retargeting after a move", function () {
         rename,
         empty,
         empty,
-        [rename.to],
+        [rename.from],
       ),
       "[a](<notes/the outline.md>), [b](notes/the%20outline.md?x=1)\n",
     );

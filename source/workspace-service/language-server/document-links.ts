@@ -19,8 +19,8 @@ import { fileUriOf } from "@common/language-server/file-uri";
 import { rangeAt } from "@common/language-server/positions";
 import { DocumentLinkRefresh } from "@common/language-server/refresh";
 import type { Connection, DocumentLink } from "vscode-languageserver";
+import type { WorkspaceLinks } from "../links";
 import type { ServiceConfig } from "../service-config";
-import type { WorkspaceLinks } from "../workspace-links";
 import type { ClientDocuments } from "./document-texts";
 import type { TextDocument } from "./text-document";
 

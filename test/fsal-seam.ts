@@ -31,6 +31,7 @@ import FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import type { AnyDescriptor, DirectoryListing, FSALEventPayload } from "source/types/common/fsal";
 import { LogNotification, TaskNotification } from "source/types/workspace-service/host";
+import { WorkspaceLinks } from "source/workspace-service/links";
 import { MainProcess } from "source/workspace-service/main-process";
 import { WorkspaceSearch } from "source/workspace-service/search";
 import { ServiceConfig } from "source/workspace-service/service-config";
@@ -98,18 +99,20 @@ export async function bootFilteredFsal(
 }
 
 /**
- * The search of the workspace service, over the files as they are on disk at
- * each search: the index of the workspaces boots for one request, because a
- * spec writes a file and searches it before a watcher reports it.
+ * The workspace service over the files as they are on disk at each request:
+ * the index of the workspaces boots for one request, because a spec writes a
+ * file and asks about it before a watcher reports it.
  */
-export function searchOnDisk(
+export function workspaceServiceOnDisk(
   openWorkspaces: () => string[],
+  configure: (config: ConfigProvider) => void = () => {},
 ): Pick<WorkspaceServiceClient, "invoke"> {
   return {
     invoke: async (...request) => {
       const roots = openWorkspaces();
       const workspace = await boot(roots[0], true, (config) => {
         config.set("app.openWorkspaces", roots);
+        configure(config);
       });
       try {
         return await workspace.service.invoke(...request);
@@ -157,8 +160,9 @@ async function boot(
   const userData = await mkdtemp(path.join(tmpdir(), "zettlr-index-user-data-"));
   const main = new MainProcess(connection);
   const index = new WorkspaceIndex(main, serviceConfig, registry, userData, false);
-  // It answers on its channel of the registry.
+  // Each answers on its channel of the registry.
   new WorkspaceSearch(main, serviceConfig, registry, index);
+  new WorkspaceLinks(index, serviceConfig, registry);
 
   const service = new WorkspaceServiceClient(
     async () => pagePortEnd(port2),

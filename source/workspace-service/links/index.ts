@@ -1,0 +1,243 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        WorkspaceLinks
+ * CVM-Role:        Model
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     The links of the open workspaces: which document a target
+ *                  names, and which documents link to which. It follows the
+ *                  index of the files: a change of one file changes what it
+ *                  knows of that file only. It resolves a link when a request
+ *                  needs it, and keeps the answer until a name changes.
+ *
+ * END HEADER
+ */
+
+import { listedDocumentName } from "@common/util/document-title";
+import { movedPath } from "@common/util/replace-links";
+import type { MDFileDescriptor } from "@dts/common/fsal";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
+import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import {
+  type WikilinkDocument,
+  WikilinkIndex,
+  type WikilinkResolution,
+} from "@dzack/pandoc-editor/util/wikilink-resolution";
+import { splitWikilinkTarget, wikilinkTargetsIn } from "@dzack/pandoc-editor/util/wikilink-target";
+import path from "path";
+import _ from "underscore";
+import type { ServiceConfig } from "../service-config";
+import type { ServiceRegistry } from "../service-registry";
+import type { WorkspaceIndex } from "../workspace-index";
+import { wikilinkExportMap } from "./export-map";
+import type {
+  FlowmarkWikilinkResolution,
+  LinkedDocument,
+  WikilinkEdge,
+  WorkspaceLinksIPCContract,
+} from "./ipc-contract";
+import { retargetedDocuments } from "./retargeted-documents";
+
+/**
+ * A file belongs to the innermost open workspace that contains it. A file
+ * that is open on its own is its own workspace.
+ */
+function wikilinkDocumentOf(
+  filePath: string,
+  { id, yamlTitle, aliases }: MDFileDescriptor,
+  openWorkspaces: string[],
+): WikilinkDocument {
+  const root = innermostRoot(filePath, openWorkspaces) ?? path.dirname(filePath);
+  return { path: filePath, root, id, title: yamlTitle, aliases };
+}
+
+export class WorkspaceLinks {
+  /** The Markdown documents of the index of the files, by path. */
+  private readonly documents = new Map<string, MDFileDescriptor>();
+  private readonly names = new WikilinkIndex();
+  /** The resolved links of the documents that a request asked about. */
+  private readonly edges = new Map<string, WikilinkEdge[]>();
+  private readonly listeners: Array<() => void> = [];
+
+  constructor(
+    private readonly files: Pick<
+      WorkspaceIndex,
+      "onEvents" | "onIndexed" | "listedDescriptor" | "listedDescriptors" | "whenIndexed"
+    >,
+    private readonly config: Pick<ServiceConfig, "get">,
+    private readonly registry: Pick<ServiceRegistry, "handle" | "broadcast">,
+  ) {
+    files.onEvents((events) => {
+      const paths = events.map((event) => ("path" in event ? event.path : event.descriptor.path));
+      this.follow(new Set(paths));
+    });
+    // An index can list other roots, and a file can have another root then.
+    files.onIndexed(() => {
+      const listed = [...files.listedDescriptors()].map((descriptor) => descriptor.path);
+      this.follow(new Set([...this.documents.keys(), ...listed]));
+    });
+
+    registry.handle("workspace-links", {
+      resolve: async ({ payload: { target, sourcePath } }) => {
+        await files.whenIndexed();
+        return this.resolve(target, sourcePath);
+      },
+      "related-documents": async ({ payload: { filePath } }) => {
+        await files.whenIndexed();
+        return this.relatedDocuments(filePath);
+      },
+      graph: async () => {
+        await files.whenIndexed();
+        return this.graph();
+      },
+      "written-targets": async ({ payload: { filePaths } }) => {
+        await files.whenIndexed();
+        return Object.fromEntries(
+          filePaths
+            .filter((filePath) => this.names.has(filePath))
+            .map((filePath) => [filePath, this.names.canonical(filePath)]),
+        );
+      },
+      "resolve-text": async ({ payload: { text, sourcePath } }) => {
+        await files.whenIndexed();
+        return this.resolveText(text, sourcePath);
+      },
+      "export-map": async ({ payload: { inputs } }) => {
+        await files.whenIndexed();
+        return wikilinkExportMap(inputs, {
+          index: this.names,
+          linkFormat: this.config.get("zkn.linkFormat"),
+        });
+      },
+      "retarget-links": async ({ payload }) => {
+        await files.whenIndexed();
+        return await this.retarget(payload);
+      },
+    });
+  }
+
+  /** Listens for a change of the names that the links resolve by. */
+  onNamesChanged(listener: () => void): void {
+    this.listeners.push(listener);
+  }
+
+  /** Resolves the target of a wikilink, before its `#` and `|`, in the document at `sourcePath`. */
+  resolve(target: string, sourcePath: string): WikilinkResolution {
+    return this.names.resolve(target, sourcePath);
+  }
+
+  /** Takes what the index of the files has at these paths now. */
+  private follow(paths: Iterable<string>): void {
+    const { openWorkspaces } = this.config.get("app");
+    let namesChanged = false;
+    let linksChanged = false;
+    for (const filePath of paths) {
+      const known = this.documents.get(filePath);
+      const descriptor = this.files.listedDescriptor(filePath);
+      if (descriptor?.type !== "file") {
+        this.documents.delete(filePath);
+        this.edges.delete(filePath);
+        namesChanged = this.names.delete(filePath) || namesChanged;
+        continue;
+      }
+      this.documents.set(filePath, descriptor);
+      if (!_.isEqual(known?.links, descriptor.links)) {
+        this.edges.delete(filePath);
+        linksChanged = true;
+      }
+      namesChanged =
+        this.names.set(wikilinkDocumentOf(filePath, descriptor, openWorkspaces)) || namesChanged;
+    }
+    if (namesChanged) {
+      this.edges.clear();
+      for (const listener of this.listeners) {
+        listener();
+      }
+    }
+    if (namesChanged || linksChanged) {
+      this.registry.broadcast("workspace-links-changed");
+    }
+  }
+
+  /** The links of a document to other documents, in the order of its text. */
+  private edgesOf(sourcePath: string): WikilinkEdge[] {
+    const known = this.edges.get(sourcePath);
+    if (known !== undefined) {
+      return known;
+    }
+    const links = this.documents.get(sourcePath)?.links ?? [];
+    const edges = links
+      .map((link): WikilinkEdge => {
+        const { target } = splitWikilinkTarget(link);
+        const resolution = this.resolve(target, sourcePath);
+        return { target, path: resolution.status === "resolved" ? resolution.path : undefined };
+      })
+      .filter((edge) => edge.path !== sourcePath);
+    this.edges.set(sourcePath, edges);
+    return edges;
+  }
+
+  private relatedDocuments(
+    filePath: string,
+  ): WorkspaceLinksIPCContract["related-documents"]["response"] {
+    const inbound = [...this.documents.keys()].filter((sourcePath) =>
+      this.edgesOf(sourcePath).some((edge) => edge.path === filePath),
+    );
+    const outbound = this.edgesOf(filePath).flatMap((edge) =>
+      edge.path === undefined ? [] : [edge.path],
+    );
+    return { inbound, outbound: [...new Set(outbound)] };
+  }
+
+  private graph(): LinkedDocument[] {
+    const fileNameDisplay = this.config.get("fileNameDisplay");
+    const showExtensions = this.config.get("display.markdownFileExtensions");
+    return [...this.documents.values()].map((descriptor) => ({
+      path: descriptor.path,
+      name: listedDocumentName(descriptor, fileNameDisplay, showExtensions),
+      links: this.edgesOf(descriptor.path),
+    }));
+  }
+
+  private resolveText(
+    text: string,
+    sourcePath: string,
+  ): Record<string, FlowmarkWikilinkResolution> {
+    const ast = markdownToAST(text, null, this.config.get("zkn.linkFormat"));
+    return Object.fromEntries(
+      wikilinkTargetsIn(ast).map((target): [string, FlowmarkWikilinkResolution] => {
+        const resolution = this.resolve(target, sourcePath);
+        if (resolution.status !== "ambiguous") {
+          return [target, resolution];
+        }
+        const candidates = resolution.candidates.map((candidate) => ({
+          path: candidate,
+          canonical: this.names.canonical(candidate),
+        }));
+        return [target, { status: "ambiguous", candidates }];
+      }),
+    );
+  }
+
+  private async retarget({
+    move,
+    openTexts,
+  }: WorkspaceLinksIPCContract["retarget-links"]["request"]["payload"]): Promise<
+    ProposedDocument[]
+  > {
+    const { openWorkspaces } = this.config.get("app");
+    const openWorkspacesAfter = openWorkspaces.map((root) => movedPath(root, move));
+    return await retargetedDocuments(
+      move,
+      this.documents,
+      this.names,
+      (filePath, descriptor) => wikilinkDocumentOf(filePath, descriptor, openWorkspacesAfter),
+      openTexts,
+      this.config.get("zkn.linkFormat"),
+    );
+  }
+}

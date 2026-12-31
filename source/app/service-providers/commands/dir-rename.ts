@@ -15,6 +15,7 @@
 import path from "path";
 import sanitize from "sanitize-filename";
 import type { AppServiceContainer } from "source/app/app-service-container";
+import { linkUpdateOf } from "source/app/util/link-update";
 import { runEachStep } from "source/app/util/run-each-step";
 import { systemErrorCause } from "source/app/util/system-error-cause";
 import { trans } from "source/common/i18n-main";
@@ -64,7 +65,8 @@ export default class DirRename extends ZettlrCommand {
     const { openWorkspaces } = this._app.config.getConfig().app;
     const isRoot = openWorkspaces.includes(sourcePath);
 
-    const linksBefore = this._app.links.snapshot();
+    // The links resolve against the workspace as it is before the rename.
+    const proposeLinkUpdate = await linkUpdateOf(this._app, { from: sourcePath, to: newPath });
 
     if (isRoot) {
       this._app.config.removePath(sourcePath);
@@ -91,21 +93,11 @@ export default class DirRename extends ZettlrCommand {
     // The directory has its new name. Each step that follows runs, also when
     // the step before it failed: the links follow a document whose
     // collaboration state could not.
-    const move = { from: sourcePath, to: newPath };
     await runEachStep([
       // Notify the documents provider so it can exchange any files if necessary
       async () => await this._app.documents.hasMovedDir(sourcePath, newPath),
       // Offer the edit that keeps each link naming the file it named before the rename
-      async () => {
-        const proposal = await this._app.links.retargetProposal(
-          linksBefore,
-          move,
-          this._app.documents,
-        );
-        if (proposal !== undefined) {
-          this._app.commands.propose(proposal);
-        }
-      },
+      proposeLinkUpdate,
     ]);
   }
 }

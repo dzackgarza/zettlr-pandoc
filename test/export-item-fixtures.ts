@@ -15,11 +15,14 @@
  * END HEADER
  */
 
+import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import {
   type ExportItem,
   exportItems,
   type SettingsExportItem,
 } from "source/app/service-providers/commands/exporter/export-items";
+import type { ResolveWikilinks } from "source/app/service-providers/commands/exporter/wikilink-map-file";
+import { wikilinkExportMap } from "source/workspace-service/links/export-map";
 
 /** One defaults file of an author, as the assets provider lists it. */
 export interface DefaultsFile {
@@ -49,3 +52,7 @@ export function exportItem(
   }
   return listed;
 }
+
+/** The wikilinks of an export in a workspace without another document. */
+export const NO_WIKILINKS: ResolveWikilinks = async (inputs) =>
+  wikilinkExportMap(inputs, { index: new WikilinkIndex([]), linkFormat: "link|title" });

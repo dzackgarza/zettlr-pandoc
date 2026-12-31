@@ -34,7 +34,6 @@
  * END HEADER
  */
 
-import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { strict as assert } from "assert";
 import { copyFile, mkdir, mkdtemp, rm } from "fs/promises";
 import os from "os";
@@ -42,7 +41,7 @@ import path from "path";
 import { runRecipeExport } from "source/app/service-providers/commands/exporter/recipe-exporter";
 import type { ExporterOptions } from "source/app/service-providers/commands/exporter/types";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
-import { exportItem } from "./export-item-fixtures";
+import { exportItem, NO_WIKILINKS } from "./export-item-fixtures";
 import { installRecordingJust, type RecordingJust } from "./recording-just";
 
 /** The folders of the inputs, read from disk as the FSAL reads them. */
@@ -88,7 +87,7 @@ describe("Ordered Project export inputs (issue #1 Phase 7)", function () {
       } as ExporterOptions,
       {
         latexTemplate: "",
-        wikilinks: { index: new WikilinkIndex([]), linkFormat: "link|title" },
+        resolveWikilinks: NO_WIKILINKS,
         fsal: FOLDERS,
         mainLibrary: "",
       },
@@ -125,7 +124,7 @@ describe("Ordered Project export inputs (issue #1 Phase 7)", function () {
       } as ExporterOptions,
       {
         latexTemplate: "lattice-notes.latex",
-        wikilinks: { index: new WikilinkIndex([]), linkFormat: "link|title" },
+        resolveWikilinks: NO_WIKILINKS,
         fsal: FOLDERS,
         mainLibrary: "",
       },
@@ -173,7 +172,7 @@ describe("Ordered Project export inputs (issue #1 Phase 7)", function () {
       } as ExporterOptions,
       {
         latexTemplate: "notes.latex",
-        wikilinks: { index: new WikilinkIndex([]), linkFormat: "link|title" },
+        resolveWikilinks: NO_WIKILINKS,
         fsal: FOLDERS,
         mainLibrary: "",
       },

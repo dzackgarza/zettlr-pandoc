@@ -193,7 +193,6 @@ import {
 import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
 import { storeToRefs } from "pinia";
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from "reka-ui";
-import type { WikilinkEdge } from "source/app/service-providers/links/ipc-contract";
 import type { CustomEditorShortcut } from "source/common/modules/markdown-editor/keymaps/shortcuts";
 import type {
   ProjectInfo,
@@ -207,6 +206,7 @@ import {
   useWindowStateStore,
   useWorkspaceStore,
 } from "source/pinia";
+import type { WikilinkEdge } from "source/workspace-service/links/ipc-contract";
 import _ from "underscore";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRef, watch } from "vue";
 import AnnotationCreateDialog from "./AnnotationCreateDialog.vue";

@@ -1,0 +1,86 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        The contract of the links of the workspaces
+ * CVM-Role:        Model
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     The requests about the wikilinks that no request of the
+ *                  language server protocol has. The links of one document
+ *                  are at the language server.
+ *
+ * END HEADER
+ */
+
+import type { PathMove } from "@common/util/replace-links";
+import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
+import type { WikilinkResolution } from "@dzack/pandoc-editor/util/wikilink-resolution";
+import type { ExportInput, WikilinkExportMap } from "./export-map";
+
+/** A wikilink target, and the document it resolves to when it names exactly one. */
+export interface WikilinkEdge {
+  target: string;
+  path: string | undefined;
+}
+
+/** A document of the workspaces with its links to other documents. */
+export interface LinkedDocument {
+  path: string;
+  /** The name that the file manager lists for it. */
+  name: string;
+  links: WikilinkEdge[];
+}
+
+/** What the target of a wikilink names, as Flowmark reads it. */
+export type FlowmarkWikilinkResolution =
+  | { status: "resolved"; path: string; canonical: string; relative: boolean }
+  | { status: "ambiguous"; candidates: { path: string; canonical: string }[] }
+  | { status: "missing" };
+
+export type WorkspaceLinksIPCContract = {
+  /** What a target, before its `#` and `|`, names in the document at `sourcePath`. */
+  resolve: {
+    request: { payload: { target: string; sourcePath: string } };
+    response: WikilinkResolution;
+  };
+  /** The other documents that link to a document, and the ones it links to. */
+  "related-documents": {
+    request: { payload: { filePath: string } };
+    response: { inbound: string[]; outbound: string[] };
+  };
+  /** Each document of the workspaces with its links. */
+  graph: {
+    request: { payload?: undefined };
+    response: LinkedDocument[];
+  };
+  /**
+   * The written form of a wikilink to each of these files. A file that is no
+   * Markdown document of a workspace has none and is not in the answer.
+   */
+  "written-targets": {
+    request: { payload: { filePaths: string[] } };
+    response: Record<string, string>;
+  };
+  /** What each wikilink target of a text names, for the lint of the text. */
+  "resolve-text": {
+    request: { payload: { text: string; sourcePath: string } };
+    response: Record<string, FlowmarkWikilinkResolution>;
+  };
+  /** Where the wikilinks of an export lead. */
+  "export-map": {
+    request: { payload: { inputs: ExportInput[] } };
+    response: WikilinkExportMap;
+  };
+  /**
+   * The documents whose links would no longer name what they name now when
+   * `move` is done, with the text that names it. The request comes before the
+   * move; each path of the answer is the path after it. `openTexts` has the
+   * text of each open document, which its file does not have before a save.
+   */
+  "retarget-links": {
+    request: { payload: { move: PathMove; openTexts: Record<string, string> } };
+    response: ProposedDocument[];
+  };
+};

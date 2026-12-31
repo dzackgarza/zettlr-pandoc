@@ -14,12 +14,23 @@
  * END HEADER
  */
 
-import { type ExportInput, wikilinkExportMap } from "@common/util/wikilink-export";
-import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
+import type WorkspaceServiceProvider from "@providers/workspace-service";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
+import type { ExportInput, WikilinkExportMap } from "source/workspace-service/links/export-map";
 import type { MinimalFile } from "./types";
+
+/** Gives where the wikilinks of an export lead. */
+export type ResolveWikilinks = (inputs: ExportInput[]) => Promise<WikilinkExportMap>;
+
+/** The wikilinks of an export as the workspace service resolves them. */
+export function workspaceWikilinks(
+  service: Pick<WorkspaceServiceProvider, "invoke">,
+): ResolveWikilinks {
+  return async (inputs) =>
+    await service.invoke("workspace-links", { command: "export-map", payload: { inputs } });
+}
 
 /**
  * Reads the text of each file of an export. The text is that of its
@@ -40,12 +51,13 @@ export async function exportInputs(sourceFiles: MinimalFile[]): Promise<ExportIn
  */
 export async function withWikilinkMap<T>(
   inputs: ExportInput[],
-  wikilinks: WikilinkReading,
+  resolveWikilinks: ResolveWikilinks,
   run: (mapFile: string) => Promise<T>,
 ): Promise<T> {
+  const map = await resolveWikilinks(inputs);
   const mapDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "zettlr-wikilinks-"));
   const mapFile = path.join(mapDirectory, "wikilinks.json");
-  await fs.writeFile(mapFile, JSON.stringify(wikilinkExportMap(inputs, wikilinks)), "utf8");
+  await fs.writeFile(mapFile, JSON.stringify(map), "utf8");
   try {
     return await run(mapFile);
   } finally {

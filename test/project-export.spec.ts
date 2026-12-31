@@ -22,7 +22,6 @@ import { existsSync } from "node:fs";
 import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import AssetsProvider, {
   BUNDLED_EXPORT_MATHJAX,
   BUNDLED_EXPORT_REVEALJS,
@@ -260,8 +259,7 @@ describe("Project export", function () {
       config,
       log,
       lrt: new LongRunningTaskProvider(log),
-      // No document of these Projects has a wikilink.
-      links: { index: new WikilinkIndex([]) },
+      workspaceService: booted.service,
       windows: {
         showErrorMessage: (title: string, message: string, contents?: string) => {
           errorWindows.push({ title, message, contents });

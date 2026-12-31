@@ -35,11 +35,7 @@
     <!-- Show a loading indicator while the graph is building -->
     <transition name="fade">
       <div v-if="isBuildingGraph" id="loading-indicator">
-        <p>Building graph &hellip; ({{ buildProgress.currentFile }}/{{ buildProgress.totalFiles }} files processed)</p>
-        <ProgressElement
-          v-bind:value="buildProgress.currentFile"
-          v-bind:max="buildProgress.totalFiles"
-        ></ProgressElement>
+        <p>Building graph &hellip;</p>
       </div>
     </transition>
   </div>
@@ -50,26 +46,18 @@ import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import ButtonElement from "@common/vue/form/elements/ButtonControl.vue";
 import Checkbox from "@common/vue/form/elements/CheckboxControl.vue";
-import ProgressElement from "@common/vue/form/elements/ProgressControl.vue";
 import SelectElement from "@common/vue/form/elements/SelectControl.vue";
 import TextElement from "@common/vue/form/elements/TextControl.vue";
 import * as d3 from "d3";
 import { type SimulationNodeDatum } from "d3";
-import type { WikilinkEdge } from "source/app/service-providers/links/ipc-contract";
-import getDocumentTitle from "source/win-main/util/get-document-title";
 import tippy from "tippy.js";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import DirectedGraph, { type GraphArc, type GraphVertex, type LinkGraph } from "./directed-graph";
 
 const ipcRenderer = window.ipc;
 
-// This is a lock variable to prevent multiple identical graphs from
-// building at the same time.
+let stopLinkUpdates = (): void => {};
 const isBuildingGraph = ref(false);
-const buildProgress = ref<{ currentFile: number; totalFiles: number }>({
-  currentFile: 0,
-  totalFiles: 0,
-});
 const fileGraph = ref<LinkGraph | undefined>(undefined);
 // The following array contains all components that are not isolates
 const components = ref<string[]>([]);
@@ -266,12 +254,13 @@ onMounted(() => {
   buildGraph().catch((err) => reportError(err));
 
   // Listen to any changes
-  ipcRenderer.on("links", () => {
+  stopLinkUpdates = workspaceService.on("workspace-links-changed", () => {
     buildGraph().catch((err) => reportError(err));
   });
 });
 
 onBeforeUnmount(() => {
+  stopLinkUpdates();
   if (controlsElement.value !== null) {
     controlsObserver.unobserve(controlsElement.value);
   }
@@ -515,57 +504,39 @@ function startSimulation(): void {
   tippy(svg.select("#vertex-container").selectAll("circle").nodes() as any[]);
 }
 
+/** The last build that began: an answer to an earlier one is out of date. */
+let latestBuild = 0;
+
 /**
- * This function builds a graph from scratch. It is asynchronous since it
- * has to resolve all file links to existing files if possible (to prevent
- * spurious links). With about 2,000 files it takes approximately 10 seconds
- * to finish (on a high-end MacBook Pro M1 2020, 13inch)
+ * Builds the graph of the documents of the workspaces and their links.
  */
 async function buildGraph(): Promise<void> {
-  if (isBuildingGraph.value) {
-    return console.warn("Cannot build graph: Another process is currently building a graph!");
-  }
-
+  latestBuild += 1;
+  const build = latestBuild;
   isBuildingGraph.value = true;
 
-  const dbObject: Record<string, WikilinkEdge[]> = await ipcRenderer.invoke("link-provider", {
-    command: "get-link-database",
-  });
-  const database = new Map<string, WikilinkEdge[]>(Object.entries(dbObject));
+  const documents = await workspaceService.invoke("workspace-links", { command: "graph" });
+  if (build !== latestBuild) {
+    return;
+  }
 
-  buildProgress.value.currentFile = 0;
-  buildProgress.value.totalFiles = Object.entries(dbObject).length;
   componentFilter.value = "";
 
   const DG = new DirectedGraph();
 
   DG.startOperation();
-  // Fortunately, the fileLinkDatabase is basically just one large edgelist
-  for (const [sourcePath, targets] of database) {
-    buildProgress.value.currentFile += 1;
-    // We have to specifically add the source, since isolates will have 0
-    // targets, and hence we cannot rely on the Graph adding these vertices
-    const sourceDescriptor = await workspaceService.invoke("workspace-index", {
-      command: "get-descriptor",
-      payload: sourcePath,
-    });
-
-    DG.addVertex(sourcePath, getDocumentTitle(sourceDescriptor));
-
-    for (const edge of targets) {
+  // An isolate has no link, so each document is a vertex first.
+  for (const document of documents) {
+    DG.addVertex(document.path, document.name);
+  }
+  for (const document of documents) {
+    for (const edge of document.links) {
       // A link that names no single document is a vertex of its own: a
       // latent (not yet existing) file.
       if (edge.path === undefined) {
         DG.addVertex(edge.target, edge.target);
-        DG.addArc(sourcePath, edge.target);
-        continue;
       }
-      const found = await workspaceService.invoke("workspace-index", {
-        command: "get-descriptor",
-        payload: edge.path,
-      });
-      DG.addVertex(edge.path, getDocumentTitle(found));
-      DG.addArc(sourcePath, edge.path);
+      DG.addArc(document.path, edge.path ?? edge.target);
     }
   }
   DG.endOperation();

@@ -15,6 +15,7 @@
  */
 
 import { type DOMEventHandlers } from "@codemirror/view";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { hasImageExt, hasMdOrCodeExt } from "@common/util/file-extention-checks";
 import html2md from "@common/util/html-to-md";
@@ -226,10 +227,13 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
         // A workspace document gets the wikilink of the link index, the
         // shortest path suffix that names it alone. A document outside every
         // workspace has no wikilink name, so it gets a Markdown link.
-        ipcRenderer
-          .invoke("link-provider", { command: "get-link-targets" })
-          .then((targets: Record<string, string>) => {
-            const target = targets[data.path];
+        workspaceService
+          .invoke("workspace-links", {
+            command: "written-targets",
+            payload: { filePaths: [data.path] },
+          })
+          .then((targets) => {
+            const target: string | undefined = targets[data.path];
             const insert = target === undefined ? `[${name}](${pathToInsert})` : `[[${target}]]`;
             document.dispatch({ changes: { from: pos, insert } });
           })

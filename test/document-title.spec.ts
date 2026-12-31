@@ -20,18 +20,15 @@
 
 // The harness must load before any provider module.
 import "./headless-electron-harness.cjs";
-import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { strict as assert } from "assert";
-import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
+import { mkdtemp, rm, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 import FilePathFindMetaData, {
   type FileMetadataServices,
 } from "source/app/service-providers/commands/file-find-and-return-meta-data";
 import type { FileNameDisplay } from "source/types/common/fsal";
-import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
-import { parse as parseFile } from "source/workspace-service/workspace-index/markdown-file";
-import { workspaceServiceDouble } from "./workspace-service-double";
+import { bootFsal } from "./fsal-seam";
 
 describe("document title", function () {
   let workspace: string;
@@ -54,32 +51,18 @@ describe("document title", function () {
     const source = path.join(workspace, "source.md");
     await writeFile(target, text, "utf8");
     await writeFile(source, `See [[${path.basename(fileName, ".md")}]].\n`, "utf8");
-    const descriptor = await parseFile(
-      target,
-      null,
-      getMarkdownFileParser("(\\d{14})", "link|title"),
-    );
-    const index = new WikilinkIndex(
-      [target, source].map((documentPath) => ({
-        path: documentPath,
-        root: workspace,
-        id: "",
-        title: undefined,
-        aliases: [],
-      })),
-    );
+    const booted = await bootFsal(workspace);
     const services: FileMetadataServices = {
-      links: index,
-      fsal: {
-        loadAnySupportedFile: async (filePath: string) => await readFile(filePath, "utf8"),
-      },
-      workspaceService: workspaceServiceDouble({ "get-descriptor": () => descriptor }),
+      fsal: booted.fsal,
+      workspaceService: booted.service,
       config: { get: () => ({ fileNameDisplay, display: { markdownFileExtensions } }) },
     };
-    const result = await new FilePathFindMetaData(services).run("file-find-and-return-meta-data", {
-      linkContents: path.basename(fileName, ".md"),
-      sourcePath: source,
-    });
+    const result = await new FilePathFindMetaData(services)
+      .run("file-find-and-return-meta-data", {
+        linkContents: path.basename(fileName, ".md"),
+        sourcePath: source,
+      })
+      .finally(booted.shutdown);
     assert.equal(result.status, "resolved");
     return result.title;
   }

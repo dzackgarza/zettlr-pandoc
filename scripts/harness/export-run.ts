@@ -20,6 +20,7 @@ import path from 'path'
 import os from 'os'
 import YAML from 'yaml'
 import { WikilinkIndex } from '@dzack/pandoc-editor/util/wikilink-resolution'
+import { wikilinkExportMap } from '../../source/workspace-service/links/export-map'
 import { hasMarkdownExt } from '@dzack/pandoc-editor/util/file-extension'
 import { parse as parseDirectory } from '../../source/app/service-providers/fsal/fsal-directory'
 import { copyExportMathJax } from '../export-mathjax.js'
@@ -120,7 +121,9 @@ async function main (): Promise<void> {
 
   // The folders of the document are read from disk, as the FSAL reads them.
   const folders = { getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath) }
-  const out = await makeExport(options, log, config, assets, await workspaceIndex(sourceFile, appConfig), folders)
+  const reading = { index: await workspaceIndex(sourceFile, appConfig), linkFormat: appConfig.zkn.linkFormat }
+  const resolveWikilinks = async (inputs: any) => wikilinkExportMap(inputs, reading)
+  const out = await makeExport(options, log, config, assets, resolveWikilinks, folders)
   console.log('EXIT', out.code, 'TARGET', out.targetFile)
   console.log('STDERR TAIL:', out.stderr.slice(-2).join(' | '))
 }

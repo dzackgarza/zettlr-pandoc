@@ -36,7 +36,6 @@ import {
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import AssetsProvider, {
   BUNDLED_EXPORT_MATHJAX,
   BUNDLED_EXPORT_REVEALJS,
@@ -50,7 +49,7 @@ import type DocumentManager from "source/app/service-providers/documents";
 import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
 import { bootDocumentManager } from "./documents-provider-seam";
-import { type BootedWorkspace, bootFsal } from "./fsal-seam";
+import { type BootedWorkspace, bootFsal, workspaceServiceOnDisk } from "./fsal-seam";
 import { home, notifications, userData } from "./headless-electron-harness.cjs";
 import {
   installRecordingJust,
@@ -205,9 +204,12 @@ describe("Export of one document", function () {
       config,
       log,
       lrt: new LongRunningTaskProvider(log),
-      links: {
-        index: new WikilinkIndex([{ path: document, root, id: "", title: undefined, aliases: [] }]),
-      },
+      workspaceService: workspaceServiceOnDisk(
+        () => [root],
+        (indexConfig) => {
+          indexConfig.set("zkn.linkFormat", config.get().zkn.linkFormat);
+        },
+      ),
       windows: {
         askDir: async () => {
           throw new Error("No export of this spec asks for a folder");
@@ -427,9 +429,6 @@ describe("Export of one document", function () {
       local,
       "# Local\n\n## Local genus\n\nSee [[the local genus|Local#Local genus]].\n",
     );
-    services.links = {
-      index: new WikilinkIndex([{ path: local, root, id: "", title: undefined, aliases: [] }]),
-    };
 
     await exportDocument(services, { file: local, item: LATEX, exportTo: "cwd" });
 
@@ -441,17 +440,6 @@ describe("Export of one document", function () {
   it("exports a wikilink to a document outside the export to LaTeX as its label", async function () {
     const genera = path.join(root, "Genera.md");
     await writeFile(genera, "# Genera\n\nThe genus of a form: [[Lattices#Genus]].\n");
-    services.links = {
-      index: new WikilinkIndex(
-        [document, genera].map((file) => ({
-          path: file,
-          root,
-          id: "",
-          title: undefined,
-          aliases: [],
-        })),
-      ),
-    };
 
     await exportDocument(services, { file: genera, item: LATEX, exportTo: "cwd" });
 

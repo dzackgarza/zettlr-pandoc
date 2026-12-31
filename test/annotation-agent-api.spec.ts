@@ -22,7 +22,6 @@
 import "./headless-electron-harness.cjs";
 import type { CodeFileDescriptor } from "@dts/common/fsal";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
-import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
 import { createPatch } from "diff";
@@ -50,7 +49,7 @@ import { readDocumentFile } from "source/app/service-providers/fsal/util/documen
 import LogProvider from "source/app/service-providers/log";
 import { SearchProvider } from "source/app/service-providers/search";
 import { assertDeclaredResponse, parseAs } from "./agent-api-contract";
-import { searchOnDisk } from "./fsal-seam";
+import { workspaceServiceOnDisk } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
 import { authorTikzFigures } from "./lint-tikz-figures";
 import { removeStoredState, writeUnreadableStateFile } from "./stored-collaboration-state";
@@ -162,7 +161,7 @@ describe("Annotation Agent API (/v1/annotations)", function () {
   // through the real document manager, so it sees what the editor shows.
   function createSearch(): SearchProvider {
     return new SearchProvider(
-      searchOnDisk(() => openWorkspaces),
+      workspaceServiceOnDisk(() => openWorkspaces),
       provider,
       userData,
     );
@@ -290,7 +289,7 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     };
     const agentHost = {
       config,
-      links: { index: new WikilinkIndex([]) },
+      workspaceService: workspaceServiceOnDisk(() => openWorkspaces),
       search: createSearch(),
       documentLint: new DocumentLintProvider({
         log: new LogProvider(),

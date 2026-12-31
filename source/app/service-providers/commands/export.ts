@@ -20,10 +20,10 @@ import type AssetsProvider from "@providers/assets";
 import type ConfigProvider from "@providers/config";
 import type DocumentManager from "@providers/documents";
 import type FSAL from "@providers/fsal";
-import type LinkProvider from "@providers/links";
 import type LogProvider from "@providers/log";
 import type LongRunningTaskProvider from "@providers/long-running-tasks";
 import type WindowProvider from "@providers/windows";
+import type WorkspaceServiceProvider from "@providers/workspace-service";
 import { app as electronApp } from "electron";
 import { promises as fs } from "fs";
 import path from "path";
@@ -32,6 +32,7 @@ import { openPath, revealPath } from "source/app/util/open-path";
 import { makeExport } from "./exporter";
 import { type ExportItem, exportItemKind } from "./exporter/export-items";
 import type { ExporterOptions } from "./exporter/types";
+import { workspaceWikilinks } from "./exporter/wikilink-map-file";
 import ZettlrCommand from "./zettlr-command";
 
 /**
@@ -93,7 +94,7 @@ export interface DocumentExportServices {
   config: ConfigProvider;
   assets: AssetsProvider;
   log: LogProvider;
-  links: Pick<LinkProvider, "index">;
+  workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
 }
 
 /**
@@ -241,7 +242,7 @@ async function runDocumentExport(
       app.log,
       app.config,
       app.assets,
-      app.links.index,
+      workspaceWikilinks(app.workspaceService),
       app.fsal,
     );
     if (output.code !== 0) {

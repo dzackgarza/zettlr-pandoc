@@ -305,6 +305,11 @@ export class WorkspaceIndex implements ServiceProvider {
     this._emitter.on("workspace-indexed", listener);
   }
 
+  /** Waits for the end of the last queued index, after which each open path is listed. */
+  async whenIndexed(): Promise<void> {
+    await this.indexed;
+  }
+
   /** The descriptors of the listed paths, as far as they are indexed. */
   listedDescriptors(): Iterable<AnyDescriptor> {
     return this.listed.values();

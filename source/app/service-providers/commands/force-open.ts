@@ -60,7 +60,10 @@ export default class ForceOpen extends ZettlrCommand {
     }
 
     const { target, fragment } = splitWikilinkTarget(linkContents);
-    const resolution = this._app.links.resolve(target, sourcePath);
+    const resolution = await this._app.workspaceService.invoke("workspace-links", {
+      command: "resolve",
+      payload: { target, sourcePath },
+    });
 
     if (resolution.status === "resolved") {
       await this._app.documents.openFile(windowId, leafId, resolution.path, newTab);

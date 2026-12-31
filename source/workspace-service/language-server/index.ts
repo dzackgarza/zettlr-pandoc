@@ -27,8 +27,8 @@ import {
   type InitializeResult,
   TextDocumentSyncKind,
 } from "vscode-languageserver";
+import type { WorkspaceLinks } from "../links";
 import type { ServiceConfig } from "../service-config";
-import type { WorkspaceLinks } from "../workspace-links";
 import { DocumentLinks } from "./document-links";
 import { DocumentTexts } from "./document-texts";
 
@@ -47,14 +47,14 @@ export class LanguageServer {
 
   constructor(
     private readonly config: Pick<ServiceConfig, "get" | "on">,
-    private readonly links: Pick<WorkspaceLinks, "resolve" | "onChange">,
+    private readonly links: Pick<WorkspaceLinks, "resolve" | "onNamesChanged">,
   ) {
     const refreshLinks = (): void => {
       for (const documentLinks of this.documentLinks) {
         documentLinks.refresh();
       }
     };
-    links.onChange(refreshLinks);
+    links.onNamesChanged(refreshLinks);
     config.on("update", (option) => {
       if (option === "zkn.linkFormat") {
         refreshLinks();

@@ -67,7 +67,7 @@ import { reportError } from "@common/util/error-reporting";
 import { mainWindowId } from "@common/util/main-window-id";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useDocumentTreeStore, useTagsStore, useWorkspaceStore } from "source/pinia";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { RecycleScroller } from "vue-virtual-scroller";
 import getDocumentTitle from "../util/get-document-title";
 
@@ -120,6 +120,11 @@ watch(roots, () => {
   recomputeRelatedFiles().catch((err) => reportError("Could not recompute related files:", err));
 });
 
+const stopLinkUpdates = workspaceService.on("workspace-links-changed", () => {
+  recomputeRelatedFiles().catch((err) => reportError("Could not recompute related files:", err));
+});
+onBeforeUnmount(stopLinkUpdates);
+
 async function recomputeRelatedFiles(): Promise<void> {
   if (lastActiveFile.value === undefined) {
     relatedFiles.value = [];
@@ -140,10 +145,10 @@ async function recomputeRelatedFiles(): Promise<void> {
 
   // Then retrieve the inbound links first, since that is the most important
   // relation, so they should be on top of the list.
-  const { inbound, outbound } = (await ipcRenderer.invoke("link-provider", {
-    command: "get-inbound-links",
+  const { inbound, outbound } = await workspaceService.invoke("workspace-links", {
+    command: "related-documents",
     payload: { filePath: lastActiveFile.value.path },
-  })) as { inbound: string[]; outbound: string[] };
+  });
 
   for (const absPath of [...inbound, ...outbound]) {
     const found = unreactiveList.find((elem) => elem.path === absPath);

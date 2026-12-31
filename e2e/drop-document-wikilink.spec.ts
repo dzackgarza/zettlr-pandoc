@@ -73,20 +73,6 @@ describe("assembled app: drop of a document on the editor", function () {
     const editorPage = page;
     const dropped = path.join(path.dirname(documentPath), "a", "intro.md");
 
-    // The link index lists both documents before the drop
-    const deadline = Date.now() + 10_000;
-    let indexed = false;
-    while (!indexed && Date.now() < deadline) {
-      const targets: Record<string, string> = await editorPage.evaluate(() =>
-        window.ipc.invoke("link-provider", { command: "get-link-targets" }),
-      );
-      indexed = Object.keys(targets).length === 3;
-      if (!indexed) {
-        await delay(100);
-      }
-    }
-    assert.ok(indexed, "the link index holds the three documents of the workspace");
-
     // The data of a file manager row at the start of a drag (FileItem.vue)
     await editorPage.evaluate((filePath) => {
       const transfer = new DataTransfer();

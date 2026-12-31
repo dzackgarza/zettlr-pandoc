@@ -16,6 +16,7 @@ import { trans } from "@common/i18n-main";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
+import { linkUpdateOf } from "source/app/util/link-update";
 import { runEachStep } from "source/app/util/run-each-step";
 import { systemErrorCause } from "source/app/util/system-error-cause";
 import ZettlrCommand from "./zettlr-command";
@@ -85,8 +86,9 @@ export default class RequestMove extends ZettlrCommand {
       );
     }
 
-    // Now we can move the source to the target.
-    const linksBefore = this._app.links.snapshot();
+    // Now we can move the source to the target. The links resolve against the
+    // workspace as it is before the move.
+    const proposeLinkUpdate = await linkUpdateOf(this._app, { from: from.path, to: newPath });
     await this._app.fsal.rename(from.path, newPath).catch((failure: NodeJS.ErrnoException) => {
       throw new Error(
         trans("Could not move %s to %s: %s.", from.name, to.name, systemErrorCause(failure)),
@@ -97,7 +99,6 @@ export default class RequestMove extends ZettlrCommand {
     // The source is at its new place. Each step that follows runs, also when
     // the step before it failed: the links follow a document whose
     // collaboration state could not.
-    const move = { from: from.path, to: newPath };
     await runEachStep([
       // Notify the documents provider so it can exchange any files if necessary
       async () => {
@@ -108,16 +109,7 @@ export default class RequestMove extends ZettlrCommand {
         }
       },
       // Offer the edit that keeps each link naming the file it named before the move
-      async () => {
-        const proposal = await this._app.links.retargetProposal(
-          linksBefore,
-          move,
-          this._app.documents,
-        );
-        if (proposal !== undefined) {
-          this._app.commands.propose(proposal);
-        }
-      },
+      proposeLinkUpdate,
     ]);
 
     return true;

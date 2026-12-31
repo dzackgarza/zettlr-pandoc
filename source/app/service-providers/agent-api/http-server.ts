@@ -55,7 +55,6 @@ import type { AnnotationMessage as DomainAnnotationMessage } from "@dzack/pandoc
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
-import type { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type { AgentApiConfig, ConfigOptions } from "@providers/config/get-config-template";
 import type DocumentLintProvider from "@providers/document-lint";
 import type { DocumentLintRecord, DocumentLintSource } from "@providers/document-lint";
@@ -417,7 +416,7 @@ export interface AgentApiHost {
     createDir: (dirPath: string) => Promise<void>;
     createFile: (filePath: string, content: string) => Promise<void>;
   };
-  links: { readonly index: WikilinkIndex };
+  workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
 }
 
 export interface AgentApiRuntimeEnvironment {
@@ -503,15 +502,15 @@ export default class AgentHTTPProvider extends ProviderContract {
       _documents.reviewQueries,
       _documents.annotationQueries,
       {
-        // Spread loses `config` and `links`: they are prototype getters on
+        // Spread loses `config` and `workspaceService`: they are prototype getters on
         // the service container, and object spread copies only own enumerable
         // properties. Define them as live getters so the query host keeps a
         // working view of the container.
         get config() {
           return _app.config;
         },
-        get links() {
-          return _app.links;
+        get workspaceService() {
+          return _app.workspaceService;
         },
         fsal: _app.workspaceFsal,
       },

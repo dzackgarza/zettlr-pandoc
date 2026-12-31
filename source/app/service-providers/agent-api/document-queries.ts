@@ -41,7 +41,6 @@ import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/a
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
-import type { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type DocumentManager from "@providers/documents";
 import type {
   CollaborationApplicationService,
@@ -54,6 +53,7 @@ import {
   reviewStatus,
 } from "@providers/documents/review-diff-store";
 import type LogProvider from "@providers/log";
+import type WorkspaceServiceProvider from "@providers/workspace-service";
 import fs from "fs";
 import path from "path";
 import { canonicalPath } from "source/app/util/real-path";
@@ -130,7 +130,7 @@ export interface AgentDocumentQueryHost {
   config: {
     get: () => { app: { openWorkspaces: string[] } };
   };
-  links: { readonly index: WikilinkIndex };
+  workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
   /**
    * The filesystem seam the workspace-entry operations need. Optional so a
    * host that only reads documents keeps compiling; a request that creates an
@@ -622,8 +622,11 @@ export default class AgentDocumentQueries {
       return undefined;
     }
     const files: WorkspaceFileEntry[] = [];
-    const wikilinks = this.app.links.index;
     const listing = await this.documents.getFilesForWorkspace(workspacePath);
+    const linkTargets = await this.app.workspaceService.invoke("workspace-links", {
+      command: "written-targets",
+      payload: { filePaths: listing.files },
+    });
     for (const filePath of listing.files) {
       files.push({
         documentId: this.documents.ensureDocumentId(filePath),
@@ -631,7 +634,7 @@ export default class AgentDocumentQueries {
         name: path.basename(filePath),
         workspaceId: workspacePath,
         open: this.documents.loadedDocuments.some((document) => document.filePath === filePath),
-        ...(wikilinks.has(filePath) ? { linkTarget: wikilinks.canonical(filePath) } : {}),
+        ...(filePath in linkTargets ? { linkTarget: linkTargets[filePath] } : {}),
       });
     }
     return { files, notListed: listing.notListed };

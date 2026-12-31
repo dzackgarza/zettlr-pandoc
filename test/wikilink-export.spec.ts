@@ -1,9 +1,9 @@
-import { wikilinkExportMap } from "@common/util/wikilink-export";
 import {
   type WikilinkDocument,
   WikilinkIndex,
 } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { deepStrictEqual, throws } from "assert";
+import { wikilinkExportMap } from "source/workspace-service/links/export-map";
 
 const root = "/ws";
 

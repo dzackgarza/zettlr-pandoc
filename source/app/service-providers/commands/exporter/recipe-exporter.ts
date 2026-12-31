@@ -20,7 +20,6 @@
  */
 
 import { requireExit, runProcess } from "@dzack/external-process/run-process";
-import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type FSAL from "@providers/fsal";
 import { promises as fs } from "fs";
 import os from "os";
@@ -30,7 +29,7 @@ import { bibliographyFiles, documentBibliography } from "../../../util/document-
 import { splitLines } from "./split-lines";
 import { texErrorsOfRecipeRun } from "./tex-errors";
 import type { ExporterOptions, ExporterOutput, MinimalFile } from "./types";
-import { exportInputs, withWikilinkMap } from "./wikilink-map-file";
+import { exportInputs, type ResolveWikilinks, withWikilinkMap } from "./wikilink-map-file";
 
 // The canonical recipe file. compile-pandoc has no internal `pandoc::` module
 // reference, so it is invocable directly via --justfile without a project
@@ -58,8 +57,8 @@ export interface RecipeContext {
    * export.latexTemplate. An empty string lets the recipe use its own default.
    */
   latexTemplate: string;
-  /** How the workspace reads and resolves the wikilinks. */
-  wikilinks: WikilinkReading;
+  /** Gives where the wikilinks of the inputs lead. */
+  resolveWikilinks: ResolveWikilinks;
   /** The folders of the documents, for their Projects. */
   fsal: Pick<FSAL, "getAnyDirectoryDescriptor">;
   /** The main library: the setting export.cslLibrary. */
@@ -106,7 +105,7 @@ export async function runRecipeExport(
   options: ExporterOptions,
   context: RecipeContext,
 ): Promise<ExporterOutput> {
-  const { latexTemplate, wikilinks } = context;
+  const { latexTemplate, resolveWikilinks } = context;
   const source = options.sourceFiles[0];
   const isProjectExport = options.sourceFiles.length > 1;
   const title =
@@ -163,7 +162,7 @@ export async function runRecipeExport(
   const inputs = await exportInputs(options.sourceFiles);
   // The recipe cites from the bibliography that the editor shows (#198).
   const bibliography = await recipeBibliography(inputs, context);
-  const result = await withWikilinkMap(inputs, wikilinks, async (mapFile) =>
+  const result = await withWikilinkMap(inputs, resolveWikilinks, async (mapFile) =>
     requireExit(
       "just",
       await runProcess({

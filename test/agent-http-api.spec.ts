@@ -26,7 +26,6 @@ import $RefParser, { type JSONSchema } from "@apidevtools/json-schema-ref-parser
 import type { ReapplyReviewRequest, ReviewMutationPrecondition } from "@dts/common/agent-api";
 import type { CodeFileDescriptor } from "@dts/common/fsal";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
-import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { strict as assert } from "assert";
@@ -83,7 +82,7 @@ import {
 } from "./agent-api-contract";
 import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 import { allowWrites, refuseWrites } from "./database-lock";
-import { type BootedWorkspace, bootFsal, searchOnDisk } from "./fsal-seam";
+import { type BootedWorkspace, bootFsal, workspaceServiceOnDisk } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
 import { authorTikzFigures } from "./lint-tikz-figures";
 import { invokeMain } from "./main-ipc";
@@ -230,7 +229,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   // The configured workspace set, read live by the config seam so a test can
   // exercise the no-workspace-open profile the app ships with.
   let openWorkspaces: string[] = [];
-  const links = { index: new WikilinkIndex([]) };
   /** The host of the provider of a test. */
   let agentHost: AgentApiHost;
   /** The walk of the workspace routes: the disk walker, or the real FSAL that a case boots. */
@@ -342,7 +340,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   // through the real document manager, so it sees what the editor shows.
   function createSearch(): SearchProvider {
     return new SearchProvider(
-      searchOnDisk(() => openWorkspaces),
+      workspaceServiceOnDisk(() => openWorkspaces),
       provider,
       userData,
     );
@@ -566,10 +564,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         return config;
       }
 
-      public get links() {
-        return links;
-      }
-
+      public readonly workspaceService = workspaceServiceOnDisk(() => openWorkspaces);
       public readonly search = createSearch();
       public readonly documentLint = documentLint;
       public readonly workspaceFsal = {
@@ -1003,7 +998,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         },
         search: createSearch(),
         documentLint,
-        links,
+        workspaceService: agentHost.workspaceService,
       },
       { homeDirectory: authoringHome, env: TOKEN_ENVIRONMENT },
     );
@@ -1061,7 +1056,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         },
         search: agentHost.search,
         documentLint: agentHost.documentLint,
-        links: agentHost.links,
+        workspaceService: agentHost.workspaceService,
       },
       { homeDirectory: authoringHome, env: AGENT_API_ENVIRONMENT },
     );
@@ -2257,7 +2252,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
             },
             search: createSearch(),
             documentLint,
-            links,
+            workspaceService: agentHost.workspaceService,
           },
           { homeDirectory: authoringHome, env },
         );
@@ -3233,35 +3228,22 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       });
       writeFileSync(path.join(scratch, relative), "# Note\n", "utf8");
     }
-    links.index = new WikilinkIndex(
-      relativePaths.map((relative) => ({
-        path: path.join(scratch, relative),
-        root: scratch,
-        id: "",
-        title: undefined,
-        aliases: [],
-      })),
+    const response = await httpRequest(
+      "GET",
+      `/v1/workspaces?workspaceId=${encodeURIComponent(scratch)}&include=files`,
     );
-    try {
-      const response = await httpRequest(
-        "GET",
-        `/v1/workspaces?workspaceId=${encodeURIComponent(scratch)}&include=files`,
-      );
-      assert.equal(response.status, 200);
-      const body = parseAs(response.body, "WorkspaceFilesResponse");
-      const linkTargets = Object.fromEntries(
-        body.files
-          .filter((entry) => entry.linkTarget !== undefined)
-          .map((entry) => [path.relative(scratch, entry.path), entry.linkTarget]),
-      );
-      assert.deepEqual(linkTargets, {
-        "programs/cusp-chain.md": "cusp-chain",
-        "a/moduli.md": "a/moduli",
-        "b/moduli.md": "b/moduli",
-      });
-    } finally {
-      links.index = new WikilinkIndex([]);
-    }
+    assert.equal(response.status, 200);
+    const body = parseAs(response.body, "WorkspaceFilesResponse");
+    const linkTargets = Object.fromEntries(
+      body.files
+        .filter((entry) => entry.linkTarget !== undefined)
+        .map((entry) => [path.relative(scratch, entry.path), entry.linkTarget]),
+    );
+    assert.deepEqual(linkTargets, {
+      "programs/cusp-chain.md": "cusp-chain",
+      "a/moduli.md": "a/moduli",
+      "b/moduli.md": "b/moduli",
+    });
   });
 
   it("GET /v1/workspaces?include=directories lists every folder recursively", async function () {
@@ -3974,7 +3956,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
           },
           search: createSearch(),
           documentLint,
-          links,
+          workspaceService: agentHost.workspaceService,
         },
         { homeDirectory: authoringHome, env: TOKEN_ENVIRONMENT },
         undefined,

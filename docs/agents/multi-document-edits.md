@@ -17,8 +17,9 @@
   document when a file cannot be written, and then saves each open document
   that it changed. Cancel, Escape and a click outside the dialog drop the
   proposal. A proposal goes away with its window.
-- **A move changes each link to the moved file.** `retargetProposal`
-  (`LinkProvider`, `common/util/replace-links.ts`) rewrites a wikilink and a
+- **A move changes each link to the moved file.** `linkUpdateOf`
+  (`app/util/link-update.ts`, [§8](wikilinks.md)) asks before the move and
+  proposes after it. It rewrites a wikilink and a
   Markdown link to a file (`[text](./file.md)`, a link reference
   definition) whose target is the moved file.
 - **The reference rename uses the same dialog.** `MainEditor.vue` shows the

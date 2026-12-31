@@ -23,6 +23,7 @@ import {
   type LinkOrImage,
   type ZettelkastenLink,
 } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { type WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import path from "path";
@@ -78,13 +79,9 @@ export interface PathMove {
 
 /** Where `filePath` is after `move`: moved with it, or where it was. */
 export function movedPath(filePath: string, move: PathMove): string {
-  if (filePath === move.from) {
-    return move.to;
-  }
-  if (filePath.startsWith(move.from + path.sep)) {
-    return move.to + filePath.slice(move.from.length);
-  }
-  return filePath;
+  return isAtOrInsideRoot(filePath, move.from)
+    ? move.to + filePath.slice(move.from.length)
+    : filePath;
 }
 
 /**
@@ -94,7 +91,8 @@ export function movedPath(filePath: string, move: PathMove): string {
  * workspace on either side. A link whose document the move changed (a
  * relative path into or out of a moved directory, a name the move made
  * ambiguous or gave to another document) takes the written form of the
- * document it named before.
+ * document it named before. No wikilink names a file that the move made
+ * another kind of file, so its links stay as they are.
  */
 export function retargetedLink(
   target: string,
@@ -109,9 +107,10 @@ export function retargetedLink(
   }
   const destination = movedPath(previous.path, move);
   const current = after.resolve(target, movedPath(sourcePath, move));
-  return current.status === "resolved" && current.path === destination
-    ? undefined
-    : after.canonical(destination);
+  if (!after.has(destination) || (current.status === "resolved" && current.path === destination)) {
+    return undefined;
+  }
+  return after.canonical(destination);
 }
 
 /** A URL with a scheme (RFC 3986, section 3.1) names no file of the workspace. */
@@ -163,8 +162,8 @@ export function isFileLinkUrl(source: string): boolean {
  * URL names the same file on both sides of the move. A relative URL stays
  * relative to its document and keeps its `./`; an absolute one stays
  * absolute. The query, the fragment, the angle brackets and the
- * percent-encoding are kept. A URL is changed only when the file it named is
- * at its new place (`exists`), so a URL that names no file stays as written.
+ * percent-encoding are kept. A URL is changed only when it named a file
+ * before the move (`exists`), so a URL that names no file stays as written.
  */
 export function retargetedFileLink(
   source: string,
@@ -178,12 +177,10 @@ export function retargetedFileLink(
   const url = readLinkUrl(source);
   const absolute = path.isAbsolute(url.path);
   const sourceDirectory = path.dirname(movedPath(sourcePath, move));
-  const destination = movedPath(
-    absolute ? url.path : path.resolve(path.dirname(sourcePath), url.path),
-    move,
-  );
+  const named = absolute ? url.path : path.resolve(path.dirname(sourcePath), url.path);
+  const destination = movedPath(named, move);
   const current = absolute ? url.path : path.resolve(sourceDirectory, url.path);
-  if (path.resolve(current) === destination || !exists(destination)) {
+  if (path.resolve(current) === destination || !exists(named)) {
     return undefined;
   }
 
