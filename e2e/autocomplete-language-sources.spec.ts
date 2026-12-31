@@ -8,6 +8,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type EditorView } from "@codemirror/view";
 import { type Browser, type Page } from "playwright";
+import { TIKZ_CONTROL_WORDS } from "../source/common/modules/markdown-editor/autocomplete/generated-tikz-commands";
 import { attach, createFixture, delay, findEditorPage, shutdown } from "./support/electron-app";
 import { invokeWorkspaceService } from "./support/workspace-service";
 
@@ -226,18 +227,7 @@ describe("language-aware completion sources in the assembled editor", function (
         return word === null ? [] : [`\\${word[0]}`];
       }),
     );
-    const generatedTikzSource = await readFile(
-      path.join(
-        process.cwd(),
-        "source/common/modules/markdown-editor/autocomplete/generated-tikz-commands.ts",
-      ),
-      "utf8",
-    );
-    const generatedTikz = new Set(
-      [...generatedTikzSource.matchAll(/"(\\\\[A-Za-z@]+)"/gu)].map(
-        (match) => JSON.parse(`"${match[1]}"`) as string,
-      ),
-    );
+    const generatedTikz = new Set<string>(TIKZ_CONTROL_WORDS);
     const mathJaxMacroCommands = new Set(Object.keys(mathJaxMacros).map((name) => `\\${name}`));
     const templateOnly = templateCommands.find(
       (command) =>

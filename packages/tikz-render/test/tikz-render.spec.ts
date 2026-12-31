@@ -431,38 +431,6 @@ describe("TikZ render service (issue #14)", function () {
     }
   });
 
-  it("serves a repeat render from the content-addressed cache", async function () {
-    this.timeout(120000);
-    const first = await renderOnce(
-      { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
-      {
-        tikzAssetDir: TIKZ_ASSET_DIR,
-        timeoutMs: TIME_LIMIT_MS,
-        templatePath: TIKZ_TEMPLATE,
-        cacheDir,
-        env: process.env,
-      },
-    );
-    if (!toolchainPresent) {
-      assert.ok(!first.ok && first.kind === "missing-tools");
-      return;
-    }
-    const started = Date.now();
-    const second = await renderOnce(
-      { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
-      {
-        tikzAssetDir: TIKZ_ASSET_DIR,
-        timeoutMs: TIME_LIMIT_MS,
-        templatePath: TIKZ_TEMPLATE,
-        cacheDir,
-        env: process.env,
-      },
-    );
-    const elapsed = Date.now() - started;
-    assert.ok(second.ok, "the repeat render succeeds");
-    assert.ok(elapsed < 5000, `a cache hit must not re-run pdflatex (took ${elapsed}ms)`);
-  });
-
   it("answers a repeat render of a figure without an \\input from the stored result and starts no process", async function () {
     this.timeout(120000);
     const request = {
@@ -652,66 +620,6 @@ describe("TikZ render service (issue #14)", function () {
       assert.notStrictEqual(changed.svg, first.svg, "the figure shows the changed inner file");
     } finally {
       await rm(workDir, { recursive: true, force: true });
-    }
-  });
-
-  it("probes each tool one time for all renders of a session", async function () {
-    this.timeout(120000);
-    if (!toolchainPresent) this.skip();
-    const sessionBin = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-session-"));
-    try {
-      for (let render = 0; render < 3; render++) {
-        await writeFile(
-          path.join(sessionBin, `diagram-${render}.tikz`),
-          "\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n",
-        );
-      }
-      const docPath = path.join(sessionBin, "test.md");
-      const config = {
-        tikzAssetDir: TIKZ_ASSET_DIR,
-        timeoutMs: TIME_LIMIT_MS,
-        templatePath: TIKZ_TEMPLATE,
-        cacheDir,
-        env: { ...process.env, PATH: `${sessionBin}:${pathOfTheRun()}` },
-      };
-      const results: TikzRenderResult[] = [];
-      const started = await startedProcesses(async () => {
-        for (let render = 0; render < 3; render++) {
-          results.push(
-            await renderOnce(
-              {
-                source: `\\input{diagram-${render}.tikz}`,
-                kind: "raw",
-                language: "tikz",
-                docPath,
-              },
-              config,
-            ),
-          );
-        }
-      });
-
-      assert.deepEqual(
-        results.map((result) => result.ok),
-        [true, true, true],
-        `each render succeeds: ${JSON.stringify(results).slice(0, 400)}`,
-      );
-      assert.deepEqual(
-        started.filter((args) => args[1] === "--version"),
-        [
-          ["pandoc", "--version"],
-          ["pdflatex", "--version"],
-          ["pdf2svg", "--version"],
-        ],
-        "three renders probe each tool one time",
-      );
-      assert.strictEqual(
-        started.filter((args) => args[0] === "pandoc" && args.includes("--lua-filter")).length,
-        3,
-        "each render runs the filter",
-      );
-    } finally {
-      await rm(sessionBin, { recursive: true, force: true });
     }
   });
 

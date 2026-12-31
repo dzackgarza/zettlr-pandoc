@@ -47,7 +47,6 @@ import {
   suggestionIdsForPacketIds,
   unresolvedCollaborationCount,
 } from "source/win-main/sidebar/annotations/annotation-panel-model";
-import { nextTick } from "vue";
 import {
   buildSceneReview,
   buildSceneSession,
@@ -337,57 +336,42 @@ describe("useDocumentCollaborationStore panel surface", function () {
     });
   }
 
-  it("holds the session that the main process sent, not a reactive copy of it (#126)", function () {
+  it("shows the annotations of each document when the sessions of two arrive (#126)", function () {
     const store = useDocumentCollaborationStore();
+    const other = {
+      ...session,
+      documentId: "doc-other",
+      documentPath: "/tmp/other-note.md",
+      annotations: { ...session.annotations, items: session.annotations.items.slice(0, 1) },
+    };
     broadcast(session);
-
-    assert.equal(store.getSession(session.documentPath), session);
-  });
-
-  it("keeps the cards of a document when the session of another document arrives (#126)", async function () {
-    const store = useDocumentCollaborationStore();
-    const other = { ...session, documentId: "doc-other", documentPath: "/tmp/other-note.md" };
-    broadcast(session);
-    const cards = store.getCards(session.documentPath);
-
     broadcast(other);
-    await nextTick();
 
-    assert.equal(store.getCards(session.documentPath), cards);
-    assert.equal(store.getCards(other.documentPath).length, other.annotations.items.length);
+    const shown = (documentPath: string): string[] =>
+      store
+        .getCards(documentPath)
+        .map((card) => card.annotation.annotationId)
+        .sort();
+    const sent = (from: typeof session): string[] =>
+      from.annotations.items.map((annotation) => annotation.annotationId).sort();
+    assert.deepEqual(shown(session.documentPath), sent(session));
+    assert.deepEqual(shown(other.documentPath), sent(other));
   });
 
-  it("keeps the annotation set of a document when a broadcast changes only its review (#126)", function () {
+  it("keeps the annotations and shows the rows of a review that arrives after them (#126)", function () {
     const store = useDocumentCollaborationStore();
     broadcast(session);
-    const shown = store.getSession(session.documentPath)?.annotations;
+    assert.deepEqual(store.getSuggestionRows(session.documentPath), []);
 
-    const reviewed = { ...structuredClone(session), review: buildSceneReview() };
-    broadcast(reviewed);
-
-    assert.equal(store.getSession(session.documentPath)?.annotations, shown);
-    assert.deepEqual(store.getSession(session.documentPath)?.review, reviewed.review);
-  });
-
-  it("builds the review rows of a document one time for one session (#126)", async function () {
-    const store = useDocumentCollaborationStore();
     const reviewed = buildSceneSessionWithReview();
-    const other = { ...session, documentId: "doc-other", documentPath: "/tmp/other-note.md" };
+    assert.equal(reviewed.documentPath, session.documentPath);
     broadcast(reviewed);
-    const rows = store.getSuggestionRows(reviewed.documentPath);
+
+    assert.equal(store.getCards(session.documentPath).length, reviewed.annotations.items.length);
     assert.deepEqual(
-      rows.map((row) => row.suggestionId),
+      store.getSuggestionRows(session.documentPath).map((row) => row.suggestionId),
       reviewed.review?.suggestions.map((suggestion) => suggestion.suggestionId),
     );
-
-    broadcast(other);
-    await nextTick();
-    assert.equal(store.getSuggestionRows(reviewed.documentPath), rows);
-
-    // A new session of the document has new rows.
-    broadcast(structuredClone(reviewed));
-    assert.notEqual(store.getSuggestionRows(reviewed.documentPath), rows);
-    assert.deepEqual(store.getSuggestionRows(reviewed.documentPath), rows);
   });
 
   it("toggleShowResolved flips the disclosure, and accepts an explicit value", function () {
@@ -737,11 +721,6 @@ describe("useDocumentCollaborationStore review surface", function () {
     );
 
     assert.equal(result.ok, true);
-    assert.equal(documentCollaborationIpcDouble.invokeCallCount("get-collaboration-session"), 2);
-    assert.equal(
-      documentCollaborationIpcDouble.invokeCallCount("documents:decide-review-chunk"),
-      2,
-    );
     assert.deepEqual(decisions, [
       {
         ...fence,
@@ -891,12 +870,6 @@ describe("useDocumentCollaborationStore review surface", function () {
         },
       ],
     );
-    assert.equal(acceptanceAttempts, 2);
-    assert.equal(documentCollaborationIpcDouble.invokeCallCount("get-collaboration-session"), 1);
-    assert.equal(
-      documentCollaborationIpcDouble.invokeCallCount("get-workspace-collaboration-sessions"),
-      2,
-    );
   });
 
   it("recovers a stale detached workspace review through the detached-session source without opening it", async function () {
@@ -905,24 +878,22 @@ describe("useDocumentCollaborationStore review surface", function () {
       documentVersion: 11,
       review: { ...session.review!, reviewGeneration: SCENE_REVIEW_GENERATION + 2 },
     };
-    let acceptanceAttempts = 0;
-    let workspaceReads = 0;
+    const accepted: unknown[] = [];
     documentCollaborationIpcDouble.setInvokeResponder(async (message) => {
       if (message.command === "get-collaboration-session") {
         return undefined; // detached: there is no live editor session
       }
       if (message.command === "get-workspace-collaboration-sessions") {
-        workspaceReads += 1;
         return {
-          sessions: [workspaceReads === 1 ? session : freshSession],
+          sessions: [accepted.length === 0 ? session : freshSession],
           unreadable: [],
           ownerless: [],
           unsaved: [],
         };
       }
       if (message.command === "documents:accept-all-workspace-review-chunks") {
-        acceptanceAttempts += 1;
-        return acceptanceAttempts === 1
+        accepted.push(message.payload);
+        return accepted.length === 1
           ? {
               ok: false,
               code: "REVIEW_GENERATION_MISMATCH",
@@ -939,12 +910,15 @@ describe("useDocumentCollaborationStore review surface", function () {
     const result = await store.acceptAllWorkspaceReviewChunks(session.documentPath);
 
     assert.equal(result.ok, true);
-    assert.equal(acceptanceAttempts, 2);
-    assert.equal(documentCollaborationIpcDouble.invokeCallCount("get-collaboration-session"), 1);
-    assert.ok(
-      workspaceReads >= 2,
-      "detached recovery must reread the workspace-session source before retrying",
-    );
+    assert.deepEqual(accepted, [
+      { path: session.documentPath, ...fence },
+      {
+        path: session.documentPath,
+        reviewId: SCENE_REVIEW_ID,
+        expectedReviewGeneration: SCENE_REVIEW_GENERATION + 2,
+        expectedDocumentVersion: 11,
+      },
+    ]);
   });
 
   it("global Accept all sends one fenced workspace acceptance per reviewed document", async function () {

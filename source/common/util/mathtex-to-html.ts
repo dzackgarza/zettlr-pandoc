@@ -50,14 +50,6 @@ function cacheBrowserNode(key: string, node: HTMLElement): void {
   }
 }
 
-export function __resetMathJaxRenderCacheForTests(): void {
-  browserRenderCache.clear();
-}
-
-export function __mathJaxRenderCacheSizeForTests(): number {
-  return browserRenderCache.size;
-}
-
 mathjax.asyncLoad = () => Promise.resolve();
 
 let initialized = false;

@@ -201,11 +201,6 @@ test-reference-ui:
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
     "{{justfile_directory()}}/scripts/run-unit-tests.sh" --no-config --node-option import=tsx --require ./test/setup.js --extension ts --timeout 240000 "test/reference-search-overlay.spec.ts" "test/reference-navigation.spec.ts" "test/reference-create-label.spec.ts" "test/reference-error-surface.spec.ts"
 
-[doc("Run the annotations panel animation performance and layout isolation spec.")]
-test-annotations-animation:
-    python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
-    "{{justfile_directory()}}/scripts/run-unit-tests.sh" --no-config --node-option import=tsx --require ./test/setup.js --extension ts --timeout 240000 "test/annotations-panel-animation.spec.ts"
-
 [doc("Cross-repository proof: ordered Project inputs through the companion pandoc-config compile-pandoc-project recipe (issue 1).")]
 [private]
 test-pandoc-config-integration:

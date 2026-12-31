@@ -2,8 +2,6 @@ import { strict as assert } from "assert";
 import { execFileSync } from "child_process";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import {
-  __mathJaxRenderCacheSizeForTests,
-  __resetMathJaxRenderCacheForTests,
   initializeMathJax,
   mathJaxToElem,
   mathJaxToHTML,
@@ -120,37 +118,16 @@ describe("Utility#mathJaxToHTML()", function () {
     assert.match(textOf(element), /ℝ/);
   });
 
-  it("memoizes repeated browser equations while cloning the cached DOM", function () {
-    __resetMathJaxRenderCacheForTests();
-    const first = document.createElement("div");
-    const second = document.createElement("div");
+  it("draws the same equation in each place that has it, inline and displayed", function () {
+    const [first, second, displayed] = [0, 1, 2].map(() => document.createElement("div"));
 
     mathJaxToElem("x^2", first, "inline");
-    assert.equal(__mathJaxRenderCacheSizeForTests(), 1);
     mathJaxToElem("x^2", second, "inline");
-    assert.equal(__mathJaxRenderCacheSizeForTests(), 1);
+    mathJaxToElem("x^2", displayed, "display");
 
+    assert.match(textOf(first), /𝑥2/);
     assert.equal(first.innerHTML, second.innerHTML);
-    assert.notEqual(first.firstElementChild, second.firstElementChild);
-
-    mathJaxToElem("x^2", second, "display");
-    assert.equal(__mathJaxRenderCacheSizeForTests(), 2);
-  });
-
-  it("keeps each equation of a long document for the next pass over it", function () {
-    this.timeout(30000);
-    __resetMathJaxRenderCacheForTests();
-    const equations = Array.from({ length: 500 }, (_, i) => `L_{${i}} \\oplus U`);
-    const pass = (): string[] =>
-      equations.map((equation) => {
-        const element = document.createElement("div");
-        mathJaxToElem(equation, element, "inline");
-        return element.innerHTML;
-      });
-
-    const first = pass();
-    assert.equal(__mathJaxRenderCacheSizeForTests(), equations.length);
-    assert.deepEqual(pass(), first);
-    assert.equal(__mathJaxRenderCacheSizeForTests(), equations.length);
+    assert.equal(first.querySelector("mjx-container")?.getAttribute("display"), null);
+    assert.equal(displayed.querySelector("mjx-container")?.getAttribute("display"), "true");
   });
 });

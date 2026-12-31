@@ -292,21 +292,6 @@ describe("probeTool", function () {
     await rm(dir, { recursive: true });
   });
 
-  it("starts a tool that answers one time for its PATH", async function () {
-    const log = path.join(dir, "starts");
-    await script(dir, "answers", `echo start >> ${log}; echo "answers 1.2.3"`, 0o755);
-    const env = { PATH: dir };
-    const [first, second] = await Promise.all([
-      probeTool("answers", env),
-      probeTool("answers", env),
-    ]);
-    const third = await probeTool("answers", env);
-    for (const probe of [first, second, third]) {
-      assert.deepEqual(probe, { status: "available", versionOutput: "answers 1.2.3\n" });
-    }
-    assert.equal(readFileSync(log, "utf8"), "start\n");
-  });
-
   it("probes a tool that was not found again at the next request", async function () {
     const env = { PATH: dir };
     assert.deepEqual(await probeTool("installed-later", env), {

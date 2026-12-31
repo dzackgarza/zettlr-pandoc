@@ -10,14 +10,9 @@
  * Description:     Locks the US-06 searchable-help contract onto the Pandoc
  *                  quick help: a shared, pure text filter narrows every
  *                  example registry by case-insensitive substring across the
- *                  authored titles, details, syntax, and examples, and the
- *                  help component consumes that shared filter behind a
- *                  dedicated filter input. Following the
- *                  pandoc-quick-help-references.spec.ts harness, the
- *                  filtering CONTENT is asserted on the shared data module
- *                  and the SFC assertions check the template's consumption
- *                  (the unit harness cannot mount SFCs — the
- *                  capture-pandoc-help recipe owns rendered proof).
+ *                  authored titles, details, syntax, and examples. The
+ *                  recipe capture-pandoc-help types in the filter of the
+ *                  rendered help and reads what it shows.
  *
  * END HEADER
  */
@@ -34,10 +29,6 @@ import {
   THEOREM_DIV_EXAMPLES,
 } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
 import { strict as assert } from "assert";
-import { readFileSync } from "fs";
-import path from "path";
-
-const HELP_COMPONENT_PATH = path.join("source", "win-main", "PandocQuickHelp.vue");
 
 describe("Searchable Pandoc quick help (review A2)", function () {
   it("narrows the cross-reference examples to the queried object", function () {
@@ -114,24 +105,6 @@ describe("Searchable Pandoc quick help (review A2)", function () {
         example.syntax,
       ]),
       [],
-    );
-  });
-
-  it("the help component consumes the shared filter behind a filter input", function () {
-    // The drift-lock convention of pandoc-quick-reference.ts: the component
-    // renders the shared registries through the shared filter, never a
-    // parallel hand-authored one. Rendered filtering proof rides the
-    // capture-pandoc-help recipe.
-    const source = readFileSync(HELP_COMPONENT_PATH, "utf-8");
-    assert.equal(
-      source.includes("filterHelpEntries"),
-      true,
-      "the help must narrow through the shared filter",
-    );
-    assert.equal(
-      source.includes("data-help-filter"),
-      true,
-      "the help must expose its text-filter input",
     );
   });
 });

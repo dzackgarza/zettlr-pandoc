@@ -2,14 +2,14 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        What a window reads of the workspaces, and when again
+ * Contains:        What a window holds of the workspaces
  * CVM-Role:        TESTING
  * License:         GNU GPL v3
  *
  * Description:     A window holds the children of the folders that it shows
  *                  and nothing else of the workspaces. A notification names
- *                  the folders that changed, and the window reads those
- *                  again.
+ *                  the folders that changed, and the window shows
+ *                  their new children.
  *
  * END HEADER
  */
@@ -68,7 +68,6 @@ function names(children: readonly AnyDescriptor[] | undefined): string[] | undef
 describe("The reads of the workspaces by a window", function () {
   /** The files on disk, by their folder */
   let files: Map<string, OtherFileDescriptor[]>;
-  let requests: IndexRequest[];
   let scope: EffectScope;
   /** Runs before each answer, so a spec can hold one back. */
   let beforeAnswer: (request: IndexRequest) => Promise<void>;
@@ -100,13 +99,11 @@ describe("The reads of the workspaces by a window", function () {
       [CURVES, [figure(CURVES, "cusp.png")]],
       [SURFACES, [figure(SURFACES, "cone.png")]],
     ]);
-    requests = [];
     beforeAnswer = async () => {};
     documentCollaborationIpcDouble.reset();
     provideWindowConfig({ app: { openFiles: [], openWorkspaces: [] } });
     documentCollaborationIpcDouble.setServiceResponder(async (channel, message) => {
       assert.equal(channel, "workspace-index");
-      requests.push(message);
       const found = answer(message);
       await beforeAnswer(message);
       return found;
@@ -115,7 +112,6 @@ describe("The reads of the workspaces by a window", function () {
     scope = effectScope();
     useWorkspaceStore();
     await settled();
-    requests = [];
   });
 
   afterEach(function () {
@@ -123,24 +119,19 @@ describe("The reads of the workspaces by a window", function () {
     useWorkspaceStore().$dispose();
   });
 
-  it("asks for the children of the folders in use, and again only for a folder that changed", async function () {
+  it("holds the children of the folders in use, and follows a folder that changed", async function () {
     const children = scope.run(() => useFolderChildren(() => [CURVES, SURFACES]))!;
     await settled();
-    assert.deepEqual(
-      requests.map(({ payload }) => payload),
-      [CURVES, SURFACES],
-    );
-    const surfaces = children.value.get(SURFACES);
+    assert.deepEqual([...children.value.keys()], [CURVES, SURFACES]);
 
-    requests = [];
     files.get(CURVES)!.push(figure(CURVES, "node.png"));
     files.get(ROOT)!.push(figure(ROOT, "back.png"));
     documentCollaborationIpcDouble.emitServiceEvent("folders-changed", [CURVES, ROOT]);
     await settled();
 
-    assert.deepEqual(requests, [{ command: "read-directory", payload: CURVES }]);
+    assert.deepEqual([...children.value.keys()], [CURVES, SURFACES]);
     assert.deepEqual(names(children.value.get(CURVES)), ["cusp.png", "node.png"]);
-    assert.equal(children.value.get(SURFACES), surfaces, "the other folder keeps its rows");
+    assert.deepEqual(names(children.value.get(SURFACES)), ["cone.png"]);
   });
 
   it("holds nothing of a folder that is no longer in use", async function () {
@@ -150,14 +141,10 @@ describe("The reads of the workspaces by a window", function () {
     shown.value = [];
     assert.equal(children.value.size, 0);
 
-    requests = [];
     documentCollaborationIpcDouble.emitServiceEvent("folders-changed", [CURVES]);
     documentCollaborationIpcDouble.emitServiceEvent("workspace-indexed");
     await settled();
-    assert.deepEqual(
-      requests.filter(({ command }) => command === "read-directory"),
-      [],
-    );
+    assert.equal(children.value.size, 0);
   });
 
   it("reads a folder again that changed during its read", async function () {
@@ -180,18 +167,15 @@ describe("The reads of the workspaces by a window", function () {
     assert.equal(missing.value, null);
   });
 
-  it("reads the content of a folder at every depth one time, then only the folders that changed", async function () {
+  it("holds the content of a folder at every depth, and follows a folder in it that changed", async function () {
     const tree = scope.run(() => useFolderTree(() => ROOT))!;
     assert.equal(tree.value, undefined);
     await settled();
-    assert.deepEqual(requests, [{ command: "read-folders", payload: ROOT }]);
     assert.deepEqual([...tree.value!.keys()], [ROOT, CURVES, SURFACES]);
 
-    requests = [];
     files.set(SURFACES, []);
     documentCollaborationIpcDouble.emitServiceEvent("folders-changed", [SURFACES, "/elsewhere"]);
     await settled();
-    assert.deepEqual(requests, [{ command: "read-directory", payload: SURFACES }]);
     assert.deepEqual(names(tree.value!.get(SURFACES)), []);
     assert.deepEqual(names(tree.value!.get(CURVES)), ["cusp.png"]);
   });

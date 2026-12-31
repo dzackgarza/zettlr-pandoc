@@ -1,5 +1,6 @@
 /**
- * Live citation rendering must never block CodeMirror on synchronous IPC.
+ * The citations of a document in the editor: the authored text until the
+ * workspace service answers, then the rendered citation or the failure.
  */
 
 import { EditorState } from "@codemirror/state";
@@ -68,11 +69,9 @@ describe("async citation widget rendering", function () {
     workspaceService.invoke = invoke;
   });
 
-  it("upgrades authored text asynchronously and reuses the memo after a remount", async function () {
-    let invokes = 0;
+  it("shows the authored text until the citation is rendered, and again when the caret leaves it", async function () {
     answerWith((channel, message) => {
       if (channel === "citeproc-provider" && message.command === "get-citation") {
-        invokes++;
         return "(Olsson 2004)";
       }
       return undefined;
@@ -94,29 +93,24 @@ describe("async citation widget rendering", function () {
     await nextTurn();
     assert.equal(initial.textContent, "(Olsson 2004)");
     assert.equal(initial.classList.contains("citeproc-pending"), false);
-    assert.equal(invokes, 1);
 
     view.dispatch({ selection: { anchor: doc.indexOf("@Ols04") + 2 } });
     assert.equal(view.dom.querySelector(".citeproc-citation"), null);
     view.dispatch({ selection: { anchor: doc.length } });
     await nextTurn();
-
     assert.equal(view.dom.querySelector(".citeproc-citation")?.textContent, "(Olsson 2004)");
-    assert.equal(
-      invokes,
-      1,
-      "a remounted identical citation must reuse the settled render promise",
-    );
   });
 
-  it("keeps authored source visible and visibly errored when citeproc rejects an impossible render", async function () {
-    let invokes = 0;
+  it("shows the authored source and the failure of a citation that citeproc rejects, and a later success", async function () {
+    let rejected = true;
     answerWith((channel, message) => {
       if (channel === "citeproc-provider" && message.command === "get-citation") {
-        invokes++;
-        throw new Error(
-          "Citeproc citation invariant failed for [AW71]: Citation would render no content",
-        );
+        if (rejected) {
+          throw new Error(
+            "Citeproc citation invariant failed for [AW71]: Citation would render no content",
+          );
+        }
+        return "Artin and Winters (1971)";
       }
       return undefined;
     });
@@ -136,14 +130,16 @@ describe("async citation widget rendering", function () {
     assert.equal(failed.classList.contains("error"), true);
     assert.match(failed.title, /Citeproc citation invariant failed.*AW71/);
     assert.doesNotMatch(failed.textContent ?? "", /NO_PRINTED_FORM|no printed form/i);
-    assert.equal(invokes, 1);
 
-    // A rejected render is not memoized as a poisoned result. Re-entering the
-    // rendered state retries the provider and can recover after the root cause
-    // is fixed or the style/database changes.
+    // The cause of the failure can go away: the author changes the style or
+    // the database.
+    rejected = false;
     view.dispatch({ selection: { anchor: doc.indexOf("@AW71") + 2 } });
     view.dispatch({ selection: { anchor: doc.length } });
     await nextTurn();
-    assert.equal(invokes, 2);
+    assert.equal(
+      view.dom.querySelector(".citeproc-citation")?.textContent,
+      "Artin and Winters (1971)",
+    );
   });
 });

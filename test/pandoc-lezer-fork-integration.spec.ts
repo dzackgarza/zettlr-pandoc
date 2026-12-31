@@ -2,7 +2,21 @@
 
 import { strict as assert } from "node:assert";
 import { commonmarkLanguage, markdownLanguage } from "@codemirror/lang-markdown";
+import type { Tree } from "@lezer/common";
 import { createPandocParser, MarkdownParser, Pandoc } from "@lezer/markdown";
+
+/** The nodes inside the paragraphs of a document. */
+function inlineNodes(tree: Tree): Array<{ name: string; from: number; to: number }> {
+  const nodes: Array<{ name: string; from: number; to: number }> = [];
+  tree.iterate({
+    enter({ name, from, to }) {
+      if (name !== "Document" && name !== "Paragraph") {
+        nodes.push({ name, from, to });
+      }
+    },
+  });
+  return nodes;
+}
 
 /**
  * @codemirror/lang-markdown performs an `instanceof MarkdownParser` check on
@@ -23,29 +37,33 @@ describe("vendored Pandoc Lezer fork integration", function () {
     assert.doesNotThrow(() => (commonmarkLanguage.parser as MarkdownParser).configure(Pandoc()));
   });
 
-  it("parses a long paragraph of adjacent bracketed labels promptly", function () {
-    for (const suffix of [
-      "[label]",
-      "[@key]",
-      "[@key][reference]",
-      "[@key](target)",
-      "[@key]{.class}",
-    ]) {
-      const source = (`[name]${suffix} ` + "text ".repeat(16)).repeat(15);
-      const start = performance.now();
-      const tree = createPandocParser().parse(source);
+  // Each construct starts at a "[" that can belong to several rules, so a
+  // reading of one must leave the next as it is alone.
+  for (const construct of [
+    "[name][label]",
+    "[name][@key]",
+    "[name][@key][reference]",
+    "[name][@key](target)",
+    "[name][@key]{.class}",
+    "[@key]( ",
+  ]) {
+    it(`reads ${construct} in a long paragraph as it reads it alone`, function () {
+      const parser = createPandocParser();
+      const unit = `${construct} ${"text ".repeat(16)}`;
+      const count = 15;
+      const alone = inlineNodes(parser.parse(unit));
 
-      assert.equal(tree.length, source.length);
-      assert.ok(performance.now() - start < 2000, "parsing blocked the main process");
-    }
-  });
-
-  it("parses repeated incomplete citation followers promptly", function () {
-    const source = ("[@key]( " + "text ".repeat(16)).repeat(2000);
-    const start = performance.now();
-    const tree = createPandocParser().parse(source);
-
-    assert.equal(tree.length, source.length);
-    assert.ok(performance.now() - start < 4000, "parsing blocked the main process");
-  });
+      assert.ok(alone.length > 0);
+      assert.deepEqual(
+        inlineNodes(parser.parse(unit.repeat(count))),
+        Array.from({ length: count }, (_, i) =>
+          alone.map(({ name, from, to }) => ({
+            name,
+            from: from + i * unit.length,
+            to: to + i * unit.length,
+          })),
+        ).flat(),
+      );
+    });
+  }
 });

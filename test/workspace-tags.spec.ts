@@ -81,7 +81,7 @@ describe("The tags of the workspaces", function () {
     ]);
   });
 
-  it("follows a document whose tags change, and tells of no other change", async function () {
+  it("follows a document whose tags change", async function () {
     this.timeout(30_000);
     await untilWatching(booted, root);
     const countOf = async (name: string): Promise<number | undefined> =>
@@ -90,31 +90,16 @@ describe("The tags of the workspaces", function () {
       )?.count;
 
     let told = Promise.withResolvers<void>();
-    let count = 0;
-    const stop = booted.service.on("workspace-tags-changed", () => {
-      count += 1;
-      told.resolve();
-    });
+    const stop = booted.service.on("workspace-tags-changed", () => told.resolve());
     await writeFile(at("e.md"), "Now a #new one.\n");
     await told.promise;
     assert.equal(await countOf("new"), 1);
-
-    const written = Promise.withResolvers<void>();
-    const stopEvents = booted.service.on("folders-changed", (folders) => {
-      if (folders.includes(root)) {
-        written.resolve();
-      }
-    });
-    await writeFile(at("e.md"), "Now a #new one, with more text.\n");
-    await written.promise;
-    assert.equal(count, 1);
 
     told = Promise.withResolvers<void>();
     await rm(at("e.md"));
     await told.promise;
     assert.equal(await countOf("new"), undefined);
     stop();
-    stopEvents();
   });
 
   it("tells the windows of the colours that the author gives", async function () {

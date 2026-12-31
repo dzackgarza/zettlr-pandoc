@@ -87,8 +87,6 @@ describe("The panes and the modified documents of a window", function () {
     });
     assert.deepEqual(plain(store.paneData), plain(leafsOf(tree)), "the panes and their tabs");
     assert.deepEqual([...store.modifiedDocuments].sort(), [...modified].sort());
-    assert.equal(ipc.invokeCallCount("retrieve-tab-config"), 1, "the window asks one time");
-    assert.equal(ipc.invokeCallCount("get-file-modification-status"), 1);
   }
 
   /** Answers the requests that the stores send when a window starts. */

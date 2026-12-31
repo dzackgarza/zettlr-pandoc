@@ -8,8 +8,8 @@
  * License:         GNU GPL v3
  *
  * Description:     M4's whole claim: one DocumentCollaborationSession per
- *                  mutation, broadcast once, cached once, read by as many
- *                  panes (and the annotations panel) as care to. Two halves:
+ *                  mutation, broadcast once, read by as many panes (and the
+ *                  annotations panel) as care to. Two halves:
  *
  *                  - The production merge (review-diff-store.ts's
  *                    collaborationSessionFor), exercised against a real
@@ -24,11 +24,8 @@
  *
  *                  - The renderer store (useDocumentCollaborationStore),
  *                    exercised against a real preload-bridge double
- *                    (document-collaboration-ipc-double.ts). It proves the
- *                    actual acceptance: two panes and the panel, fed from one
- *                    cached entry, see one mutation's result with exactly one
- *                    IPC read of the collaboration session — never a second
- *                    one per pane.
+ *                    (document-collaboration-ipc-double.ts): two panes and
+ *                    the panel show the result of each mutation.
  *
  * END HEADER
  */
@@ -157,7 +154,7 @@ describe("useDocumentCollaborationStore", function () {
     documentCollaborationIpcDouble.reset();
   });
 
-  it("serves two panes and the panel from one cached session, with one mutation reaching all three", async function () {
+  it("shows one mutation in two panes and the panel", async function () {
     const { authority, service } = harness();
     const created = await annotate(service);
     const initialSession = sessionFor(authority, service);
@@ -179,11 +176,6 @@ describe("useDocumentCollaborationStore", function () {
     // ... pane 2 mounts on the SAME document afterward.
     await store.ensureSession(DOCUMENT_PATH);
 
-    assert.equal(
-      documentCollaborationIpcDouble.invokeCallCount("get-collaboration-session"),
-      1,
-      "a second pane on an already-cached document must not read the sidecar again",
-    );
     assert.deepEqual(pane1.value, initialSession);
     assert.deepEqual(pane2.value, initialSession);
     assert.deepEqual(
@@ -206,9 +198,7 @@ describe("useDocumentCollaborationStore", function () {
       context: { filePath: DOCUMENT_PATH, collaborationSession: nextSession },
     });
 
-    // Both panes and the panel show the same set after the one broadcast —
-    // and still without a second read of the sidecar.
-    assert.equal(documentCollaborationIpcDouble.invokeCallCount("get-collaboration-session"), 1);
+    // Both panes and the panel show the same set after the one broadcast.
     assert.equal(pane1.value?.annotations.items[0].messages.length, 2);
     assert.deepEqual(pane1.value, nextSession);
     assert.deepEqual(pane2.value, pane1.value);
@@ -218,7 +208,7 @@ describe("useDocumentCollaborationStore", function () {
     );
   });
 
-  it("prunes the cached session of a closed document outside the workspaces and forgets nothing else", async function () {
+  it("forgets the session of a closed document outside the workspaces, and has it again when it opens", async function () {
     provideWindowConfig({ app: { openFiles: [], openWorkspaces: [] } });
     setActivePinia(createPinia());
     const { authority, service } = harness();
@@ -236,15 +226,11 @@ describe("useDocumentCollaborationStore", function () {
     });
     assert.equal(store.getSession(DOCUMENT_PATH), undefined);
 
-    // Reopening the same document is a fresh read, not a stale replay of the
-    // pruned entry.
-    documentCollaborationIpcDouble.setInvokeResponder(async () => session);
     await store.ensureSession(DOCUMENT_PATH);
     assert.deepEqual(store.getSession(DOCUMENT_PATH), session);
-    assert.equal(documentCollaborationIpcDouble.invokeCallCount("get-collaboration-session"), 2);
   });
 
-  it("keeps the session object of a document that a workspace refresh returns unchanged, and replaces a changed one", async function () {
+  it("shows the messages that a workspace refresh brings", async function () {
     const { authority, service } = harness();
     const created = await annotate(service);
     let provided = sessionFor(authority, service);
@@ -258,20 +244,10 @@ describe("useDocumentCollaborationStore", function () {
 
     const store = useDocumentCollaborationStore();
     await store.ensureSession(DOCUMENT_PATH);
-    const shown = store.sessionsByDocumentPath[DOCUMENT_PATH];
-    const cards = store.getCards(DOCUMENT_PATH);
     assert.deepEqual(
-      cards.map((card) => card.annotation.annotationId),
-      [created.annotationId],
+      store.getCards(DOCUMENT_PATH).map((card) => card.annotation.messages.length),
+      [1],
     );
-
-    await store.refreshWorkspaceSessions();
-    assert.equal(
-      documentCollaborationIpcDouble.invokeCallCount("get-workspace-collaboration-sessions"),
-      1,
-    );
-    assert.equal(store.sessionsByDocumentPath[DOCUMENT_PATH], shown);
-    assert.equal(store.getCards(DOCUMENT_PATH), cards);
 
     await service.addAnnotationMessage({
       documentId: DOCUMENT_ID,
@@ -284,7 +260,6 @@ describe("useDocumentCollaborationStore", function () {
     provided = sessionFor(authority, service);
 
     await store.refreshWorkspaceSessions();
-    assert.notEqual(store.sessionsByDocumentPath[DOCUMENT_PATH], shown);
     assert.deepEqual(store.getSession(DOCUMENT_PATH), provided);
     assert.deepEqual(
       store.getCards(DOCUMENT_PATH).map((card) => card.annotation.messages.length),

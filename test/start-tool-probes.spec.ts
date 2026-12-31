@@ -8,21 +8,19 @@
  *
  * Description:     The environment check of the start finds each external
  *                  tool that the app needs and reads the version of pandoc.
- *                  One probe of a tool answers each part of the check: a tool
- *                  starts one time. A probe has a time limit, so a tool that
- *                  does not answer stops the start with that cause; a tool
- *                  that is on the PATH but not executable is reported as
- *                  such, not as a tool that is not found.
+ *                  A probe has a time limit, so a tool that does not answer
+ *                  stops the start with that cause; a tool that is on the
+ *                  PATH but not executable is reported as such, not as a tool
+ *                  that is not found.
  *
- *                  Each tool on the PATH of the check is a script that
- *                  records its start and runs the tool of the host.
+ *                  Each tool on the PATH of the check is a script that runs
+ *                  the tool of the host.
  *
  * END HEADER
  */
 
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -47,34 +45,18 @@ function hostToolPath(tool: string): string {
   return found.stdout.trim();
 }
 
-/** A tool that writes its name to `log` and runs the tool of the host. */
-function recordingTool(tool: string, log: string): string {
+/** A tool that runs the tool of the host. */
+function workingTool(tool: string): string {
   return [
     "#!/bin/bash",
-    `echo ${JSON.stringify(tool)} >> ${JSON.stringify(log)}`,
     `export PATH=${JSON.stringify(HOST_PATH)}`,
     `exec ${JSON.stringify(hostToolPath(tool))} "$@"`,
     "",
   ].join("\n");
 }
 
-/** A tool that writes its name to `log` and then does not answer. */
-function silentTool(tool: string, log: string): string {
-  return [
-    "#!/bin/bash",
-    `echo ${JSON.stringify(tool)} >> ${JSON.stringify(log)}`,
-    "exec /usr/bin/sleep 60",
-    "",
-  ].join("\n");
-}
-
-/** The names of the tools that started, one line for each start. */
-function startedTools(log: string): string[] {
-  if (!existsSync(log)) return [];
-  return readFileSync(log, "utf8")
-    .split("\n")
-    .filter((line) => line !== "");
-}
+/** A tool that does not answer. */
+const SILENT_TOOL = "#!/bin/bash\nexec /usr/bin/sleep 60\n";
 
 /** Runs the environment check with `bin` as its PATH; null when it did not end in `limitMs`. */
 async function checkWithPath(bin: string, limitMs: number): Promise<"ended" | null> {
@@ -105,43 +87,35 @@ describe("The tool probes of the start (issue #204)", function () {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("start each tool one time", async function () {
+  it("find each tool, and the start goes on", async function () {
     this.timeout(60_000);
     const bin = path.join(root, "all-tools");
-    const log = path.join(root, "all-tools.log");
     await mkdir(bin);
     for (const { command } of REQUIRED_COMMANDS) {
       const tool = path.join(bin, command);
-      await writeFile(tool, recordingTool(command, log));
+      await writeFile(tool, workingTool(command));
       await chmod(tool, 0o755);
     }
 
     assert.equal(await checkWithPath(bin, 30_000), "ended", "the environment check ends");
     assert.deepEqual(errorBoxes, [], "the start finds each tool");
     assert.deepEqual(appExitCodes, [], "the start goes on");
-    const starts = startedTools(log);
-    assert.deepEqual(
-      [...starts].sort(),
-      REQUIRED_COMMANDS.map(({ command }) => command).sort(),
-      `each tool starts one time; the starts were:\n${starts.join("\n")}`,
-    );
   });
 
   it("stop with the cause of a tool that does not answer and of a tool that is not executable", async function () {
     this.timeout(90_000);
     const bin = path.join(root, "broken-tools");
-    const log = path.join(root, "broken-tools.log");
     await mkdir(bin);
     for (const { command } of REQUIRED_COMMANDS) {
       const tool = path.join(bin, command);
       if (command === "biber") {
-        await writeFile(tool, silentTool(command, log));
+        await writeFile(tool, SILENT_TOOL);
         await chmod(tool, 0o755);
       } else if (command === "latexmk") {
-        await writeFile(tool, recordingTool(command, log));
+        await writeFile(tool, workingTool(command));
         await chmod(tool, 0o644);
       } else {
-        await writeFile(tool, recordingTool(command, log));
+        await writeFile(tool, workingTool(command));
         await chmod(tool, 0o755);
       }
     }

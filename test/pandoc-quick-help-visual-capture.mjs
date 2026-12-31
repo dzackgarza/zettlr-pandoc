@@ -6,6 +6,7 @@ const scenes = [
   { name: "quick-help-light-narrow", dark: false, width: 520, height: 900 },
   { name: "quick-help-dark-narrow", dark: true, width: 520, height: 900 },
   { name: "quick-help-light-wide-bottom", dark: false, width: 1180, height: 900, bottom: true },
+  { name: "quick-help-filtered", dark: false, width: 1180, height: 900, filter: "tbl:" },
   { name: "quick-help-dark-narrow-bottom", dark: true, width: 520, height: 900, bottom: true },
 ];
 
@@ -49,6 +50,15 @@ async function capture(view, spec) {
   // contract test/pandoc-quick-help.spec.ts pins).
   if (!diagnostics.hasCloseButton || diagnostics.objectRows !== 5) {
     throw new Error(`${spec.name} is missing required quick-reference controls or content`);
+  }
+  if (spec.filter !== undefined) {
+    await view.page.locator("[data-help-filter]").fill(spec.filter);
+    const shown = await view.page
+      .locator(".crossref-row:not(.crossref-header)")
+      .evaluateAll((rows) => rows.map((row) => row.textContent));
+    if (shown.length !== 1 || !shown[0].includes("tbl:")) {
+      throw new Error(`the filter "${spec.filter}" shows ${JSON.stringify(shown)}`);
+    }
   }
   if (spec.bottom === true) {
     await view.page.evaluate(() => {
