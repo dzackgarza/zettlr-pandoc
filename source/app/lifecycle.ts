@@ -1,4 +1,5 @@
 import { trans } from "@common/i18n-main";
+import { askWorkspaceService } from "@common/workspace-connection/workspace-service-client";
 import type { EnvironmentInfo } from "@dts/common/environment";
 import {
   resolveTikzTemplatePath,
@@ -57,7 +58,11 @@ export async function bootApplication(): Promise<AppServiceContainer> {
           ? "[Flowmark] Keeping the editable installation."
           : "[Flowmark] Up to date with pandoc-flowmark main.",
       );
-      void appServiceContainer.documentLint.flowmarkUpdated();
+      askWorkspaceService(appServiceContainer.workspaceService, "document-lint", {
+        command: "flowmark-updated",
+      }).catch((failure: unknown) => {
+        log.error("[Flowmark] The document lint does not know of the update", failure);
+      });
       return;
     }
     log.warning(`[Flowmark] Startup check failed: ${outcome.message}`);

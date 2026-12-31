@@ -20,13 +20,7 @@ import path from "path";
 import { systemErrorCause } from "./system-error-cause";
 
 export type AuthoredFileOperation =
-  | "read"
-  | "save"
-  | "create"
-  | "rename"
-  | "remove"
-  | "restore"
-  | "open";
+  "read" | "save" | "create" | "rename" | "remove" | "restore" | "open";
 
 function sentence(operation: AuthoredFileOperation, filePath: string, cause: string): string {
   const name = path.basename(filePath);

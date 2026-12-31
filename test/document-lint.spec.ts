@@ -5,19 +5,16 @@ import os from "os";
 import path from "path";
 import { createDocumentLintContext, lintDocumentText } from "source/app/util/document-lint";
 import { workspaceServiceOnDisk } from "./fsal-seam";
-import { lintTikzFigures } from "./lint-tikz-figures";
 
-describe("main-process document lint", function () {
+describe("the lint of one text", function () {
   this.timeout(30_000);
 
   let root: string;
   let home: string;
-  let cacheDir: string;
 
   beforeEach(async function () {
     root = await mkdtemp(path.join(os.tmpdir(), "zettlr-document-lint-"));
     home = path.join(root, "home");
-    cacheDir = path.join(root, "cache");
     await mkdir(path.join(home, ".pandoc", "styles", "macros"), { recursive: true });
     await writeFile(path.join(home, ".pandoc", "styles", "shortcuts.json"), "{}");
     await mkdir(path.join(home, ".pandoc", "templates", "css"), { recursive: true });
@@ -35,79 +32,11 @@ describe("main-process document lint", function () {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("turns a real pdflatex TikZ failure into a document lint error", async function () {
-    const repositoryRoot = path.join(__dirname, "..");
-    const context = await createDocumentLintContext({
-      homeDirectory: home,
-      env: process.env,
-      flowmarkLintTimeoutMs: 60_000,
-      checkTikzFigure: lintTikzFigures(async () => ({
-        tikzAssetDir: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-        ),
-        timeoutMs: 30_000,
-        templatePath: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-          "templates",
-          "standalone-tikz.tex",
-        ),
-        cacheDir,
-        env: process.env,
-      })).check,
-    });
-    const markdown = [
-      "\\begin{tikzcd}",
-      "A \\arrow[r] & B \\thisMacroDoesNotExist",
-      "\\end{tikzcd}",
-      "",
-    ].join("\n");
-
-    const { diagnostics } = await lintDocumentText(markdown, path.join(root, "broken.md"), context);
-    const compile = diagnostics.find((diagnostic) => diagnostic.rule === "tikz/compile-error");
-    assert.ok(compile !== undefined);
-    assert.equal(compile.severity, "error");
-    assert.equal(compile.rule, "tikz/compile-error");
-  });
-
   it("keeps Pandoc multiline inline math intact through the real Flowmark lint subprocess", async function () {
-    const repositoryRoot = path.join(__dirname, "..");
-    const context = await createDocumentLintContext({
+    const context = createDocumentLintContext({
       homeDirectory: home,
       env: process.env,
       flowmarkLintTimeoutMs: 60_000,
-      checkTikzFigure: lintTikzFigures(async () => ({
-        tikzAssetDir: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-        ),
-        timeoutMs: 30_000,
-        templatePath: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-          "templates",
-          "standalone-tikz.tex",
-        ),
-        cacheDir,
-        env: process.env,
-      })).check,
     });
     const markdown = [
       "summand of $B\\cong U\\oplus U\\oplus\\latI_{0,7}$; then $e^{\\perp B} = \\ZZ e\\oplus",
@@ -129,34 +58,10 @@ describe("main-process document lint", function () {
   });
 
   it("carries a Flowmark fix to the source range it replaces", async function () {
-    const repositoryRoot = path.join(__dirname, "..");
-    const context = await createDocumentLintContext({
+    const context = createDocumentLintContext({
       homeDirectory: home,
       env: process.env,
       flowmarkLintTimeoutMs: 60_000,
-      checkTikzFigure: lintTikzFigures(async () => ({
-        tikzAssetDir: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-        ),
-        timeoutMs: 30_000,
-        templatePath: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-          "templates",
-          "standalone-tikz.tex",
-        ),
-        cacheDir,
-        env: process.env,
-      })).check,
     });
     const markdown = "Let $sin x = 0$.\n";
 
@@ -172,34 +77,10 @@ describe("main-process document lint", function () {
   });
 
   it("positions a diagnostic on a later line by offset and by line and column", async function () {
-    const repositoryRoot = path.join(__dirname, "..");
-    const context = await createDocumentLintContext({
+    const context = createDocumentLintContext({
       homeDirectory: home,
       env: process.env,
       flowmarkLintTimeoutMs: 60_000,
-      checkTikzFigure: lintTikzFigures(async () => ({
-        tikzAssetDir: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-        ),
-        timeoutMs: 30_000,
-        templatePath: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-          "templates",
-          "standalone-tikz.tex",
-        ),
-        cacheDir,
-        env: process.env,
-      })).check,
     });
     const markdown = "# Title\n\nA first paragraph.\n\nThen let $x cos y = 0$ hold.\n";
 
@@ -219,34 +100,10 @@ describe("main-process document lint", function () {
   });
 
   it("checks citations against the bibliography files it is given", async function () {
-    const repositoryRoot = path.join(__dirname, "..");
-    const context = await createDocumentLintContext({
+    const context = createDocumentLintContext({
       homeDirectory: home,
       env: process.env,
       flowmarkLintTimeoutMs: 60_000,
-      checkTikzFigure: lintTikzFigures(async () => ({
-        tikzAssetDir: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-        ),
-        timeoutMs: 30_000,
-        templatePath: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-          "templates",
-          "standalone-tikz.tex",
-        ),
-        cacheDir,
-        env: process.env,
-      })).check,
     });
     const bibliography = path.join(root, "references.bib");
     await writeFile(
@@ -271,7 +128,6 @@ describe("main-process document lint", function () {
   });
 
   it("reports wikilinks by their workspace resolution, with a fix to the shortest unique name", async function () {
-    const repositoryRoot = path.join(__dirname, "..");
     const workspace = path.join(root, "workspace");
     for (const file of [
       "chapters/doc.md",
@@ -282,33 +138,10 @@ describe("main-process document lint", function () {
       await mkdir(path.join(workspace, path.dirname(file)), { recursive: true });
       await writeFile(path.join(workspace, file), "");
     }
-    const context = await createDocumentLintContext({
+    const context = createDocumentLintContext({
       homeDirectory: home,
       env: process.env,
       flowmarkLintTimeoutMs: 60_000,
-      checkTikzFigure: lintTikzFigures(async () => ({
-        tikzAssetDir: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-        ),
-        timeoutMs: 30_000,
-        templatePath: path.join(
-          repositoryRoot,
-          "packages",
-          "tikz-render",
-          "test",
-          "fixtures",
-          "tikz-data",
-          "templates",
-          "standalone-tikz.tex",
-        ),
-        cacheDir,
-        env: process.env,
-      })).check,
     });
     const markdown =
       "See [[../programs/cusp-chain.md#Main result|the chain]], [[moduli]], [[nowhere]] and [[cusp-chain]].\n";

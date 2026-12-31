@@ -50,12 +50,36 @@ export function serviceEndedDuring(failure: unknown): boolean {
   );
 }
 
+/**
+ * Sends a command whose answer is the same from each service process. When
+ * the process ends before it answers, the next one gets the command. The
+ * service gives no port any longer after repeated ends, and that failure
+ * reaches the caller.
+ */
+export async function askWorkspaceService<C extends ServiceChannel, K extends ServiceCommand<C>>(
+  service: Pick<WorkspaceServiceClient, "invoke">,
+  channel: C,
+  message: ServiceMessage<C, K>,
+  signal?: AbortSignal,
+): Promise<ServiceResponse<C, K>> {
+  for (;;) {
+    try {
+      return await service.invoke(channel, message, signal);
+    } catch (failure) {
+      if (!serviceEndedDuring(failure)) {
+        throw failure;
+      }
+    }
+  }
+}
+
 export class WorkspaceServiceClient {
   private connection: Promise<MessageConnection> | undefined;
   private readonly listeners: { [E in ServiceEvent]: Set<ServiceEventListener<E>> } = {
     "citeproc-database-updated": new Set(),
     "citeproc-problems": new Set(),
     "dictionary-provider": new Set(),
+    "document-lint-refresh": new Set(),
     "stats-updated": new Set(),
     "tikz-figures-invalidated": new Set(),
     "fsal-events": new Set(),

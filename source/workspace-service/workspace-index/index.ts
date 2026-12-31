@@ -146,11 +146,11 @@ export class WorkspaceIndex implements ServiceProvider {
   private readonly changeRechecks = new Set<NodeJS.Timeout>();
   /** The events that wait for the next publication, in the order they happened */
   private readonly pendingEvents: FSALEventPayload[] = [];
+  /** The pending events that come from an index and not from a change of the files */
+  private readonly pendingIndexEvents = new Set<FSALEventPayload>();
   private readonly publishPendingEvents = _.throttle(
     () => {
-      const events = this.pendingEvents.splice(0);
-      this._emitter.emit("fsal-events", events);
-      this._registry.broadcast("fsal-events", events);
+      this.publishNow();
     },
     EVENT_BATCH_MS,
     { leading: false },
@@ -295,12 +295,17 @@ export class WorkspaceIndex implements ServiceProvider {
     });
   }
 
-  /** Listens for the events of the index, for a provider of this process. */
+  /**
+   * Listens for the events of the index, for a provider of this process. Such
+   * a provider gets an event for each path that an index lists for the first
+   * time, lists as another file, or no longer lists. A window and the main
+   * process read those paths at `workspace-indexed`.
+   */
   onEvents(listener: (events: FSALEventPayload[]) => void): void {
     this._emitter.on("fsal-events", listener);
   }
 
-  /** Listens for the end of each index of the open roots. */
+  /** Listens for the end of each index, after its events. */
   onIndexed(listener: () => void): void {
     this._emitter.on("workspace-indexed", listener);
   }
@@ -334,6 +339,25 @@ export class WorkspaceIndex implements ServiceProvider {
     }
     this.pendingEvents.push(payload);
     this.publishPendingEvents();
+  }
+
+  /** Adds an event of an index, which the providers of this process get. */
+  private publishIndexEvent(payload: FSALEventPayload): void {
+    this.pendingIndexEvents.add(payload);
+    this.publishEvent(payload);
+  }
+
+  private publishNow(): void {
+    const events = this.pendingEvents.splice(0);
+    if (events.length === 0) {
+      return;
+    }
+    this._emitter.emit("fsal-events", events);
+    const changes = events.filter((event) => !this.pendingIndexEvents.has(event));
+    this.pendingIndexEvents.clear();
+    if (changes.length > 0) {
+      this._registry.broadcast("fsal-events", changes);
+    }
   }
 
   /**
@@ -975,6 +999,7 @@ export class WorkspaceIndex implements ServiceProvider {
           task.settle(cause);
         },
       );
+      this.publishNow();
       this._emitter.emit("workspace-indexed");
       this._registry.broadcast("workspace-indexed");
     });
@@ -985,7 +1010,7 @@ export class WorkspaceIndex implements ServiceProvider {
     const { openFiles, openWorkspaces } = this._config.get().app;
     // A path that a watcher adds during the walk is not in this set, so it
     // stays listed when the walk did not see it.
-    const listedBefore = [...this.listed.keys()];
+    const listedBefore = [...this.listed.values()];
     const paths = new Set<string>();
     for (const file of openFiles) {
       const examination = examinePath(file, true);
@@ -1002,9 +1027,12 @@ export class WorkspaceIndex implements ServiceProvider {
         paths.add(listedPath);
       }
     }
-    for (const listedPath of listedBefore) {
+    for (const { path: listedPath, type } of listedBefore) {
       if (!paths.has(listedPath)) {
-        this.listed.delete(listedPath);
+        this.publishIndexEvent({
+          event: type === "directory" ? "unlinkDir" : "unlink",
+          path: listedPath,
+        });
       }
     }
 
@@ -1040,6 +1068,11 @@ export class WorkspaceIndex implements ServiceProvider {
       known.parsedWith !== descriptor.parsedWith
     ) {
       this.publishEvent({ event: "change", descriptor });
+    } else if (known === undefined || known.modtime !== descriptor.modtime) {
+      this.publishIndexEvent({
+        event: descriptor.type === "directory" ? "addDir" : "add",
+        descriptor,
+      });
     } else {
       this.listed.set(descriptor.path, descriptor);
     }
@@ -1135,9 +1168,7 @@ export class WorkspaceIndex implements ServiceProvider {
   ): Promise<MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor> {
     if (this.isFile(absPath)) {
       if (hasMarkdownExt(absPath)) {
-        return this.noteReadResult(
-          await parseMarkdownFile(absPath, this._cache, this.getMarkdownFileParser(), this._logger),
-        );
+        return await this.readMarkdownFile(absPath);
       } else if (hasCodeExt(absPath)) {
         return this.noteReadResult(await parseCodeFile(absPath, this._cache));
       } else {
@@ -1150,6 +1181,12 @@ export class WorkspaceIndex implements ServiceProvider {
     }
 
     throw new Error(`There is no file or folder at ${absPath}.`);
+  }
+
+  async readMarkdownFile(absPath: string): Promise<MDFileDescriptor> {
+    return this.noteReadResult(
+      await parseMarkdownFile(absPath, this._cache, this.getMarkdownFileParser(), this._logger),
+    );
   }
 
   /**

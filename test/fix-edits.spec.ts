@@ -2,8 +2,8 @@
 // installs the headless Electron module shim that those imports consume.
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "assert";
-import { fixEdits } from "source/app/service-providers/document-lint";
 import type { DocumentLintDiagnostic } from "source/app/util/document-lint";
+import { fixEdits } from "source/workspace-service/document-lint/fix-edits";
 
 function diagnostic(from: number, to: number, replacement?: string): DocumentLintDiagnostic {
   return {

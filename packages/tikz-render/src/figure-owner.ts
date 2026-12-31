@@ -74,6 +74,8 @@ export interface TikzFiguresOptions {
   enqueue: EnqueueCompile;
   /** These figures are not valid any longer: a view that shows one asks again. */
   invalidated: (keys: string[]) => void;
+  /** The template, its filter or a setting is another one: `templateHash` tells which. */
+  contextReplaced?: () => void;
   report: (error: Error) => void;
 }
 
@@ -261,6 +263,7 @@ export class TikzFigures {
     ) {
       return;
     }
+    this.options.contextReplaced?.();
     const keys = [...this.answered.keys()];
     this.answered.clear();
     if (keys.length > 0) {

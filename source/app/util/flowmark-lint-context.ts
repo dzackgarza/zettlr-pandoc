@@ -16,35 +16,27 @@ import {
   type ReferenceDefinition,
   type ReferenceOccurrence,
 } from "@dzack/pandoc-editor/references/types";
-import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { SEMANTIC_DIV_CLASSES } from "@dzack/pandoc-editor/util/pandoc-div-model";
 import type { FlowmarkWikilinkResolution } from "source/workspace-service/links/ipc-contract";
-import type { TikzCheckResult } from "source/workspace-service/tikz/ipc-contract";
-import { collectTikzCompilerFindings } from "./tikz-compiler-findings";
-
-/** Asks the owner of the TikZ figures how a figure compiles. */
-export type CheckTikzFigure = (
-  request: TikzRenderRequest,
-  signal?: AbortSignal,
-) => Promise<TikzCheckResult>;
+import type { TikzCompilerFinding } from "./tikz-compiler-findings";
 
 export interface FlowmarkLintContextSource {
   homeDirectory: string;
   env: NodeJS.ProcessEnv;
   macroSources: readonly string[];
   macroAliases: readonly string[];
-  checkTikzFigure: CheckTikzFigure;
 }
 
+/** What a lint of one document reads besides the text and the shared sources. */
 export interface FlowmarkLintDocumentOptions {
+  /** Without it, Flowmark reads the `bibliography` metadata of the document. */
   bibliographies?: string[];
   projectRoots?: string[];
-
   references?: FlowmarkReferenceContext;
-  /** What each wikilink target of the text names. */
+  /** What each wikilink target of the document names. */
   wikilinks?: Record<string, FlowmarkWikilinkResolution>;
-  /** Aborts when a newer version of the document replaces this one. */
-  signal?: AbortSignal;
+  /** What the TeX compiler says about the figures of the document. */
+  tikzFindings?: TikzCompilerFinding[];
 }
 
 type FlowmarkResolution =
@@ -194,18 +186,10 @@ export function flowmarkTexContext(
   };
 }
 
-export async function buildFlowmarkLintContext(
-  text: string,
-  documentPath: string,
+export function buildFlowmarkLintContext(
   source: FlowmarkLintContextSource,
   options: FlowmarkLintDocumentOptions = {},
-): Promise<Record<string, unknown>> {
-  const tikzCompileDiagnostics = await collectTikzCompilerFindings(
-    text,
-    documentPath,
-    async (request) => await source.checkTikzFigure(request, options.signal),
-  );
-
+): Record<string, unknown> {
   return {
     tex: flowmarkTexContext(source, options.projectRoots),
     references: {
@@ -216,7 +200,7 @@ export async function buildFlowmarkLintContext(
     ...(options.wikilinks === undefined ? {} : { wikilinks: { resolutions: options.wikilinks } }),
     compiler: {
       tikz: {
-        diagnostics: tikzCompileDiagnostics,
+        diagnostics: options.tikzFindings ?? [],
       },
     },
   };

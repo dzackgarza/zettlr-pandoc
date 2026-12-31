@@ -27,6 +27,7 @@ import serializeChangeSet, {
   deserializeUpdate,
   serializeUpdate,
 } from "@common/util/serialize-change-set";
+import { serviceEndedDuring } from "@common/workspace-connection/workspace-service-client";
 import type {
   AgentErrorCode,
   AgentEvent,
@@ -867,9 +868,6 @@ export default class DocumentManager
 
   /** True while the before-quit save-or-discard dialog is unanswered. */
   private _quitPromptOpen: boolean;
-
-  /** The time of the last update that an editor sent; 0 for none. */
-  private _lastEditorInputAt = 0;
 
   private readonly _lastEditor: {
     windowId: string | undefined;
@@ -2039,7 +2037,6 @@ export default class DocumentManager
    * says the reviewed buffer is already on disk, not that it will be.
    */
   private async pushUpdates(edits: EditorEdits): Promise<boolean> {
-    this._noteEditorInput(edits);
     return this._reviewApplication.withDocumentLock(
       this.ensureDocumentId(edits.filePath),
       async () => await this.pushUpdatesLocked(edits),
@@ -2104,26 +2101,11 @@ export default class DocumentManager
     }
   }
 
-  private _noteEditorInput(edits: EditorEdits): void {
-    if (edits.updates.length > 0) {
-      this._lastEditorInputAt = Date.now();
-    }
-  }
-
   private _sessionLostMessage(filePath: string): string {
     return trans(
       "The editor lost its connection to the document %s, so the document could not take the last changes of the editor. The editor loads the document again.",
       path.basename(filePath),
     );
-  }
-
-  /**
-   * The time (epoch milliseconds) of the last update that an editor sent to
-   * this authority, and 0 when no editor sent one. Background work that takes
-   * processor time from the window waits on it (the lint queue, #139).
-   */
-  public lastEditorInputAt(): number {
-    return this._lastEditorInputAt;
   }
 
   /**
@@ -3166,6 +3148,7 @@ current contents from the editor somewhere else, and restart the application.`,
       // too (issue #53) — the old path's overlay dies, the new path reports
       // immediately (a move is a single event, not a typing storm).
       this._app.references.dropAuthorityBuffer(oldPath);
+      this._tellLintOfClose(oldPath);
       if (openDoc.type === DocumentType.Markdown) {
         this._app.references.reportAuthorityBuffer(newPath, true);
       }
@@ -4082,7 +4065,6 @@ current contents from the editor somewhere else, and restart the application.`,
    * hold of the document lock. No answer to an earlier push is needed.
    */
   private async saveEditorText(edits: EditorEdits): Promise<SaveFileResult> {
-    this._noteEditorInput(edits);
     const { filePath } = edits;
     return this._reviewApplication.withDocumentLock(this.ensureDocumentId(filePath), async () => {
       const isLoaded = this.documents.some((doc) => doc.filePath === filePath);
@@ -4504,7 +4486,23 @@ current contents from the editor somewhere else, and restart the application.`,
     this.documents.splice(index, 1);
     this._refusedCloses.delete(document.documentId);
     this._app.references.dropAuthorityBuffer(document.filePath);
+    this._tellLintOfClose(document.filePath);
     this.syncWatchedFilePaths();
+  }
+
+  /** The lint of a document that no editor has any more is that of its file. */
+  private _tellLintOfClose(filePath: string): void {
+    if (!hasMarkdownExt(filePath)) {
+      return;
+    }
+    this._app.workspaceService
+      .invoke("document-lint", { command: "document-closed", payload: { path: filePath } })
+      .catch((failure: unknown) => {
+        // Another service process than that of the editors knows no open document.
+        if (!serviceEndedDuring(failure)) {
+          this._app.log.error(`[DocumentManager] Could not close ${filePath} in the lint`, failure);
+        }
+      });
   }
 
   /**

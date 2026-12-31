@@ -1,0 +1,1274 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        DocumentLint
+ * CVM-Role:        Controller
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     The lint of every Markdown document of the application, in
+ *                  the workspace service. Each run is a task of the one queue
+ *                  for external programs (process-queue.ts): what the author
+ *                  asks for by name runs first, then the document that is
+ *                  edited, then what other editors show, then the rest of
+ *                  the workspace. A run ends when no one needs it any more.
+ *
+ *                  A result is kept with the inputs that it was made with
+ *                  (LintResultStore). A change of a document or of an input
+ *                  asks only for the documents that read it; nothing goes
+ *                  through the workspace to find out what is outdated.
+ *
+ *                  A run that gave no result (a Flowmark process that
+ *                  failed, a run that stopped) is no result of the document.
+ *                  Its cause is kept for the session: a reader gets it, and
+ *                  the same text with the same inputs does not run again in
+ *                  the background until the author asks for it.
+ *
+ * END HEADER
+ */
+
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
+import type { FixAllPlan } from "@dts/common/fix-all";
+import type { FSALEventPayload, MDFileDescriptor } from "@dts/common/fsal";
+import type { ApplyProblemFixRequest, ProblemDocument } from "@dts/common/problems";
+import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
+import {
+  extractReferences,
+  hashDocumentSource,
+} from "@dzack/pandoc-editor/references/extract-references";
+import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
+import type PQueue from "p-queue";
+import {
+  createDocumentLintContext,
+  type DocumentLintDiagnostic,
+  type DocumentLintSharedContext,
+  lintDocumentText,
+} from "source/app/util/document-lint";
+import { flowmarkInstallIdentity } from "source/app/util/flowmark-runtime";
+import { readTexCommandVocabulary } from "source/app/util/flowmark-tex-vocabulary";
+import { collectTikzCompilerFindings } from "source/app/util/tikz-compiler-findings";
+import { trans } from "source/common/i18n-main";
+import type { WorkspaceLinks } from "../links";
+import type { MainProcess, ServiceTask } from "../main-process";
+import { PROCESS_PRIORITY } from "../process-queue";
+import type { ServiceConfig } from "../service-config";
+import type { ServiceProvider } from "../service-provider";
+import type { ServiceRegistry } from "../service-registry";
+import type { TikzCheckResult } from "../tikz/ipc-contract";
+import { fixEdits } from "./fix-edits";
+import type {
+  DocumentLintFailure,
+  DocumentLintLookup,
+  DocumentLintRecord,
+  DocumentText,
+  WorkspaceProblemChanges,
+  WorkspaceProblemRow,
+} from "./ipc-contract";
+import { type LintInputSources, LintInputs } from "./lint-inputs";
+import { type LintResult, LintResultStore, type RecordedInputs } from "./lint-result-store";
+import { LintRun } from "./lint-run";
+import { DefinitionIndex } from "./workspace-definitions";
+
+export interface DocumentLintDependencies {
+  main: Pick<MainProcess, "error" | "warning" | "startTask">;
+  config: Pick<ServiceConfig, "get" | "on">;
+  service: Pick<ServiceRegistry, "handle" | "broadcast">;
+  queue: PQueue;
+  /** The directory descriptors of the workspace, which name the project of a document. */
+  directories: LintInputSources["directories"];
+  /** The links of the workspace. */
+  links: Pick<WorkspaceLinks, "flowmarkResolution" | "resolveText" | "onNamesChanged">;
+  /** Reads a Markdown file for the workspace index: a failure is in its `readError`. */
+  readDocument: (documentPath: string) => Promise<MDFileDescriptor>;
+  /** The owner of the TikZ figures. */
+  figures: {
+    check: (
+      request: TikzRenderRequest,
+      call: { priority: number; signal: AbortSignal },
+    ) => Promise<TikzCheckResult>;
+    templateHash: () => Promise<string>;
+    onTemplateChanged: (listener: () => void) => void;
+  };
+  home: string;
+  env: NodeJS.ProcessEnv;
+  userDataDirectory: string;
+}
+
+/** A run that gave no result, with what it was made with. */
+interface FailedRun extends DocumentLintFailure {
+  revision: string;
+  /** Absent for a run that stopped before its inputs were known. */
+  inputs?: RecordedInputs;
+}
+
+/** A finished run with the inputs that it read. */
+interface FinishedRun {
+  record: DocumentLintRecord;
+  failure?: { kind: DocumentLintFailure["kind"]; message: string };
+}
+
+interface TrackedDocument {
+  /** What the workspace index has of the file; undefined for a file outside of it. */
+  descriptor: MDFileDescriptor | undefined;
+  /** sha256 of the text of the file; undefined while it is not read. */
+  saved: string | undefined;
+  /** Text of an editor that is not that of the file. */
+  open: { text: string; revision: string } | undefined;
+  /** An editor has asked for the lint of the document and not closed it. */
+  shown: boolean;
+  /** An editor waits for the lint of its text, or was about to send a newer one. */
+  editorAsks: boolean;
+  /** What the last look at the results found for the present text. */
+  state: "unknown" | "current" | "failed" | "outdated";
+  /** The run that the workspace wants, for no one in particular. */
+  background: { revision: string; inputs?: RecordedInputs; stop: AbortController } | undefined;
+}
+
+type Source = { revision: string; text: () => Promise<string> };
+
+/** The largest number of documents of one answer to the Problems view. */
+const PROBLEMS_PER_ANSWER = 200;
+/** How many documents are looked at before other work of the process has its turn. */
+const DOCUMENTS_PER_TURN = 16;
+
+const SUPERSEDED = "The text of the document changed.";
+
+function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+function recordOf(result: LintResult): DocumentLintRecord {
+  return { ...result, complete: true };
+}
+
+export class DocumentLint implements ServiceProvider {
+  private readonly store: LintResultStore;
+  private readonly inputs: LintInputs;
+  private readonly definitions = new DefinitionIndex();
+  private readonly documents = new Map<string, TrackedDocument>();
+  /** The last run of each document that gave no result. */
+  private readonly failures = new Map<string, FailedRun>();
+  /** The runs under way, by document and revision. */
+  private readonly runs = new Map<string, LintRun<FinishedRun>>();
+  /** Runs that the author or an agent waits for; the shutdown waits for them too. */
+  private readonly explicit = new Set<Promise<unknown>>();
+
+  /** Settles when the installed Flowmark is known, or known to be missing. It never rejects. */
+  private identified: Promise<void> = Promise.resolve();
+  private flowmark: string | undefined;
+  private flowmarkFailure: Error | undefined;
+  /** Why results cannot be read or written; each reader gets it until the author retries. */
+  private storeFailure: Error | undefined;
+  private indexed = false;
+  /** Ends when the index has read the workspace: a run before that would miss labels and links. */
+  private readonly ready = Promise.withResolvers<void>();
+  private stopped = false;
+  private closed = false;
+
+  /** The documents whose text or inputs changed since the last look. */
+  private readonly outdated = new Set<string>();
+  private looking = false;
+
+  /** The documents in the order of their last change, with its number. */
+  private readonly changes = new Map<string, number>();
+  private lastChange = 0;
+  private readonly epoch = randomUUID();
+  private readonly waiting = new Set<() => void>();
+
+  /** The status bar task of the workspace runs, from the first until none is left. */
+  private batch: { task: ServiceTask; total: number; done: number; failed: number } | undefined;
+
+  constructor(private readonly deps: DocumentLintDependencies) {
+    this.store = new LintResultStore(deps.userDataDirectory, deps.main);
+    this.inputs = new LintInputs({
+      home: deps.home,
+      env: deps.env,
+      settings: () => {
+        const config = deps.config.get();
+        return { mainLibrary: config.export.cslLibrary, linkFormat: config.zkn.linkFormat };
+      },
+      flowmark: () => this.flowmark,
+      tikzTemplate: async () => await deps.figures.templateHash(),
+      definitions: this.definitions,
+      links: deps.links,
+      directories: deps.directories,
+      changed: (name) => {
+        this.inputChanged(name);
+      },
+      failed: (error) => {
+        deps.main.error("[Document Lint] Could not read an input of the lint", error);
+      },
+    });
+    this.ready.promise.catch(() => {}); // Each run that waits for it hears of it.
+    deps.links.onNamesChanged(() => {
+      this.linkNamesChanged();
+    });
+    deps.figures.onTemplateChanged(() => {
+      this.inputs.tikzTemplateChanged();
+    });
+    deps.service.handle("document-lint", {
+      "lint-editor": async ({ payload }, { signal }) => await this.lintEditor(payload, signal),
+      "lint-text": async ({ payload }, { signal }) => await this.lintText(payload, signal),
+      results: async ({ payload }) => await this.results(payload),
+      "workspace-problems": async ({ payload }, { signal }) =>
+        await this.workspaceProblems(payload.cursor, signal),
+      "plan-fixes": async ({ payload }, { signal }) =>
+        await this.planFixes(payload.paths, payload.open, signal),
+      "has-current-fix": async ({ payload }) => await this.hasCurrentFix(payload),
+      retry: async () => {
+        await this.retry();
+      },
+      "flowmark-updated": async () => {
+        await this.flowmarkUpdated();
+      },
+      "queue-stopped": async () => {
+        await this.identified;
+        return this.queueStopped();
+      },
+      "tex-command-vocabulary": async () => await this.texCommandVocabulary(),
+      "document-closed": ({ payload }) => {
+        this.documentClosed(payload.path);
+      },
+    });
+  }
+
+  async boot(): Promise<void> {
+    let { linkFormat } = this.deps.config.get().zkn;
+    let library = this.deps.config.get().export.cslLibrary;
+    this.deps.config.on("update", () => {
+      const config = this.deps.config.get();
+      if (config.zkn.linkFormat !== linkFormat) {
+        ({ linkFormat } = config.zkn);
+        this.inputChanged("settings");
+      }
+      if (config.export.cslLibrary !== library) {
+        library = config.export.cslLibrary;
+        this.inputChanged("main-library");
+      }
+    });
+    // The service answers other requests meanwhile.
+    this.identified = this.identifyFlowmark();
+  }
+
+  /** Ends what no one asked for by name, and waits for the rest. */
+  async shutdown(): Promise<void> {
+    this.stopped = true;
+    this.ready.reject(new Error("The application quits."));
+    for (const document of this.documents.values()) {
+      document.background?.stop.abort(new Error("The application quits."));
+    }
+    this.wake();
+    await Promise.allSettled(this.explicit);
+    await this.inputs.close();
+    try {
+      this.store.writeUnwritten();
+    } finally {
+      this.closed = true;
+      this.store.close();
+    }
+  }
+
+  // ----- The documents of the workspace ------------------------------------
+
+  /** Takes the changes of the paths that the workspace index lists. */
+  workspaceChanged(events: FSALEventPayload[]): void {
+    for (const payload of events) {
+      if ("path" in payload) {
+        if (payload.event === "unlink") {
+          this.documentRemoved(payload.path);
+        } else {
+          this.inputs.directoryChanged(payload.path);
+        }
+      } else if (payload.descriptor.type === "directory") {
+        this.inputs.directoryChanged(payload.descriptor.path);
+      } else if (payload.descriptor.type === "file") {
+        this.documentIndexed(payload.descriptor);
+      }
+    }
+  }
+
+  private documentIndexed(descriptor: MDFileDescriptor): void {
+    const document = this.track(descriptor.path);
+    document.descriptor = descriptor;
+    const { sourceHash } = descriptor.references;
+    // The index does not read a very large file; its first lint does.
+    document.saved = sourceHash === "" ? undefined : sourceHash.slice("sha256-".length);
+    document.editorAsks = false;
+    if (document.open?.revision === document.saved) {
+      document.open = undefined;
+    }
+    this.takeDefinitions(descriptor.path, document);
+    this.textChanged(descriptor.path, document);
+  }
+
+  /** Takes a document out that is no longer in the workspace. */
+  private documentRemoved(documentPath: string): void {
+    const document = this.documents.get(documentPath);
+    if (document?.descriptor === undefined) {
+      return;
+    }
+    document.descriptor = undefined;
+    document.saved = undefined;
+    if (document.shown) {
+      this.takeDefinitions(documentPath, document);
+      this.touch(documentPath);
+    } else {
+      this.forget(documentPath, document);
+    }
+  }
+
+  /**
+   * Call when the index has read the workspace. From the first time on, a
+   * label or a link that no document has is a missing one.
+   */
+  workspaceIndexed(): void {
+    void this.identified.then(() => {
+      if (!this.stopped) {
+        this.start();
+      }
+    });
+  }
+
+  private start(): void {
+    this.indexed = true;
+    this.guardStore(() => {
+      for (const documentPath of this.store.paths()) {
+        if (!this.documents.has(documentPath)) {
+          this.store.delete(documentPath);
+        }
+      }
+    });
+    this.ready.resolve();
+    this.look();
+    this.wake();
+  }
+
+  private track(documentPath: string): TrackedDocument {
+    let document = this.documents.get(documentPath);
+    if (document === undefined) {
+      document = {
+        descriptor: undefined,
+        saved: undefined,
+        open: undefined,
+        shown: false,
+        editorAsks: false,
+        state: "unknown",
+        background: undefined,
+      };
+      this.documents.set(documentPath, document);
+    }
+    return document;
+  }
+
+  private forget(documentPath: string, document: TrackedDocument): void {
+    this.endBackground(document, new Error("The document left the workspace."));
+    this.documents.delete(documentPath);
+    this.outdated.delete(documentPath);
+    this.failures.delete(documentPath);
+    this.guardStore(() => {
+      this.store.delete(documentPath);
+    });
+    this.definitionsChanged(this.definitions.set(documentPath, undefined), documentPath);
+    this.touch(documentPath);
+  }
+
+  /** The labels of the text that the author sees: the open one before that of the file. */
+  private takeDefinitions(documentPath: string, document: TrackedDocument): void {
+    const snapshot =
+      document.open === undefined
+        ? document.descriptor?.references
+        : extractReferences(documentPath, document.open.text);
+    this.definitionsChanged(this.definitions.set(documentPath, snapshot), documentPath);
+  }
+
+  // ----- What a change makes outdated ---------------------------------------
+
+  /** Another text of a document: a run of the earlier one is of no use. */
+  private textChanged(documentPath: string, document: TrackedDocument): void {
+    const revision = document.open?.revision ?? document.saved;
+    if (document.background !== undefined && document.background.revision !== revision) {
+      this.endBackground(document, new Error(SUPERSEDED));
+    }
+    this.outdate([documentPath]);
+  }
+
+  private inputChanged(name: string): void {
+    this.guardStore(() => {
+      this.outdate([
+        ...this.store.madeWithInput(name),
+        ...this.failedWith((candidate) => candidate === name),
+      ]);
+    });
+  }
+
+  private definitionsChanged(labels: string[], documentPath: string): void {
+    if (labels.length === 0 || !this.indexed) {
+      return;
+    }
+    this.guardStore(() => {
+      const names = new Set(["labels", ...labels.map((label) => `reference:${label}`)]);
+      this.outdate(
+        [
+          ...[...names].flatMap((name) => this.store.madeWithInput(name)),
+          ...this.failedWith((candidate) => names.has(candidate)),
+        ].filter((other) => other !== documentPath),
+      );
+    });
+  }
+
+  private linkNamesChanged(): void {
+    if (!this.indexed) {
+      return;
+    }
+    this.guardStore(() => {
+      this.outdate([
+        ...this.store.madeWithInputOfKind("wikilink"),
+        ...this.failedWith((candidate) => candidate.startsWith("wikilink:")),
+      ]);
+    });
+  }
+
+  private failedWith(matches: (name: string) => boolean): string[] {
+    return [...this.failures]
+      .filter(([, failure]) => [...(failure.inputs?.keys() ?? [])].some(matches))
+      .map(([documentPath]) => documentPath);
+  }
+
+  /** A run under way for a document reads its inputs again when it ends. */
+  private outdate(documentPaths: Iterable<string>): void {
+    for (const documentPath of documentPaths) {
+      if (this.documents.has(documentPath)) {
+        this.outdated.add(documentPath);
+      }
+    }
+    this.look();
+  }
+
+  /** Looks at each document that changed, one after the other. */
+  private look(): void {
+    if (this.looking || !this.indexed || this.stopped || this.outdated.size === 0) {
+      return;
+    }
+    this.looking = true;
+    void this.lookAtOutdated().finally(() => {
+      this.looking = false;
+      this.look();
+    });
+  }
+
+  private async lookAtOutdated(): Promise<void> {
+    const refresh: string[] = [];
+    let looked = 0;
+    // A document that changes meanwhile is added again, at the end.
+    for (const documentPath of this.outdated) {
+      this.outdated.delete(documentPath);
+      if (looked % DOCUMENTS_PER_TURN === 0) {
+        await nextTurn();
+      }
+      looked += 1;
+      if (this.stopped) {
+        return;
+      }
+      try {
+        if (await this.lookAt(documentPath)) {
+          refresh.push(documentPath);
+        }
+      } catch (error) {
+        this.storeFailed(asError(error));
+        this.outdated.clear();
+        return;
+      }
+    }
+    if (refresh.length > 0) {
+      this.deps.service.broadcast("document-lint-refresh", refresh);
+    }
+  }
+
+  /**
+   * Finds whether the last result of a document is that of its present text
+   * and inputs, and starts a run where it is not.
+   *
+   * @return  Whether an editor shows a result that is outdated
+   */
+  private async lookAt(documentPath: string): Promise<boolean> {
+    const document = this.documents.get(documentPath);
+    if (document === undefined) {
+      return false;
+    }
+    if (document.open === undefined && document.descriptor?.readError !== undefined) {
+      this.endBackground(document, new Error("The file gave no text."));
+      this.settle(documentPath, document, "failed");
+      return false;
+    }
+    const source = await this.sourceOf(documentPath, document);
+    if (source === undefined) {
+      return false;
+    }
+    const { revision } = source;
+    const failure = this.failures.get(documentPath);
+    const made = this.store.madeWith(documentPath);
+    let state: TrackedDocument["state"] = "outdated";
+    if (
+      failure?.revision === revision &&
+      (failure.inputs === undefined || (await this.inputs.same(documentPath, failure.inputs)))
+    ) {
+      state = "failed";
+    } else if (made?.revision === revision && (await this.inputs.same(documentPath, made.inputs))) {
+      state = "current";
+    }
+    if (
+      this.documents.get(documentPath) !== document ||
+      (document.open?.revision ?? document.saved) !== revision
+    ) {
+      return false; // The text changed meanwhile, and the document waits again.
+    }
+    this.settle(documentPath, document, state);
+    if (state !== "outdated") {
+      this.endBackground(document, new Error("The document has a result."));
+      return false;
+    }
+    if (this.flowmark === undefined) {
+      return false; // No result could be kept.
+    }
+    const { background } = document;
+    if (
+      background !== undefined &&
+      background.inputs !== undefined &&
+      !(await this.inputs.same(documentPath, background.inputs))
+    ) {
+      this.endBackground(document, new Error("An input of the lint changed."));
+    }
+    if (document.editorAsks) {
+      return false; // That run is this one.
+    }
+    if (document.descriptor !== undefined && document.background === undefined) {
+      this.startBackground(documentPath, document, source);
+    }
+    return document.shown;
+  }
+
+  private settle(
+    documentPath: string,
+    document: TrackedDocument,
+    state: TrackedDocument["state"],
+  ): void {
+    if (document.state !== state) {
+      document.state = state;
+      this.touch(documentPath);
+    }
+  }
+
+  /** The present text of a document; undefined, with the cause kept, when its file gives none. */
+  private async sourceOf(
+    documentPath: string,
+    document: TrackedDocument,
+  ): Promise<Source | undefined> {
+    const { open } = document;
+    if (open !== undefined) {
+      return { revision: open.revision, text: async () => open.text };
+    }
+    try {
+      document.saved ??= sha256Text(await readFile(documentPath, "utf8"));
+    } catch (error) {
+      this.unreadable(documentPath, document, error);
+      return undefined;
+    }
+    return {
+      revision: document.saved,
+      text: async () => await readFile(documentPath, "utf8"),
+    };
+  }
+
+  /** Reads each of these files again that gave no text: no event tells that it can be read now. */
+  private async readRefused(documentPaths: Iterable<string>): Promise<void> {
+    for (const documentPath of documentPaths) {
+      const document = this.documents.get(documentPath);
+      if (document?.descriptor?.readError === undefined) {
+        continue;
+      }
+      let descriptor: MDFileDescriptor;
+      try {
+        descriptor = await this.deps.readDocument(documentPath);
+      } catch (error) {
+        this.deps.main.error(`[Document Lint] Could not read ${documentPath}`, error);
+        continue; // The file is gone, and the index hears of the removal.
+      }
+      if (descriptor.readError === undefined && document.descriptor !== undefined) {
+        this.documentIndexed(descriptor);
+      }
+    }
+  }
+
+  private unreadable(documentPath: string, document: TrackedDocument, error: unknown): void {
+    if (!isErrnoException(error)) {
+      throw error;
+    }
+    this.deps.main.error(`[Document Lint] Could not read ${documentPath}`, error);
+    if (hasErrnoCode(error, "ENOENT", "ENOTDIR")) {
+      return; // The index hears of the removal.
+    }
+    this.failures.set(documentPath, {
+      kind: "unreadable",
+      message: error.message,
+      failedAt: new Date().toISOString(),
+      revision: "",
+    });
+    this.settle(documentPath, document, "failed");
+    this.touch(documentPath);
+  }
+
+  // ----- The runs -----------------------------------------------------------
+
+  private startBackground(documentPath: string, document: TrackedDocument, source: Source): void {
+    const stop = new AbortController();
+    const background: NonNullable<TrackedDocument["background"]> = {
+      revision: source.revision,
+      stop,
+    };
+    document.background = background;
+    if (this.batch === undefined) {
+      const task = this.deps.main.startTask(trans("Linting workspace documents"));
+      this.batch = { task, total: 0, done: 0, failed: 0 };
+    }
+    const { batch } = this;
+    batch.total += 1;
+    this.showProgress();
+    this.run(documentPath, source, PROCESS_PRIORITY.workspace, stop.signal, (inputs) => {
+      background.inputs = inputs;
+    })
+      .then(
+        ({ record }) => {
+          batch.done += 1;
+          batch.failed += record.complete ? 0 : 1;
+        },
+        () => {
+          if (stop.signal.aborted) {
+            batch.total -= 1;
+            return;
+          }
+          batch.done += 1;
+          batch.failed += 1;
+        },
+      )
+      .finally(() => {
+        if (document.background === background) {
+          document.background = undefined;
+        }
+        if (
+          batch.done >= batch.total &&
+          ![...this.documents.values()].some((other) => other.background !== undefined)
+        ) {
+          this.batch = undefined;
+          batch.task.settle(
+            batch.failed === 0
+              ? undefined
+              : new Error(
+                  trans(
+                    "%s documents could not be linted; the Problems view names each one",
+                    batch.failed,
+                  ),
+                ),
+          );
+        } else {
+          this.showProgress();
+        }
+        this.outdate([documentPath]);
+      });
+  }
+
+  private endBackground(document: TrackedDocument, reason: Error): void {
+    document.background?.stop.abort(reason);
+    document.background = undefined;
+  }
+
+  private showProgress(): void {
+    if (this.batch !== undefined) {
+      const { task, done, total } = this.batch;
+      task.update({
+        info: trans("%s of %s documents", done, total),
+        percentage: total === 0 ? 0 : done / total,
+      });
+    }
+  }
+
+  /** A run that stopped outside of the Flowmark process. */
+  private runStopped(documentPath: string, revision: string, error: Error): void {
+    this.deps.main.error(`[Document Lint] Could not lint ${documentPath}`, error);
+    const document = this.documents.get(documentPath);
+    if (document === undefined || (document.open?.revision ?? document.saved) !== revision) {
+      return;
+    }
+    this.failures.set(documentPath, {
+      kind: "lint-error",
+      message: error.message,
+      failedAt: new Date().toISOString(),
+      revision,
+    });
+    this.touch(documentPath);
+  }
+
+  /** The kept result of a text, or a run of it, shared with whoever else asks for it. */
+  private async lint(
+    documentPath: string,
+    source: Source,
+    priority: number,
+    signal?: AbortSignal,
+  ): Promise<DocumentLintRecord> {
+    this.assertStore();
+    if (documentPath !== "") {
+      const made = this.store.madeWith(documentPath);
+      if (
+        made?.revision === source.revision &&
+        (await this.inputs.same(documentPath, made.inputs))
+      ) {
+        const result = this.store.get(documentPath);
+        if (result?.revision === source.revision) {
+          return recordOf(result);
+        }
+      }
+    }
+    return (await this.run(documentPath, source, priority, signal)).record;
+  }
+
+  private async run(
+    documentPath: string,
+    source: Source,
+    priority: number,
+    signal?: AbortSignal,
+    onInputs?: (inputs: RecordedInputs) => void,
+  ): Promise<FinishedRun> {
+    signal?.throwIfAborted();
+    const key = `${documentPath}\0${source.revision}`;
+    let run = this.runs.get(key);
+    if (run === undefined) {
+      const forget = (): void => {
+        if (this.runs.get(key) === run) {
+          this.runs.delete(key);
+        }
+      };
+      run = new LintRun<FinishedRun>(
+        this.deps.queue,
+        async (self) => {
+          try {
+            return await this.work(self, documentPath, source, onInputs);
+          } catch (error) {
+            if (!self.signal.aborted && !this.stopped) {
+              this.runStopped(documentPath, source.revision, asError(error));
+            }
+            throw error;
+          } finally {
+            forget();
+          }
+        },
+        forget,
+      );
+      this.runs.set(key, run);
+    }
+    return await run.join(priority, signal);
+  }
+
+  /** One run: the inputs, the figures of the document, and Flowmark with both. */
+  private async work(
+    run: LintRun<FinishedRun>,
+    documentPath: string,
+    source: Source,
+    onInputs?: (inputs: RecordedInputs) => void,
+  ): Promise<FinishedRun> {
+    await this.ready.promise;
+    const { text, reading } = await run.inQueue(0, async () => {
+      const read = await source.text();
+      return { text: read, reading: await this.inputs.read(documentPath, read) };
+    });
+    const { inputs, options } = reading;
+    onInputs?.(inputs);
+    // A figure waits in the queue on its own, so the run holds no place meanwhile.
+    let figures = 0;
+    const tikzFindings = await collectTikzCompilerFindings(text, documentPath, async (request) => {
+      figures += 1;
+      if (figures === 1) {
+        inputs.set("tikz-template", await this.inputs.tikzTemplate());
+      }
+      return await run.fromOwner(
+        async (priority, signal) => await this.deps.figures.check(request, { priority, signal }),
+      );
+    });
+    const outcome = await run.inQueue(
+      1,
+      async (signal) =>
+        await lintDocumentText(text, documentPath, this.sharedContext(), {
+          ...options,
+          tikzFindings,
+          signal,
+        }),
+    );
+    const record: DocumentLintRecord = {
+      revision: sha256Text(text),
+      lintedAt: new Date().toISOString(),
+      diagnostics: outcome.diagnostics,
+      complete: outcome.complete,
+    };
+    if (documentPath !== "") {
+      this.keep(documentPath, record, inputs, outcome.failure);
+    }
+    return { record, failure: outcome.failure };
+  }
+
+  /** Keeps what a run gave, and looks whether it is the present result of the document. */
+  private keep(
+    documentPath: string,
+    record: DocumentLintRecord,
+    inputs: RecordedInputs,
+    failure: FinishedRun["failure"],
+  ): void {
+    const document = this.documents.get(documentPath);
+    if (document === undefined) {
+      return; // A text of no document of the workspace, or of one that left it.
+    }
+    const present = document.open?.revision ?? document.saved;
+    if (present !== undefined && present !== record.revision) {
+      return; // The author sees another text by now, whose run is another one.
+    }
+    if (failure !== undefined) {
+      this.failures.set(documentPath, {
+        ...failure,
+        failedAt: record.lintedAt,
+        revision: record.revision,
+        inputs,
+      });
+      this.deps.main.error(
+        `[Document Lint] Flowmark could not lint ${documentPath}`,
+        this.failures.get(documentPath),
+      );
+    } else {
+      this.failures.delete(documentPath);
+      if (this.flowmark !== undefined) {
+        const { revision, lintedAt, diagnostics } = record;
+        this.guardStore(() => {
+          this.store.set(documentPath, { revision, lintedAt, diagnostics }, inputs);
+        });
+      }
+    }
+    this.touch(documentPath);
+    this.outdate([documentPath]);
+  }
+
+  private sharedContext(): DocumentLintSharedContext {
+    return createDocumentLintContext({
+      homeDirectory: this.deps.home,
+      env: this.deps.env,
+      flowmarkLintTimeoutMs: this.deps.config.get().editor.lint.flowmark.timeoutMs,
+    });
+  }
+
+  // ----- The requests --------------------------------------------------------
+
+  private async lintEditor(
+    { path: documentPath, text, focused }: DocumentText & { focused: boolean },
+    signal: AbortSignal,
+  ): Promise<DocumentLintDiagnostic[]> {
+    const source: Source = { revision: sha256Text(text), text: async () => text };
+    const priority = focused ? PROCESS_PRIORITY.edited : PROCESS_PRIORITY.visible;
+    if (documentPath === "") {
+      return (await this.lint("", source, priority, signal)).diagnostics;
+    }
+    const document = this.track(documentPath);
+    document.shown = true;
+    document.editorAsks = true;
+    if ((document.open?.revision ?? document.saved) !== source.revision) {
+      document.open =
+        document.saved === source.revision ? undefined : { text, revision: source.revision };
+      this.takeDefinitions(documentPath, document);
+      this.textChanged(documentPath, document);
+    }
+    try {
+      return (await this.lint(documentPath, source, priority, signal)).diagnostics;
+    } finally {
+      // An editor that cancels is about to ask for its next text.
+      if (!signal.aborted && (document.open?.revision ?? document.saved) === source.revision) {
+        document.editorAsks = false;
+        this.outdate([documentPath]);
+      }
+    }
+  }
+
+  private async lintText(
+    { path: documentPath, text }: DocumentText,
+    signal: AbortSignal,
+  ): Promise<DocumentLintRecord> {
+    return await this.asked(
+      this.lint(
+        documentPath,
+        { revision: sha256Text(text), text: async () => text },
+        PROCESS_PRIORITY.explicit,
+        signal,
+      ),
+    );
+  }
+
+  private async asked<T>(work: Promise<T>): Promise<T> {
+    this.explicit.add(work);
+    try {
+      return await work;
+    } finally {
+      this.explicit.delete(work);
+    }
+  }
+
+  private documentClosed(documentPath: string): void {
+    const document = this.documents.get(documentPath);
+    if (document === undefined) {
+      return;
+    }
+    document.shown = false;
+    document.editorAsks = false;
+    if (document.descriptor === undefined) {
+      this.forget(documentPath, document);
+      return;
+    }
+    if (document.open !== undefined) {
+      document.open = undefined;
+      this.takeDefinitions(documentPath, document);
+    }
+    this.textChanged(documentPath, document);
+  }
+
+  private async results(
+    requests: Array<{ path: string; revision?: string }>,
+  ): Promise<DocumentLintLookup[]> {
+    this.assertStore();
+    await this.readRefused(requests.map(({ path: documentPath }) => documentPath));
+    const lookups: DocumentLintLookup[] = [];
+    for (const { path: documentPath, revision } of requests) {
+      const document = this.documents.get(documentPath);
+      if (document === undefined) {
+        lookups.push({ current: false });
+        continue;
+      }
+      await this.lookAt(documentPath);
+      const present = document.open?.revision ?? document.saved;
+      const result = this.store.get(documentPath);
+      const ofText = revision === undefined || revision === present;
+      lookups.push({
+        ...(result === undefined ? {} : { record: recordOf(result) }),
+        current: ofText && document.state === "current",
+        ...(ofText && document.state === "failed"
+          ? { failure: this.failureOf(documentPath, document) }
+          : {}),
+      });
+    }
+    return lookups;
+  }
+
+  private failureOf(
+    documentPath: string,
+    document: TrackedDocument,
+  ): DocumentLintFailure | undefined {
+    const readError = document.open === undefined ? document.descriptor?.readError : undefined;
+    if (readError !== undefined) {
+      return {
+        kind: "unreadable",
+        message: readError.message,
+        failedAt: new Date().toISOString(),
+      };
+    }
+    const failure = this.failures.get(documentPath);
+    return failure === undefined
+      ? undefined
+      : { kind: failure.kind, message: failure.message, failedAt: failure.failedAt };
+  }
+
+  private async hasCurrentFix(request: ApplyProblemFixRequest): Promise<boolean> {
+    this.assertStore();
+    const document = this.documents.get(request.documentPath);
+    if (document?.descriptor === undefined) {
+      return false;
+    }
+    await this.lookAt(request.documentPath);
+    const result = this.store.get(request.documentPath);
+    return (
+      document.state === "current" &&
+      result !== undefined &&
+      `sha256-${result.revision}` === request.sourceHash &&
+      result.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.from === request.from &&
+          diagnostic.to === request.to &&
+          diagnostic.fix?.replacement === request.replacement,
+      )
+    );
+  }
+
+  private async planFixes(
+    paths: string[] | null,
+    open: DocumentText[],
+    signal: AbortSignal,
+  ): Promise<FixAllPlan> {
+    this.assertStore();
+    const texts = new Map(open.map((document) => [document.path, document.text]));
+    const documentPaths =
+      paths ??
+      [...this.documents]
+        .filter(([, document]) => document.descriptor !== undefined)
+        .map(([documentPath]) => documentPath);
+    const plan: FixAllPlan = {
+      documents: [],
+      documentsChecked: documentPaths.length,
+      unlinted: [],
+    };
+    const task = this.deps.main.startTask(trans("Finding fixes"));
+    let done = 0;
+    const planOne = async (documentPath: string): Promise<void> => {
+      let text = texts.get(documentPath);
+      try {
+        text ??= await readFile(documentPath, "utf8");
+      } catch (error) {
+        if (!isErrnoException(error)) {
+          throw error;
+        }
+        this.deps.main.error(
+          `[Document Lint] Could not read ${documentPath}: ${error.message}`,
+          error,
+        );
+        plan.unlinted.push(documentPath);
+        return;
+      }
+      const record = await this.lintText({ path: documentPath, text }, signal);
+      if (!record.complete) {
+        plan.unlinted.push(documentPath);
+        return;
+      }
+      const edits = fixEdits(record.diagnostics);
+      if (edits.length > 0) {
+        plan.documents.push({ documentPath, sourceHash: hashDocumentSource(text), edits });
+      }
+    };
+    try {
+      await Promise.all(
+        documentPaths.map(async (documentPath) => {
+          await planOne(documentPath);
+          done += 1;
+          task.update({
+            info: trans("%s of %s documents", done, documentPaths.length),
+            percentage: done / documentPaths.length,
+          });
+        }),
+      );
+    } catch (error) {
+      task.settle(asError(error));
+      throw error;
+    }
+    task.settle();
+    plan.documents.sort((a, b) => a.documentPath.localeCompare(b.documentPath));
+    plan.unlinted.sort();
+    return plan;
+  }
+
+  /**
+   * The TeX vocabulary of the lint context, from which the editor completes
+   * the commands that `tex/unknown-command` accepts.
+   */
+  private async texCommandVocabulary(): Promise<TexCommandVocabulary> {
+    return await readTexCommandVocabulary(this.sharedContext());
+  }
+
+  // ----- The Problems view ---------------------------------------------------
+
+  private async workspaceProblems(
+    cursor: string | null,
+    signal: AbortSignal,
+  ): Promise<WorkspaceProblemChanges> {
+    const [epoch, seen] = (cursor ?? "").split(":");
+    const reset = epoch !== this.epoch;
+    const since = reset ? 0 : Number(seen);
+    if (reset) {
+      await this.readRefused([...this.documents.keys()]);
+    }
+    while (!this.stopped) {
+      signal.throwIfAborted();
+      this.assertStore();
+      if (this.indexed && (reset || this.lastChange > since)) {
+        return this.problemsSince(since, reset);
+      }
+      await this.nextChange(signal);
+    }
+    throw new Error("The application quits.");
+  }
+
+  private problemsSince(since: number, reset: boolean): WorkspaceProblemChanges {
+    const rows: WorkspaceProblemRow[] = [];
+    const removed: string[] = [];
+    let last = since;
+    for (const [documentPath, change] of this.changes) {
+      if (change <= since) {
+        continue;
+      }
+      if (rows.length === PROBLEMS_PER_ANSWER) {
+        return this.problemsAnswer(last, reset, rows, removed);
+      }
+      last = change;
+      const document = this.documents.get(documentPath);
+      if (document?.descriptor === undefined) {
+        removed.push(documentPath);
+      } else {
+        rows.push(this.problemRow(documentPath, document));
+      }
+    }
+    return this.problemsAnswer(this.lastChange, reset, rows, removed);
+  }
+
+  private problemsAnswer(
+    last: number,
+    reset: boolean,
+    rows: WorkspaceProblemRow[],
+    removed: string[],
+  ): WorkspaceProblemChanges {
+    return {
+      cursor: `${this.epoch}:${last}`,
+      reset,
+      rows,
+      removed,
+      queueStopped: this.queueStopped(),
+    };
+  }
+
+  private problemRow(documentPath: string, document: TrackedDocument): WorkspaceProblemRow {
+    const name = path.basename(documentPath);
+    const failure =
+      document.state === "failed" ? this.failureOf(documentPath, document) : undefined;
+    const cause = failure === undefined ? null : failure.message;
+    const result = failure?.kind === "unreadable" ? undefined : this.store.get(documentPath);
+    if (result === undefined) {
+      return { path: documentPath, name, document: null, cause };
+    }
+    const counts: ProblemDocument["counts"] = { error: 0, warning: 0, info: 0 };
+    const diagnostics = result.diagnostics.map((diagnostic) => {
+      counts[diagnostic.severity] += 1;
+      return {
+        severity: diagnostic.severity,
+        rule: diagnostic.rule,
+        source: diagnostic.source,
+        message: diagnostic.message,
+        line: diagnostic.line,
+        column: diagnostic.column,
+        from: diagnostic.from,
+        to: diagnostic.to,
+        fix: diagnostic.fix ?? null,
+      };
+    });
+    return {
+      path: documentPath,
+      name,
+      document: {
+        path: documentPath,
+        name,
+        state: document.state === "current" ? "current" : "stale",
+        sourceHash: `sha256-${result.revision}`,
+        diagnostics,
+        counts,
+      },
+      cause,
+    };
+  }
+
+  /** The row of a document in the Problems view changed. */
+  private touch(documentPath: string): void {
+    this.lastChange += 1;
+    this.changes.delete(documentPath);
+    this.changes.set(documentPath, this.lastChange);
+    this.wake();
+  }
+
+  private wake(): void {
+    for (const resume of this.waiting) {
+      resume();
+    }
+  }
+
+  private async nextChange(signal: AbortSignal): Promise<void> {
+    await new Promise<void>((resolve) => {
+      const resume = (): void => {
+        this.waiting.delete(resume);
+        signal.removeEventListener("abort", resume);
+        resolve();
+      };
+      this.waiting.add(resume);
+      signal.addEventListener("abort", resume, { once: true });
+    });
+  }
+
+  // ----- What stops the lint, and how it starts again ------------------------
+
+  private queueStopped(): string | null {
+    return this.flowmarkFailure === undefined ? null : this.flowmarkFailure.message;
+  }
+
+  private async identifyFlowmark(): Promise<void> {
+    try {
+      this.flowmark = await flowmarkInstallIdentity();
+      this.flowmarkFailure = undefined;
+    } catch (error) {
+      // Without an identity no result can be kept; lints still run and
+      // report the Flowmark failure themselves.
+      this.flowmark = undefined;
+      this.flowmarkFailure = asError(error);
+      this.deps.main.error(
+        "[Document Lint] Results are not cached: the installed Flowmark is unknown",
+        error,
+      );
+    }
+    this.lastChange += 1;
+    this.wake();
+  }
+
+  private async flowmarkUpdated(): Promise<void> {
+    await this.identifyFlowmark();
+    // Another Flowmark can lint what the last one could not.
+    this.failures.clear();
+    this.outdate(this.documents.keys());
+    this.look();
+  }
+
+  private async retry(): Promise<void> {
+    this.failures.clear();
+    this.storeFailure = undefined;
+    if (this.flowmark === undefined) {
+      await this.identifyFlowmark();
+    }
+    this.guardStore(() => {
+      this.store.writeUnwritten();
+    });
+    await this.readRefused([...this.documents.keys()]);
+    this.outdate(this.documents.keys());
+    this.deps.service.broadcast("document-lint-refresh", null);
+    this.wake();
+  }
+
+  private assertStore(): void {
+    if (this.storeFailure !== undefined) {
+      throw this.storeFailure;
+    }
+  }
+
+  private guardStore(use: () => void): void {
+    if (this.closed) {
+      return;
+    }
+    try {
+      use();
+    } catch (error) {
+      this.storeFailed(asError(error));
+    }
+  }
+
+  private storeFailed(error: Error): void {
+    this.storeFailure = error;
+    this.deps.main.error("[Document Lint] The lint results are out of reach", error);
+    this.wake(); // A reader that waits gets the failure.
+  }
+}

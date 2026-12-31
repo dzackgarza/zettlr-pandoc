@@ -18,8 +18,14 @@ import {
   linter,
   setDiagnosticsEffect,
 } from "@codemirror/lint";
-import { type EditorState, type Extension, StateEffect, type Transaction } from "@codemirror/state";
-import type { EditorView, ViewUpdate } from "@codemirror/view";
+import {
+  type EditorState,
+  type Extension,
+  StateEffect,
+  type Text,
+  type Transaction,
+} from "@codemirror/state";
+import { EditorView, type ViewUpdate } from "@codemirror/view";
 import type {
   ExternalDiagnostic,
   ExternalDiagnosticAction,
@@ -175,31 +181,47 @@ export function externalLinterExtension<Context, Metadata = undefined>(
   adapter: ExternalLinterAdapter<Context, Metadata>,
 ): Extension {
   const needsRefresh = adapter.config?.needsRefresh;
-  return linter(
+  // The text that each view had at its last run, with what ends the runs of
+  // it. A pane that shows another document keeps the runs of the last one:
+  // their results are those of a document that stays open.
+  const runs = new WeakMap<EditorView, { doc: Text; ended: AbortController }>();
+  const signalOf = (view: EditorView): AbortSignal => {
+    const { doc } = view.state;
+    let present = runs.get(view);
+    if (present?.doc !== doc) {
+      present = { doc, ended: new AbortController() };
+      runs.set(view, present);
+    }
+    return present.ended.signal;
+  };
+  const endRuns = EditorView.updateListener.of(({ docChanged, startState, view }) => {
+    const last = runs.get(view);
+    if (docChanged && last?.doc === startState.doc) {
+      last.ended.abort(new Error("The editor has another text."));
+    }
+  });
+  const lint = linter(
     async (view) => {
       const document = documentOf(view);
       adapter.onStart?.(document);
-      const { doc } = view.state;
-      const run = async (): Promise<ExternalLintResult<Metadata>> => {
-        const result = await adapter.provider.run({
-          text: doc.toString(),
+      const signal = signalOf(view);
+      const run = async (): Promise<ExternalLintResult<Metadata>> =>
+        await adapter.provider.run({
+          text: view.state.doc.toString(),
           context: adapter.context(view),
+          signal,
         });
-        // Another view of the document showed another text for a moment.
-        // CodeMirror drops the result for a text that this view does not show.
-        return result.superseded === true && view.state.doc.eq(doc) ? await run() : result;
-      };
       return await run().then(
         (result) => {
-          if (result.superseded === true) {
-            return [];
-          }
           adapter.onResult?.(document, result);
           return result.diagnostics.map((diagnostic) =>
             externalDiagnosticToCodeMirror(diagnostic, adapter),
           );
         },
         (failure: Error) => {
+          if (signal.aborted) {
+            return []; // CodeMirror drops the answer for a text that the view no longer has.
+          }
           reportError(`The check ${adapter.provider.id} did not run`, failure);
           adapter.onFailure?.(document, failure.message);
           return [checkDidNotRun(view, adapter.provider.id, failure.message)];
@@ -212,6 +234,7 @@ export function externalLinterExtension<Context, Metadata = undefined>(
       hideOn: lintTooltipHideOn(adapter.config?.hideOn),
     },
   );
+  return [endRuns, lint];
 }
 
 /** The diagnostic of a run that gave no result, at the start of the document. */

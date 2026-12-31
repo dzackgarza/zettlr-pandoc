@@ -13,6 +13,7 @@ import {
   preserveArtifacts,
   shutdown,
 } from "./support/electron-app";
+import { invokeWorkspaceService } from "./support/workspace-service";
 
 type EditorContent = HTMLElement & { cmTile?: { root: { view: EditorView } } };
 
@@ -150,17 +151,13 @@ describe("assembled app: Problems view", function () {
       .locator(".problems-group summary")
       .filter({ hasText: "math/bare-operator" })
       .waitFor({ state: "visible" });
-    const before = await page.evaluate(() =>
-      window.ipc.invoke("application", {
-        command: "list-workspace-lint",
-        payload: { scope: "all" },
-      }),
-    );
-    const record = before.documents.find((document: { path: string }) => document.path === fixPath);
-    assert.ok(record, "The fixable document must be in the cache answer");
-    const fix = record.diagnostics.find(
-      (diagnostic: { rule: string }) => diagnostic.rule === "math/bare-operator",
-    );
+    const before = await invokeWorkspaceService(page, "document-lint", {
+      command: "workspace-problems",
+      payload: { cursor: null },
+    });
+    const record = before.rows.find((row) => row.path === fixPath)?.document;
+    assert.ok(record, "The fixable document must have a result");
+    const fix = record.diagnostics.find(({ rule }) => rule === "math/bare-operator");
     assert.ok(fix?.fix, "Flowmark must provide the machine edit");
     await page
       .locator(".problems-group")
@@ -228,13 +225,9 @@ describe("assembled app: Problems view", function () {
       ),
     );
     await inspectWorkspaceLintProgress(page, screenshots);
+    // The view shows each change without a request of the author.
     const pending = page.locator("[data-problems-pending]");
-    const deadline = Date.now() + 20_000;
-    while (Date.now() < deadline && (await pending.count()) === 0) {
-      await page.getByRole("button", { name: "Refresh problems" }).click();
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    await pending.waitFor({ state: "visible" });
+    await pending.waitFor({ state: "visible", timeout: 20_000 });
     screenshots.set("problems-pending.png", await page.screenshot());
     await pending.waitFor({ state: "detached", timeout: 90_000 });
     await page

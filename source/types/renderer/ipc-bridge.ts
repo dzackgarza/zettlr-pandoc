@@ -175,7 +175,6 @@ export interface IpcBroadcastContracts {
   "tikz-edit": [event: TikzEditEvent];
   references: [];
   links: [];
-  "document-lint-changed": [];
   "document-lint-retried": [];
 }
 

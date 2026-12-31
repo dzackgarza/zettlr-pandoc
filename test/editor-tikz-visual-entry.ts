@@ -76,12 +76,6 @@ async function mount(): Promise<void> {
         }
         return { key, result, held: true };
       },
-      check: () => {
-        throw new Error("The visual scene runs no lint");
-      },
-      "template-hash": () => {
-        throw new Error("The visual scene runs no lint");
-      },
     });
   });
   const ipc = {

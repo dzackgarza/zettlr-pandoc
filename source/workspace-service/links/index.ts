@@ -203,23 +203,24 @@ export class WorkspaceLinks {
     }));
   }
 
-  private resolveText(
-    text: string,
-    sourcePath: string,
-  ): Record<string, FlowmarkWikilinkResolution> {
+  /** What a target names in the document at `sourcePath`, as Flowmark reads it. */
+  flowmarkResolution(target: string, sourcePath: string): FlowmarkWikilinkResolution {
+    const resolution = this.resolve(target, sourcePath);
+    if (resolution.status !== "ambiguous") {
+      return resolution;
+    }
+    const candidates = resolution.candidates.map((candidate) => ({
+      path: candidate,
+      canonical: this.names.canonical(candidate),
+    }));
+    return { status: "ambiguous", candidates };
+  }
+
+  /** What each wikilink target of `text` names, written in the document at `sourcePath`. */
+  resolveText(text: string, sourcePath: string): Record<string, FlowmarkWikilinkResolution> {
     const ast = markdownToAST(text, null, this.config.get("zkn.linkFormat"));
     return Object.fromEntries(
-      wikilinkTargetsIn(ast).map((target): [string, FlowmarkWikilinkResolution] => {
-        const resolution = this.resolve(target, sourcePath);
-        if (resolution.status !== "ambiguous") {
-          return [target, resolution];
-        }
-        const candidates = resolution.candidates.map((candidate) => ({
-          path: candidate,
-          canonical: this.names.canonical(candidate),
-        }));
-        return [target, { status: "ambiguous", candidates }];
-      }),
+      wikilinkTargetsIn(ast).map((target) => [target, this.flowmarkResolution(target, sourcePath)]),
     );
   }
 

@@ -1,0 +1,327 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        openLintService
+ * CVM-Role:        TESTING
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     The document lint of the workspace service in the process
+ *                  of the spec, with the installed Flowmark and a client on
+ *                  a port. The spec has a workspace, a home and a profile of
+ *                  its own, and tells the lint of each document that it
+ *                  writes, as the workspace index does.
+ *
+ * END HEADER
+ */
+
+// The harness must load before the file parser, which imports Electron.
+import "./headless-electron-harness.cjs";
+import { createPortConnection } from "@common/workspace-connection/port-connection";
+import { type PortEnd, pagePortEnd } from "@common/workspace-connection/port-end";
+import { WorkspaceServiceClient } from "@common/workspace-connection/workspace-service-client";
+import { TikzFigures } from "@dzack/tikz-render/figure-owner";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "fs/promises";
+import os from "os";
+import path from "path";
+import {
+  type ConfigOptions,
+  getConfigTemplate,
+} from "source/app/service-providers/config/get-config-template";
+import * as FSALDirectory from "source/app/service-providers/fsal/fsal-directory";
+import type { DocumentLintDiagnostic } from "source/app/util/document-lint";
+import { resolveTikzRenderConfig } from "source/app/util/resolve-tikz-render-config";
+import type { FSALEventPayload, MDFileDescriptor } from "source/types/common/fsal";
+import type { ServiceMessage, ServiceResponse } from "source/types/workspace-service/contract";
+import { DocumentLint } from "source/workspace-service/document-lint";
+import type {
+  DocumentLintIPCContract,
+  DocumentLintLookup,
+  DocumentLintRecord,
+} from "source/workspace-service/document-lint/ipc-contract";
+import { WorkspaceLinks } from "source/workspace-service/links";
+import { createProcessQueue, enqueueProcess } from "source/workspace-service/process-queue";
+import { ServiceConfig } from "source/workspace-service/service-config";
+import { ServiceRegistry } from "source/workspace-service/service-registry";
+import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
+import { parse as parseMarkdownFile } from "source/workspace-service/workspace-index/markdown-file";
+
+const FIXTURE_TIKZ_DATA = path.join(__dirname, "../packages/tikz-render/test/fixtures/tikz-data");
+
+export interface LintHome {
+  root: string;
+  home: string;
+  workspace: string;
+  userData: string;
+  config: ConfigOptions;
+}
+
+/** A workspace without documents, and a home with the files that a lint reads. */
+export async function createLintHome(): Promise<LintHome> {
+  const root = await mkdtemp(path.join(os.tmpdir(), "zettlr-document-lint-"));
+  const home = path.join(root, "home");
+  const workspace = path.join(root, "workspace");
+  const userData = path.join(root, "user-data");
+  const pandoc = path.join(home, ".pandoc");
+  await mkdir(path.join(pandoc, "styles", "macros"), { recursive: true });
+  await mkdir(path.join(pandoc, "templates", "css"), { recursive: true });
+  await mkdir(workspace);
+  await mkdir(userData);
+  await writeFile(path.join(pandoc, "styles", "shortcuts.json"), "{}");
+  await writeFile(
+    path.join(pandoc, "styles", "macros", "base.tex"),
+    "\\newcommand{\\ZZ}{\\mathbb{Z}}\n",
+  );
+  await writeFile(
+    path.join(pandoc, "templates", "css", "mathjax-macros.json"),
+    JSON.stringify({ ZZ: "\\mathbb{Z}" }),
+  );
+  await copyFile(
+    path.join(FIXTURE_TIKZ_DATA, "templates", "standalone-tikz.tex"),
+    path.join(pandoc, "templates", "standalone-tikz.tex"),
+  );
+  const config = getConfigTemplate("en-US");
+  config.export.cslLibrary = "";
+  config.app.openWorkspaces = [workspace];
+  config.editor.lint.flowmark.timeoutMs = 60_000;
+  return { root, home, workspace, userData, config };
+}
+
+/** One entry of the status bar. */
+export interface ReportedTask {
+  title: string;
+  info: string;
+  failure: Error | undefined;
+  settled: boolean;
+}
+
+type Command = keyof DocumentLintIPCContract;
+
+export class LintService {
+  readonly errors: Array<{ message: string; cause: unknown }> = [];
+  readonly tasks: ReportedTask[] = [];
+  /** The arguments of each refresh event that the client got. */
+  readonly refreshes: Array<string[] | null> = [];
+  readonly lint: DocumentLint;
+  readonly queue = createProcessQueue();
+  readonly config: ServiceConfig;
+  /** The connection of a client, as a window or the main process has one. */
+  readonly client: WorkspaceServiceClient;
+  private readonly forgetEvents: () => void;
+  private readonly ends: PortEnd[] = [];
+  private closed = false;
+  /** What the workspace index lists, and who follows it. */
+  private readonly listed = new Map<string, MDFileDescriptor>();
+  private readonly followers: Array<(events: FSALEventPayload[]) => void> = [];
+
+  constructor(readonly at: LintHome) {
+    this.config = new ServiceConfig(at.config);
+    const registry = new ServiceRegistry();
+    const templateListeners = new Set<() => void>();
+    const figures = new TikzFigures({
+      config: async () =>
+        await resolveTikzRenderConfig(
+          { dataDir: FIXTURE_TIKZ_DATA, figuresDir: "" },
+          at.home,
+          at.userData,
+          process.env,
+        ),
+      enqueue: (run, options) => enqueueProcess(this.queue, run, options),
+      invalidated: () => {},
+      report: (error) => {
+        this.errors.push({ message: "figure", cause: error });
+      },
+    });
+    const links = new WorkspaceLinks(
+      {
+        onEvents: (listener) => {
+          this.followers.push(listener);
+        },
+        onIndexed: () => {},
+        listedDescriptor: (listedPath) => this.listed.get(listedPath),
+        listedDescriptors: () => this.listed.values(),
+        whenIndexed: async () => {},
+      },
+      this.config,
+      registry,
+    );
+    this.lint = new DocumentLint({
+      main: {
+        error: (message, cause) => {
+          this.errors.push({ message, cause });
+        },
+        warning: () => {},
+        startTask: (title) => {
+          const task: ReportedTask = { title, info: "", failure: undefined, settled: false };
+          this.tasks.push(task);
+          return {
+            update: ({ info }) => {
+              task.info = info ?? task.info;
+            },
+            settle: (failure) => {
+              task.failure = failure;
+              task.settled = true;
+            },
+          };
+        },
+      },
+      config: this.config,
+      service: registry,
+      queue: this.queue,
+      links,
+      directories: { getAnyDirectoryDescriptor: FSALDirectory.parse },
+      readDocument: async (documentPath) => await this.read(documentPath),
+      figures: {
+        check: async (request, call) => await figures.check(request, call),
+        templateHash: async () => await figures.templateHash(),
+        onTemplateChanged: (listener) => {
+          templateListeners.add(listener);
+        },
+      },
+      home: at.home,
+      env: process.env,
+      userDataDirectory: at.userData,
+    });
+    this.followers.push((events) => {
+      this.lint.workspaceChanged(events);
+    });
+    this.client = new WorkspaceServiceClient(async () => {
+      const { port1, port2 } = new MessageChannel();
+      const end = pagePortEnd(port1);
+      this.ends.push(end);
+      const connection = createPortConnection(end);
+      registry.add(connection);
+      connection.listen();
+      return pagePortEnd(port2);
+    });
+    this.forgetEvents = this.client.on("document-lint-refresh", (paths) => {
+      this.refreshes.push(paths);
+    });
+  }
+
+  async invoke<K extends Command>(
+    message: ServiceMessage<"document-lint", K>,
+    signal?: AbortSignal,
+  ): Promise<ServiceResponse<"document-lint", K>> {
+    return await this.client.invoke("document-lint", message, signal);
+  }
+
+  /** Reads the document at `documentPath` for the lint, as the workspace index does. */
+  async index(documentPath: string): Promise<void> {
+    const descriptor = await this.read(documentPath);
+    this.listed.set(documentPath, descriptor);
+    this.publish([{ event: "add", descriptor }]);
+  }
+
+  /** Takes a deleted document out of the index of the workspace. */
+  unlisted(documentPath: string): void {
+    this.listed.delete(documentPath);
+    this.publish([{ event: "unlink", path: documentPath }]);
+  }
+
+  private publish(events: FSALEventPayload[]): void {
+    for (const follow of this.followers) {
+      follow(events);
+    }
+  }
+
+  private async read(documentPath: string): Promise<MDFileDescriptor> {
+    const { linkFormat, idRE } = this.config.get().zkn;
+    return await parseMarkdownFile(documentPath, null, getMarkdownFileParser(idRE, linkFormat));
+  }
+
+  /** Writes a document of the workspace, and gives its path. */
+  async write(name: string, text: string): Promise<string> {
+    const documentPath = path.join(this.at.workspace, name);
+    await writeFile(documentPath, text);
+    await this.index(documentPath);
+    return documentPath;
+  }
+
+  /** The lint that the author or an agent asks for by name. */
+  async ask(documentPath: string, text: string): Promise<DocumentLintRecord> {
+    return await this.invoke({ command: "lint-text", payload: { path: documentPath, text } });
+  }
+
+  async edit(
+    documentPath: string,
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<DocumentLintDiagnostic[]> {
+    return await this.invoke(
+      { command: "lint-editor", payload: { path: documentPath, text, focused: true } },
+      signal,
+    );
+  }
+
+  async known(documentPath: string): Promise<DocumentLintLookup> {
+    const [lookup] = await this.invoke({ command: "results", payload: [{ path: documentPath }] });
+    return lookup;
+  }
+
+  /** Waits until what is known of a document satisfies `holds`. */
+  async until(
+    documentPath: string,
+    holds: (lookup: DocumentLintLookup) => boolean,
+  ): Promise<DocumentLintLookup> {
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const lookup = await this.known(documentPath);
+      if (holds(lookup)) {
+        return lookup;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`${documentPath} stays ${JSON.stringify(lookup)}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  async current(documentPath: string): Promise<DocumentLintRecord> {
+    const { record } = await this.until(documentPath, ({ current }) => current);
+    if (record === undefined) {
+      throw new Error(`${documentPath} is current without a result`);
+    }
+    return record;
+  }
+
+  /** Ends the service. A second call does nothing. */
+  async close(): Promise<void> {
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+    try {
+      await this.lint.shutdown();
+    } finally {
+      this.forgetEvents(); // Else the client asks for the next connection.
+      for (const end of this.ends) {
+        end.close();
+      }
+    }
+  }
+}
+
+/**
+ * Starts the lint service over the documents at `documentPaths`, which its
+ * index has read when this returns.
+ */
+export async function openLintService(
+  at: LintHome,
+  documentPaths: string[] = [],
+): Promise<LintService> {
+  const service = new LintService(at);
+  await service.lint.boot();
+  for (const documentPath of documentPaths) {
+    await service.index(documentPath);
+  }
+  service.lint.workspaceIndexed();
+  // The lint starts once it knows the installed Flowmark, as this answer does.
+  await service.invoke({ command: "queue-stopped" });
+  return service;
+}
+
+export async function removeLintHome(at: LintHome): Promise<void> {
+  await rm(at.root, { recursive: true, force: true });
+}

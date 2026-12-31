@@ -27,14 +27,4 @@ export type TikzFiguresIPCContract = {
     request: { payload: TikzRenderRequest };
     response: TikzFigure;
   };
-  /** The outcome of the compile for the lint of a document. */
-  check: {
-    request: { payload: TikzRenderRequest };
-    response: TikzCheckResult;
-  };
-  /** The digest of the template of the figures with the local files that it reads. */
-  "template-hash": {
-    request: { payload?: undefined };
-    response: string;
-  };
 };

@@ -25,7 +25,6 @@ import AssetsProvider, { BUNDLED_EXPORT_MATHJAX, BUNDLED_EXPORT_REVEALJS } from 
 import CommandProvider from "@providers/commands";
 import ConfigProvider from "@providers/config";
 import CssProvider from "@providers/css";
-import DocumentLintProvider from "@providers/document-lint";
 import DocumentManager from "@providers/documents";
 import FSAL from "@providers/fsal";
 import LinkProvider from "@providers/links";
@@ -91,7 +90,6 @@ export class AppServiceContainer {
   private readonly _menuProvider: MenuProvider;
   private readonly _recentDocsProvider: RecentDocumentsProvider;
   private readonly _referenceProvider: ReferenceProvider;
-  private readonly _documentLintProvider: DocumentLintProvider;
   private readonly _tagProvider: TagProvider;
   private readonly _targetProvider: TargetProvider;
   private readonly _trayProvider: TrayProvider;
@@ -180,31 +178,6 @@ export class AppServiceContainer {
       () => this._configProvider.get().references.authorityReportDebounceMs,
       app.getPath("userData"),
     );
-    this._documentLintProvider = new DocumentLintProvider({
-      log: this._logProvider,
-      config: this._configProvider,
-      buffers: this._documentManager,
-      references: this._referenceProvider,
-      fsal: this._fsal,
-      tikzFigures: {
-        check: async (request, signal) =>
-          await askTikzFigures(
-            this._workspaceService,
-            { command: "check", payload: request },
-            signal,
-          ),
-        templateHash: async () =>
-          await askTikzFigures(this._workspaceService, { command: "template-hash" }),
-      },
-      workspaceService: this._workspaceService,
-      lrt: this._lrtProvider,
-      homeDirectory: app.getPath("home"),
-      env: process.env,
-      userDataDirectory: app.getPath("userData"),
-      onDrain: () => {
-        broadcastIPCMessage("document-lint-changed");
-      },
-    });
     this._tagProvider = new TagProvider(
       this._logProvider,
       this._workspaceService,
@@ -298,7 +271,6 @@ export class AppServiceContainer {
     await this._informativeBoot(this._trayProvider, "TrayProvider");
 
     await this._informativeBoot(this._documentManager, "DocumentManager");
-    await this._informativeBoot(this._documentLintProvider, "DocumentLintProvider");
     await this._informativeBoot(this._agentHTTPProvider, "AgentHTTPProvider");
     await this._informativeBoot(this._menuProvider, "MenuProvider");
     await this._informativeBoot(this._updateProvider, "UpdateProvider");
@@ -358,9 +330,6 @@ export class AppServiceContainer {
   public get references(): ReferenceProvider {
     return this._referenceProvider;
   }
-  public get documentLint(): DocumentLintProvider {
-    return this._documentLintProvider;
-  }
   public get search(): SearchProvider {
     return this._searchProvider;
   }
@@ -418,7 +387,6 @@ export class AppServiceContainer {
     await this._safeShutdown(this._lrtProvider, "Long-running Task Provider");
     await this._safeShutdown(this._commandProvider, "CommandProvider");
     await this._safeShutdown(this._agentHTTPProvider, "AgentHTTPProvider");
-    await this._safeShutdown(this._documentLintProvider, "DocumentLintProvider");
     await this._safeShutdown(this._documentManager, "DocumentManager");
     await this._safeShutdown(this._fsal, "FSAL");
 

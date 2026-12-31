@@ -1,403 +1,310 @@
-// This side-effect import must run before any main-process module import. It
-// installs the headless Electron module shim that those imports consume.
-import "./headless-electron-harness.cjs";
-import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { ReferenceIndex } from "@dzack/pandoc-editor/references/reference-index";
-import { strict as assert } from "assert";
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        Tests of the stored lint results
+ * CVM-Role:        TESTING
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     A result of the document lint is that of a text and of the
+ *                  inputs that its run read. It survives a restart, and a
+ *                  change of an input makes outdated the results that
+ *                  recorded it, and no other. The service runs in the
+ *                  process of the spec, with the installed Flowmark.
+ *
+ * END HEADER
+ */
+
+import { deepEqual, equal, notEqual, ok, rejects } from "assert/strict";
 import { existsSync } from "fs";
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "fs/promises";
-import os from "os";
+import { mkdir, readFile, rm, utimes, writeFile } from "fs/promises";
 import path from "path";
-import DocumentLintProvider from "source/app/service-providers/document-lint";
-import LogProvider from "source/app/service-providers/log";
 import { derivedStateFile } from "source/app/util/derived-state-database";
-import { isSqliteError } from "source/app/util/sqlite-database";
+import type { DocumentLintRecord } from "source/workspace-service/document-lint/ipc-contract";
 import { allowWrites, refuseWrites } from "./database-lock";
-import { authorTikzFigures } from "./lint-tikz-figures";
+import {
+  createLintHome,
+  type LintHome,
+  type LintService,
+  openLintService,
+  removeLintHome,
+} from "./document-lint-service";
 
-const SQLITE_BUSY = 5;
+const TEXT = "Residue ???\n";
 
-/** The SQLite result code that an error of the provider names as its cause. */
-function databaseErrorCode(failure: unknown): number {
-  assert.ok(failure instanceof Error, "the provider rejects with an error");
-  assert.ok(isSqliteError(failure.cause), "the error names the error of the database");
-  return failure.cause.errcode;
+function referenceRules(record: DocumentLintRecord): string[] {
+  return record.diagnostics
+    .map((diagnostic) => diagnostic.rule)
+    .filter((rule) => rule.startsWith("reference/"));
 }
 
-const TIKZ_SETTINGS = {
-  dataDir: path.join(__dirname, "../packages/tikz-render/test/fixtures/tikz-data"),
-  figuresDir: "",
-};
-
-describe("document lint cache", function () {
+describe("stored lint results", function () {
   this.timeout(120_000);
 
-  let root: string;
-  let home: string;
-  let userDataDirectory: string;
-  let documentPath: string;
-  const providers: DocumentLintProvider[] = [];
-  const text = "Residue ???\n";
+  let at: LintHome;
+  let notePath: string;
+  let services: LintService[];
 
-  function createProvider(references?: ReferenceIndex): DocumentLintProvider {
-    const provider = new DocumentLintProvider({
-      log: new LogProvider(),
-      config: {
-        get: () => ({
-          export: { cslLibrary: "" },
-          zkn: { linkFormat: "link|title" },
-          editor: { lint: { flowmark: { timeoutMs: 60_000 } } },
-        }),
-      },
-      buffers: { readMarkdownBufferContent: () => undefined, lastEditorInputAt: () => 0 },
-      references,
-      tikzFigures: authorTikzFigures(TIKZ_SETTINGS, home, userDataDirectory),
-      homeDirectory: home,
-      env: {},
-      userDataDirectory,
-    });
-    providers.push(provider);
-    return provider;
-  }
-
-  async function restarted(provider: DocumentLintProvider): Promise<DocumentLintProvider> {
-    await provider.shutdown();
-    const next = createProvider();
-    await next.boot();
-    return next;
-  }
-
-  async function currentLookup(provider: DocumentLintProvider, source: string) {
-    const deadline = Date.now() + 60_000;
-    for (;;) {
-      const [lookup] = await provider.lookup([{ path: documentPath, text: source }]);
-      if (lookup.current) {
-        return lookup;
-      }
-      assert.ok(
-        Date.now() < deadline,
-        "the background linter did not bring the document up to date",
-      );
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
+  async function open(documentPaths = [notePath]): Promise<LintService> {
+    const service = await openLintService(at, documentPaths);
+    services.push(service);
+    return service;
   }
 
   beforeEach(async function () {
-    root = await mkdtemp(path.join(os.tmpdir(), "zettlr-document-lint-cache-"));
-    home = path.join(root, "home");
-    userDataDirectory = path.join(root, "user-data");
-    documentPath = path.join(root, "workspace", "note.md");
-    await mkdir(path.join(home, ".pandoc", "styles", "macros"), { recursive: true });
-    await writeFile(path.join(home, ".pandoc", "styles", "shortcuts.json"), "{}");
-    await mkdir(path.join(home, ".pandoc", "templates", "css"), { recursive: true });
-    await mkdir(userDataDirectory);
-    await mkdir(path.dirname(documentPath));
-    await writeFile(
-      path.join(home, ".pandoc", "styles", "macros", "base.tex"),
-      "\\newcommand{\\ZZ}{\\mathbb{Z}}\n",
-    );
-    await writeFile(
-      path.join(home, ".pandoc", "templates", "css", "mathjax-macros.json"),
-      JSON.stringify({ ZZ: "\\mathbb{Z}" }),
-    );
-    await writeFile(
-      path.join(home, ".pandoc", "templates", "standalone-tikz.tex"),
-      "\\documentclass{standalone}\n\\begin{document}\n$body$\n\\end{document}\n",
-    );
-    await writeFile(documentPath, text);
+    services = [];
+    at = await createLintHome();
+    notePath = path.join(at.workspace, "note.md");
+    await writeFile(notePath, TEXT);
   });
 
   afterEach(async function () {
-    for (const provider of providers.splice(0)) {
-      await provider.shutdown();
-    }
-    await rm(root, { recursive: true, force: true });
+    allowWrites(derivedStateFile(at.userData));
+    await Promise.all(services.map(async (service) => await service.close()));
+    await removeLintHome(at);
   });
 
-  it("serves a persisted result after a restart without linting again", async function () {
-    const first = createProvider();
-    await first.boot();
-    const linted = await first.lint(documentPath, text);
-    assert.ok(
-      linted.diagnostics.some((diagnostic) => diagnostic.rule === "document/authorial-residue"),
+  const styles = (...names: string[]): string => path.join(at.home, ".pandoc", ...names);
+
+  /** Whether the result that was made before is still the present one, after the watch had its time. */
+  async function keepsItsResult(service: LintService, before: DocumentLintRecord): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    const lookup = await service.known(notePath);
+    equal(lookup.current, true);
+    equal(lookup.record?.lintedAt, before.lintedAt);
+  }
+
+  async function newResult(
+    service: LintService,
+    documentPath: string,
+    before: DocumentLintRecord,
+  ): Promise<DocumentLintRecord> {
+    const { record } = await service.until(
+      documentPath,
+      (lookup) => lookup.current && lookup.record?.lintedAt !== before.lintedAt,
     );
+    ok(record !== undefined);
+    return record;
+  }
 
-    const second = await restarted(first);
-    const [lookup] = await second.lookup([{ path: documentPath, text }]);
-    assert.equal(lookup.current, true);
-    assert.equal(lookup.record?.lintedAt, linted.lintedAt);
-    assert.deepEqual(lookup.record?.diagnostics, linted.diagnostics);
-    assert.equal((await second.lint(documentPath, text)).lintedAt, linted.lintedAt);
+  it("serves a result after a restart, without a run", async function () {
+    const first = await open();
+    const linted = await first.current(notePath);
+    ok(linted.diagnostics.some(({ rule }) => rule === "document/authorial-residue"));
+    await first.close();
+
+    const second = await open();
+    deepEqual(await second.known(notePath), { current: true, record: linted });
+    equal((await second.ask(notePath, TEXT)).lintedAt, linted.lintedAt);
+    deepEqual(second.tasks, []);
   });
 
-  it("takes the results of the JSON file of an earlier version and removes the file", async function () {
-    const first = createProvider();
-    await first.boot();
-    const linted = await first.lint(documentPath, text);
-    await first.shutdown();
-    // The profile of the earlier version: its JSON file and no database.
-    await rm(userDataDirectory, { recursive: true });
-    await mkdir(userDataDirectory);
-    const legacyFile = path.join(userDataDirectory, "document-lint-cache.json");
-    await writeFile(legacyFile, JSON.stringify({ entries: { [documentPath]: linted } }));
-
-    const second = createProvider();
-    await second.boot();
-    const [lookup] = await second.lookup([{ path: documentPath, text }]);
-    assert.equal(lookup.current, true);
-    assert.deepEqual(lookup.record, linted);
-    assert.equal(existsSync(legacyFile), false);
+  it("takes the results of the file of an earlier version once, and lints them again", async function () {
+    const legacyFile = path.join(at.userData, "document-lint-cache.json");
+    const earlier: DocumentLintRecord = {
+      revision: "of another text",
+      lintedAt: "2026-01-01T00:00:00.000Z",
+      diagnostics: [],
+      complete: true,
+    };
+    await writeFile(legacyFile, JSON.stringify({ entries: { [notePath]: earlier } }));
+    const service = await open();
+    deepEqual(await service.known(notePath), { current: false, record: earlier });
+    equal(existsSync(legacyFile), false);
+    notEqual((await service.current(notePath)).lintedAt, earlier.lintedAt);
   });
 
   it("makes a database that cannot be read again", async function () {
-    await writeFile(derivedStateFile(userDataDirectory), "no database ".repeat(100));
-    const first = createProvider();
-    await first.boot();
-    const linted = await first.lint(documentPath, text);
-    const second = await restarted(first);
-    const [lookup] = await second.lookup([{ path: documentPath, text }]);
-    assert.deepEqual(lookup.record, linted);
+    await writeFile(derivedStateFile(at.userData), "no database ".repeat(100));
+    const first = await open();
+    const linted = await first.current(notePath);
+    await first.close();
+    deepEqual((await (await open()).known(notePath)).record, linted);
   });
 
-  it("reports a background cache write failure to cache readers and shutdown", async function () {
-    const provider = createProvider();
-    await provider.boot();
-    // The database exists from the first read of it.
-    await provider.lookup([{ path: documentPath, text }]);
-    refuseWrites(derivedStateFile(userDataDirectory));
-    await provider.lint(documentPath, text);
+  it("gives the cause of a refused write to each reader and to the shutdown, and writes after a retry", async function () {
+    const service = await open([]);
+    refuseWrites(derivedStateFile(at.userData));
+    await service.index(notePath);
+    const refused = /Could not write the lint results to .*derived-state\.sqlite: /;
+    await rejects(service.current(notePath), refused);
+    await rejects(service.ask(notePath, TEXT), refused);
+    await rejects(service.edit(notePath, TEXT), refused);
+    await rejects(
+      service.invoke({ command: "workspace-problems", payload: { cursor: null } }),
+      refused,
+    );
 
-    const deadline = Date.now() + 10_000;
-    let failure: unknown;
-    while (failure === undefined) {
-      assert.ok(Date.now() < deadline, "the failed cache write was not reported to readers");
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      failure = await provider.lookup([{ path: documentPath, text }]).then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-    }
-    assert.equal(databaseErrorCode(failure), SQLITE_BUSY);
-
-    await assert.rejects(provider.shutdown(), (error: unknown) => {
-      assert.equal(databaseErrorCode(error), SQLITE_BUSY);
-      return true;
-    });
-    allowWrites(derivedStateFile(userDataDirectory));
-    providers.splice(providers.indexOf(provider), 1);
+    allowWrites(derivedStateFile(at.userData));
+    await service.invoke({ command: "retry" });
+    const { record, current } = await service.known(notePath);
+    equal(current, true);
+    await service.close();
+    deepEqual((await (await open()).known(notePath)).record, record);
   });
 
-  it("keeps a persisted result when a restart writes the same macro sources again", async function () {
-    const first = createProvider();
-    await first.boot();
-    const linted = await first.lint(documentPath, text);
-    await first.shutdown();
+  it("stops with the cause when the last results could not be written", async function () {
+    const service = await open([]);
+    refuseWrites(derivedStateFile(at.userData));
+    await service.index(notePath);
+    await rejects(service.current(notePath));
+    await rejects(service.close(), /Could not write the lint results/);
+  });
 
-    // The launcher regenerates the macro projection before each start: the
-    // same bytes, a new modification time.
+  it("lints a document again that was edited on the disk", async function () {
+    const service = await open();
+    const linted = await service.current(notePath);
+    await service.write("note.md", "A clean sentence.\n");
+    const stale = await service.known(notePath);
+    equal(stale.current, false);
+    equal(stale.record?.lintedAt, linted.lintedAt);
+    const fresh = await newResult(service, notePath, linted);
+    ok(fresh.diagnostics.every(({ rule }) => rule !== "document/authorial-residue"));
+  });
+
+  it("keeps a result when the macro sources are written again with the same bytes", async function () {
+    const first = await open();
+    const linted = await first.current(notePath);
     const later = new Date(Date.now() + 60_000);
-    for (const file of [
-      path.join(home, ".pandoc", "styles", "macros", "base.tex"),
-      path.join(home, ".pandoc", "templates", "css", "mathjax-macros.json"),
-    ]) {
-      await writeFile(file, await readFile(file));
-      await utimes(file, later, later);
-    }
-
-    const second = createProvider();
-    await second.boot();
-    const [lookup] = await second.lookup([{ path: documentPath, text }]);
-    assert.equal(lookup.current, true);
-    assert.equal(lookup.record?.lintedAt, linted.lintedAt);
+    const rewrite = async (): Promise<void> => {
+      for (const file of [
+        styles("styles", "macros", "base.tex"),
+        styles("templates", "css", "mathjax-macros.json"),
+      ]) {
+        await writeFile(file, await readFile(file));
+        await utimes(file, later, later);
+      }
+    };
+    await rewrite();
+    await keepsItsResult(first, linted);
+    await first.close();
+    await rewrite();
+    await keepsItsResult(await open(), linted);
   });
 
-  it("reports a document edited on disk as outdated and relints it in the background", async function () {
-    const provider = createProvider();
-    await provider.boot();
-    const linted = await provider.lint(documentPath, text);
-
-    const edited = "A clean sentence.\n";
-    await writeFile(documentPath, edited);
-    const [stale] = await provider.lookup([{ path: documentPath, text: edited }]);
-    assert.equal(stale.current, false);
-    assert.equal(stale.record?.lintedAt, linted.lintedAt);
-
-    const fresh = await currentLookup(provider, edited);
-    assert.notEqual(fresh.record?.lintedAt, linted.lintedAt);
-    assert.ok(
-      fresh.record?.diagnostics.every(
-        (diagnostic) => diagnostic.rule !== "document/authorial-residue",
-      ),
-    );
-  });
-
-  it("invalidates saved results when Pandoc changes the language or citation mapping", async function () {
-    const filters = path.join(home, ".pandoc", "filters");
-    await mkdir(filters, { recursive: true });
-    const provider = createProvider();
-    await provider.boot();
-    await provider.lint(documentPath, text);
-    for (const [name, content] of [
-      ["authoring.py", "# installed\n"],
-      ["authoring.json", '{"theorems":[]}'],
-      ["citation-forms.json", '[{"key":"AW71"}]'],
-      ["citation-forms.json", '[{"key":"AW72"}]'],
+  it("lints again after a change of each file that the authoring rules come from", async function () {
+    await mkdir(styles("filters"));
+    const service = await open();
+    let linted = await service.current(notePath);
+    for (const [file, content] of [
+      [styles("filters", "authoring.py"), "# installed\n"],
+      [styles("filters", "authoring.json"), '{"theorems":[]}'],
+      [styles("filters", "citation-forms.json"), '[{"key":"AW71"}]'],
+      [styles("filters", "citation-forms.json"), '[{"key":"AW72"}]'],
+      [styles("styles", "macros", "base.tex"), "\\newcommand{\\QQ}{\\mathbb{Q}}\n"],
+      [path.join(at.workspace, ".flowmark.toml"), ""],
     ]) {
-      const file = path.join(filters, name);
       await writeFile(file, content);
-      const [changed] = await provider.lookup([{ path: documentPath, text }]);
-      assert.equal(changed.current, false, name);
-      await currentLookup(provider, text);
-      await writeFile(file, content);
-      const [same] = await provider.lookup([{ path: documentPath, text }]);
-      assert.equal(same.current, true, name);
+      try {
+        linted = await newResult(service, notePath, linted);
+      } catch (error) {
+        throw new Error(`No new lint after the change of ${file}`, { cause: error });
+      }
     }
   });
 
-  it("reports a result as outdated when a macro source or the Flowmark config changes", async function () {
-    const provider = createProvider();
-    await provider.boot();
-    const linted = await provider.lint(documentPath, text);
-
-    await writeFile(
-      path.join(home, ".pandoc", "styles", "macros", "base.tex"),
-      "\\newcommand{\\ZZ}{\\mathbb{Z}}\n\\newcommand{\\QQ}{\\mathbb{Q}}\n",
-    );
-    const [afterMacros] = await provider.lookup([{ path: documentPath, text }]);
-    assert.equal(afterMacros.current, false);
-    const relinted = await currentLookup(provider, text);
-    assert.notEqual(relinted.record?.lintedAt, linted.lintedAt);
-
-    await writeFile(path.join(path.dirname(documentPath), ".flowmark.toml"), "");
-    const [afterConfig] = await provider.lookup([{ path: documentPath, text }]);
-    assert.equal(afterConfig.current, false);
+  it("finds a changed macro source after a restart", async function () {
+    const first = await open();
+    const linted = await first.current(notePath);
+    await first.close();
+    await writeFile(styles("styles", "macros", "more.tex"), "\\newcommand{\\QQ}{\\mathbb{Q}}\n");
+    const second = await open();
+    equal((await second.known(notePath)).current, false);
+    await newResult(second, notePath, linted);
   });
 
-  it("invalidates a persisted retired-alias fix when only the alias map changes", async function () {
-    const aliasPath = path.join(home, ".pandoc", "styles", "shortcuts.json");
-    const source = "Let $\\cA$ be a set.\n";
-    await writeFile(documentPath, source);
-    await writeFile(aliasPath, JSON.stringify({ cA: "mca" }));
-    const first = createProvider();
-    await first.boot();
-    const initial = await first.lint(documentPath, source);
-    assert.equal(initial.complete, true);
-    const alias = initial.diagnostics.find(
-      (diagnostic) =>
-        diagnostic.rule === "tex/unknown-command" && diagnostic.data?.command === "\\cA",
-    );
-    assert.equal(alias?.fix?.replacement, "\\mca");
-    await first.shutdown();
+  it("gives other fixes when the map of retired aliases changes, also with the same modification time", async function () {
+    const aliasPath = styles("styles", "shortcuts.json");
+    const timestamp = new Date("2026-01-01T00:00:00Z");
+    const writeAliases = async (aliases: unknown): Promise<void> => {
+      await writeFile(aliasPath, JSON.stringify(aliases));
+      await utimes(aliasPath, timestamp, timestamp);
+    };
+    const finding = (record: DocumentLintRecord) => {
+      const found = record.diagnostics.find(
+        ({ rule, data }) => rule === "tex/unknown-command" && data?.command === "\\cA",
+      );
+      ok(found !== undefined);
+      return found;
+    };
+    await writeFile(notePath, "Let $\\cA$ be a set.\n");
+    await writeAliases({ cA: "mca" });
+    const first = await open();
+    const single = await first.current(notePath);
+    equal(finding(single).fix?.replacement, "\\mca");
+    await first.close();
 
-    await writeFile(aliasPath, JSON.stringify({ cA: ["mca", "mcb"] }));
-    const aliasTimestamp = new Date("2026-01-01T00:00:00Z");
-    await utimes(aliasPath, aliasTimestamp, aliasTimestamp);
-    const second = createProvider();
-    await second.boot();
-    const [stale] = await second.lookup([{ path: documentPath, text: source }]);
-    assert.equal(stale.current, false);
-    assert.equal(stale.record?.inputs, initial.inputs);
-    const fresh = await currentLookup(second, source);
-    assert.notEqual(fresh.record?.inputs, initial.inputs);
-    const ambiguous = fresh.record?.diagnostics.find(
-      (diagnostic) =>
-        diagnostic.rule === "tex/unknown-command" && diagnostic.data?.command === "\\cA",
-    );
-    assert.ok(ambiguous !== undefined);
-    assert.equal(ambiguous.fix, undefined);
-    assert.deepEqual(
-      ambiguous.suggestions?.map((suggestion) => suggestion.replacement),
+    await writeAliases({ cA: ["mca", "mcb"] });
+    const second = await open();
+    const ambiguous = await newResult(second, notePath, single);
+    equal(finding(ambiguous).fix, undefined);
+    deepEqual(
+      finding(ambiguous).suggestions?.map(({ replacement }) => replacement),
       ["\\mca", "\\mcb"],
     );
 
-    await writeFile(aliasPath, JSON.stringify({ cA: ["mca", "mcc"] }));
-    await utimes(aliasPath, aliasTimestamp, aliasTimestamp);
-    const [outdated] = await second.lookup([{ path: documentPath, text: source }]);
-    assert.equal(outdated.current, false);
-    const changed = await currentLookup(second, source);
-    const updatedAlias = changed.record?.diagnostics.find(
-      (diagnostic) => diagnostic.data?.command === "\\cA",
-    );
-    assert.deepEqual(
-      updatedAlias?.suggestions?.map((suggestion) => suggestion.replacement),
+    await writeAliases({ cA: ["mca", "mcc"] });
+    deepEqual(
+      finding(await newResult(second, notePath, ambiguous)).suggestions?.map(
+        ({ replacement }) => replacement,
+      ),
       ["\\mca", "\\mcc"],
     );
   });
 
-  it("fails lint when the required alias map is missing or unreadable", async function () {
-    const source = "Let $\\cA$ be a set.\n";
-    const aliasPath = path.join(home, ".pandoc", "styles", "shortcuts.json");
-    await writeFile(documentPath, source);
-    await writeFile(aliasPath, JSON.stringify({ cA: "mca" }));
-    const provider = createProvider();
-    await provider.boot();
-    const initial = await provider.lint(documentPath, source);
-    assert.equal(initial.complete, true);
-    assert.ok(initial.diagnostics.some((finding) => finding.fix?.replacement === "\\mca"));
+  it("has no result while the required map of aliases is missing or unreadable", async function () {
+    const aliasPath = styles("styles", "shortcuts.json");
+    const service = await open();
+    await service.current(notePath);
     await rm(aliasPath);
-    const missing = await provider.lint(documentPath, source);
-    assert.equal(missing.complete, false);
-    assert.ok(missing.diagnostics.some((finding) => finding.message.includes("macro aliases")));
+    const missing = await service.until(notePath, ({ failure }) => failure !== undefined);
+    ok(missing.failure?.message.includes("macro aliases") === true, missing.failure?.message);
     await mkdir(aliasPath);
-    const unreadable = await provider.lint(documentPath, source);
-    assert.equal(unreadable.complete, false);
-    assert.ok(unreadable.diagnostics.some((finding) => finding.message.includes("macro aliases")));
+    const unreadable = await service.ask(notePath, TEXT);
+    equal(unreadable.complete, false);
+    ok(unreadable.diagnostics.some(({ message }) => message.includes("macro aliases")));
   });
 
-  function referenceRules(record: { diagnostics: { rule: string }[] }): string[] {
-    return record.diagnostics
-      .map((diagnostic) => diagnostic.rule)
-      .filter((rule) => rule.startsWith("reference/"));
-  }
+  it("lints only the document again that refers to a new label", async function () {
+    const citingPath = path.join(at.workspace, "citing.md");
+    await writeFile(citingPath, "The argument uses @thm:main.\n");
+    const service = await open([notePath, citingPath]);
+    const unconcerned = await service.current(notePath);
+    const undefinedLabel = await service.current(citingPath);
+    deepEqual(referenceRules(undefinedLabel), ["reference/missing-workspace-definition"]);
 
-  it("keeps the result of a document that a new workspace label does not concern and lints again a document that refers to the label", async function () {
-    const citingPath = path.join(path.dirname(documentPath), "citing.md");
-    const citingText = "The argument uses @thm:main.\n";
-    const definingPath = path.join(path.dirname(documentPath), "defining.md");
-    const definingText = "::: {.theorem #thm:main}\nEvery such lattice is unimodular.\n:::\n";
-    await writeFile(citingPath, citingText);
-    const references = new ReferenceIndex();
-    references.applySavedSnapshot(extractReferences(documentPath, text));
-    references.applySavedSnapshot(extractReferences(citingPath, citingText));
-    const provider = createProvider(references);
-    await provider.boot();
-    const unconcerned = await provider.lint(documentPath, text);
-    const undefinedLabel = await provider.lint(citingPath, citingText);
-    assert.deepEqual(referenceRules(undefinedLabel), ["reference/missing-workspace-definition"]);
-
-    await writeFile(definingPath, definingText);
-    references.applySavedSnapshot(extractReferences(definingPath, definingText));
-    const [kept, outdated] = await provider.lookup([
-      { path: documentPath, text },
-      { path: citingPath, text: citingText },
-    ]);
-    assert.equal(kept.current, true);
-    assert.equal(kept.record?.lintedAt, unconcerned.lintedAt);
-    assert.equal(outdated.current, false);
-
-    const definedLabel = await provider.lint(citingPath, citingText);
-    assert.notEqual(definedLabel.lintedAt, undefinedLabel.lintedAt);
-    assert.deepEqual(referenceRules(definedLabel), []);
+    await service.write(
+      "defining.md",
+      "::: {.theorem #thm:main}\nEvery such lattice is unimodular.\n:::\n",
+    );
+    deepEqual(referenceRules(await newResult(service, citingPath, undefinedLabel)), []);
+    equal((await service.current(notePath)).lintedAt, unconcerned.lintedAt);
   });
 
-  it("reports a label that two workspace documents define in each of them", async function () {
-    const secondPath = path.join(path.dirname(documentPath), "second.md");
+  it("reports a label that two documents define in each of them, until one is removed", async function () {
     const definition = "::: {.theorem #thm:main}\nEvery such lattice is unimodular.\n:::\n";
-    await writeFile(documentPath, definition);
-    await writeFile(secondPath, definition);
-    const references = new ReferenceIndex();
-    references.applySavedSnapshot(extractReferences(documentPath, definition));
-    const provider = createProvider(references);
-    await provider.boot();
-    assert.deepEqual(referenceRules(await provider.lint(documentPath, definition)), []);
+    await writeFile(notePath, definition);
+    const service = await open();
+    const alone = await service.current(notePath);
+    deepEqual(referenceRules(alone), []);
 
-    references.applySavedSnapshot(extractReferences(secondPath, definition));
-    for (const definingPath of [documentPath, secondPath]) {
-      assert.deepEqual(
-        referenceRules(await provider.lint(definingPath, definition)),
-        ["reference/duplicate-workspace-definition"],
-        definingPath,
-      );
+    const secondPath = await service.write("second.md", definition);
+    const twice = await newResult(service, notePath, alone);
+    for (const record of [twice, await service.current(secondPath)]) {
+      deepEqual(referenceRules(record), ["reference/duplicate-workspace-definition"]);
     }
+
+    service.unlisted(secondPath);
+    deepEqual(referenceRules(await newResult(service, notePath, twice)), []);
+    deepEqual(await service.known(secondPath), { current: false });
+  });
+
+  it("forgets the result of a document that left the workspace while the application was closed", async function () {
+    const first = await open();
+    await first.current(notePath);
+    await first.close();
+    await (await open([])).close();
+    equal((await (await open()).known(notePath)).record, undefined);
   });
 });

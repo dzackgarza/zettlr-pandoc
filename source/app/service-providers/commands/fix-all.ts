@@ -12,8 +12,8 @@
  *                  decides which findings carry a `fix`; this command only
  *                  applies them.
  *
- *                  - 'preview-fix-all' { scope } lints the scope through the
- *                    lint cache and returns the plan: per document, the
+ *                  - 'preview-fix-all' { scope } asks the lint of the
+ *                    workspace service for the plan: per document, the
  *                    fixes of one pass and the hash of the text they were
  *                    planned on. Nothing changes.
  *                  - 'commit-fix-all' { plan } applies the plan through the
@@ -22,23 +22,14 @@
  *                    conflict, and then nothing is applied anywhere. Open
  *                    buffers change through the document authority and are
  *                    saved; closed files are written.
- *                  - 'list-workspace-lint' { scope } answers the Problems
- *                    view from the lint cache.
- *                  - 'apply-lint-fix' applies one fix of that view.
- *                  - 'retry-workspace-lint' starts again each lint that gave
- *                    no result, and tells the editors to lint their text
- *                    again.
+ *                  - 'apply-lint-fix' applies one fix of the Problems view.
  *
  * END HEADER
  */
 
-import broadcastIPCMessage from "@common/util/broadcast-ipc-message";
+import { askWorkspaceService } from "@common/workspace-connection/workspace-service-client";
 import type { FixAllOutcome, FixAllPlan, FixAllRequest } from "@dts/common/fix-all";
-import type {
-  ApplyProblemFixRequest,
-  ListProblemsRequest,
-  WorkspaceProblems,
-} from "@dts/common/problems";
+import type { ApplyProblemFixRequest } from "@dts/common/problems";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { app } from "electron";
@@ -51,36 +42,20 @@ export default class FixAll extends ZettlrCommand {
     super(app);
   }
 
-  /** Lints again each document whose last run gave no result. */
-  async retry(): Promise<void> {
-    await this._app.documentLint.retry();
-    broadcastIPCMessage("document-lint-retried");
-  }
-
-  async listProblems(
-    arg: FixAllRequest | { plan: FixAllPlan } | ListProblemsRequest | ApplyProblemFixRequest,
-  ): Promise<WorkspaceProblems> {
-    if (!("scope" in arg) || (arg.scope !== "workspace" && arg.scope !== "all")) {
-      throw new Error("list-workspace-lint requires a workspace or all scope");
-    }
-    return await this._app.documentLint.workspaceProblems(arg);
-  }
-
-  async applyProblemFix(
-    arg: FixAllRequest | { plan: FixAllPlan } | ListProblemsRequest | ApplyProblemFixRequest,
-  ): Promise<FixAllOutcome> {
-    if (!("documentPath" in arg) || !("sourceHash" in arg)) {
-      throw new Error("apply-lint-fix requires a document path and source hash");
-    }
-    if (!(await this._app.documentLint.hasCurrentFix(arg))) {
-      return { status: "conflict", documentPath: arg.documentPath };
+  async applyProblemFix(request: ApplyProblemFixRequest): Promise<FixAllOutcome> {
+    const isCurrent = await askWorkspaceService(this._app.workspaceService, "document-lint", {
+      command: "has-current-fix",
+      payload: request,
+    });
+    if (!isCurrent) {
+      return { status: "conflict", documentPath: request.documentPath };
     }
     return await this.commit({
       documents: [
         {
-          documentPath: arg.documentPath,
-          sourceHash: arg.sourceHash,
-          edits: [{ from: arg.from, to: arg.to, insert: arg.replacement, rule: "" }],
+          documentPath: request.documentPath,
+          sourceHash: request.sourceHash,
+          edits: [{ from: request.from, to: request.to, insert: request.replacement, rule: "" }],
         },
       ],
       documentsChecked: 1,
@@ -88,20 +63,21 @@ export default class FixAll extends ZettlrCommand {
     });
   }
 
-  async preview(
-    arg: FixAllRequest | { plan: FixAllPlan } | ListProblemsRequest | ApplyProblemFixRequest,
-  ): Promise<FixAllPlan> {
-    if (!("scope" in arg) || arg.scope === "all") {
-      throw new Error("preview-fix-all requires a scope");
-    }
-    const request: FixAllRequest =
-      arg.scope === "document" && "documentPath" in arg
-        ? { scope: "document", documentPath: arg.documentPath }
-        : { scope: arg.scope };
-    return await this._app.documentLint.planFixes(await this.documentsIn(request));
+  async preview(request: FixAllRequest): Promise<FixAllPlan> {
+    const paths = this.documentsIn(request);
+    const open = this._app.documents.loadedDocuments
+      .filter(
+        ({ filePath }) => hasMarkdownExt(filePath) && (paths === null || paths.includes(filePath)),
+      )
+      .map(({ filePath, document }) => ({ path: filePath, text: document.toString() }));
+    return await askWorkspaceService(this._app.workspaceService, "document-lint", {
+      command: "plan-fixes",
+      payload: { paths, open },
+    });
   }
 
-  private async documentsIn(request: FixAllRequest): Promise<string[]> {
+  /** The documents of a scope; null for all of the workspace, which the service knows. */
+  private documentsIn(request: FixAllRequest): string[] | null {
     switch (request.scope) {
       case "document":
         return [request.documentPath];
@@ -110,7 +86,7 @@ export default class FixAll extends ZettlrCommand {
           .map((document) => document.filePath)
           .filter((filePath) => hasMarkdownExt(filePath));
       case "workspace":
-        return await this._app.documentLint.workspaceDocuments();
+        return null;
     }
   }
 

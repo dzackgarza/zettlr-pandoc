@@ -10,17 +10,14 @@ import { sendIPCMessage } from "@common/util/broadcast-ipc-message";
 import enumDictFiles from "@common/util/enum-dict-files";
 import enumLangFiles from "@common/util/enum-lang-files";
 import type { LinkPreviewResult } from "@common/util/fetch-link-preview";
+import { askWorkspaceService } from "@common/workspace-connection/workspace-service-client";
 import { COMMAND_FAILED_CHANNEL, type CommandFailedBroadcast } from "@dts/common/command-failure";
 import type { DocumentType, EditorEdits } from "@dts/common/documents";
 import type { FixAllOutcome, FixAllPlan, FixAllRequest } from "@dts/common/fix-all";
 import type { ProjectSettings } from "@dts/common/fsal";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
 import type { PreferenceNavigationTarget } from "@dts/common/preferences";
-import type {
-  ApplyProblemFixRequest,
-  ListProblemsRequest,
-  WorkspaceProblems,
-} from "@dts/common/problems";
+import type { ApplyProblemFixRequest } from "@dts/common/problems";
 import type {
   CommitRenameOutcome,
   IssuedReferenceRenamePreview,
@@ -104,10 +101,6 @@ import WorkspaceSort from "./ws-sort";
 import type ZettlrCommand from "./zettlr-command";
 
 export type ApplicationIPCContract = {
-  "list-workspace-lint": {
-    request: { payload: ListProblemsRequest };
-    response: WorkspaceProblems;
-  };
   "apply-lint-fix": {
     request: { payload: ApplyProblemFixRequest };
     response: FixAllOutcome;
@@ -332,10 +325,6 @@ export type ApplicationIPCContract = {
     request: { payload: { from: string; to: string } };
     response: boolean;
   };
-  "retry-workspace-lint": {
-    request: { payload?: undefined };
-    response: undefined;
-  };
   "root-close": {
     request: { payload: string[] };
     response: boolean;
@@ -404,7 +393,6 @@ export type ApplicationPayload<K extends ApplicationCommand> =
 const CALLER_SHOWS_FAILURE: ReadonlySet<string> = new Set([
   "fetch-link-preview",
   "file-find-and-return-meta-data",
-  "list-workspace-lint",
   "preview-reference-rename",
   "run-external-linter",
 ]);
@@ -600,7 +588,6 @@ export default class CommandProvider extends ProviderContract {
         opened: this._app.recentDocs.get(),
         edited: this._app.recentDocs.getEdited(),
       }),
-      "list-workspace-lint": async (payload) => await fixAll.listProblems(payload),
       "open-attachment": async (payload) => await openAttachment.run("open-attachment", payload),
       "open-aux-window": async (payload) => await openAuxWindow.run("open-aux-window", payload),
       "open-desktop-path": async (filePath) => {
@@ -636,9 +623,6 @@ export default class CommandProvider extends ProviderContract {
       "rescan-dir": async (payload) => {
         await dirRescan.run("rescan-dir", payload);
       },
-      "retry-workspace-lint": async () => {
-        await fixAll.retry();
-      },
       "reveal-path": async (target) => {
         await revealPath("path" in target ? target.path : filePathOfUri(target.uri));
       },
@@ -655,7 +639,10 @@ export default class CommandProvider extends ProviderContract {
       "set-directory-setting": async (payload) =>
         await dirSettings.run("set-directory-setting", payload),
       "sort-workspaces": async (order) => await workspaceSort.run("sort-workspaces", order),
-      "tex-command-vocabulary": async () => await this._app.documentLint.texCommandVocabulary(),
+      "tex-command-vocabulary": async () =>
+        await askWorkspaceService(_app.workspaceService, "document-lint", {
+          command: "tex-command-vocabulary",
+        }),
       "tikz-edit-close": (sessionId) => {
         tikzEdit.close(sessionId);
       },

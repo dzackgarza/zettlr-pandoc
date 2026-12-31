@@ -44,12 +44,6 @@ describe("TikZ editor widgets (issue #14)", function () {
         const result = typeof respond === "function" ? respond(payload) : respond;
         return { key: `${payload.docPath}\0${payload.source}`, result, held: true };
       },
-      check: () => {
-        throw new Error("A widget asked for the lint of a figure");
-      },
-      "template-hash": () => {
-        throw new Error("A widget asked for the hash of the template");
-      },
     });
   });
 

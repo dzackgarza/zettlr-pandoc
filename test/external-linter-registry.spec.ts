@@ -110,11 +110,11 @@ describe("external linter registry", function () {
   });
 
   it("registers external linters by id and rejects duplicate ids", function () {
-    assert.deepEqual(registeredExternalLinters(), ["flowmark", "language-tool"]);
+    assert.deepEqual(registeredExternalLinters(), ["language-tool"]);
     assert.throws(
       () =>
         registerExternalLinterBackend({
-          id: "flowmark",
+          id: "language-tool",
           async run() {
             return { diagnostics: [] };
           },

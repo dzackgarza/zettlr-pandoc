@@ -30,13 +30,10 @@ export async function flowmarkTexVocabulary(
   await mkdir(path.join(home, ".pandoc", "templates", "css"), { recursive: true });
   await writeFile(path.join(home, ".pandoc", "styles", "macros", macroFile), macroText);
   await writeFile(path.join(home, ".pandoc", "templates", "css", "mathjax-macros.json"), "{}");
-  const context = await createDocumentLintContext({
+  const context = createDocumentLintContext({
     homeDirectory: home,
     env: process.env,
     flowmarkLintTimeoutMs: 60_000,
-    checkTikzFigure: () => {
-      throw new Error("This lint has no TikZ figure");
-    },
   });
   return { home, context, vocabulary: await readTexCommandVocabulary(context) };
 }

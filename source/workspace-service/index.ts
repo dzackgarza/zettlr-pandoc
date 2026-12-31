@@ -35,6 +35,7 @@ import type { MessageEvent, MessagePortMain } from "electron";
 import path from "path";
 import { BUNDLED_CITATION_RESOURCES, Citations } from "./citations";
 import { Dictionaries } from "./dictionary";
+import { DocumentLint } from "./document-lint";
 import { LanguageServer } from "./language-server";
 import { WorkspaceLinks } from "./links";
 import { MainProcess } from "./main-process";
@@ -77,8 +78,41 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
 
   const processes = createProcessQueue();
   const index = new WorkspaceIndex(main, config, registry, userData, clearDerivedState);
-  const languageServer = new LanguageServer(config, new WorkspaceLinks(index, config, registry));
+  const links = new WorkspaceLinks(index, config, registry);
+  const languageServer = new LanguageServer(config, links);
+  const figures = new TikzFigureService(
+    main,
+    config,
+    registry,
+    processes,
+    userData,
+    home,
+    process.env,
+  );
+  const lint = new DocumentLint({
+    main,
+    config,
+    service: registry,
+    queue: processes,
+    directories: index,
+    links,
+    readDocument: async (documentPath) => await index.readMarkdownFile(documentPath),
+    figures,
+    home,
+    env: process.env,
+    userDataDirectory: userData,
+  });
+  // The lint hears of each document from the index, before the index starts.
+  index.onEvents((events) => {
+    lint.workspaceChanged(events);
+  });
+  index.onIndexed(() => {
+    lint.workspaceIndexed();
+  });
   const providers: ServiceProvider[] = [
+    // Before the owner of the figures at the shutdown: a run that an author
+    // waits for can wait for a figure.
+    lint,
     index,
     new WorkspaceSearch(main, config, registry, index),
     new Statistics(main, registry, userData),
@@ -87,7 +121,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
       path.join(userData, "dict"),
       path.join(__dirname, "dict"),
     ]),
-    new TikzFigureService(main, config, registry, processes, userData, home, process.env),
+    figures,
   ];
   connection.onRequest(ShutdownRequest, async () => {
     for (const provider of providers) {

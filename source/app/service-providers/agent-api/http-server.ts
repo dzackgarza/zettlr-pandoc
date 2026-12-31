@@ -22,6 +22,7 @@
  */
 
 import isErrnoException from "@common/util/is-errno-exception";
+import { askWorkspaceService } from "@common/workspace-connection/workspace-service-client";
 import type {
   AddAnnotationMessageRequest,
   AgentApiOperations,
@@ -49,6 +50,7 @@ import type {
   WorkspaceEntryCreateRequest,
 } from "@dts/common/agent-api";
 import type { DirectoryListing } from "@dts/common/fsal";
+import type { ServiceResponse } from "@dts/workspace-service/contract";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import type { AnnotationMessage as DomainAnnotationMessage } from "@dzack/pandoc-editor/types/annotation-domain";
@@ -56,8 +58,6 @@ import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import type { AgentApiConfig, ConfigOptions } from "@providers/config/get-config-template";
-import type DocumentLintProvider from "@providers/document-lint";
-import type { DocumentLintRecord, DocumentLintSource } from "@providers/document-lint";
 import type DocumentManager from "@providers/documents";
 import type {
   AnnotationFailure,
@@ -87,7 +87,6 @@ import OpenAPIBackend, {
   type Operation,
 } from "openapi-backend";
 import path from "path";
-import { workspaceLintRows } from "source/app/util/workspace-lint-results";
 import type {
   CitationRefusal,
   DatabaseAvailability,
@@ -401,7 +400,7 @@ export interface AgentApiHost {
     };
   };
   references?: { getSnapshot(): WorkspaceReferenceState };
-  documentLint: Pick<DocumentLintProvider, "lint" | "lookup" | "queueStopped">;
+  workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
   search: Pick<SearchProvider, "searchWorkspace">;
   fsal?: Pick<FSAL, "getAnyDirectoryDescriptor">;
   /**
@@ -416,7 +415,6 @@ export interface AgentApiHost {
     createDir: (dirPath: string) => Promise<void>;
     createFile: (filePath: string, content: string) => Promise<void>;
   };
-  workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
 }
 
 export interface AgentApiRuntimeEnvironment {
@@ -2775,7 +2773,7 @@ export default class AgentHTTPProvider extends ProviderContract {
     };
     const result = (
       target: Target,
-      record: DocumentLintRecord,
+      record: ServiceResponse<"document-lint", "lint-text">,
       current: boolean,
     ): LintResponse["documents"][number] => {
       const diagnostics: LintDiagnostic[] = record.diagnostics.filter(
@@ -2794,27 +2792,21 @@ export default class AgentHTTPProvider extends ProviderContract {
     const pending: LintResponse["pending"] = [];
     const failed: LintResponse["failed"] = [];
     if (scope === "workspace" || scope === "all") {
-      // A workspace answers from the lint cache; the background linter
+      // A workspace answers from the lint results; the workspace service
       // brings every outdated or pending document current. It does not
-      // lint again a document whose run gave no result, so the caller gets
-      // that document with the cause and does not wait for it.
-      // A document whose file gives no text is one of the documents that
-      // were not linted; the answer for the other documents stands.
-      const sources = await Promise.all(
-        targets.map(
-          async (target): Promise<DocumentLintSource> =>
-            await textOf(target).then(
-              (text) => ({ path: target.path, text }),
-              (error: unknown) => {
-                if (!(error instanceof DocumentUnreadableError)) {
-                  throw error;
-                }
-                return { path: target.path, unreadable: error.message };
-              },
-            ),
+      // lint again a document whose run gave no result, or whose file gives
+      // no text, so the caller gets that document with the cause and does
+      // not wait for it.
+      const lookups = await askWorkspaceService(this._app.workspaceService, "document-lint", {
+        command: "results",
+        payload: await Promise.all(
+          targets.map(async (target) =>
+            target.open
+              ? { path: target.path, revision: sha256Text(await textOf(target)) }
+              : { path: target.path },
+          ),
         ),
-      );
-      const lookups = await workspaceLintRows(this._app.documentLint, sources);
+      });
       lookups.forEach((lookup, index) => {
         const target = targets[index];
         const identity = {
@@ -2839,7 +2831,11 @@ export default class AgentHTTPProvider extends ProviderContract {
     } else {
       const records = await Promise.all(
         targets.map(
-          async (target) => await this._app.documentLint.lint(target.path, await textOf(target)),
+          async (target) =>
+            await askWorkspaceService(this._app.workspaceService, "document-lint", {
+              command: "lint-text",
+              payload: { path: target.path, text: await textOf(target) },
+            }),
         ),
       );
       records.forEach((record, index) => {
@@ -2848,7 +2844,9 @@ export default class AgentHTTPProvider extends ProviderContract {
     }
 
     const allDiagnostics = documents.flatMap((document) => document.diagnostics);
-    const queueStopped = this._app.documentLint.queueStopped();
+    const queueStopped = await askWorkspaceService(this._app.workspaceService, "document-lint", {
+      command: "queue-stopped",
+    });
     this.sendJson(res, 200, {
       scope,
       documents,

@@ -1,10 +1,7 @@
 import type {
-  ExternalDiagnostic,
-  ExternalDiagnosticAction,
   ExternalLinterRunRequest,
   ExternalLinterRunResponse,
 } from "@common/diagnostics/external-linter";
-import { isSuperseded } from "@providers/document-lint";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import {
   externalLinterPluginPath,
@@ -24,42 +21,6 @@ function strings(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")
     : [];
-}
-
-async function runFlowmarkBackend(
-  app: AppServiceContainer,
-  request: ExternalLinterRunRequest,
-): Promise<ExternalLinterRunResponse> {
-  const sourcePath =
-    typeof request.context?.sourcePath === "string" ? request.context.sourcePath : "";
-  let diagnostics;
-  try {
-    ({ diagnostics } = await app.documentLint.lintEditorText(sourcePath, request.text));
-  } catch (error) {
-    if (isSuperseded(error)) {
-      return { diagnostics: [], superseded: true };
-    }
-    throw error;
-  }
-  return {
-    diagnostics: diagnostics.map(
-      (diagnostic): ExternalDiagnostic => ({
-        from: diagnostic.from,
-        to: diagnostic.to,
-        severity: diagnostic.severity,
-        message: diagnostic.message,
-        source: diagnostic.source + " (" + diagnostic.rule + ")",
-        data: diagnostic.data,
-        actions: diagnostic.suggestions?.map(
-          (suggestion): ExternalDiagnosticAction => ({
-            kind: "replace",
-            name: suggestion.title,
-            replacement: suggestion.replacement,
-          }),
-        ),
-      }),
-    ),
-  };
 }
 
 function externalLinterResponse(raw: string): ExternalLinterRunResponse {
@@ -133,11 +94,6 @@ export function registerExternalLinterBackend(backend: ExternalLinterBackend): v
   }
   BACKENDS.set(backend.id, backend);
 }
-
-registerExternalLinterBackend({
-  id: "flowmark",
-  run: runFlowmarkBackend,
-});
 
 registerExternalLinterBackend({
   id: "language-tool",

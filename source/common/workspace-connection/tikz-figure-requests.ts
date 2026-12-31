@@ -20,22 +20,12 @@ import type {
   ServiceMessage,
   ServiceResponse,
 } from "@dts/workspace-service/contract";
-import { serviceEndedDuring, type WorkspaceServiceClient } from "./workspace-service-client";
+import { askWorkspaceService, type WorkspaceServiceClient } from "./workspace-service-client";
 
 export async function askTikzFigures<K extends ServiceCommand<"tikz-figures">>(
   service: Pick<WorkspaceServiceClient, "invoke">,
   message: ServiceMessage<"tikz-figures", K>,
   signal?: AbortSignal,
 ): Promise<ServiceResponse<"tikz-figures", K>> {
-  for (;;) {
-    try {
-      return await service.invoke("tikz-figures", message, signal);
-    } catch (failure) {
-      // The service gives no port any longer after repeated ends, and that
-      // failure ends this loop.
-      if (!serviceEndedDuring(failure)) {
-        throw failure;
-      }
-    }
-  }
+  return await askWorkspaceService(service, "tikz-figures", message, signal);
 }

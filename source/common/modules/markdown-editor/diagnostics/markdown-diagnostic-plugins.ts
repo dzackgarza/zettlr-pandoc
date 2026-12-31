@@ -3,12 +3,12 @@ import type { Extension } from "@codemirror/state";
 import { flowmarkDiagnosticProvider } from "@common/diagnostics/providers/flowmark";
 import { languageToolDiagnosticProvider } from "@common/diagnostics/providers/language-tool";
 import { spellcheckDiagnosticProvider } from "@common/diagnostics/providers/spellcheck";
-import { citekeyUpdate } from "../autocomplete/citations";
 import { configField } from "../util/configuration";
 import {
   type ExternalLinterPlugin,
   externalLinterPluginExtensions,
 } from "./external-linter-adapter";
+import { flowmarkRefresh } from "./flowmark-refresh";
 import {
   languageToolCommand,
   languageToolContext,
@@ -34,20 +34,13 @@ export function registerMarkdownDiagnosticPlugin(plugin: AnyDiagnosticPlugin): v
 
 registerMarkdownDiagnosticPlugin({
   provider: flowmarkDiagnosticProvider,
-  // The main process resolves the document's bibliographies and project
-  // root from the path itself.
+  // The workspace service resolves the bibliographies and the project of the
+  // document from its path, and says when one of them changed.
   context: (view) => ({
     sourcePath: view.state.field(configField, false)?.metadata.path || undefined,
+    focused: view.hasFocus,
   }),
-  // Flowmark reads the bibliography files itself. MainEditor dispatches
-  // citekeyUpdate whenever citeproc reports a bibliography change, so that
-  // is when the missing-citation check has new input.
-  config: {
-    needsRefresh: (update) =>
-      update.transactions.some((transaction) =>
-        transaction.effects.some((effect) => effect.is(citekeyUpdate)),
-      ),
-  },
+  extensions: [flowmarkRefresh],
 });
 
 registerMarkdownDiagnosticPlugin({

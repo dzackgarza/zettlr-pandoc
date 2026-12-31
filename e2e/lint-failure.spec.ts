@@ -420,7 +420,7 @@ describe("a lint that did not run", function () {
       refuseWrites(databaseFile);
       await writeFile(path.join(workspace, "late.md"), "Late ???\n", "utf8");
 
-      await appLogged(getOutput, "[Document Lint] Write the workspace lint cache failed");
+      await appLogged(getOutput, "[Document Lint] The lint results are out of reach");
       const writeCause = `Could not write the lint results to ${databaseFile}: `;
       const shown = await problemsViewText(page, writeCause);
       screenshots.set("results-not-written-first-answer.png", await page.screenshot());

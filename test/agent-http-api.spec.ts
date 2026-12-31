@@ -61,7 +61,7 @@ import AgentHTTPProvider, {
   AgentApiTokenRequiredError,
   MAX_SEARCH_HITS,
 } from "source/app/service-providers/agent-api/http-server";
-import DocumentLintProvider from "source/app/service-providers/document-lint";
+import { getConfigTemplate } from "source/app/service-providers/config/get-config-template";
 import DocumentManager from "source/app/service-providers/documents";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
 import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
@@ -82,9 +82,9 @@ import {
 } from "./agent-api-contract";
 import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 import { allowWrites, refuseWrites } from "./database-lock";
+import { type LintService, openLintService } from "./document-lint-service";
 import { type BootedWorkspace, bootFsal, workspaceServiceOnDisk } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
-import { authorTikzFigures } from "./lint-tikz-figures";
 import { invokeMain } from "./main-ipc";
 import {
   removeStoredState,
@@ -214,11 +214,8 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   let scratch: string;
   let provider: DocumentManager;
   let httpProvider: AgentHTTPProvider;
-  let documentLint: DocumentLintProvider;
-  /** `editor.lint.flowmark.timeoutMs` of the configuration of a test. */
-  let flowmarkTimeoutMs: number;
-  /** How many times the background lint queue ran empty. */
-  let lintDrains: number;
+  /** The lint of the workspace service. A test gives it the documents of its workspace. */
+  let lintService: LintService;
   let httpPort: number;
   let authoringHome: string;
   let figuresRoot: string;
@@ -539,34 +536,34 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
           figuresDir: figuresRoot,
         },
         zkn: { linkFormat: "link|title" as const },
-        editor: { lint: { flowmark: { timeoutMs: flowmarkTimeoutMs } } },
+        editor: { lint: { flowmark: { timeoutMs: 60_000 } } },
       }),
     };
     const lintUserData = path.join(authoringHome, "lint-user-data");
     mkdirSync(lintUserData);
-    flowmarkTimeoutMs = 60_000;
-    lintDrains = 0;
-    documentLint = new DocumentLintProvider({
-      log: new LogProvider(),
-      config,
-      buffers: provider,
-      homeDirectory: authoringHome,
-      env: {},
-      userDataDirectory: lintUserData,
-      tikzFigures: authorTikzFigures(config.get().tikz, authoringHome, lintUserData),
-      onDrain: () => {
-        lintDrains += 1;
-      },
+    const lintConfig = getConfigTemplate("en-US");
+    lintConfig.export.cslLibrary = "";
+    lintConfig.app.openWorkspaces = [scratch];
+    lintConfig.editor.lint.flowmark.timeoutMs = 60_000;
+    lintService = await openLintService({
+      root: scratch,
+      home: authoringHome,
+      workspace: scratch,
+      userData: lintUserData,
+      config: lintConfig,
     });
-    await documentLint.boot();
+    const { client: lintClient } = lintService;
+    const onDisk = workspaceServiceOnDisk(() => openWorkspaces);
     agentHost = new (class {
       public get config() {
         return config;
       }
 
-      public readonly workspaceService = workspaceServiceOnDisk(() => openWorkspaces);
+      public readonly workspaceService: AgentApiHost["workspaceService"] = {
+        invoke: async (...request) =>
+          await (request[0] === "document-lint" ? lintClient : onDisk).invoke(...request),
+      };
       public readonly search = createSearch();
-      public readonly documentLint = documentLint;
       public readonly workspaceFsal = {
         // The workspace-entry routes create against the real filesystem, so a
         // test creates an entry and then reads it back rather than asserting a
@@ -614,7 +611,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     indexed = undefined;
     walk = walkWorkspace;
     await httpProvider.shutdown();
-    await documentLint.shutdown();
+    await lintService.close();
     await provider.shutdown();
     rmSync(scratch, { recursive: true, force: true });
     rmSync(authoringHome, { recursive: true, force: true });
@@ -997,7 +994,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
           }),
         },
         search: createSearch(),
-        documentLint,
         workspaceService: agentHost.workspaceService,
       },
       { homeDirectory: authoringHome, env: TOKEN_ENVIRONMENT },
@@ -1055,7 +1051,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
           }),
         },
         search: agentHost.search,
-        documentLint: agentHost.documentLint,
         workspaceService: agentHost.workspaceService,
       },
       { homeDirectory: authoringHome, env: AGENT_API_ENVIRONMENT },
@@ -2251,7 +2246,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
               }),
             },
             search: createSearch(),
-            documentLint,
             workspaceService: agentHost.workspaceService,
           },
           { homeDirectory: authoringHome, env },
@@ -3735,7 +3729,9 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     const closedPath = path.join(scratch, "lint-closed.md");
     const focusedId = await openFile(focusedPath, "$\\DefinitelyMissing$\n\nTODO\n");
     await openFile(otherOpenPath, "A clean open document.\n");
-    writeFileSync(closedPath, "???\n", "utf8");
+    await lintService.write("lint-closed.md", "???\n");
+    await lintService.index(focusedPath);
+    await lintService.index(otherOpenPath);
 
     const windowId = provider.windowKeys()[0];
     const leafId = provider.leafIds(windowId)[0];
@@ -3800,7 +3796,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     );
     assert.equal(workspace.status, 200, workspace.body);
     const workspacePayload = parseAs(workspace.body, "LintResponse");
-    // Every document was linted above, so the workspace reads them all from the cache.
+    // Every document was linted above, so the workspace reads all of the results.
     assert.deepEqual(workspacePayload.pending, []);
     assert.deepEqual(workspacePayload.failed, []);
     assert.equal(workspacePayload.queueStopped, undefined);
@@ -3834,19 +3830,11 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
 
   it("names each workspace document that Flowmark could not lint, with the kind of the failure", async function () {
     const unlintedPath = path.join(scratch, "lint-unlinted.md");
-    writeFileSync(unlintedPath, "???\n", "utf8");
     // No Flowmark process ends in this time.
-    flowmarkTimeoutMs = 1;
+    lintService.at.config.editor.lint.flowmark.timeoutMs = 1;
+    await lintService.write("lint-unlinted.md", "???\n");
+    await lintService.until(unlintedPath, ({ failure }) => failure !== undefined);
     const route = `/v1/lint?scope=workspace&workspaceId=${encodeURIComponent(scratch)}`;
-
-    // The first request puts the document into the queue of the linter.
-    const queued = await httpRequest("GET", route);
-    assert.equal(queued.status, 200, queued.body);
-    const deadline = Date.now() + 60_000;
-    while (lintDrains === 0) {
-      assert.ok(Date.now() < deadline, "the run of the document did not end");
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
 
     const workspaceFiles = parseAs(
       (
@@ -3888,6 +3876,8 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     writeFileSync(readablePath, "# Lattices\n", "utf8");
     writeFileSync(unreadablePath, "# Genera\n", "utf8");
     chmodSync(unreadablePath, 0o000);
+    await lintService.index(readablePath);
+    await lintService.index(unreadablePath);
     const route = `/v1/lint?scope=workspace&workspaceId=${encodeURIComponent(scratch)}`;
 
     const answered = await httpRequest("GET", route);
@@ -3955,7 +3945,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
             }),
           },
           search: createSearch(),
-          documentLint,
           workspaceService: agentHost.workspaceService,
         },
         { homeDirectory: authoringHome, env: TOKEN_ENVIRONMENT },

@@ -27,6 +27,7 @@ import type {
   DictionaryProviderBroadcast,
   DictionaryProviderIPCContract,
 } from "source/workspace-service/dictionary/ipc-contract";
+import type { DocumentLintIPCContract } from "source/workspace-service/document-lint/ipc-contract";
 import type { WorkspaceLinksIPCContract } from "source/workspace-service/links/ipc-contract";
 import type { SearchIPCContract } from "source/workspace-service/search/ipc-contract";
 import type { Stats, StatsProviderIPCContract } from "source/workspace-service/stats/ipc-contract";
@@ -37,6 +38,7 @@ import type { WorkspaceIndexIPCContract } from "source/workspace-service/workspa
 export interface ServiceInvokeContracts {
   "citeproc-provider": CitationsIPCContract;
   "dictionary-provider": DictionaryProviderIPCContract;
+  "document-lint": DocumentLintIPCContract;
   search: SearchIPCContract;
   "stats-provider": StatsProviderIPCContract;
   "tikz-figures": TikzFiguresIPCContract;
@@ -51,6 +53,11 @@ export interface ServiceEventContracts {
   /** The files that the citation engine needs and that did not load. */
   "citeproc-problems": [problems: CitationResourceProblem[]];
   "dictionary-provider": [message: DictionaryProviderBroadcast];
+  /**
+   * The results that editors show of these documents are outdated: ask again.
+   * Null after the author retried what failed: each editor asks again.
+   */
+  "document-lint-refresh": [paths: string[] | null];
   "stats-updated": [stats: Stats];
   /** These figures are not valid any longer: a view that shows one asks again. */
   "tikz-figures-invalidated": [keys: string[]];

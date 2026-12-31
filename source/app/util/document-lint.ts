@@ -1,32 +1,18 @@
-/** Main-process context producer + Flowmark lint adapter for API/workspace consumers. */
+/** The context of a Flowmark lint of one document, and the lint itself. */
 
 import path from "node:path";
 import { Text } from "@codemirror/state";
 import type { SourceLintDiagnostic } from "@common/util/source-lint-diagnostic";
 import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
-import type { FlowmarkWikilinkResolution } from "source/workspace-service/links/ipc-contract";
 import { lintMarkdownText } from "./flowmark-lint";
 import {
   buildFlowmarkLintContext,
-  type CheckTikzFigure,
-  type FlowmarkReferenceContext,
+  type FlowmarkLintContextSource,
+  type FlowmarkLintDocumentOptions,
 } from "./flowmark-lint-context";
 
-export interface DocumentLintSharedContext {
-  homeDirectory: string;
-  env: NodeJS.ProcessEnv;
-  macroSources: readonly string[];
-  /** The files that map retired macro names to their canonical macros. */
-  macroAliases: readonly string[];
-  checkTikzFigure: CheckTikzFigure;
+export interface DocumentLintSharedContext extends FlowmarkLintContextSource {
   /** `editor.lint.flowmark.timeoutMs` from the app config. */
-  flowmarkLintTimeoutMs: number;
-}
-
-export interface CreateDocumentLintContextOptions {
-  homeDirectory: string;
-  env: NodeJS.ProcessEnv;
-  checkTikzFigure: CheckTikzFigure;
   flowmarkLintTimeoutMs: number;
 }
 
@@ -49,17 +35,6 @@ export interface DocumentLintOutcome {
   complete: boolean;
   /** How the Flowmark process failed; absent for a complete outcome. */
   failure?: { kind: FlowmarkLintFailureKind; message: string };
-}
-
-/** Omitting `bibliographies` lets Flowmark use the document's own `bibliography` metadata. */
-export interface DocumentLintDocumentOptions {
-  bibliographies?: string[];
-  projectRoots?: string[];
-  references?: FlowmarkReferenceContext;
-  /** What each wikilink target of the text names. */
-  wikilinks?: Record<string, FlowmarkWikilinkResolution>;
-  /** Aborts when a newer version of the document replaces this one. */
-  signal?: AbortSignal;
 }
 
 // The document as a CodeMirror `Text`: a line lookup by number or by offset is
@@ -96,34 +71,42 @@ export function macroAliasPath(homeDirectory: string): string {
   return path.join(homeDirectory, ".pandoc", "styles", "shortcuts.json");
 }
 
-export async function createDocumentLintContext(
-  options: CreateDocumentLintContextOptions,
-): Promise<DocumentLintSharedContext> {
+/** The directory of the central TeX macros. */
+export function macroTreePath(homeDirectory: string): string {
+  return path.join(homeDirectory, ".pandoc", "styles", "macros");
+}
+
+export function mathJaxMacrosPath(homeDirectory: string): string {
+  return path.join(homeDirectory, ".pandoc", "templates", "css", "mathjax-macros.json");
+}
+
+export function createDocumentLintContext(options: {
+  homeDirectory: string;
+  env: NodeJS.ProcessEnv;
+  flowmarkLintTimeoutMs: number;
+}): DocumentLintSharedContext {
   return {
     ...options,
     macroAliases: [macroAliasPath(options.homeDirectory)],
-    macroSources: [
-      path.join(options.homeDirectory, ".pandoc", "styles", "macros"),
-      path.join(options.homeDirectory, ".pandoc", "templates", "css", "mathjax-macros.json"),
-    ],
+    macroSources: [macroTreePath(options.homeDirectory), mathJaxMacrosPath(options.homeDirectory)],
   };
 }
 
+/** An abort of `signal` stops the linter; the promise then rejects with the reason. */
 export async function lintDocumentText(
   text: string,
   documentPath: string,
   context: DocumentLintSharedContext,
-  options: DocumentLintDocumentOptions = {},
+  options: FlowmarkLintDocumentOptions & { signal?: AbortSignal } = {},
 ): Promise<DocumentLintOutcome> {
+  const { signal, ...document } = options;
   const diagnostics: DocumentLintDiagnostic[] = [];
-  const flowmarkContext = await buildFlowmarkLintContext(text, documentPath, context, options);
-  options.signal?.throwIfAborted();
-
   const flowmark = await lintMarkdownText(text, {
     command: "flowmark-lint",
     sourcePath: documentPath,
-    context: flowmarkContext,
+    context: buildFlowmarkLintContext(context, document),
     timeoutMs: context.flowmarkLintTimeoutMs,
+    signal,
   });
   const doc = Text.of(text.split("\n"));
   if (flowmark.ok) {

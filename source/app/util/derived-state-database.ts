@@ -45,6 +45,20 @@ const MIGRATIONS = [
     descriptor TEXT NOT NULL
   ) STRICT;
   `,
+  // The inputs of a lint result, one row each, in place of one digest of all
+  // of them: a changed input finds the results that were made with it.
+  `
+  ALTER TABLE lint_result DROP COLUMN inputs;
+
+  CREATE TABLE lint_input (
+    path TEXT NOT NULL REFERENCES lint_result (path) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (path, name)
+  ) STRICT, WITHOUT ROWID;
+
+  CREATE INDEX lint_input_name ON lint_input (name);
+  `,
 ];
 
 /**

@@ -3,10 +3,16 @@
  * of a linter that rejects: a real `EditorView` with the real lint extension.
  */
 
-import { type Diagnostic, forceLinting, forEachDiagnostic } from "@codemirror/lint";
+import {
+  type Diagnostic,
+  diagnosticCount,
+  forceLinting,
+  forEachDiagnostic,
+} from "@codemirror/lint";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { strict as assert } from "assert";
+import type { ExternalLintResult } from "source/common/diagnostics/external-linter";
 import {
   type ExternalLinterAdapter,
   externalDiagnosticToCodeMirror,
@@ -167,6 +173,70 @@ describe("an external linter that rejects", function () {
       linted.map((diagnostic) => [diagnostic.from, diagnostic.to, diagnostic.severity]),
       [[8, 11, "warning"]],
       "the result of the second run replaces the error",
+    );
+  });
+});
+
+describe("the run of an external linter for a text that the view leaves", function () {
+  let view: EditorView;
+  let signals: AbortSignal[];
+  let failures: string[];
+
+  /** A document whose lint ends only when its signal aborts. */
+  function editorState(doc: string): EditorState {
+    return EditorState.create({
+      doc,
+      extensions: externalLinterExtension({
+        provider: {
+          id: "waiting",
+          run: async ({ signal }) => {
+            signals.push(signal);
+            return await new Promise<ExternalLintResult>((_resolve, reject) => {
+              signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+            });
+          },
+        },
+        context: () => undefined,
+        onFailure: (_document, cause) => failures.push(cause),
+      }),
+    });
+  }
+
+  beforeEach(function () {
+    signals = [];
+    failures = [];
+    view = new EditorView({ parent: document.body, state: editorState("First text.") });
+    forceLinting(view);
+  });
+
+  afterEach(function () {
+    view.destroy();
+  });
+
+  it("ends at an edit, which is no failure", async function () {
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0].aborted, false);
+
+    view.dispatch({ changes: { from: 0, insert: "New " } });
+    assert.equal(signals[0].aborted, true, "the lint of the old text ends");
+    forceLinting(view);
+    assert.equal(signals.length, 2);
+    assert.equal(signals[1].aborted, false, "the lint of the new text runs");
+
+    // The rejection of the ended run settles before this timer.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(failures, []);
+    assert.equal(diagnosticCount(view.state), 0);
+  });
+
+  it("goes on when the pane shows another document", function () {
+    view.setState(editorState("The text of another document."));
+    forceLinting(view);
+    view.dispatch({ changes: { from: 0, insert: "New " } });
+    assert.deepEqual(
+      signals.map((signal) => signal.aborted),
+      [false, true],
+      "the edit ends the lint of its own document only",
     );
   });
 });

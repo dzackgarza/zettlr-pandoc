@@ -62,20 +62,20 @@
       </button>
     </div>
     <p
-      v-else-if="answer === null"
+      v-else-if="!loaded"
       class="problems-state"
     >
       Loading problems…
     </p>
     <template v-else>
       <div
-        v-if="answer.queueStopped !== null"
+        v-if="queueStopped !== null"
         class="problems-not-run"
         role="alert"
         data-problems-stopped
       >
         <strong>The documents are not linted</strong>
-        <p>{{ answer.queueStopped }}</p>
+        <p>{{ queueStopped }}</p>
         <button
           type="button"
           data-problems-retry
@@ -167,12 +167,12 @@
         </details>
       </div>
       <details
-        v-if="answer.failed.length"
+        v-if="failed.length"
         open
         class="problems-group"
         data-problems-failed
       >
-        <summary>{{ answer.failed.length }} not linted</summary>
+        <summary>{{ failed.length }} not linted</summary>
         <div class="problems-not-run">
           <button
             type="button"
@@ -183,7 +183,7 @@
           </button>
         </div>
         <div
-          v-for="document in answer.failed"
+          v-for="document in failed"
           :key="document.path"
           class="problems-finding"
         >
@@ -199,19 +199,19 @@
         </div>
       </details>
       <details
-        v-if="answer.pendingPaths.length"
+        v-if="pending.length"
         open
         class="problems-group"
         data-problems-pending
       >
-        <summary>{{ answer.pendingPaths.length }} pending</summary>
+        <summary>{{ pending.length }} pending</summary>
         <div
-          v-for="path in answer.pendingPaths"
-          :key="path"
+          v-for="document in pending"
+          :key="document.path"
           class="problems-state"
-          :title="path"
+          :title="document.path"
         >
-          {{ pathBasename(path) }}
+          {{ document.name }}
         </div>
       </details>
     </template>
@@ -219,18 +219,22 @@
 </template>
 
 <script setup lang="ts">
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
-import { remoteErrorMessage } from "@common/util/ipc-rejection";
+import { askWorkspaceService } from "@common/workspace-connection/workspace-service-client";
 import type {
   ProblemDocument,
   ProblemFinding,
   ProblemScope,
   ProblemSeverity,
-  WorkspaceProblems,
 } from "@dts/common/problems";
-import { innermostRoot, pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import type { ServiceResponse } from "@dts/workspace-service/contract";
+import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useDocumentTreeStore, useWorkspaceStore } from "source/pinia";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowReactive, watch } from "vue";
+
+type Changes = ServiceResponse<"document-lint", "workspace-problems">;
+type Row = Changes["rows"][number];
 
 const emit = defineEmits<{
   (event: "navigate", target: { path: string; from: number; to: number }): void;
@@ -242,7 +246,12 @@ const documentTreeStore = useDocumentTreeStore();
 const scope = ref<ProblemScope>("workspace");
 const minimumSeverity = ref<ProblemSeverity>("info");
 const grouping = ref<"document" | "rule">("document");
-const answer = ref<WorkspaceProblems | null>(null);
+/** Each Markdown document of the open workspaces, by path. */
+const rows = shallowReactive(new Map<string, Row>());
+/** False until the first answer of the workspace service. */
+const loaded = ref(false);
+/** Why the workspace is not linted; null while it is. */
+const queueStopped = ref<string | null>(null);
 /** Why the last request for the problems gave none; empty after an answer. */
 const notLoaded = ref("");
 /** Why the last fix of the author was not applied. */
@@ -256,24 +265,39 @@ const workspacePath = computed(() => {
   return (activePath === undefined ? undefined : innermostRoot(activePath, roots)) ?? roots[0];
 });
 
+const rowsInScope = computed(() => {
+  const root = workspacePath.value;
+  return [...rows.values()]
+    .filter(
+      ({ path }) =>
+        scope.value === "all" || (root !== undefined && innermostRoot(path, [root]) !== undefined),
+    )
+    .sort((a, b) => a.path.localeCompare(b.path));
+});
+const documents = computed(() =>
+  rowsInScope.value.flatMap(({ document }) => (document === null ? [] : [document])),
+);
+/** The documents whose present text has no result, each with the cause. */
+const failed = computed(() => rowsInScope.value.filter(({ cause }) => cause !== null));
+/** The documents that wait for their first result. */
+const pending = computed(() =>
+  rowsInScope.value.filter(({ document, cause }) => document === null && cause === null),
+);
+
 const weight: Record<ProblemSeverity, number> = { info: 0, warning: 1, error: 2 };
 function filtered(findings: ProblemFinding[]): ProblemFinding[] {
   return findings.filter((finding) => weight[finding.severity] >= weight[minimumSeverity.value]);
 }
 const visibleDocuments = computed(() =>
-  (answer.value?.documents ?? []).filter((document) => filtered(document.diagnostics).length > 0),
-);
-const visibleFindings = computed(() =>
-  visibleDocuments.value.flatMap((document) => filtered(document.diagnostics)),
+  documents.value.filter((document) => filtered(document.diagnostics).length > 0),
 );
 /** A workspace with a document that was not linted is not without problems. */
 const nothingToReport = computed(
   () =>
-    answer.value !== null &&
-    visibleFindings.value.length === 0 &&
-    answer.value.pendingPaths.length === 0 &&
-    answer.value.failed.length === 0 &&
-    answer.value.queueStopped === null,
+    visibleDocuments.value.length === 0 &&
+    pending.value.length === 0 &&
+    failed.value.length === 0 &&
+    queueStopped.value === null,
 );
 const ruleGroups = computed(() => {
   const groups = new Map<string, { document: ProblemDocument; finding: ProblemFinding }[]>();
@@ -288,42 +312,75 @@ const ruleGroups = computed(() => {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([rule, findings]) => ({ rule, findings }));
 });
+const count = computed(() =>
+  documents.value.reduce((total, document) => total + document.diagnostics.length, 0),
+);
 
-async function refresh(): Promise<void> {
-  await ipcRenderer
-    .invoke("application", {
-      command: "list-workspace-lint",
-      payload: { scope: scope.value, workspacePath: workspacePath.value },
-    })
-    .then(
-      (result) => {
-        notLoaded.value = "";
-        answer.value = result;
-        emit(
-          "count",
-          result.documents.reduce((total, document) => total + document.diagnostics.length, 0),
-        );
-      },
-      (failure: Error) => {
-        // The lint results of the main process have no reader until the
-        // author starts the lint again, so the view shows the cause in place.
-        notLoaded.value = remoteErrorMessage(failure);
-        reportError("Could not read the problems of the workspace", failure);
-      },
-    );
+function take(changes: Changes): void {
+  if (changes.reset) {
+    rows.clear();
+  }
+  for (const path of changes.removed) {
+    rows.delete(path);
+  }
+  for (const row of changes.rows) {
+    rows.set(row.path, row);
+  }
+  queueStopped.value = changes.queueStopped;
+  notLoaded.value = "";
+  loaded.value = true;
+}
+
+let following = new AbortController();
+
+/**
+ * Shows the problems of the workspace, and from then on each change of them.
+ * The service holds a request until a document has another result, and its
+ * answer has only the documents that changed.
+ */
+async function follow(): Promise<void> {
+  following.abort();
+  following = new AbortController();
+  const { signal } = following;
+  let cursor: string | null = null;
+  try {
+    for (;;) {
+      const changes: Changes = await askWorkspaceService(
+        workspaceService,
+        "document-lint",
+        { command: "workspace-problems", payload: { cursor } },
+        signal,
+      );
+      take(changes);
+      ({ cursor } = changes);
+    }
+  } catch (failure) {
+    if (!signal.aborted) {
+      showNotLoaded("Could not read the problems of the workspace", failure);
+    }
+  }
+}
+
+/** The service has no lint results until the author starts the lint again. */
+function showNotLoaded(message: string, failure: unknown): void {
+  notLoaded.value = failure instanceof Error ? failure.message : String(failure);
+  reportError(message, failure);
 }
 
 async function refreshForAuthor(): Promise<void> {
   fixRefused.value = "";
-  await refresh();
+  await follow();
 }
 
 /** The author starts again each lint that gave no result. */
 async function retry(): Promise<void> {
-  // The window shows the failure of this command (`command-failed`).
-  await ipcRenderer
-    .invoke("application", { command: "retry-workspace-lint" })
-    .then(refresh, (failure: Error) => reportError("Could not start the lint again", failure));
+  try {
+    await askWorkspaceService(workspaceService, "document-lint", { command: "retry" });
+  } catch (failure) {
+    showNotLoaded("Could not start the lint again", failure);
+    return;
+  }
+  await follow();
 }
 
 async function applyFix(document: ProblemDocument, finding: ProblemFinding): Promise<void> {
@@ -344,28 +401,22 @@ async function applyFix(document: ProblemDocument, finding: ProblemFinding): Pro
       },
     })
     .then(
-      async (result) => {
+      (result) => {
         if (result.status === "conflict") {
           fixRefused.value = `${document.name} changed after its lint, so the fix was not applied.`;
         }
-        await refresh();
       },
       (failure: Error) => reportError("Could not apply the fix", failure),
     );
 }
 
-watch([scope, workspacePath], () => {
-  void refresh();
-});
-function onLintChanged(): void {
-  void refresh();
-}
-let stopLintChanged: (() => void) | undefined;
+watch(count, (total) => emit("count", total));
 onMounted(() => {
-  stopLintChanged = ipcRenderer.on("document-lint-changed", onLintChanged);
-  void refresh();
+  void follow();
 });
-onUnmounted(() => stopLintChanged?.());
+onUnmounted(() => {
+  following.abort();
+});
 </script>
 
 <style lang="less" scoped>

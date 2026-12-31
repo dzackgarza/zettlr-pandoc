@@ -42,7 +42,6 @@ import {
   parseAgentApiDiscovery,
 } from "source/app/service-providers/agent-api/discovery-file";
 import AgentHTTPProvider from "source/app/service-providers/agent-api/http-server";
-import DocumentLintProvider from "source/app/service-providers/document-lint";
 import DocumentManager from "source/app/service-providers/documents";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
 import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
@@ -51,7 +50,6 @@ import { SearchProvider } from "source/app/service-providers/search";
 import { assertDeclaredResponse, parseAs } from "./agent-api-contract";
 import { workspaceServiceOnDisk } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
-import { authorTikzFigures } from "./lint-tikz-figures";
 import { removeStoredState, writeUnreadableStateFile } from "./stored-collaboration-state";
 import { listDirectoryFromDisk, workspaceServiceDouble } from "./workspace-service-double";
 
@@ -291,15 +289,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
       config,
       workspaceService: workspaceServiceOnDisk(() => openWorkspaces),
       search: createSearch(),
-      documentLint: new DocumentLintProvider({
-        log: new LogProvider(),
-        config,
-        buffers: provider,
-        homeDirectory: scratch,
-        env: {},
-        userDataDirectory: scratch,
-        tikzFigures: authorTikzFigures(config.get().tikz, scratch, scratch),
-      }),
     };
     httpProvider = new AgentHTTPProvider(new LogProvider(), provider, agentHost, {
       homeDirectory: scratch,

@@ -16,7 +16,8 @@
  * END HEADER
  */
 
-import { TikzFigures } from "@dzack/tikz-render/figure-owner";
+import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import { type TikzFigureCall, TikzFigures } from "@dzack/tikz-render/figure-owner";
 import type PQueue from "p-queue";
 import { resolveTikzRenderConfig } from "source/app/util/resolve-tikz-render-config";
 import type { MainProcess } from "../main-process";
@@ -24,9 +25,11 @@ import { enqueueProcess, PROCESS_PRIORITY } from "../process-queue";
 import type { ServiceConfig } from "../service-config";
 import type { ServiceProvider } from "../service-provider";
 import type { ServiceRegistry } from "../service-registry";
+import type { TikzCheckResult } from "./ipc-contract";
 
 export class TikzFigureService implements ServiceProvider {
   private readonly figures: TikzFigures;
+  private readonly templateListeners: Array<() => void> = [];
 
   constructor(
     private readonly _main: MainProcess,
@@ -44,6 +47,11 @@ export class TikzFigureService implements ServiceProvider {
       invalidated: (keys) => {
         this._service.broadcast("tikz-figures-invalidated", keys);
       },
+      contextReplaced: () => {
+        for (const listener of this.templateListeners) {
+          listener();
+        }
+      },
       report: (error) => {
         this._main.error(`[TikZ] ${error.message}`, error);
       },
@@ -52,10 +60,21 @@ export class TikzFigureService implements ServiceProvider {
     this._service.handle("tikz-figures", {
       figure: async ({ payload }, { signal }) =>
         await this.figures.figure(payload, { priority: PROCESS_PRIORITY.visible, signal }),
-      check: async ({ payload }, { signal }) =>
-        await this.figures.check(payload, { priority: PROCESS_PRIORITY.workspace, signal }),
-      "template-hash": async () => await this.figures.templateHash(),
     });
+  }
+
+  /** The outcome of the compile, for the lint of a document. */
+  async check(request: TikzRenderRequest, call: TikzFigureCall): Promise<TikzCheckResult> {
+    return await this.figures.check(request, call);
+  }
+
+  /** The digest of the template of the figures with the local files that it reads. */
+  async templateHash(): Promise<string> {
+    return await this.figures.templateHash();
+  }
+
+  onTemplateChanged(listener: () => void): void {
+    this.templateListeners.push(listener);
   }
 
   async boot(): Promise<void> {

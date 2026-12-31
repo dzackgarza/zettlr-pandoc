@@ -1,9 +1,6 @@
 import isErrnoException from "@common/util/is-errno-exception";
 import isFile from "@common/util/is-file";
-import {
-  type MathJaxMacro,
-  parseMathJaxMacros,
-} from "@dzack/tikz-render/mathjax-config";
+import { type MathJaxMacro, parseMathJaxMacros } from "@dzack/tikz-render/mathjax-config";
 import { texCommandDeclarationEntries } from "@dzack/tikz-render/tex-command-declarations";
 import { type Dirent, promises as fs } from "fs";
 import path from "path";
@@ -48,7 +45,6 @@ export function canonicalMathJaxMacrosPath(homeDirectory: string): string {
   return path.join(homeDirectory, ".pandoc", "templates", "css", MATHJAX_MACROS_FILENAME);
 }
 
-
 async function loadGeneratedProjection<T>(
   filePath: string,
   what: string,
@@ -85,7 +81,6 @@ export async function loadCanonicalMathJaxMacros(
     parseMathJaxMacros,
   );
 }
-
 
 export interface CanonicalTexMacroCommands {
   commands: string[];
