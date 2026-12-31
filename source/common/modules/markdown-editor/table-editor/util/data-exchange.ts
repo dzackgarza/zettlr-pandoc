@@ -14,7 +14,7 @@
  * END HEADER
  */
 
-import { Annotation, Transaction } from "@codemirror/state";
+import { Annotation, EditorSelection, type SelectionRange, Transaction } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
 
 /**
@@ -27,21 +27,79 @@ export const syncAnnotation = Annotation.define<boolean>();
 /** The sync marker plus the user event that a synced transaction carries over. */
 type SyncAnnotations = Array<Annotation<boolean> | Annotation<string>>;
 
+/** A transaction with this annotation comes from the other one of the two views. */
+function isSynced(tr: Transaction): boolean {
+  return tr.annotation(syncAnnotation) !== undefined;
+}
+
+function syncAnnotations(tr: Transaction): SyncAnnotations {
+  const annotations: SyncAnnotations = [syncAnnotation.of(true)];
+  const userEvent = tr.annotation(Transaction.userEvent);
+  if (userEvent !== undefined) {
+    annotations.push(Transaction.userEvent.of(userEvent));
+  }
+  return annotations;
+}
+
+/**
+ * The selection for the other one of the two views. The column that a vertical
+ * movement keeps is a distance in one view, so it stays behind.
+ */
+function withoutColumn(range: SelectionRange): SelectionRange {
+  return range.empty
+    ? EditorSelection.cursor(range.head, range.assoc)
+    : EditorSelection.range(range.anchor, range.head);
+}
+
+/**
+ * The selection of a cell editor for a selection of the document. The cell
+ * editor holds no range outside of its cell: a document with such a range gives
+ * it the main range alone.
+ *
+ * @param   {EditorSelection}   selection  The selection of the main view
+ * @param   {[number, number]}  cell       The range of the cell
+ *
+ * @return  {EditorSelection|undefined}    The selection, or undefined if the
+ *                                         caret is not in the cell
+ */
+export function selectionInCell(
+  selection: EditorSelection,
+  [from, to]: [number, number],
+): EditorSelection | undefined {
+  const inside = (range: SelectionRange): boolean => range.from >= from && range.to <= to;
+  if (!inside(selection.main)) {
+    return undefined;
+  }
+  return selection.ranges.every(inside)
+    ? EditorSelection.create(selection.ranges.map(withoutColumn), selection.mainIndex)
+    : EditorSelection.create([withoutColumn(selection.main)]);
+}
+
+/**
+ * Takes the transactions of a cell editor to the document. The caret of the
+ * document is the caret of the cell, so that a command of the document acts
+ * where the author is.
+ */
 export function dispatchFromSubview(
   mainView: EditorView,
 ): (tr: Transaction, subview: EditorView) => void {
   return (tr: Transaction, subview: EditorView) => {
     subview.update([tr]);
-    if (tr.annotation(syncAnnotation) === undefined && (tr.docChanged || tr.effects.length > 0)) {
-      const annotations: SyncAnnotations = [syncAnnotation.of(true)];
-      const userEvent = tr.annotation(Transaction.userEvent);
-      if (userEvent !== undefined) {
-        annotations.push(Transaction.userEvent.of(userEvent));
-      }
+    if (isSynced(tr)) {
+      return;
+    }
+    const annotations = syncAnnotations(tr);
+    if (tr.docChanged || tr.effects.length > 0) {
       // The TransactionSpecs will be merged, with
       // the new annotations being appended to the
       // end of the existing annotations list
       mainView.dispatch(tr, { annotations });
+    } else if (tr.selection !== undefined) {
+      const { ranges, mainIndex } = tr.selection;
+      mainView.dispatch({
+        selection: EditorSelection.create(ranges.map(withoutColumn), mainIndex),
+        annotations,
+      });
     }
   };
 }
@@ -50,23 +108,33 @@ export function dispatchFromSubview(
  * This function takes a transaction coming from the main EditorView (i.e., the
  * document itself), and applies that transaction to a subview (i.e., an
  * EditorView that only handles editing a single table cell). It does not apply
- * transactions marked as syncAnnotation (because those originate from the
- * subview and thus cannot be applied again), or which neither change nor add
- * effects to the document (effects are only relevant to the main editor).
+ * transactions marked as syncAnnotation, because those originate from the
+ * subview and thus cannot be applied again.
  *
- * @param  {EditorView}   subview  The subview to have the transaction applied to
- * @param  {Transaction}  tr       The transaction from the main view
+ * @param  {EditorView}        subview    The subview to have the transaction applied to
+ * @param  {[number, number]}  cellRange  The range of its cell before the transaction
+ * @param  {Transaction}       tr         The transaction from the main view
  */
-export function maybeDispatchToSubview(subview: EditorView, tr: Transaction): void {
-  if (tr.annotation(syncAnnotation) === undefined && (tr.docChanged || tr.effects.length > 0)) {
-    const annotations: SyncAnnotations = [syncAnnotation.of(true)];
-    const userEvent = tr.annotation(Transaction.userEvent);
-    if (userEvent !== undefined) {
-      annotations.push(Transaction.userEvent.of(userEvent));
-    }
-    // The TransactionSpecs will be merged, with
-    // the new annotations being appended to the
-    // end of the existing annotations list
-    subview.dispatch(tr, { annotations });
+export function maybeDispatchToSubview(
+  subview: EditorView,
+  cellRange: [number, number],
+  tr: Transaction,
+): void {
+  if (isSynced(tr)) {
+    return;
+  }
+  const selection =
+    tr.selection &&
+    selectionInCell(tr.selection, [
+      tr.changes.mapPos(cellRange[0], -1),
+      tr.changes.mapPos(cellRange[1], 1),
+    ]);
+  if (tr.docChanged || tr.effects.length > 0 || selection !== undefined) {
+    subview.dispatch({
+      changes: tr.changes,
+      effects: tr.effects,
+      selection,
+      annotations: syncAnnotations(tr),
+    });
   }
 }

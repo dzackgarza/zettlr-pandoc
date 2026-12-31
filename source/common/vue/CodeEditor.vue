@@ -23,7 +23,7 @@
 
 // import { trans } from '@common/i18n-renderer'
 
-import { autocompletion, closeBrackets } from "@codemirror/autocomplete";
+import { autocompletion } from "@codemirror/autocomplete";
 import { css } from "@codemirror/lang-css";
 import { json } from "@codemirror/lang-json";
 import { yaml } from "@codemirror/lang-yaml";
@@ -43,6 +43,7 @@ import {
   yamlDiagnosticProvider,
 } from "@common/diagnostics/providers/structured-data";
 import { externalLinterExtension } from "@common/modules/markdown-editor/diagnostics/external-linter-adapter";
+import { insertedBrackets } from "@common/modules/markdown-editor/plugins/inserted-brackets";
 import { pressBesideText } from "@common/modules/markdown-editor/plugins/press-beside-text";
 import { documentSearch } from "@common/modules/markdown-editor/search-panel";
 import { showStatusbarEffect, statusbar } from "@common/modules/markdown-editor/statusbar";
@@ -122,7 +123,7 @@ function getExtensions(mode: SupportedLanguage): Extension[] {
     }),
     lintGutter(),
     lineNumbers(),
-    closeBrackets(),
+    insertedBrackets(),
     bracketMatching(),
     indentOnInput(),
     autocompletion(),

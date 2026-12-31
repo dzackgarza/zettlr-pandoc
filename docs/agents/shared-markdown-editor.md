@@ -65,6 +65,32 @@ completion calls `acceptFocusedCompletion`, `moveInCompletions` or
 `askForCompletions`. Escape stays in the table too, so the Tab after it moves to
 the next cell. Proof: `test/editor-table-completion-keys.spec.ts`.
 
+**A table that is being typed shows its source** until the caret leaves it
+(`typedTable` in `table-editor/widget.ts`), so the second row does not turn into
+cells under the caret. A caret of the document beside a cell of a rendered table
+goes into that cell, and a command that rewrites a table puts it back in its cell
+(`caretInCell`, `dispatchWithCaretInCell`). Proof:
+`test/editor-table-typing.spec.ts`.
+
+**The editor of a table cell keeps only the keys that act on its text.** The
+document runs every other key, as the document of a ProseMirror editor does for a
+CodeMirror editor inside it. `tableEditorKeymap` lists the commands of the text;
+an arrow key at the edge of a cell goes to the next cell or out of the table, and
+a command on whole lines does nothing, as a line is a row of the table. Each
+selection goes both ways between the two editors
+(`table-editor/util/data-exchange.ts`), so a command of the document starts at
+the caret of the cell. Give a new command to `mainEditorKeybindings`, and to
+`commandsOfCell` only when it edits or moves in the text. Proof:
+`test/editor-table-cell-keys.spec.ts`.
+
+**The bracket that the editor inserts is a guess**
+(`insertedBrackets()` in `plugins/inserted-brackets.ts`, around `closeBrackets`
+of CodeMirror). It is remembered until the caret leaves the pair, on whatever
+line, and what the author then types takes its place: the same bracket, the other
+bracket of a half-open interval, or what follows `\right`. `\[`, `\(` and `\{`
+close with `\]`, `\)` and `\}`. Use `insertedBrackets()`, not `closeBrackets()`.
+Proof: `test/editor-inserted-brackets.spec.ts`.
+
 **The search of a document** is `documentSearch()`
 (`source/common/modules/markdown-editor/search-panel.ts`), for the main
 editor and for each code editor of the settings and the assets. It is

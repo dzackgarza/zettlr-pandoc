@@ -18,6 +18,7 @@ import { type ChangeSpec, EditorSelection, type TransactionSpec } from "@codemir
 import type { EditorView } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import {
+  dispatchWithCaretInCell,
   findColumnIndexByRange,
   getDelimiterLineCellOffsets,
   mapSelectionsWithTables,
@@ -220,7 +221,7 @@ export function alignTables(target: EditorView, pos?: number): boolean {
   });
 
   if (tr.length > 0) {
-    target.dispatch(...tr);
+    dispatchWithCaretInCell(target, tr);
     return true;
   } else {
     return false;

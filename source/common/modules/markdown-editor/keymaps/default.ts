@@ -147,8 +147,10 @@ import { zapGremlins } from "../commands/transforms/zap-gremlins";
 import { nextProblem, previousProblem } from "../diagnostics/problems-panel";
 import { followLinkAtCursor } from "../plugins/click-listeners";
 import { requestFormatDocument } from "../plugins/format-document-effect";
+import { deleteInsertedDelimiter, openLineInDelimiter } from "../plugins/inserted-brackets";
 import { expandQuickTexOnSpace } from "../quicktex";
 import { openReplacePanel } from "../search-panel";
+import { moveCaretAcrossRows } from "../table-editor/commands/caret";
 import {
   addColAfter,
   addColBefore,
@@ -170,6 +172,14 @@ import { configField, type EditorConfiguration } from "../util/configuration";
 import { copyAsHTML, pasteAsPlain } from "../util/copy-paste-cut";
 import { navigateHistoryBack, navigateHistoryForward } from "../util/reference-navigation";
 import { type CustomEditorShortcut, type EditorShortcutName, getCustomShortcut } from "./shortcuts";
+
+export const caretToRowAbove = moveCaretAcrossRows(false);
+export const caretToRowBelow = moveCaretAcrossRows(true);
+
+export const pasteAsPlainText: Command = (view) => {
+  pasteAsPlain(view);
+  return true;
+};
 
 /**
  * Returns the main editor keybindings, taking into account any custom editor
@@ -227,6 +237,7 @@ export function mainEditorKeybindings(
 
     // Enter
     { key: "Enter", run: acceptCompletionWithEnter },
+    { key: "Enter", run: openLineInDelimiter },
     { key: "Enter", run: handleAutocorrectEnter },
     { key: "Enter", run: moveNextRow },
     { key: "Enter", run: insertNewlineContinueMarkup },
@@ -239,6 +250,7 @@ export function mainEditorKeybindings(
     { key: "Backspace", run: selectFootnoteBeforeDelete },
     { key: "Backspace", run: handleBackspace },
     { key: "Backspace", run: deleteMarkupBackward },
+    { key: "Backspace", run: deleteInsertedDelimiter },
     { key: "Backspace", run: deleteBracketPair },
     { key: "Backspace", run: deleteCharBackward },
     { key: "Shift-Backspace", run: deleteCharBackward },
@@ -261,6 +273,7 @@ export function mainEditorKeybindings(
 
     // Arrow Up
     { key: "ArrowUp", run: moveInCompletions(false) },
+    { key: "ArrowUp", run: caretToRowAbove },
     { key: "ArrowUp", run: cursorLineUp, preventDefault: true },
     { key: sc("table-swap-prev-row"), run: swapPrevRow },
     { key: "Alt-ArrowUp", run: customMoveLineUp },
@@ -303,6 +316,7 @@ export function mainEditorKeybindings(
 
     // Arrow Down
     { key: "ArrowDown", run: moveInCompletions(true) },
+    { key: "ArrowDown", run: caretToRowBelow },
     { key: "ArrowDown", run: cursorLineDown, preventDefault: true },
     { key: sc("table-swap-next-row"), run: swapNextRow },
     { key: "Alt-ArrowDown", run: customMoveLineDown },
@@ -361,13 +375,7 @@ export function mainEditorKeybindings(
     // Some keybindings that should work even in case of conflicts
     { key: "Space", run: expandQuickTexOnSpace },
     { key: "Space", run: handleAutocorrectSpace },
-    {
-      key: sc("edit-paste-as-plain"),
-      run: (view) => {
-        pasteAsPlain(view);
-        return true;
-      },
-    },
+    { key: sc("edit-paste-as-plain"), run: pasteAsPlainText },
     {
       key: sc("edit-copy-as-html"),
       run: (view) => {
@@ -475,6 +483,8 @@ export function mainEditorKeybindings(
     { mac: "Ctrl-b", run: cursorCharLeft, shift: selectCharLeft, preventDefault: true },
     { mac: "Ctrl-f", run: cursorCharRight, shift: selectCharRight },
 
+    { mac: "Ctrl-p", run: caretToRowAbove },
+    { mac: "Ctrl-n", run: caretToRowBelow },
     { mac: "Ctrl-p", run: cursorLineUp, shift: selectLineUp },
     { mac: "Ctrl-n", run: cursorLineDown, shift: selectLineDown },
 

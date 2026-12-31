@@ -7,45 +7,102 @@
  * Maintainer:      Hendrik Erz
  * License:         GNU GPL v3
  *
- * Description:     This is the primary keymap for the TableEditor. It is
- *                  collocated with the other keymaps because it needs to
- *                  correspond to the `markdownKeymap`, and so it makes sense to
- *                  keep it here, and merely keep in mind that it heavily
- *                  relates to the TableEditor component.
+ * Description:     The keys of the editor of a table cell. That editor is nested
+ *                  in the editor of the document, so it follows the rule of
+ *                  ProseMirror for a CodeMirror editor inside its document
+ *                  (https://prosemirror.net/examples/codemirror/): the inner
+ *                  editor handles the keys that move in its own text and
+ *                  delete from it, an arrow key at an edge of that text takes
+ *                  the caret out of it, and every other key belongs to the
+ *                  document.
  *
  * END HEADER
  */
 
-import { acceptCompletion, closeCompletion } from "@codemirror/autocomplete";
-import { redo, undo } from "@codemirror/commands";
+import { deleteBracketPair } from "@codemirror/autocomplete";
+import {
+  copyLineDown,
+  copyLineUp,
+  cursorCharLeft,
+  cursorCharRight,
+  cursorGroupLeft,
+  cursorGroupRight,
+  cursorLineBoundaryBackward,
+  cursorLineBoundaryForward,
+  cursorLineBoundaryLeft,
+  cursorLineBoundaryRight,
+  cursorLineDown,
+  cursorLineEnd,
+  cursorLineStart,
+  cursorLineUp,
+  cursorMatchingBracket,
+  cursorSyntaxLeft,
+  cursorSyntaxRight,
+  deleteCharBackward,
+  deleteCharForward,
+  deleteGroupBackward,
+  deleteGroupForward,
+  deleteLine,
+  deleteLineBoundaryBackward,
+  deleteLineBoundaryForward,
+  deleteToLineEnd,
+  indentLess,
+  indentMore,
+  indentSelection,
+  insertBlankLine,
+  insertNewlineAndIndent,
+  moveLineDown,
+  moveLineUp,
+  selectAll,
+  selectCharLeft,
+  selectCharRight,
+  selectGroupLeft,
+  selectGroupRight,
+  selectLine,
+  selectLineBoundaryBackward,
+  selectLineBoundaryForward,
+  selectLineBoundaryLeft,
+  selectLineBoundaryRight,
+  selectLineDown,
+  selectLineEnd,
+  selectLineStart,
+  selectLineUp,
+  selectParentSyntax,
+  selectSyntaxLeft,
+  selectSyntaxRight,
+  splitLine,
+  toggleComment,
+  transposeChars,
+} from "@codemirror/commands";
+import { deleteMarkupBackward, insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
 import { type Extension } from "@codemirror/state";
-import { type EditorView, keymap } from "@codemirror/view";
 import {
-  acceptFocusedCompletion,
-  askForCompletions,
-  moveInCompletions,
-} from "../autocomplete/completion-focus";
+  type Command,
+  Direction,
+  EditorView,
+  type KeyBinding,
+  keymap,
+  runScopeHandlers,
+} from "@codemirror/view";
+import { handleAutocorrectEnter, handleBackspace } from "../commands/autocorrect";
+import { selectFootnoteBeforeDelete } from "../commands/footnotes";
 import {
-  addColAfter,
-  addColBefore,
-  moveNextCell,
-  movePrevCell,
-  swapNextCol,
-  swapPrevCol,
-} from "../table-editor/commands/columns";
-import {
-  addRowAfter,
-  addRowBefore,
-  moveNextRow,
-  movePrevRow,
-  swapNextRow,
-  swapPrevRow,
-} from "../table-editor/commands/rows";
-import { setAlignment } from "../table-editor/commands/tables";
+  customMoveLineDown,
+  customMoveLineUp,
+  maybeIndentList,
+  maybeUnindentList,
+} from "../commands/lists";
+import { applyTaskList, insertTabOrSpace } from "../commands/markdown";
+import { moveCaretAcrossCells, moveCaretAcrossRows } from "../table-editor/commands/caret";
 import { hiddenSpanField } from "../table-editor/subview";
 import { configField } from "../util/configuration";
-import { zettlrKeymap } from ".";
-import { type CustomEditorShortcut, type EditorShortcutName, getCustomShortcut } from "./shortcuts";
+import {
+  caretToRowAbove,
+  caretToRowBelow,
+  mainEditorKeybindings,
+  pasteAsPlainText,
+} from "./default";
+import { type CustomEditorShortcut } from "./shortcuts";
 
 /**
  * This command can be used to override the default selectAll functionality.
@@ -62,15 +119,155 @@ export function selectAllCommand(view: EditorView): boolean {
   return true;
 }
 
+/** A command of a cell editor that can also move the caret of the document. */
+type CellCommand = (cell: EditorView, document: EditorView) => boolean;
+
 /**
- * This is the table editor keymap that will be assigned to the subviews created
- * as soon as a user edits a cell. NOTE: This keymap already includes the
- * primary Zettlr keymap so that all keybindings remain consistent. NOTE further
- * that this keymap -- unlike the Zettlr one -- is not updated whenever the
- * shortcuts change. This should not be a problem as the table cell cannot be
- * focused when the user changes a key binding, and it will take in the correct
- * keybindings as soon as the user re-focuses the cell (and the subview gets
- * recreated).
+ * Moves in the text of a cell, and from the edge of that text to the cell beside
+ * it.
+ *
+ * @param   {Command}   move   The movement in the text
+ * @param   {boolean}   right  Whether the caret goes to the right
+ */
+function acrossCells(move: Command, right: boolean): CellCommand {
+  return (cell, document) => {
+    const { main, ranges } = cell.state.selection;
+    const forward = right === (cell.textDirectionAt(main.head) === Direction.LTR);
+    const edge = cell.state.field(hiddenSpanField).cellRange[forward ? 1 : 0];
+    return ranges.length === 1 && main.empty && main.head === edge
+      ? moveCaretAcrossCells(document, forward)
+      : move(cell);
+  };
+}
+
+/**
+ * Moves between the lines that the text of a cell wraps to, and from the first
+ * or last one to the cell above or below.
+ *
+ * @param   {Command}   move     The movement in the text
+ * @param   {boolean}   forward  Whether the caret goes down
+ */
+function acrossRows(move: Command, forward: boolean): CellCommand {
+  return (cell, document) => {
+    const { main, ranges } = cell.state.selection;
+    const [from, to] = cell.state.field(hiddenSpanField).cellRange;
+    if (ranges.length > 1 || !main.empty) {
+      return move(cell);
+    }
+    const lineEdge = cell.moveToLineBoundary(main, forward).head;
+    if (forward ? lineEdge < to : lineEdge > from) {
+      return move(cell);
+    }
+    // The caret keeps its distance from the edge of the text, which each of the
+    // two editors measures from its own.
+    const cellLeft = cell.contentDOM.getBoundingClientRect().left;
+    const textLeft = document.contentDOM.getBoundingClientRect().left;
+    const column =
+      main.goalColumn === undefined
+        ? document.state.selection.main.goalColumn
+        : main.goalColumn + cellLeft - textLeft;
+    const caret = cell.coordsAtPos(main.head, main.assoc || undefined)?.left ?? cellLeft;
+    return moveCaretAcrossRows(forward, column ?? caret - textLeft)(document);
+  };
+}
+
+/**
+ * The commands that act on the text of a cell, and how the cell runs them. The
+ * modules of the commands and of the table import each other, so the list is
+ * made when a cell asks for it.
+ */
+const commandsOfCell = (): ReadonlyMap<Command | undefined, CellCommand> =>
+  new Map<Command | undefined, CellCommand>([
+    [cursorCharLeft, acrossCells(cursorCharLeft, false)],
+    [cursorCharRight, acrossCells(cursorCharRight, true)],
+    [cursorGroupLeft, acrossCells(cursorGroupLeft, false)],
+    [cursorGroupRight, acrossCells(cursorGroupRight, true)],
+    // It starts a line before it corrects the word.
+    [handleAutocorrectEnter, () => false],
+    // The lines of the cell come first; `acrossRows` leaves the cell after them.
+    [caretToRowAbove, () => false],
+    [caretToRowBelow, () => false],
+    [cursorLineUp, acrossRows(cursorLineUp, false)],
+    [cursorLineDown, acrossRows(cursorLineDown, true)],
+    [selectAll, selectAllCommand],
+    // The cell is the line that its editor shows.
+    [selectLine, selectAllCommand],
+    ...[
+      cursorLineBoundaryBackward,
+      cursorLineBoundaryForward,
+      cursorLineBoundaryLeft,
+      cursorLineBoundaryRight,
+      cursorLineEnd,
+      cursorLineStart,
+      cursorMatchingBracket,
+      cursorSyntaxLeft,
+      cursorSyntaxRight,
+      selectCharLeft,
+      selectCharRight,
+      selectGroupLeft,
+      selectGroupRight,
+      selectLineBoundaryBackward,
+      selectLineBoundaryForward,
+      selectLineBoundaryLeft,
+      selectLineBoundaryRight,
+      selectLineDown,
+      selectLineEnd,
+      selectLineStart,
+      selectLineUp,
+      selectParentSyntax,
+      selectSyntaxLeft,
+      selectSyntaxRight,
+      selectFootnoteBeforeDelete,
+      handleBackspace,
+      deleteMarkupBackward,
+      deleteBracketPair,
+      deleteCharBackward,
+      deleteCharForward,
+      deleteGroupBackward,
+      deleteGroupForward,
+      deleteLineBoundaryBackward,
+      deleteLineBoundaryForward,
+      deleteToLineEnd,
+      transposeChars,
+      pasteAsPlainText,
+    ].map((command): [Command, CellCommand] => [command, command]),
+  ]);
+
+/**
+ * The commands that act on whole lines. A line of the source is a row of the
+ * table, so a cell takes their keys and does nothing.
+ */
+const commandsOfLine = (): ReadonlySet<Command | undefined> =>
+  new Set<Command | undefined>([
+    applyTaskList,
+    copyLineDown,
+    copyLineUp,
+    customMoveLineDown,
+    customMoveLineUp,
+    deleteLine,
+    indentLess,
+    indentMore,
+    indentSelection,
+    insertBlankLine,
+    insertNewlineAndIndent,
+    insertNewlineContinueMarkup,
+    insertTabOrSpace,
+    maybeIndentList,
+    maybeUnindentList,
+    moveLineDown,
+    moveLineUp,
+    splitLine,
+    toggleComment,
+  ]);
+
+/**
+ * The keys of the editor of a table cell. It handles the keys of the document
+ * that run one of the commands above, and it lets none of them reach the source
+ * around the cell. Every other key goes to the document.
+ *
+ * NOTE that this keymap is not updated when the shortcuts change. The author
+ * leaves the cell to change them, and the cell gets a new editor when the author
+ * comes back.
  *
  * @param   {EditorView}              mainView           The main editor view
  * @param   {CustomEditorShortcut[]}  customShortcutMap  The custom shortcut map
@@ -81,93 +278,38 @@ export function tableEditorKeymap(
   mainView: EditorView,
   customShortcutMap: CustomEditorShortcut[],
 ): Extension {
-  // Utility function to make retrieval much easier
-  const sc = (name: EditorShortcutName) => {
-    return getCustomShortcut(name, customShortcutMap);
-  };
-
   const config = mainView.state.field(configField);
+  const bindings = mainEditorKeybindings(customShortcutMap, config);
 
-  const alignLeft = setAlignment("left");
-  const alignCenter = setAlignment("center");
-  const alignRight = setAlignment("right");
+  const cellCommands = commandsOfCell();
+  const lineCommands = commandsOfLine();
 
-  // The main view shows the completions of a cell, so it also gets their keys.
-  // Without an open list these commands leave the key to the next binding.
-  const completionKeymap = keymap.of([
-    { key: "Enter", run: () => config.autocompleteWithEnter && acceptFocusedCompletion(mainView) },
-    { key: "Tab", run: () => config.autocompleteWithTab && acceptFocusedCompletion(mainView) },
-    { key: "Escape", run: () => closeCompletion(mainView) },
-    { key: "ArrowUp", run: () => moveInCompletions(false)(mainView) },
-    { key: "ArrowDown", run: () => moveInCompletions(true)(mainView) },
-    { key: "PageUp", run: () => moveInCompletions(false, "page")(mainView) },
-    { key: "PageDown", run: () => moveInCompletions(true, "page")(mainView) },
-    { key: sc("autocomplete-invoke"), run: () => askForCompletions(mainView) },
-    { key: sc("autocomplete-accept"), run: () => acceptCompletion(mainView) },
-  ]);
+  const isOfCell = ({ run }: KeyBinding): boolean => cellCommands.has(run) || lineCommands.has(run);
+  const nameOf = ({ key, mac }: KeyBinding): string => `${key} ${mac}`;
+  const cellKeys = new Set(bindings.filter(isOfCell).map(nameOf));
+  const held = bindings.filter((binding) => cellKeys.has(nameOf(binding)));
 
   return [
-    completionKeymap,
-    // This is a custom keymap that overrides some of the commands of the Zettlr
-    // keymap to make them work within table editors.
     keymap.of([
-      // Prevent programmatic insertion of newlines by disabling some
-      // keybindings (except Enter which should move the cursor to the next
-      // row if possible)
-      {
-        key: "Enter",
-        // Enter is handled even when there is no row to move to, so that no
-        // other keybinding inserts a newline character into the cell.
-        run: (_v) => {
-          moveNextRow(mainView);
-          return true;
-        },
-        shift: (_v) => {
-          movePrevRow(mainView);
-          return true;
-        },
-      },
-      // Same for these two commands which disables these keybindings.
-      { key: "Ctrl-Enter", run: (_v) => true },
-      { key: "Mod-Enter", run: (_v) => true },
-      // Map the undo/redo keys to the main view
-      {
-        key: "Mod-z",
-        run: (_v) => undo(mainView),
-        shift: (_v) => redo(mainView),
-        preventDefault: true,
-      },
-      // Override the select all command
-      { key: "Mod-a", run: selectAllCommand, preventDefault: true },
-      // Add a few more keyboard shortcuts.
-      { key: "Tab", run: (_v) => moveNextCell(mainView), shift: (_v) => movePrevCell(mainView) },
-      { key: sc("table-align-col-left"), run: (_v) => alignLeft(mainView), preventDefault: true },
-      {
-        key: sc("table-align-col-center"),
-        run: (_v) => alignCenter(mainView),
-        preventDefault: true,
-      },
-      { key: sc("table-align-col-right"), run: (_v) => alignRight(mainView), preventDefault: true },
-
-      // These commands strictly speaking are block-based (or, rather, they go
-      // beyond the current cell), but because they are very useful, we support
-      // them here (but providing the main view which will handle them accordingly)
-      // NOTE: They are beind `sharedKeymap` since the sharedKeymap for navigation
-      // *within* the table cell needs to take precedence.
-      { key: sc("table-swap-prev-row"), run: (_v) => swapPrevRow(mainView) },
-      { key: sc("table-swap-next-row"), run: (_v) => swapNextRow(mainView) },
-      { key: sc("table-swap-prev-col"), run: (_v) => swapPrevCol(mainView) },
-      { key: sc("table-swap-next-col"), run: (_v) => swapNextCol(mainView) },
-      { key: sc("table-add-row-before"), run: (_v) => addRowBefore(mainView) },
-      { key: sc("table-add-row-after"), run: (_v) => addRowAfter(mainView) },
-      { key: sc("table-add-col-before"), run: (_v) => addColBefore(mainView) },
-      { key: sc("table-add-col-after"), run: (_v) => addColAfter(mainView) },
+      ...held.map((binding) => {
+        const { run, shift } = binding;
+        const inCell = (command: Command): Command => {
+          const cellCommand = cellCommands.get(command);
+          return cellCommand === undefined
+            ? () => lineCommands.has(command) || command(mainView)
+            : (cell) => cellCommand(cell, mainView);
+        };
+        return { ...binding, run: run && inCell(run), shift: shift && inCell(shift) };
+      }),
+      ...held.map(({ key, mac, shift }) => ({
+        key,
+        mac,
+        run: () => true,
+        shift: shift && (() => true),
+      })),
     ]),
-    // Also include the sharedKeymap. The subview transaction filter will
-    // automatically ensure that nothing spanning multiple lines will be executed.
-    zettlrKeymap(customShortcutMap, config),
-    // CodeMirror gives the first Tab after an Escape that nothing handled to the
-    // next control of the window. In a table Tab moves between the cells.
-    keymap.of([{ key: "Escape", run: () => true }]),
+    EditorView.domEventHandlers({
+      keydown: (event) => runScopeHandlers(mainView, event, "editor"),
+    }),
   ];
 }

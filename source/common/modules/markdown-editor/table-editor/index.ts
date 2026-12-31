@@ -14,7 +14,7 @@
 import { EditorView } from "@codemirror/view";
 import { documentTexCommands } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { cellEditorPlugin } from "./subview";
-import { tableDecorations } from "./widget";
+import { drawnTables } from "./widget";
 
 // TODO: Think of an appropriate place for this. Or do we want to keep this
 // confined to this plugin?
@@ -65,7 +65,7 @@ const COLORS = {
 export const renderTables = [
   documentTexCommands,
   // The actual TableEditor provider
-  tableDecorations,
+  drawnTables,
   // A theme for the various elements
   EditorView.baseTheme({
     "div.cm-table-editor-widget-wrapper": {

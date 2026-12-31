@@ -22,6 +22,7 @@ import {
 } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import {
+  dispatchWithCaretInCell,
   findColumnIndexByRange,
   findRowIndexByRange,
   getColIndicesByRanges,
@@ -435,7 +436,7 @@ export function deleteCol(target: EditorView): boolean {
   }).flat();
 
   if (changes.length > 0) {
-    target.dispatch({ changes });
+    dispatchWithCaretInCell(target, [{ changes }]);
     return true;
   } else {
     return false;

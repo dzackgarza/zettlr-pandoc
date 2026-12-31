@@ -17,6 +17,7 @@
 import { EditorSelection, type SelectionRange, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import {
+  dispatchWithCaretInCell,
   findColumnIndexByRange,
   findRowIndexByRange,
   getRowIndicesByRanges,
@@ -430,7 +431,7 @@ export function deleteRow(target: EditorView): boolean {
   }).flat();
 
   if (tr.length > 0) {
-    target.dispatch(...tr);
+    dispatchWithCaretInCell(target, tr);
     return true;
   } else {
     return false;

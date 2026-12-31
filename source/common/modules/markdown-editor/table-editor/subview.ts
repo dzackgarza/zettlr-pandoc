@@ -48,7 +48,12 @@ import { renderPandocAttributes } from "../renderers/render-pandoc-attributes";
 import { renderReferenceChips } from "../renderers/render-reference-chips";
 import { renderReferenceDefinitions } from "../renderers/render-reference-definitions";
 import { configField, type EditorConfiguration } from "../util/configuration";
-import { dispatchFromSubview, maybeDispatchToSubview, syncAnnotation } from "./util/data-exchange";
+import {
+  dispatchFromSubview,
+  maybeDispatchToSubview,
+  selectionInCell,
+  syncAnnotation,
+} from "./util/data-exchange";
 
 /**
  * The renderers that run inside a table-editor cell subview (issue #23). Without
@@ -291,7 +296,7 @@ export function createSubviewForCell(
     // because he can't edit his ten-million line JSON files without waiting
     // three seconds for the changes to be applied to his overweight text file."
     doc: mainView.state.doc,
-    selection: mainView.state.selection,
+    selection: selectionInCell(mainView.state.selection, [cellRange.from, cellRange.to]),
     extensions: [
       // A minimal set of extensions
       tableEditorKeymap(mainView, cfg.shortcuts),
@@ -337,11 +342,7 @@ export function createSubviewForCell(
   });
   cellEditors.add(subview);
 
-  // We must delay the subview focusing until the DOM has been updated and any
-  // other callbacks and event listeners have been attached. We achieve this
-  // using `setTimeout` which will execute its callback once the main loop is
-  // empty.
-  setTimeout(() => subview.focus(), 0);
+  cellEditors.focusCell();
 
   return subview;
 }
@@ -378,6 +379,25 @@ class CellEditors {
     ownerOf.set(subview, this);
   }
 
+  /**
+   * Takes the focus from the document to the cell that holds its caret. A
+   * control outside of the document, such as the search field, keeps it. The
+   * DOM of the cell is complete once the current task is done.
+   */
+  focusCell(): void {
+    setTimeout(() => {
+      const focused = document.activeElement;
+      const [subview] = this.open;
+      if (
+        subview !== undefined &&
+        !subview.hasFocus &&
+        (focused === document.body || this.mainView.contentDOM.contains(focused))
+      ) {
+        subview.focus();
+      }
+    }, 0);
+  }
+
   close(subview: EditorView): void {
     const hadFocus = subview.hasFocus;
     this.open.delete(subview);
@@ -396,7 +416,7 @@ class CellEditors {
   update(update: ViewUpdate): void {
     for (const subview of this.open) {
       for (const tr of update.transactions) {
-        maybeDispatchToSubview(subview, tr);
+        maybeDispatchToSubview(subview, subview.state.field(hiddenSpanField).cellRange, tr);
       }
     }
   }
@@ -408,4 +428,11 @@ class CellEditors {
   }
 }
 
-export const cellEditorPlugin = ViewPlugin.fromClass(CellEditors);
+export const cellEditorPlugin = ViewPlugin.fromClass(CellEditors, {
+  eventObservers: {
+    // A panel or a menu that closes gives the focus to the document.
+    focus() {
+      this.focusCell();
+    },
+  },
+});

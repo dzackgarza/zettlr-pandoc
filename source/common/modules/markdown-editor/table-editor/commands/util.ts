@@ -13,7 +13,7 @@
  * END HEADER
  */
 
-import type { SelectionRange } from "@codemirror/state";
+import type { SelectionRange, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type { Table } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
@@ -327,4 +327,46 @@ export function mapSelectionsWithTables<T>(
       return callback({ ranges, tableNode, tableAST, offsets });
     })
     .filter((sel) => sel !== undefined); // Filter out undefineds
+}
+
+/**
+ * Dispatches the changes of a command that makes a table again, and keeps the
+ * caret in the cell that it was in, or in the nearest one if that cell is gone.
+ * The changes replace the source under the caret, so they cannot map it.
+ *
+ * @param   {EditorView}         target  The target EditorView
+ * @param   {TransactionSpec[]}  specs   The changes
+ */
+export function dispatchWithCaretInCell(target: EditorView, specs: TransactionSpec[]): void {
+  const { main } = target.state.selection;
+  const [cell] = mapSelectionsWithTables(target, ({ tableAST, offsets }) => {
+    if (main.head < tableAST.from || main.head > tableAST.to) {
+      return undefined;
+    }
+    const coordinates = getCoordinatesForRange(main, tableAST);
+    if (coordinates === undefined) {
+      return undefined;
+    }
+    const { row, col } = coordinates;
+    return { row, col, offset: main.head - offsets.inner[row][col][0], from: tableAST.from };
+  });
+  const transaction = target.state.update(...specs);
+  if (cell === undefined) {
+    target.dispatch(transaction);
+    return;
+  }
+
+  const from = transaction.changes.mapPos(cell.from, -1);
+  const node = getTableNodes(syntaxTree(transaction.state)).find((table) => table.from === from);
+  const table = node === undefined ? undefined : parseTableNode(node, sourceOf(transaction.state));
+  if (table?.type !== "Table") {
+    target.dispatch(transaction);
+    return;
+  }
+  const row = getTableCellOffsets(table).inner[Math.min(cell.row, table.rows.length - 1)];
+  const [cellFrom, cellTo] = row[Math.min(cell.col, row.length - 1)];
+  target.dispatch(...specs, {
+    selection: { anchor: Math.min(cellFrom + Math.max(cell.offset, 0), cellTo) },
+    sequential: true,
+  });
 }

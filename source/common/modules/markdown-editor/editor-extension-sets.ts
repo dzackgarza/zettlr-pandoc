@@ -16,7 +16,6 @@
  * END HEADER
  */
 
-import { closeBrackets } from "@codemirror/autocomplete";
 import { json } from "@codemirror/lang-json";
 import { yaml } from "@codemirror/lang-yaml";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
@@ -63,6 +62,7 @@ import { footnoteBackground } from "./plugins/footnote-background";
 import { footnoteGutter } from "./plugins/footnote-gutter";
 import { highlightRanges } from "./plugins/highlight-ranges";
 import { highlightWhitespace } from "./plugins/highlight-whitespace";
+import { bracketsOfText, insertedBrackets } from "./plugins/inserted-brackets";
 import { type EditorRequests, languageDocument } from "./plugins/language-document";
 import { showLineNumbers } from "./plugins/line-numbers";
 import { mdPasteDropHandlers } from "./plugins/md-paste-drop-handlers";
@@ -165,7 +165,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
 
   const autoCloseBracketsConfig: Extension[] = [];
   if (options.initialConfig.autoCloseBrackets) {
-    autoCloseBracketsConfig.push(closeBrackets());
+    autoCloseBracketsConfig.push(insertedBrackets());
   }
 
   return [
@@ -288,6 +288,7 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
 
   return [
     ...getCoreExtensions(options),
+    bracketsOfText,
     // These handlers deal with Markdown specific stuff, for example, pasting
     // HTML should not add the verbatim HTML code, but rather convert it to
     // Markdown prior. Additionally, images should get preferential treatment.
@@ -361,6 +362,7 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
 export function getTexExtensions(options: CoreExtensionOptions): Extension[] {
   return [
     ...getGenericCodeExtensions(options),
+    bracketsOfText,
     StreamLanguage.define(stex),
     texCommandAutocomplete,
   ];

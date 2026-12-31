@@ -13,7 +13,14 @@
  * END HEADER
  */
 
-import type { EditorState, Range } from "@codemirror/state";
+import {
+  EditorSelection,
+  EditorState,
+  type Extension,
+  type Range,
+  StateField,
+  type Transaction,
+} from "@codemirror/state";
 import type { Rect } from "@codemirror/view";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
@@ -41,17 +48,22 @@ import {
   type NodeDrawing,
   ShownValues,
 } from "@dzack/pandoc-editor/util/incremental-node-decorations";
-import { previewSuppressionChangedRanges } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
+import {
+  previewSuppressionChangedRanges,
+  type SourceRange,
+} from "@dzack/pandoc-editor/util/range-in-preview-suppression";
+import { revealingSelection } from "@dzack/pandoc-editor/util/revealing-selection";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { SyntaxNode } from "@lezer/common";
 import { reviewSuggestionsInRange } from "../plugins/review-chunks";
 import { configField } from "../util/configuration";
 import openMarkdownLink from "../util/open-markdown-link";
 import { zettlrHost } from "../zettlr-host";
-import { getCoordinatesForRange } from "./commands/util";
+import { getCoordinatesForRange, getTableCellOffsets } from "./commands/util";
 import { displayTableContextMenu } from "./context-menu";
 import { closeSubview, createSubviewForCell, hiddenSpanField } from "./subview";
 import { interceptAnchorClicks } from "./util/anchor-callbacks";
+import { syncAnnotation } from "./util/data-exchange";
 import {
   generateColumnControls,
   generateEmptyTableWidgetElement,
@@ -309,6 +321,125 @@ export class TableWidget extends WidgetType {
 }
 
 /**
+ * The table of a Table node, if the editor can draw it. It cannot draw grid
+ * tables, since they can have (a) colspans and rowspans, and (b) multiple
+ * lines, which is just too difficult to represent using our approach here.
+ * (Also, grids are much easier to parse visually than pipes and less common,
+ * reducing the need for us to support them.) A row with a cell too few or too
+ * many stays source as well.
+ *
+ * @param   {EditorState}  state  The EditorState
+ * @param   {SyntaxNode}   node   The Table node
+ *
+ * @return  {Table|undefined}     The table
+ */
+function drawableTable(state: EditorState, node: SyntaxNode): Table | undefined {
+  const ast = parseTableNode(node, sourceOf(state));
+  if (ast.type !== "Table" || ast.tableType !== "pipe") {
+    return undefined;
+  }
+  const rowLength = ast.alignment.length;
+  return ast.rows.every((row) => row.cells.length === rowLength) ? ast : undefined;
+}
+
+/** The Table node that touches a position. */
+function tableNodeAt(state: EditorState, pos: number): SyntaxNode | null {
+  for (const side of [-1, 1] as const) {
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
+    while (node !== null && node.name !== "Table") {
+      node = node.parent;
+    }
+    if (node !== null) {
+      return node;
+    }
+  }
+  return null;
+}
+
+interface TypedTable {
+  /** The caret is where the author types source, not in a drawn table. */
+  typing: boolean;
+  /** The start of the table that shows its source, because the author types it. */
+  from: number | null;
+}
+
+function typedTableAfter(value: TypedTable, transaction: Transaction): TypedTable {
+  const { startState, state, changes, docChanged } = transaction;
+  const before = revealingSelection(startState).main;
+  const caret = revealingSelection(state).main;
+  const moved = !docChanged && !before.eq(caret);
+  if (!docChanged && !moved && syntaxTree(startState) === syntaxTree(state)) {
+    return value;
+  }
+
+  const wasTyping = docChanged ? drawnTableAt(startState, before.head) === null : value.typing;
+  const typedFrom = value.from === null ? null : changes.mapPos(value.from, -1);
+  if (typedFrom !== null) {
+    // The line below the table is where its next row goes.
+    const typed = tableNodeAt(state, typedFrom);
+    const touches = (table: SyntaxNode): boolean =>
+      caret.head >= table.from &&
+      (caret.head <= table.to || state.doc.lineAt(caret.head).from === table.to + 1);
+    if (typed?.from === typedFrom && touches(typed)) {
+      return { typing: true, from: typedFrom };
+    }
+  }
+
+  const typing = wasTyping && !moved;
+  const table = tableNodeAt(state, caret.head);
+  if (table === null) {
+    return { typing, from: null };
+  }
+  if (!docChanged) {
+    return { typing, from: typing ? table.from : null };
+  }
+
+  // A change inside a drawn table, such as an undone one, and a table that came
+  // as a whole, such as a pasted one, are not typed as source.
+  let drawn = !typing;
+  const old = drawnTableAt(startState, changes.invertedDesc.mapPos(table.from, 1));
+  if (old !== null) {
+    drawn ||= changes.mapPos(old.from, -1) === table.from && changes.mapPos(old.to, 1) === table.to;
+  }
+  changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+    drawn ||= fromB <= table.from && toB >= table.to;
+  });
+  // A drawn table shows no caret that a change left between its cells.
+  if (drawn && caret.empty && caret.head > table.from && caret.head < table.to) {
+    const ast = drawableTable(state, table);
+    drawn = ast === undefined || getCoordinatesForRange(caret, ast) !== undefined;
+  }
+  return { typing, from: drawn ? null : table.from };
+}
+
+/**
+ * The table that the author types. It shows its source until the caret leaves
+ * it, as each construct of the preview does while the caret is in its source: a
+ * table that is drawn under the caret takes the caret out of the typed line.
+ * In a drawn table the caret is in a cell, and it stays drawn.
+ */
+const typedTable = StateField.define<TypedTable>({
+  create: () => ({ typing: false, from: null }),
+  update: typedTableAfter,
+});
+
+/** The table whose source shows, or no longer does, after a transaction. */
+function changedTypedTable(transaction: Transaction): SourceRange[] {
+  const { startState, state, changes } = transaction;
+  const old = startState.field(typedTable).from;
+  const before = old === null ? null : changes.mapPos(old, -1);
+  const after = state.field(typedTable).from;
+  if (before === after) {
+    return [];
+  }
+  return [before, after]
+    .filter((from) => from !== null)
+    .map((from) => tableNodeAt(state, from))
+    .filter((table) => table !== null)
+    .map(({ from, to }) => ({ from, to }));
+}
+
+/**
  * Returns the TableWidgets of the Table nodes that touch a range.
  *
  * @param   {EditorState}  state  The EditorState
@@ -327,17 +458,11 @@ function tableDecorationsBetween(state: EditorState, from: number, to: number): 
       if (node.name !== "Table") {
         return;
       }
-      const ast = parseTableNode(node.node, sourceOf(state));
-      // The TableEditor cannot support grid tables, since they can have
-      // (a) colspans and rowspans, and (b) multiple lines, which is just
-      // too difficult to represent using our approach here. (Also, grids
-      // are much easier to parse visually than pipes and less common,
-      // reducing the need for us to support them.)
-      if (ast.type !== "Table" || ast.tableType !== "pipe") {
+      if (node.from === state.field(typedTable).from) {
         return false;
       }
-      const rowLength = ast.alignment.length;
-      if (ast.rows.every((r) => r.cells.length === rowLength)) {
+      const ast = drawableTable(state, node.node);
+      if (ast !== undefined) {
         newDecos.push(
           Decoration.replace({
             widget: new TableWidget(ast, node.from),
@@ -384,8 +509,83 @@ export const tableDecorations = incrementalNodeDecorations({
   // suggestions (a table shows how many touch it) decide more of a table
   // than its own source; the review field names the extents of the
   // suggestions that a transaction changed.
-  changedReach: previewSuppressionChangedRanges,
+  // A caret that moves in the editor of its cell changes nothing of the table.
+  changedReach: (transaction) =>
+    transaction.annotation(syncAnnotation) === true && !transaction.docChanged
+      ? []
+      : [...previewSuppressionChangedRanges(transaction), ...changedTypedTable(transaction)],
 });
+
+/**
+ * The drawn table that touches a range, or null.
+ *
+ * @param   {EditorState}  state  The EditorState
+ * @param   {number}       from   The start of the range
+ * @param   {number}       to     The end of the range
+ */
+export function drawnTableAt(
+  state: EditorState,
+  from: number,
+  to: number = from,
+): SourceRange | null {
+  let table: SourceRange | null = null;
+  state.field(tableDecorations, false)?.decorations.between(from, to, (tableFrom, tableTo) => {
+    table = { from: tableFrom, to: tableTo };
+    return false;
+  });
+  return table;
+}
+
+/** The table that a drawn table at a position shows. */
+export function drawnTable(state: EditorState, from: number): Table | undefined {
+  const node = tableNodeAt(state, from);
+  return node === null ? undefined : drawableTable(state, node);
+}
+
+/**
+ * Where the caret goes in a drawn table: a position that is in no cell, such as
+ * the start of a row or the row of dashes, stands for the cell that follows it.
+ * A table at an edge of the document leaves that edge to the caret, which is
+ * where text before or after the table is written.
+ */
+function caretInCell(state: EditorState, pos: number): number {
+  const table = drawnTableAt(state, pos);
+  if (
+    table === null ||
+    (pos === table.from && pos === 0) ||
+    (pos === table.to && pos === state.doc.length)
+  ) {
+    return pos;
+  }
+  const ast = drawnTable(state, table.from);
+  if (ast === undefined) {
+    return pos;
+  }
+  const { inner, outer } = getTableCellOffsets(ast);
+  const cell = outer.flat().findIndex(([, to]) => to >= pos);
+  if (cell === -1) {
+    return inner.flat().at(-1)![1];
+  }
+  return outer.flat()[cell][0] <= pos ? pos : inner.flat()[cell][0];
+}
+
+/** Keeps a caret that moves into a drawn table in one of its cells. */
+const caretInCellFilter = EditorState.transactionFilter.of((transaction) => {
+  const { selection, docChanged, startState } = transaction;
+  if (selection === undefined || docChanged) {
+    return transaction;
+  }
+  const ranges = selection.ranges.map((range) => {
+    const pos = range.empty ? caretInCell(startState, range.head) : range.head;
+    return pos === range.head ? range : EditorSelection.cursor(pos);
+  });
+  return ranges.every((range, index) => range === selection.ranges[index])
+    ? transaction
+    : [transaction, { selection: EditorSelection.create(ranges, selection.mainIndex) }];
+});
+
+/** Draws the tables of a document. */
+export const drawnTables: Extension = [typedTable, tableDecorations, caretInCellFilter];
 
 /**
  * Returns the Table node that a widget replaces in a state.
@@ -772,17 +972,101 @@ function cellRangeOf(td: HTMLTableCellElement, view: EditorView): { from: number
  * @param   {MouseEvent}            event  The mouse event on that cell
  */
 function setSelectionToCell(td: HTMLTableCellElement, view: EditorView, event: MouseEvent): void {
-  const { from, to } = cellRangeOf(td, view);
+  // The author points at the document, so the keyboard goes there too.
+  view.focus();
+  const anchor = positionInCell(td, cellRangeOf(td, view), view, event.clientX, event.clientY);
+  view.dispatch({ selection: { anchor } });
+}
+
+/**
+ * The position in the source of a drawn cell that a point of the window shows.
+ *
+ * @param   {HTMLTableCellElement}  td    The cell
+ * @param   {SourceRange}           cell  Its content in the document
+ * @param   {EditorView}            view  The EditorView
+ * @param   {number}                x     The x coordinate in the window
+ * @param   {number}                y     The y coordinate in the window
+ *
+ * @return  {number}                      The position, or the start of the cell
+ *                                        if the point shows none
+ */
+function positionInCell(
+  td: HTMLTableCellElement,
+  { from, to }: SourceRange,
+  view: EditorView,
+  x: number,
+  y: number,
+): number {
   // The window's own selection still is where the last click put it.
-  const caret = document.caretPositionFromPoint(event.clientX, event.clientY);
+  const caret = document.caretPositionFromPoint(x, y);
   if (caret === null || !td.contains(caret.offsetNode)) {
-    view.dispatch({ selection: { anchor: from } });
-    return;
+    return from;
   }
   const nodeOffset = estimateNodeOffset(caret.offsetNode, td, view.state.sliceDoc(from, to));
-  view.dispatch({
-    selection: { anchor: Math.min(from + nodeOffset + caret.offset, to) },
-  });
+  return Math.min(from + nodeOffset + caret.offset, to);
+}
+
+/** The cells of a row of a drawn table, or none while the editor shows no such table. */
+function cellElements(view: EditorView, table: Table, row: number): HTMLTableCellElement[] {
+  const wrappers = view.contentDOM.querySelectorAll<HTMLElement>(`.${TABLE_WIDGET_WRAPPER_CLASS}`);
+  const wrapper = [...wrappers].find((element) => view.posAtDOM(element) === table.from);
+  return [...(wrapper?.querySelector("table")?.rows[row].cells ?? [])];
+}
+
+/**
+ * The column of a drawn table at a distance from the left edge of the text.
+ *
+ * @param   {EditorView}  view    The EditorView
+ * @param   {Table}       table   The table
+ * @param   {number}      row     The row in which the column is searched
+ * @param   {number}      column  The distance from the left edge of the text
+ */
+export function cellColumnAt(view: EditorView, table: Table, row: number, column: number): number {
+  const x = view.contentDOM.getBoundingClientRect().left + column;
+  const cells = cellElements(view, table, row);
+  const cell = cells.findIndex((td) => td.getBoundingClientRect().right > x);
+  return cell === -1 ? Math.max(cells.length - 1, 0) : cell;
+}
+
+/**
+ * Where a caret that moves up or down enters a cell: in its first or last line,
+ * at the distance from the left edge of the text that the caret keeps.
+ *
+ * @param   {EditorView}  view     The EditorView
+ * @param   {Table}       table    The table
+ * @param   {object}      cell     The row and the column of the cell
+ * @param   {boolean}     forward  Whether the caret goes down
+ * @param   {number}      column   The distance from the left edge of the text
+ */
+export function caretPositionInCell(
+  view: EditorView,
+  table: Table,
+  cell: { row: number; col: number },
+  forward: boolean,
+  column: number,
+): number {
+  const { from, to } = table.rows[cell.row].cells[cell.col];
+  const td = cellElements(view, table, cell.row).at(cell.col);
+  const content = td?.querySelector(".content");
+  if (td === undefined || content == null || from === to) {
+    return from;
+  }
+  td.scrollIntoView({ block: "nearest" });
+  const text = document.createRange();
+  text.selectNodeContents(content);
+  const line = [...text.getClientRects()].at(forward ? 0 : -1);
+  if (line === undefined) {
+    return from;
+  }
+  const { left, right } = content.getBoundingClientRect();
+  const x = view.contentDOM.getBoundingClientRect().left + column;
+  return positionInCell(
+    td,
+    { from, to },
+    view,
+    Math.min(Math.max(x, left), right - 1),
+    (line.top + line.bottom) / 2,
+  );
 }
 
 /**
