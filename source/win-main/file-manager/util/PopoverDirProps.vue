@@ -314,7 +314,7 @@ const configStore = useConfigStore();
 const props = defineProps<{
   target: HTMLElement;
   directory: DirDescriptor;
-  children: AnyDescriptor[];
+  children: readonly AnyDescriptor[];
 }>();
 
 const emit = defineEmits<(e: "close") => void>();

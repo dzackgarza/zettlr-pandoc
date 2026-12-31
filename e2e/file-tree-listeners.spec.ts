@@ -137,12 +137,45 @@ describe("assembled app: a file tree with many rows", function () {
     return activePage.locator(`.tree-item[data-path=${JSON.stringify(itemPath)}]`);
   }
 
+  /** The tree holds the rows in view only: scroll to the end where a row is. */
+  async function scrollTree(activePage: Page, end: "top" | "bottom"): Promise<void> {
+    await activePage.locator("#file-tree").evaluate((tree, to) => {
+      tree.scrollTo({ top: to === "top" ? 0 : tree.scrollHeight });
+    }, end);
+  }
+
+  it("holds the rows in view, and keeps the folder of those rows below the Workspaces bar", async function () {
+    const shown = requireInitialized(page, "The editor page must be initialized");
+    const firstFolder = row(shown, path.join(workspace, folderName(0)));
+    const lastNote = row(shown, path.join(workspace, "note-149.md"));
+    // The tree shows the active document, which comes after the folders.
+    await row(shown, path.join(workspace, "index.md")).waitFor({
+      state: "visible",
+      timeout: 30_000,
+    });
+    await scrollTree(shown, "bottom");
+    await lastNote.waitFor({ state: "visible", timeout: 10_000 });
+    await firstFolder.waitFor({ state: "hidden", timeout: 10_000 });
+    assert.ok(
+      (await shown.locator("#file-tree .tree-item").count()) < 100,
+      "the tree holds fewer rows than the workspace",
+    );
+
+    const bar = await shown.locator("#directories-dirs-header").boundingBox();
+    const folder = await shown
+      .locator(`#file-tree .pinned-folder [data-path=${JSON.stringify(workspace)}]`)
+      .boundingBox();
+    assert.ok(bar !== null && folder !== null, "the bar and the folder of the rows are in view");
+    assert.ok(Math.abs(folder.y - (bar.y + bar.height)) <= 1, "the folder is below the bar");
+    screenshots.set("pinned-folder.png", await shown.screenshot());
+    await scrollTree(shown, "top");
+    await firstFolder.waitFor({ state: "visible", timeout: 10_000 });
+  });
+
   it("adds no IPC listener for a row", async function () {
     const shown = requireInitialized(page, "The editor page must be initialized");
-    const lastNote = path.join(workspace, "note-149.md");
-    const lastFolder = path.join(workspace, folderName(FOLDER_COUNT - 1));
-    await row(shown, lastNote).waitFor({ state: "attached", timeout: 30_000 });
-    await row(shown, lastFolder).waitFor({ state: "attached", timeout: 30_000 });
+    const firstFolder = path.join(workspace, folderName(0));
+    await row(shown, firstFolder).waitFor({ state: "visible", timeout: 30_000 });
 
     const session = await shown.context().newCDPSession(shown);
     const worlds: { id: number; name: string }[] = [];
@@ -156,11 +189,10 @@ describe("assembled app: a file tree with many rows", function () {
 
     const withRows = await ipcListenerCounts(session, isolated.id);
     await row(shown, workspace).locator(".item-icon cds-icon").click();
-    await row(shown, lastNote).waitFor({ state: "detached", timeout: 10_000 });
-    await row(shown, lastFolder).waitFor({ state: "detached", timeout: 10_000 });
+    await row(shown, firstFolder).waitFor({ state: "hidden", timeout: 10_000 });
     const collapsed = await ipcListenerCounts(session, isolated.id);
     await row(shown, workspace).locator(".item-icon cds-icon").click();
-    await row(shown, lastNote).waitFor({ state: "attached", timeout: 10_000 });
+    await row(shown, firstFolder).waitFor({ state: "visible", timeout: 10_000 });
     await session.detach();
 
     assert.deepEqual(
@@ -174,8 +206,13 @@ describe("assembled app: a file tree with many rows", function () {
     const shown = requireInitialized(page, "The editor page must be initialized");
     const appeared = path.join(workspace, "appeared.md");
     await writeFile(appeared, "# Appeared\n", "utf8");
-    await row(shown, appeared).waitFor({ state: "attached", timeout: 20_000 });
+    // The files come after the folders, in the order of their names.
+    await shown.locator("#file-tree").evaluate((tree, rows) => {
+      tree.scrollTo({ top: rows * 30 - tree.clientHeight / 2 });
+    }, FOLDER_COUNT);
+    await row(shown, appeared).waitFor({ state: "visible", timeout: 20_000 });
     screenshots.set("file-tree.png", await shown.screenshot());
+    await scrollTree(shown, "top");
   });
 
   it("makes one new folder, in the selected folder", async function () {

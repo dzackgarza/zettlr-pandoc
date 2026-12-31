@@ -12,7 +12,6 @@ import type {
   MDFileDescriptor,
   OtherFileDescriptor,
 } from "source/types/common/fsal";
-import { buildFilePickerCache } from "source/win-main/file-manager/util/match-query";
 import { getFileManagerFields } from "source/win-preferences/schema/file-manager";
 
 const markdown = {
@@ -161,13 +160,6 @@ describe("file type filter", function () {
     const archive = { ...pdf, path: "/notes/data.zip", ext: ".zip" };
     assert.equal(listedBy(EVERY_FILE_TYPE)(archive), false);
     assert.equal(listedBy({ ...EVERY_FILE_TYPE, attachmentExtensions: [".zip"] })(archive), true);
-  });
-
-  it("builds the Ctrl+Shift+P cache from every file the FSAL lists", function () {
-    const cache = buildFilePickerCache([markdown, yaml, latex, pdf, directory]);
-
-    assert.deepEqual(cache.paths, [markdown.path, yaml.path, latex.path, pdf.path]);
-    assert.equal(cache.pathSet.has(directory.path), false);
   });
 
   it("edits the file filters on the File Manager page of Preferences only through the file filter window", function () {

@@ -27,7 +27,7 @@ export interface NameField {
 
 export type FileManagerSurface = "tree" | "list";
 
-// The file list is a virtual scroller: it gives a component instance to
+// Both lists are virtual scrollers, which give a component instance to
 // another row when the rows change or scroll. A field belongs to its row, so
 // its state is kept by the path of the row and not in the instance.
 const fields: Record<FileManagerSurface, Map<string, NameField>> = {
@@ -40,19 +40,29 @@ export function nameFieldsOf(surface: FileManagerSurface): Map<string, NameField
   return fields[surface];
 }
 
-/** The row element of each surface, as the components of the rows render it. */
-const ROW_SELECTOR: Record<FileManagerSurface, string> = {
-  list: "#file-list .list-item[data-path]",
-  tree: "#file-tree .tree-item[data-path]",
-};
+/** Closes the open name fields of a surface whose row is not in its list any more. */
+export function closeFieldsWithoutRow(
+  surface: FileManagerSurface,
+  hasRow: (path: string) => boolean,
+): void {
+  for (const path of [...fields[surface].keys()]) {
+    if (!hasRow(path)) {
+      fields[surface].delete(path);
+    }
+  }
+}
 
 /**
- * Whether the author sees the row: a hidden file manager has no width
- * (`paneSlide`) and keeps its rows.
+ * Brings the row of a path into view. It gives false when the surface is
+ * hidden or has no such row.
  */
-function isShown(row: HTMLElement): boolean {
-  const box = row.getBoundingClientRect();
-  return box.width > 0 && box.height > 0 && row.checkVisibility({ visibilityProperty: true });
+type RevealRow = (path: string) => boolean;
+
+const revealers: Partial<Record<FileManagerSurface, RevealRow>> = {};
+
+/** Sets how a row of a surface is brought into view; undefined when the surface goes. */
+export function setRowRevealer(surface: FileManagerSurface, reveal: RevealRow | undefined): void {
+  revealers[surface] = reveal;
 }
 
 /**
@@ -67,14 +77,19 @@ function isShown(row: HTMLElement): boolean {
  */
 export function openRowRenameField(filePath: string, name: string): boolean {
   for (const surface of ["list", "tree"] as const) {
-    const row = Array.from(document.querySelectorAll<HTMLElement>(ROW_SELECTOR[surface])).find(
-      (element) => element.dataset.path === filePath && isShown(element),
-    );
-    if (row !== undefined) {
-      row.scrollIntoView({ block: "nearest" });
+    if (revealers[surface]?.(filePath) === true) {
       fields[surface].set(filePath, { kind: "rename", text: name, selectOnFocus: true });
       return true;
     }
   }
   return false;
+}
+
+/**
+ * Whether the author sees the list of rows: a hidden file manager has no
+ * width (`paneSlide`) and keeps its lists.
+ */
+export function isShown(list: HTMLElement): boolean {
+  const box = list.getBoundingClientRect();
+  return box.width > 0 && box.height > 0 && list.checkVisibility({ visibilityProperty: true });
 }

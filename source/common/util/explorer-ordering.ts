@@ -148,13 +148,25 @@ function scalarMetadataValue(
     : undefined;
 }
 
+/** One collator for each language: a sort compares many names. */
+const collators = new Map<string, Intl.Collator>();
+
+function collatorOf(appLang: string): Intl.Collator {
+  let collator = collators.get(appLang);
+  if (collator === undefined) {
+    collator = new Intl.Collator([appLang, "en"], { numeric: true });
+    collators.set(appLang, collator);
+  }
+  return collator;
+}
+
 function compareStrings(a: string, b: string, defaults: ExplorerSortDefaults): number {
   if (defaults.sortingType === "ascii") {
     const aa = a.toLowerCase();
     const bb = b.toLowerCase();
     return aa < bb ? -1 : aa > bb ? 1 : 0;
   }
-  return new Intl.Collator([defaults.appLang, "en"], { numeric: true }).compare(a, b);
+  return collatorOf(defaults.appLang).compare(a, b);
 }
 
 function compareScalars(

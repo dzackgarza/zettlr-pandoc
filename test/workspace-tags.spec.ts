@@ -100,8 +100,8 @@ describe("The tags of the workspaces", function () {
     assert.equal(await countOf("new"), 1);
 
     const written = Promise.withResolvers<void>();
-    const stopEvents = booted.service.on("fsal-events", (events) => {
-      if (events.some((event) => "descriptor" in event && event.descriptor.path === at("e.md"))) {
+    const stopEvents = booted.service.on("folders-changed", (folders) => {
+      if (folders.includes(root)) {
         written.resolve();
       }
     });

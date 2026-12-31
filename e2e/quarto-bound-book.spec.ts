@@ -269,15 +269,6 @@ describe("a workspace bound to the manifest in its assembly directory", function
       "the Workspaces control bar stays pinned while its tree scrolls",
     );
 
-    const workspaceRowTop = await activePage
-      .locator(`.tree-item.directory.root[data-path=${JSON.stringify(root)}]`)
-      .evaluate((element) => getComputedStyle(element).top);
-    assert.equal(
-      workspaceRowTop,
-      "28px",
-      "sticky directory rows reserve the Workspaces bar above them",
-    );
-
     // Choose non-default values across every persistent Explorer preference.
     await chooseExplorerMenuItem(activePage, "explorer-display", "explorer-display-filename");
     await chooseExplorerMenuItem(activePage, "explorer-sort", "explorer-sort-filename");

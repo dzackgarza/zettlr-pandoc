@@ -128,7 +128,7 @@ describe("FSAL: directory metadata that cannot be used", function () {
     locked = await folder("locked");
 
     booted = await bootFsal(root);
-    booted.service.on("fsal-events", (events) => published.push(...events));
+    booted.index.onEvents((events) => published.push(...events));
 
     // The application writes these settings files itself.
     await booted.fsal.setDirectorySetting(await directory(unreadableSettings), {
@@ -179,15 +179,18 @@ describe("FSAL: directory metadata that cannot be used", function () {
     );
   });
 
-  it("answers the descriptors of every path that a window asks for", async function () {
-    const descriptors = await booted.service.invoke("workspace-index", {
-      command: "get-descriptors",
-      payload: folders,
+  it("answers a window that asks for the folder above them with each of them", async function () {
+    const children = await booted.service.invoke("workspace-index", {
+      command: "read-directory",
+      payload: root,
     });
-    assert.ok(Array.isArray(descriptors), "a list of paths is answered with a list of descriptors");
     assert.deepEqual(
-      descriptors.map((descriptor) => [descriptor.type, descriptor.path]),
-      folders.map((folderPath) => ["directory", folderPath]),
+      new Map(
+        children
+          .filter((descriptor) => folders.includes(descriptor.path))
+          .map((descriptor) => [descriptor.path, descriptor.type]),
+      ),
+      new Map(folders.map((folderPath) => [folderPath, "directory"])),
     );
   });
 

@@ -18,10 +18,13 @@
  * END HEADER
  */
 
-import type { AnyDescriptor, FileNameDisplay } from "@dts/common/fsal";
+import type { AnyDescriptor, FileNameDisplay, ListedFile } from "@dts/common/fsal";
 
 /** The file name, without the extension of a Markdown file when the setting hides it. */
-export function listedFileName(descriptor: AnyDescriptor, showMarkdownExtensions: boolean): string {
+export function listedFileName(
+  descriptor: AnyDescriptor | ListedFile,
+  showMarkdownExtensions: boolean,
+): string {
   if (descriptor.type !== "file" || showMarkdownExtensions) {
     return descriptor.name;
   }
@@ -33,7 +36,7 @@ export function listedFileName(descriptor: AnyDescriptor, showMarkdownExtensions
  * heading, each where `fileNameDisplay` asks for it, and then the file name.
  */
 export function listedDocumentName(
-  descriptor: AnyDescriptor,
+  descriptor: AnyDescriptor | ListedFile,
   display: FileNameDisplay,
   showMarkdownExtensions: boolean,
 ): string {
@@ -52,7 +55,7 @@ export function listedDocumentName(
  * The title of a document: the YAML title, the first heading, the first
  * sentence, the file name without its extension. No setting changes it.
  */
-export function documentTitle(descriptor: AnyDescriptor): string {
+export function documentTitle(descriptor: AnyDescriptor | ListedFile): string {
   if (descriptor.type !== "file") {
     return descriptor.name;
   }

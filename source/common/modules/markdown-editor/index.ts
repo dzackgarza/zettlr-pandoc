@@ -49,6 +49,7 @@ import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anch
 import { boundedChangesBetween } from "@common/util/text-changes";
 import type { PlacedAnnotationSet } from "@dts/common/document-collaboration";
 import { DocumentType } from "@dts/common/documents";
+import type { ProjectInfo } from "@dts/common/project-info";
 import type { QuickTexCatalogue } from "@dts/common/quicktex";
 import type { EditorCommandName } from "@dts/common/shortcut-names";
 import type { UserSnippet } from "@dts/common/snippets";
@@ -109,11 +110,7 @@ import { editorMetadataFacet } from "./plugins/editor-metadata";
 import { formatDocumentEffect } from "./plugins/format-document-effect";
 import { highlightRangesEffect } from "./plugins/highlight-ranges";
 import { openPandocQuickHelpEffect } from "./plugins/pandoc-quick-help-effect";
-import {
-  type ProjectInfo,
-  projectInfoField,
-  projectInfoUpdateEffect,
-} from "./plugins/project-info-field";
+import { projectInfoField, projectInfoUpdateEffect } from "./plugins/project-info-field";
 import { openReferenceSearchEffect } from "./plugins/reference-search-effect";
 import {
   DocumentConnection,

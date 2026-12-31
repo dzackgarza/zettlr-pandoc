@@ -66,6 +66,7 @@ import {
 } from "./annotations-sidebar-scene-fixture";
 import { DocumentAuthority as SharedDocumentAuthority } from "./collaboration-test-authority";
 import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
+import { provideWindowConfig } from "./window-config-double";
 
 describe("annotation-panel-model", function () {
   const session = buildSceneSession();
@@ -298,6 +299,7 @@ describe("useDocumentCollaborationStore panel surface", function () {
   const session = buildSceneSession();
 
   beforeEach(function () {
+    provideWindowConfig({ app: { openFiles: [], openWorkspaces: ["/tmp"] } });
     setActivePinia(createPinia());
     documentCollaborationIpcDouble.reset();
   });
@@ -601,6 +603,7 @@ describe("useDocumentCollaborationStore review surface", function () {
   const session = buildSceneSessionWithReview();
 
   beforeEach(function () {
+    provideWindowConfig({ app: { openFiles: [], openWorkspaces: ["/tmp"] } });
     setActivePinia(createPinia());
     documentCollaborationIpcDouble.reset();
   });
@@ -822,7 +825,7 @@ describe("useDocumentCollaborationStore review surface", function () {
     );
     const store = useDocumentCollaborationStore();
 
-    await store.refreshWorkspaceSessions([session.documentPath, second.documentPath]);
+    await store.refreshWorkspaceSessions();
 
     assert.deepEqual(
       store.workspaceSessions.map((item) => item.documentPath).sort(),
@@ -869,7 +872,7 @@ describe("useDocumentCollaborationStore review surface", function () {
       return undefined;
     });
     const store = useDocumentCollaborationStore();
-    await store.refreshWorkspaceSessions([session.documentPath]);
+    await store.refreshWorkspaceSessions();
 
     await store.acceptAllWorkspaceReviewChunks(session.documentPath);
 
@@ -931,7 +934,7 @@ describe("useDocumentCollaborationStore review surface", function () {
       return undefined;
     });
     const store = useDocumentCollaborationStore();
-    await store.refreshWorkspaceSessions([session.documentPath]);
+    await store.refreshWorkspaceSessions();
 
     const result = await store.acceptAllWorkspaceReviewChunks(session.documentPath);
 
@@ -970,7 +973,7 @@ describe("useDocumentCollaborationStore review surface", function () {
       return undefined;
     });
     const store = useDocumentCollaborationStore();
-    await store.refreshWorkspaceSessions([session.documentPath, secondPath]);
+    await store.refreshWorkspaceSessions();
 
     const results = await store.acceptAllWorkspaceReviews();
 
@@ -1013,7 +1016,7 @@ describe("useDocumentCollaborationStore review surface", function () {
       return undefined;
     });
     const store = useDocumentCollaborationStore();
-    await store.refreshWorkspaceSessions([session.documentPath, secondPath]);
+    await store.refreshWorkspaceSessions();
 
     await store.acceptAllWorkspaceReviews();
 

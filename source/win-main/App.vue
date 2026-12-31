@@ -111,7 +111,6 @@
           @resize="draggedWidths.annotationPanel = $event"
         >
           <AnnotationsTab
-            :workspace-paths="workspaceCollaborationPaths"
             @navigate="navigateToWorkspaceCollaboration($event)"
             @close="windowStateStore.setPaneVisible('window.sidebarVisible', false)"
           />
@@ -253,6 +252,7 @@ import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from "reka-ui";
 import {
   useConfigStore,
+  useDescriptors,
   useDocumentCollaborationStore,
   useDocumentTreeStore,
   useIgnoreRulesStore,
@@ -298,7 +298,7 @@ import {
   resolveDirectoryHere,
   resolveExternalFile,
 } from "./util/desktop-command-target";
-import { getSemanticDocumentTitle } from "./util/get-document-title";
+import { useDocumentTitles } from "./util/get-document-title";
 import { EDITOR_FILLS_ITS_PANE, type EditorSlide, paneSlide } from "./util/pane-slide";
 import { showQuickTexProblem } from "./util/quicktex-problem-toast";
 import { REFUSED_ACTION_TEXT } from "./util/refused-action-text";
@@ -782,8 +782,9 @@ onUnmounted(() => {
 
 const activeFile = computed(() => documentTreeStore.lastLeafActiveFile);
 
-const workspaceCollaborationPaths = computed(() =>
-  workspaceStore.pathList.filter((path) => workspaceStore.descriptorMap.get(path)?.type === "file"),
+// The paths that the desktop actions can mean.
+const desktopTargets = useDescriptors(() =>
+  [windowStateStore.desktopFocusPath, activeFile.value?.path].filter((path) => path !== undefined),
 );
 
 /** The right-edge collaboration badge is workspace-wide, like the panel. */
@@ -808,7 +809,7 @@ function desktopCommandContext(): DesktopCommandContext {
     focusPath: windowStateStore.desktopFocusPath,
     activeFilePath: activeFile.value?.path,
     selectedDirectory: configStore.config.openDirectory,
-    descriptors: workspaceStore.descriptorMap,
+    descriptors: desktopTargets.value,
     roots: workspaceStore.rootDescriptors,
   };
 }
@@ -892,12 +893,15 @@ function openTerminalHere(): void {
     .catch((err) => reportError(`Could not open a terminal in ${target}`, err));
 }
 
+const { title: documentTitleOf } = useDocumentTitles(() =>
+  activeFile.value === undefined ? [] : [activeFile.value.path],
+);
 const windowTitle = computed<string>(() => {
   if (activeFile.value === undefined) {
     return "Zettlr";
   }
 
-  return `Zettlr - ${getSemanticDocumentTitle(activeFile.value)}`;
+  return `Zettlr - ${documentTitleOf(activeFile.value.path)}`;
 });
 
 // Simple state machine to trigger which of the three shows up when. Below's the

@@ -59,10 +59,7 @@
         v-bind:is-visible="fileTreeVisible"
         v-bind:filter-query="filterQuery"
         v-bind:file-picker-active="filePickerActive"
-        v-bind:file-picker-paths="filePickerCache.paths"
-        v-bind:file-picker-path-set="filePickerCache.pathSet"
         v-bind:window-id="props.windowId"
-        v-on:selection="selectionListener"
         v-on:toggle-file-list="toggleFileList"
       ></FileTree>
       <!-- Now render the file list -->
@@ -79,7 +76,6 @@
         v-bind:is-visible="isFileListVisible"
         v-bind:filter-query="filterQuery"
         v-bind:file-picker-active="filePickerActive"
-        v-bind:file-picker-path-set="filePickerCache.pathSet"
         v-bind:window-id="props.windowId"
         v-on:lock-file-tree="lockDirectoryTree()"
       ></FileList>
@@ -112,7 +108,6 @@ import { useWorkspaceStore } from "source/pinia/workspace-store";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import FileList from "./FileList.vue";
 import FileTree from "./FileTree.vue";
-import { buildFilePickerCache, type FilePickerCache } from "./util/match-query";
 import { requestNewDirectory } from "./util/new-directory-request";
 
 const ipcRenderer = window.ipc;
@@ -140,12 +135,6 @@ const configStore = useConfigStore();
 const windowStateStore = useWindowStateStore();
 
 const selectedDirectory = computed(() => configStore.config.openDirectory);
-// The picker cache is every listed file. Invoking Ctrl+Shift+P only activates
-// this already-computed candidate set. The cache follows each publication of
-// the descriptors.
-const filePickerCache = computed<FilePickerCache>(() =>
-  buildFilePickerCache(workspaceStore.descriptorMap.values()),
-);
 
 /** Remembers the directory context when the Explorer itself takes focus. */
 function rememberFileManagerFocus(): void {
@@ -371,31 +360,6 @@ function handleWheel(event: WheelEvent): void {
     // Switch to the tree view
     event.preventDefault();
     event.stopPropagation();
-    toggleFileList();
-  }
-}
-
-/**
- * Registers a click event on an item and toggles
- * the file list, if it's not visible.
- * @param {MouseEvent} evt The bubbled event.
- * TODO This function is a no-op right now
- */
-function selectionListener(evt: MouseEvent): void {
-  const target = evt.target as null | HTMLElement;
-  // No hash property? Nothing to do.
-  if (target?.dataset.path === undefined) {
-    return;
-  }
-
-  const descriptor = workspaceStore.descriptorMap.get(target.dataset.path);
-
-  // Nothing found/type is a file? Return.
-  if (descriptor === undefined || descriptor.type !== "directory") {
-    return;
-  }
-
-  if (!isFileListVisible.value) {
     toggleFileList();
   }
 }

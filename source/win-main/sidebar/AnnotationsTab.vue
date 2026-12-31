@@ -285,6 +285,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { remoteErrorMessage } from "@common/util/ipc-rejection";
 import { showRefusal } from "@common/util/show-refusal";
@@ -307,7 +308,7 @@ import type {
 } from "source/app/service-providers/documents/document-collaboration-application-service";
 import { useDocumentCollaborationStore, useDocumentTreeStore } from "source/pinia";
 import type { DocumentCollaborationSession } from "source/types/common/document-collaboration";
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { vAnnotationMarkdown } from "../editor-collaboration/annotation-markdown";
 import AnnotationHeader from "./annotations/AnnotationHeader.vue";
 import {
@@ -336,10 +337,6 @@ interface WorkspaceAnnotationGroup {
   /** Resolved annotations: the per-document Clear resolved. */
   resolvedCount: number;
 }
-
-const props = defineProps<{
-  workspacePaths: string[];
-}>();
 
 const emit = defineEmits<{
   (
@@ -399,32 +396,30 @@ function bulkBusy(documentPath: string): boolean {
   return globalBulkBusy.value || bulkDocuments.has(documentPath);
 }
 
-// The owner of the view makes a new array for each change of a file
-// descriptor in the workspace. Only a change of the list is a reason to
-// read the workspace state from the main process again; each change of a
+// Only a change of which files the workspaces list is a reason to read the
+// state of the workspaces from the main process again; each change of a
 // session arrives as a broadcast.
-watch(
-  () => props.workspacePaths,
-  (paths, shown) => {
-    if (
-      shown !== undefined &&
-      shown.length === paths.length &&
-      shown.every((path, index) => path === paths[index])
-    ) {
-      return;
-    }
-    collaborationStore.refreshWorkspaceSessions(paths).then(
-      () => {
-        loadFailure.value = undefined;
-      },
-      (err: Error) => {
-        reportError("[AnnotationsTab] Could not load workspace collaboration state", err);
-        loadFailure.value = err.message;
-      },
-    );
-  },
-  { immediate: true },
-);
+function readWorkspaceState(): void {
+  collaborationStore.refreshWorkspaceSessions().then(
+    () => {
+      loadFailure.value = undefined;
+    },
+    (err: Error) => {
+      reportError("[AnnotationsTab] Could not load workspace collaboration state", err);
+      loadFailure.value = err.message;
+    },
+  );
+}
+readWorkspaceState();
+const stopReading = [
+  workspaceService.on("listing-changed", readWorkspaceState),
+  workspaceService.on("workspace-indexed", readWorkspaceState),
+];
+onBeforeUnmount(() => {
+  for (const stop of stopReading) {
+    stop();
+  }
+});
 
 const normalizedFilter = computed(() => filterQuery.value.trim().toLowerCase());
 

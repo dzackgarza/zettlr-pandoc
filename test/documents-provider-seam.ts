@@ -35,10 +35,13 @@ import LogProvider from "source/app/service-providers/log";
 import askSaveChanges from "source/app/service-providers/windows/dialog/ask-save-changes";
 import saveFileDialog from "source/app/service-providers/windows/dialog/save-dialog";
 import tellMainWindows from "source/app/service-providers/windows/tell-main-windows";
-import type { FSALEventPayload } from "source/types/common/fsal";
 import type { IpcBroadcastArgs, IpcBroadcastContracts } from "source/types/renderer/ipc-bridge";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
-import { type WorkspaceServiceDouble, workspaceServiceDouble } from "./workspace-service-double";
+import {
+  markdownFilesOnDisk,
+  type WorkspaceServiceDouble,
+  workspaceServiceDouble,
+} from "./workspace-service-double";
 
 type WatchdogListener = (event: string, filePath: string) => void;
 let watchdogListener: WatchdogListener | undefined;
@@ -54,12 +57,12 @@ export function emitWatchdogEvent(event: "add" | "change" | "unlink", filePath: 
 /** The workspace service of the manager that booted last. */
 let service: Pick<WorkspaceServiceDouble, "emit"> | undefined;
 
-/** Publishes one batch of events to the booted manager, as the workspace index does. */
-export function publishFsalEvents(events: FSALEventPayload[]): void {
+/** Tells the booted manager that paths left the listing, as the workspace index does. */
+export function publishRemovedPaths(removed: string[]): void {
   if (service === undefined) {
     throw new Error("No DocumentManager listens to the workspace index");
   }
-  service.emit("fsal-events", events);
+  service.emit("listing-changed", { added: [], removed });
 }
 
 /** The main window of each window id of a provider, while the window is open. */
@@ -81,7 +84,8 @@ export function openMainWindow(windowId: string): BrowserWindow {
 interface DocumentManagerParts {
   /**
    * The index of the workspaces, and the citation engine, which gets the
-   * bibliographies of the documents. Without it, the index is empty.
+   * bibliographies of the documents. Without it, the index lists the
+   * Markdown files of the workspaces.
    */
   workspaceService?: Pick<WorkspaceServiceDouble, "invoke" | "on">;
 }
@@ -131,7 +135,7 @@ export async function bootDocumentManager(
     unexpectedStoreWriteFailure,
   );
   dialogConfig.set("dialogPaths.askFileDialog", root);
-  const indexDouble = workspaceServiceDouble();
+  const indexDouble = workspaceServiceDouble(markdownFilesOnDisk(workspaces));
   service = indexDouble;
   const appSeam = {
     log,

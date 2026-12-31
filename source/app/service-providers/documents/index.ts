@@ -61,7 +61,7 @@ import {
   type SaveRefusedBroadcast,
   type SerializedUpdate,
 } from "@dts/common/documents";
-import type { FolderNotListed, FSALEventPayload } from "@dts/common/fsal";
+import type { FolderNotListed } from "@dts/common/fsal";
 import type { IpcBroadcastContracts } from "@dts/renderer/ipc-bridge";
 import type {
   DocumentLocation,
@@ -105,6 +105,7 @@ import {
   hasPDFExt,
 } from "source/common/util/file-extention-checks";
 import isDir from "source/common/util/is-dir";
+import { isInWorkspaces, isWorkspaceDocument } from "source/common/util/workspace-membership";
 import { v4 as uuid4 } from "uuid";
 import { type AppServiceContainer } from "../../app-service-container";
 import { CollaborationStateUnreadableError } from "./collaboration-store";
@@ -495,8 +496,9 @@ export type DocumentManagerIPCContract = {
     request: { payload: { path: string } };
     response: DocumentCollaborationSession | undefined;
   };
+  /** The state of the documents of the workspaces, or of one document. */
   "get-workspace-collaboration-sessions": {
-    request: { payload: { paths: string[] } };
+    request: { payload: { documentPath?: string } };
     response: WorkspaceCollaborationListing;
   };
   /** Moves a file of collaboration state that cannot be read aside; answers where it is. */
@@ -963,7 +965,7 @@ export default class DocumentManager
     });
 
     this._removeIndexListeners = [
-      this._app.workspaceService.on("fsal-events", this._onFsalEvents),
+      this._app.workspaceService.on("listing-changed", this._onListingChanged),
       this._app.workspaceService.on("workspace-indexed", () => {
         // The Quarto books of the roots are known now, also to a service
         // process that replaced another one and has no bibliographies yet.
@@ -1227,7 +1229,7 @@ export default class DocumentManager
         return docId === undefined ? undefined : this._collaborationSessionFor(docId, payload.path);
       },
       "get-workspace-collaboration-sessions": async (_event, { payload }) =>
-        await this._workspaceCollaborationSessions(payload.paths),
+        await this._workspaceCollaborationSessions(payload.documentPath),
       "set-aside-collaboration-file": async (_event, { payload }) =>
         await this._reviewApplication.setAsideUnreadableFile(payload.file),
       "set-aside-collaboration-state": async (_event, { payload }) => {
@@ -1769,10 +1771,7 @@ export default class DocumentManager
    * A path that a rule hides is a removal for the index; its file is on
    * disk and keeps its id.
    */
-  private readonly _onFsalEvents = (events: FSALEventPayload[]): void => {
-    const removed = events.flatMap((event) =>
-      event.event === "unlink" || event.event === "unlinkDir" ? [event.path] : [],
-    );
+  private readonly _onListingChanged = ({ removed }: { removed: string[] }): void => {
     if (removed.length === 0) {
       return;
     }
@@ -2412,8 +2411,7 @@ current contents from the editor somewhere else, and restart the application.`,
     // After here, the document will in some way be opened.
     this._app.recentDocs.add(filePath);
 
-    const { openFiles, openWorkspaces } = this._app.config.get().app;
-    if (!openFiles.includes(filePath) && innermostRoot(filePath, openWorkspaces) === undefined) {
+    if (!isInWorkspaces(filePath, this._app.config.get().app)) {
       // The file just opened is outside the current opened roots -> add as a
       // standalone root file.
       this._app.config.addPath(filePath);
@@ -5209,25 +5207,33 @@ current contents from the editor somewhere else, and restart the application.`,
    * sidecars into that exact same renderer shape. The renderer never reads
    * sidecars directly and never has to know whether a document is open.
    *
-   * A sidecar that cannot be read hides no other document: the listing
-   * names the file, and the document of the file when `paths` holds it.
+   * An open document counts when it is in a workspace. A closed one counts
+   * when the workspace index lists it, so a filter of the file manager also
+   * applies here. With `documentPath`, only that document counts.
    *
-   * A sidecar outside `paths` is the state of a document that the window
-   * does not list. The listing names it when its document has no file
+   * A sidecar that cannot be read hides no other document: the listing
+   * names the file, and the document of the file when the index lists it.
+   *
+   * Any other sidecar is the state of a document that the workspaces do not
+   * list. The listing names it when its document has no file
    * (_stateOfNoDocument).
    */
   private async _workspaceCollaborationSessions(
-    paths: readonly string[],
+    documentPath?: string,
   ): Promise<WorkspaceCollaborationListing> {
-    const wanted = new Set(paths);
+    const roots = this._app.config.get().app;
     const sessions: DocumentCollaborationSession[] = [];
     const livePaths = new Set<string>();
 
     // Read live authority state first. No document id is allocated merely
     // because a workspace contains a file with no collaboration state.
-    for (const filePath of wanted) {
+    for (const { filePath } of this.documents) {
+      const counts =
+        documentPath === undefined
+          ? isWorkspaceDocument(filePath, roots)
+          : filePath === documentPath;
       const documentId = this.getDocumentId(filePath);
-      if (documentId === undefined) {
+      if (!counts || documentId === undefined) {
         continue;
       }
       const live = this._collaborationSessionFor(documentId, filePath);
@@ -5237,10 +5243,19 @@ current contents from the editor somewhere else, and restart the application.`,
       }
     }
 
-    // Enumerate the small set of sidecars once, then intersect it with the
-    // workspace. This avoids one failed filesystem lookup per ordinary file.
+    // Enumerate the small set of sidecars once, then ask the index which of
+    // their documents it lists. This avoids one failed filesystem lookup per
+    // ordinary file.
     const { records: sidecars, unreadable } =
       await this._reviewApplication.collaborationInventory();
+    const wanted = new Set(
+      documentPath === undefined
+        ? await this._app.workspaceService.invoke("workspace-index", {
+            command: "filter-listed-files",
+            payload: sidecars.map((sidecar) => sidecar.documentPath),
+          })
+        : [documentPath],
+    );
     const unlisted: string[] = [];
     const unsaved: string[] = [];
     for (const sidecar of sidecars) {
@@ -5270,7 +5285,7 @@ current contents from the editor somewhere else, and restart the application.`,
     }
     return {
       sessions,
-      unreadable: this._documentsOfUnreadableFiles(unreadable, wanted),
+      unreadable: await this._documentsOfUnreadableFiles(unreadable),
       ownerless: await this._stateOfNoDocument(unlisted),
       unsaved,
     };
@@ -5311,18 +5326,21 @@ current contents from the editor somewhere else, and restart the application.`,
 
   /**
    * The name of a legacy file is a hash of the path of its document, so the
-   * document of an unreadable file is known only among the given paths. The
-   * hashes are computed only when a file is unreadable.
+   * document of an unreadable file is known only among the listed files. They
+   * are read, and their hashes computed, only when a file is unreadable.
    */
-  private _documentsOfUnreadableFiles(
+  private async _documentsOfUnreadableFiles(
     unreadable: ReadonlyArray<{ file: string; cause: string }>,
-    paths: ReadonlySet<string>,
-  ): UnreadableCollaborationFile[] {
+  ): Promise<UnreadableCollaborationFile[]> {
     if (unreadable.length === 0) {
       return [];
     }
+    const listed = await this._app.workspaceService.invoke("workspace-index", {
+      command: "list-files",
+      payload: {},
+    });
     const documentOfFile = new Map(
-      [...paths].map((filePath) => [
+      listed.map(({ path: filePath }) => [
         this._reviewApplication.legacySidecarFileOf(filePath),
         filePath,
       ]),

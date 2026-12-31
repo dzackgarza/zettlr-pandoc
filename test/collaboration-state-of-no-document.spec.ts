@@ -43,6 +43,7 @@ import {
 import { messageBoxes, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
 import { removeStoredState, STATE_DATABASE } from "./stored-collaboration-state";
+import { workspaceServiceDouble } from "./workspace-service-double";
 
 const SOURCE = "An even unimodular lattice has a rank that 8 divides.\n";
 const INSTRUCTION = "State the signature.";
@@ -110,16 +111,16 @@ describe("Collaboration state whose document has no file", function () {
   }
 
   /** The listing that the Annotations view reads for the files of the workspace. */
-  async function workspaceListing(paths: string[]): Promise<WorkspaceCollaborationListing> {
+  async function workspaceListing(): Promise<WorkspaceCollaborationListing> {
     return await invokeMain("documents-provider", {
       command: "get-workspace-collaboration-sessions",
-      payload: { paths },
+      payload: {},
     });
   }
 
   /** Each document path that the listing names as state of no document. */
-  async function stateOfNoDocument(paths: string[]): Promise<string[]> {
-    return (await workspaceListing(paths)).ownerless;
+  async function stateOfNoDocument(): Promise<string[]> {
+    return (await workspaceListing()).ownerless;
   }
 
   /** The annotations that the document at `documentPath` has when the author opens it. */
@@ -154,7 +155,7 @@ describe("Collaboration state whose document has no file", function () {
 
     assert.deepEqual(await annotationsWhenOpened(filePath), [], "the new note has no annotation");
     assert.deepEqual(annotationsSetAside(), [[filePath, INSTRUCTION]], "the state is kept");
-    assert.deepEqual(await stateOfNoDocument([]), [], "no state waits for a document");
+    assert.deepEqual(await stateOfNoDocument(), [], "no state waits for a document");
   });
 
   it("gives the state of the documents of a deleted folder to no new file", async function () {
@@ -180,14 +181,14 @@ describe("Collaboration state whose document has no file", function () {
     unlinkSync(filePath);
 
     // The workspace has no file now.
-    assert.deepEqual(await stateOfNoDocument([]), [filePath]);
+    assert.deepEqual(await stateOfNoDocument(), [filePath]);
 
     await invokeMain("documents-provider", {
       command: "set-aside-collaboration-state",
       payload: { documentPath: filePath },
     });
 
-    assert.deepEqual(await stateOfNoDocument([]), [], "the listing names no document");
+    assert.deepEqual(await stateOfNoDocument(), [], "the listing names no document");
     assert.deepEqual(annotationsSetAside(), [[filePath, INSTRUCTION]], "the state is kept");
     // A new document at the path does not get the state of the removed one.
     writeFileSync(filePath, SOURCE, "utf-8");
@@ -203,7 +204,7 @@ describe("Collaboration state whose document has no file", function () {
     await assert.rejects(provider.hasMovedFile(filePath, movedPath));
     allowWrites(STATE_DATABASE);
 
-    const listing = await workspaceListing([movedPath]);
+    const listing = await workspaceListing();
     assert.deepEqual(
       listing.ownerless,
       [filePath],
@@ -215,8 +216,10 @@ describe("Collaboration state whose document has no file", function () {
   it("does not name the state of a document that has its file", async function () {
     await annotateAndClose(filePath);
 
-    // The window leaves the document out of its paths: a file filter hides it.
-    assert.deepEqual(await stateOfNoDocument([]), []);
+    // The index lists no document: a file filter hides it.
+    await provider.shutdown();
+    provider = await bootDocumentManager([root], { workspaceService: workspaceServiceDouble() });
+    assert.deepEqual(await stateOfNoDocument(), []);
   });
 
   it("does not name the state of a document outside the open workspaces", async function () {
@@ -227,6 +230,6 @@ describe("Collaboration state whose document has no file", function () {
     await annotateAndClose(outsidePath);
     await rm(outside, { recursive: true, force: true });
 
-    assert.deepEqual(await stateOfNoDocument([filePath]), []);
+    assert.deepEqual(await stateOfNoDocument(), []);
   });
 });

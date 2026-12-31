@@ -188,11 +188,15 @@ of an isolated instance are in the first comment of #132.
   refuses the value; the window then shows the old value again. A renderer of
   Markdown asks for its citations first and converts then (`md2html`,
   `citationsOf` in `source/common/util/rendered-citations.ts`).
-- **The events of the index are batches.** The index publishes
-  `fsal-events`: the events of 50 ms in one array, to the main process and to
-  each window over its own port ([§31](workspace-service.md)). A
-  consumer does its work once for each batch and broadcasts only a changed
-  value.
+- **The events of the index are batches.** The index collects the events of
+  50 ms. The providers of its process get them in one array, and each window
+  gets one notification with the folders that changed
+  ([§31](workspace-service.md)). A consumer does its work once for each batch
+  and broadcasts only a changed value.
+- **A window holds what it shows.** The descriptors of all files are in the
+  index only. A window reads the folders that it shows, and asks the index
+  for the answer to a question about all files
+  ([§24](missing-workspace.md)).
 - **A file that the watcher reported as changed is read again.** chokidar
   reports one `change` of a path in 50 ms and drops the others
   (`FSWatcher._emit`), so a second write of a file in that time has no event

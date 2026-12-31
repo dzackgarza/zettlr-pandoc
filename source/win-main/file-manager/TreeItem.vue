@@ -1,15 +1,15 @@
 <template>
-  <div ref="rootElement" class="tree-item-container">
+  <div class="tree-item-container">
     <div
       v-bind:class="{
         'tree-item': true,
         'chrome-row': true,
         'chrome-row-active': isSelected,
-        'collapsed': collapsed && item.type === 'directory',
+        'collapsed': !open && item.type === 'directory',
         [item.type]: true,
         [item.type === 'directory' ? item.settings.color ?? '' : '']: true,
         selected: isSelected,
-        active: activeItem === item.path,
+        active: active,
         project: item.type === 'directory' && item.settings.project != null,
         'is-ignored': isIgnored,
         'is-unreadable': readError !== undefined,
@@ -147,20 +147,6 @@
         v-on:click.stop=""
       >
     </div>
-    <div v-if="item.type === 'directory' && !shouldBeCollapsed">
-      <TreeItem
-        v-for="child in sortedChildren"
-        v-bind:key="child.path"
-        v-bind:item="child"
-        v-bind:has-duplicate-name="false"
-        v-bind:filter-results="props.filterResults"
-        v-bind:depth="depth + 1"
-        v-bind:active-item="activeItem"
-        v-bind:window-id="windowId"
-        v-on:toggle-file-list="emit('toggle-file-list')"
-      >
-      </TreeItem>
-    </div>
   </div>
 
   <!-- Popovers -->
@@ -189,7 +175,8 @@
  * Maintainer:      Hendrik Erz
  * License:         GNU GPL v3
  *
- * Description:     Controls a single sub-tree in the file manager.
+ * Description:     Controls a single row of the file tree. The tree gives an
+ *                  instance another item when it scrolls.
  *
  * END HEADER
  */
@@ -199,12 +186,11 @@ import { reportError } from "@common/util/error-reporting";
 import {
   effectiveExplorerDisplayForDirectory,
   projectMembershipForPath,
-  sortExplorerChildren,
 } from "@common/util/explorer-ordering";
 import RingProgress from "@common/vue/window/toolbar-controls/RingProgress.vue";
-import type { AnyDescriptor } from "@dts/common/fsal";
+import type { AnyDescriptor, DirDescriptor } from "@dts/common/fsal";
 import { hasExt } from "@dzack/pandoc-editor/util/file-extension";
-import { isAtOrInsideRoot, pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
   hasDataExt,
   hasImageExt,
@@ -214,17 +200,16 @@ import {
 } from "source/common/util/file-extention-checks";
 import {
   useConfigStore,
+  useFolderChildren,
   useIgnoreRulesStore,
   useWindowStateStore,
   useWorkspaceStore,
   useWritingTargetsStore,
 } from "source/pinia";
-import { computed, nextTick, onMounted, onUnmounted, ref, toRef, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import getDocumentTitle from "../util/get-document-title";
-import { useItemChildren } from "./util/item-children";
 import { useItemComposable } from "./util/item-composable";
 import { onNameFieldBlur } from "./util/name-field-blur";
-import { newDirectoryRequest } from "./util/new-directory-request";
 import PopoverDirProps from "./util/PopoverDirProps.vue";
 import PopoverFileProps from "./util/PopoverFileProps.vue";
 import {
@@ -244,8 +229,14 @@ const props = defineProps<{
   depth: number;
   hasDuplicateName: boolean;
   item: AnyDescriptor;
-  filterResults: string[];
-  activeItem?: string;
+  // The folder that holds the item, if the app lists it
+  owner: DirDescriptor | undefined;
+  // Whether the tree shows the children of this folder below it
+  open: boolean;
+  // The children that match the filter; undefined without a filter
+  matchingChildren: readonly AnyDescriptor[] | undefined;
+  // Whether the row is the cursor of the keyboard navigation
+  active: boolean;
   windowId: string;
 }>();
 
@@ -257,10 +248,13 @@ const canAcceptDraggable = ref<boolean>(false); // Helper var set to true while 
 const uncollapseTimeout = ref<undefined | ReturnType<typeof setTimeout>>(undefined); // Used to uncollapse directories during drag&drop ops
 const nameEditingInput = ref<HTMLInputElement | null>(null);
 const displayText = ref<HTMLDivElement | null>(null);
-const rootElement = ref<HTMLDivElement | null>(null);
 const newObjectInput = ref<HTMLInputElement | null>(null);
 
-const children = useItemChildren(() => props.item);
+// A closed folder shows whether it has children, and its properties count them.
+const childrenByFolder = useFolderChildren(() =>
+  props.item.type === "directory" ? [props.item.path] : [],
+);
+const children = computed(() => childrenByFolder.value.get(props.item.path) ?? []);
 
 const configStore = useConfigStore();
 const windowStateStore = useWindowStateStore();
@@ -273,6 +267,7 @@ const {
   showPopover,
   operationType,
   fieldText,
+  beginDragging,
   onDragHandler,
   handleContextMenu,
   requestSelection,
@@ -281,9 +276,8 @@ const {
   isDirectory,
   selectedFile,
   selectedDir,
-  updateObject,
 } = useItemComposable(
-  props.item,
+  () => props.item,
   displayText,
   props.windowId,
   nameEditingInput,
@@ -305,10 +299,6 @@ function sel(event: MouseEvent): void {
   }
 }
 
-const shouldBeCollapsed = computed<boolean>(
-  () => props.filterResults.length === 0 && collapsed.value,
-);
-
 /**
  * The secondary icon's shape -- this is the visually FIRST icon to be
  * displayed. Displays either an angle (for directories with children), or
@@ -316,7 +306,7 @@ const shouldBeCollapsed = computed<boolean>(
  *
  * @return  {string|boolean}  False if no secondary icon
  */
-const secondaryIcon = computed(() => (filteredChildren.value.length > 0 ? "angle" : false));
+const secondaryIcon = computed(() => (hasShownChildren.value ? "angle" : false));
 
 /**
  * The primary icon's shape -- this is the visually SECOND icon to be
@@ -360,7 +350,7 @@ const primaryIcon = computed(() => {
     // Display the custom icon
     return props.item.settings.icon;
   } else {
-    return shouldBeCollapsed.value ? "folder" : "folder-open";
+    return props.open ? "folder-open" : "folder";
   }
 });
 
@@ -370,7 +360,7 @@ const primaryIcon = computed(() => {
  *
  * @return  {string}  Either 'right' or 'down'
  */
-const angleDirection = computed(() => (shouldBeCollapsed.value ? "right" : "down"));
+const angleDirection = computed(() => (props.open ? "down" : "right"));
 
 const writingTarget = computed<
   undefined | { path: string; mode: "words" | "chars"; count: number }
@@ -397,9 +387,8 @@ const writingTargetPercent = computed(() => {
 /**
  * Returns true if this item is a root item
  */
-const isRoot = computed(
-  () => workspaceStore.rootDescriptors.find((rd) => rd.path === props.item.path) !== undefined,
-);
+const isRoot = computed(() => workspaceStore.openPaths.includes(props.item.path));
+
 /**
  * Returns true if an ignore rule matches this item. The app lists such an
  * item only while the reveal toggle is on.
@@ -436,65 +425,20 @@ const combined = computed(() => configStore.config.fileManagerMode === "combined
  */
 const dirname = computed(() => pathBasename(props.item.dir));
 
-/**
- * Returns a list of children that can be displayed inside the tree view
- */
-const filteredChildren = computed(() => {
-  if (props.item.type !== "directory") {
-    return [];
-  }
-
-  return (
-    children.value
-      // Ensure we only consider filtered files
-      .filter((child) => {
-        if (props.filterResults.length === 0) {
-          return true;
-        }
-
-        return props.filterResults.some((res) => isAtOrInsideRoot(res, child.path));
-      })
-      // The thin and expanded modes list only folders in the tree.
-      .filter((child) => combined.value || child.type === "directory")
-  );
-});
-
-const sortedChildren = computed(() => {
-  if (props.item.type !== "directory") {
-    return [];
-  }
-
-  const defaults = {
-    sortingType: configStore.config.sorting,
-    sortFoldersFirst: configStore.config.sortFoldersFirst,
-    fileNameDisplay: configStore.config.fileNameDisplay,
-    appLang: configStore.config.appLang,
-    fileMetaTime: configStore.config.fileMetaTime,
-    showMarkdownExtensions: configStore.config.display.markdownFileExtensions,
-  } as const;
-
-  return sortExplorerChildren(
-    props.item,
-    filteredChildren.value,
-    defaults,
-    workspaceStore.projectDirectories,
-  );
-});
-
-const ownerDirectory = computed(() => {
-  if (props.item.type === "directory") {
-    return undefined;
-  }
-  const descriptor = workspaceStore.descriptorMap.get(props.item.dir);
-  return descriptor?.type === "directory" ? descriptor : undefined;
-});
+/** Whether the folder has children that the tree can show. */
+const hasShownChildren = computed(() =>
+  // The thin and expanded modes list only folders in the tree.
+  (props.matchingChildren ?? children.value).some(
+    (child) => combined.value || child.type === "directory",
+  ),
+);
 
 const basename = computed(() => {
   const display =
-    ownerDirectory.value === undefined
+    props.owner === undefined
       ? configStore.config.fileNameDisplay
       : effectiveExplorerDisplayForDirectory(
-          ownerDirectory.value,
+          props.owner,
           workspaceStore.projectDirectories,
           configStore.config.fileNameDisplay,
         );
@@ -528,14 +472,6 @@ const isSelected = computed(() => {
   }
 });
 
-watch(isSelected, (value, oldValue) => {
-  // Scrolls this item into view, but only if it has just been selected and is
-  // not yet visible.
-  if (value !== oldValue && value) {
-    scrollIntoView();
-  }
-});
-
 // We need to reset the scroll position when exiting editing mode
 // so that the filename is displayed within the element correctly.
 // It would otherwise be offset to the left edge of the container.
@@ -545,93 +481,20 @@ watch(nameEditing, (isEditing) => {
   }
 });
 
-// I have no idea why passing this as a Ref to the composable doesn't work, but
-// this way it does.
-watch(toRef(props, "item"), function (value) {
-  updateObject(value);
-});
-
-// "New directory…" opens the name field of the selected folder only.
+// A drag movement that waits over a folder belongs to that folder.
 watch(
-  newDirectoryRequest,
-  (directoryPath) => {
-    if (directoryPath === props.item.path && props.item.type === "directory") {
-      operationType.value = "createDir";
-    }
-  },
-  { flush: "sync" },
+  () => props.item.path,
+  () => stopWaitingToUncollapse(),
 );
+onUnmounted(stopWaitingToUncollapse);
 
-onMounted(() => {
-  // Initially scroll into view if this item is selected
-  if (isSelected.value) {
-    scrollIntoView();
-  }
-});
-
-onUnmounted(() => {
+/** Ends the state that a drag movement over this row began. */
+function stopWaitingToUncollapse(): void {
+  canAcceptDraggable.value = false;
   if (uncollapseTimeout.value !== undefined) {
     clearTimeout(uncollapseTimeout.value);
+    uncollapseTimeout.value = undefined;
   }
-});
-
-/**
- * Scrolls this item into view
- */
-function scrollIntoView() {
-  // We need to wait, so that the app can render the displayText element.
-  nextTick()
-    .then(() => {
-      if (displayText.value === null) {
-        return;
-      }
-
-      const fileTreeRoot = document.querySelector<HTMLDivElement>("#file-tree");
-
-      if (fileTreeRoot === null) {
-        return;
-      }
-
-      const safetyMargin = 100; // Height of the quick filter + the sticky elements
-
-      const treeHeight = fileTreeRoot.clientHeight;
-      const topEdge = fileTreeRoot.scrollTop + safetyMargin;
-      const bottomEdge = fileTreeRoot.scrollTop + treeHeight;
-
-      // Top and bottom are dynamically calculated from the top edge of the scroll
-      // element.
-      const { top, bottom } = displayText.value.getBoundingClientRect();
-      const absTop = fileTreeRoot.scrollTop + top;
-      const absBottom = fileTreeRoot.scrollTop + bottom;
-
-      if (absTop < topEdge) {
-        fileTreeRoot.scrollTo({ top: absTop - safetyMargin, behavior: "smooth" });
-      } else if (absBottom > bottomEdge) {
-        const pos = absBottom - treeHeight;
-        fileTreeRoot.scrollTo({ top: pos, behavior: "smooth" });
-      }
-    })
-    .catch((err) => reportError(err));
-}
-
-/**
- * Initiates a drag movement and inserts the correct data
- * @param {DragEvent} event The drag event
- */
-function beginDragging(event: DragEvent): void {
-  if (event.dataTransfer === null) {
-    return;
-  }
-
-  event.dataTransfer.dropEffect = "move";
-  event.dataTransfer.setData(
-    "text/x-zettlr-file",
-    JSON.stringify({
-      type: props.item.type,
-      path: props.item.path,
-      id: props.item.type === "file" ? props.item.id : "",
-    }),
-  );
 }
 
 /**
@@ -662,12 +525,7 @@ function leaveDragging(_event: DragEvent): void {
     return;
   }
 
-  canAcceptDraggable.value = false;
-
-  if (uncollapseTimeout.value !== undefined) {
-    clearTimeout(uncollapseTimeout.value);
-    uncollapseTimeout.value = undefined;
-  }
+  stopWaitingToUncollapse();
 }
 
 /**
@@ -675,16 +533,11 @@ function leaveDragging(_event: DragEvent): void {
  * Only executes if it's a valid tree-item/file-list object.
  */
 function handleDrop(event: DragEvent): void {
-  canAcceptDraggable.value = false;
+  stopWaitingToUncollapse();
   event.preventDefault();
 
   if (!isDirectory.value) {
     return;
-  }
-
-  if (uncollapseTimeout.value !== undefined) {
-    clearTimeout(uncollapseTimeout.value);
-    uncollapseTimeout.value = undefined;
   }
 
   if (event.dataTransfer === null) {
@@ -738,7 +591,7 @@ function acceptDrags(event: DragEvent): void {
  * Helper function to toggle the collapsed status on a directory item with children
  */
 function maybeUncollapse(): void {
-  if (filteredChildren.value.length === 0) {
+  if (!hasShownChildren.value) {
     return;
   }
 
@@ -760,16 +613,6 @@ body {
 
     .tree-item {
       white-space: nowrap;
-      content-visibility: auto;
-      contain-intrinsic-size: auto var(--chrome-row-height);
-
-      // If a directory is open, ensure the containing folder remains sticked to
-      // the top as the user scrolls through its (possibly long) contents.
-      &.directory:not(.collapsed) {
-        position: sticky;
-        top: var(--chrome-section-height);
-        z-index: 1;
-      }
 
       // Available directory colors (the colors are CSS variables specified
       // in WindowChrome.vue and string-values defined in PopoverDirProps.vue)
@@ -914,10 +757,6 @@ body.darwin {
   .tree-item {
     color: rgb(53, 53, 53);
 
-    &.directory:not(.collapsed) {
-      background-color: #f5f5f5;
-    }
-
     // On macOS, non-standard icons are normally displayed in color
     clr-icon.special { color: var(--system-accent-color, --c-primary); }
 
@@ -939,10 +778,6 @@ body.darwin {
   &.dark {
     .tree-item {
       color: rgb(240, 240, 240);
-
-      &.directory:not(.collapsed) {
-        background-color: #1e1e1e;
-      }
     }
   }
 }
@@ -956,14 +791,6 @@ body.win32 {
         color: var(--system-accent-color-contrast, --c-primary-contrast);
       }
     }
-
-    &.directory:not(.collapsed) {
-      background-color: #fafafa;
-    }
-  }
-
-  &.dark .tree-item.directory:not(.collapsed) {
-    background-color: #1e1e28;
   }
 }
 
@@ -976,14 +803,6 @@ body.linux {
         color: var(--system-accent-color-contrast, --c-primary-contrast);
       }
     }
-
-    &.directory:not(.collapsed) {
-      background-color: #fafafa;
-    }
-  }
-
-  &.dark .tree-item.directory:not(.collapsed) {
-    background-color: #282832;
   }
 }
 </style>

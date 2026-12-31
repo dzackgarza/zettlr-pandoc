@@ -36,7 +36,7 @@
             v-if="file.pinned"
             shape="pin"
           />
-          {{ getSemanticDocumentTitle(file) }}
+          {{ titleOf(file.path) }}
         </span>
         <span
           v-if="hasDuplicate(file)"
@@ -95,14 +95,13 @@ import type { DocumentManagerIPCAPI } from "source/app/service-providers/documen
 import { trans } from "source/common/i18n-renderer";
 import type { AnyMenuItem } from "source/common/modules/window-register/application-menu-helper";
 import showPopupMenu from "source/common/modules/window-register/application-menu-helper";
-import { useDocumentTreeStore } from "source/pinia";
-import { useWorkspaceStore } from "source/pinia/workspace-store";
+import { useDescriptors, useDocumentTreeStore, useWorkspaceStore } from "source/pinia";
 import tippy from "tippy.js";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { closeRoots } from "./file-manager/util/item-composable";
 import { openRowRenameField } from "./file-manager/util/name-fields";
 import { displayTabbarContext } from "./tabs-context";
-import { getSemanticDocumentTitle } from "./util/get-document-title";
+import { useDocumentTitles } from "./util/get-document-title";
 
 const ipcRenderer = window.ipc;
 
@@ -126,6 +125,9 @@ const node = computed<LeafNodeJSON | undefined>(() =>
 );
 const openFiles = computed(() => node.value?.openFiles ?? []);
 const activeFile = computed(() => node.value?.activeFile ?? null);
+const openPaths = (): string[] => openFiles.value.map((file) => file.path);
+const { title: titleOf } = useDocumentTitles(openPaths);
+const descriptors = useDescriptors(openPaths);
 const modifiedPaths = computed(() => documentTreeStore.modifiedDocuments);
 const unsavedChangesLabel = trans("Unsaved changes");
 
@@ -291,9 +293,9 @@ function scrollActiveFileIntoView(): void {
 }
 
 function hasDuplicate(doc: OpenDocument): boolean {
-  const focalTabname = getSemanticDocumentTitle(doc).toLowerCase();
+  const focalTabname = titleOf(doc.path).toLowerCase();
   const duplicates = openFiles.value.filter((doc) => {
-    return getSemanticDocumentTitle(doc).toLowerCase() === focalTabname;
+    return titleOf(doc.path).toLowerCase() === focalTabname;
   });
 
   // NOTE that `doc` is also contained in `openFiles`, i.e. we should have 1
@@ -310,7 +312,7 @@ function getDirBasename(doc: OpenDocument): string {
  * (`.deduplicate`), so a screen reader tells the two apart.
  */
 function getAccessibleTabLabel(doc: OpenDocument): string {
-  const parts = [getSemanticDocumentTitle(doc)];
+  const parts = [titleOf(doc.path)];
   if (hasDuplicate(doc)) {
     parts.push(getDirBasename(doc));
   }
@@ -416,7 +418,7 @@ function handleTabbarContext(event: MouseEvent): void {
 }
 
 function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
-  const descriptor = workspaceStore.descriptorMap.get(doc.path);
+  const descriptor = descriptors.value.get(doc.path);
   if (descriptor === undefined || descriptor.type === "directory") {
     return;
   }
@@ -560,7 +562,7 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
     {
       label: trans("Close file"),
       type: "normal",
-      enabled: workspaceStore.rootDescriptors.includes(descriptor),
+      enabled: workspaceStore.openPaths.includes(descriptor.path),
       action() {
         closeRoots([descriptor.path]);
       },

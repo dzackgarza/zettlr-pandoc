@@ -198,8 +198,7 @@ import TextControl from "@common/vue/form/elements/TextControl.vue";
 import WindowChrome from "@common/vue/window/WindowChrome.vue";
 import { type WindowTab } from "@common/vue/window/WindowTabbar.vue";
 import ZtrAdmonition from "@common/vue/ZtrAdmonition.vue";
-import type { CodeFileDescriptor, MDFileDescriptor, ProjectSettings } from "@dts/common/fsal";
-import { isInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import type { ProjectSettings } from "@dts/common/fsal";
 import type { ExportItem, ExportItemEntry } from "@providers/commands/exporter/export-items";
 import {
   describeResolvedExport,
@@ -207,7 +206,7 @@ import {
 } from "@providers/commands/exporter/resolve-export";
 import { parseReaderWriter } from "source/common/pandoc-util/parse-reader-writer";
 import { pathToUnix } from "source/common/util/path-to-unix";
-import { useConfigStore, useWorkspaceStore } from "source/pinia";
+import { useConfigStore, useDescriptors, useFilesInside } from "source/pinia";
 import getDocumentTitle from "source/win-main/util/get-document-title";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 
@@ -241,7 +240,6 @@ const missingFilesMessage = trans(
 );
 
 const configStore = useConfigStore();
-const workspaceStore = useWorkspaceStore();
 
 const hasVibrancy = computed(
   () => configStore.config.window.vibrancy && process.platform === "darwin",
@@ -300,21 +298,11 @@ const projectSettings = ref<ProjectSettings>({
   templates: { tex: "", html: "" },
 });
 
-const descriptor = computed(() => workspaceStore.descriptorMap.get(dirPath));
+const descriptors = useDescriptors(() => [dirPath]);
+const descriptor = computed(() => descriptors.value.get(dirPath));
 
 // Holds all available files inside the directory
-const availableFiles = computed<Array<MDFileDescriptor | CodeFileDescriptor>>(() => {
-  if (descriptor.value === undefined || descriptor.value.type !== "directory") {
-    return [];
-  }
-
-  const absPath = descriptor.value.path;
-
-  return workspaceStore.pathList
-    .filter((p) => isInsideRoot(p, absPath))
-    .map((f) => workspaceStore.descriptorMap.get(f))
-    .filter((d) => d !== undefined && (d.type === "code" || d.type === "file"));
-});
+const availableFiles = useFilesInside(() => dirPath);
 
 // Returns a list of all files, prepared for enabling the user to add/remove
 // files from the export list

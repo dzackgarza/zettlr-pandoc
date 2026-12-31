@@ -172,18 +172,18 @@ import { trans } from "@common/i18n-renderer";
 import { documentTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
 import { projectRelativePath } from "@common/util/explorer-ordering";
-import type { MDFileDescriptor, ProjectNavigationItem } from "@dts/common/fsal";
+import type { ProjectNavigationItem } from "@dts/common/fsal";
 import {
   isInsideRoot,
   pathBasename,
   pathDirname,
 } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { QuartoBookEdit, QuartoChapterPlacement } from "source/app/util/quarto-book-editor";
-import { useWorkspaceStore } from "source/pinia";
+import { useDescriptors, useFilesInside } from "source/pinia";
 import { computed, ref, watch } from "vue";
+import { useDocumentTitles } from "../util/get-document-title";
 import { buildQuartoBookOutline } from "./quarto-book-outline";
 
-const workspaceStore = useWorkspaceStore();
 const props = defineProps<{
   rootPath: string;
   navigation: ProjectNavigationItem[];
@@ -216,14 +216,12 @@ const newPartTitle = ref("");
 const partChapter = ref("");
 const draggedChapter = ref<string>();
 
+const chapterPaths = computed(
+  () => buildQuartoBookOutline(props.rootPath, props.navigation, pathBasename).orderedPaths,
+);
+const { title: chapterTitle } = useDocumentTitles(() => chapterPaths.value);
 const outline = computed(() =>
-  buildQuartoBookOutline(props.rootPath, props.navigation, (filePath) => {
-    const descriptor = workspaceStore.descriptorMap.get(filePath);
-    if (descriptor?.type === "file") {
-      return documentTitle(descriptor);
-    }
-    return pathBasename(filePath);
-  }),
+  buildQuartoBookOutline(props.rootPath, props.navigation, chapterTitle),
 );
 
 const activeIndex = computed(() =>
@@ -241,13 +239,10 @@ const currentPosition = computed(() =>
   activeIndex.value < 0 ? "" : `${activeIndex.value + 1} / ${outline.value.orderedPaths.length}`,
 );
 
-const projectRoot = computed(() => {
-  const descriptor = workspaceStore.descriptorMap.get(props.rootPath);
-  return descriptor?.type === "directory" ? descriptor : undefined;
-});
-
+const bookFolders = useDescriptors(() => [props.rootPath]);
 const project = computed(() => {
-  const settings = projectRoot.value?.settings.project;
+  const descriptor = bookFolders.value.get(props.rootPath);
+  const settings = descriptor?.type === "directory" ? descriptor.settings.project : null;
   return settings?.manifest.kind === "quarto" ? settings : undefined;
 });
 
@@ -257,11 +252,11 @@ interface ChapterCandidate {
   label: string;
 }
 
+// Only the authoring controls offer the files that are not chapters.
+const bookFiles = useFilesInside(() => (showAuthoringControls.value ? props.rootPath : undefined));
 const allMarkdownCandidates = computed<ChapterCandidate[]>(() => {
-  return [...workspaceStore.descriptorMap.values()]
-    .filter((descriptor): descriptor is MDFileDescriptor => {
-      return descriptor.type === "file" && isInsideRoot(descriptor.path, props.rootPath);
-    })
+  return bookFiles.value
+    .filter((descriptor) => descriptor.type === "file")
     .map((descriptor) => ({
       path: descriptor.path,
       relativePath: projectRelativePath(descriptor.path, props.rootPath),

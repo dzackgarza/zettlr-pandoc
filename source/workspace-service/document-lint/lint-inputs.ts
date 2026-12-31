@@ -347,7 +347,6 @@ export class LintInputs {
   private async projectOf(directory: string): Promise<string> {
     const context = await resolveProjectContextForDirectory(
       directory,
-      new Map(),
       async (parent) => await this.sources.directories.getAnyDirectoryDescriptor(parent),
     );
     if (context === null) {

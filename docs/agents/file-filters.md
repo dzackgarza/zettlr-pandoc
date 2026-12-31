@@ -77,7 +77,7 @@
   and marks matches (`is-ignored`).
 - **A filter hides; it does not close.** An open document that a rule or a
   file type hides stays open, and it saves to its path. The documents
-  provider closes tabs through its own watcher; it reads `fsal-events`
+  provider closes tabs through its own watcher; it hears `listing-changed`
   only to end the document ids of removed files ([§14](document-identity.md)), and a hidden file
   is on disk and keeps its id.
 - **A filter does not remove a chapter.** A Project export takes each

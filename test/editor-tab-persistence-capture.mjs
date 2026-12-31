@@ -145,7 +145,6 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
       }
       if (channel === 'documents-authority' && command === 'pull-updates') return await new Promise(() => {});
       if (channel === 'documents-authority' && command === 'push-updates') return true;
-      if (channel === 'fsal' && command === 'read-path-recursively') return [];
       if (channel === 'fsal' && command === 'get-descriptor') return clone(getDescriptor(payload));
       if (channel === 'assets-provider' && command === 'list-snippets') return { snippets: [], diagnostics: [], sourceFile: '' };
       if (channel === 'assets-provider' && command === 'get-quicktex') return { prose: {}, math: {}, excludeChars: ['{','(','['], sourceFile: '', diagnostics: [] };

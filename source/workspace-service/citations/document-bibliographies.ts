@@ -74,7 +74,6 @@ export async function documentBibliography(
   const folder = path.dirname(documentPath);
   const project = await resolveProjectContextForDirectory(
     folder,
-    new Map(),
     async (dirPath) => await directories.getAnyDirectoryDescriptor(dirPath),
   );
   const library = getBibliographyForDescriptor(

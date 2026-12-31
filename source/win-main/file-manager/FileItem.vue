@@ -12,7 +12,7 @@
         'list-item': true,
         project: item.type === 'directory' && item.settings.project !== null,
         selected: selectedFile !== undefined && item.path === selectedFile.path,
-        active: activeFile !== undefined && item.path === activeFile.path,
+        active: active,
         'has-meta-info': fileMeta,
         directory: item.type === 'directory',
         'is-ignored': isIgnored,
@@ -27,7 +27,7 @@
       v-bind:draggable="isDraggable"
       v-on:click.stop="requestSelection"
       v-on:auxclick.stop="requestSelection"
-      v-on:dragstart.stop="beginDragging"
+      v-on:dragstart.stop="startDrag"
       v-on:drag="onDragHandler"
       v-on:contextmenu="handleContextMenu"
     >
@@ -194,7 +194,7 @@ import {
 import formatDate from "@common/util/format-date";
 import formatSize from "@common/util/format-size";
 import localiseNumber from "@common/util/localise-number";
-import { type AnyDescriptor, type MDFileDescriptor } from "@dts/common/fsal";
+import type { AnyDescriptor, DirDescriptor, MDFileDescriptor } from "@dts/common/fsal";
 import {
   useConfigStore,
   useIgnoreRulesStore,
@@ -202,9 +202,8 @@ import {
   useWorkspaceStore,
   useWritingTargetsStore,
 } from "source/pinia";
-import { computed, ref, toRef, watch } from "vue";
+import { computed, ref } from "vue";
 import getDocumentTitle from "../util/get-document-title";
-import { useItemChildren } from "./util/item-children";
 import { useItemComposable } from "./util/item-composable";
 import { onNameFieldBlur } from "./util/name-field-blur";
 import PopoverDirProps from "./util/PopoverDirProps.vue";
@@ -218,9 +217,14 @@ import {
 } from "./util/read-error";
 
 const props = defineProps<{
-  activeFile: AnyDescriptor | undefined;
+  // Whether the row is the cursor of the keyboard navigation
+  active: boolean;
   index: number;
   item: AnyDescriptor;
+  // The folder that holds the item, if the list shows it
+  owner: DirDescriptor | undefined;
+  // The children of a folder
+  children: readonly AnyDescriptor[];
   windowId: string;
 }>();
 
@@ -260,14 +264,12 @@ const nameEditingInput = ref<HTMLInputElement | null>(null);
 const newObjectInput = ref<HTMLInputElement | null>(null);
 const filenameInputPlaceholder = trans("Enter a name");
 
-// The list gives a row the item of another path when its folder changes.
-const children = useItemChildren(() => props.item);
-
 const {
   nameEditing,
   showPopover,
   operationType,
   fieldText,
+  beginDragging,
   onDragHandler,
   handleContextMenu,
   requestSelection,
@@ -275,9 +277,8 @@ const {
   finishOperation,
   isDirectory,
   selectedFile,
-  updateObject,
 } = useItemComposable(
-  props.item,
+  () => props.item,
   displayText,
   props.windowId,
   nameEditingInput,
@@ -291,11 +292,10 @@ const basename = computed(() => {
   if (props.item.type === "directory") {
     return getDocumentTitle(props.item);
   }
-  const owner = workspaceStore.descriptorMap.get(props.item.dir);
   const display =
-    owner?.type === "directory"
+    props.owner !== undefined
       ? effectiveExplorerDisplayForDirectory(
-          owner,
+          props.owner,
           workspaceStore.projectDirectories,
           configStore.config.fileNameDisplay,
         )
@@ -350,7 +350,7 @@ const countDirs = computed(() => {
   if (props.item.type !== "directory") {
     return "0 " + trans("Directories");
   }
-  return children.value.filter((e) => e.type === "directory").length + " " + trans("Directories");
+  return props.children.filter((e) => e.type === "directory").length + " " + trans("Directories");
 });
 
 const countFiles = computed(() => {
@@ -358,7 +358,7 @@ const countFiles = computed(() => {
     return "0 " + trans("Files");
   }
   return (
-    children.value.filter((e) => ["file", "code"].includes(e.type)).length + " " + trans("Files")
+    props.children.filter((e) => ["file", "code"].includes(e.type)).length + " " + trans("Files")
   );
 });
 
@@ -367,7 +367,7 @@ const countWordsOrCharsOfDirectory = computed(() => {
     return "";
   }
 
-  const wordOrCharCount = children.value
+  const wordOrCharCount = props.children
     .filter((file): file is MDFileDescriptor => file.type === "file")
     .map((file) => (shouldCountChars.value ? file.charCount : file.wordCount))
     .reduce((prev: number, cur: number) => prev + cur, 0);
@@ -466,29 +466,11 @@ const tagsWithColor = computed<Array<{ name: string; color: string | undefined }
   });
 });
 
-// I have no idea why passing this as a Ref to the composable doesn't work, but
-// this way it does.
-watch(toRef(props, "item"), function (value) {
-  updateObject(value);
-});
-
-function beginDragging(event: DragEvent): void {
-  if (event.dataTransfer === null) {
-    return;
-  }
-
-  event.dataTransfer.dropEffect = "move";
+function startDrag(event: DragEvent): void {
   // Tell the file manager component to lock the directory tree
   // (only necessary for thin mode)
   emit("begin-dragging");
-  event.dataTransfer.setData(
-    "text/x-zettlr-file",
-    JSON.stringify({
-      type: props.item.type, // Can be file, code, or directory
-      path: props.item.path,
-      id: props.item.type === "file" ? props.item.id : "", // Convenience
-    }),
-  );
+  beginDragging(event);
 }
 </script>
 

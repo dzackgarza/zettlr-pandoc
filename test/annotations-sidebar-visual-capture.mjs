@@ -21,7 +21,7 @@ const SCENE_PARTIAL_ID = "annotation-partial-proposal";
 const SCENE_CHUNK_TASKS_ID = "suggestion-tasks";
 const SCENE_REVIEW_ID = "review-scene";
 const SCENE_REVIEW_GENERATION = 4;
-const SCENE_WORKING_SHA256 = "a".repeat(64);
+const SCENE_DOCUMENT_VERSION = 7;
 const SCENE_CHUNK_GOAL_NOTE = "Check this against the published erratum first.";
 // The goal chunk's working span ("to work with it"), which the proposal
 // annotation's linked packet produced (annotations-sidebar-scene-fixture.ts).
@@ -386,7 +386,7 @@ assert.deepStrictEqual(
       chunkId: SCENE_CHUNK_TASKS_ID,
       decision: "accept",
       expectedReviewGeneration: SCENE_REVIEW_GENERATION,
-      expectedWorkingSha256: SCENE_WORKING_SHA256,
+      expectedDocumentVersion: SCENE_DOCUMENT_VERSION,
     },
   },
   "review: Accept raised the wrong request",
@@ -406,7 +406,7 @@ assert.deepStrictEqual(
       chunkId: SCENE_CHUNK_TASKS_ID,
       text: "check the constant",
       expectedReviewGeneration: SCENE_REVIEW_GENERATION,
-      expectedWorkingSha256: SCENE_WORKING_SHA256,
+      expectedDocumentVersion: SCENE_DOCUMENT_VERSION,
     },
   },
 );
@@ -633,20 +633,14 @@ assert.deepStrictEqual(await overflowing(OWNERLESS_BOXES), [], "ownerless: no na
 await scene.capture("ownerless-review-state-narrow");
 await setLayout(WIDE);
 
-const ownerlessToasts = diag.toasts.length;
 const ownerlessRequest = await page.evaluate(() => window.annotationsSceneClickSetAsideOwnerless());
 assert.deepStrictEqual(
   ownerlessRequest,
   { channel: "set-aside-collaboration-state", message: { documentPath: OWNERLESS_PATH } },
-  "ownerless: the click asks the provider to move exactly that file",
+  "ownerless: the click asks the provider to set aside the state of exactly that document",
 );
 diag = await diagnostics();
 assert.deepStrictEqual(diag.ownerlessStateNotices, [], "ownerless: the notice goes away");
-assert.equal(
-  diag.toasts.length,
-  ownerlessToasts + 1,
-  "ownerless: one message says where the file is",
-);
 
 await openSceneDocument(true);
 await page.evaluate(() => window.annotationsSceneSetOwnerlessState(true));

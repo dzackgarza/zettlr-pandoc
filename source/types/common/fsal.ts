@@ -265,6 +265,14 @@ export type AnyDescriptor =
   DirDescriptor | MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor;
 export type MaybeRootDescriptor = DirDescriptor | MDFileDescriptor | CodeFileDescriptor;
 
+/** A Markdown or code file of the workspaces, with what gives it a name. */
+export type ListedFile =
+  | Pick<
+      MDFileDescriptor,
+      "type" | "path" | "dir" | "name" | "ext" | "yamlTitle" | "firstHeading" | "firstSentence"
+    >
+  | Pick<CodeFileDescriptor, "type" | "path" | "dir" | "name" | "ext">;
+
 export type FSALEventPayloadUnlink = {
   event: "unlink" | "unlinkDir";
   path: string;

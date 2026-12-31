@@ -120,15 +120,15 @@ describe("A collaboration state file that the application cannot read", function
   }
 
   /** The listing that the Annotations view reads. */
-  async function workspaceListing(paths: string[]): Promise<WorkspaceCollaborationListing> {
+  async function workspaceListing(): Promise<WorkspaceCollaborationListing> {
     return await invokeMain("documents-provider", {
       command: "get-workspace-collaboration-sessions",
-      payload: { paths },
+      payload: {},
     });
   }
 
   it("lists the other documents and names the file", async function () {
-    const listing = await workspaceListing([genusPath, latticePath]);
+    const listing = await workspaceListing();
 
     assert.deepEqual(
       listing.sessions.map((session) => [session.documentPath, session.annotations.items.length]),
@@ -149,7 +149,7 @@ describe("A collaboration state file that the application cannot read", function
       payload: { file: unreadableFile },
     });
 
-    const listing = await workspaceListing([genusPath, latticePath]);
+    const listing = await workspaceListing();
     assert.deepEqual(listing.unreadable, [], "no unreadable file is left in the listing");
     assert.deepEqual(
       listing.sessions.map((session) => session.documentPath),
@@ -163,9 +163,7 @@ describe("A collaboration state file that the application cannot read", function
     // The document takes new annotations, and they are listed.
     await annotateAndClose(genusPath, "isometry");
     assert.deepEqual(
-      (await workspaceListing([genusPath, latticePath])).sessions
-        .map((session) => session.documentPath)
-        .sort(),
+      (await workspaceListing()).sessions.map((session) => session.documentPath).sort(),
       [genusPath, latticePath].sort(),
     );
   });
@@ -234,7 +232,7 @@ describe("A collaboration state file that the application cannot read", function
 
     await provider.hasMovedDir(path.dirname(latticePath), movedDirectory);
 
-    const listing = await workspaceListing([genusPath, movedPath, latticePath]);
+    const listing = await workspaceListing();
     assert.deepEqual(
       listing.sessions.map((session) => [session.documentPath, session.annotations.items.length]),
       [[movedPath, 1]],

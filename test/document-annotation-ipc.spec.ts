@@ -49,7 +49,11 @@ import type { AnnotationFailure } from "source/app/service-providers/documents/d
 import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
 import LogProvider from "source/app/service-providers/log";
 import { invokeMain } from "./main-ipc";
-import { listDirectoryFromDisk, workspaceServiceDouble } from "./workspace-service-double";
+import {
+  listDirectoryFromDisk,
+  markdownFilesOnDisk,
+  workspaceServiceDouble,
+} from "./workspace-service-double";
 
 function isFailure<T extends object>(result: T | AnnotationFailure): result is AnnotationFailure {
   return "ok" in result && result.ok === false;
@@ -113,7 +117,10 @@ describe("Document annotation IPC (M6, WU-14)", function () {
         getFilesystemMetadata: async (_filePath: string) => ({ modtime: 0 }),
       },
       recentDocs: { add: (_path: string) => {}, markEdited: (_path: string) => {} },
-      workspaceService: workspaceServiceDouble({ "list-directory": listDirectoryFromDisk }),
+      workspaceService: workspaceServiceDouble({
+        "list-directory": listDirectoryFromDisk,
+        ...markdownFilesOnDisk([scratch]),
+      }),
       windows: {
         askSaveChanges: async (_detail?: string) => ({ response: 2, checkboxChecked: false }),
         getFirstMainWindow: () => undefined,
@@ -246,7 +253,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
 
     const { sessions, unreadable } = await invokeMain("documents-provider", {
       command: "get-workspace-collaboration-sessions",
-      payload: { paths: [filePath] },
+      payload: {},
     });
 
     assert.deepEqual(unreadable, []);

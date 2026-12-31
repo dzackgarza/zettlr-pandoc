@@ -30,7 +30,7 @@ import type DocumentManager from "source/app/service-providers/documents";
 import {
   bootDocumentManager,
   emitWatchdogEvent,
-  publishFsalEvents,
+  publishRemovedPaths,
 } from "./documents-provider-seam";
 import { messageBoxes, userData } from "./headless-electron-harness.cjs";
 
@@ -81,11 +81,7 @@ describe("Document ids of the files that exist (#57)", function () {
 
     unlinkSync(lone);
     rmSync(folder, { recursive: true });
-    publishFsalEvents([
-      { event: "unlink", path: lone },
-      { event: "unlink", path: inFolder },
-      { event: "unlinkDir", path: folder },
-    ]);
+    publishRemovedPaths([lone, inFolder, folder]);
 
     assert.deepEqual(
       { lone: naming(loneId, lone), inFolder: naming(inFolderId, inFolder) },
@@ -107,7 +103,7 @@ describe("Document ids of the files that exist (#57)", function () {
 
     unlinkSync(draft);
     emitWatchdogEvent("unlink", draft);
-    publishFsalEvents([{ event: "unlink", path: draft }]);
+    publishRemovedPaths([draft]);
     assert.deepEqual(naming(draftId, draft), [draft, draftId], "the open document keeps its id");
 
     messageBoxes.answer = DISCARD;

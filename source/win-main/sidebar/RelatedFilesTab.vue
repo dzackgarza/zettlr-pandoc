@@ -28,7 +28,7 @@
             <span
               class="filename"
               draggable="true"
-            >{{ getDocumentTitle(item.props.path) }}</span>
+            >{{ listedName(item.props.path) }}</span>
             <span class="icons">
               <cds-icon
                 v-if="item.props.tags.length > 0"
@@ -69,7 +69,7 @@ import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useDocumentTreeStore } from "source/pinia";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { RecycleScroller } from "vue-virtual-scroller";
-import getDocumentTitle from "../util/get-document-title";
+import { useDocumentTitles } from "../util/get-document-title";
 
 export interface RelatedFile {
   file: string;
@@ -85,6 +85,7 @@ const documentTreeStore = useDocumentTreeStore();
 const windowId = mainWindowId();
 
 const relatedFiles = ref<RelatedFile[]>([]);
+const { listedName } = useDocumentTitles(() => relatedFiles.value.map(({ path }) => path));
 
 const noRelatedFilesMessage = trans("No related files");
 const bidirectionalLinkLabel = trans("This relation is based on a bidirectional link.");

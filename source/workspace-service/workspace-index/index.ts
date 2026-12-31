@@ -29,6 +29,7 @@ import {
   WORKSPACE_RULES_FILE,
 } from "@common/util/ignore-rules";
 import { hasErrnoCode } from "@common/util/is-errno-exception";
+import matchQuery from "@common/util/match-query";
 import type {
   AnyDescriptor,
   CodeFileDescriptor,
@@ -37,11 +38,17 @@ import type {
   DirectoryMetadataProblem,
   FSALEventPayload,
   FSALEventPayloadUnlink,
+  ListedFile,
   MDFileDescriptor,
   OtherFileDescriptor,
+  ProjectDirDescriptor,
 } from "@dts/common/fsal";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
-import { innermostRoot, isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import {
+  innermostRoot,
+  isAtOrInsideRoot,
+  isInsideRoot,
+} from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
   getDirNotFoundDescriptor,
   parse as parseDirectory,
@@ -64,12 +71,15 @@ import { parse as parseCodeFile } from "./code-file";
 import DescriptorCache from "./descriptor-cache";
 import { documentPreview } from "./document-preview";
 import getMarkdownFileParser, { type MarkdownFileParser } from "./file-parser";
+import type { FolderChildren, PathMatches, PathQuery } from "./ipc-contract";
 import { parse as parseMarkdownFile } from "./markdown-file";
+import { projectInfoOf } from "./project-info";
 import {
   readDirectoryFromDisk,
   readDirectoryRecursivelyFromDisk,
   visibilityChanges,
 } from "./read-directory";
+import { generateStats } from "./workspace-statistics";
 
 /**
  * The time in which the index collects events for one publication. A burst of
@@ -118,6 +128,12 @@ function sameIgnoreSources(a: IgnoreRuleSources, b: IgnoreRuleSources): boolean 
   );
 }
 
+function isProjectDirectory(
+  descriptor: AnyDescriptor | undefined,
+): descriptor is ProjectDirDescriptor {
+  return descriptor?.type === "directory" && descriptor.settings.project !== null;
+}
+
 export class WorkspaceIndex implements ServiceProvider {
   private readonly _cache: DescriptorCache;
   private readonly _emitter = new EventEmitter();
@@ -149,6 +165,8 @@ export class WorkspaceIndex implements ServiceProvider {
   private readonly pendingEvents: FSALEventPayload[] = [];
   /** The pending events that come from an index and not from a change of the files */
   private readonly pendingIndexEvents = new Set<FSALEventPayload>();
+  /** Whether a pending event is of a directory that is or was a Project */
+  private projectsChanged = false;
   private readonly publishPendingEvents = _.throttle(
     () => {
       this.publishNow();
@@ -185,41 +203,39 @@ export class WorkspaceIndex implements ServiceProvider {
     this._cache = new DescriptorCache(this._logger, userDataDirectory);
 
     _registry.handle("workspace-index", {
-      "read-path-recursively": async ({ payload }) => {
-        if (this.deadWorkspaces.has(payload)) {
-          return [payload];
-        }
-        if (!examinePath(payload, true).examined) {
-          return [];
-        }
-        if (this.isFile(payload)) {
-          return [payload];
-        } else if (this.isDir(payload)) {
-          return (await this.readDirectoryRecursively(payload)).paths;
-        } else {
-          return [];
-        }
-      },
       "list-directory": async ({ payload }) => await this.readDirectoryRecursively(payload),
       "read-directory": async ({ payload }) => await this.readDirectory(payload),
+      "read-folders": async ({ payload }) => {
+        await this.whenIndexed();
+        return this.readFolders(payload);
+      },
       "get-descriptor": async ({ payload }) => await this.getDescriptorFor(payload),
       "get-document-preview": async ({ payload }) => await documentPreview(payload),
-      "get-descriptors": async ({ payload }) => {
-        const descriptors: AnyDescriptor[] = [];
-        for (const absPath of payload) {
-          // Check every path for existence to ensure an array lookup does not
-          // fail.
-          if (this.deadWorkspaces.has(absPath) || this.isFile(absPath) || this.isDir(absPath)) {
-            descriptors.push(await this.getDescriptorFor(absPath));
-          } else {
-            this._logger.error(
-              `[Workspace index] Could not provide descriptor for requested path ${absPath}: Neither file nor directory.`,
-            );
-          }
-        }
-        return descriptors;
+      "find-descriptor": async ({ payload }) => await this.findDescriptor(payload),
+      "get-projects": async () => {
+        await this.whenIndexed();
+        return [...this.listed.values()].filter(isProjectDirectory);
       },
-      "get-all-descriptors": async () => await this.getAllDescriptors(),
+      "find-paths": async ({ payload }) => {
+        await this.whenIndexed();
+        return this.findPaths(payload);
+      },
+      "list-files": async ({ payload: { inside } }) => {
+        await this.whenIndexed();
+        return this.listFiles(inside);
+      },
+      "filter-listed-files": async ({ payload }) => {
+        await this.whenIndexed();
+        return payload.filter((absPath) => this.listed.get(absPath)?.type === "file");
+      },
+      "get-project-info": async ({ payload }) => {
+        await this.whenIndexed();
+        return projectInfoOf(payload, (absPath) => this.listed.get(absPath));
+      },
+      "get-statistics": async () => {
+        await this.whenIndexed();
+        return generateStats([...this.listed.values()]);
+      },
       "load-missing-workspace": async ({ payload }) => {
         await this.loadMissingWorkspace(payload);
       },
@@ -305,8 +321,8 @@ export class WorkspaceIndex implements ServiceProvider {
   /**
    * Listens for the events of the index, for a provider of this process. Such
    * a provider gets an event for each path that an index lists for the first
-   * time, lists as another file, or no longer lists. A window and the main
-   * process read those paths at `workspace-indexed`.
+   * time, lists as another file, or no longer lists. A window reads what it
+   * shows again at `workspace-indexed`.
    */
   onEvents(listener: (events: FSALEventPayload[]) => void): void {
     this._emitter.on("fsal-events", listener);
@@ -334,11 +350,19 @@ export class WorkspaceIndex implements ServiceProvider {
 
   /**
    * Records an event, and adds it to the next batch that the index publishes
-   * to the providers of this process, to the main process and to every window.
+   * to the providers of this process. The main process and every window get
+   * the names of what the batch changed.
    *
    * @param   {FSALEventPayload}  payload  The event
    */
   private publishEvent(payload: FSALEventPayload): void {
+    const known = this.listed.get("path" in payload ? payload.path : payload.descriptor.path);
+    if (
+      isProjectDirectory(known) ||
+      ("descriptor" in payload && isProjectDirectory(payload.descriptor))
+    ) {
+      this.projectsChanged = true;
+    }
     if ("path" in payload) {
       this.listed.delete(payload.path);
     } else {
@@ -362,9 +386,113 @@ export class WorkspaceIndex implements ServiceProvider {
     this._emitter.emit("fsal-events", events);
     const changes = events.filter((event) => !this.pendingIndexEvents.has(event));
     this.pendingIndexEvents.clear();
-    if (changes.length > 0) {
-      this._registry.broadcast("fsal-events", changes);
+    if (this.projectsChanged) {
+      this.projectsChanged = false;
+      this._registry.broadcast("projects-changed");
     }
+
+    const folders = new Set<string>();
+    const added = new Set<string>();
+    const removed = new Set<string>();
+    for (const event of changes) {
+      if ("path" in event) {
+        added.delete(event.path);
+        removed.add(event.path);
+        folders.add(path.dirname(event.path));
+      } else {
+        const { path: absPath, dir } = event.descriptor;
+        removed.delete(absPath);
+        if (event.event !== "change") {
+          added.add(absPath);
+        }
+        folders.add(dir);
+      }
+    }
+    if (added.size > 0 || removed.size > 0) {
+      this._registry.broadcast("listing-changed", { added: [...added], removed: [...removed] });
+    }
+    const changedFolders = [...folders].filter((folder) => !removed.has(folder));
+    if (changedFolders.length > 0) {
+      this._registry.broadcast("folders-changed", changedFolders);
+    }
+  }
+
+  /** The descriptor of a path, or null when the path is not on disk. */
+  private async findDescriptor(absPath: string): Promise<AnyDescriptor | null> {
+    if (!this.deadWorkspaces.has(absPath)) {
+      const examination = examinePath(absPath, true);
+      if (examination.examined && examination.stats === undefined) {
+        return null;
+      }
+    }
+    return await this.getDescriptorFor(absPath);
+  }
+
+  /** The listed children of a directory and of each directory below it. */
+  private readFolders(directoryPath: string): FolderChildren[] {
+    const folders = new Map<string, AnyDescriptor[]>();
+    for (const descriptor of this.listed.values()) {
+      if (!isInsideRoot(descriptor.path, directoryPath)) {
+        continue;
+      }
+      const siblings = folders.get(descriptor.dir);
+      if (siblings === undefined) {
+        folders.set(descriptor.dir, [descriptor]);
+      } else {
+        siblings.push(descriptor);
+      }
+    }
+    return [...folders].map(([folder, children]) => ({ folder, children }));
+  }
+
+  /** The listed paths that match a query, and the folders on the way to them. */
+  private findPaths({ query, title, heading, filesOnly }: PathQuery): PathMatches {
+    const matchesQuery = matchQuery(query, title, heading);
+    const matches: string[] = [];
+    const descriptors = new Map<string, AnyDescriptor>();
+    for (const descriptor of this.listed.values()) {
+      if ((filesOnly && descriptor.type === "directory") || !matchesQuery(descriptor)) {
+        continue;
+      }
+      matches.push(descriptor.path);
+      descriptors.set(descriptor.path, descriptor);
+      let folder = this.listed.get(descriptor.dir);
+      while (folder !== undefined && !descriptors.has(folder.path)) {
+        descriptors.set(folder.path, folder);
+        folder = this.listed.get(folder.dir);
+      }
+    }
+    return { matches, descriptors: [...descriptors.values()] };
+  }
+
+  /** The listed Markdown and code files, or those of one directory. */
+  private listFiles(inside: string | undefined): ListedFile[] {
+    const files: ListedFile[] = [];
+    for (const descriptor of this.listed.values()) {
+      if (descriptor.type !== "file" && descriptor.type !== "code") {
+        continue;
+      }
+      if (inside !== undefined && !isAtOrInsideRoot(descriptor.path, inside)) {
+        continue;
+      }
+      const { path: filePath, dir, name, ext } = descriptor;
+      if (descriptor.type === "code") {
+        files.push({ type: "code", path: filePath, dir, name, ext });
+      } else {
+        const { yamlTitle, firstHeading, firstSentence } = descriptor;
+        files.push({
+          type: "file",
+          path: filePath,
+          dir,
+          name,
+          ext,
+          yamlTitle,
+          firstHeading,
+          firstSentence,
+        });
+      }
+    }
+    return files;
   }
 
   /**

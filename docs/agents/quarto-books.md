@@ -29,9 +29,10 @@ manifest, render and numbering authority; Zettlr reads the authoring fields.
   the chapters of its part in `ProjectSettings.files`, and its title is the title of
   the part. The Book module shows it as a numbered row that opens the file.
 - **The Project of a file is the innermost Project directory that holds it.** A
-  Project directory is a loaded directory with `settings.project`, at any depth of
-  a workspace; the workspace store lists them (`projectDirectories`), and
-  `projectRootForPath` (`common/util/explorer-ordering.ts`) decides. A book in a
+  Project directory is a directory with `settings.project`, at any depth of
+  a workspace; the index lists them (`get-projects`), the workspace store of a
+  window keeps that list (`projectDirectories`) and reads it again after
+  `projects-changed`, and `projectRootForPath` (`common/util/explorer-ordering.ts`) decides. A book in a
   subdirectory of a book owns its own chapters.
 - **Consumers:** the Book module (`QuartoBookOutline.vue`; `NavigationSidebar.vue`
   shows it when the Project of the active file is a Quarto book), the Explorer

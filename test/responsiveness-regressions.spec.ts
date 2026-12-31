@@ -41,11 +41,4 @@ describe("responsiveness ownership regressions", function () {
     );
     assert.match(source, /const visibleRows = computed<SearchResultRow\[\]>/);
   });
-
-  it("keeps descriptor collection reactivity shallow and removes the whole-map deep watcher", function () {
-    const source = readFileSync("source/pinia/workspace-store.ts", "utf8");
-    assert.match(source, /const descriptorMap = shallowRef\(new Map<string, AnyDescriptor>\(\)\)/);
-    assert.match(source, /triggerRef\(descriptorMap\)/);
-    assert.doesNotMatch(source, /watch\(descriptorMap/);
-  });
 });

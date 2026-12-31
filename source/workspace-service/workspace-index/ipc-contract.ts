@@ -13,7 +13,15 @@
  */
 
 import type { IgnoreRuleSources } from "@common/util/ignore-rules";
-import type { AnyDescriptor, DirectoryListing, YamlMapping } from "@dts/common/fsal";
+import type {
+  AnyDescriptor,
+  DirectoryListing,
+  ListedFile,
+  ProjectDirDescriptor,
+  YamlMapping,
+} from "@dts/common/fsal";
+import type { ProjectInfo } from "@dts/common/project-info";
+import type { WorkspacesStatistics } from "./workspace-statistics";
 
 export interface DocumentPreview {
   frontmatter: YamlMapping | null;
@@ -21,11 +29,32 @@ export interface DocumentPreview {
   opening: string;
 }
 
+/** Which listed paths a search of the workspaces looks for. */
+export interface PathQuery {
+  /** The words that a path must match, as the filter of the file manager reads them. */
+  query: string;
+  /** Whether the words can match the YAML title. */
+  title: boolean;
+  /** Whether the words can match the first heading. */
+  heading: boolean;
+  /** Whether only files match. */
+  filesOnly: boolean;
+}
+
+export interface PathMatches {
+  /** The paths that match. */
+  matches: string[];
+  /** The descriptors of the matches, and of each folder on the way to one. */
+  descriptors: AnyDescriptor[];
+}
+
+/** The children of one directory. */
+export interface FolderChildren {
+  folder: string;
+  children: AnyDescriptor[];
+}
+
 export type WorkspaceIndexIPCContract = {
-  "read-path-recursively": {
-    request: { payload: string };
-    response: string[];
-  };
   /** A directory and each path below it that the application lists. */
   "list-directory": {
     request: { payload: string };
@@ -34,6 +63,11 @@ export type WorkspaceIndexIPCContract = {
   "read-directory": {
     request: { payload: string };
     response: AnyDescriptor[];
+  };
+  /** The listed children of a directory and of each directory below it that has some. */
+  "read-folders": {
+    request: { payload: string };
+    response: FolderChildren[];
   };
   /** The descriptor of one path; a path that is not on disk rejects. */
   "get-descriptor": {
@@ -45,13 +79,40 @@ export type WorkspaceIndexIPCContract = {
     request: { payload: string };
     response: DocumentPreview;
   };
-  /**
-   * The descriptors of the paths that are on disk, in the order of the
-   * request; the index logs each other path.
-   */
-  "get-descriptors": {
+  /** The descriptor of one path, or null when the path is not on disk. */
+  "find-descriptor": {
+    request: { payload: string };
+    response: AnyDescriptor | null;
+  };
+  /** Each listed directory that is a Project, at any depth of a workspace. */
+  "get-projects": {
+    request: { payload?: undefined };
+    response: ProjectDirDescriptor[];
+  };
+  /** The listed paths that match a query. */
+  "find-paths": {
+    request: { payload: PathQuery };
+    response: PathMatches;
+  };
+  /** The listed Markdown and code files, of one directory when the request names it. */
+  "list-files": {
+    request: { payload: { inside?: string } };
+    response: ListedFile[];
+  };
+  /** The paths of the request that are listed Markdown files. */
+  "filter-listed-files": {
     request: { payload: string[] };
-    response: AnyDescriptor[];
+    response: string[];
+  };
+  /** The Project that has a file among its documents, or null. */
+  "get-project-info": {
+    request: { payload: string };
+    response: ProjectInfo | null;
+  };
+  /** The sizes of the listed documents. */
+  "get-statistics": {
+    request: { payload?: undefined };
+    response: WorkspacesStatistics;
   };
   /**
    * The ignore rules the index lists with. It also sends them as the event
@@ -70,11 +131,6 @@ export type WorkspaceIndexIPCContract = {
   "set-path-ignored": {
     request: { payload: { path: string; isDirectory: boolean; ignored: boolean } };
     response: void;
-  };
-  /** The descriptor of each path of the open roots, after the first index. */
-  "get-all-descriptors": {
-    request: { payload?: undefined };
-    response: AnyDescriptor[];
   };
   /** Loads a workspace that was missing; rejects while it still cannot be read. */
   "load-missing-workspace": {

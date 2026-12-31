@@ -34,7 +34,6 @@ export async function documentCrossReferenceSystem(
   }
   const project = await resolveProjectContextForDirectory(
     path.dirname(documentPath),
-    new Map(),
     async (dirPath) => await fsal.getAnyDirectoryDescriptor(dirPath),
   );
   return project?.project.manifest.kind === "quarto" ? "quarto" : "pandoc-crossref";

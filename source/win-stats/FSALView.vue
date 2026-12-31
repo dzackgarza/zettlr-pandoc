@@ -1,5 +1,5 @@
 <template>
-  <div id="fsal-container">
+  <div v-if="stats !== null && boxPlotData !== undefined" id="fsal-container">
     <!-- fsalStatistics -->
     <!--
     We want to draw two box-plots, one for characters and one for words:
@@ -184,44 +184,62 @@
 </template>
 
 <script setup lang="ts">
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import localiseNumber from "source/common/util/localise-number";
-import { useWorkspaceStore } from "source/pinia";
-import { computed } from "vue";
-import { generateStats } from "./generate-stats";
+import type { WorkspacesStatistics } from "source/workspace-service/workspace-index/workspace-statistics";
+import { computed, onBeforeUnmount, ref } from "vue";
 
 const ipcRenderer = window.ipc;
-
-const workspaceStore = useWorkspaceStore();
 
 const SVG_WIDTH = 1400;
 const SVG_HEIGHT = 200;
 
+const stats = ref<WorkspacesStatistics | null>(null);
+
+function readStatistics(): void {
+  workspaceService
+    .invoke("workspace-index", { command: "get-statistics" })
+    .then((statistics) => {
+      stats.value = statistics;
+    })
+    .catch((err) => reportError("Could not read the statistics of the workspaces", err));
+}
+readStatistics();
+const stopReading = [
+  workspaceService.on("folders-changed", readStatistics),
+  workspaceService.on("workspace-indexed", readStatistics),
+];
+onBeforeUnmount(() => {
+  for (const stop of stopReading) {
+    stop();
+  }
+});
+
 const boxPlotData = computed(() => {
+  const statistics = stats.value;
+  if (statistics === null) {
+    return undefined;
+  }
   const zTransform = (val: number): number => {
-    const percent = val / (stats.value.maxWords - stats.value.minWords);
+    const percent = val / (statistics.maxWords - statistics.minWords);
     return SVG_WIDTH * percent;
   };
 
   // Calculate the necessary measurements for the box plot
-  const ninetyFiveStart = zTransform(stats.value.words68PercentLower);
-  const ninetyFiveEnd = zTransform(stats.value.words68PercentUpper);
-  const ninetyNineStart = zTransform(stats.value.words95PercentLower);
-  const ninetyNineEnd = zTransform(stats.value.words95PercentUpper);
+  const ninetyFiveStart = zTransform(statistics.words68PercentLower);
+  const ninetyFiveEnd = zTransform(statistics.words68PercentUpper);
+  const ninetyNineStart = zTransform(statistics.words95PercentLower);
+  const ninetyNineEnd = zTransform(statistics.words95PercentUpper);
 
   return {
-    mean: zTransform(stats.value.meanWords),
+    mean: zTransform(statistics.meanWords),
     interval68Start: ninetyFiveStart,
     interval68End: ninetyFiveEnd - ninetyFiveStart,
     interval95Start: ninetyNineStart,
     interval95End: ninetyNineEnd - ninetyNineStart,
   };
-});
-
-const stats = computed(() => {
-  const allDescriptors = [...workspaceStore.descriptorMap.values()];
-  return generateStats(allDescriptors);
 });
 
 function basename(absPath: string) {

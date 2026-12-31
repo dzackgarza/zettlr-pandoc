@@ -89,11 +89,13 @@ import {
 import { trans } from "@common/i18n-renderer";
 import type { ListedDefinition } from "@common/language-server/document-references";
 import { languageClient } from "@common/modules/language-client";
+import { workspaceService } from "@common/modules/workspace-service";
 import { SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
 import { reportError } from "@common/util/error-reporting";
 import { runRecoverably } from "@common/util/run-recoverably";
 import { cmShortcutToElectron } from "@common/util/shortcuts";
 import showToast from "@common/util/show-toast";
+import type { ListedFile } from "@dts/common/fsal";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
 import type { SerializedMenuItem } from "@dts/common/serialized-menu";
 import type { ReferenceOccurrence } from "@dzack/pandoc-editor/references/types";
@@ -117,7 +119,7 @@ import {
   useWorkspaceStore,
 } from "source/pinia";
 import { buildPreferenceIndex } from "source/win-preferences/schema";
-import { computed, onBeforeMount, ref } from "vue";
+import { computed, onBeforeMount, ref, shallowRef } from "vue";
 import type { ReferenceJumpIntent } from "../component-contracts";
 import getDocumentTitle from "../util/get-document-title";
 import JustRecipeArgumentsView from "./JustRecipeArgumentsView.vue";
@@ -264,10 +266,24 @@ const dynamicGroups = computed<readonly DynamicGroupRow[]>(() => {
 // view opens; the provider keeps them across restarts.
 const recentFiles = ref<RecentFiles>({ opened: [], edited: [] });
 
-async function loadRecentFiles(): Promise<boolean> {
-  recentFiles.value = await ipcRenderer.invoke("application", {
-    command: "list-recent-files",
+// The files that the workspaces list, by path, fetched when a view of files opens.
+const workspaceFiles = shallowRef<ReadonlyMap<string, ListedFile>>(new Map());
+
+async function loadWorkspaceFiles(): Promise<boolean> {
+  const files = await workspaceService.invoke("workspace-index", {
+    command: "list-files",
+    payload: {},
   });
+  workspaceFiles.value = new Map(files.map((file) => [file.path, file]));
+  return true;
+}
+
+async function loadRecentFiles(): Promise<boolean> {
+  const [recent] = await Promise.all([
+    ipcRenderer.invoke("application", { command: "list-recent-files" }),
+    loadWorkspaceFiles(),
+  ]);
+  recentFiles.value = recent;
   return true;
 }
 
@@ -376,11 +392,8 @@ function rememberExportProfile(profile: string): void {
  * name; and its directory relative to the root that holds it.
  */
 function fileRowFor(filePath: string): FileRow {
-  const descriptor = workspaceStore.descriptorMap.get(filePath);
-  const label =
-    descriptor !== undefined && (descriptor.type === "file" || descriptor.type === "code")
-      ? getDocumentTitle(descriptor)
-      : pathBasename(filePath);
+  const listed = workspaceFiles.value.get(filePath);
+  const label = listed === undefined ? pathBasename(filePath) : getDocumentTitle(listed);
   const breadcrumb = fileBreadcrumb(
     filePath,
     workspaceStore.rootDescriptors.map((root) => root.path),
@@ -389,15 +402,7 @@ function fileRowFor(filePath: string): FileRow {
 }
 
 /** Every workspace document as a row. */
-const fileRows = computed<FileRow[]>(() => {
-  const rows: FileRow[] = [];
-  for (const descriptor of workspaceStore.descriptorMap.values()) {
-    if (descriptor.type === "file" || descriptor.type === "code") {
-      rows.push(fileRowFor(descriptor.path));
-    }
-  }
-  return rows;
-});
+const fileRows = computed<FileRow[]>(() => [...workspaceFiles.value.keys()].map(fileRowFor));
 
 /** The recently opened files, newest first; the empty query keeps that order. */
 const recentOpenedRows = computed<FileRow[]>(() => recentFiles.value.opened.map(fileRowFor));
@@ -517,6 +522,7 @@ function viewRows(view: LauncherView, query: string): LauncherRow[] {
 
 /** The data a dynamic group fetches before it opens; the others read stores. */
 const dynamicGroupLoaders: Partial<Record<DynamicGroupId, () => Promise<boolean>>> = {
+  "go-to-file": loadWorkspaceFiles,
   "recent-opened": loadRecentFiles,
   "recent-edited": loadRecentFiles,
   "search-references": loadReferenceDefinitions,

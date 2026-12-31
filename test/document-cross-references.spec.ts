@@ -25,7 +25,6 @@ import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import { documentCrossReferenceSystem } from "source/app/util/document-cross-references";
-import type { FSALEventPayload } from "source/types/common/fsal";
 import { bibliographyOfText } from "source/workspace-service/citations/document-bibliographies";
 import { type BootedWorkspace, bootFsal, untilWatching } from "./fsal-seam";
 
@@ -53,8 +52,8 @@ describe("The Project facts of a document whose file was removed", function () {
     await untilWatching(booted, root);
 
     const removed = new Promise<void>((resolve) => {
-      booted.service.on("fsal-events", (events: FSALEventPayload[]) => {
-        if (events.some((event) => event.event === "unlink" && event.path === chapter)) {
+      booted.service.on("listing-changed", ({ removed: paths }) => {
+        if (paths.includes(chapter)) {
           resolve();
         }
       });

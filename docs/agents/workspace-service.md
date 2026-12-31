@@ -63,7 +63,10 @@
   path of the open roots, the parser, the descriptor cache, the ignore rules
   and the watchers of the roots. No other code parses a file of a workspace
   to know what it holds. A window reads through `workspace-index` and hears
-  `fsal-events` over its own port.
+  over its own port which folders changed (`folders-changed`), which paths
+  came or went (`listing-changed`) and that a project changed
+  (`projects-changed`). A notification carries no descriptor: the window reads
+  again what it shows ([§24](missing-workspace.md)).
 - **The search is in the service.** `WorkspaceSearch`
   (`source/workspace-service/search`) takes its files from the index, and it
   reads and matches each one there. The window that asked gets the results as
@@ -86,11 +89,10 @@
   watcher reports the same change later. A document has the text
   and the modification time of its file (`DocumentFile`), not a descriptor.
 - **The start of the app does not wait for the index.** A request for one path
-  is answered from that path. A provider that needs all descriptors
-  (`get-all-descriptors`) reads them at `workspace-indexed`. The service sends
-  that event after each index: at its start, which includes the start after a
-  crash, after a change of the open paths, and after a change of `zkn.idRE` or
-  `zkn.linkFormat`.
+  is answered from that path. An answer about all files is complete after
+  `workspace-indexed`. The service sends that event after each index: at its
+  start, which includes the start after a crash, after a change of the open
+  paths, and after a change of `zkn.idRE` or `zkn.linkFormat`.
 - **The citation engine is in the service** with its libraries
   ([§12](citations.md)), and so is the answer to which libraries a document
   cites from (`document-bibliographies`). The agent API, the attachment command and Zotero ask
@@ -98,9 +100,7 @@
 - **A provider of the service hears of the files from the index.**
   `WorkspaceIndex.onEvents` gives it an event for each path that an index
   lists, lists as another file or no longer lists, and `onIndexed` tells the
-  end of each index. A window and the main process get only the changes of
-  the files as `fsal-events`. `DocumentLint` takes its documents from these
-  two.
+  end of each index. `DocumentLint` takes its documents from these two.
 - **A request whose answer is the same from each process** goes through
   `askWorkspaceService`: when the process ends before it answers, the next
   one gets the request.

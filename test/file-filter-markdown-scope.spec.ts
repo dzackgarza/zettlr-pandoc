@@ -1,6 +1,6 @@
 import { strict as assert } from "assert";
+import matchQuery from "source/common/util/match-query";
 import type { CodeFileDescriptor, MDFileDescriptor } from "source/types/common/fsal";
-import matchQuery from "source/win-main/file-manager/util/match-query";
 
 const markdown: MDFileDescriptor = {
   path: "/notes/theorem.md",

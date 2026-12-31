@@ -169,7 +169,10 @@ window.benchmarkReady = (async () => {
   const annotations = generateAnnotations(100, fullText.length);
 
   // The window-state store reads the file-manager config at construction.
-  provideWindowConfig(editorConfig);
+  provideWindowConfig({
+    ...editorConfig,
+    app: { openFiles: [], openWorkspaces: ["/tmp"] },
+  });
   const pinia = createPinia();
   const documentTreeStore = useDocumentTreeStore(pinia);
   documentTreeStore.lastLeafActiveFile = { path: BENCHMARK_PATH, pinned: false };
@@ -268,7 +271,7 @@ window.benchmarkReady = (async () => {
                   minSize: 240,
                   defaultSize: mountWidths.annotationPanel,
                 },
-                () => [h(AnnotationsTab, { workspacePaths: [BENCHMARK_PATH] })],
+                () => [h(AnnotationsTab)],
               ),
             ],
           ),

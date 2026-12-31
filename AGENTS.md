@@ -253,7 +253,7 @@ of row N.
 | 21 | the Assets window, Lua filters, defaults files, `openPath` or `openExternal` | [authored-files-outside-workspaces.md](docs/agents/authored-files-outside-workspaces.md) |
 | 22 | `userData` state files, settings validation, or window modes | [application-data-files.md](docs/agents/application-data-files.md) |
 | 23 | the sort, display or grouping controls of a folder | [folder-order.md](docs/agents/folder-order.md) |
-| 24 | missing workspaces, file-tree rows, or their `fsal-events` listener | [missing-workspace.md](docs/agents/missing-workspace.md) |
+| 24 | missing workspaces, the rows of the file manager, or what a window reads of the workspaces | [missing-workspace.md](docs/agents/missing-workspace.md) |
 | 25 | a run of an external tool | [external-tools.md](docs/agents/external-tools.md) |
 | 26 | commands, keys, menu items, link following, or the IPC contracts | [commands-keys-menus.md](docs/agents/commands-keys-menus.md) |
 | 27 | the update provider | [application-updates.md](docs/agents/application-updates.md) |

@@ -413,7 +413,6 @@ async function mount(): Promise<void> {
   const app = createApp({
     render: () => [
       h(AnnotationsTab, {
-        workspacePaths: [SCENE_DOCUMENT_PATH],
         // App.vue's role: a row opens its document and, for an annotation,
         // that annotation's thread.
         onNavigate: (target: {
@@ -691,13 +690,13 @@ async function mount(): Promise<void> {
   };
   window.annotationsSceneSetUnreadableFile = async (active) => {
     setAnnotationsSceneUnreadableFiles(active ? [sceneUnreadableFile] : []);
-    await collaborationStore.refreshWorkspaceSessions([SCENE_DOCUMENT_PATH]);
+    await collaborationStore.refreshWorkspaceSessions();
     await settle();
   };
 
   window.annotationsSceneSetOwnerlessState = async (active) => {
     setAnnotationsSceneOwnerlessState(active ? [SCENE_OWNERLESS_PATH] : []);
-    await collaborationStore.refreshWorkspaceSessions([SCENE_DOCUMENT_PATH]);
+    await collaborationStore.refreshWorkspaceSessions();
     await settle();
   };
 

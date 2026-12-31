@@ -48,7 +48,7 @@ describe("FSAL watcher events", function () {
     await writeFile(document, "# Note\n");
 
     booted = await bootFsal(root);
-    booted.service.on("fsal-events", (events) => published.push(...events));
+    booted.index.onEvents((events) => published.push(...events));
   });
 
   after(async function () {
@@ -219,7 +219,7 @@ describe("FSAL watcher events with the file filters on", function () {
     await writeFile(path.join(chapter, "draft.md"), "# Draft\n");
 
     booted = await bootFilteredFsal(root);
-    booted.service.on("fsal-events", (events) => published.push(...events));
+    booted.index.onEvents((events) => published.push(...events));
   });
 
   after(async function () {

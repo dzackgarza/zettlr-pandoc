@@ -19,7 +19,6 @@
  */
 
 import type { IgnoreRuleSources } from "@common/util/ignore-rules";
-import type { FSALEventPayload } from "@dts/common/fsal";
 import type { IpcRequestOf, IpcResponseOf } from "@dts/renderer/ipc-bridge";
 import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
 import type { DocumentBibliographiesIPCContract } from "source/workspace-service/citations/document-bibliographies-ipc-contract";
@@ -65,8 +64,20 @@ export interface ServiceEventContracts {
   "stats-updated": [stats: Stats];
   /** These figures are not valid any longer: a view that shows one asks again. */
   "tikz-figures-invalidated": [keys: string[]];
-  /** Changes of the listed paths, in the order they happened. */
-  "fsal-events": [events: FSALEventPayload[]];
+  /**
+   * The children of these folders changed: a child came or went, or what the
+   * index knows of it changed. A folder that is gone is not named, its own
+   * folder is. After an index (`workspace-indexed`) each folder can have
+   * other children.
+   */
+  "folders-changed": [folders: string[]];
+  /** A directory became a Project, is no longer one, or has other Project settings. */
+  "projects-changed": [];
+  /**
+   * Paths came to the listing of the open roots or left it. A path that left
+   * is gone from disk, or a rule hides it.
+   */
+  "listing-changed": [change: { added: string[]; removed: string[] }];
   /** An index of the open roots ended, and every request answers with its result. */
   "workspace-indexed": [];
   /** A document has other links, or its links can name other documents. */

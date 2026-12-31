@@ -8,24 +8,15 @@
  * License:         GNU GPL v3
  *
  * Description:     The listed name and the title of a document of the
- *                  workspace store (`common/util/document-title.ts`).
+ *                  workspaces (`common/util/document-title.ts`).
  *
  * END HEADER
  */
 
 import { documentTitle, listedDocumentName } from "@common/util/document-title";
-import type { OpenDocument } from "@dts/common/documents";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
-import { useConfigStore, useWorkspaceStore } from "source/pinia";
-import type { AnyDescriptor, FileNameDisplay } from "source/types/common/fsal";
-
-function storedDescriptor(doc: OpenDocument | AnyDescriptor | string): AnyDescriptor | undefined {
-  return useWorkspaceStore().descriptorMap.get(typeof doc === "string" ? doc : doc.path);
-}
-
-function basenameOf(doc: OpenDocument | AnyDescriptor | string): string {
-  return pathBasename(typeof doc === "string" ? doc : doc.path);
-}
+import { useConfigStore, useDescriptors } from "source/pinia";
+import type { AnyDescriptor, FileNameDisplay, ListedFile } from "source/types/common/fsal";
 
 /**
  * The name that the file manager lists for a document, by the settings of the
@@ -33,13 +24,9 @@ function basenameOf(doc: OpenDocument | AnyDescriptor | string): string {
  * Only the renderer has the stores.
  */
 export default function getDocumentTitle(
-  doc: OpenDocument | AnyDescriptor | string,
+  descriptor: AnyDescriptor | ListedFile,
   displayOverride?: FileNameDisplay,
 ): string {
-  const descriptor = storedDescriptor(doc);
-  if (descriptor === undefined) {
-    return basenameOf(doc);
-  }
   const config = useConfigStore().config;
   return listedDocumentName(
     descriptor,
@@ -48,8 +35,25 @@ export default function getDocumentTitle(
   );
 }
 
-/** The title of a document, as its tab and the window show it. */
-export function getSemanticDocumentTitle(doc: OpenDocument | AnyDescriptor | string): string {
-  const descriptor = storedDescriptor(doc);
-  return descriptor === undefined ? basenameOf(doc) : documentTitle(descriptor);
+export interface DocumentTitles {
+  /** The name that the file manager lists for a path. */
+  listedName: (path: string) => string;
+  /** The title of the document at a path, as its tab and the window show it. */
+  title: (path: string) => string;
+}
+
+/**
+ * The names of the documents that a component shows by their paths. A
+ * document has its file name until the workspace service describes it.
+ */
+export function useDocumentTitles(paths: () => Iterable<string>): DocumentTitles {
+  const descriptors = useDescriptors(paths);
+  const nameOf = (path: string, name: (descriptor: AnyDescriptor) => string): string => {
+    const descriptor = descriptors.value.get(path);
+    return descriptor === undefined ? pathBasename(path) : name(descriptor);
+  };
+  return {
+    listedName: (path) => nameOf(path, getDocumentTitle),
+    title: (path) => nameOf(path, documentTitle),
+  };
 }

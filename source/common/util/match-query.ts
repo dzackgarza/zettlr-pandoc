@@ -19,22 +19,6 @@
 
 import type { AnyDescriptor } from "@dts/common/fsal";
 
-export interface FilePickerCache {
-  paths: string[];
-  pathSet: Set<string>;
-}
-
-/** Precomputes picker candidates: every file that the index lists. */
-export function buildFilePickerCache(descriptors: Iterable<AnyDescriptor>): FilePickerCache {
-  const paths: string[] = [];
-  for (const descriptor of descriptors) {
-    if (descriptor.type !== "directory") {
-      paths.push(descriptor.path);
-    }
-  }
-  return { paths, pathSet: new Set(paths) };
-}
-
 /**
  * Returns a function that can be used as a filter (i.e. in Array.filter) to match
  * descriptors (Codefiles, Directories, Markdown files) against the given query.

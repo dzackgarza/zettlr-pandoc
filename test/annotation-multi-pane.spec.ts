@@ -58,6 +58,7 @@ import {
   temporarySidecarDirectory,
 } from "./collaboration-test-authority";
 import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
+import { provideWindowConfig } from "./window-config-double";
 
 const DOCUMENT_ID = "doc-multi-pane";
 const DOCUMENT_PATH = "/tmp/multi-pane-note.md";
@@ -151,6 +152,7 @@ describe("collaborationSessionFor", function () {
 
 describe("useDocumentCollaborationStore", function () {
   beforeEach(function () {
+    provideWindowConfig({ app: { openFiles: [], openWorkspaces: ["/tmp"] } });
     setActivePinia(createPinia());
     documentCollaborationIpcDouble.reset();
   });
@@ -216,7 +218,9 @@ describe("useDocumentCollaborationStore", function () {
     );
   });
 
-  it("prunes a closed document's cached session and forgets nothing else", async function () {
+  it("prunes the cached session of a closed document outside the workspaces and forgets nothing else", async function () {
+    provideWindowConfig({ app: { openFiles: [], openWorkspaces: [] } });
+    setActivePinia(createPinia());
     const { authority, service } = harness();
     await annotate(service);
     const session = sessionFor(authority, service);
@@ -261,7 +265,7 @@ describe("useDocumentCollaborationStore", function () {
       [created.annotationId],
     );
 
-    await store.refreshWorkspaceSessions([DOCUMENT_PATH]);
+    await store.refreshWorkspaceSessions();
     assert.equal(
       documentCollaborationIpcDouble.invokeCallCount("get-workspace-collaboration-sessions"),
       1,
@@ -279,7 +283,7 @@ describe("useDocumentCollaborationStore", function () {
     });
     provided = sessionFor(authority, service);
 
-    await store.refreshWorkspaceSessions([DOCUMENT_PATH]);
+    await store.refreshWorkspaceSessions();
     assert.notEqual(store.sessionsByDocumentPath[DOCUMENT_PATH], shown);
     assert.deepEqual(store.getSession(DOCUMENT_PATH), provided);
     assert.deepEqual(
@@ -308,7 +312,7 @@ describe("useDocumentCollaborationStore", function () {
 
     const store = useDocumentCollaborationStore();
     await store.ensureSession(DOCUMENT_PATH);
-    const refresh = store.refreshWorkspaceSessions([DOCUMENT_PATH]);
+    const refresh = store.refreshWorkspaceSessions();
 
     await service.addAnnotationMessage({
       documentId: DOCUMENT_ID,
@@ -377,7 +381,7 @@ describe("useDocumentCollaborationStore", function () {
     documentCollaborationIpcDouble.setInvokeResponder(async () => await workspaceRead.promise);
 
     const store = useDocumentCollaborationStore();
-    const refresh = store.refreshWorkspaceSessions([DOCUMENT_PATH]);
+    const refresh = store.refreshWorkspaceSessions();
 
     await annotate(service);
     const annotated = sessionFor(authority, service);

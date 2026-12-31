@@ -58,6 +58,7 @@ import {
 } from "@common/modules/markdown-editor/plugins/shown-documents";
 import { annotationLines, annotationRange } from "@common/util/annotation-place";
 import { reportError } from "@common/util/error-reporting";
+import { isWorkspaceDocument } from "@common/util/workspace-membership";
 import type {
   DocumentCollaborationSession,
   UnreadableCollaborationFile,
@@ -99,6 +100,7 @@ import {
 } from "source/win-main/sidebar/annotations/annotation-panel-model";
 import _ from "underscore";
 import { computed, markRaw, reactive, ref, shallowReactive } from "vue";
+import { useConfigStore } from "./config";
 
 const ipcRenderer = window.ipc;
 
@@ -151,7 +153,6 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
    */
   const replyDrafts = reactive<Record<string, string>>({});
   const reviewCommentDrafts = reactive<Record<string, string>>({});
-  const workspaceDocumentPaths = ref<string[]>([]);
   /** The files of collaboration state that the application could not read. */
   const unreadableFiles = ref<UnreadableCollaborationFile[]>([]);
   /** The files of collaboration state whose document has no file. */
@@ -161,13 +162,17 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
    * author accepted from a review and did not save.
    */
   const unsavedDocuments = ref<ReadonlySet<string>>(new Set());
-  const workspacePathSet = new Set<string>();
   let workspaceRefreshGeneration = 0;
 
+  const configStore = useConfigStore();
+  const inWorkspaces = (documentPath: string): boolean =>
+    isWorkspaceDocument(documentPath, configStore.config.app);
+
   const workspaceSessions = computed(() =>
-    workspaceDocumentPaths.value
-      .map((path) => sessionsByDocumentPath[path])
-      .filter((session): session is DocumentCollaborationSession => session !== undefined),
+    Object.keys(sessionsByDocumentPath)
+      .filter(inWorkspaces)
+      .sort()
+      .map((path) => sessionsByDocumentPath[path]),
   );
 
   const workspaceUnresolvedCount = computed(() =>
@@ -235,7 +240,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
       // Workspace panel state outlives editor panes. The snapshot of a
       // workspace document stays until the read of its state after the close
       // replaces it.
-      if (workspacePathSet.has(context.filePath)) {
+      if (inWorkspaces(context.filePath)) {
         followShownDocument(context.filePath);
       } else {
         dropSession(context.filePath);
@@ -324,7 +329,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     if (session === undefined) {
       const detached = (await ipcRenderer.invoke("documents-provider", {
         command: "get-workspace-collaboration-sessions",
-        payload: { paths: [documentPath] },
+        payload: { documentPath },
       })) as WorkspaceCollaborationListing;
       session = detached.sessions.find((candidate) => candidate.documentPath === documentPath);
       if (!ownsPath(documentPath, sentAt)) {
@@ -412,23 +417,17 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
 
   /**
    * Replace the panel's workspace projection with the provider's merged live
-   * + detached collaboration sessions for these file paths.
+   * + detached collaboration sessions of the documents of the workspaces.
    */
-  async function refreshWorkspaceSessions(paths: readonly string[]): Promise<void> {
+  async function refreshWorkspaceSessions(): Promise<void> {
     const refreshGeneration = ++workspaceRefreshGeneration;
     const sentAt = ++sourceClock;
-    const uniquePaths = [...new Set(paths)];
-    workspaceDocumentPaths.value = uniquePaths;
-    workspacePathSet.clear();
-    for (const path of uniquePaths) {
-      workspacePathSet.add(path);
-    }
 
     const { sessions, unreadable, ownerless, unsaved } = (await ipcRenderer.invoke(
       "documents-provider",
       {
         command: "get-workspace-collaboration-sessions",
-        payload: { paths: uniquePaths },
+        payload: {},
       },
     )) as WorkspaceCollaborationListing;
     if (refreshGeneration !== workspaceRefreshGeneration) {
@@ -445,7 +444,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     }
     const returned = new Set(sessions.map((session) => session.documentPath));
 
-    for (const path of uniquePaths) {
+    for (const path of Object.keys(sessionsByDocumentPath).filter(inWorkspaces)) {
       if (!returned.has(path) && ownsPath(path, sentAt)) {
         dropSession(path);
       }
@@ -472,7 +471,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
       command: "set-aside-collaboration-file",
       payload: { file },
     })) as string;
-    await refreshWorkspaceSessions(workspaceDocumentPaths.value);
+    await refreshWorkspaceSessions();
     return aside;
   }
 
@@ -485,7 +484,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
       command: "set-aside-collaboration-state",
       payload: { documentPath },
     });
-    await refreshWorkspaceSessions(workspaceDocumentPaths.value);
+    await refreshWorkspaceSessions();
   }
 
   function getSession(documentPath: string): DocumentCollaborationSession | undefined {
@@ -805,7 +804,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
         ),
       );
     }
-    await refreshWorkspaceSessions(workspaceDocumentPaths.value);
+    await refreshWorkspaceSessions();
     return outcomes;
   }
 
@@ -899,7 +898,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
         })) as AcceptAllChunksResponse | ReviewFailure,
     );
     if (result.ok) {
-      await refreshWorkspaceSessions(workspaceDocumentPaths.value);
+      await refreshWorkspaceSessions();
     } else {
       reportError("[documentCollaborationStore] Accept all failed", [
         { path: documentPath, result },
@@ -939,7 +938,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     if (failures.length > 0) {
       reportError("[documentCollaborationStore] Accept all failed", failures);
     }
-    await refreshWorkspaceSessions(workspaceDocumentPaths.value);
+    await refreshWorkspaceSessions();
     return results;
   }
 
@@ -983,7 +982,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
         | Response
         | ReviewFailure;
     });
-    await refreshWorkspaceSessions(workspaceDocumentPaths.value);
+    await refreshWorkspaceSessions();
     return result;
   }
 
@@ -1013,7 +1012,6 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
 
   return {
     sessionsByDocumentPath,
-    workspaceDocumentPaths,
     workspaceSessions,
     workspaceUnresolvedCount,
     unreadableFiles,

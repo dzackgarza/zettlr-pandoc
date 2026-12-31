@@ -169,7 +169,7 @@ import {
 import { IGNORE_PATHS } from "source/common/util/ignore-path";
 import { rulesTextOf, WORKSPACE_RULES_FILE } from "source/common/util/ignore-rules";
 import { useConfigStore, useIgnoreRulesStore, useWorkspaceStore } from "source/pinia";
-import type { DirDescriptor, ProjectFileFilter } from "source/types/common/fsal";
+import type { ProjectFileFilter } from "source/types/common/fsal";
 import { computed, ref, watch } from "vue";
 import { metadataProblemSentence } from "./file-manager/util/read-error";
 import { updateExplorerDirectory } from "./file-manager/util/update-explorer-directory";
@@ -210,7 +210,7 @@ const roots = computed(() => [...sources.value.workspaceRules.keys()]);
 const missingCauses = computed<Record<string, string>>(() =>
   Object.fromEntries(
     roots.value.flatMap((root) => {
-      const descriptor = workspaceStore.descriptorMap.get(root);
+      const descriptor = workspaceStore.rootDescriptors.find(({ path }) => path === root);
       if (descriptor?.type !== "directory" || descriptor.dirNotFoundFlag !== true) {
         return [];
       }
@@ -219,11 +219,7 @@ const missingCauses = computed<Record<string, string>>(() =>
     }),
   ),
 );
-const projects = computed<DirDescriptor[]>(() =>
-  [...workspaceStore.descriptorMap.values()]
-    .filter((descriptor): descriptor is DirDescriptor => descriptor.type === "directory")
-    .filter((directory) => directory.settings.project !== null),
-);
+const projects = computed(() => workspaceStore.projectDirectories);
 
 const showIgnoredDraft = ref(false);
 const includeDraft = ref("");

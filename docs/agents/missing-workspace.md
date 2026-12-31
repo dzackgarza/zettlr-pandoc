@@ -29,36 +29,45 @@
   folder, applies its rules, and then publishes `addDir` and `add` for each
   listed path, so each window shows the workspace with its files and no path
   that a rule hides.
-- **A row has the children of the item that it shows now.**
-  `useItemChildren` (`file-manager/util/item-children.ts`) owns the children
-  of the item of a row, for the list (`FileItem.vue`) and for the tree
-  (`TreeItem.vue`). The list keeps its rows while the folder that it shows
-  changes: the scroller gives a row the item of another path. A new path
-  ends the old subscription and empties the children. A row of a folder
-  follows the folder (`followChildren`) before it reads it, so a row whose
-  first read gives nothing still shows the children that a later event
-  adds. A row of a file follows nothing and reads nothing. An answer is for
-  the row only while no later read started. A read that fails is in the log
-  as `[File manager]`. A new row component gets its children from
-  `useItemChildren`. Proof: `e2e/file-list-row-children.spec.ts`.
-- **The tree shows the active document at the start.** The window opens
-  each folder from the workspace to the active document of a pane
-  (`maybeUncollapseDirectories`, `pinia/document-tree-store.ts`). It takes
-  the workspaces from the configuration: the workspace store has them only
-  after it read their files, which can be after the window got its active
-  document. Code that needs the workspace of a path while the window starts
-  reads the configuration. Proof: `e2e/tree-reveals-active-document.spec.ts`.
-- **One listener for the rows of a window.** `followChildren`
-  (`file-manager/util/follow-children.ts`) has the one `fsal-events`
-  listener of the file manager, on the workspace service; it calls the rows of the parent folder of
-  each event, once for each batch. A row adds no listener of its own: the
-  cost of a batch follows its events, not the rows. A shortcut for a row
-  goes through the `shortcut` listener of `FileManager.vue`: "New
-  directory…" sets `newDirectoryRequest`
-  (`file-manager/util/new-directory-request.ts`) to the selected folder, and
-  only the row of that folder opens its name field. Proof:
+- **A window holds the folders that it shows, and nothing else of the
+  workspaces.** `useFolderChildren` (`pinia/workspace-store.ts`) has the
+  children of each folder that a component names: the tree names its open
+  folders. The list shows a folder at every depth, which `useFolderTree`
+  (`pinia/folder-tree.ts`) reads with one request. `useDescriptor` has one
+  path: `undefined` before its first read, `null` when it is not on disk.
+  Two components that name the same path share one read (`LiveReads`), and
+  the last one that leaves drops it. A search or a decision over all files
+  is a request to the index (`find-paths`, `list-files`,
+  `get-project-info`), because a window cannot answer it. Proof:
+  `test/workspace-live-reads.spec.ts`, `test/workspace-index-folders.spec.ts`.
+- **A notification names what changed, and the window reads that again.**
+  `folders-changed` has the folder of each path that came, went or changed.
+  The window reads only those of its folders. A folder that changes during
+  its read is read once more, so an answer from before the change does not
+  stay. `workspace-indexed` reads each value again, because an index can
+  replace all of them. A read that fails is in the log, and the last good
+  value stays. No row has a listener. Proof: the same specs and
   `e2e/file-tree-listeners.spec.ts` (the listener count of each channel,
   read from the `ipcRenderer` of the preload through CDP).
+- **The rows of the tree and of the list are one flat array.** `explorerRows`
+  (`file-manager/util/explorer-rows.ts`) gives them in order, each with its
+  depth and its parent row, and `vue-virtual-scroller` holds in the document
+  only the rows in view. So a row can leave the document while it is
+  selected, dragged or renamed: state of a row belongs to its path and not to
+  its component. A name field that opens for a row out of view asks its
+  surface to show the row first (`setRowRevealer`,
+  `file-manager/util/name-fields.ts`). `position: sticky` does not work on
+  such a row; the tree shows the folder of the first row in view as a pinned
+  row of its own. Proof: `test/explorer-rows.spec.ts`,
+  `e2e/file-tree-listeners.spec.ts`, `e2e/file-list-row-children.spec.ts`.
+- **The tree shows the active document at the start.** The window opens
+  each folder from the workspace to the active document of a pane
+  (`maybeUncollapseDirectories`, `pinia/document-tree-store.ts`). Code that
+  needs the workspace of a path reads the open workspaces from the
+  configuration, which a window has from its start. Proof: `e2e/tree-reveals-active-document.spec.ts`.
+- **A shortcut for a row** goes through the `shortcut` listener of
+  `FileManager.vue`: "New directory…" opens the name field of the selected
+  folder. Proof: `e2e/file-tree-listeners.spec.ts`.
 - **Proof:** `e2e/missing-workspace.spec.ts`,
   `e2e/unreadable-workspace-rules.spec.ts`,
   `test/fsal-deleted-directory.spec.ts`.

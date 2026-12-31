@@ -15,23 +15,8 @@
  */
 
 import { type EditorState, StateEffect, StateField } from "@codemirror/state";
+import type { ProjectInfo, ProjectInfoNavigationItem } from "@dts/common/project-info";
 import type { AnyMenuItem } from "../../window-register/application-menu-helper";
-
-export interface ProjectInfo {
-  name: string; // Project name
-  files: Array<{ path: string; displayName: string }>; // All files in the project
-  navigation: ProjectInfoNavigationItem[];
-  wordCount: number; // Total words across project files
-  charCount: number; // Total characters across project files
-}
-
-/**
- * A part that a file names has the title of that file, and the file is the
- * first of its `chapters`.
- */
-export type ProjectInfoNavigationItem =
-  | { kind: "chapter"; path: string; displayName: string }
-  | { kind: "part"; title: string; chapters: Array<{ path: string; displayName: string }> };
 
 /** The project's chapters as popup menu items, each carrying its document path as id. */
 export function navigationMenuItems(navigation: ProjectInfoNavigationItem[]): AnyMenuItem[] {

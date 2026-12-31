@@ -54,13 +54,41 @@ export function listDirectoryFromDisk({ payload }: { payload: string }): Directo
   };
 }
 
+/** The Markdown files below open workspaces, as they are on disk at each request. */
+export function markdownFilesOnDisk(roots: readonly string[]): IndexAnswers {
+  const files = (): string[] =>
+    roots
+      .flatMap((root) => listDirectoryFromDisk({ payload: root }).paths)
+      .filter((filePath) => filePath.endsWith(".md"));
+  return {
+    "list-files": () =>
+      files().map((filePath) => ({
+        type: "file",
+        path: filePath,
+        dir: path.dirname(filePath),
+        name: path.basename(filePath),
+        ext: ".md",
+        yamlTitle: undefined,
+        firstHeading: null,
+        firstSentence: null,
+      })),
+    "filter-listed-files": ({ payload }) => {
+      const listed = new Set(files());
+      return payload.filter((filePath) => listed.has(filePath));
+    },
+  };
+}
+
 /**
  * A workspace service with an empty index, where each document cites from
  * the main library. It takes each other message and does nothing.
  */
 export function workspaceServiceDouble(given: IndexAnswers = {}): WorkspaceServiceDouble {
   const answers: IndexAnswers = {
-    "get-all-descriptors": () => [],
+    "find-descriptor": () => null,
+    "read-directory": () => [],
+    "list-files": () => [],
+    "filter-listed-files": () => [],
     "get-descriptor": ({ payload }) => {
       throw new Error(`The index of this spec has no ${payload}`);
     },

@@ -86,8 +86,11 @@ documentCollaborationIpcDouble.setInvokeResponder(async (message) => {
 
 // The window-state and config stores read the config at construction, as
 // they do in a real window; the capture serves the same snapshot the tab
-// persistence harness uses.
-provideWindowConfig(editorConfig);
+// persistence harness uses, with the scene document in a workspace.
+provideWindowConfig({
+  ...editorConfig,
+  app: { openFiles: [], openWorkspaces: ["/tmp"] },
+});
 
 export function setAnnotationsSceneSession(session: DocumentCollaborationSession): void {
   sceneSession = session;

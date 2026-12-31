@@ -2,332 +2,255 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        useWorkspaceStore
+ * Contains:        useWorkspaceStore, useFolderChildren, useDescriptors,
+ *                  useFilesInside, usePathMatches
  * CVM-Role:        Model
  * Maintainer:      Hendrik Erz
  * License:         GNU GPL v3
  *
- * Description:     This store manages all loaded files and folders including
- *                  their descriptors.
+ * Description:     What this window shows of the workspaces. The workspace
+ *                  service owns the index of them, and the window reads from
+ *                  it the children of the folders that a list shows, the
+ *                  descriptors of the paths that a component names, the files
+ *                  of a folder that a choice of files offers and the paths
+ *                  that match a filter. Each of
+ *                  these values is read again when the service reports a
+ *                  change of its folder, and it goes with the last component
+ *                  that shows it.
  *
  * END HEADER
  */
 
 import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
-import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { isAtOrInsideRoot, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { defineStore } from "pinia";
-import type {
-  AnyDescriptor,
-  FSALEventPayload,
-  ProjectDirDescriptor,
-} from "source/types/common/fsal";
-import { computed, onScopeDispose, type Ref, ref, shallowRef, triggerRef, watch } from "vue";
+import type { AnyDescriptor, ListedFile, ProjectDirDescriptor } from "source/types/common/fsal";
+import type { PathMatches, PathQuery } from "source/workspace-service/workspace-index/ipc-contract";
+import {
+  type ComputedRef,
+  computed,
+  markRaw,
+  onScopeDispose,
+  type ShallowRef,
+  shallowRef,
+  watch,
+} from "vue";
 import { useConfigStore } from "./config";
+import { LiveReads } from "./live-reads";
 
 /**
- * Reads in an entire (workspace) path into a 1d array of absolute file paths.
- *
- * @param   {string}             absPath  The path to read
- *
- * @return  {Promise<string>[]}           A list of everything recursively within the path.
+ * Holds the values of the keys that a getter gives, as long as the scope of
+ * the caller lives. A key without a value yet is not in the map.
  */
-async function readPathRecursively(absPath: string): Promise<string[]> {
-  return await workspaceService.invoke("workspace-index", {
-    command: "read-path-recursively",
-    payload: absPath,
+function useLiveValues<T>(
+  reads: LiveReads<T>,
+  keys: () => Iterable<string>,
+): ComputedRef<ReadonlyMap<string, T>> {
+  const held = shallowRef<ReadonlyMap<string, ShallowRef<T | undefined>>>(new Map());
+
+  watch(
+    () => new Set(keys()),
+    (wanted) => {
+      const before = held.value;
+      if (wanted.size === before.size && [...wanted].every((key) => before.has(key))) {
+        return;
+      }
+      held.value = new Map(
+        [...wanted].map((key) => [key, before.get(key) ?? reads.acquire(key)] as const),
+      );
+      for (const key of before.keys()) {
+        if (!wanted.has(key)) {
+          reads.release(key);
+        }
+      }
+    },
+    { immediate: true, flush: "sync" },
+  );
+
+  onScopeDispose(() => {
+    for (const key of held.value.keys()) {
+      reads.release(key);
+    }
   });
-}
 
-/**
- * Returns the descriptors of the paths that are on disk.
- *
- * @param   {string[]}                  absPaths  The absolute paths
- *
- * @return  {Promise<AnyDescriptor[]>}            Their descriptors.
- */
-async function getDescriptorsFor(absPaths: string[]): Promise<AnyDescriptor[]> {
-  return await workspaceService.invoke("workspace-index", {
-    command: "get-descriptors",
-    // De-proxy as necessary
-    payload: absPaths.map((p) => p),
+  return computed(() => {
+    const values = new Map<string, T>();
+    for (const [key, value] of held.value) {
+      if (value.value !== undefined) {
+        values.set(key, value.value);
+      }
+    }
+    return values;
   });
-}
-
-// In order to avoid frequent updates of the workspaceMap on initial load, we
-// retrieve the bulk immediately on load, and then only patch where necessary.
-async function retrieveInitialUpdate(
-  rootPaths: string[],
-  workspaceMap: Ref<Map<string, string[]>>,
-  descriptorMap: Ref<Map<string, AnyDescriptor>>,
-) {
-  const entries: Array<[string, string[]]> = [];
-  const flatMap: string[] = [];
-  for (const rootPath of rootPaths) {
-    const response = await readPathRecursively(rootPath);
-    entries.push([rootPath, response]);
-    flatMap.push(...response);
-  }
-
-  // Now do one huge roundtrip to the service to fetch every descriptor at once.
-  const descriptors = await getDescriptorsFor(flatMap);
-
-  // Now we can set the stuff immediately
-  workspaceMap.value = new Map(entries);
-  descriptorMap.value = new Map(descriptors.map((descriptor) => [descriptor.path, descriptor]));
-}
-
-function isProjectDirectory(
-  descriptor: AnyDescriptor | undefined,
-): descriptor is ProjectDirDescriptor {
-  return descriptor?.type === "directory" && descriptor.settings.project !== null;
 }
 
 export const useWorkspaceStore = defineStore("workspace", () => {
-  // Dependent stores and watched variables
   const configStore = useConfigStore();
 
-  // SECTION 1: WORKSPACES AND FILE DESCRIPTORS
-  const openFiles = configStore.config.app.openFiles;
-  const openWorkspaces = configStore.config.app.openWorkspaces;
-  const openPaths = ref(openFiles.concat(openWorkspaces));
-
-  const workspaceMap = ref<Map<string, string[]>>(new Map());
-  const pathList = computed(() => [...workspaceMap.value.values()].flat());
-  // The collection is reactive, but descriptor values are immutable snapshots
-  // replaced wholesale on events of the index. Avoid recursively proxying every nested
-  // descriptor in large workspaces.
-  const descriptorMap = shallowRef(new Map<string, AnyDescriptor>());
-  const rootDescriptors = shallowRef<AnyDescriptor[]>([]);
-  // Every loaded directory that is a Project, at any depth of a workspace. A
-  // Project decision reads this list, so a Project below a workspace root
-  // counts like one that is a root. The list is replaced only when a Project
-  // directory changed.
-  const projectDirectories = shallowRef<ProjectDirDescriptor[]>([]);
-
-  const isLoading = ref(true);
-
-  function refreshRootDescriptors(): void {
-    rootDescriptors.value = openPaths.value
-      .filter((rootPath) => descriptorMap.value.has(rootPath))
-      .map((rootPath) => descriptorMap.value.get(rootPath))
-      .filter((root) => root !== undefined);
-  }
-
-  function refreshProjectDirectories(): void {
-    projectDirectories.value = [...descriptorMap.value.values()].filter(isProjectDirectory);
-  }
-
-  function setDescriptors(descriptors: readonly AnyDescriptor[]): void {
-    if (descriptors.length === 0) {
-      return;
-    }
-    let rootsChanged = false;
-    let projectsChanged = false;
-    for (const descriptor of descriptors) {
-      projectsChanged ||=
-        isProjectDirectory(descriptor) ||
-        isProjectDirectory(descriptorMap.value.get(descriptor.path));
-      descriptorMap.value.set(descriptor.path, descriptor);
-      rootsChanged ||= openPaths.value.includes(descriptor.path);
-    }
-    triggerRef(descriptorMap);
-    if (rootsChanged) {
-      refreshRootDescriptors();
-    }
-    if (projectsChanged) {
-      refreshProjectDirectories();
-    }
-  }
-
-  function deleteDescriptors(paths: readonly string[]): void {
-    if (paths.length === 0) {
-      return;
-    }
-    let rootsChanged = false;
-    let projectsChanged = false;
-    let changed = false;
-    for (const path of paths) {
-      projectsChanged ||= isProjectDirectory(descriptorMap.value.get(path));
-      changed ||= descriptorMap.value.delete(path);
-      rootsChanged ||= openPaths.value.includes(path);
-    }
-    if (changed) {
-      triggerRef(descriptorMap);
-    }
-    if (rootsChanged) {
-      refreshRootDescriptors();
-    }
-    if (projectsChanged) {
-      refreshProjectDirectories();
-    }
-  }
-
-  /** Reads the open paths and their descriptors at once. */
-  async function retrieveAll(): Promise<void> {
-    try {
-      await retrieveInitialUpdate(openPaths.value, workspaceMap, descriptorMap);
-      refreshRootDescriptors();
-      refreshProjectDirectories();
-    } catch (err) {
-      reportError("[Workspace Store] Could not retrieve the set of loaded paths", err);
-    }
-  }
-
-  let removeListeners: Array<() => void> = [];
-  retrieveAll().finally(() => {
-    isLoading.value = false;
-    // Now we can set up the watchers. (We need to do this afterwards to not cause a hiccup)
-    // Finally, listen to the events of the index and keep the descriptor map updated.
-    removeListeners = [
-      workspaceService.on("fsal-events", (events) => {
-        applyEvents(events);
+  const folderChildren = new LiveReads<readonly AnyDescriptor[]>(
+    async (folder) =>
+      await workspaceService.invoke("workspace-index", {
+        command: "read-directory",
+        payload: folder,
       }),
-      workspaceService.onReconnect(() => {
-        void retrieveAll();
+    (folder, err) =>
+      reportError(`[Workspace Store] Could not read the children of "${folder}"`, err),
+  );
+
+  const descriptors = new LiveReads<AnyDescriptor | null>(
+    async (absPath) =>
+      await workspaceService.invoke("workspace-index", {
+        command: "find-descriptor",
+        payload: absPath,
       }),
-    ];
-  });
+    (absPath, err) => reportError(`[Workspace Store] Could not read "${absPath}"`, err),
+  );
+
+  const filesInside = new LiveReads<readonly ListedFile[]>(
+    async (folder) =>
+      await workspaceService.invoke("workspace-index", {
+        command: "list-files",
+        payload: { inside: folder },
+      }),
+    (folder, err) => reportError(`[Workspace Store] Could not list the files of "${folder}"`, err),
+  );
+
+  // The key is the JSON text of the query.
+  const pathMatches = new LiveReads<PathMatches>(
+    async (query) =>
+      await workspaceService.invoke("workspace-index", {
+        command: "find-paths",
+        payload: JSON.parse(query) as PathQuery,
+      }),
+    (query, err) => reportError(`[Workspace Store] Could not find the paths of ${query}`, err),
+  );
+
+  // The Projects, at any depth of a workspace: a Project decision counts a
+  // Project below a workspace root like one that is a root.
+  const projects = new LiveReads<ProjectDirDescriptor[]>(
+    async () => await workspaceService.invoke("workspace-index", { command: "get-projects" }),
+    (_key, err) => reportError("[Workspace Store] Could not read the Projects", err),
+  );
+  const projectList = projects.acquire("projects");
+  const projectDirectories = computed(() => projectList.value ?? []);
+
+  function readAllAgain(): void {
+    folderChildren.refresh();
+    descriptors.refresh();
+    filesInside.refresh();
+    pathMatches.refresh();
+    projects.refresh();
+  }
+
+  const removeListeners = [
+    workspaceService.on("folders-changed", (folders) => {
+      const changed = new Set(folders);
+      folderChildren.refresh((folder) => changed.has(folder));
+      descriptors.refresh((absPath) => changed.has(pathDirname(absPath)));
+      filesInside.refresh((folder) => folders.some((path) => isAtOrInsideRoot(path, folder)));
+      pathMatches.refresh();
+    }),
+    workspaceService.on("projects-changed", () => {
+      projects.refresh();
+    }),
+    workspaceService.on("workspace-indexed", readAllAgain),
+    workspaceService.onReconnect(readAllAgain),
+  ];
   onScopeDispose(() => {
     for (const remove of removeListeners) {
       remove();
     }
   });
 
-  /**
-   * Applies one batch of index events. Each workspace whose path list changed
-   * and the descriptor map are published once for the batch.
-   *
-   * @param   {FSALEventPayload[]}  events  The events, in the order they happened
-   */
-  function applyEvents(events: FSALEventPayload[]): void {
-    // The path lists of the workspaces that hold a path of the batch
-    const pathSets = new Map<string, Set<string>>();
-    const changedRoots = new Set<string>();
-    // The last state of each path: its descriptor, or undefined once removed
-    const lastState = new Map<string, AnyDescriptor | undefined>();
-
-    for (const payload of events) {
-      const eventPath = "path" in payload ? payload.path : payload.descriptor.path;
-      lastState.set(eventPath, "path" in payload ? undefined : payload.descriptor);
-
-      if (payload.event === "change") {
-        continue;
-      }
-
-      for (const [root, paths] of workspaceMap.value) {
-        if (!isAtOrInsideRoot(eventPath, root)) {
-          continue;
-        }
-
-        let known = pathSets.get(root);
-        if (known === undefined) {
-          known = new Set(paths);
-          pathSets.set(root, known);
-        }
-
-        if ("path" in payload) {
-          if (known.delete(eventPath)) {
-            changedRoots.add(root);
-          }
-        } else if (!known.has(eventPath)) {
-          known.add(eventPath);
-          changedRoots.add(root);
-        }
-      }
-    }
-
-    for (const [root, paths] of pathSets) {
-      if (changedRoots.has(root)) {
-        workspaceMap.value.set(root, [...paths]);
-      }
-    }
-
-    const removed = [...lastState]
-      .filter(([, descriptor]) => descriptor === undefined)
-      .map(([path]) => path);
-    deleteDescriptors(removed);
-    setDescriptors([...lastState.values()].filter((descriptor) => descriptor !== undefined));
-  }
-
-  // Update the loaded workspaces as soon as the openPaths property changes.
-  configStore.$subscribe((_mutation, state) => {
-    const openFiles = state.config.app.openFiles;
-    const openWorkspaces = state.config.app.openWorkspaces;
-    openPaths.value = openFiles.concat(openWorkspaces);
+  // The open files and workspaces, in the order of the configuration
+  const openPaths = computed(() => {
+    const { openFiles, openWorkspaces } = configStore.config.app;
+    return openFiles.concat(openWorkspaces);
   });
 
-  watch(openPaths, async (value) => {
-    // Whenever openPaths changes, also update the rootDescriptors to reflect a
-    // potentially changed sorting.
-    refreshRootDescriptors();
-
-    // Retrieve all new paths to load.
-    const pathsToLoad: string[] = [];
-    for (const newPath of value) {
-      if (!workspaceMap.value.has(newPath)) {
-        pathsToLoad.push(newPath);
-      }
-    }
-
-    // Fetch the new paths.
-    for (const rootPath of pathsToLoad) {
-      try {
-        const response = await readPathRecursively(rootPath);
-        workspaceMap.value.set(rootPath, response);
-      } catch (err) {
-        reportError(`[Workspace Store] Could not retrieve path: "${rootPath}"`, err);
-      }
-    }
-
-    // Unload any path no longer part of the open paths.
-    for (const existingPath of workspaceMap.value.keys()) {
-      if (!value.includes(existingPath)) {
-        workspaceMap.value.delete(existingPath);
-      }
-    }
-  });
-
-  // Keep the descriptor map up to date
-  watch(
-    workspaceMap,
-    (value) => {
-      if (isLoading.value) {
-        return; // The loader will update the descriptorMap once with a huge chunk of updates.
-      }
-
-      const descriptorsToFetch: string[] = [];
-      const flatMap: Set<string> = new Set();
-
-      for (const contents of value.values()) {
-        for (const absPath of contents) {
-          flatMap.add(absPath);
-          if (!descriptorMap.value.has(absPath)) {
-            descriptorsToFetch.push(absPath);
-          }
-        }
-      }
-
-      // First, start loading new descriptors
-      if (descriptorsToFetch.length > 0) {
-        getDescriptorsFor(descriptorsToFetch)
-          .then((descriptors) => {
-            setDescriptors(descriptors);
-          })
-          .catch((err) => reportError("Could not fetch new descriptors!", err));
-      }
-
-      // Second, drop descriptors no longer loaded in one reactive publication.
-      const descriptorsToDelete: string[] = [];
-      for (const existingDescriptor of descriptorMap.value.keys()) {
-        if (!flatMap.has(existingDescriptor)) {
-          descriptorsToDelete.push(existingDescriptor);
-        }
-      }
-      deleteDescriptors(descriptorsToDelete);
-    },
-    { deep: true },
+  const rootsByPath = useLiveValues(descriptors, () => openPaths.value);
+  const rootDescriptors = computed(() =>
+    openPaths.value
+      .map((rootPath) => rootsByPath.value.get(rootPath))
+      .filter((root): root is AnyDescriptor => root !== undefined && root !== null),
   );
 
-  return { workspaceMap, pathList, descriptorMap, rootDescriptors, projectDirectories };
+  return {
+    // The store would unwrap the values of an object that is not raw.
+    folderChildren: markRaw(folderChildren),
+    descriptors: markRaw(descriptors),
+    filesInside: markRaw(filesInside),
+    pathMatches: markRaw(pathMatches),
+    openPaths,
+    rootDescriptors,
+    projectDirectories,
+  };
 });
+
+/** The children of each folder that a getter names, once they are read. */
+export function useFolderChildren(
+  folders: () => Iterable<string>,
+): ComputedRef<ReadonlyMap<string, readonly AnyDescriptor[]>> {
+  return useLiveValues(useWorkspaceStore().folderChildren, folders);
+}
+
+/** The Markdown and code files below a folder, at any depth; none without a folder. */
+export function useFilesInside(
+  folder: () => string | undefined,
+): ComputedRef<readonly ListedFile[]> {
+  const values = useLiveValues(useWorkspaceStore().filesInside, () => {
+    const wanted = folder();
+    return wanted === undefined ? [] : [wanted];
+  });
+  return computed(() => [...values.value.values()].flat());
+}
+
+/** The descriptor of a path: undefined until it is read, null when it is not on disk. */
+export function useDescriptor(
+  path: () => string | undefined,
+): ComputedRef<AnyDescriptor | null | undefined> {
+  const values = useLiveValues(useWorkspaceStore().descriptors, () => {
+    const wanted = path();
+    return wanted === undefined ? [] : [wanted];
+  });
+  return computed(() => values.value.get(path() ?? ""));
+}
+
+/**
+ * The listed paths that match a query, or undefined without a query. The
+ * matches of the last query stay until those of the next one are read.
+ */
+export function usePathMatches(
+  query: () => PathQuery | undefined,
+): Readonly<ShallowRef<PathMatches | undefined>> {
+  const key = computed(() => {
+    const wanted = query();
+    return wanted === undefined ? undefined : JSON.stringify(wanted);
+  });
+  const values = useLiveValues(useWorkspaceStore().pathMatches, () =>
+    key.value === undefined ? [] : [key.value],
+  );
+  const matches = shallowRef<PathMatches>();
+  watch(
+    [key, values],
+    ([wanted, read]) => {
+      matches.value = wanted === undefined ? undefined : (read.get(wanted) ?? matches.value);
+    },
+    { immediate: true, flush: "sync" },
+  );
+  return matches;
+}
+
+/** The descriptor of each path that a getter names, once it is read. A path that is not on disk has none. */
+export function useDescriptors(
+  paths: () => Iterable<string>,
+): ComputedRef<ReadonlyMap<string, AnyDescriptor>> {
+  const values = useLiveValues(useWorkspaceStore().descriptors, paths);
+  return computed(
+    () =>
+      new Map(
+        [...values.value].filter((entry): entry is [string, AnyDescriptor] => entry[1] !== null),
+      ),
+  );
+}

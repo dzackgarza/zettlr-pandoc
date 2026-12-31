@@ -7,11 +7,11 @@
     aria-label="File List"
     :class="{ hidden: !isVisible }"
     :aria-hidden="!isVisible"
-    @blur="activeDescriptor = undefined"
+    @blur="activePath = undefined"
   >
-    <template v-if="getDirectoryContents.length > 1">
+    <template v-if="listedRows.length > 1">
       <div
-        v-if="getFilteredDirectoryContents.length === 0"
+        v-if="shownRows.length === 0"
         class="empty-file-list"
       >
         {{ noResultsMessage }}
@@ -26,45 +26,32 @@
         performance incredibly!
         -->
         <RecycleScroller
-          v-slot="{ item }"
-          key-field="id"
-          :items="getFilteredDirectoryContents"
+          v-slot="{ item: row }"
+          key-field="key"
+          :items="shownRows"
           :item-size="itemHeight"
           :emit-update="true"
           :page-mode="true"
           @update="updateDynamics"
         >
           <FileItem
-            :item="item.props"
-            :active-file="activeDescriptor"
-            :index="0"
-            :window-id="windowId"
+            v-bind="itemProps(row)"
             @begin-dragging="emit('lock-file-tree')"
           />
         </RecycleScroller>
       </template>
     </template>
-    <template v-else-if="getDirectoryContents.length === 1">
+    <template v-else-if="listedRows.length === 1">
       <!--
         We don't need the mock item here, because if any operation is started
         the actual directory contents will be larger than 1.
       -->
-      <FileItem
-        v-for="item in getDirectoryContents"
-        :key="item.id"
-        :index="0"
-        :item="item.props"
-        :window-id="windowId"
-        :active-file="activeDescriptor"
-      />
-      <div
-        v-if="getDirectoryContents[0].props.type === 'directory'"
-        class="empty-directory"
-      >
+      <FileItem v-bind="itemProps(listedRows[0])" />
+      <div class="empty-directory">
         {{ emptyDirectoryMessage }}
       </div>
     </template>
-    <template v-else>
+    <template v-else-if="folder === undefined || directory === null">
       <!-- Same as above: Detect combined file manager mode -->
       <div class="empty-file-list">
         {{ emptyFileListMessage }}
@@ -91,25 +78,23 @@
 
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
+import { effectiveExplorerDisplayForDirectory } from "@common/util/explorer-ordering";
+import matchQuery from "@common/util/match-query";
+import { isInWorkspaces } from "@common/util/workspace-membership";
 import {
-  effectiveExplorerDisplayForDirectory,
-  sortExplorerChildren,
-} from "@common/util/explorer-ordering";
-import type { AnyDescriptor } from "@dts/common/fsal";
-import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
-import { useConfigStore, useDocumentTreeStore, useWindowStateStore } from "source/pinia";
-import { useWorkspaceStore } from "source/pinia/workspace-store";
+  useConfigStore,
+  useDescriptor,
+  useDocumentTreeStore,
+  useFolderTree,
+  useWindowStateStore,
+  useWorkspaceStore,
+} from "source/pinia";
 import tippy, { type Instance } from "tippy.js";
-import { computed, nextTick, onUpdated, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onUpdated, ref, watch } from "vue";
 import { RecycleScroller } from "vue-virtual-scroller";
 import FileItem from "./FileItem.vue";
-import matchQuery from "./util/match-query";
-import { retrieveChildrenAndSort } from "./util/retrieve-children-and-sort";
-
-interface RecycleScrollerData {
-  id: number;
-  props: AnyDescriptor;
-}
+import { type ExplorerRow, explorerRows, ownerOf, useExplorerOrder } from "./util/explorer-rows";
+import { closeFieldsWithoutRow, isShown, nameFieldsOf, setRowRevealer } from "./util/name-fields";
 
 const ipcRenderer = window.ipc;
 
@@ -117,34 +102,36 @@ const props = defineProps<{
   isVisible: boolean;
   filterQuery: string;
   filePickerActive: boolean;
-  filePickerPathSet: Set<string>;
   windowId: string;
 }>();
 
 const emit = defineEmits<(e: "lock-file-tree") => void>();
 
-const activeDescriptor = ref<AnyDescriptor | undefined>(undefined); // Can contain the active ("focused") item
+const activePath = ref<string | undefined>(undefined); // Can contain the path of the active ("focused") item
 
 const documentTreeStore = useDocumentTreeStore();
 const windowStateStore = useWindowStateStore();
 const workspaceStore = useWorkspaceStore();
 const configStore = useConfigStore();
 
-const selectedDirectory = computed(() => configStore.config.openDirectory);
-const selectedDirDescriptor = computed(() => {
-  if (selectedDirectory.value === null) {
-    return undefined;
-  }
-
-  return workspaceStore.descriptorMap.get(selectedDirectory.value);
+/** The folder that the list shows; the combined mode has no list */
+const folder = computed(() => {
+  const { openDirectory, fileManagerMode, app } = configStore.config;
+  return fileManagerMode !== "combined" &&
+    openDirectory !== null &&
+    isInWorkspaces(openDirectory, app)
+    ? openDirectory
+    : undefined;
 });
+const directory = useDescriptor(() => folder.value);
+const content = useFolderTree(() => folder.value);
 
 const noResultsMessage = trans("No results");
 const emptyFileListMessage = trans("No directory selected");
 const emptyDirectoryMessage = trans("Empty directory");
 const selectedFile = computed(() => documentTreeStore.lastLeafActiveFile);
 const displayMode = computed(() => {
-  const dir = selectedDirDescriptor.value;
+  const dir = directory.value;
   return dir?.type === "directory"
     ? effectiveExplorerDisplayForDirectory(
         dir,
@@ -158,60 +145,60 @@ const useTitle = computed(() => displayMode.value.includes("title"));
 const itemHeight = computed(() => (configStore.config.fileMeta ? 70 : 30));
 const rootElement = ref<HTMLDivElement | null>(null);
 
-const getDirectoryContents = computed<RecycleScrollerData[]>(() => {
-  const dir = selectedDirDescriptor.value;
-  if (dir === undefined || dir.type !== "directory") {
-    return [];
-  }
+const order = useExplorerOrder(() => false);
 
-  // Fetch all descriptors ...
-  const allDescriptors = [...workspaceStore.descriptorMap.keys()]
-    .filter((absPath) => isAtOrInsideRoot(absPath, dir.path))
-    .map((absPath) => workspaceStore.descriptorMap.get(absPath)!);
-
-  // ... sort them recursively ...
-  const defaults = {
-    sortingType: configStore.config.sorting,
-    sortFoldersFirst: configStore.config.sortFoldersFirst,
-    fileNameDisplay: configStore.config.fileNameDisplay,
-    appLang: configStore.config.appLang,
-    fileMetaTime: configStore.config.fileMetaTime,
-    showMarkdownExtensions: configStore.config.display.markdownFileExtensions,
-  } as const;
-
-  // ... and add them to our RecycleScroller.
-  const sortedDescendants = retrieveChildrenAndSort(dir, allDescriptors, (directory, children) => {
-    return sortExplorerChildren(directory, children, defaults, workspaceStore.projectDirectories);
-  }).map((props, id) => {
-    return {
-      id, // This helps the virtual scroller to adequately position the items
-      props, // The actual item
-    };
-  });
-
-  return sortedDescendants;
+/** The folder and everything below it; empty until both are read */
+const listedRows = computed<ExplorerRow[]>(() => {
+  const root = directory.value;
+  const tree = content.value;
+  return root?.type === "directory" && tree !== undefined
+    ? explorerRows([root], (dir) => tree.get(dir.path) ?? [], order.value)
+    : [];
 });
 
-const getFilteredDirectoryContents = computed(() => {
-  // Returns a list of directory contents, filtered
-  const originalContents = getDirectoryContents.value;
-
-  const q = props.filterQuery.trim().toLowerCase(); // Easy access
-
-  if (q === "" && !props.filePickerActive) {
-    return originalContents;
+/** The rows that match the filter */
+const shownRows = computed(() => {
+  const query = props.filterQuery.trim().toLowerCase();
+  if (query === "" && !props.filePickerActive) {
+    return listedRows.value;
   }
 
-  const filter = q === "" ? undefined : matchQuery(q, useTitle.value, useH1.value);
-
-  // Filter based on the query (remember: there's an ID and a "props" property)
-  return originalContents.filter((element) => {
-    if (props.filePickerActive && !props.filePickerPathSet.has(element.props.path)) {
-      return false;
-    }
-    return filter === undefined || filter(element.props);
-  });
+  const matches = matchQuery(query, useTitle.value, useH1.value);
+  return listedRows.value.filter(
+    ({ item }) => !(props.filePickerActive && item.type === "directory") && matches(item),
+  );
 });
+
+function itemProps(row: ExplorerRow) {
+  return {
+    item: row.item,
+    owner: ownerOf(row),
+    children: row.children,
+    active: row.item.path === activePath.value,
+    index: 0,
+    windowId: props.windowId,
+  };
+}
+
+// A name field belongs to a row of the list, in view or not.
+watch(shownRows, (rows) => {
+  if (nameFieldsOf("list").size > 0) {
+    const paths = new Set(rows.map((row) => row.item.path));
+    closeFieldsWithoutRow("list", (path) => paths.has(path));
+  }
+});
+
+setRowRevealer("list", (path) => {
+  if (!props.isVisible || rootElement.value === null || !isShown(rootElement.value)) {
+    return false;
+  }
+  const index = shownRows.value.findIndex((row) => row.item.path === path);
+  if (index > -1) {
+    scrollToRow(index);
+  }
+  return index > -1;
+});
+onBeforeUnmount(() => setRowRevealer("list", undefined));
 
 onUpdated(() => {
   nextTick()
@@ -219,38 +206,31 @@ onUpdated(() => {
     .catch((err) => reportError(err));
 });
 
-watch(getFilteredDirectoryContents, () => {
+watch(shownRows, (rows) => {
   // Whenever the directory contents change, reset the active file if it's
   // no longer in the list
-  const foundDescriptor = getFilteredDirectoryContents.value.find((elem) => {
-    return elem.props === activeDescriptor.value;
-  });
-
-  if (foundDescriptor === undefined) {
-    activeDescriptor.value = undefined;
+  if (!rows.some((row) => row.item.path === activePath.value)) {
+    activePath.value = undefined;
   }
 });
 
 watch(selectedFile, () => {
   scrollIntoView();
-  const foundDescriptor = getFilteredDirectoryContents.value.find((elem) => {
-    return elem.props.path === selectedFile.value?.path;
-  });
-
-  if (foundDescriptor === undefined) {
-    activeDescriptor.value = undefined;
-  } else {
-    activeDescriptor.value = foundDescriptor.props;
-  }
+  const path = selectedFile.value?.path;
+  activePath.value = shownRows.value.some((row) => row.item.path === path) ? path : undefined;
 });
 
-watch(getDirectoryContents, () => {
-  nextTick()
-    .then(() => {
-      scrollIntoView();
-    })
-    .catch((err) => reportError(err));
-});
+// A change of one file gives new rows; only another row to show scrolls.
+watch(
+  () => listedRows.value.map((row) => row.key).join("\n"),
+  () => {
+    nextTick()
+      .then(() => {
+        scrollIntoView();
+      })
+      .catch((err) => reportError(err));
+  },
+);
 
 /**
  * Navigates the filelist to the next/prev file or directory.
@@ -271,17 +251,20 @@ function navigate(evt: KeyboardEvent): void {
   const ctrl = evt.ctrlKey && process.platform !== "darwin";
   const cmdOrCtrl = cmd || ctrl;
 
+  const list = shownRows.value.map((row) => row.item);
+
   // On pressing enter, that's the same as clicking
-  if (evt.key === "Enter" && activeDescriptor.value !== undefined) {
-    if (activeDescriptor.value.type === "directory") {
-      configStore.setConfigValue("openDirectory", activeDescriptor.value.path);
+  const active = list.find((item) => item.path === activePath.value);
+  if (evt.key === "Enter" && active !== undefined) {
+    if (active.type === "directory") {
+      configStore.setConfigValue("openDirectory", active.path);
     } else {
       // Select the active file (if there is one)
       ipcRenderer
         .invoke("documents-provider", {
           command: "open-file",
           payload: {
-            path: activeDescriptor.value.path,
+            path: active.path,
             newTab: false,
           },
         })
@@ -290,16 +273,9 @@ function navigate(evt: KeyboardEvent): void {
     return; // Stop handling
   }
 
-  const list = getFilteredDirectoryContents.value.map((e) => e.props);
-  const descriptor = list.find((e) => {
-    if (activeDescriptor.value !== undefined) {
-      return e.path === activeDescriptor.value.path;
-    } else if (selectedFile.value !== undefined) {
-      return e.path === selectedFile.value.path;
-    } else {
-      return false;
-    }
-  });
+  const descriptor = list.find(
+    (item) => item.path === (activePath.value ?? selectedFile.value?.path),
+  );
 
   switch (evt.key) {
     case "ArrowDown": {
@@ -313,9 +289,9 @@ function navigate(evt: KeyboardEvent): void {
       }
       if (cmdOrCtrl) {
         // Select the last file
-        activeDescriptor.value = list[list.length - 1];
+        activePath.value = list.at(-1)?.path;
       } else if (index < list.length) {
-        activeDescriptor.value = list[index];
+        activePath.value = list.at(index)?.path;
       }
       break;
     }
@@ -330,23 +306,23 @@ function navigate(evt: KeyboardEvent): void {
       }
       if (cmdOrCtrl) {
         // Select the first file
-        activeDescriptor.value = list[0];
+        activePath.value = list.at(0)?.path;
       } else if (index >= 0) {
-        activeDescriptor.value = list[index];
+        activePath.value = list.at(index)?.path;
       }
       break;
     }
   }
 
-  if (activeDescriptor.value !== undefined) {
-    windowStateStore.desktopFocusPath = activeDescriptor.value.path;
+  if (activePath.value !== undefined) {
+    windowStateStore.desktopFocusPath = activePath.value;
   }
 
   scrollIntoView();
 }
 
 function stopNavigate(): void {
-  activeDescriptor.value = undefined;
+  activePath.value = undefined;
 }
 
 function getRootElement(): HTMLDivElement | null {
@@ -354,28 +330,20 @@ function getRootElement(): HTMLDivElement | null {
 }
 
 function scrollIntoView(): void {
+  // In case the file changed, make sure it's in view.
+  const path = activePath.value ?? selectedFile.value?.path;
+  const index = shownRows.value.findIndex((row) => row.item.path === path);
+  if (index > -1) {
+    scrollToRow(index);
+  }
+}
+
+function scrollToRow(index: number): void {
   if (rootElement.value === null) {
     return;
   }
 
-  // In case the file changed, make sure it's in view.
   let scrollTop = rootElement.value.scrollTop;
-  const activeDescriptorOrFile = getFilteredDirectoryContents.value.find((e) => {
-    if (activeDescriptor.value !== undefined) {
-      return e.props.path === activeDescriptor.value.path;
-    } else if (selectedFile.value !== undefined) {
-      return e.props.path === selectedFile.value.path;
-    } else {
-      return false;
-    }
-  });
-
-  if (activeDescriptorOrFile === undefined) {
-    return;
-  }
-
-  const index = getFilteredDirectoryContents.value.indexOf(activeDescriptorOrFile);
-
   let modifier = itemHeight.value;
   let position = index * modifier;
   const fileFilterModifier = 40; // Height of the file filter

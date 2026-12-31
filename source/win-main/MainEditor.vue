@@ -143,7 +143,6 @@ import showPopupMenu, {
 } from "@common/modules/window-register/application-menu-helper";
 import { workspaceService } from "@common/modules/workspace-service";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
-import { documentTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
 import { isTextFile } from "@common/util/file-extention-checks";
 import makeValidUri from "@common/util/make-valid-uri";
@@ -152,7 +151,7 @@ import { runRecoverably } from "@common/util/run-recoverably";
 import showToast from "@common/util/show-toast";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
 import { DP_EVENTS, type OpenDocument } from "@dts/common/documents";
-import type { CodeFileDescriptor, DirDescriptor, MDFileDescriptor } from "@dts/common/fsal";
+import type { CodeFileDescriptor, MDFileDescriptor } from "@dts/common/fsal";
 import type { CommitRenameOutcome, UndoRenameOutcome } from "@dts/common/reference-rename";
 import { isEditorCommandName } from "@dts/common/shortcut-names";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
@@ -163,30 +162,20 @@ import { renderingConfiguration } from "@dzack/pandoc-editor/settings";
 import { tikzBlockHasContiguousSource } from "@dzack/pandoc-editor/tikz/source-block";
 import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
-import {
-  pathBasename,
-  pathDirname,
-  resolvePath,
-} from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { TikzPreviewHost } from "@dzack/tikz-render/host";
 import {
   TikzLivePreviewController,
   type TikzLivePreviewTarget,
 } from "@dzack/tikz-render/live-preview";
 import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
-import { storeToRefs } from "pinia";
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from "reka-ui";
 import type { CustomEditorShortcut } from "source/common/modules/markdown-editor/keymaps/shortcuts";
-import type {
-  ProjectInfo,
-  ProjectInfoNavigationItem,
-} from "source/common/modules/markdown-editor/plugins/project-info-field";
 import {
   useConfigStore,
   useDocumentCollaborationStore,
   useDocumentTreeStore,
   useWindowStateStore,
-  useWorkspaceStore,
 } from "source/pinia";
 import _ from "underscore";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRef, watch } from "vue";
@@ -225,7 +214,6 @@ const emit = defineEmits<{
 
 const windowStateStore = useWindowStateStore();
 const documentTreeStore = useDocumentTreeStore();
-const workspaceStore = useWorkspaceStore();
 const configStore = useConfigStore();
 const collaborationStore = useDocumentCollaborationStore();
 
@@ -621,6 +609,18 @@ const stopDocumentUpdates = ipcRenderer.on("documents-update", (e, payload) => {
   // `collaborationSession` watcher below, not through this raw event.
 });
 
+/** The workspaces changed: the shown document reads again what it shows of them. */
+function onWorkspaceChange(): void {
+  if (shownDocument.value !== null) {
+    updateProjectInfo(shownDocument.value);
+  }
+}
+const stopWorkspaceUpdates = [
+  workspaceService.on("folders-changed", onWorkspaceChange),
+  workspaceService.on("projects-changed", onWorkspaceChange),
+  workspaceService.on("workspace-indexed", onWorkspaceChange),
+];
+
 const stopReloads = ipcRenderer.on("reload-editors", (_e) => {
   for (const document of documents.values()) {
     reloadDocument(document);
@@ -635,7 +635,13 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  for (const stop of [stopCiteprocUpdates, stopShortcuts, stopDocumentUpdates, stopReloads]) {
+  for (const stop of [
+    stopCiteprocUpdates,
+    stopShortcuts,
+    stopDocumentUpdates,
+    stopReloads,
+    ...stopWorkspaceUpdates,
+  ]) {
     stop();
   }
   tikzPreview.dispose();
@@ -782,89 +788,6 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
   } satisfies EditorWindowConfiguration;
 });
 
-// BEGIN: PROJECT INFO
-function projectInfoOf(path: string): ProjectInfo | null {
-  // If this file is part of a project, the project must be defined in any
-  // containing folder -> traverse up the file tree until we have found one.
-  let dir = workspaceStore.descriptorMap.get(pathDirname(path)) as DirDescriptor | undefined;
-
-  while (dir !== undefined && dir.settings.project === null) {
-    dir = workspaceStore.descriptorMap.get(dir.dir) as DirDescriptor | undefined;
-  }
-
-  if (dir === undefined || dir.settings.project === null) {
-    return null; // No project found in the tree
-  }
-
-  // Check if this file is part of the project.
-  const absPaths = dir.settings.project.files.map((p) => resolvePath(dir.path, p));
-  if (!absPaths.includes(path)) {
-    return null;
-  }
-
-  const extractedMetadata = absPaths
-    .map((p) => workspaceStore.descriptorMap.get(p))
-    .filter((descriptor): descriptor is MDFileDescriptor => descriptor?.type === "file")
-    .map((descriptor) => ({
-      wordCount: descriptor.wordCount,
-      charCount: descriptor.charCount,
-      path: descriptor.path,
-      displayName: documentTitle(descriptor),
-    }));
-
-  const metadataByPath = new Map(extractedMetadata.map((file) => [file.path, file]));
-  const makeChapter = (
-    relativePath: string,
-  ): Extract<ProjectInfoNavigationItem, { kind: "chapter" }> | null => {
-    const absolutePath = resolvePath(dir.path, relativePath);
-    const metadata = metadataByPath.get(absolutePath);
-    return metadata === undefined
-      ? null
-      : { kind: "chapter", path: metadata.path, displayName: metadata.displayName };
-  };
-
-  const navigation =
-    dir.settings.project.manifest.kind === "quarto"
-      ? dir.settings.project.manifest.navigation.flatMap((item): ProjectInfoNavigationItem[] => {
-          if (item.kind === "chapter") {
-            const entry = makeChapter(item.path);
-            return entry === null ? [] : [entry];
-          }
-
-          // The file of a part gives the part its title, and it is the first
-          // document of the part.
-          const partFile = item.kind === "part-file" ? makeChapter(item.path) : null;
-          const title =
-            item.kind === "part" ? item.title : (partFile?.displayName ?? pathBasename(item.path));
-          return [
-            {
-              kind: "part" as const,
-              title,
-              chapters: [partFile, ...item.chapters.map(makeChapter)].filter(
-                (entry): entry is Extract<ProjectInfoNavigationItem, { kind: "chapter" }> =>
-                  entry !== null,
-              ),
-            },
-          ];
-        })
-      : extractedMetadata.map((file) => ({
-          kind: "chapter" as const,
-          path: file.path,
-          displayName: file.displayName,
-        }));
-
-  // It is! So now we can return the proper project info.
-  return {
-    name: dir.settings.project.title,
-    files: extractedMetadata.map((p) => ({ path: p.path, displayName: p.displayName })),
-    navigation,
-    wordCount: extractedMetadata.map((p) => p.wordCount).reduce((p, c) => p + c, 0),
-    charCount: extractedMetadata.map((p) => p.charCount).reduce((p, c) => p + c, 0),
-  };
-}
-
-// END: PROJECT INFO
-
 // External commands/"event" system
 watch(toRef(props.editorCommands, "jumpToLine"), () => {
   const data = props.editorCommands.data;
@@ -980,13 +903,6 @@ watch(toRef(props.editorCommands, "insertPandoc"), () => {
 });
 
 // WATCHERS
-// The workspace changed: the shown document reads again what it shows of it.
-watch(storeToRefs(workspaceStore).descriptorMap, () => {
-  if (shownDocument.value !== null) {
-    refreshWorkspaceState(shownDocument.value);
-  }
-});
-
 watch([editorConfiguration, snippets, quickTex, phraseCompletions], () => {
   if (shownDocument.value !== null) {
     giveWindowValues(shownDocument.value);
@@ -1278,7 +1194,7 @@ async function loadDocument(document: PaneDocument): Promise<void> {
   giveWindowValues(document);
   highlightSearchResults(document);
   await updateDescriptor(document);
-  editor.projectInfo = projectInfoOf(path);
+  updateProjectInfo(document);
 
   // Pull this document's collaboration session: a no-op if another pane
   // already cached it, a single IPC read if this is the first pane to ask.
@@ -1311,9 +1227,20 @@ async function updateDescriptor(document: PaneDocument): Promise<void> {
   });
 }
 
-/** Reads again the values that the editor derives from the workspace descriptors. */
-function refreshWorkspaceState(document: PaneDocument): void {
-  document.editor.projectInfo = projectInfoOf(document.path);
+/**
+ * Gives the editor the Project of its document. The answer waits for the
+ * index of the workspaces, and the document does not wait for the answer.
+ */
+function updateProjectInfo(document: PaneDocument): void {
+  const { editor, path } = document;
+  workspaceService
+    .invoke("workspace-index", { command: "get-project-info", payload: path })
+    .then((info) => {
+      if (documents.get(path) === document) {
+        editor.projectInfo = info;
+      }
+    })
+    .catch((err) => reportError(`Could not read the Project of ${path}`, err));
 }
 
 /**
@@ -1324,7 +1251,7 @@ function refreshShownDocument(document: PaneDocument): void {
   giveWindowValues(document);
   giveCollaborationState(document);
   highlightSearchResults(document);
-  refreshWorkspaceState(document);
+  updateProjectInfo(document);
   document.editor.syncCitationData();
 }
 

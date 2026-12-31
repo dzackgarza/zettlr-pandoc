@@ -8,8 +8,8 @@
  *
  * Description:     Drives the real citation engine against real .bib fixtures
  *                  and real CodeMirror EditorViews to prove:
- *                  1. When resolving a nested chapter before the workspace walk
- *                     completes, an empty descriptor map defaults to CITEPROC_MAIN_DB.
+ *                  1. A nested chapter cites from the bibliographies of the
+ *                     Quarto book whose folder is above it.
  *                  2. The real engine cannot resolve @Stacks under CITEPROC_MAIN_DB,
  *                     rendering .citeproc-citation.error in the live editor DOM.
  *                  3. When Quarto project bibliographies are resolved and applied,
@@ -38,11 +38,10 @@ import {
 } from "source/common/modules/markdown-editor/util/configuration";
 import {
   getBibliographyForDescriptor,
-  resolveProjectForDescriptor,
-  resolveProjectForDescriptorSync,
+  resolveProjectContextForDirectory,
 } from "source/common/util/get-bibliography-for-descriptor";
 import { __resetCitationRenderMemoForTests } from "source/common/util/rendered-citations";
-import type { AnyDescriptor, MDFileDescriptor } from "source/types/common/fsal";
+import type { MDFileDescriptor } from "source/types/common/fsal";
 import {
   installCitationProvider,
   renderCitationsWith,
@@ -129,69 +128,10 @@ describe("Quarto editor citation resolution and startup race", function () {
     return view;
   }
 
-  it("reproduces startup failure: empty descriptor map falls back to CITEPROC_MAIN_DB", function () {
-    const emptyMap = new Map<string, AnyDescriptor>();
-    const project = resolveProjectForDescriptorSync(chapterDescriptor, emptyMap);
-    assert.strictEqual(project, null, "synchronous lookup on empty map returns null");
-
-    const databases = getBibliographyForDescriptor(chapterDescriptor, project);
-    assert.strictEqual(
-      databases,
-      CITEPROC_MAIN_DB,
-      "empty map causes fallback to CITEPROC_MAIN_DB",
-    );
-  });
-
-  it("resolves Quarto project bibliographies when descriptor map is populated", async function () {
-    const rootDescriptor = await parseDirectory(ROOT);
-    const foundationsDescriptor = await parseDirectory(path.join(ROOT, "foundations"));
-
-    const populatedMap = new Map<string, AnyDescriptor>([
-      [rootDescriptor.path, rootDescriptor],
-      [foundationsDescriptor.path, foundationsDescriptor],
-    ]);
-
-    const project = resolveProjectForDescriptorSync(chapterDescriptor, populatedMap);
-    assert.notStrictEqual(
-      project,
-      null,
-      "nested chapter resolves project from populated descriptor map",
-    );
-    assert.strictEqual(project?.manifest.kind, "quarto");
-
-    const databases = getBibliographyForDescriptor(chapterDescriptor, project);
-    assert.deepStrictEqual(databases, [
-      path.join(ROOT, "references.bib"),
-      path.join(ROOT, "web.bib"),
-      CITEPROC_MAIN_DB,
-    ]);
-  });
-
-  it("resolves Quarto project asynchronously before workspace walk completes", async function () {
-    const rootDescriptor = await parseDirectory(ROOT);
-    const foundationsDescriptor = await parseDirectory(path.join(ROOT, "foundations"));
-
-    const directoryDb = new Map<string, AnyDescriptor>([
-      [rootDescriptor.path, rootDescriptor],
-      [foundationsDescriptor.path, foundationsDescriptor],
-    ]);
-
-    // Empty workspaceStore descriptorMap simulating boot race
-    const emptyMap = new Map<string, AnyDescriptor>();
-
-    // Async fallback querying FSAL
-    const fsalLookup = async (dirPath: string) => directoryDb.get(dirPath);
-
-    const project = await resolveProjectForDescriptor(chapterDescriptor, emptyMap, fsalLookup);
-    assert.notStrictEqual(
-      project,
-      null,
-      "async resolution traverses parent directories to find Quarto project",
-    );
-    assert.strictEqual(project?.manifest.kind, "quarto");
-
-    const databases = getBibliographyForDescriptor(chapterDescriptor, project);
-    assert.deepStrictEqual(databases, [
+  it("finds the bibliographies of the book above the folder of a nested chapter", async function () {
+    const context = await resolveProjectContextForDirectory(chapterDescriptor.dir, parseDirectory);
+    assert.equal(context?.rootPath, ROOT);
+    assert.deepEqual(getBibliographyForDescriptor(chapterDescriptor, context.project), [
       path.join(ROOT, "references.bib"),
       path.join(ROOT, "web.bib"),
       CITEPROC_MAIN_DB,
@@ -205,7 +145,7 @@ describe("Quarto editor citation resolution and startup race", function () {
       CITEPROC_MAIN_DB,
     ];
 
-    // Mount editor with fallback CITEPROC_MAIN_DB (boot race condition)
+    // Mount editor with fallback CITEPROC_MAIN_DB
     const view = createEditor("See [@Stacks] for details.", CITEPROC_MAIN_DB);
 
     await settleCitationWidgets(view.dom);
@@ -216,7 +156,7 @@ describe("Quarto editor citation resolution and startup race", function () {
       "citation @Stacks must have .error class under CITEPROC_MAIN_DB",
     );
 
-    // Simulate workspace descriptors arriving: update editor options with resolved project bibliographies
+    // The bibliographies of the book arrive
     view.dispatch({
       effects: configUpdateEffect.of({
         ...view.state.field(configField),

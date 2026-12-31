@@ -15,10 +15,18 @@
 export { useConfigStore } from "./config";
 export { useDocumentCollaborationStore } from "./document-collaboration-store";
 export { useDocumentTreeStore } from "./document-tree-store";
+export { useFolderTree } from "./folder-tree";
 export { useIgnoreRulesStore } from "./ignore-rules-store";
 export { useLRTStore } from "./lrt-store";
 export { useStatisticsStore } from "./statistics-store";
 export { useTagsStore } from "./tags-store";
 export { useWindowStateStore } from "./window-state-store";
-export { useWorkspaceStore } from "./workspace-store";
+export {
+  useDescriptor,
+  useDescriptors,
+  useFilesInside,
+  useFolderChildren,
+  usePathMatches,
+  useWorkspaceStore,
+} from "./workspace-store";
 export { useWritingTargetsStore } from "./writing-targets-store";

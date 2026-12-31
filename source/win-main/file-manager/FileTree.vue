@@ -6,11 +6,13 @@
     aria-label="File Tree"
     :class="{ 'hidden': !isVisible }"
     :aria-hidden="!isVisible"
-    @click="clickHandler"
+    @scroll="readScrollPosition"
+    @dragstart="dragging = true"
+    @dragend="dragging = false"
   >
     <template v-if="rootDescriptors.length > 0">
       <div
-        v-if="filterQuery.trim() !== '' && filterResults.length === 0"
+        v-if="filterQuery.trim() !== '' && pathMatches?.matches.length === 0"
         class="empty-tree"
       >
         <div class="info">
@@ -48,17 +50,20 @@
         </div>
 
         <template v-if="showFilesSection">
-          <TreeItem
-            v-for="item in getFiles"
-            :key="item.path"
-            :item="item"
-            :depth="0"
-            :active-item="activeTreeItem?.[0]"
-            :filter-results="filterResults"
-            :has-duplicate-name="(fileNameCounts.get(item.name) ?? 0) > 1"
-            :window-id="props.windowId"
-            @toggle-file-list="emit('toggle-file-list')"
-          />
+          <RecycleScroller
+            ref="fileScroller"
+            v-slot="{ item: row, active }"
+            key-field="key"
+            :items="fileRows"
+            :item-size="rowHeight"
+            :page-mode="true"
+          >
+            <TreeItem
+              v-if="active || dragging"
+              v-bind="itemProps(row)"
+              @toggle-file-list="emit('toggle-file-list')"
+            />
+          </RecycleScroller>
         </template>
       </template>
 
@@ -93,17 +98,28 @@
         </div>
 
         <template v-if="showWorkspacesSection">
-          <TreeItem
-            v-for="item in getDirectories"
-            :key="item.path"
-            :item="item"
-            :filter-results="filterResults"
-            :depth="0"
-            :active-item="activeTreeItem?.[0]"
-            :has-duplicate-name="(directoryNameCounts.get(item.name) ?? 0) > 1"
-            :window-id="props.windowId"
-            @toggle-file-list="emit('toggle-file-list')"
-          />
+          <!-- The folder of the rows on top stays in view, in place of its own
+          row, while the author scrolls through its content. -->
+          <div v-if="pinnedItem !== undefined" v-show="pinnedRow !== undefined" class="pinned-folder">
+            <TreeItem
+              v-bind="itemProps(pinnedItem)"
+              @toggle-file-list="emit('toggle-file-list')"
+            />
+          </div>
+          <RecycleScroller
+            ref="workspaceScroller"
+            v-slot="{ item: row, active }"
+            key-field="key"
+            :items="workspaceRows"
+            :item-size="rowHeight"
+            :page-mode="true"
+          >
+            <TreeItem
+              v-if="(active || dragging) && (dragging || row.key !== pinnedRow?.key)"
+              v-bind="itemProps(row)"
+              @toggle-file-list="emit('toggle-file-list')"
+            />
+          </RecycleScroller>
         </template>
       </template>
     </template>
@@ -182,15 +198,17 @@
  * Maintainer:      Hendrik Erz
  * License:         GNU GPL v3
  *
- * Description:     Displays the FSAL file tree contents as a tree.
+ * Description:     Displays the open files and workspaces as a tree. The tree
+ *                  reads the children of the open folders and renders the
+ *                  rows in view.
  *
  * END HEADER
  */
 
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
-import { sortExplorerChildren } from "@common/util/explorer-ordering";
-import { isAtOrInsideRoot, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { isInWorkspaces } from "@common/util/workspace-membership";
+import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import showPopupMenu, {
   type AnyMenuItem,
 } from "source/common/modules/window-register/application-menu-helper";
@@ -199,23 +217,28 @@ import TextControl from "source/common/vue/form/elements/TextControl.vue";
 import PopoverWrapper from "source/common/vue/PopoverWrapper.vue";
 import {
   useConfigStore,
+  useDescriptors,
   useDocumentTreeStore,
+  useFolderChildren,
   useIgnoreRulesStore,
+  usePathMatches,
   useWindowStateStore,
+  useWorkspaceStore,
 } from "source/pinia";
-import { useWorkspaceStore } from "source/pinia/workspace-store";
 import type { AnyDescriptor, DirDescriptor } from "source/types/common/fsal";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { RecycleScroller } from "vue-virtual-scroller";
 import TreeItem from "./TreeItem.vue";
+import { type ExplorerRow, explorerRows, ownerOf, useExplorerOrder } from "./util/explorer-rows";
 import {
   explorerViewItems,
   handleExplorerMenuChoice,
   metadataKeyRequest,
   setMetadataKey,
 } from "./util/explorer-view-menu";
-import { closeRoots } from "./util/item-composable";
-import matchQuery from "./util/match-query";
-import { retrieveChildrenAndSort } from "./util/retrieve-children-and-sort";
+import { closeRoots, openNameField } from "./util/item-composable";
+import { closeFieldsWithoutRow, isShown, nameFieldsOf, setRowRevealer } from "./util/name-fields";
+import { newDirectoryRequest } from "./util/new-directory-request";
 
 const ipcRenderer = window.ipc;
 
@@ -223,19 +246,31 @@ const props = defineProps<{
   isVisible: boolean;
   filterQuery: string;
   filePickerActive: boolean;
-  filePickerPaths: string[];
-  filePickerPathSet: Set<string>;
   windowId: string;
 }>();
 
-const emit = defineEmits<{
-  (e: "selection", event: MouseEvent): void;
-  (e: "toggle-file-list"): void;
-}>();
+const emit = defineEmits<(e: "toggle-file-list") => void>();
 
-// Can contain the path to a tree item that is focused
-const activeTreeItem = ref<undefined | [string, string]>(undefined);
+// The height of a row and of the bar on top of the workspaces, in pixels:
+// --chrome-row-height and --chrome-section-height of the theme
+const ROW_HEIGHT = 30;
+const SECTION_HEIGHT = 28;
+
+// The key of the row that the keyboard navigation is on
+const activeKey = ref<string | undefined>(undefined);
 const rootElement = ref<HTMLDivElement | null>(null);
+
+/** What the tree uses of a virtual scroller */
+interface Scroller {
+  $el: HTMLElement;
+  findItemIndex: (offset: number) => number;
+  getItemOffset: (index: number) => number;
+}
+const fileScroller = shallowRef<Scroller | null>(null);
+const workspaceScroller = shallowRef<Scroller | null>(null);
+// The rows of a drag movement stay in the document until it ends: without its
+// source element the end of the movement would reach no listener.
+const dragging = ref(false);
 
 const workspacesContextMenuButton = ref<HTMLElement | null>(null);
 const showSortingPopover = ref(false);
@@ -255,6 +290,8 @@ const hasWorkspaceRoots = computed(() => {
 const showFilesSection = computed(() => configStore.config.fileManagerShowFiles);
 const showWorkspacesSection = computed(() => configStore.config.fileManagerShowWorkspaces);
 const lastLeafId = computed(() => documentTreeStore.lastLeafId);
+const selectedFile = computed(() => documentTreeStore.lastLeafActiveFile);
+const selectedDir = computed(() => configStore.config.openDirectory);
 
 const platform = process.platform;
 const fileSectionHeading = trans("Files");
@@ -273,20 +310,54 @@ const applyLabel = trans("Apply");
 const useH1 = computed(() => configStore.config.fileNameDisplay.includes("heading"));
 const useTitle = computed(() => configStore.config.fileNameDisplay.includes("title"));
 
-const query = computed(() => props.filterQuery.trim().toLowerCase());
-const filterActive = computed(() => query.value !== "" || props.filePickerActive);
+// The paths that the filter or the file picker shows; undefined without both
+const pathMatches = usePathMatches(() => {
+  const query = props.filterQuery.trim().toLowerCase();
+  return query === "" && !props.filePickerActive
+    ? undefined
+    : {
+        query,
+        title: useTitle.value,
+        heading: useH1.value,
+        filesOnly: props.filePickerActive,
+      };
+});
+const matchingPaths = computed(() =>
+  pathMatches.value === undefined ? undefined : new Set(pathMatches.value.matches),
+);
+/** The matches and the folders on the way to them, by their folder */
+const matchingChildren = computed(() => {
+  if (pathMatches.value === undefined) {
+    return undefined;
+  }
+  const byFolder = new Map<string, AnyDescriptor[]>();
+  for (const descriptor of pathMatches.value.descriptors) {
+    const siblings = byFolder.get(descriptor.dir);
+    if (siblings === undefined) {
+      byFolder.set(descriptor.dir, [descriptor]);
+    } else {
+      siblings.push(descriptor);
+    }
+  }
+  return byFolder;
+});
+
+// The folders that the author selected or asked to change
+const namedFolders = useDescriptors(() =>
+  [selectedDir.value, metadataKeyRequest.value?.path].filter(
+    (path): path is string =>
+      typeof path === "string" && isInWorkspaces(path, configStore.config.app),
+  ),
+);
 
 /**
  * The folder that the view items of the Workspaces menu change: the selected
  * folder, or the workspace when only one is open. The menu names it.
  */
 const selectedFolder = computed<DirDescriptor | undefined>(() => {
-  const selected = configStore.config.openDirectory;
-  if (selected !== null) {
-    const descriptor = workspaceStore.descriptorMap.get(selected);
-    if (descriptor?.type === "directory") {
-      return descriptor;
-    }
+  const selected = namedFolders.value.get(selectedDir.value ?? "");
+  if (selected?.type === "directory") {
+    return selected;
   }
   const roots = getDirectories.value;
   return roots.length === 1 ? roots[0] : undefined;
@@ -295,12 +366,12 @@ const selectedFolder = computed<DirDescriptor | undefined>(() => {
 const metadataDirectory = computed<DirDescriptor | undefined>(() => {
   const request = metadataKeyRequest.value;
   if (request === null) return undefined;
-  const descriptor = workspaceStore.descriptorMap.get(request.path);
+  const descriptor = namedFolders.value.get(request.path);
   return descriptor?.type === "directory" ? descriptor : undefined;
 });
 
 // Each request starts from the field of its folder.
-watch(metadataKeyRequest, () => {
+watch([metadataKeyRequest, () => metadataDirectory.value?.path], () => {
   const directory = metadataDirectory.value;
   if (directory !== undefined) {
     const key = directory.settings.explorer.sortMetadataKey;
@@ -308,62 +379,24 @@ watch(metadataKeyRequest, () => {
   }
 });
 
-const filterResults = computed<string[]>(() => {
-  const q = query.value;
-  if (!filterActive.value) {
-    return [];
-  }
-
-  if (props.filePickerActive && q === "") {
-    return props.filePickerPaths;
-  }
-
-  const filter = matchQuery(q, useTitle.value, useH1.value);
-  const results: string[] = [];
-
-  if (props.filePickerActive) {
-    for (const absPath of props.filePickerPaths) {
-      const descriptor = workspaceStore.descriptorMap.get(absPath);
-      if (descriptor !== undefined && filter(descriptor)) {
-        results.push(absPath);
-      }
-    }
-  } else {
-    for (const [absPath, descriptor] of workspaceStore.descriptorMap.entries()) {
-      if (filter(descriptor)) {
-        results.push(absPath);
-      }
-    }
-  }
-
-  return results;
-});
-
 const getFiles = computed(() => {
   // NOTE: These are the root files. We'll only allow Markdown and code files here.
-  const roots = rootDescriptors.value.filter(
-    (desc) => desc.type === "file" || desc.type === "code",
+  return rootDescriptors.value.filter(
+    (desc) =>
+      (desc.type === "file" || desc.type === "code") &&
+      matchingPaths.value?.has(desc.path) !== false,
   );
-  if (!filterActive.value) {
-    return roots;
-  }
-
-  if (props.filePickerActive && query.value === "") {
-    return roots.filter((root) => props.filePickerPathSet.has(root.path));
-  }
-
-  return roots.filter((root) => filterResults.value.includes(root.path));
 });
 
 const getDirectories = computed(() => {
   const roots = rootDescriptors.value.filter((desc) => desc.type === "directory");
-  if (!filterActive.value) {
+  const matches = pathMatches.value;
+  if (matches === undefined) {
     return roots;
   }
-
-  return roots.filter((root) => {
-    return filterResults.value.some((res) => isAtOrInsideRoot(res, root.path));
-  });
+  // The index gives each folder on the way to a match, a workspace too.
+  const shown = new Set(matches.descriptors.map((descriptor) => descriptor.path));
+  return roots.filter((root) => shown.has(root.path));
 });
 
 function nameCounts(descriptors: AnyDescriptor[]): Map<string, number> {
@@ -377,55 +410,207 @@ function nameCounts(descriptors: AnyDescriptor[]): Map<string, number> {
 const fileNameCounts = computed(() => nameCounts(getFiles.value));
 const directoryNameCounts = computed(() => nameCounts(getDirectories.value));
 
-const flatSortedAndFilteredVisualFileDescriptors = computed<Array<[string, string]>>(() => {
-  // First, get all descriptors.
-  const allDescriptors = [...workspaceStore.descriptorMap.values()]
-    // Second, filter them if applicable.
-    .filter((descriptor) => {
-      return !filterActive.value
-        ? true
-        : filterResults.value.some((res) => isAtOrInsideRoot(res, descriptor.path));
-    });
+const uncollapsed = computed(() => new Set(windowStateStore.uncollapsedDirectories));
+// The thin and expanded modes list only folders in the tree.
+const order = useExplorerOrder(() => configStore.config.fileManagerMode !== "combined");
 
-  const uncollapsed = windowStateStore.uncollapsedDirectories;
-  const collapsed = allDescriptors
-    .filter((d) => d.type === "directory" && !uncollapsed.includes(d.path))
-    .map((d) => d.path);
+/** The folders whose children the tree shows and therefore reads */
+const openFolders = shallowRef<readonly string[]>([]);
+const folderChildren = useFolderChildren(() => openFolders.value);
 
-  const visibleDescriptors = allDescriptors
-    // Third, remove any file that is within a collapsed directory
-    .filter((descriptor) => {
-      return !collapsed.some((absPath) => isAtOrInsideRoot(descriptor.dir, absPath));
-    });
-
-  // Fourth, sort them recursively so that the list is the same as what the file
-  // tree will see
-  const retValue: AnyDescriptor[] = [...getFiles.value];
-
-  const defaults = {
-    sortingType: configStore.config.sorting,
-    sortFoldersFirst: configStore.config.sortFoldersFirst,
-    fileNameDisplay: configStore.config.fileNameDisplay,
-    appLang: configStore.config.appLang,
-    fileMetaTime: configStore.config.fileMetaTime,
-    showMarkdownExtensions: configStore.config.display.markdownFileExtensions,
-  } as const;
-
-  for (const descriptor of getDirectories.value) {
-    retValue.push(
-      ...retrieveChildrenAndSort(descriptor, visibleDescriptors, (directory, children) => {
-        return sortExplorerChildren(
-          directory,
-          children,
-          defaults,
-          workspaceStore.projectDirectories,
-        );
-      }),
-    );
+function childrenOf(directory: DirDescriptor): readonly AnyDescriptor[] | undefined {
+  if (matchingChildren.value !== undefined) {
+    return matchingChildren.value.get(directory.path) ?? [];
   }
+  return uncollapsed.value.has(directory.path)
+    ? (folderChildren.value.get(directory.path) ?? [])
+    : undefined;
+}
 
-  return retValue.map((descriptor) => [descriptor.path, descriptor.type]);
+const fileRows = computed(() => explorerRows(getFiles.value, childrenOf, order.value));
+const workspaceRows = computed(() => explorerRows(getDirectories.value, childrenOf, order.value));
+
+// A folder is read when its row is open, so a folder that the author closed
+// together with its parent costs nothing.
+watch(
+  workspaceRows,
+  (rows) => {
+    if (pathMatches.value === undefined) {
+      openFolders.value = rows.filter((row) => row.open).map((row) => row.item.path);
+    }
+  },
+  { immediate: true },
+);
+
+/** Every row that the tree shows, from top to bottom */
+const shownRows = computed(() => [
+  ...(showFilesSection.value ? fileRows.value : []),
+  ...(showWorkspacesSection.value ? workspaceRows.value : []),
+]);
+
+// A root file takes the name display of its folder when that one is listed.
+const rootFileFolders = useDescriptors(() =>
+  getFiles.value
+    .map((file) => file.dir)
+    .filter((folder) => isInWorkspaces(folder, configStore.config.app)),
+);
+
+function itemProps(row: ExplorerRow) {
+  const { item, depth, open } = row;
+  const folder = rootFileFolders.value.get(item.dir);
+  const counts = item.type === "directory" ? directoryNameCounts.value : fileNameCounts.value;
+  return {
+    item,
+    depth,
+    open,
+    owner: ownerOf(row) ?? (folder?.type === "directory" ? folder : undefined),
+    matchingChildren: matchingChildren.value === undefined ? undefined : row.children,
+    active: activeKey.value === row.key,
+    hasDuplicateName: depth === 0 && (counts.get(item.name) ?? 0) > 1,
+    windowId: props.windowId,
+  };
+}
+
+const nameFields = nameFieldsOf("tree");
+
+/** A row with the name field of a new file or folder shows it on a second line. */
+function rowHeight(row: ExplorerRow): number {
+  const field = nameFields.get(row.item.path);
+  return field === undefined || field.kind === "rename" ? ROW_HEIGHT : 2 * ROW_HEIGHT;
+}
+
+// A name field belongs to a row of the tree, in view or not.
+watch(shownRows, (rows) => {
+  if (nameFields.size > 0) {
+    const paths = new Set(rows.map((row) => row.item.path));
+    closeFieldsWithoutRow("tree", (path) => paths.has(path));
+  }
 });
+
+// "New directory…" opens the name field of the selected folder only.
+watch(
+  newDirectoryRequest,
+  (directoryPath) => {
+    const row = shownRows.value.find((candidate) => candidate.item.path === directoryPath);
+    if (row?.item.type === "directory") {
+      openNameField("tree", row.item, "createDir");
+      reveal(row);
+    }
+  },
+  { flush: "sync" },
+);
+
+setRowRevealer("tree", (path) => {
+  if (!props.isVisible || rootElement.value === null || !isShown(rootElement.value)) {
+    return false;
+  }
+  const row = shownRows.value.find((candidate) => candidate.item.path === path);
+  if (row !== undefined) {
+    reveal(row);
+  }
+  return row !== undefined;
+});
+onBeforeUnmount(() => setRowRevealer("tree", undefined));
+
+/** The distance from the first workspace row to the lower edge of the Workspaces bar */
+const scrolledPast = ref(0);
+function readScrollPosition(): void {
+  const tree = rootElement.value;
+  const scroller = workspaceScroller.value;
+  scrolledPast.value =
+    tree === null || scroller === null ? 0 : tree.scrollTop + SECTION_HEIGHT - startOf(scroller);
+}
+watch([shownRows, workspaceScroller], readScrollPosition, { flush: "post" });
+
+/** The distance from the start of the tree to the first row of a list */
+function startOf(scroller: Scroller): number {
+  return scroller.$el.offsetTop;
+}
+
+/**
+ * The open folder of the first row below the Workspaces bar, if its own row
+ * is scrolled out of view.
+ */
+const pinnedRow = computed<ExplorerRow | undefined>(() => {
+  const scroller = workspaceScroller.value;
+  const position = scrolledPast.value;
+  if (scroller === null || position <= 0 || workspaceRows.value.length === 0) {
+    return undefined;
+  }
+  const first = workspaceRows.value.at(scroller.findItemIndex(position));
+  const folder = first?.open === true ? first : first?.parent;
+  if (folder === undefined) {
+    return undefined;
+  }
+  const isAbove = scroller.getItemOffset(workspaceRows.value.indexOf(folder)) < position;
+  return isAbove ? folder : undefined;
+});
+
+/** The last pinned folder stays in the document during a drag, like the other rows. */
+const pinnedItem = computed<ExplorerRow | undefined>(
+  (last) => pinnedRow.value ?? (dragging.value ? last : undefined),
+);
+
+/** Scrolls the tree as far as necessary to show a row. */
+function reveal(row: ExplorerRow): void {
+  // The lists take their new rows in the next update of the document.
+  nextTick()
+    .then(() => {
+      const tree = rootElement.value;
+      const index = [fileRows.value, workspaceRows.value].map((rows) =>
+        rows.findIndex((candidate) => candidate.key === row.key),
+      );
+      const isFile = index[0] > -1;
+      const scroller = isFile ? fileScroller.value : workspaceScroller.value;
+      if (tree === null || scroller === null || (index[0] < 0 && index[1] < 0)) {
+        return;
+      }
+      const top = startOf(scroller) + scroller.getItemOffset(isFile ? index[0] : index[1]);
+      const bottom = top + rowHeight(row);
+      // The Workspaces bar and the pinned folder cover the top of the tree.
+      const covered = SECTION_HEIGHT + ROW_HEIGHT;
+      if (top < tree.scrollTop + covered) {
+        tree.scrollTo({ top: top - covered, behavior: "smooth" });
+      } else if (bottom > tree.scrollTop + tree.clientHeight) {
+        tree.scrollTo({ top: bottom - tree.clientHeight, behavior: "smooth" });
+      }
+    })
+    .catch((err) => reportError(err));
+}
+
+const selectedFileRow = computed(() => {
+  const file = selectedFile.value;
+  return file === undefined
+    ? undefined
+    : shownRows.value.find((row) => row.item.path === file.path && row.item.type !== "directory");
+});
+const selectedDirRow = computed(() =>
+  shownRows.value.find((row) => row.item.path === selectedDir.value),
+);
+
+// The selected row comes into view when the selection changes, and when the
+// tree reads the folder that has the row.
+watch(
+  () => selectedFileRow.value?.key,
+  () => {
+    if (selectedFileRow.value !== undefined) {
+      reveal(selectedFileRow.value);
+    }
+  },
+  { immediate: true },
+);
+watch(
+  () => selectedDirRow.value?.key,
+  () => {
+    const row = selectedDirRow.value;
+    const file = selectedFileRow.value;
+    // The selection of a file selects its folder too, and the file is in view.
+    if (row !== undefined && !(file && isAtOrInsideRoot(file.item.path, row.item.path))) {
+      reveal(row);
+    }
+  },
+  { immediate: true },
+);
 
 /**
  * Called whenever the user clicks on the "No open files or folders"
@@ -586,11 +771,6 @@ function commitMetadataKey(): void {
   closeMetadataKeyEditor();
 }
 
-function clickHandler(event: MouseEvent): void {
-  // We need to bubble this event upwards so that the file manager is informed of the selection
-  emit("selection", event);
-}
-
 function navigate(event: KeyboardEvent): void {
   // The user requested to navigate into the file tree with the keyboard
   // Only capture arrow movements
@@ -602,102 +782,77 @@ function navigate(event: KeyboardEvent): void {
   event.preventDefault();
 
   if (event.key === "Escape") {
-    activeTreeItem.value = undefined;
+    activeKey.value = undefined;
     return;
   }
 
-  if (flatSortedAndFilteredVisualFileDescriptors.value.length === 0) {
+  const rows = shownRows.value;
+  if (rows.length === 0) {
     return; // Nothing to navigate
   }
 
-  if (event.key === "Enter" && activeTreeItem.value !== undefined) {
-    // Open the currently active item
-    if (activeTreeItem.value[0] === "directory") {
-      configStore.setConfigValue("openDirectory", activeTreeItem.value[0]);
-    } else {
-      // Select the active file (if there is one)
-      ipcRenderer
-        .invoke("documents-provider", {
-          command: "open-file",
-          payload: {
-            path: activeTreeItem.value[0],
-            windowId: props.windowId,
-            leafId: lastLeafId.value,
-            newTab: false,
-          },
-        })
-        .catch((e) => reportError(e));
-    }
-  }
-
-  // Get the current index of the current active file
-  let currentIndex = flatSortedAndFilteredVisualFileDescriptors.value.findIndex(
-    (val) => val[0] === activeTreeItem.value?.[0],
-  );
+  let index = rows.findIndex((row) => row.key === activeKey.value);
+  const current = rows.at(index === -1 ? rows.length : index);
 
   switch (event.key) {
+    case "Enter":
+      if (current?.item.type === "directory") {
+        configStore.setConfigValue("openDirectory", current.item.path);
+      } else if (current !== undefined) {
+        ipcRenderer
+          .invoke("documents-provider", {
+            command: "open-file",
+            payload: {
+              path: current.item.path,
+              windowId: props.windowId,
+              leafId: lastLeafId.value,
+              newTab: false,
+            },
+          })
+          .catch((e) => reportError(e));
+      }
+      break;
     case "ArrowDown":
-      currentIndex++;
+      index++;
       break;
     case "ArrowUp":
-      currentIndex--;
+      index--;
       break;
     case "ArrowLeft":
       // Close a directory if applicable
-      if (
-        currentIndex > -1 &&
-        flatSortedAndFilteredVisualFileDescriptors.value[currentIndex][1] === "directory"
-      ) {
-        const path = flatSortedAndFilteredVisualFileDescriptors.value[currentIndex][0];
-        const idx = windowStateStore.uncollapsedDirectories.indexOf(path);
-        if (idx > -1) {
-          windowStateStore.uncollapsedDirectories.splice(idx, 1);
-        }
-        return; // No need to update activeTreeItem
-      } else if (
-        currentIndex > -1 &&
-        flatSortedAndFilteredVisualFileDescriptors.value[currentIndex][1] !== "directory"
-      ) {
-        const path = pathDirname(flatSortedAndFilteredVisualFileDescriptors.value[currentIndex][0]);
-        const idx = windowStateStore.uncollapsedDirectories.indexOf(path);
-        if (idx > -1) {
-          windowStateStore.uncollapsedDirectories.splice(idx, 1);
-          // Also, here, reset the index to the containing directory. If that was not found, currentIndex is -1
-          // meaning navigation stops.
-          currentIndex = flatSortedAndFilteredVisualFileDescriptors.value.findIndex(
-            (x) => x[0] === path,
-          );
-        }
+      if (current?.item.type === "directory") {
+        collapse(current.item.path);
+        return; // The cursor stays
+      } else if (current?.parent !== undefined) {
+        // Close the containing directory, and go to it
+        collapse(current.parent.item.path);
+        index = rows.indexOf(current.parent);
       }
       break;
     case "ArrowRight":
       // Open a directory if applicable
-      if (
-        currentIndex > -1 &&
-        flatSortedAndFilteredVisualFileDescriptors.value[currentIndex][1] === "directory"
-      ) {
-        const path = flatSortedAndFilteredVisualFileDescriptors.value[currentIndex][0];
-        if (!windowStateStore.uncollapsedDirectories.includes(path)) {
-          windowStateStore.uncollapsedDirectories.push(path);
-        }
+      if (current?.item.type === "directory" && !uncollapsed.value.has(current.item.path)) {
+        windowStateStore.uncollapsedDirectories.push(current.item.path);
       }
-      return; // No need to update activeTreeItem
+      return; // The cursor stays
   }
 
-  // Sanitize the index
-  if (currentIndex > flatSortedAndFilteredVisualFileDescriptors.value.length - 1) {
-    currentIndex = flatSortedAndFilteredVisualFileDescriptors.value.length - 1;
-  } else if (currentIndex < 0) {
-    currentIndex = 0;
-  }
+  // The rows above the one that ArrowLeft goes to stay the same.
+  const next = rows[Math.min(Math.max(index, 0), rows.length - 1)];
+  activeKey.value = next.key;
+  windowStateStore.desktopFocusPath = next.item.path;
+  reveal(next);
+}
 
-  // Set the active tree item
-  activeTreeItem.value = flatSortedAndFilteredVisualFileDescriptors.value[currentIndex];
-  windowStateStore.desktopFocusPath = activeTreeItem.value[0];
+function collapse(directoryPath: string): void {
+  const index = windowStateStore.uncollapsedDirectories.indexOf(directoryPath);
+  if (index > -1) {
+    windowStateStore.uncollapsedDirectories.splice(index, 1);
+  }
 }
 
 function stopNavigate(): void {
-  activeTreeItem.value = undefined;
+  activeKey.value = undefined;
 }
 
 function getRootElement(): HTMLDivElement | null {
@@ -780,6 +935,9 @@ defineExpose({ navigate, stopNavigate, getRootElement });
 </script>
 
 <style lang="less">
+// Import the necessary styles for the virtual scroller
+@import '~vue-virtual-scroller/dist/vue-virtual-scroller.css';
+
 // @list-item-height: 20px;
 ul#workspaces-drag-list {
   margin: 20px;
@@ -863,8 +1021,13 @@ body {
       background: var(--chrome-surface);
     }
 
-    .list-item {
-      position: relative;
+    .pinned-folder {
+      position: sticky;
+      top: var(--chrome-section-height);
+      z-index: 4;
+      height: 0;
+
+      .tree-item { background-color: #fafafa; }
     }
 
     .empty-tree {
@@ -888,6 +1051,8 @@ body {
 
   &.dark {
     #file-tree {
+      .pinned-folder .tree-item { background-color: #282832; }
+
       #directories-dirs-header, #directories-files-header {
         .close-all {
             background-color: var(--grey-4);
@@ -914,7 +1079,11 @@ body.darwin {
 
       clr-icon { display: none; }
     }
+
+    .pinned-folder .tree-item { background-color: #f5f5f5; }
   }
+
+  &.dark #file-tree .pinned-folder .tree-item { background-color: #1e1e1e; }
 }
 
 body.win32 {
@@ -929,6 +1098,8 @@ body.win32 {
 
   &.dark {
     #file-tree {
+      .pinned-folder .tree-item { background-color: #1e1e28; }
+
       background-color: rgb(30, 30, 40);
     }
   }

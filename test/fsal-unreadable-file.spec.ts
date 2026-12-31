@@ -80,15 +80,18 @@ describe("FSAL: a file whose text cannot be read", function () {
     );
   });
 
-  it("answers the descriptors of every path that a window asks for", async function () {
-    const descriptors = await booted.service.invoke("workspace-index", {
-      command: "get-descriptors",
-      payload: [readable, unreadable, unreadableCode],
+  it("answers a window that asks for their folder with each of them", async function () {
+    const children = await booted.service.invoke("workspace-index", {
+      command: "read-directory",
+      payload: path.dirname(readable),
     });
-    assert.ok(Array.isArray(descriptors), "a list of paths is answered with a list of descriptors");
+    const files = [readable, unreadable, unreadableCode];
     assert.deepEqual(
-      descriptors.map((descriptor) => descriptor.path),
-      [readable, unreadable, unreadableCode],
+      children
+        .map((child) => child.path)
+        .filter((childPath) => files.includes(childPath))
+        .sort(),
+      files.sort(),
     );
   });
 

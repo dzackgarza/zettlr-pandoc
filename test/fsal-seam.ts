@@ -82,7 +82,8 @@ export class BootedWorkspace {
 
   /** The descriptor of each path of the workspace, once it is indexed. */
   async indexed(): Promise<AnyDescriptor[]> {
-    return await this.service.invoke("workspace-index", { command: "get-all-descriptors" });
+    await this.index.whenIndexed();
+    return [...this.index.listedDescriptors()];
   }
 }
 
@@ -224,7 +225,7 @@ async function boot(
 export async function untilWatching(workspace: BootedWorkspace, root: string): Promise<void> {
   const probe = path.join(root, "watcher-probe.md");
   let reported = false;
-  const stopListening = workspace.service.on("fsal-events", (events: FSALEventPayload[]): void => {
+  workspace.index.onEvents((events: FSALEventPayload[]): void => {
     if (events.some((event) => "descriptor" in event && event.descriptor.path === probe)) {
       reported = true;
     }
@@ -236,7 +237,6 @@ export async function untilWatching(workspace: BootedWorkspace, root: string): P
     await writeFile(probe, `# Probe ${writes}\n`);
     await sleep(250);
   }
-  stopListening();
   await rm(probe);
   assert.ok(reported, `the watcher of the index must report ${probe}`);
 }
