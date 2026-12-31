@@ -185,7 +185,6 @@ export class AppServiceContainer {
       config: this._configProvider,
       buffers: this._documentManager,
       references: this._referenceProvider,
-      links: this._linkProvider,
       fsal: this._fsal,
       tikzFigures: {
         check: async (request, signal) =>

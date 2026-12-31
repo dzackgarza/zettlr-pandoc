@@ -181,6 +181,8 @@ async function boot(
     index,
     config,
     async () => {
+      // A running index sends its progress on the port.
+      await index.whenIndexed();
       await index.shutdown();
       serviceEnd.close();
       await rm(userData, { recursive: true });

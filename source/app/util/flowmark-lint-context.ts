@@ -1,4 +1,3 @@
-import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import {
   extractReferences,
   hashDocumentSource,
@@ -19,8 +18,7 @@ import {
 } from "@dzack/pandoc-editor/references/types";
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { SEMANTIC_DIV_CLASSES } from "@dzack/pandoc-editor/util/pandoc-div-model";
-import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
-import { wikilinkTargetsIn } from "@dzack/pandoc-editor/util/wikilink-target";
+import type { FlowmarkWikilinkResolution } from "source/workspace-service/links/ipc-contract";
 import type { TikzCheckResult } from "source/workspace-service/tikz/ipc-contract";
 import { collectTikzCompilerFindings } from "./tikz-compiler-findings";
 
@@ -35,7 +33,6 @@ export interface FlowmarkLintContextSource {
   env: NodeJS.ProcessEnv;
   macroSources: readonly string[];
   macroAliases: readonly string[];
-  wikilinks?: WikilinkReading;
   checkTikzFigure: CheckTikzFigure;
 }
 
@@ -44,6 +41,8 @@ export interface FlowmarkLintDocumentOptions {
   projectRoots?: string[];
 
   references?: FlowmarkReferenceContext;
+  /** What each wikilink target of the text names. */
+  wikilinks?: Record<string, FlowmarkWikilinkResolution>;
   /** Aborts when a newer version of the document replaces this one. */
   signal?: AbortSignal;
 }
@@ -161,38 +160,6 @@ export function flowmarkReferenceContext(
   };
 }
 
-export type FlowmarkWikilinkResolution =
-  | { status: "resolved"; path: string; canonical: string; relative: boolean }
-  | { status: "ambiguous"; candidates: { path: string; canonical: string }[] }
-  | { status: "missing" };
-
-export function wikilinkResolutions(
-  text: string,
-  documentPath: string,
-  { index, linkFormat }: WikilinkReading,
-): Record<string, FlowmarkWikilinkResolution> {
-  return Object.fromEntries(
-    wikilinkTargetsIn(markdownToAST(text, null, linkFormat)).map(
-      (target): [string, FlowmarkWikilinkResolution] => {
-        const resolution = index.resolve(target, documentPath);
-        if (resolution.status !== "ambiguous") {
-          return [target, resolution];
-        }
-        return [
-          target,
-          {
-            status: "ambiguous",
-            candidates: resolution.candidates.map((path) => ({
-              path,
-              canonical: index.canonical(path),
-            })),
-          },
-        ];
-      },
-    ),
-  );
-}
-
 export const FLOWMARK_HOST_VOCABULARY = {
   packages: ["amsmath", "amssymb"],
   references: {
@@ -246,9 +213,7 @@ export async function buildFlowmarkLintContext(
       ...(options.bibliographies === undefined ? {} : { bibliographies: options.bibliographies }),
       ...(options.references === undefined ? {} : options.references),
     },
-    ...(source.wikilinks === undefined
-      ? {}
-      : { wikilinks: { resolutions: wikilinkResolutions(text, documentPath, source.wikilinks) } }),
+    ...(options.wikilinks === undefined ? {} : { wikilinks: { resolutions: options.wikilinks } }),
     compiler: {
       tikz: {
         diagnostics: tikzCompileDiagnostics,

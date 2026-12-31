@@ -4,7 +4,7 @@ import path from "node:path";
 import { Text } from "@codemirror/state";
 import type { SourceLintDiagnostic } from "@common/util/source-lint-diagnostic";
 import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
-import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
+import type { FlowmarkWikilinkResolution } from "source/workspace-service/links/ipc-contract";
 import { lintMarkdownText } from "./flowmark-lint";
 import {
   buildFlowmarkLintContext,
@@ -18,7 +18,6 @@ export interface DocumentLintSharedContext {
   macroSources: readonly string[];
   /** The files that map retired macro names to their canonical macros. */
   macroAliases: readonly string[];
-  wikilinks?: WikilinkReading;
   checkTikzFigure: CheckTikzFigure;
   /** `editor.lint.flowmark.timeoutMs` from the app config. */
   flowmarkLintTimeoutMs: number;
@@ -27,7 +26,6 @@ export interface DocumentLintSharedContext {
 export interface CreateDocumentLintContextOptions {
   homeDirectory: string;
   env: NodeJS.ProcessEnv;
-  wikilinks?: WikilinkReading;
   checkTikzFigure: CheckTikzFigure;
   flowmarkLintTimeoutMs: number;
 }
@@ -58,6 +56,8 @@ export interface DocumentLintDocumentOptions {
   bibliographies?: string[];
   projectRoots?: string[];
   references?: FlowmarkReferenceContext;
+  /** What each wikilink target of the text names. */
+  wikilinks?: Record<string, FlowmarkWikilinkResolution>;
   /** Aborts when a newer version of the document replaces this one. */
   signal?: AbortSignal;
 }

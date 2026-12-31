@@ -61,7 +61,6 @@ import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/re
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
-import type { WikilinkIndex, WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 import type FSAL from "@providers/fsal";
 import type LogProvider from "@providers/log";
@@ -73,6 +72,7 @@ import { readdir, readFile, stat } from "fs/promises";
 import { availableParallelism } from "os";
 import path from "path";
 import { trans } from "source/common/i18n-main";
+import type { FlowmarkWikilinkResolution } from "source/workspace-service/links/ipc-contract";
 import { documentLintAuthority } from "../../util/document-bibliographies";
 import {
   createDocumentLintContext,
@@ -87,7 +87,6 @@ import {
   type FlowmarkReferenceContext,
   flowmarkReferenceContext,
   type WorkspaceDefinitions,
-  wikilinkResolutions,
   workspaceDefinitions,
 } from "../../util/flowmark-lint-context";
 import { flowmarkInstallIdentity } from "../../util/flowmark-runtime";
@@ -149,7 +148,6 @@ export interface DocumentLintDependencies {
   config: {
     get: () => {
       export: { cslLibrary: string };
-      zkn: Pick<ConfigOptions["zkn"], "linkFormat">;
       editor: {
         lint: { flowmark: ConfigOptions["editor"]["lint"]["flowmark"] };
       };
@@ -162,8 +160,6 @@ export interface DocumentLintDependencies {
     lastEditorInputAt: () => number;
   };
   references?: { getSnapshot: () => WorkspaceReferenceState };
-  /** The workspace's wikilink index, which resolves the document's wikilinks. */
-  links?: { index: WikilinkIndex };
   fsal?: Pick<FSAL, "getAnyDirectoryDescriptor">;
   /** The index of the open workspaces. */
   workspaceService?: Pick<WorkspaceServiceProvider, "invoke" | "on">;
@@ -223,6 +219,8 @@ interface DocumentInputs {
   bibliographies?: string[];
   projectRoots?: string[];
   references?: FlowmarkReferenceContext;
+  /** What each wikilink target of the text names. */
+  wikilinks?: Record<string, FlowmarkWikilinkResolution>;
 }
 
 /**
@@ -528,7 +526,7 @@ export default class DocumentLintProvider extends ProviderContract {
       return await this.run(documentPath, text, document, "");
     }
     const revision = sha256Text(text);
-    const inputs = await this.inputsKey(documentPath, text, document, pass);
+    const inputs = await this.inputsKey(documentPath, document, pass);
     const cached = this.results.get(documentPath);
     if (cached !== undefined && cached.revision === revision && cached.inputs === inputs) {
       return cached;
@@ -568,7 +566,6 @@ export default class DocumentLintProvider extends ProviderContract {
           recordOfText || (failureOfText && failedRun.inputs !== undefined)
             ? await this.inputsKey(
                 source.path,
-                source.text,
                 await this.documentInputs(source.path, source.text, pass),
                 pass,
               )
@@ -638,7 +635,6 @@ export default class DocumentLintProvider extends ProviderContract {
     return await createDocumentLintContext({
       homeDirectory: this.deps.homeDirectory,
       env: this.deps.env,
-      wikilinks: this.wikilinkReading(),
       checkTikzFigure: this.deps.tikzFigures.check,
       flowmarkLintTimeoutMs: this.deps.config.get().editor.lint.flowmark.timeoutMs,
     });
@@ -683,15 +679,6 @@ export default class DocumentLintProvider extends ProviderContract {
     return record;
   }
 
-  // The reading of the wikilinks of the workspace: its index and the link
-  // format of the settings.
-  private wikilinkReading(): WikilinkReading | undefined {
-    if (this.deps.links === undefined) {
-      return undefined;
-    }
-    return { index: this.deps.links.index, linkFormat: this.deps.config.get().zkn.linkFormat };
-  }
-
   private async documentInputs(
     documentPath: string,
     text: string,
@@ -705,7 +692,15 @@ export default class DocumentLintProvider extends ProviderContract {
             text,
             pass.workspaceDefinitions(this.deps.references),
           );
-    return { ...(await this.authority(documentPath, text, pass)), references };
+    const wikilinks = this.deps.workspaceService?.invoke("workspace-links", {
+      command: "resolve-text",
+      payload: { text, sourcePath: documentPath },
+    });
+    return {
+      ...(await this.authority(documentPath, text, pass)),
+      references,
+      wikilinks: await wikilinks,
+    };
   }
 
   private async authority(
@@ -733,11 +728,9 @@ export default class DocumentLintProvider extends ProviderContract {
 
   private async inputsKey(
     documentPath: string,
-    text: string,
     document: DocumentInputs,
     pass: LintPass,
   ): Promise<string> {
-    const wikilinks = this.wikilinkReading();
     const filters = path.join(this.deps.homeDirectory, ".pandoc", "filters");
     const macroRoot = path.join(this.deps.homeDirectory, ".pandoc", "styles", "macros");
     const mathJaxMacros = path.join(
@@ -762,8 +755,7 @@ export default class DocumentLintProvider extends ProviderContract {
       // The revision covers the document's own definitions and references.
       references: document.references === undefined ? null : document.references.resolutions,
       terms: document.references?.terms ?? null,
-      wikilinks:
-        wikilinks === undefined ? null : digest(wikilinkResolutions(text, documentPath, wikilinks)),
+      wikilinks: document.wikilinks === undefined ? null : digest(document.wikilinks),
       bibliographies:
         document.bibliographies === undefined
           ? null

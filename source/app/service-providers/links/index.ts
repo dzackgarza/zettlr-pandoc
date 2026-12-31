@@ -31,8 +31,8 @@ import ProviderContract from "../provider-contract";
 import type WorkspaceServiceProvider from "../workspace-service";
 
 /**
- * The copy of the links that the link completion of the editor and the lint
- * still read from the main process. Each other request about a link goes to
+ * The copy of the links that the link completion of the editor still reads
+ * from the main process. Each other request about a link goes to
  * the workspace service (`source/workspace-service/links`).
  */
 export default class LinkProvider extends ProviderContract {
@@ -148,11 +148,6 @@ export default class LinkProvider extends ProviderContract {
    */
   private resolve(target: string, sourcePath: string): WikilinkResolution {
     return this._index.resolve(target, sourcePath);
-  }
-
-  /** The index as it stands now; a later reindex does not change it. */
-  get index(): WikilinkIndex {
-    return this._index;
   }
 
   /**

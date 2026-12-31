@@ -31,7 +31,7 @@
   the move and before it is made ([§28](multi-document-edits.md)).
   Proof: `test/workspace-links.spec.ts`.
 - **The main process** still has a second index, `LinkProvider`
-  (`service-providers/links`), for the link completion and the lint (#261).
+  (`service-providers/links`), for the link completion (#261).
   Give it no new consumer.
 - **A line that arrives before the text waits for it.** The window gets the
   line of a `[[file#heading]]` link (`jump-to-line`) when the tab of the
@@ -45,8 +45,7 @@
   for `link|title` and `b` for `title|link`, and `[[x]]` in code is no link.
   Each reader parses with that format (`markdownToAST(text, null, linkFormat)`)
   or uses the tree of the editor, which has it: the file parser of the index, the
-  editor chips, the lint context (`WikilinkReading`: the index and the
-  format), the export map and the rewrite after a move. No reader finds
+  editor chips, the lint context, the export map and the rewrite after a move. No reader finds
   wikilinks with a regular expression. A change of the setting
   reads the links of each file again: the index of the workspaces starts
   again. Proof:
@@ -60,7 +59,8 @@
   draws a link that resolves to one document as a chip; an ambiguous or missing
   link stays raw text, and Flowmark reports it. Mod-click on a chip opens it.
 - **Lint:** Zettlr sends `wikilinks.resolutions` in the Flowmark context
-  (`flowmark-lint-context.ts`); the rules `link/missing-wikilink-target`,
+  (`flowmark-lint-context.ts`), which it asks `workspace-links` for
+  (`resolve-text`) with the text that it lints; the rules `link/missing-wikilink-target`,
   `link/ambiguous-wikilink` and `link/relative-wikilink` live in pandoc-flowmark.
   The lint cache key includes those resolutions, so a rename elsewhere refreshes
   the diagnostics of the documents it affects.

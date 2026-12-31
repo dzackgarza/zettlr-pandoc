@@ -21,9 +21,8 @@ import { strict as assert } from "node:assert";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
-import { buildFlowmarkLintContext } from "source/app/util/flowmark-lint-context";
-import { type BootedWorkspace, bootFilteredFsal } from "./fsal-seam";
+import type { FlowmarkWikilinkResolution } from "source/workspace-service/links/ipc-contract";
+import { type BootedWorkspace, bootFilteredFsal, workspaceServiceOnDisk } from "./fsal-seam";
 import { messageBoxes } from "./headless-electron-harness.cjs";
 
 /** A note with two links, and the text of a link in a code block and in code. */
@@ -86,56 +85,51 @@ describe("The wikilinks of a document", function () {
   });
 
   describe("in the Flowmark lint context", function () {
-    function contextFor(text: string, linkFormat: "link|title" | "title|link") {
-      const documentPath = path.join(root, "notes.md");
-      return buildFlowmarkLintContext(text, documentPath, {
-        homeDirectory: root,
-        env: {},
-        macroSources: [],
-        macroAliases: [],
-        wikilinks: {
-          index: new WikilinkIndex(
-            ["lattices.md", "genus.md"].map((name) => ({
-              path: path.join(root, name),
-              root,
-              id: "",
-              title: undefined,
-              aliases: [],
-            })),
-          ),
-          linkFormat,
+    async function resolutionsOf(
+      text: string,
+      linkFormat: "link|title" | "title|link",
+    ): Promise<Record<string, FlowmarkWikilinkResolution>> {
+      const service = workspaceServiceOnDisk(
+        () => [root],
+        (config) => {
+          config.set("zkn.linkFormat", linkFormat);
         },
-        checkTikzFigure: () => {
-          throw new Error("This lint has no TikZ figure");
-        },
+      );
+      return await service.invoke("workspace-links", {
+        command: "resolve-text",
+        payload: { text, sourcePath: path.join(root, "notes.md") },
       });
     }
 
-    // The resolution of each link of the text, and of no text in code.
-    function resolutions() {
-      return {
-        resolutions: Object.fromEntries(
-          ["lattices", "genus"].map((name) => [
-            name,
-            {
-              status: "resolved",
-              path: path.join(root, `${name}.md`),
-              canonical: name,
-              relative: false,
-            },
-          ]),
-        ),
-      };
-    }
+    const resolved = (name: string): FlowmarkWikilinkResolution => ({
+      status: "resolved",
+      path: path.join(root, `${name}.md`),
+      canonical: name,
+      relative: false,
+    });
+
+    before(async function () {
+      messageBoxes.answer = RESTART_LATER;
+      await writeFile(path.join(root, "lattices.md"), "");
+      await writeFile(path.join(root, "genus.md"), "");
+    });
+
+    after(function () {
+      messageBoxes.answer = undefined;
+    });
 
     it("resolves the targets of the links and no text in code", async function () {
-      const context = await contextFor(LINK_FIRST, "link|title");
-      assert.deepEqual(context.wikilinks, resolutions());
+      assert.deepEqual(await resolutionsOf(LINK_FIRST, "link|title"), {
+        lattices: resolved("lattices"),
+        genus: resolved("genus"),
+      });
     });
 
     it("resolves the parts after the pipe with the link format title|link", async function () {
-      const context = await contextFor(TITLE_FIRST, "title|link");
-      assert.deepEqual(context.wikilinks, resolutions());
+      assert.deepEqual(await resolutionsOf(TITLE_FIRST, "title|link"), {
+        lattices: resolved("lattices"),
+        genus: resolved("genus"),
+      });
     });
   });
 });

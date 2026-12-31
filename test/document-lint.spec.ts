@@ -1,9 +1,10 @@
-import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
+import "./headless-electron-harness.cjs";
 import { strict as assert } from "assert";
 import { mkdir, mkdtemp, rm, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 import { createDocumentLintContext, lintDocumentText } from "source/app/util/document-lint";
+import { workspaceServiceOnDisk } from "./fsal-seam";
 import { lintTikzFigures } from "./lint-tikz-figures";
 
 describe("main-process document lint", function () {
@@ -272,26 +273,19 @@ describe("main-process document lint", function () {
   it("reports wikilinks by their workspace resolution, with a fix to the shortest unique name", async function () {
     const repositoryRoot = path.join(__dirname, "..");
     const workspace = path.join(root, "workspace");
-    const document = (relative: string) => ({
-      path: path.join(workspace, relative),
-      root: workspace,
-      id: "",
-      title: undefined,
-      aliases: [],
-    });
+    for (const file of [
+      "chapters/doc.md",
+      "programs/cusp-chain.md",
+      "a/moduli.md",
+      "b/moduli.md",
+    ]) {
+      await mkdir(path.join(workspace, path.dirname(file)), { recursive: true });
+      await writeFile(path.join(workspace, file), "");
+    }
     const context = await createDocumentLintContext({
       homeDirectory: home,
       env: process.env,
       flowmarkLintTimeoutMs: 60_000,
-      wikilinks: {
-        index: new WikilinkIndex([
-          document("chapters/doc.md"),
-          document("programs/cusp-chain.md"),
-          document("a/moduli.md"),
-          document("b/moduli.md"),
-        ]),
-        linkFormat: "link|title",
-      },
       checkTikzFigure: lintTikzFigures(async () => ({
         tikzAssetDir: path.join(
           repositoryRoot,
@@ -319,11 +313,13 @@ describe("main-process document lint", function () {
     const markdown =
       "See [[../programs/cusp-chain.md#Main result|the chain]], [[moduli]], [[nowhere]] and [[cusp-chain]].\n";
 
-    const { diagnostics } = await lintDocumentText(
-      markdown,
-      path.join(workspace, "chapters", "doc.md"),
-      context,
-    );
+    const documentPath = path.join(workspace, "chapters", "doc.md");
+    const { diagnostics } = await lintDocumentText(markdown, documentPath, context, {
+      wikilinks: await workspaceServiceOnDisk(() => [workspace]).invoke("workspace-links", {
+        command: "resolve-text",
+        payload: { text: markdown, sourcePath: documentPath },
+      }),
+    });
     const wikilinks = diagnostics
       .filter(
         (diagnostic) =>
