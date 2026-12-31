@@ -91,8 +91,6 @@ export default class LinkProvider extends ProviderContract {
       }),
       "get-link-database": () => this.linkDatabase(),
       "get-link-targets": () => this.linkTargets(),
-      "resolve-wikilinks": (_event, { payload: { sourcePath, targets } }) =>
-        Object.fromEntries(targets.map((target) => [target, this.resolve(target, sourcePath)])),
     });
   }
 

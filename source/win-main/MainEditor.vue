@@ -106,7 +106,6 @@
  * END HEADER
  */
 
-import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { isCommandId, runRegisteredEditorCommand } from "@common/commands/command-registry";
@@ -165,7 +164,6 @@ import type {
 } from "@dts/common/reference-rename";
 import { isEditorCommandName } from "@dts/common/shortcut-names";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
-import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import type { ReferenceRenameRejection } from "@dzack/pandoc-editor/references/compute-reference-edits";
@@ -187,7 +185,6 @@ import {
   pathDirname,
   resolvePath,
 } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
-import { wikilinkTargetsIn } from "@dzack/pandoc-editor/util/wikilink-target";
 import type { TikzPreviewHost } from "@dzack/tikz-render/host";
 import {
   TikzLivePreviewController,
@@ -270,8 +267,6 @@ interface PaneDocument {
   configuration: EditorWindowConfiguration;
   /** True when the author started the lint again while another tab was active. */
   lintAgain: boolean;
-  /** The targets whose resolutions the editor last asked for */
-  wikilinkTargets: string;
   latestReferenceRequestId: number;
 }
 
@@ -727,7 +722,6 @@ onBeforeUnmount(() => {
   ]) {
     stop();
   }
-  refreshDocumentRequests.cancel();
   tikzPreview.dispose();
   mainEditorWrapper.value?.removeEventListener(ANNOTATE_SELECTION_EVENT, requestAnnotationComposer);
   for (const document of documents.values()) {
@@ -1199,7 +1193,6 @@ function openDocument(path: string, view: EditorView): PaneDocument {
     descriptor: undefined,
     configuration,
     lintAgain: false,
-    wikilinkTargets: "",
     latestReferenceRequestId: 0,
   };
   documents.set(path, document);
@@ -1231,7 +1224,6 @@ function listenToEditor(document: PaneDocument): void {
   });
 
   editor.on("change", () => {
-    refreshDocumentRequests();
     if (ownsWindowActiveState(document)) {
       windowStateStore.tableOfContents = editor.tableOfContents;
       updateActiveTikzSource(document);
@@ -1991,44 +1983,6 @@ async function updateFileDatabase(document: PaneDocument): Promise<void> {
   }
 
   document.editor.setCompletionDatabase("files", fileDatabase);
-  await updateWikilinkResolutions(document, true);
-}
-
-// The requests that follow from the text of the document. Each reads the
-// whole document, so they wait until the author stops typing.
-const refreshDocumentRequests = _.debounce(() => {
-  if (shownDocument.value !== null) {
-    updateWikilinkResolutions(shownDocument.value, false).catch((error) =>
-      reportError("Could not resolve the wikilinks", error),
-    );
-  }
-}, 200);
-
-/**
- * Asks the link provider how the wikilink targets of the document resolve,
- * for the wikilink chips. Without `force`, it asks only when the set of
- * targets changed; with it (the workspace changed), always.
- */
-async function updateWikilinkResolutions(document: PaneDocument, force: boolean): Promise<void> {
-  const { editor, path } = document;
-  // The links of the syntax tree of the editor, which reads them with the
-  // link format of the settings. The request waits for the whole tree.
-  const { state } = editor;
-  const tree = ensureSyntaxTree(state, state.doc.length, Number.POSITIVE_INFINITY);
-  if (tree === null) {
-    throw new Error(`The editor of ${path} has no Markdown syntax tree`);
-  }
-  const targets = wikilinkTargetsIn(markdownToAST(state.doc.toString(), tree));
-  const key = targets.join("\n");
-  if (!force && key === document.wikilinkTargets) {
-    return;
-  }
-  document.wikilinkTargets = key;
-  const resolutions = await ipcRenderer.invoke("link-provider", {
-    command: "resolve-wikilinks",
-    payload: { sourcePath: path, targets },
-  });
-  editor.setWikilinkResolutions(new Map(Object.entries(resolutions)));
 }
 
 function highlightSearchResults({ editor, path }: PaneDocument): void {

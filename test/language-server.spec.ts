@@ -18,7 +18,10 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
 import { fileUriOf, pathOfFileUri } from "@common/language-server/file-uri";
 import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
-import { LanguageClient } from "@common/modules/language-client/language-client";
+import {
+  LanguageClient,
+  LanguageServerEnded,
+} from "@common/modules/language-client/language-client";
 import { createPortConnection } from "@common/workspace-connection/port-connection";
 import { type PortEnd, pagePortEnd } from "@common/workspace-connection/port-end";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
@@ -29,8 +32,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
+import type { FSALEventPayload, MDFileDescriptor } from "source/types/common/fsal";
 import { LanguageServer } from "source/workspace-service/language-server";
 import { ServiceConfig } from "source/workspace-service/service-config";
+import { WorkspaceLinks } from "source/workspace-service/workspace-links";
 import type { DocumentSymbol } from "vscode-languageserver-protocol";
 
 const LONG_TEXT = "A line of the text.\n".repeat(100);
@@ -48,13 +53,86 @@ class TestDocument implements EditorDocument {
   }
 }
 
+/** A Markdown file without content, as the index of the workspace has it. */
+function indexedFile(filePath: string): MDFileDescriptor {
+  return {
+    path: filePath,
+    dir: path.dirname(filePath),
+    name: path.basename(filePath),
+    type: "file",
+    size: 0,
+    modtime: 0,
+    creationtime: 0,
+    ext: ".md",
+    id: "",
+    tags: [],
+    links: [],
+    fileLinks: [],
+    citekeys: [],
+    bom: "",
+    wordCount: 0,
+    charCount: 0,
+    firstHeading: null,
+    firstSentence: null,
+    yamlTitle: undefined,
+    aliases: [],
+    frontmatter: null,
+    linefeed: "\n",
+    references: { documentPath: filePath, sourceHash: "", definitions: [], occurrences: [] },
+  };
+}
+
+/** The files that the index of the workspace lists. */
+class IndexedFiles {
+  private readonly files = new Map<string, MDFileDescriptor>();
+  private tell: (events: FSALEventPayload[]) => void = () => {};
+  indexed: () => void = () => {};
+
+  onEvents(listener: (events: FSALEventPayload[]) => void): void {
+    this.tell = listener;
+  }
+
+  onIndexed(listener: () => void): void {
+    this.indexed = listener;
+  }
+
+  listedDescriptor(filePath: string): MDFileDescriptor | undefined {
+    return this.files.get(filePath);
+  }
+
+  listedDescriptors(): Iterable<MDFileDescriptor> {
+    return this.files.values();
+  }
+
+  /** The file is new or has other keys. */
+  write(filePath: string, keys: Partial<MDFileDescriptor> = {}): void {
+    const descriptor = { ...indexedFile(filePath), ...keys };
+    this.files.set(filePath, descriptor);
+    this.tell([{ event: "change", descriptor }]);
+  }
+
+  remove(filePath: string): void {
+    this.files.delete(filePath);
+    this.tell([{ event: "unlink", path: filePath }]);
+  }
+}
+
 describe("The language server", function () {
   let server: LanguageServer;
   let directory: string;
   let serviceEnds: PortEnd[];
+  let config: ServiceConfig;
+  let files: IndexedFiles;
+
+  function configure(linkFormat: "link|title" | "title|link"): void {
+    const options = getConfigTemplate("en-US");
+    options.zkn.linkFormat = linkFormat;
+    options.app.openWorkspaces = [directory];
+    config.replace(options, "zkn.linkFormat");
+  }
 
   function startServer(): void {
-    server = new LanguageServer(new ServiceConfig(getConfigTemplate("en-US")));
+    server = new LanguageServer(config, new WorkspaceLinks(files, config));
   }
 
   /** The port of a client to the server that runs now. */
@@ -80,6 +158,14 @@ describe("The language server", function () {
     return document;
   }
 
+  /** The names of the files that the targets of the document name, by target. */
+  async function targetsOf(document: TestDocument): Promise<Record<string, string>> {
+    const targets = (await document.languageDocument?.wikilinkTargets()) ?? new Map();
+    return Object.fromEntries(
+      [...targets].map(([target, file]) => [target, path.relative(directory, file)]),
+    );
+  }
+
   async function headingsOf(document: TestDocument): Promise<string[]> {
     const headings = await document.languageDocument?.headings();
     return headings?.map(({ text }) => text) ?? [];
@@ -88,6 +174,9 @@ describe("The language server", function () {
   beforeEach(function () {
     serviceEnds = [];
     directory = mkdtempSync(path.join(tmpdir(), "language-server-"));
+    config = new ServiceConfig(getConfigTemplate("en-US"));
+    configure("link|title");
+    files = new IndexedFiles();
     startServer();
   });
 
@@ -191,6 +280,65 @@ describe("The language server", function () {
     assert.deepEqual(await ask(), ["# On disk"]);
   });
 
+  it("names the file of each wikilink that has one", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    for (const name of ["a.md", "b.md", "x/twice.md", "y/twice.md"]) {
+      files.write(path.join(directory, name));
+    }
+    files.write(path.join(directory, "c.md"), { aliases: ["Cusps"] });
+    const document = open(
+      client,
+      "a.md",
+      "[[b#Part|c]] [[cusps]] [[x/twice]] [[twice]] [[none]] `[[c]]` [[#Here]]\n",
+    );
+    const targets = { cusps: "c.md", "x/twice": "x/twice.md", "": "a.md" };
+    assert.deepEqual(await targetsOf(document), { ...targets, b: "b.md" });
+    configure("title|link");
+    assert.deepEqual(await targetsOf(document), {
+      ...targets,
+      c: "c.md",
+    });
+    document.dispatch({ changes: { from: 0, insert: "[[y/twice]]" } });
+    assert.equal((await targetsOf(document))["y/twice"], "y/twice.md");
+  });
+
+  it("tells a window when a link of its open document resolves in another way", async function () {
+    const told: string[] = [];
+    const listen = (client: LanguageClient, name: string, text: string): TestDocument => {
+      const document = open(client, name, text);
+      assert(document.languageDocument !== undefined);
+      document.languageDocument.onLinksChanged = () => {
+        told.push(name);
+      };
+      return document;
+    };
+    /** The documents that the server told of a change since the last call. */
+    const toldSince = async (): Promise<string[]> => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return told.splice(0);
+    };
+    const client = new LanguageClient((take) => take(connect()));
+    const linking = listen(client, "a.md", "[[b]] [[new]]\n");
+    const other = listen(new LanguageClient((take) => take(connect())), "c.md", "[[b]]\n");
+    const newFile = path.join(directory, "new.md");
+    files.write(path.join(directory, "b.md"));
+    assert.deepEqual(await targetsOf(linking), { b: "b.md" });
+    assert.deepEqual(await targetsOf(other), { b: "b.md" });
+    await toldSince();
+
+    files.write(path.join(directory, "unrelated.md"));
+    files.write(path.join(directory, "b.md"), { wordCount: 3 });
+    assert.deepEqual(await toldSince(), []);
+    files.write(newFile);
+    assert.deepEqual(await toldSince(), ["a.md"]);
+    assert.deepEqual(await targetsOf(linking), { b: "b.md", new: "new.md" });
+    files.remove(newFile);
+    assert.deepEqual(await toldSince(), ["a.md"]);
+    linking.languageDocument?.close();
+    files.write(newFile);
+    assert.deepEqual(await toldSince(), []);
+  });
+
   it("opens the documents again at the next service process", async function () {
     let next = Promise.withResolvers<PortEnd>();
     const client = new LanguageClient((take) => {
@@ -212,7 +360,7 @@ describe("The language server", function () {
       textDocument: { uri: "file:///nothing" },
     });
     serviceEnds[0].close();
-    await assert.rejects(pending);
+    await assert.rejects(pending, LanguageServerEnded);
     startServer();
     document.dispatch({ changes: { from: 3, insert: "gain" } });
     const answer = headingsOf(document);

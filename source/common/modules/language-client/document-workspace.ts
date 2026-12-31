@@ -21,10 +21,18 @@
 import { type LSPClient, LSPPlugin, Workspace, type WorkspaceFile } from "@codemirror/lsp-client";
 import { ChangeSet, type Text, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { pathOfFileUri } from "@common/language-server/file-uri";
 import { symbolHeadings } from "@common/language-server/heading-symbols";
+import { offsetAt } from "@common/language-server/positions";
 import { boundedChangesBetween } from "@common/util/text-changes";
 import type { DocumentHeading } from "@dzack/pandoc-editor/util/document-headings";
-import type { DocumentSymbol, DocumentSymbolParams } from "vscode-languageserver-protocol";
+import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
+import type {
+  DocumentLink,
+  DocumentLinkParams,
+  DocumentSymbol,
+  DocumentSymbolParams,
+} from "vscode-languageserver-protocol";
 import type { EditorDocument } from "../markdown-editor/plugins/editor-document";
 
 /** The time without a change after which the server gets the changes, as in the library. */
@@ -59,6 +67,13 @@ class OpenFile implements WorkspaceFile {
 
   add(document: LanguageDocument): void {
     this.documents.push(document);
+  }
+
+  /** The last answer about the links of the file is out of date. */
+  linksChanged(): void {
+    for (const document of this.documents) {
+      document.onLinksChanged();
+    }
   }
 
   /** Returns whether a document still holds the file. */
@@ -103,6 +118,12 @@ class OpenFile implements WorkspaceFile {
 
 /** One document of an editor at the language server. */
 export class LanguageDocument {
+  /**
+   * Called when `wikilinkTargets` has another answer although the text did not
+   * change: the workspace changed, or another server answers from now on.
+   */
+  onLinksChanged: () => void = () => {};
+
   constructor(
     private readonly workspace: DocumentWorkspace,
     readonly uri: string,
@@ -144,6 +165,29 @@ export class LanguageDocument {
       { textDocument: { uri: this.uri } },
     );
     return symbolHeadings(text, symbols);
+  }
+
+  /**
+   * The file that each wikilink target of the text names, by the target as it
+   * is written before its `#`. A target that names no document, or several, is
+   * not in the answer.
+   */
+  async wikilinkTargets(): Promise<Map<string, string>> {
+    this.sync();
+    const { text } = this;
+    const links = await this.workspace.client.request<DocumentLinkParams, DocumentLink[]>(
+      "textDocument/documentLink",
+      { textDocument: { uri: this.uri } },
+    );
+    return new Map(
+      links.flatMap(({ range, target }) => {
+        if (target === undefined) {
+          return [];
+        }
+        const written = text.sliceString(offsetAt(text, range.start), offsetAt(text, range.end));
+        return [[splitWikilinkTarget(written).target, pathOfFileUri(target)] as const];
+      }),
+    );
   }
 
   close(): void {
@@ -231,5 +275,8 @@ export class DocumentWorkspace extends Workspace {
   override connected(): void {
     this.syncFiles();
     super.connected();
+    for (const file of this.files) {
+      file.linksChanged();
+    }
   }
 }

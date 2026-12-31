@@ -28,11 +28,14 @@ import {
   TextDocumentSyncKind,
 } from "vscode-languageserver";
 import type { ServiceConfig } from "../service-config";
+import type { WorkspaceLinks } from "../workspace-links";
+import { DocumentLinks } from "./document-links";
 import { DocumentTexts } from "./document-texts";
 
 const CAPABILITIES: InitializeResult = {
   capabilities: {
     textDocumentSync: { openClose: true, change: TextDocumentSyncKind.Incremental },
+    documentLinkProvider: {},
     documentSymbolProvider: true,
   },
 };
@@ -40,7 +43,24 @@ const CAPABILITIES: InitializeResult = {
 export class LanguageServer {
   readonly texts = new DocumentTexts();
 
-  constructor(private readonly config: Pick<ServiceConfig, "get">) {}
+  private readonly documentLinks = new Set<DocumentLinks>();
+
+  constructor(
+    private readonly config: Pick<ServiceConfig, "get" | "on">,
+    private readonly links: Pick<WorkspaceLinks, "resolve" | "onChange">,
+  ) {
+    const refreshLinks = (): void => {
+      for (const documentLinks of this.documentLinks) {
+        documentLinks.refresh();
+      }
+    };
+    links.onChange(refreshLinks);
+    config.on("update", (option) => {
+      if (option === "zkn.linkFormat") {
+        refreshLinks();
+      }
+    });
+  }
 
   /** Serves one client until its end of the port closes. */
   connect(end: PortEnd): void {
@@ -51,7 +71,10 @@ export class LanguageServer {
       { shutdownReceived: false, initialize: () => {}, exit: () => {} },
     );
     const documents = this.texts.add(connection);
+    const documentLinks = new DocumentLinks(connection, documents, this.links, this.config);
+    this.documentLinks.add(documentLinks);
     end.onClose(() => {
+      this.documentLinks.delete(documentLinks);
       this.texts.remove(documents);
       connection.dispose();
     });
@@ -64,6 +87,10 @@ export class LanguageServer {
       }
       const document = await documents.get(filePath);
       return headingSymbols(document.text, document.headings(this.config.get("zkn.linkFormat")));
+    });
+    connection.onDocumentLinks(async ({ textDocument }) => {
+      const filePath = pathOfFileUri(textDocument.uri);
+      return hasMarkdownExt(filePath) ? await documentLinks.of(filePath) : [];
     });
     connection.listen();
   }

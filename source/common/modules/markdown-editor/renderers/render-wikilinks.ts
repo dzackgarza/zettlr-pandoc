@@ -105,11 +105,11 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
   const { target, fragment } = splitWikilinkTarget(linkContents);
   let documentPath = "";
   if (target !== "") {
-    const resolution = resolutions.get(target);
-    if (resolution === undefined || resolution.status !== "resolved") {
+    const resolved = resolutions.get(target);
+    if (resolved === undefined) {
       return undefined;
     }
-    documentPath = resolution.path;
+    documentPath = resolved;
   }
 
   const title = node.node.getChild("ZknLinkTitle");
@@ -125,7 +125,7 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
 
 /**
  * How the target of a wikilink resolves. A link into the document itself has
- * no target; it waits for the first answer of the link provider.
+ * no target; it waits for the first answer of the server.
  */
 const FIRST_ANSWER = "wikilinks";
 const linkResolutions: RendererOutsideValues = {

@@ -45,6 +45,7 @@ import { ServiceRegistry } from "./service-registry";
 import { Statistics } from "./stats";
 import { TikzFigureService } from "./tikz";
 import { WorkspaceIndex } from "./workspace-index";
+import { WorkspaceLinks } from "./workspace-links";
 
 type StartMessage = Extract<ServiceProcessMessage, { type: "start" }>;
 
@@ -76,6 +77,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
 
   const processes = createProcessQueue();
   const index = new WorkspaceIndex(main, config, registry, userData, clearDerivedState);
+  const languageServer = new LanguageServer(config, new WorkspaceLinks(index, config));
   const providers: ServiceProvider[] = [
     index,
     new WorkspaceSearch(main, config, registry, index),
@@ -97,7 +99,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     await provider.boot();
   }
   connection.listen();
-  return { registry, languageServer: new LanguageServer(config) };
+  return { registry, languageServer };
 }
 
 let service: Promise<Service> | undefined;

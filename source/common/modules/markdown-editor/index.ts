@@ -139,12 +139,7 @@ import {
 } from "./plugins/text-annotations";
 import { type ToCEntry, tocField } from "./plugins/toc-field";
 import { vimPlugin } from "./plugins/vim-mode";
-import {
-  sameResolutions,
-  type WikilinkResolutions,
-  wikilinkResolutionsField,
-  wikilinkResolutionsUpdate,
-} from "./plugins/wikilink-resolutions-field";
+import { WikilinkCheck, wikilinkResolutionsField } from "./plugins/wikilink-resolutions-field";
 import {
   type EditorWorkspaceReferences,
   workspaceReferencesUpdate,
@@ -265,6 +260,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   private tikzEdits: TikzEditConnection | null = null;
   /** This document at the language server of the workspace. */
   private languageDocument: LanguageDocument | null = null;
+  private wikilinks: WikilinkCheck | null = null;
   /**
    * The absolute path to the document represented by this MainEditor instance.
    *
@@ -440,6 +436,9 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   private transactionsApplied(startState: EditorState, transactions: readonly Transaction[]): void {
     this.connection?.stateChanged(startState);
     this.languageDocument?.transactionsApplied(transactions);
+    if (transactions.some(({ docChanged }) => docChanged)) {
+      this.wikilinks?.textChanged();
+    }
     if (this.recordsWait) {
       // The transactions can hold the version that the records are in. A view
       // takes no transaction while it updates.
@@ -703,6 +702,9 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       LANGUAGE_IDS[type],
       this,
     );
+    if (state.field(wikilinkResolutionsField, false) !== undefined) {
+      this.wikilinks = new WikilinkCheck(this, this.languageDocument);
+    }
     if (state.field(tikzEditSessionsField, false) !== undefined) {
       this.tikzEdits = new TikzEditConnection(this);
     }
@@ -805,6 +807,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   private closeConnections(): void {
     this.connection?.close();
     this.connection = null;
+    this.wikilinks?.close();
+    this.wikilinks = null;
     this.languageDocument?.close();
     this.languageDocument = null;
     this.tikzEdits?.close();
@@ -1224,19 +1228,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    */
   syncCitationData(): void {
     syncCitationData(this);
-  }
-
-  /**
-   * Provides the editor state with the link provider's resolution of each
-   * wikilink target of the document, which the wikilink chips render.
-   */
-  setWikilinkResolutions(resolutions: WikilinkResolutions): void {
-    const shown = this.state.field(wikilinkResolutionsField, false);
-    if (shown === undefined || shown === null || !sameResolutions(shown, resolutions)) {
-      this.dispatch({
-        effects: wikilinkResolutionsUpdate.of(resolutions),
-      });
-    }
   }
 
   /** Shows a review that the main process sent, over the text of this editor. */

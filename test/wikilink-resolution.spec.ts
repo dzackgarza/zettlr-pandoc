@@ -99,4 +99,23 @@ describe("Workspace wikilink resolution", function () {
   it("reports a target that names no document as missing", function () {
     deepStrictEqual(index.resolve("no-such-note", source), { status: "missing" });
   });
+
+  it("follows a file that comes, gets other keys and goes", function () {
+    const changing = new WikilinkIndex([document("a/notes.md")]);
+    strictEqual(changing.canonical(`${root}/a/notes.md`), "notes");
+    strictEqual(changing.set(document("b/notes.md", { aliases: ["Second"] })), true);
+    strictEqual(changing.set(document("b/notes.md", { aliases: ["Second"] })), false);
+    strictEqual(changing.canonical(`${root}/a/notes.md`), "a/notes");
+    strictEqual(changing.resolve("notes", source).status, "ambiguous");
+
+    strictEqual(changing.set(document("b/notes.md", { aliases: ["Third"] })), true);
+    strictEqual(changing.resolve("second", source).status, "missing");
+    strictEqual(changing.resolve("third", source).status, "resolved");
+
+    strictEqual(changing.delete(`${root}/b/notes.md`), true);
+    strictEqual(changing.delete(`${root}/b/notes.md`), false);
+    strictEqual(changing.resolve("third", source).status, "missing");
+    strictEqual(changing.resolve("notes", source).status, "resolved");
+    strictEqual(changing.canonical(`${root}/a/notes.md`), "notes");
+  });
 });

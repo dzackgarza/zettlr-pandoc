@@ -14,8 +14,6 @@
  * END HEADER
  */
 
-import type { WikilinkResolution } from "@dzack/pandoc-editor/util/wikilink-resolution";
-
 /** A wikilink target, and the document it resolves to when it names exactly one. */
 export interface WikilinkEdge {
   target: string;
@@ -34,10 +32,5 @@ export type LinkProviderIPCContract = {
   "get-link-targets": {
     request: { payload?: undefined };
     response: Record<string, string>;
-  };
-  /** How each target, the text of a wikilink before `#` and `|`, resolves from `sourcePath`. */
-  "resolve-wikilinks": {
-    request: { payload: { sourcePath: string; targets: string[] } };
-    response: Record<string, WikilinkResolution>;
   };
 };

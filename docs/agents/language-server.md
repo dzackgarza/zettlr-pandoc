@@ -33,4 +33,15 @@
 - **The outline is `textDocument/documentSymbol`.** A symbol has the fields of
   the standard only. `source/common/language-server/heading-symbols.ts` makes
   it from the headings and makes the headings from it.
+- **The wikilinks are `textDocument/documentLink`** (`DocumentLinks`). Each
+  wikilink is a link with the range of its target; the link has no `target`
+  when it names no document or several. The names come from `WorkspaceLinks`
+  ([§8](wikilinks.md)).
+- **An answer that the workspace makes wrong.** The server keeps the last
+  answer for each open document of a client. When the names of the workspace
+  change, it compares, and it tells only a client whose answer changed
+  (`source/common/language-server/refresh.ts`); that client asks again. The
+  server sends no result by itself, and it does not wait for the first index:
+  it answers from what it knows and tells the client later. A feature with
+  answers that depend on other files does the same.
 - **Proof:** `test/language-server.spec.ts`.

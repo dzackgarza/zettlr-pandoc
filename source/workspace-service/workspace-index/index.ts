@@ -300,6 +300,21 @@ export class WorkspaceIndex implements ServiceProvider {
     this._emitter.on("fsal-events", listener);
   }
 
+  /** Listens for the end of each index of the open roots. */
+  onIndexed(listener: () => void): void {
+    this._emitter.on("workspace-indexed", listener);
+  }
+
+  /** The descriptors of the listed paths, as far as they are indexed. */
+  listedDescriptors(): Iterable<AnyDescriptor> {
+    return this.listed.values();
+  }
+
+  /** The descriptor of a path, if it is listed. */
+  listedDescriptor(absPath: string): AnyDescriptor | undefined {
+    return this.listed.get(absPath);
+  }
+
   /**
    * Records an event, and adds it to the next batch that the index publishes
    * to the providers of this process, to the main process and to every window.
@@ -955,6 +970,7 @@ export class WorkspaceIndex implements ServiceProvider {
           task.settle(cause);
         },
       );
+      this._emitter.emit("workspace-indexed");
       this._registry.broadcast("workspace-indexed");
     });
   }

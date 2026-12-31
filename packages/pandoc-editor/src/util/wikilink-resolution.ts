@@ -71,13 +71,31 @@ function normalizedKey(target: string): string {
   return withoutMarkdownExt(target.split(path.sep).join("/")).toLowerCase();
 }
 
-function addTo(map: Map<string, string[]>, key: string, documentPath: string): void {
+function addTo(map: Map<string, Set<string>>, key: string, documentPath: string): void {
   const entries = map.get(key);
   if (entries === undefined) {
-    map.set(key, [documentPath]);
-  } else if (!entries.includes(documentPath)) {
-    entries.push(documentPath);
+    map.set(key, new Set([documentPath]));
+  } else {
+    entries.add(documentPath);
   }
+}
+
+function removeFrom(map: Map<string, Set<string>>, key: string, documentPath: string): void {
+  const entries = map.get(key);
+  entries?.delete(documentPath);
+  if (entries?.size === 0) {
+    map.delete(key);
+  }
+}
+
+function sameDocument(a: WikilinkDocument, b: WikilinkDocument): boolean {
+  return (
+    a.root === b.root &&
+    a.id === b.id &&
+    a.title === b.title &&
+    a.aliases.length === b.aliases.length &&
+    a.aliases.every((alias, index) => alias === b.aliases[index])
+  );
 }
 
 /**
@@ -91,37 +109,76 @@ function addTo(map: Map<string, string[]>, key: string, documentPath: string): v
  * silently picks one of them.
  */
 export class WikilinkIndex {
-  private readonly tiers: Array<Map<string, string[]>>;
-  private readonly byPath = new Map<string, string>();
-  private readonly canonicalForms = new Map<string, string>();
+  private readonly documents = new Map<string, WikilinkDocument>();
+  private readonly byPath = new Map<string, Set<string>>();
+  private readonly ids = new Map<string, Set<string>>();
+  private readonly workspacePaths = new Map<string, Set<string>>();
+  private readonly suffixes = new Map<string, Set<string>>();
+  private readonly aliases = new Map<string, Set<string>>();
+  private readonly titles = new Map<string, Set<string>>();
+  private readonly tiers = [
+    this.ids,
+    this.workspacePaths,
+    this.suffixes,
+    this.aliases,
+    this.titles,
+  ];
 
-  constructor(documents: WikilinkDocument[]) {
-    const ids = new Map<string, string[]>();
-    const workspacePaths = new Map<string, string[]>();
-    const suffixes = new Map<string, string[]>();
-    const aliases = new Map<string, string[]>();
-    const titles = new Map<string, string[]>();
+  constructor(documents: Iterable<WikilinkDocument> = []) {
     for (const document of documents) {
-      this.byPath.set(withoutMarkdownExt(document.path), document.path);
-      if (document.id !== "") {
-        addTo(ids, document.id.toLowerCase(), document.path);
-      }
-      const workspacePath = normalizedKey(path.relative(document.root, document.path));
-      addTo(workspacePaths, workspacePath, document.path);
-      const segments = workspacePath.split("/");
-      for (let start = segments.length - 1; start >= 0; start--) {
-        addTo(suffixes, segments.slice(start).join("/"), document.path);
-      }
-      for (const alias of document.aliases) {
-        addTo(aliases, alias.toLowerCase(), document.path);
-      }
-      if (document.title !== undefined) {
-        addTo(titles, document.title.toLowerCase(), document.path);
-      }
+      this.set(document);
     }
-    this.tiers = [ids, workspacePaths, suffixes, aliases, titles];
-    for (const document of documents) {
-      this.canonicalForms.set(document.path, this.shortestUniqueSuffix(document));
+  }
+
+  /** The paths of the documents. */
+  paths(): Iterable<string> {
+    return this.documents.keys();
+  }
+
+  /**
+   * Adds the document, or replaces what the index knew of it. Returns whether
+   * the index changed.
+   */
+  set(document: WikilinkDocument): boolean {
+    const known = this.documents.get(document.path);
+    if (known !== undefined && sameDocument(known, document)) {
+      return false;
+    }
+    if (known !== undefined) {
+      this.changeKeys(known, removeFrom);
+    }
+    this.documents.set(document.path, document);
+    this.changeKeys(document, addTo);
+    return true;
+  }
+
+  /** Removes a document. Returns whether the index had it. */
+  delete(documentPath: string): boolean {
+    const known = this.documents.get(documentPath);
+    if (known === undefined) {
+      return false;
+    }
+    this.documents.delete(documentPath);
+    this.changeKeys(known, removeFrom);
+    return true;
+  }
+
+  private changeKeys(document: WikilinkDocument, change: typeof addTo): void {
+    change(this.byPath, withoutMarkdownExt(document.path), document.path);
+    if (document.id !== "") {
+      change(this.ids, document.id.toLowerCase(), document.path);
+    }
+    const workspacePath = normalizedKey(path.relative(document.root, document.path));
+    change(this.workspacePaths, workspacePath, document.path);
+    const segments = workspacePath.split("/");
+    for (let start = segments.length - 1; start >= 0; start--) {
+      change(this.suffixes, segments.slice(start).join("/"), document.path);
+    }
+    for (const alias of document.aliases) {
+      change(this.aliases, alias.toLowerCase(), document.path);
+    }
+    if (document.title !== undefined) {
+      change(this.titles, document.title.toLowerCase(), document.path);
     }
   }
 
@@ -143,7 +200,7 @@ export class WikilinkIndex {
     }
     if (isRelativeTarget(target)) {
       const absolute = path.resolve(path.dirname(sourcePath), target);
-      const documentPath = this.byPath.get(withoutMarkdownExt(absolute));
+      const documentPath = [...(this.byPath.get(withoutMarkdownExt(absolute)) ?? [])].at(-1);
       if (documentPath === undefined) {
         return { status: "missing" };
       }
@@ -159,7 +216,7 @@ export class WikilinkIndex {
       return { status: "missing" };
     }
     if (matches.length > 1) {
-      return { status: "ambiguous", candidates: [...matches].sort() };
+      return { status: "ambiguous", candidates: matches.sort() };
     }
     return {
       status: "resolved",
@@ -171,22 +228,22 @@ export class WikilinkIndex {
 
   /** The written form of a link to `documentPath`. */
   canonical(documentPath: string): string {
-    const form = this.canonicalForms.get(documentPath);
-    if (form === undefined) {
+    const document = this.documents.get(documentPath);
+    if (document === undefined) {
       throw new Error(`No workspace document at ${documentPath}`);
     }
-    return form;
+    return this.shortestUniqueSuffix(document);
   }
 
   has(documentPath: string): boolean {
-    return this.canonicalForms.has(documentPath);
+    return this.documents.has(documentPath);
   }
 
   private match(key: string): string[] {
     for (const tier of this.tiers) {
       const matches = tier.get(key);
       if (matches !== undefined) {
-        return matches;
+        return [...matches];
       }
     }
     return [];

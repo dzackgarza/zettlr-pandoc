@@ -24,6 +24,10 @@ import {
   type DocumentHeading,
   documentHeadings,
 } from "@dzack/pandoc-editor/util/document-headings";
+import {
+  type DocumentWikilink,
+  documentWikilinks,
+} from "@dzack/pandoc-editor/util/document-wikilinks";
 import { type Tree, TreeFragment } from "@lezer/common";
 import type { TextDocumentContentChangeEvent } from "vscode-languageserver-protocol";
 
@@ -33,9 +37,16 @@ interface ReusableTree {
   fragments: readonly TreeFragment[];
 }
 
+/** The syntax tree of a text, and what the server read from the tree so far. */
+interface Reading {
+  linkFormat: WikilinkFormat;
+  tree: Tree;
+  headings?: DocumentHeading[];
+  wikilinks?: DocumentWikilink[];
+}
+
 export class TextDocument {
-  private tree: { linkFormat: WikilinkFormat; tree: Tree } | undefined;
-  private headingsOfTree: { tree: Tree; headings: DocumentHeading[] } | undefined;
+  private reading: Reading | undefined;
 
   constructor(
     readonly uri: string,
@@ -75,27 +86,34 @@ export class TextDocument {
   }
 
   private reusableTree(): ReusableTree | undefined {
-    return this.tree === undefined
+    return this.reading === undefined
       ? this.reusable
-      : { linkFormat: this.tree.linkFormat, fragments: TreeFragment.addTree(this.tree.tree) };
+      : {
+          linkFormat: this.reading.linkFormat,
+          fragments: TreeFragment.addTree(this.reading.tree),
+        };
   }
 
-  /** The syntax tree of the text, read as Markdown. */
-  syntaxTree(linkFormat: WikilinkFormat): Tree {
-    if (this.tree?.linkFormat !== linkFormat) {
+  /** The reading of the text as Markdown with this link format. */
+  private read(linkFormat: WikilinkFormat): Reading {
+    if (this.reading?.linkFormat !== linkFormat) {
       const fragments =
         this.reusable?.linkFormat === linkFormat ? this.reusable.fragments : undefined;
       const tree = parserFor(linkFormat).parse(new DocInput(this.text), fragments);
-      this.tree = { linkFormat, tree };
+      this.reading = { linkFormat, tree };
     }
-    return this.tree.tree;
+    return this.reading;
   }
 
   headings(linkFormat: WikilinkFormat): readonly DocumentHeading[] {
-    const tree = this.syntaxTree(linkFormat);
-    if (this.headingsOfTree?.tree !== tree) {
-      this.headingsOfTree = { tree, headings: documentHeadings(this.text, tree) };
-    }
-    return this.headingsOfTree.headings;
+    const reading = this.read(linkFormat);
+    reading.headings ??= documentHeadings(this.text, reading.tree);
+    return reading.headings;
+  }
+
+  wikilinks(linkFormat: WikilinkFormat): readonly DocumentWikilink[] {
+    const reading = this.read(linkFormat);
+    reading.wikilinks ??= documentWikilinks(this.text, reading.tree);
+    return reading.wikilinks;
   }
 }

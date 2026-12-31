@@ -8,11 +8,18 @@
   workspace root, a suffix of that path, a YAML `aliases` entry, the YAML `title`. The first tier
   with a match decides; two matches in it are ambiguous, never a first match.
   The written form (`canonical`) is the shortest suffix that names the file alone.
-- **Owner:** `LinkProvider` (`service-providers/links`) rebuilds the index once
+- **Owner:** `WorkspaceLinks` in the workspace service
+  (`source/workspace-service/workspace-links.ts`). It follows the index of the
+  files: a changed file changes the keys of that file only
+  (`WikilinkIndex.set`, `delete`). The root
+  of a file is the innermost open workspace that contains it. The language
+  server answers the editor from it ([§32](language-server.md)).
+- **The main process** still has a second index, `LinkProvider`
+  (`service-providers/links`), for the consumers that are not at the language
+  server yet (#261). It rebuilds that index once
   for each batch of index events that holds a Markdown file or a removal, and
-  broadcasts `links` only when the links or the index entries changed. The root
-  of a file is the innermost open workspace that contains it.
-  Every consumer resolves through it: force-open (with `#heading` → `jump-to-line`),
+  broadcasts `links` only when the links or the index entries changed.
+  These consumers resolve through it: force-open (with `#heading` → `jump-to-line`),
   hover preview, backlinks, graph, autocomplete (`get-link-targets`), and
   file rename, move and directory rename (`LinkProvider.filesChangedByMove` and
   `retargetProposal` change only the links whose document the move changed;
@@ -37,10 +44,12 @@
   reads the links of each file again: the index of the workspaces starts
   again. Proof:
   `test/wikilink-reading.spec.ts`, `e2e/wikilinks-title-first.spec.ts`.
-- **Editor chips:** the renderer bundle has no `path`, so the editor cannot run
-  `WikilinkIndex`. `MainEditor.vue` sends the document's targets to the IPC
-  command `resolve-wikilinks` and stores the answer in
-  `wikilinkResolutionsField` (`markdown-editor/plugins/`). `render-wikilinks.ts`
+- **Editor chips:** `WikilinkCheck` (`markdown-editor/plugins/wikilink-resolutions-field.ts`)
+  asks the language server for the links of the document when the document
+  opens, when its text changed, and when the server says that the answer
+  changed. It stores the file of each target in
+  `wikilinkResolutionsField`. The editor does not read the text for its
+  wikilinks. `render-wikilinks.ts`
   draws a link that resolves to one document as a chip; an ambiguous or missing
   link stays raw text, and Flowmark reports it. Mod-click on a chip opens it.
 - **Lint:** Zettlr sends `wikilinks.resolutions` in the Flowmark context
@@ -64,7 +73,7 @@
   export is its label. Proof: `test/export-document.spec.ts`.
 - **Renderer imports:** `wikilink-resolution.ts` takes its path functions from
   `path-browserify`, so it also runs in a web view. Node `path` is an empty
-  module in the renderer bundle. In Zettlr the main process holds the index:
-  editor and window code import `splitWikilinkTarget` and `wikilinkTargetsIn`
-  from `packages/pandoc-editor/src/util/wikilink-target.ts` and ask the main
-  process for resolutions.
+  module in the renderer bundle. In Zettlr no window holds an index: editor
+  and window code import `splitWikilinkTarget`
+  from `packages/pandoc-editor/src/util/wikilink-target.ts` and ask for
+  resolutions.

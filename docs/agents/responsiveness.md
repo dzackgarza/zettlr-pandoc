@@ -80,7 +80,7 @@ of an isolated instance are in the first comment of #132.
   horizontal scroll. Proof: `e2e/titled-fenced-divs.spec.ts`,
   `test/editor-reference-badges.spec.ts`.
 - **An equal value causes no transaction.** `setWorkspaceReferences`,
-  `setWikilinkResolutions`, `setCompletionDatabase`, the collaboration session
+  `WikilinkCheck`, `setCompletionDatabase`, the collaboration session
   store and `switchedRenderers` (`packages/pandoc-editor/src/renderers/index.ts`)
   dispatch or reconfigure only
   for a changed value. A `Compartment.reconfigure` makes the view draw its
