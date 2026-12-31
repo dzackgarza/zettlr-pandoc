@@ -48,12 +48,20 @@ import ConfigProvider from "source/app/service-providers/config";
 import type DocumentManager from "source/app/service-providers/documents";
 import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
+import {
+  createLintHome,
+  type LintHome,
+  type LintService,
+  openLintService,
+  removeLintHome,
+} from "./document-lint-service";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { type BootedWorkspace, bootFsal, workspaceServiceOnDisk } from "./fsal-seam";
 import { home, notifications, userData } from "./headless-electron-harness.cjs";
 import {
   installRecordingJust,
   RECIPE_OUTPUT_WITH_TEX_ERROR,
+  RECIPE_OUTPUT_WITH_UNDEFINED_REFERENCE,
   type RecordingJust,
 } from "./recording-just";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
@@ -112,6 +120,9 @@ describe("Export of one document", function () {
   let config: ConfigProvider;
   let services: DocumentExportServices;
   const errorWindows: ErrorWindow[] = [];
+  /** The undefined references of each question of an export. */
+  const asked: string[][] = [];
+  let exportAnyway = false;
 
   /** The author types at the start of a document and does not save. */
   async function typeUnsaved(documentPath: string): Promise<void> {
@@ -219,6 +230,10 @@ describe("Export of one document", function () {
         askDir: async () => {
           throw new Error("No export of this spec asks for a folder");
         },
+        askExportAnyway: async (references: string[]) => {
+          asked.push(references);
+          return exportAnyway;
+        },
         showErrorMessage: (title: string, message: string, contents?: string) => {
           errorWindows.push({ title, message, contents });
         },
@@ -309,13 +324,95 @@ describe("Export of one document", function () {
     });
   });
 
-  it("tells the author of a PDF without a TeX error that it is exported", async function () {
+  it("tells the author where a PDF without a fault is", async function () {
     notifications.shown.length = 0;
 
     await exportDocument(services, { file: document, item: PDF, exportTo: "cwd" });
 
     assert.deepEqual(errorWindows, []);
     assert.equal(notifications.shown.length, 1, "one notification of the export");
+    assert.equal(notifications.shown[0].body, `Exported to ${path.join(root, "Lattices.pdf")}`);
+  });
+
+  it("gives the cause of a recipe that wrote no PDF, the error of TeX first", async function () {
+    await just.fail(
+      "! Undefined control sequence.\nl.9 \\nothing\n! Undefined control sequence.\nl.9 \\nothing\n",
+      "latexmk failed to produce output.pdf\n",
+    );
+
+    await exportDocument(services, { file: document, item: PDF, exportTo: "cwd" });
+
+    assert.deepEqual(errorWindows, [
+      {
+        title: "Export failed",
+        message: "The export of Lattices.md wrote no file.",
+        contents: "Undefined control sequence. l.9 \\nothing\nlatexmk failed to produce output.pdf",
+      },
+    ]);
+  });
+
+  describe("with a reference that has no target", function () {
+    const undefinedReference = "Forms are in @thm:genus.\n";
+    let lintHome: LintHome;
+    let lint: LintService;
+    let notes: string;
+    let onDisk: DocumentExportServices["workspaceService"];
+
+    beforeEach(async function () {
+      asked.length = 0;
+      notifications.shown.length = 0;
+      lintHome = await createLintHome();
+      lint = await openLintService(lintHome);
+      notes = path.join(root, "Undefined.md");
+      await writeFile(notes, undefinedReference);
+      onDisk = services.workspaceService;
+      services.workspaceService = {
+        invoke: async (channel, ...request) =>
+          channel === "document-lint"
+            ? await lint.client.invoke(channel, ...request)
+            : await onDisk.invoke(channel, ...request),
+      };
+    });
+
+    afterEach(async function () {
+      services.workspaceService = onDisk;
+      await lint.close();
+      await removeLintHome(lintHome);
+    });
+
+    it("names it before the export runs, and runs nothing when the author cancels", async function () {
+      exportAnyway = false;
+      await exportDocument(services, { file: notes, item: PDF, exportTo: "cwd" });
+
+      assert.deepEqual(asked, [["Undefined.md:1: Undefined reference `@thm:genus`."]]);
+      assert.deepEqual(await just.runs(), []);
+      assert.deepEqual(errorWindows, []);
+    });
+
+    it("exports all the same on request, and does not repeat what the author knows", async function () {
+      exportAnyway = true;
+      await just.print(RECIPE_OUTPUT_WITH_UNDEFINED_REFERENCE);
+      await exportDocument(services, { file: notes, item: PDF, exportTo: "cwd" });
+
+      assert.equal(existsSync(path.join(root, "Undefined.pdf")), true);
+      assert.deepEqual(errorWindows, []);
+      assert.equal(notifications.shown.length, 1);
+    });
+  });
+
+  it("names a reference that only TeX found, beside the place of the PDF", async function () {
+    notifications.shown.length = 0;
+    await just.print(RECIPE_OUTPUT_WITH_UNDEFINED_REFERENCE);
+    await exportDocument(services, { file: document, item: PDF, exportTo: "cwd" });
+
+    assert.deepEqual(errorWindows, [
+      {
+        title: "The PDF has undefined references",
+        message: `The export wrote ${path.join(root, "Lattices.pdf")}. It shows the key of each reference that has no target.`,
+        contents: "Reference 'thm:genus'",
+      },
+    ]);
+    assert.deepEqual(notifications.shown, []);
   });
 
   it("shows the TeX errors of a PDF that the recipe still wrote (#47)", async function () {
@@ -328,8 +425,7 @@ describe("Export of one document", function () {
     assert.deepEqual(errorWindows, [
       {
         title: "The PDF has TeX errors",
-        message:
-          "TeX reported errors for Lattices.pdf. The export wrote the PDF, and the PDF can lack text. A line number is a line of the TeX file that the recipe built.",
+        message: `The export wrote ${path.join(root, "Lattices.pdf")}. TeX reported errors, so the PDF can lack text. A line number is a line of the TeX file that the recipe built.`,
         // latexmk ran TeX two times; the error is shown one time.
         contents: "Undefined control sequence. l.117 \\undefinedmacro",
       },

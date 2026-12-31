@@ -121,6 +121,12 @@ export interface ExporterOutput {
    * each export that does not run the PDF recipe.
    */
   texErrors: string[];
+  /**
+   * The citations and references without a target that TeX named for a PDF
+   * that the export still wrote, one entry for each. Empty for each export
+   * that does not run the PDF recipe.
+   */
+  undefinedReferences: string[];
 }
 
 /**

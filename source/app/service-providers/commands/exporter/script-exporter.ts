@@ -68,6 +68,7 @@ export async function runScriptExport(
       stderr: pandocOutput.stderr,
       targetFile: intermediate,
       texErrors: [],
+      undefinedReferences: [],
     };
   }
 
@@ -82,5 +83,6 @@ export async function runScriptExport(
     stderr: pandocOutput.stderr.concat(splitLines(scriptOutput.stderr)),
     targetFile: target,
     texErrors: [],
+    undefinedReferences: [],
   };
 }

@@ -34,6 +34,7 @@ import type { SettingsExportItem } from "source/app/service-providers/commands/e
 import ConfigProvider from "source/app/service-providers/config";
 import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
+import { createLintHome, openLintService, removeLintHome } from "./document-lint-service";
 import { type BootedWorkspace, bootFilteredFsal, bootFsal } from "./fsal-seam";
 import { home, messageBoxes, notifications, userData } from "./headless-electron-harness.cjs";
 import {
@@ -86,6 +87,9 @@ describe("Project export", function () {
   let commandItems: SettingsExportItem[];
   let services: ProjectExportServices;
   const errorWindows: ErrorWindow[] = [];
+  /** The undefined references of each question of an export. */
+  const asked: string[][] = [];
+  let exportAnyway = false;
 
   /** An export command of the configuration: a script of this spec. */
   async function exportCommand(name: string, body: string): Promise<string> {
@@ -264,6 +268,10 @@ describe("Project export", function () {
       lrt: new LongRunningTaskProvider(log),
       workspaceService: booted.service,
       windows: {
+        askExportAnyway: async (references: string[]) => {
+          asked.push(references);
+          return exportAnyway;
+        },
         showErrorMessage: (title: string, message: string, contents?: string) => {
           errorWindows.push({ title, message, contents });
         },
@@ -431,12 +439,44 @@ describe("Project export", function () {
       assert.deepEqual(errorWindows, [
         {
           title: "The PDF has TeX errors",
-          message:
-            'TeX reported errors for the Project "pdf-of-chapters" with PDF.yaml. Each profile exported, and a PDF with errors can lack text. A line number is a line of the TeX file that the recipe built.',
+          message: `The Project "pdf-of-chapters" is exported to ${pdfOfChapters}. TeX reported errors, so the PDF can lack text. A line number is a line of the TeX file that the recipe built.`,
           contents: "PDF.yaml\nUndefined control sequence. l.117 \\undefinedmacro",
         },
       ]);
       assert.deepEqual(notifications.shown, [], "no message says that the export has no fault");
+    });
+
+    it("asks one time about a reference without a target, before any profile runs", async function () {
+      const lintHome = await createLintHome();
+      const lint = await openLintService(lintHome);
+      const { workspaceService } = services;
+      const chapter = path.join(pdfOfChapters, "one.md");
+      const before = await readFile(chapter, "utf-8");
+      asked.length = 0;
+      try {
+        await writeFile(chapter, `${before}\nSee @thm:genus.\n`);
+        services.workspaceService = {
+          invoke: async (channel, ...request) =>
+            channel === "document-lint"
+              ? await lint.client.invoke(channel, ...request)
+              : await workspaceService.invoke(channel, ...request),
+        };
+        exportAnyway = false;
+        assert.equal(await exportProject(services, pdfOfChapters), false);
+        assert.deepEqual(await just.runs(), []);
+        assert.equal(asked.length, 1);
+        assert.match(asked[0].join("\n"), /^one\.md:\d+: .*@thm:genus/);
+
+        exportAnyway = true;
+        assert.equal(await exportProject(services, pdfOfChapters), true);
+        assert.equal(asked.length, 2);
+        assert.deepEqual(errorWindows, []);
+      } finally {
+        services.workspaceService = workspaceService;
+        await writeFile(chapter, before);
+        await lint.close();
+        await removeLintHome(lintHome);
+      }
     });
 
     it("names a profile with TeX errors in the one message of a profile that did not export (#47)", async function () {
@@ -453,7 +493,7 @@ describe("Project export", function () {
       );
       assert.equal(
         shown.contents,
-        `First command\nThe command ended with the exit code 3.\n${NO_ENGINE}\n\nPDF.yaml: exported with TeX errors\nUndefined control sequence. l.117 \\undefinedmacro`,
+        `First command\nThe command ended with the exit code 3.\n${NO_ENGINE}\n\nPDF.yaml: exported with errors\nUndefined control sequence. l.117 \\undefinedmacro`,
       );
     });
 

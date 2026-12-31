@@ -192,6 +192,9 @@ describe("Bibliography of a PDF export", function () {
         askDir: async () => {
           throw new Error("No export of this spec asks for a folder");
         },
+        askExportAnyway: async () => {
+          throw new Error("No export of this spec has an undefined reference");
+        },
         showErrorMessage: (title: string, message: string, contents?: string) => {
           errorWindows.push({ title, message, contents });
         },

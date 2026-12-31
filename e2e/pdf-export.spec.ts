@@ -452,7 +452,7 @@ describe("assembled app: a PDF export through the window (#47)", function () {
     screenshots.set("tex-errors.png", await errorPage.screenshot());
     const text = await errorPage.locator("#error").innerText();
     assert.ok(
-      text.includes("TeX reported errors for tex-error.pdf."),
+      text.includes(`The export wrote ${exported}. TeX reported errors`),
       `the error window names the PDF:\n${text}`,
     );
     assert.ok(

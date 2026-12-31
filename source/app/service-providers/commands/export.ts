@@ -30,7 +30,9 @@ import type { AppServiceContainer } from "source/app/app-service-container";
 import { openPath, revealPath } from "source/app/util/open-path";
 import { makeExport } from "./exporter";
 import { type ExportItem, exportItemKind } from "./exporter/export-items";
+import { pdfFaults } from "./exporter/pdf-faults";
 import type { ExporterOptions } from "./exporter/types";
+import { undefinedReferences } from "./exporter/undefined-references";
 import { workspaceWikilinks } from "./exporter/wikilink-map-file";
 import ZettlrCommand from "./zettlr-command";
 
@@ -88,7 +90,7 @@ export default class Export extends ZettlrCommand {
 export interface DocumentExportServices {
   documents: Pick<DocumentManager, "isModified" | "getDocument">;
   fsal: Pick<FSAL, "describeFile" | "isDir">;
-  windows: Pick<WindowProvider, "askDir" | "showErrorMessage">;
+  windows: Pick<WindowProvider, "askDir" | "askExportAnyway" | "showErrorMessage">;
   lrt: LongRunningTaskProvider;
   config: ConfigProvider;
   assets: AssetsProvider;
@@ -238,6 +240,16 @@ async function runDocumentExport(
 
   // Call the exporter. Don't throw the "big" error as this is single-file export
   try {
+    // A command decides itself what it does with the document.
+    const known =
+      item.engine.kind === "command"
+        ? []
+        : await undefinedReferences(app.workspaceService, exporterOptions.sourceFiles, app.log);
+    if (known.length > 0 && !(await app.windows.askExportAnyway(known))) {
+      task.endTask("abort");
+      return;
+    }
+
     app.log.verbose(
       `[Exporter] Exporting ${exporterOptions.sourceFiles.length} files to ${exporterOptions.targetDirectory}`,
     );
@@ -251,12 +263,10 @@ async function runDocumentExport(
     );
     if (output.code !== 0) {
       const title = trans("Export failed");
-      const message = trans(
-        "An error occurred on export: %s",
+      const message =
         item.engine.kind === "command"
-          ? `The command exited with code ${output.code}`
-          : `Pandoc exited with code ${output.code}`,
-      );
+          ? trans("The command ended with the exit code %s.", output.code)
+          : trans("The export of %s wrote no file.", path.basename(file));
       const contents = output.stderr.join("\n");
       app.windows.showErrorMessage(title, message, contents);
       task.endTask("error", new Error(`Export failed with status ${output.code}`));
@@ -279,22 +289,18 @@ async function runDocumentExport(
     app.log.info(`Successfully exported file to ${targetFile}`);
     const kind = exportItemKind(item);
     const readableFormat = kind in PANDOC_WRITERS ? PANDOC_WRITERS[kind] : kind;
-    const hasTexErrors = output.texErrors.length > 0;
-    if (hasTexErrors) {
-      // The recipe wrote the PDF of a document with a TeX error. The author
-      // gets the errors, and no message that reads as an export without a
-      // fault.
-      app.log.warning(`[Export] TeX reported errors for ${targetFile}`, output.texErrors);
+    const faults = pdfFaults(output, known);
+    if (faults !== undefined) {
+      // The recipe wrote the PDF of a document with a fault. The author gets
+      // the fault, and no message that reads as an export without one.
+      app.log.warning(`[Export] ${targetFile} has faults`, faults.list);
       app.windows.showErrorMessage(
-        trans("The PDF has TeX errors"),
-        trans(
-          "TeX reported errors for %s. The export wrote the PDF, and the PDF can lack text. A line number is a line of the TeX file that the recipe built.",
-          path.basename(targetFile),
-        ),
-        output.texErrors.join("\n"),
+        faults.title,
+        `${trans("The export wrote %s.", targetFile)} ${faults.meaning}`,
+        faults.list.join("\n"),
       );
     } else {
-      showNativeNotification(trans("Exported to %s", readableFormat));
+      showNativeNotification(trans("Exported to %s", targetFile));
     }
     // The export is done when the file is written. An open of the file
     // that the desktop refuses is a message of its own, and the command
@@ -306,10 +312,11 @@ async function runDocumentExport(
       });
     };
     task.update({
-      title: hasTexErrors
-        ? trans("File %s has been exported with TeX errors", path.basename(file))
-        : trans("File %s has been exported", path.basename(file)),
-      info: trans("File has been exported to %s", readableFormat),
+      title:
+        faults === undefined
+          ? trans("File %s has been exported", path.basename(file))
+          : trans("File %s has been exported with errors", path.basename(file)),
+      info: trans("%s: %s", readableFormat, targetFile),
       successInteraction: openExportedFile,
     });
     task.endTask("success");

@@ -47,6 +47,15 @@ export const RECIPE_OUTPUT_WITH_TEX_ERROR = [
   "",
 ].join("\n");
 
+/** What the recipe prints for a PDF with a reference that has no target. */
+export const RECIPE_OUTPUT_WITH_UNDEFINED_REFERENCE = [
+  "LaTeX Warning: Reference `thm:genus' on page 1 undefined on input line 106.",
+  "⚠️  Undefined citations or references:",
+  "Reference 'thm:genus'",
+  "⚠️  End of the undefined citations or references",
+  "",
+].join("\n");
+
 /** One run of the recipe runner. */
 export interface RecipeRun {
   /** The working directory of the run. */
@@ -66,7 +75,12 @@ export interface RecordingJust {
   wikilinkMap: () => Promise<string>;
   /** Makes each run until the next `forget` print this text on its standard output. */
   print: (text: string) => Promise<void>;
-  /** Drops the recorded runs and the text of `print`. */
+  /**
+   * Makes each run until the next `forget` fail as the recipe does: with
+   * these texts on its two outputs, the exit code 1 and no PDF.
+   */
+  fail: (output: string, error: string) => Promise<void>;
+  /** Drops the recorded runs, the text of `print` and the failure. */
   forget: () => Promise<void>;
   /** Gives the process its PATH back and removes the runner. */
   remove: () => Promise<void>;
@@ -78,7 +92,7 @@ export interface RecordingJust {
  * of `compile-pandoc-project` and the fifth of `compile-pandoc`. The input of
  * `compile-pandoc` is its fourth argument, a path that the recipe reads from
  * its working directory. A run prints the text of `output.txt` when a spec
- * wrote one.
+ * wrote one, and fails with the text of `error.txt`.
  */
 const RUNNER = [
   "#!/bin/sh",
@@ -92,6 +106,7 @@ const RUNNER = [
   "    ;;",
   "esac",
   'if [ -f "$(dirname "$0")/output.txt" ]; then cat "$(dirname "$0")/output.txt"; fi',
+  'if [ -f "$(dirname "$0")/error.txt" ]; then cat "$(dirname "$0")/error.txt" >&2; exit 1; fi',
   ': > "$PWD/$title-01-01-26.pdf"',
   "",
 ].join("\n");
@@ -106,6 +121,7 @@ export async function installRecordingJust(): Promise<RecordingJust> {
   const directory = await mkdtemp(path.join(tmpdir(), "zettlr-recording-just-"));
   const recordFile = path.join(directory, "record.bin");
   const outputFile = path.join(directory, "output.txt");
+  const errorFile = path.join(directory, "error.txt");
   const runner = path.join(directory, "just");
   await writeFile(runner, RUNNER);
   await chmod(runner, 0o755);
@@ -135,9 +151,14 @@ export async function installRecordingJust(): Promise<RecordingJust> {
     print: async (text: string) => {
       await writeFile(outputFile, text);
     },
+    fail: async (output: string, error: string) => {
+      await writeFile(outputFile, output);
+      await writeFile(errorFile, error);
+    },
     forget: async () => {
       await writeFile(recordFile, "");
       await rm(outputFile, { force: true });
+      await rm(errorFile, { force: true });
     },
     remove: async () => {
       process.env.PATH = pathOfTheRun;

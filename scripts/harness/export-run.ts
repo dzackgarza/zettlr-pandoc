@@ -133,6 +133,9 @@ async function main (): Promise<void> {
   }
   const out = await makeExport(options, log, config, assets, resolveWikilinks, workspaceService)
   console.log('EXIT', out.code, 'TARGET', out.targetFile)
+  for (const fault of [ ...out.texErrors, ...out.undefinedReferences ]) {
+    console.log('FAULT', fault)
+  }
   console.log('STDERR TAIL:', out.stderr.slice(-2).join(' | '))
 }
 

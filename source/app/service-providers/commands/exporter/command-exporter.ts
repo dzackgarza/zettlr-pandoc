@@ -35,5 +35,6 @@ export async function runCommandExport(
     stderr: splitLines(output.stderr),
     targetFile: null,
     texErrors: [],
+    undefinedReferences: [],
   };
 }

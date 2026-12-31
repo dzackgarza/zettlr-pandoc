@@ -53,6 +53,7 @@ import createStatsWindow from "./create-stats-window";
 import createTagManagerWindow from "./create-tag-manager-window";
 import createUpdateWindow from "./create-update-window";
 import askDirectoryDialog from "./dialog/ask-directory";
+import askExportAnyway from "./dialog/ask-export-anyway";
 import askFileDialog from "./dialog/ask-file";
 import askSaveChanges from "./dialog/ask-save-changes";
 import promptDialog, { type PromptOptions } from "./dialog/prompt";
@@ -1161,6 +1162,21 @@ export default class WindowProvider extends ProviderContract {
       throw new Error("Could not ask to save changes: No main window was open!");
     }
     return await askSaveChanges(firstMainWin, detail);
+  }
+
+  /**
+   * Asks whether to export documents with references that have no target.
+   *
+   * @param   {string[]}          references  One line for each reference
+   *
+   * @return  {Promise<boolean>}              Whether the export goes on
+   */
+  async askExportAnyway(references: string[]): Promise<boolean> {
+    const firstMainWin = this.getFirstMainWindow();
+    if (firstMainWin === undefined) {
+      throw new Error("Could not ask about the export: No main window was open!");
+    }
+    return await askExportAnyway(firstMainWin, references);
   }
 
   /**

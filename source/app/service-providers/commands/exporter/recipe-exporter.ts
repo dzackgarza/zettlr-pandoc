@@ -27,7 +27,7 @@ import os from "os";
 import path from "path";
 import sanitize from "sanitize-filename";
 import { splitLines } from "./split-lines";
-import { texErrorsOfRecipeRun } from "./tex-errors";
+import { texErrorsOf, texErrorsOfRecipeRun, undefinedReferencesOfRecipeRun } from "./tex-errors";
 import type { ExporterOptions, ExporterOutput, MinimalFile } from "./types";
 import { exportInputs, type ResolveWikilinks, withWikilinkMap } from "./wikilink-map-file";
 
@@ -172,7 +172,14 @@ export async function runRecipeExport(
         command: "just",
         args: argv,
         cwd: runDir,
-        env: { ...process.env, PANDOC_WIKILINKS: mapFile, PANDOC_BIB_SOURCE: bibliography },
+        env: {
+          ...process.env,
+          PANDOC_WIKILINKS: mapFile,
+          PANDOC_BIB_SOURCE: bibliography,
+          // The author reads the PDF and the list of what it lacks; the
+          // default of the recipe keeps such a PDF in its build directory.
+          PANDOC_UNDEFINED_REFERENCES: "warn",
+        },
         timeLimitMs: "none",
         waitForGroup: false,
       }),
@@ -195,15 +202,20 @@ export async function runRecipeExport(
     }
   }
 
+  const stdout = splitLines(result.stdout);
   if (result.code !== 0 || produced === undefined) {
+    // TeX writes its errors to the standard output, and the recipe says on
+    // the standard error only that latexmk failed.
     return {
       code: result.code !== 0 ? result.code : 1,
-      stdout: splitLines(result.stdout),
-      stderr: splitLines(result.stderr).concat(
-        produced === undefined ? ["compile-pandoc did not produce a PDF"] : [],
-      ),
+      stdout,
+      stderr:
+        result.code === 0
+          ? [`The recipe ended without an error and wrote no PDF in ${runDir}`]
+          : [...texErrorsOf(stdout), ...splitLines(result.stderr)],
       targetFile: target,
       texErrors: [],
+      undefinedReferences: [],
     };
   }
 
@@ -216,12 +228,12 @@ export async function runRecipeExport(
   // The recipe keeps the PDF of a document with a TeX error and ends with
   // exit code 0. The errors are in its output; the author gets them with
   // the PDF.
-  const stdout = splitLines(result.stdout);
   return {
     code: 0,
     stdout,
     stderr: splitLines(result.stderr),
     targetFile: target,
     texErrors: texErrorsOfRecipeRun(stdout),
+    undefinedReferences: undefinedReferencesOfRecipeRun(stdout),
   };
 }

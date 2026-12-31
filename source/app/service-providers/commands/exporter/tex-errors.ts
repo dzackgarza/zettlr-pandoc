@@ -19,6 +19,10 @@
 /** The report of the recipe for a PDF that latexmk wrote with errors. */
 const RECIPE_REPORT = /latexmk exited (\d+) but PDF was produced/;
 
+/** The lines around the list of the recipe for a PDF with undefined references. */
+const UNDEFINED_START = "Undefined citations or references:";
+const UNDEFINED_END = "End of the undefined citations or references";
+
 /** An error of TeX starts a line with this. */
 const ERROR_MARK = "! ";
 
@@ -44,10 +48,36 @@ function lineOfError(output: string[], start: number): string | undefined {
 }
 
 /**
+ * Each error of TeX in the output of latexmk, in the order of the output.
+ * latexmk runs TeX more than one time, so each error is given one time.
+ */
+export function texErrorsOf(output: string[]): string[] {
+  const errors = new Set<string>();
+  for (const [index, line] of output.entries()) {
+    if (!line.startsWith(ERROR_MARK)) {
+      continue;
+    }
+    const message = line.slice(ERROR_MARK.length).trim();
+    const place = lineOfError(output, index);
+    errors.add(place === undefined ? message : `${message} ${place}`);
+  }
+  return [...errors];
+}
+
+/**
+ * The citations and references without a target that the recipe names for a
+ * PDF that it wrote all the same: "Citation 'FS86'".
+ */
+export function undefinedReferencesOfRecipeRun(output: string[]): string[] {
+  const start = output.findIndex((line) => line.includes(UNDEFINED_START));
+  const end = output.findIndex((line) => line.includes(UNDEFINED_END));
+  return start === -1 || end === -1 ? [] : output.slice(start + 1, end);
+}
+
+/**
  * The errors that TeX reported in a run of the PDF recipe that still wrote
  * its PDF. The recipe decides whether TeX failed: without its report the run
- * has no error. latexmk runs TeX more than one time, so each error is given
- * one time, in the order of the output. A run whose report comes with no
+ * has no error. A run whose report comes with no
  * error of TeX gives the exit code of latexmk.
  *
  * @param   {string[]}  output  The standard output of the recipe, by line
@@ -67,17 +97,6 @@ export function texErrorsOfRecipeRun(output: string[]): string[] {
     return [];
   }
 
-  const errors = new Set<string>();
-  for (const [index, line] of output.entries()) {
-    if (!line.startsWith(ERROR_MARK)) {
-      continue;
-    }
-    const message = line.slice(ERROR_MARK.length).trim();
-    const place = lineOfError(output, index);
-    errors.add(place === undefined ? message : `${message} ${place}`);
-  }
-  if (errors.size === 0) {
-    return [`latexmk ended with the exit code ${exitCode}.`];
-  }
-  return [...errors];
+  const errors = texErrorsOf(output);
+  return errors.length === 0 ? [`latexmk ended with the exit code ${exitCode}.`] : errors;
 }

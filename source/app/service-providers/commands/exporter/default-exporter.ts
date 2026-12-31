@@ -55,5 +55,6 @@ export const plugin: ExporterPlugin = async function (
     stderr: pandocOutput.stderr,
     targetFile: target,
     texErrors: [],
+    undefinedReferences: [],
   };
 };

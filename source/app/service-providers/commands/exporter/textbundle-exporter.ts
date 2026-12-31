@@ -43,6 +43,7 @@ export const plugin: ExporterPlugin = async function (
     stderr: [],
     targetFile: "",
     texErrors: [],
+    undefinedReferences: [],
   };
 
   if (sourceFiles.length > 1) {

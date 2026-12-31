@@ -58,13 +58,32 @@
   errors of TeX from the output of such a run (`texErrorsOfRecipeRun`,
   `exporter/tex-errors.ts`) into `ExporterOutput.texErrors`, each error one
   time. With such errors the export of a document and of a Project opens one
-  error window ("The PDF has TeX errors") with the PDF and each error, and
+  error window ("The PDF has TeX errors", `exporter/pdf-faults.ts`) with the
+  path of the PDF and each error, and
   shows no message of a clean export; a Project names such a profile in the
   one window of a profile that did not export. An export does not read exit
   code 0 of the recipe alone as a PDF without a fault. Proof:
   `test/export-tex-errors.spec.ts`, `test/export-document.spec.ts`,
   `test/project-export.spec.ts`, and with the real recipe
   `e2e/pdf-export.spec.ts`.
+- **An undefined citation or reference is named before the run.** The editor
+  knows it, so an author must not wait for LaTeX to hear of it.
+  `undefinedReferences` (`exporter/undefined-references.ts`) asks the lint for
+  each input, and `WindowProvider.askExportAnyway` names what it finds with
+  "Export anyway" and "Cancel", as the debugger of VS Code asks for a build
+  with errors ("Debug Anyway"). A Project asks one time for all its profiles.
+  When the lint does not run, the log says so and the export goes on.
+- **The recipe of an application run warns.** `compile-pandoc` fails by
+  default when the PDF has an undefined citation or reference, for a check in
+  a terminal or a hosted run. The application sets
+  `PANDOC_UNDEFINED_REFERENCES=warn`: the author gets the PDF, with the key at
+  each such place, and the list between the two marker lines of the recipe.
+  One that the lint did not know opens one window with the path of the PDF.
+- **An export says one thing: the file and its path, or no file.** A recipe
+  that fails wrote no file; the window then has the errors of TeX first and
+  the rest of the output after them. Proof of these three:
+  `test/export-document.spec.ts`, `test/project-export.spec.ts`; of the
+  recipe `tests/test-compile-pandoc.sh` of `pandoc-config`.
 - **One list of export items.** An export item is one thing that an author
   exports with (`exporter/export-items.ts`). It has one engine: a Pandoc
   defaults file, the PDF recipe, a bundle writer (Textbundle, Textpack), or a

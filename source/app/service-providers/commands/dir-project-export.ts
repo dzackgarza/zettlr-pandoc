@@ -36,8 +36,10 @@ import {
   exportItemKind,
   exportItemOfProjectEntry,
 } from "./exporter/export-items";
+import { type PdfFaults, pdfFaults } from "./exporter/pdf-faults";
 import { projectOverride } from "./exporter/resolve-export";
-import type { ExporterOptions } from "./exporter/types";
+import type { ExporterOptions, MinimalFile } from "./exporter/types";
+import { undefinedReferences } from "./exporter/undefined-references";
 import { workspaceWikilinks } from "./exporter/wikilink-map-file";
 import ZettlrCommand from "./zettlr-command";
 
@@ -75,7 +77,7 @@ export interface ProjectExportServices {
   log: LogProvider;
   lrt: LongRunningTaskProvider;
   workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
-  windows: Pick<WindowProvider, "showErrorMessage">;
+  windows: Pick<WindowProvider, "askExportAnyway" | "showErrorMessage">;
 }
 
 /**
@@ -144,21 +146,30 @@ export async function exportProject(app: ProjectExportServices, arg: string): Pr
 
   const items = await app.assets.listExportItems();
 
+  const sourceFiles = existingFilesWithSorting.map((file) => {
+    return { path: file, name: path.basename(file), ext: path.extname(file), textFile: file };
+  });
+  // Each profile exports the same chapters, so the author is asked one time.
+  const known = await undefinedReferences(app.workspaceService, sourceFiles, app.log);
+  if (known.length > 0 && !(await app.windows.askExportAnyway(known))) {
+    return false;
+  }
+
   // One exporter that stops does not stop the other ones. The author gets
   // one message for the whole export.
   const failed: FailedExporter[] = [];
-  const withTexErrors: ExporterWithTexErrors[] = [];
+  const withFaults: ExporterWithFaults[] = [];
   for (const entry of config.profiles) {
     const item = exportItemOfProjectEntry(entry, items);
     const name = item === undefined ? entry : item.id;
     try {
-      const texErrors = await exportWith(app, dir, config, existingFilesWithSorting, item);
-      if (texErrors.length > 0) {
+      const faults = await exportWith(app, dir, config, sourceFiles, item, known);
+      if (faults !== undefined) {
         app.log.warning(
-          `[Project] ${config.title} exported with ${name}, and TeX reported errors`,
-          texErrors,
+          `[Project] ${config.title} exported with ${name}, and the PDF has faults`,
+          faults.list,
         );
-        withTexErrors.push({ name, errors: texErrors });
+        withFaults.push({ name, faults });
       }
     } catch (err: unknown) {
       const cause = err instanceof Error ? err.message : String(err);
@@ -180,28 +191,25 @@ export async function exportProject(app: ProjectExportServices, arg: string): Pr
           ),
       [
         ...failed.map((exporter) => `${exporter.name}\n${exporter.cause}`),
-        ...withTexErrors.map(
+        ...withFaults.map(
           (exporter) =>
-            `${trans("%s: exported with TeX errors", exporter.name)}\n${exporter.errors.join("\n")}`,
+            `${trans("%s: exported with errors", exporter.name)}\n${exporter.faults.list.join("\n")}`,
         ),
       ].join("\n\n"),
     );
     return false;
   }
 
-  if (withTexErrors.length > 0) {
-    // Each profile exported. The recipe wrote a PDF of chapters with a TeX
-    // error: the author gets the errors, and no message that reads as an
-    // export without a fault.
+  if (withFaults.length > 0) {
+    // Each profile exported. The recipe wrote a PDF of chapters with a fault:
+    // the author gets the faults, and no message that reads as an export
+    // without one.
+    const [{ faults }] = withFaults;
     app.windows.showErrorMessage(
-      trans("The PDF has TeX errors"),
-      trans(
-        'TeX reported errors for the Project "%s" with %s. Each profile exported, and a PDF with errors can lack text. A line number is a line of the TeX file that the recipe built.',
-        config.title,
-        withTexErrors.map((exporter) => exporter.name).join(", "),
-      ),
-      withTexErrors
-        .map((exporter) => `${exporter.name}\n${exporter.errors.join("\n")}`)
+      faults.title,
+      `${trans('The Project "%s" is exported to %s.', config.title, dir.path)} ${faults.meaning}`,
+      withFaults
+        .map((exporter) => `${exporter.name}\n${exporter.faults.list.join("\n")}`)
         .join("\n\n"),
     );
     return true;
@@ -228,10 +236,10 @@ interface FailedExporter {
   cause: string;
 }
 
-/** An exporter of a Project that wrote a PDF for which TeX reported errors. */
-interface ExporterWithTexErrors {
+/** An exporter of a Project that wrote a PDF with faults. */
+interface ExporterWithFaults {
   name: string;
-  errors: string[];
+  faults: PdfFaults;
 }
 
 /**
@@ -241,28 +249,30 @@ interface ExporterWithTexErrors {
  * @param   {AppServiceContainer}        app     The ASC
  * @param   {DirDescriptor}              dir     The Project folder
  * @param   {ProjectSettings}            config  The Project settings
- * @param   {string[]}                   files   The files of the Project, in order
+ * @param   {MinimalFile[]}                   sourceFiles The files of the Project, in order
  * @param   {ExportItemEntry|undefined}  item    The item that the entry of the
  *                                               Project names, if one has the name
  *
- * @return  {Promise<string[]>}                  The errors that TeX reported for
- *                                               a PDF that the item still wrote;
- *                                               empty without such an error
+ * @param   {string[]}  known  The undefined references that the author exports with
+ *
+ * @return  {Promise<PdfFaults|undefined>}  The faults of a PDF that the item
+ *                                          still wrote; undefined without one
  */
 async function exportWith(
   app: ProjectExportServices,
   dir: DirDescriptor,
   config: ProjectSettings,
-  files: string[],
+  sourceFiles: MinimalFile[],
   item: ExportItemEntry | undefined,
-): Promise<string[]> {
+  known: string[],
+): Promise<PdfFaults | undefined> {
   if (item === undefined) {
     throw new Error(trans("No profile and no export command has this name."));
   }
   if (item.isInvalid) {
     throw new Error(item.reason);
   }
-  return await exportUsingItem(app, dir, config, files, item);
+  return await exportUsingItem(app, dir, config, sourceFiles, item, known);
 }
 
 /**
@@ -271,20 +281,22 @@ async function exportWith(
  * @param   {AppServiceContainer}  app     The ASC
  * @param   {DirDescriptor}        dir     The directory
  * @param   {ProjectSettings}      config  The project settings
- * @param   {string[]}             files   The files of the Project, in order
+ * @param   {MinimalFile[]}             sourceFiles The files of the Project, in order
  * @param   {ExportItem}           item    The export item
  *
- * @return  {Promise<string[]>}            The errors that TeX reported for the
- *                                         PDF of the export; empty without
- *                                         such an error
+ * @param   {string[]}  known  The undefined references that the author exports with
+ *
+ * @return  {Promise<PdfFaults|undefined>}  The faults of a PDF that the item
+ *                                          still wrote; undefined without one
  */
 async function exportUsingItem(
   app: ProjectExportServices,
   dir: DirDescriptor,
   config: ProjectSettings,
-  files: string[],
+  sourceFiles: MinimalFile[],
   item: ExportItem,
-): Promise<string[]> {
+  known: string[],
+): Promise<PdfFaults | undefined> {
   const isCommand = item.engine.kind === "command";
   const task = app.lrt.registerTask(
     trans('Exporting project "%s"', config.title),
@@ -302,10 +314,6 @@ async function exportUsingItem(
     task.endTask("error", err);
     throw err;
   };
-
-  const sourceFiles = files.map((file) => {
-    return { path: file, name: path.basename(file), ext: path.extname(file), textFile: file };
-  });
 
   const opt: ExporterOptions = {
     item,
@@ -351,23 +359,24 @@ async function exportUsingItem(
   if (targetFile === null) {
     // A command decides what it writes: the export names no file to open.
     task.endTask("success");
-    return [];
+    return undefined;
   }
 
   const kind = exportItemKind(item);
   const readableFormat = kind in PANDOC_WRITERS ? PANDOC_WRITERS[kind] : kind;
+  const faults = pdfFaults(result, known);
   task.update({
     title:
-      result.texErrors.length > 0
-        ? trans('Project "%s" has been exported with TeX errors.', config.title)
-        : trans('Project "%s" has been exported.', config.title),
-    info: trans("Project has been exported to %s.", readableFormat),
+      faults === undefined
+        ? trans('Project "%s" has been exported.', config.title)
+        : trans('Project "%s" has been exported with errors.', config.title),
+    info: trans("%s: %s", readableFormat, targetFile),
     successInteraction: () => {
       openShowingRefusal(app, targetFile);
     },
   });
   task.endTask("success");
-  return result.texErrors;
+  return faults;
 }
 
 /**
