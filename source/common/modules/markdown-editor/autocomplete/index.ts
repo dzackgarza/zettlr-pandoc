@@ -23,7 +23,7 @@ import {
   completeAnyWord,
 } from "@codemirror/autocomplete";
 import { type Extension } from "@codemirror/state";
-import { atSymbols } from "./at-symbols";
+import { citations } from "./citations";
 import { codeBlocks } from "./code-blocks";
 import {
   type CompletionSourceName,
@@ -38,6 +38,7 @@ import { files } from "./files";
 import { headings } from "./headings";
 import { phraseCompletionSource, phraseCompletionsField, phraseCompletionsUpdate } from "./phrases";
 import { proseDictionarySource } from "./prose-dictionary";
+import { references } from "./references";
 import { snippets } from "./snippets";
 import { tags } from "./tags";
 import { texCommandCompletionSource, texVocabularyUpdate } from "./tex";
@@ -159,7 +160,8 @@ export const bufferWordSource: CompletionSource = (ctx) => {
 // NOTE: Headings has to be checked before tags
 export const AUTOCOMPLETE_PROVIDERS: AutocompleteProvider[] = [
   codeBlocks,
-  atSymbols,
+  citations,
+  references,
   files,
   headings,
   tags,
@@ -168,7 +170,8 @@ export const AUTOCOMPLETE_PROVIDERS: AutocompleteProvider[] = [
 ];
 export const AUTOCOMPLETE_SOURCES: CompletionSource[] = [
   autocompleteSourceFor(codeBlocks, 40),
-  autocompleteSourceFor(atSymbols, 40),
+  autocompleteSourceFor(citations, 40),
+  autocompleteSourceFor(references, 40),
   autocompleteSourceFor(files, 40),
   autocompleteSourceFor(headings, 40),
   autocompleteSourceFor(tags, 30),
@@ -208,13 +211,11 @@ export const autocomplete = [
   // Make sure any configuration fields will be inserted into the state so that
   // the plugins can look them up and function correctly. These fields are not
   // required by the main class (MarkdownEditor), hence we do not have to re-
-  // export them here. atSymbols carries both the citation field and the
-  // references field, so each is registered exactly once through its entry.
+  // export them here.
   AUTOCOMPLETE_PROVIDERS.flatMap((provider) => provider.fields),
   phraseCompletionsField,
 ];
 
-export { referencesUpdate } from "./at-symbols";
 // Lastly, also re-export the effects which the main class (MarkdownEditor)
 // requires in order to provide data for these fields.
 export { citekeyUpdate } from "./citations";

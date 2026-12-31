@@ -2,13 +2,13 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        wikilinkStart, tagStart
+ * Contains:        wikilinkStart, tagStart, referenceStart
  * CVM-Role:        Utility
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     Where the author types the target of a wikilink or a tag.
- *                  The client asks for completions there only, and the server
+ * Description:     Where the author types the target of a wikilink, a tag or
+ *                  a cross-reference. The client asks for completions there only, and the server
  *                  completes the text from there.
  *
  * END HEADER
@@ -29,4 +29,13 @@ export function tagStart(lineBefore: string): number | null {
     lineBefore,
   );
   return tag === null || wikilinkStart(lineBefore) !== null ? null : tag.index + 1;
+}
+
+/**
+ * The place after the `@` of the cross-reference that ends the text of a line
+ * before the cursor. An `@` inside a word belongs to an address.
+ */
+export function referenceStart(lineBefore: string): number | null {
+  const reference = /(?<=^|[-[\s(])@[^@\s[\](){}]*$/.exec(lineBefore);
+  return reference === null || wikilinkStart(lineBefore) !== null ? null : reference.index + 1;
 }

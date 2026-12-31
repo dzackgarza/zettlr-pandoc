@@ -31,8 +31,6 @@ const scenes = [
   },
 ];
 
-// Citations precede label entries (the delegation contract); label entries
-// follow in workspace document order.
 const REQUIRED_LABELS = [
   "Ols04",
   "Kod63",

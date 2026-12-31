@@ -18,7 +18,6 @@
  * END HEADER
  */
 
-import type { Completion } from "@codemirror/autocomplete";
 import { type LSPClient, LSPPlugin, Workspace, type WorkspaceFile } from "@codemirror/lsp-client";
 import { ChangeSet, type Text, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
@@ -44,6 +43,7 @@ import { boundedChangesBetween } from "@common/util/text-changes";
 import type { DocumentHeading } from "@dzack/pandoc-editor/util/document-headings";
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import {
+  type CompletionItem,
   type CompletionList,
   type CompletionParams,
   DiagnosticSeverity,
@@ -57,7 +57,7 @@ import {
 } from "vscode-languageserver-protocol";
 import type { EditorDocument } from "../markdown-editor/plugins/editor-document";
 import { type ToCEntry, tocOf } from "../markdown-editor/util/table-of-contents";
-import { completionsOf } from "./completions";
+import { completionsOf, type ServerCompletion } from "./completions";
 import { LanguageServerEnded } from "./language-server-ended";
 
 /** The time without a change after which the server gets the changes, as in the library. */
@@ -312,7 +312,7 @@ export class LanguageDocument {
   }
 
   /** The completions at a place of the text that the document has now. */
-  async completions(position: number): Promise<Completion[]> {
+  async completions(position: number): Promise<ServerCompletion[]> {
     this.sync();
     const { text } = this;
     const list = await this.workspace.client.request<CompletionParams, CompletionList | null>(
@@ -320,6 +320,14 @@ export class LanguageDocument {
       { textDocument: { uri: this.uri }, position: positionAt(text, position) },
     );
     return completionsOf(list, text, position);
+  }
+
+  /** An item of a completion with what the server leaves out of the list. */
+  async resolveCompletion(item: CompletionItem): Promise<CompletionItem> {
+    return await this.workspace.client.request<CompletionItem, CompletionItem>(
+      "completionItem/resolve",
+      item,
+    );
   }
 
   close(): void {

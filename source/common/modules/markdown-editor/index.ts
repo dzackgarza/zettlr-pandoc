@@ -51,11 +51,7 @@ import type { QuickTexCatalogue } from "@dts/common/quicktex";
 import type { EditorCommandName } from "@dts/common/shortcut-names";
 import type { UserSnippet } from "@dts/common/snippets";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
-import {
-  type DocumentLocation,
-  type ReferenceCompletionEntry,
-  type SourceRange,
-} from "@dzack/pandoc-editor/references/types";
+import { type DocumentLocation, type SourceRange } from "@dzack/pandoc-editor/references/types";
 import { darkModeEffect, useDarkModeEditor } from "@dzack/pandoc-editor/theme/dark-mode";
 import { editorThemes } from "@dzack/pandoc-editor/theme/index";
 import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
@@ -71,7 +67,6 @@ import _ from "underscore";
 import {
   citekeyUpdate,
   phraseCompletionsUpdate,
-  referencesUpdate,
   snippetsUpdate,
   texVocabularyUpdate,
 } from "./autocomplete";
@@ -304,7 +299,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     phrases: PhraseDictionaryEntry[];
     texVocabulary: TexCommandVocabulary | null;
     quickTex: QuickTexCatalogue;
-    references: ReferenceCompletionEntry[];
   };
 
   private readonly reviewDiffCompartment: Compartment;
@@ -366,7 +360,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       phrases: [],
       texVocabulary: null,
       quickTex: EMPTY_QUICKTEX,
-      references: [],
     };
     this.reviewDiffCompartment = new Compartment();
 
@@ -729,7 +722,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
         ? []
         : [texVocabularyUpdate.of(this.databaseCache.texVocabulary)]),
       quickTexUpdate.of(this.databaseCache.quickTex),
-      referencesUpdate.of(this.databaseCache.references),
     ];
     this.dispatch({ effects: cachedDatabases });
 
@@ -1163,7 +1155,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   ): void;
   setCompletionDatabase(type: "snippets", database: UserSnippet[]): void;
   setCompletionDatabase(type: "phrases", database: PhraseDictionaryEntry[]): void;
-  setCompletionDatabase(type: "references", database: ReferenceCompletionEntry[]): void;
   setCompletionDatabase(type: string, database: unknown): void {
     if (!Array.isArray(database)) {
       throw new TypeError(`Completion database for ${type} must be an array.`);
@@ -1189,13 +1180,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
         this.databaseCache.phrases = database as PhraseDictionaryEntry[];
         this.dispatch({
           effects: phraseCompletionsUpdate.of(this.databaseCache.phrases),
-        });
-        break;
-      case "references":
-        if (_.isEqual(database, this.databaseCache.references)) return;
-        this.databaseCache.references = database as ReferenceCompletionEntry[];
-        this.dispatch({
-          effects: referencesUpdate.of(this.databaseCache.references),
         });
         break;
     }

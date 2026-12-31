@@ -306,37 +306,6 @@ export interface AppendAndContinuePlan {
 }
 
 /**
- * One typed label entry of the renderer's 'references' completion database,
- * pushed into the editor through setCompletionDatabase('references', …) and
- * consumed by the combined `@` completion surface.
- *
- * Phase 3 contract (issue #1): `projectStatus` is optional and defaults to
- * undefined; completion renders label entries without any status gating.
- *
- * Phase 7 contract (issue #1): the provider side computes `projectStatus`
- * for every entry (annotateCompletionEntries in
- * references/project-reference-status.ts) and attaches `appendPlan`
- * exactly on omitted-from-active-Project entries. Entries stay visible with
- * unchanged label/detail text regardless of status; the status feeds the
- * insertion affordance only (disabled / append-and-continue / export-unit
- * warning).
- */
-export interface ReferenceCompletionEntry {
-  /** The full authored key, e.g. 'thm:main' (colons inside keys preserved) */
-  key: string;
-  family: ReferenceFamily;
-  /** The authored title/caption, or undefined when nothing was authored */
-  title: string | undefined;
-  documentPath: string;
-  sourceKind: ReferenceSourceKind;
-  previewSource: string;
-  /** Optional Project-membership status; undefined until Phase 7 computes it */
-  projectStatus?: ProjectReferenceStatus;
-  /** The append-and-continue plan, present exactly on omitted entries */
-  appendPlan?: AppendAndContinuePlan;
-}
-
-/**
  * The workspace resolution outcome for one key. Duplicates always retain
  * every definition and never select one silently.
  */

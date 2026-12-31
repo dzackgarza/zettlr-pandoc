@@ -5,42 +5,11 @@ import { imageSourceUri } from "@common/util/image-source-uri";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { citationsOf } from "@common/util/rendered-citations";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
+import { referenceExcerpt } from "@dzack/pandoc-editor/references/reference-excerpt";
 import type { ReferenceDefinition } from "@dzack/pandoc-editor/references/types";
 import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
-
-type PreviewSource = Pick<
-  ReferenceDefinition,
-  "family" | "sourceKind" | "previewSource" | "documentPath"
->;
-
-/** The authored content of a reference target, without its label syntax. */
-export function referencePreviewMarkdown(definition: PreviewSource): string {
-  const lines = definition.previewSource.split("\n");
-
-  if (definition.sourceKind === "theorem-div") {
-    const last = lines[lines.length - 1].trim().startsWith(":::") ? -1 : undefined;
-    return lines.slice(1, last).join("\n").trim();
-  }
-
-  if (definition.family === "lst") {
-    const last = lines[lines.length - 1].trim().startsWith("```") ? -1 : undefined;
-    return lines.slice(1, last).join("\n").trim();
-  }
-
-  if (definition.family === "tbl") {
-    return definition.previewSource.replace(/\s*\{#tbl[:-][^}]+\}\s*$/u, "").trim();
-  }
-
-  const line = lines.join("\n");
-  const brace = line.lastIndexOf("{");
-  const clean = brace === -1 ? line : line.slice(0, brace);
-  return clean
-    .replace(/^#+\s*/, "")
-    .replace(/^:\s*/, "")
-    .trim();
-}
 
 /**
  * Render the same bounded Markdown excerpt used by reference hovers. Its
@@ -49,19 +18,33 @@ export function referencePreviewMarkdown(definition: PreviewSource): string {
  */
 export function renderReferencePreview(
   target: HTMLElement,
-  definition: PreviewSource,
+  definition: Pick<ReferenceDefinition, "family" | "sourceKind" | "previewSource" | "documentPath">,
   zknLinkFormat: "link|title" | "title|link",
 ): void {
-  const source = referencePreviewMarkdown(definition);
+  renderReferenceExcerpt(
+    target,
+    referenceExcerpt(definition),
+    definition.documentPath,
+    zknLinkFormat,
+  );
+}
+
+/** The same for an excerpt that is read already. */
+export function renderReferenceExcerpt(
+  target: HTMLElement,
+  source: string,
+  documentPath: string,
+  zknLinkFormat: "link|title" | "title|link",
+): void {
   target.textContent = source;
-  documentCitationDatabase(definition.documentPath)
+  documentCitationDatabase(documentPath)
     .then(
       async (library) =>
         await md2html(source, {
           zknLinkFormat,
           onCitation: citationsOf(library),
           mathToHTML: mathJaxToHTML,
-          onImageSrc: (src) => imageSourceUri(src, pathDirname(definition.documentPath)),
+          onImageSrc: (src) => imageSourceUri(src, pathDirname(documentPath)),
         }),
     )
     .then(

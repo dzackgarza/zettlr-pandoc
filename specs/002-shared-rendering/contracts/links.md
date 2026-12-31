@@ -564,14 +564,14 @@ Opening the PDF (CMD/open-attachment.ts):
 
 ### 8.11 Completion of a label
 
-- The list opens while the author types after `@`: at the start of a line only while the caret is directly behind the `@`, or after a space, `[`, `(` or `-` (M/autocomplete/citations.ts:132-151). It has the citations of the library, then the labels of the workspace (M/autocomplete/at-symbols.ts:277-313).
-- An option has an icon, the key, the detail, and the column `[Ref]` (M/autocomplete/completion-presentation.ts:215-240). The detail is the name of the family, " — " and the title, or the name alone without a title (M/autocomplete/at-symbols.ts:160-164).
-- The typed text selects an option if the key or the detail contains it, without regard to case (M/autocomplete/at-symbols.ts:303-310).
-- The panel beside the selected option has the detail, then the excerpt of the definition as in section 8.5, item 4, then the button "Pandoc quick reference…" (M/autocomplete/at-symbols.ts:113-147). The excerpt that cannot be rendered: section 8.5.
-- The choice puts the key in place of the typed text. It adds no bracket (M/autocomplete/at-symbols.ts:171-179).
+- The list opens while the author types after `@`: at the start of a line, or after a space, `[`, `(` or `-` (M/autocomplete/citations.ts:132-151). It has the citations of the library, then the labels of the workspace (M/autocomplete/references.ts).
+- An option has an icon, the key, the detail, and the column `[Ref]` (M/autocomplete/completion-presentation.ts:215-240). The detail is the name of the family, " — " and the title, or the name alone without a title (M/autocomplete/references.ts).
+- The typed text selects an option if the key has its letters in that order, without regard to case (CodeMirror filters the list).
+- The panel beside the selected option has the detail, then the excerpt of the definition as in section 8.5, item 4, then the button "Pandoc quick reference…" (M/autocomplete/references.ts). The excerpt that cannot be rendered: section 8.5.
+- The choice puts the key in place of the typed text. It adds no bracket (M/autocomplete/references.ts).
 - Words of the document can stand in the same list, with the column `[Buffer]`.
 - Keys: Tab accepts if `editor.autocompleteWithTab` is on, Enter if `editor.autocompleteWithEnter` is on; the shortcuts `autocomplete-invoke` and `autocomplete-accept` open the list and accept (M/keymaps/default.ts:187-214, 403-404).
-- A label of another Project shows and cannot be inserted. The insertion of a label whose file the active Project does not list adds that file to the Project and says so in a toast (M/autocomplete/at-symbols.ts:187-262).
+- A label of another Project shows and cannot be inserted. The insertion of a label whose file the active Project does not list adds that file to the Project and says so in a toast (M/autocomplete/references.ts).
 - Tests: test/editor-reference-completion.spec.ts, test/editor-reference-completion-help.spec.ts, test/editor-reference-completion-project-status.spec.ts, test/completion-presentation.spec.ts, e2e/reference-completion.spec.ts:213, 225, 238, 259.
 
 ## 9. Reference definitions and their badges

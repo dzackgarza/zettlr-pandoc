@@ -136,10 +136,7 @@ export const citations: AutocompletePlugin = {
     // but with a prefix). Also, the citekey can be prefixed with a -.
     const { text, from } = ctx.state.doc.lineAt(ctx.pos);
     const textBefore = text.slice(0, ctx.pos - from);
-    if (text.startsWith("@") && ctx.pos - from === 1) {
-      // The line starts with an @ and the cursor is directly behind it
-      return ctx.pos;
-    } else if (/(?<=[-[\s(])@[^[\]]*$/.test(textBefore)) {
+    if (/(?<=^|[-[\s(])@[^[\]]*$/.test(textBefore)) {
       // The text immediately before the cursor matches a valid citation
       return from + textBefore.lastIndexOf("@") + 1;
     } else {

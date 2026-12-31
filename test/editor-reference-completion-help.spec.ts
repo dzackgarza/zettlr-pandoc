@@ -7,61 +7,32 @@
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     Locks the US-06 "help from reference completion" entry
- *                  point: every typed label option on the combined @ surface
- *                  carries an info panel whose quick-help link dispatches
- *                  openPandocQuickHelpEffect on the inviting editor view
- *                  (the same signal the MarkdownEditor re-emits for App.vue
- *                  to mount PandocQuickHelp). Citation options stay
- *                  byte-identical to the citation provider and never gain
- *                  the panel — the locked completion differential
- *                  (test/editor-reference-completion.spec.ts) already pins
- *                  that; this spec proves the affordance half.
+ * Description:     The panel beside a label of the completion list shows the
+ *                  excerpt of its definition, and a link that opens the quick
+ *                  reference of Pandoc in the window of the editor.
  *
  * END HEADER
  */
 
 import "./provision-renderer-window-seams";
 import { type Completion, CompletionContext } from "@codemirror/autocomplete";
-import { forceParsing } from "@codemirror/language";
 import { EditorState, type StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { type ReferenceCompletionEntry } from "@dzack/pandoc-editor/references/types";
+import { referenceExcerpt } from "@dzack/pandoc-editor/references/reference-excerpt";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
-import {
-  atSymbols,
-  referencesUpdate,
-} from "source/common/modules/markdown-editor/autocomplete/at-symbols";
-import { citekeyUpdate } from "source/common/modules/markdown-editor/autocomplete/citations";
+import { references } from "source/common/modules/markdown-editor/autocomplete/references";
 import { openPandocQuickHelpEffect } from "source/common/modules/markdown-editor/plugins/pandoc-quick-help-effect";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
+import { AnsweredReferences } from "./document-references-seam";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const THEOREMS_PATH = path.join(FIXTURE_ROOT, "ProjectA", "Theorems.md");
 
-/** The Theorems.md definitions as typed 'references' database entries. */
-function referenceEntries(): ReferenceCompletionEntry[] {
-  const snapshot = extractReferences(THEOREMS_PATH, readFileSync(THEOREMS_PATH, "utf-8"));
-  return snapshot.definitions.map((definition) => ({
-    key: definition.key,
-    family: definition.family,
-    title: definition.title,
-    documentPath: definition.documentPath,
-    sourceKind: definition.sourceKind,
-    previewSource: definition.previewSource,
-  }));
-}
-
-const CITATION_DB = [
-  {
-    citekey: "Ols04",
-    displayText: "Olsson — Semistable degenerations and period spaces for polarized K3 surfaces",
-  },
-];
+const THEOREMS = extractReferences(THEOREMS_PATH, readFileSync(THEOREMS_PATH, "utf-8"));
 
 describe("Completion help link (review A2)", function () {
   const views: EditorView[] = [];
@@ -76,7 +47,7 @@ describe("Completion help link (review A2)", function () {
     document.body.replaceChildren();
   });
 
-  function createCompletionScene(): { view: EditorView; options: Completion[] } {
+  async function labelOptions(): Promise<Completion[]> {
     const doc = "See @";
     const state = EditorState.create({
       doc,
@@ -84,7 +55,7 @@ describe("Completion help link (review A2)", function () {
       extensions: [
         markdownParser(),
         configField,
-        atSymbols.fields ?? [],
+        new AnsweredReferences([THEOREMS]).requests(THEOREMS_PATH, () => view.state.doc),
         EditorView.updateListener.of((update) => {
           for (const transaction of update.transactions) {
             for (const effect of transaction.effects) {
@@ -98,69 +69,34 @@ describe("Completion help link (review A2)", function () {
     });
     const view = new EditorView({ state, parent: document.body });
     views.push(view);
-    assert.ok(
-      forceParsing(view, doc.length, 5000),
-      "the syntax tree must be fully parsed before asserting",
-    );
-    view.dispatch({ effects: citekeyUpdate.of(CITATION_DB) });
-    view.dispatch({ effects: referencesUpdate.of(referenceEntries()) });
-
-    // The production autocomplete source constructs the context WITH the
-    // view (autocomplete/index.ts override), so entries() sees ctx.view.
+    // The editor gives the context its view.
     const ctx = new CompletionContext(view.state, doc.length, false, view);
-    const applies = atSymbols.applies(ctx);
-    assert.notStrictEqual(applies, false, "the citation context must trigger the combined surface");
-    return { view, options: atSymbols.entries(ctx, "") };
+    return await references.entries(ctx, "");
   }
 
-  function labelOptions(options: Completion[]): Completion[] {
-    return options.filter((option) => "referenceAffordance" in option);
+  async function panelOf(label: Completion): Promise<HTMLElement> {
+    assert.ok(typeof label.info === "function", `${label.label} has an info panel`);
+    const info = await label.info(label);
+    assert.ok(info instanceof HTMLElement, "the info panel must be a DOM element");
+    return info;
   }
 
-  it("every label option carries the quick-help info panel; citation options never do", function () {
-    const { options } = createCompletionScene();
-    const labels = labelOptions(options);
-    const citations = options.filter((option) => !("referenceAffordance" in option));
-    assert.ok(
-      labels.length >= 10,
-      `the fixture must feed a representative label set (got ${labels.length})`,
-    );
-    assert.ok(citations.length >= 1, "the citation database must contribute options");
-
-    for (const label of labels) {
-      assert.strictEqual(
-        typeof label.info,
-        "function",
-        `label option ${String(label.label)} must carry the info panel with the quick-help link`,
-      );
-    }
-    for (const citation of citations) {
-      // The citation provider authors plain display-text info strings; the
-      // injected help panel is function-shaped. Byte-identity of the whole
-      // citation option list is locked by the completion differential.
-      assert.strictEqual(
-        typeof citation.info,
-        "string",
-        "citation options keep the citation provider's own display-text info (no injected panel)",
-      );
+  it("shows the type, the title and the excerpt of each label", async function () {
+    const labels = await labelOptions();
+    assert.strictEqual(labels.length, THEOREMS.definitions.length);
+    for (const [index, label] of labels.entries()) {
+      const panel = await panelOf(label);
+      assert.strictEqual(panel.firstElementChild?.textContent, label.detail);
+      // The panel shows at once, and the excerpt comes with the next answer.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const shown = panel.querySelector("[data-reference-excerpt]")?.textContent ?? "";
+      assert.ok(shown.startsWith(referenceExcerpt(THEOREMS.definitions[index])), shown);
     }
   });
 
   it("the info panel links to the Pandoc quick reference and the link dispatches the open-help effect", async function () {
-    const { options } = createCompletionScene();
-    const label = labelOptions(options)[0];
-    assert.notStrictEqual(label, undefined, "a label option must exist");
-    assert.strictEqual(
-      typeof label.info,
-      "function",
-      "the label option must carry an info function",
-    );
-
-    const info = await (
-      label.info as (completion: Completion) => Node | { dom: Node } | Promise<Node | { dom: Node }>
-    )(label);
-    const dom = info instanceof Node ? info : info.dom;
-    assert.ok(dom instanceof HTMLElement, "the info panel must be a DOM element");
+    const [label] = await labelOptions();
+    const dom = await panelOf(label);
 
     const link = dom.querySelector<HTMLElement>("[data-open-help]");
     assert.ok(link !== null, "the info panel must expose the quick-help link as [data-open-help]");

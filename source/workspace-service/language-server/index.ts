@@ -51,13 +51,14 @@ import { DocumentLinks } from "./document-links";
 import { DocumentReferencesAnswers } from "./document-references";
 import type { DocumentTexts } from "./document-texts";
 import { linkCompletion } from "./link-completion";
+import { referenceCompletion, resolveReferenceCompletion } from "./reference-completion";
 import { misspellings } from "./spelling";
 import { tagCompletion } from "./tag-completion";
 import type { TextDocument } from "./text-document";
 
 const CAPABILITIES: InitializeResult = {
   capabilities: {
-    completionProvider: { triggerCharacters: ["[", "#"] },
+    completionProvider: { triggerCharacters: ["[", "#", "@"], resolveProvider: true },
     textDocumentSync: { openClose: true, change: TextDocumentSyncKind.Incremental },
     documentLinkProvider: {},
     documentSymbolProvider: true,
@@ -72,7 +73,10 @@ interface LanguageServerSources {
   config: Pick<ServiceConfig, "get" | "on">;
   links: Pick<WorkspaceLinks, "resolve" | "onNamesChanged" | "linkTargets">;
   tags: Pick<WorkspaceTags, "tags" | "coloredTag">;
-  references: Pick<WorkspaceReferences, "shownBy" | "onChanged" | "definitionOf" | "projectStatus">;
+  references: Pick<
+    WorkspaceReferences,
+    "shownBy" | "onChanged" | "definitionOf" | "projectStatus" | "snapshots" | "insertionAffordance"
+  >;
   citations: Pick<CitationReadings, "known" | "read">;
   dictionaries: Pick<Dictionaries, "check">;
 }
@@ -184,9 +188,14 @@ export class LanguageServer {
       const document = await documents.get(filePath);
       return (
         linkCompletion(document, position, links, config.get("zkn")) ??
-        tagCompletion(document, position, tags)
+        tagCompletion(document, position, tags) ??
+        referenceCompletion(document, position, references, filePath)
       );
     });
+    // The items of the labels are the only ones with something to resolve.
+    connection.onCompletionResolve((item) =>
+      item.data === undefined ? item : resolveReferenceCompletion(item, references),
+    );
     connection.listen();
   }
 

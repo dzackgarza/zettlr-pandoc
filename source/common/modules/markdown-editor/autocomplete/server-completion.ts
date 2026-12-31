@@ -14,10 +14,11 @@
  * END HEADER
  */
 
-import type { Completion } from "@codemirror/autocomplete";
+import type { Completion, CompletionContext } from "@codemirror/autocomplete";
+import type { ServerCompletion } from "@common/modules/language-client/completions";
 import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
 import { reportError } from "@common/util/error-reporting";
-import { languageDocument } from "../plugins/language-document";
+import { type EditorRequests, languageDocument } from "../plugins/language-document";
 import type { AutocompletePlugin } from ".";
 import type { CompletionSourceName } from "./completion-presentation";
 
@@ -25,11 +26,17 @@ import type { CompletionSourceName } from "./completion-presentation";
  * @param   {CompletionSourceName}  source    The name of the entries in the list
  * @param   {Function}              startOf   Where the text to complete starts in a line before the cursor
  * @param   {RegExp}                validFor  The texts for which the answer has every entry
+ * @param   {Function}              present   Gives an entry more than its item says
  */
 export function serverCompletion(
   source: CompletionSourceName,
   startOf: (lineBefore: string) => number | null,
   validFor: RegExp,
+  present: (
+    option: ServerCompletion,
+    ctx: CompletionContext,
+    document: EditorRequests,
+  ) => Completion = (option) => option,
 ): AutocompletePlugin<Promise<Completion[]>> {
   return {
     source,
@@ -40,7 +47,9 @@ export function serverCompletion(
     },
     async entries(ctx) {
       try {
-        return (await ctx.state.facet(languageDocument)()?.completions(ctx.pos)) ?? [];
+        const document = ctx.state.facet(languageDocument)();
+        const options = (await document?.completions(ctx.pos)) ?? [];
+        return document === null ? [] : options.map((option) => present(option, ctx, document));
       } catch (error) {
         // The author's next letter asks the next server.
         if (!(error instanceof LanguageServerEnded)) {

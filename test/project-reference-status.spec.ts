@@ -9,8 +9,7 @@
  * Description:     Locks the pure Project-membership computation of
  *                  references/project-reference-status.ts: the
  *                  per-definition status relative to the active document and
- *                  the visible Project roots, the completion-database
- *                  annotation, the fixed status -> insertion-affordance
+ *                  the visible Project roots, the fixed status -> insertion-affordance
  *                  decision table, the append-and-continue plans (including
  *                  the both-omitted source+target case), the pure
  *                  ProjectSettings application consumed by the existing
@@ -27,22 +26,15 @@
  */
 
 import { applyAppendPlan } from "@common/pandoc-util/apply-append-plan";
-import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import {
-  annotateCompletionEntries,
   appendToastMessage,
   completionAffordanceFor,
   computeAppendAndContinuePlan,
   computeProjectReferenceStatus,
   projectStatusDisplayName,
 } from "@dzack/pandoc-editor/references/project-reference-status";
-import type {
-  AppendAndContinuePlan,
-  ProjectRootSpec,
-  ReferenceCompletionEntry,
-} from "@dzack/pandoc-editor/references/types";
+import type { AppendAndContinuePlan, ProjectRootSpec } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
-import { readFileSync } from "fs";
 import path from "path";
 import type { ProjectSettings } from "source/types/common/fsal";
 
@@ -62,19 +54,6 @@ function projectARoot(files: string[]): ProjectRootSpec {
 }
 
 const PROJECT_B_ROOT: ProjectRootSpec = { rootPath: PROJECT_B, files: ["Other_Paper.md"] };
-
-/** Every definition of one fixture file as a raw completion entry. */
-function entriesOf(documentPath: string): ReferenceCompletionEntry[] {
-  const snapshot = extractReferences(documentPath, readFileSync(documentPath, "utf-8"));
-  return snapshot.definitions.map((definition) => ({
-    key: definition.key,
-    family: definition.family,
-    title: definition.title,
-    documentPath: definition.documentPath,
-    sourceKind: definition.sourceKind,
-    previewSource: definition.previewSource,
-  }));
-}
 
 describe("Project reference status computation (issue #1 Phase 7)", function () {
   describe("computeProjectReferenceStatus", function () {
@@ -202,64 +181,6 @@ describe("Project reference status computation (issue #1 Phase 7)", function () 
     });
   });
 
-  describe("annotateCompletionEntries", function () {
-    it("computes the status of every real fixture definition (included active document)", function () {
-      // Active: Theorems.md (listed). ProjectA lists Theorems + Coble only.
-      const roots = [projectARoot(["Theorems.md", "Coble_Lattice_Table.md"]), PROJECT_B_ROOT];
-      const raw = [THEOREMS, COBLE, HALPHEN, STANDALONE, OTHER_PAPER].flatMap(entriesOf);
-      assert.ok(
-        raw.length >= 10,
-        "the fixture workspace must provide a representative definition set",
-      );
-
-      const expectedByPath: Record<string, string> = {
-        [THEOREMS]: "same-file",
-        [COBLE]: "in-active-project",
-        [HALPHEN]: "omitted-from-active-project",
-        [STANDALONE]: "standalone",
-        [OTHER_PAPER]: "another-project",
-      };
-
-      const annotated = annotateCompletionEntries(raw, THEOREMS, roots);
-      assert.deepStrictEqual(
-        annotated.map((entry) => [entry.key, entry.projectStatus]),
-        raw.map((entry) => [entry.key, expectedByPath[entry.documentPath]]),
-      );
-
-      // The input entries are data, not a scratchpad: no mutation.
-      assert.ok(raw.every((entry) => entry.projectStatus === undefined));
-    });
-
-    it("attaches the append plan exactly on omitted entries (omitted active document)", function () {
-      // Active: Halphen_Surfaces.md, itself omitted; only Theorems.md is
-      // listed. Coble entries are omitted AND appendable: the plan appends
-      // the omitted SOURCE first, then the target.
-      const roots = [projectARoot(["Theorems.md"]), PROJECT_B_ROOT];
-      const raw = [THEOREMS, COBLE, STANDALONE, OTHER_PAPER].flatMap(entriesOf);
-
-      const annotated = annotateCompletionEntries(raw, HALPHEN, roots);
-      const expectedPlan: AppendAndContinuePlan = {
-        rootPath: PROJECT_A,
-        appendFiles: ["Halphen_Surfaces.md", "Coble_Lattice_Table.md"],
-      };
-
-      assert.deepStrictEqual(
-        annotated.map((entry) => [entry.key, entry.projectStatus, entry.appendPlan]),
-        raw.map((entry) => [
-          entry.key,
-          entry.documentPath === COBLE
-            ? "omitted-from-active-project"
-            : entry.documentPath === THEOREMS
-              ? "in-active-project"
-              : entry.documentPath === OTHER_PAPER
-                ? "another-project"
-                : "standalone",
-          entry.documentPath === COBLE ? expectedPlan : undefined,
-        ]),
-      );
-    });
-  });
-
   describe("computeAppendAndContinuePlan", function () {
     const roots = [projectARoot(["Theorems.md"]), PROJECT_B_ROOT];
 
@@ -369,14 +290,15 @@ describe("Project reference status computation (issue #1 Phase 7)", function () 
       appendFiles: ["Coble_Lattice_Table.md"],
     };
 
-    it("inserts plainly for undefined, same-file, and in-active-project statuses", function () {
-      assert.deepStrictEqual(completionAffordanceFor(undefined), { kind: "insert" });
-      assert.deepStrictEqual(completionAffordanceFor("same-file"), { kind: "insert" });
-      assert.deepStrictEqual(completionAffordanceFor("in-active-project"), { kind: "insert" });
+    it("inserts plainly for same-file and in-active-project statuses", function () {
+      assert.deepStrictEqual(completionAffordanceFor("same-file", null), { kind: "insert" });
+      assert.deepStrictEqual(completionAffordanceFor("in-active-project", null), {
+        kind: "insert",
+      });
     });
 
     it("disables insertion for another-project entries", function () {
-      assert.deepStrictEqual(completionAffordanceFor("another-project"), {
+      assert.deepStrictEqual(completionAffordanceFor("another-project", null), {
         kind: "disabled-another-project",
       });
     });
@@ -389,13 +311,13 @@ describe("Project reference status computation (issue #1 Phase 7)", function () 
     });
 
     it("inserts plainly for omitted entries carrying no mechanical append plan", function () {
-      assert.deepStrictEqual(completionAffordanceFor("omitted-from-active-project"), {
+      assert.deepStrictEqual(completionAffordanceFor("omitted-from-active-project", null), {
         kind: "insert",
       });
     });
 
     it("warns about the export unit for standalone entries", function () {
-      assert.deepStrictEqual(completionAffordanceFor("standalone"), {
+      assert.deepStrictEqual(completionAffordanceFor("standalone", null), {
         kind: "insert-with-export-warning",
       });
     });

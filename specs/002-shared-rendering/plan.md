@@ -193,7 +193,7 @@ Each entry gives a capability that a task uses, and what provides it. The prereq
 | T040 | The reference data field that the rename offer reads (ME/plugins/reference-key-edit-prompt.ts:41) | T012 |
 | T045 | The context of a document: references, bibliographies | T010, T034 |
 | T045 | `wikilink-target`, `wikilink-resolution` and the TikZ source blocks, which the Flowmark context and the TikZ findings import (`source/app/util/flowmark-lint-context.ts:10-11`, `tikz-compiler-findings.ts:1`) | T004 |
-| T066 | `renderReferencePreview`, which the panel of a label calls (ME/autocomplete/at-symbols.ts:129) | T036 |
+| T066 | `renderReferencePreview`, which the panel of a label calls (ME/autocomplete/references.ts) | T036 |
 | T053 | `editorMenuAccelerator`, which the items of **Transform** import (ME/context-menu/transform-items.ts), with `cmShortcutToElectron` below it | Same task |
 | T053 | `getCustomShortcut`, which `editorMenuAccelerator` calls (ME/context-menu/menu-accelerator.ts:45), and `EditorShortcutName` | T066 |
 | T066 | The user shortcuts in the settings of the package | T007 |

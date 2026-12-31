@@ -165,9 +165,9 @@ export interface MarkdownEditorOptions {
 | citations.onChanged | ME/renderers/render-citations.ts:59 |
 | documents.references | ME/plugins/workspace-references-field.ts:55, :75; feed ME/index.ts:1142 |
 | documents.wikilinks | ME/plugins/wikilink-resolutions-field.ts:22, :24; feed ME/index.ts:1167 |
-| documents.labels | ME/autocomplete/at-symbols.ts:71, :73; feed ME/index.ts:1112, :1150. `ReferenceLabel` is `ReferenceCompletionEntry` without the two fields on the Project (Z/source/types/common/references.ts:322-334). |
+| documents.labels | ME/autocomplete/references.ts; the answer of the language server to `textDocument/completion` (Z/source/workspace-service/language-server/reference-completion.ts). `ReferenceLabel` is an item without `data`, which holds the fields on the Project. |
 | completion.citations | ME/autocomplete/citations.ts:153: the options before the labels in the list for `@`. Cards return an empty list. |
-| completion.label | ME/autocomplete/at-symbols.ts:236-262 (insertion by the status of the Project), :131-146 (button of the panel). On a card each label is insertable, `inserted` does nothing, and the panel has no action (FR-022). |
+| completion.label | ME/autocomplete/references.ts (insertion by the status of the Project), :131-146 (button of the panel). On a card each label is insertable, `inserted` does nothing, and the panel has no action (FR-022). |
 | completion.sources | ME/autocomplete/index.ts:154-168 without the source for `@`. Cards return an empty list. |
 | references.open | ME/util/reference-navigation.ts:335-347 |
 | references.showUses | ME/renderers/render-reference-definitions.ts:263; ME/index.ts:459 |

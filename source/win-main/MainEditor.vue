@@ -167,14 +167,7 @@ import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import type { ReferenceRenameRejection } from "@dzack/pandoc-editor/references/compute-reference-edits";
-import { annotateCompletionEntries } from "@dzack/pandoc-editor/references/project-reference-status";
-import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
-import type {
-  DocumentLocation,
-  ProjectRootSpec,
-  ReferenceCompletionEntry,
-  SourceRange,
-} from "@dzack/pandoc-editor/references/types";
+import type { DocumentLocation, SourceRange } from "@dzack/pandoc-editor/references/types";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { renderingConfiguration } from "@dzack/pandoc-editor/settings";
 import { tikzBlockHasContiguousSource } from "@dzack/pandoc-editor/tikz/source-block";
@@ -213,7 +206,6 @@ import InlineCollaborationControls, {
   type CollaborationBlock,
 } from "./editor-collaboration/InlineCollaborationControls.vue";
 import { resolveReattachSelection } from "./util/annotation-reattach-selection";
-import { invokeReferenceProviderRecoverably } from "./util/recoverable-reference-errors";
 import surfaceDocumentLoadError from "./util/surface-document-load-error";
 
 const ipcRenderer = window.ipc;
@@ -261,7 +253,6 @@ interface PaneDocument {
   descriptor: MDFileDescriptor | CodeFileDescriptor | undefined;
   /** The configuration of the window that the editor has. */
   configuration: EditorWindowConfiguration;
-  latestReferenceRequestId: number;
 }
 
 /** The documents of the pane, by path. */
@@ -526,21 +517,6 @@ const stopCiteprocUpdates = onCitationDataChange(() => {
     });
 });
 
-// Combined @-completion label feed (issue #1). Mirrors the citation-keys
-// feed above: whenever main broadcasts changed workspace references, fetch
-// the snapshot and push the typed 'references' completion database.
-// updateReferenceEntries() itself routes provider failures through the
-// recoverable-error boundary (closable toast, typed outcome); this catch
-// only guards against unexpected renderer-side faults.
-const stopReferenceUpdates = ipcRenderer.on("references", (_event) => {
-  if (shownDocument.value === null) {
-    return;
-  }
-  updateReferenceEntries(shownDocument.value).catch((e) => {
-    reportError("Could not update workspace reference entries", e);
-  });
-});
-
 /**
  * Whether a save is for the document of this editor. The editor that holds
  * the focus saves. When no editor of the window holds it (the focus is on a
@@ -687,7 +663,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   for (const stop of [
     stopCiteprocUpdates,
-    stopReferenceUpdates,
     stopShortcuts,
     stopDocumentUpdates,
     stopReloads,
@@ -1164,7 +1139,6 @@ function openDocument(path: string, view: EditorView): PaneDocument {
     loading: null,
     descriptor: undefined,
     configuration,
-    latestReferenceRequestId: 0,
   };
   documents.set(path, document);
   listenToEditor(document);
@@ -1354,7 +1328,6 @@ async function loadDocument(document: PaneDocument): Promise<void> {
   highlightSearchResults(document);
   await updateDescriptor(document);
   editor.projectInfo = projectInfoOf(path);
-  await updateReferenceEntries(document);
 
   // Pull this document's collaboration session: a no-op if another pane
   // already cached it, a single IPC read if this is the first pane to ask.
@@ -1408,9 +1381,6 @@ function refreshShownDocument(document: PaneDocument): void {
   highlightSearchResults(document);
   refreshWorkspaceState(document);
   document.editor.syncCitationData();
-  updateReferenceEntries(document).catch((err) =>
-    reportError("Could not update workspace reference entries", err),
-  );
 
   if (document.descriptor?.type === "file") {
     documentCitationDatabase(document.path)
@@ -1603,61 +1573,6 @@ async function updateCitationKeys(
   });
 
   document.editor.setCompletionDatabase("citations", items);
-}
-
-/**
- * Fetches the merged workspace reference state, selects the current file's
- * snapshot, and pushes its definitions as the typed 'references' completion
- * database (issue #1 Phase 3).
- */
-/**
- * Every Project root visible in the workspace, projected to the pure
- * ProjectRootSpec shape the reference-status computation consumes (issue #1
- * Phase 7): a DirDescriptor with non-null settings.project maps to its
- * absolute path plus the ordered project-relative ProjectSettings.files list.
- */
-function collectProjectRoots(): ProjectRootSpec[] {
-  return workspaceStore.projectDirectories.map((directory) => ({
-    rootPath: directory.path,
-    files: [...directory.settings.project.files],
-  }));
-}
-
-async function updateReferenceEntries(document: PaneDocument): Promise<void> {
-  const requestId = ++document.latestReferenceRequestId;
-  // Routed through the recoverable-error boundary (issue #1 Phase 8): a
-  // failed fetch surfaces one closable toast and the editor keeps its last
-  // known reference state — never a fabricated fallback, never an
-  // uncloseable overlay.
-  const outcome = await invokeReferenceProviderRecoverably(
-    async (channel, message) => await ipcRenderer.invoke(channel, message),
-    { command: "get-snapshot" },
-    trans("Loading workspace references"),
-  );
-  if (outcome.status === "failed" || requestId !== document.latestReferenceRequestId) {
-    return;
-  }
-  const state = outcome.value;
-
-  // The provider serves the whole merged workspace state; the completion
-  // database for this editor is fed from EVERY document's definitions,
-  // annotated with their Project-membership status relative to this editor's
-  // document and the visible Project roots (issue #1 Phase 7).
-  const projectRoots = collectProjectRoots();
-
-  const rawEntries: ReferenceCompletionEntry[] = state.snapshots
-    .flatMap((candidate) => candidate.definitions)
-    .map((definition) => ({
-      key: definition.key,
-      family: definition.family,
-      title: definition.title,
-      documentPath: definition.documentPath,
-      sourceKind: definition.sourceKind,
-      previewSource: definition.previewSource,
-    }));
-  const entries = annotateCompletionEntries(rawEntries, document.path, projectRoots);
-
-  document.editor.setCompletionDatabase("references", entries);
 }
 
 /**

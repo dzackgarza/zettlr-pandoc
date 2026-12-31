@@ -18,7 +18,12 @@
  */
 
 import type { ShownReferences } from "@common/language-server/document-references";
-import { computeProjectReferenceStatus } from "@dzack/pandoc-editor/references/project-reference-status";
+import {
+  type CompletionInsertionAffordance,
+  completionAffordanceFor,
+  computeAppendAndContinuePlan,
+  computeProjectReferenceStatus,
+} from "@dzack/pandoc-editor/references/project-reference-status";
 import {
   documentNumbers,
   familyOrdinals,
@@ -183,6 +188,14 @@ export class ReferenceTable {
 
   projectStatus(definitionPath: string, activePath: string): ProjectReferenceStatus {
     return computeProjectReferenceStatus(definitionPath, activePath, [...this.roots.values()]);
+  }
+
+  /** What the insertion of a label of one document into another one does. */
+  insertionAffordance(definitionPath: string, activePath: string): CompletionInsertionAffordance {
+    return completionAffordanceFor(
+      this.projectStatus(definitionPath, activePath),
+      computeAppendAndContinuePlan(definitionPath, activePath, [...this.roots.values()]),
+    );
   }
 
   /** What an editor shows of the references of a text. */

@@ -2,10 +2,10 @@
  * Mounts the production combined `@` completion surface for isolated visual
  * capture (issue #1, ledger C4). Follows the
  * editor-reference-chips-visual-entry.ts pattern: a REAL EditorView carries
- * the PRODUCTION autocomplete extension array (autocomplete/index.ts with
- * atSymbols in the citations slot), the citation and references databases
- * are fed through their production effects, and startCompletion() opens the
- * real tooltip DOM — nothing is mocked or re-implemented.
+ * the PRODUCTION autocomplete extension array (autocomplete/index.ts ),
+ * the citation database is fed through its production effect, the labels are
+ * the answer of the language server's own completion, and startCompletion()
+ * opens the real tooltip DOM.
  *
  * The capture driver (reference-completion-visual-capture.mjs) uses the
  * exposed completionProbe* helpers to select specific options (for the
@@ -26,20 +26,14 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { defaultDark, defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
-import {
-  autocomplete,
-  citekeyUpdate,
-  referencesUpdate,
-} from "source/common/modules/markdown-editor/autocomplete";
+import { autocomplete, citekeyUpdate } from "source/common/modules/markdown-editor/autocomplete";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import "@dzack/pandoc-editor/editor.css";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { annotateCompletionEntries } from "@dzack/pandoc-editor/references/project-reference-status";
-import type {
-  ProjectRootSpec,
-  ReferenceCompletionEntry,
-} from "@dzack/pandoc-editor/references/types";
+import type { ProjectRootSpec } from "@dzack/pandoc-editor/references/types";
 import loadIcons from "source/common/modules/window-register/load-icons";
+import { AnsweredReferences } from "./document-references-seam";
+import { openWindowWorkspaceService } from "./window-workspace-service";
 
 declare global {
   interface Window {
@@ -102,7 +96,7 @@ const citing = `# Halphen surfaces of index two
 A Halphen surface of index two arises from a pencil of plane sextics with
 nine double base points.
 
-The period-theoretic input is @`;
+The input is @`;
 
 const ACTIVE_PATH = "ProjectA/Halphen_Surfaces.md";
 
@@ -117,29 +111,48 @@ const PROJECT_ROOTS: ProjectRootSpec[] = [
   },
 ];
 
-/** Every workspace definition as an annotated 'references' database entry. */
-function workspaceEntries(): ReferenceCompletionEntry[] {
-  const workspace = [
+const workspace = new AnsweredReferences(
+  [
     extractReferences("ProjectA/Theorems.md", theorems),
     extractReferences("ProjectA/Coble_Lattice_Table.md", cobleTable),
     extractReferences("ProjectB/Other_Paper.md", otherPaper),
-  ];
-  const raw = workspace.flatMap((snapshot) =>
-    snapshot.definitions.map((definition) => ({
-      key: definition.key,
-      family: definition.family,
-      title: definition.title,
-      documentPath: definition.documentPath,
-      sourceKind: definition.sourceKind,
-      previewSource: definition.previewSource,
-    })),
-  );
-  return annotateCompletionEntries(raw, ACTIVE_PATH, PROJECT_ROOTS);
-}
+  ],
+  PROJECT_ROOTS,
+);
 
 let view: EditorView;
 
 async function mount(): Promise<void> {
+  // The list also asks for the prose completions, and shows when each source answered.
+  const notAsked = (): never => {
+    throw new Error("The visual scene asks the dictionary for prose completions only");
+  };
+  const service = openWindowWorkspaceService((registry) => {
+    registry.handle("dictionary-provider", {
+      "get-prose-completions": () => [],
+      "get-user-dictionary": notAsked,
+      "set-user-dictionary": notAsked,
+      check: notAsked,
+      suggest: notAsked,
+      add: notAsked,
+      "open-dictionary-folder": notAsked,
+      "add-prose-completion": notAsked,
+      "open-prose-completion-file": notAsked,
+    });
+  });
+  Object.defineProperty(window, "ipc", {
+    configurable: true,
+    writable: true,
+    value: {
+      invoke: async (channel: string) => {
+        throw new Error(`The visual scene has no main process for the channel ${channel}`);
+      },
+      on: () => () => {},
+      send: (_channel: string, nonce: string) => {
+        service.givePort(nonce);
+      },
+    },
+  });
   await loadIcons();
   const dark = document.body.dataset.dark === "true";
   const query = new URLSearchParams(window.location.search).get("query") ?? "";
@@ -155,6 +168,7 @@ async function mount(): Promise<void> {
       editorTheme,
       dark ? defaultDark : defaultLight,
       autocomplete,
+      workspace.requests(ACTIVE_PATH, () => view.state.doc),
     ],
   });
 
@@ -165,7 +179,6 @@ async function mount(): Promise<void> {
 
   view = new EditorView({ state, parent: host });
   view.dispatch({ effects: citekeyUpdate.of(CITATION_DB) });
-  view.dispatch({ effects: referencesUpdate.of(workspaceEntries()) });
 
   await document.fonts.ready;
   view.focus();

@@ -473,7 +473,7 @@ No renderer, menu or command in ME or PE reads `EditorState.readOnly` (search fo
 | Menu: transform, cut, paste | ME/context-menu/default-menu.ts:200, :251-271; ME/commands/transforms/transform-selected-text.ts:67; ME/util/copy-paste-cut.ts:68; ME/context-menu/menu-accelerator.ts:87 | omitted; copy stays |
 | Markdown commands | ME/commands/markdown.ts:79, :140, :187, :247, :277, :433, :660-687; footnotes.ts:148; lists.ts:219-289; move-section.ts:88 | key not bound |
 | Autocorrect, format | ME/commands/autocorrect.ts:118-269; format-document.ts:130 | not bound |
-| Completions and snippets | ME/autocomplete/files.ts:89, emojis.ts:9, at-symbols.ts:178, tags.ts:55, code-blocks.ts:35, citations.ts:110-126; ME/quicktex.ts:176, :204 | not present |
+| Completions and snippets | ME/autocomplete/files.ts:89, emojis.ts:9, references.ts, tags.ts:55, code-blocks.ts:35, citations.ts:110-126; ME/quicktex.ts:176, :204 | not present |
 | Paste and drop | ME/plugins/md-paste-drop-handlers.ts:128, :208, :231-241 | refused |
 | Check action `replace` | ME/diagnostics/external-linter-adapter.ts:68-79 | no check in Study (FR-087) |
 | Rename offer | ME/plugins/reference-key-edit-prompt.ts | no edit, no offer |

@@ -3,8 +3,7 @@
  * (issue #1 Phase 7).
  *
  * This module is the PURE half of the Project-status feature. It runs in the
- * main process (the reference provider annotates the completion database) and
- * in the renderer (hover tooltips derive the displayed status), so it must
+ * workspace service and in the renderer, so it must
  * stay renderer-safe: no Node built-ins, no Electron, no CodeMirror imports,
  * and no filesystem access. Project roots arrive as explicit ProjectRootSpec
  * values (the pure projection of DirDescriptor.settings.project) — the
@@ -42,16 +41,9 @@
  *   target. Both are appended in one operation and both are named in one
  *   toast (appendToastMessage).
  *
- * annotateCompletionEntries(entries, activeDocumentPath, roots):
- *
- * - Returns new entries with `projectStatus` computed for every entry and
- *   `appendPlan` attached exactly on 'omitted-from-active-project' entries.
- *   The input entries are not mutated.
- *
  * completionAffordanceFor(status, appendPlan):
  *
  * - The fixed decision table feeding the completion surface:
- *     undefined            -> { kind: 'insert' }   (Phase-3 compatibility)
  *     'same-file'          -> { kind: 'insert' }
  *     'in-active-project'  -> { kind: 'insert' }
  *     'another-project'    -> { kind: 'disabled-another-project' }
@@ -68,12 +60,7 @@
  */
 
 import { innermostRoot } from "../util/renderer-path-polyfill";
-import type {
-  AppendAndContinuePlan,
-  ProjectReferenceStatus,
-  ProjectRootSpec,
-  ReferenceCompletionEntry,
-} from "./types";
+import type { AppendAndContinuePlan, ProjectReferenceStatus, ProjectRootSpec } from "./types";
 
 /**
  * How a status-carrying completion entry may be inserted: plainly, not at
@@ -218,71 +205,27 @@ export function appendToastMessage(plan: AppendAndContinuePlan): string {
 }
 
 /**
- * Annotates completion entries with their computed projectStatus (and, on
- * omitted entries, the appendPlan). See the module contract.
- *
- * @param   {ReferenceCompletionEntry[]}  entries              The raw entries
- * @param   {string}                      activeDocumentPath   The active document
- * @param   {ProjectRootSpec[]}           projectRoots         Every visible root
- *
- * @return  {ReferenceCompletionEntry[]}                       Annotated entries
- */
-export function annotateCompletionEntries(
-  entries: ReferenceCompletionEntry[],
-  activeDocumentPath: string,
-  projectRoots: ProjectRootSpec[],
-): ReferenceCompletionEntry[] {
-  return entries.map((entry) => {
-    const projectStatus = computeProjectReferenceStatus(
-      entry.documentPath,
-      activeDocumentPath,
-      projectRoots,
-    );
-    let appendPlan;
-    if (projectStatus === "omitted-from-active-project") {
-      const plan = computeAppendAndContinuePlan(
-        entry.documentPath,
-        activeDocumentPath,
-        projectRoots,
-      );
-      if (plan === null) {
-        // Both functions derive the status from the same pure inputs, so an
-        // omitted entry without a plan is a status divergence — a bug, not a
-        // presentable state (review B13: fail loud, never silently degrade).
-        throw new Error(
-          `No append-and-continue plan for the omitted entry ${entry.key} (${entry.documentPath})`,
-        );
-      }
-      appendPlan = plan;
-    }
-    return { ...entry, projectStatus, appendPlan };
-  });
-}
-
-/**
  * The fixed status -> insertion affordance decision table of the completion
  * surface. See the module contract.
  *
- * @param   {ProjectReferenceStatus|undefined}  status       The entry's status
- * @param   {AppendAndContinuePlan}             appendPlan   The entry's plan, if any
+ * @param   {ProjectReferenceStatus}      status       The status of the definition
+ * @param   {AppendAndContinuePlan|null}  appendPlan   The plan, if there is one
  *
  * @return  {CompletionInsertionAffordance}                  The affordance
  */
 export function completionAffordanceFor(
-  status: ProjectReferenceStatus | undefined,
-  appendPlan?: AppendAndContinuePlan,
+  status: ProjectReferenceStatus,
+  appendPlan: AppendAndContinuePlan | null,
 ): CompletionInsertionAffordance {
   if (status === "another-project") {
     return { kind: "disabled-another-project" };
   }
-  if (status === "omitted-from-active-project" && appendPlan !== undefined) {
+  if (status === "omitted-from-active-project" && appendPlan !== null) {
     return { kind: "insert-with-append", plan: appendPlan };
   }
   if (status === "standalone") {
     return { kind: "insert-with-export-warning" };
   }
-  // undefined (Phase-3 compatibility), 'same-file', 'in-active-project', and
-  // omitted entries carrying no mechanical append plan all insert plainly.
   return { kind: "insert" };
 }
 

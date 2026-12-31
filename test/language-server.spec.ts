@@ -473,6 +473,31 @@ describe("The language server", function () {
     assert.equal(await last, undefined);
   });
 
+  it("completes a cross-reference with a label of the workspace, and gives its excerpt on demand", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    const theorem = '::: {.theorem #thm:main title="Torelli"}\nIt holds.\n:::\n';
+    const unsaved = open(client, "b.md", theorem);
+    const citing = open(client, "a.md", "By @th and a@b");
+    indexed.writeProject(directory, ["a.md"]);
+    const [option, ...others] = (await citing.languageDocument?.completions(6)) ?? [];
+    assert.deepEqual(others, []);
+    assert.equal(option.label, "thm:main");
+    assert.equal(option.detail, "Theorem — Torelli");
+    assert.deepEqual(option.item.data.affordance, {
+      kind: "insert-with-append",
+      plan: { rootPath: directory, appendFiles: ["b.md"] },
+    });
+    assert.equal(option.item.documentation, undefined);
+    const resolved = await citing.languageDocument?.resolveCompletion(option.item);
+    assert.deepEqual(resolved?.documentation, { kind: "markdown", value: "It holds." });
+    assert.deepEqual(await citing.languageDocument?.completions(14), []);
+    // The definition that the item names is gone.
+    unsaved.dispatch({ changes: { from: 0, to: theorem.length, insert: "Nothing.\n" } });
+    unsaved.languageDocument?.sync();
+    const outdated = await citing.languageDocument?.resolveCompletion(option.item);
+    assert.equal(outdated?.documentation, undefined);
+  });
+
   it("opens the documents again at the next service process", async function () {
     let next = Promise.withResolvers<PortEnd>();
     const client = new LanguageClient((take) => {

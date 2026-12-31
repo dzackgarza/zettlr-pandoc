@@ -15,14 +15,20 @@
  * END HEADER
  */
 
-import type { Extension } from "@codemirror/state";
+import { type Extension, Text } from "@codemirror/state";
 import type { CitationReading } from "@common/language-server/document-references";
+import { positionAt } from "@common/language-server/positions";
+import { completionsOf } from "@common/modules/language-client/completions";
 import type { EditorReferences } from "@common/modules/language-client/document-workspace";
 import type {
   DocumentReferenceSnapshot,
   ProjectRootSpec,
 } from "@dzack/pandoc-editor/references/types";
 import { languageDocument } from "source/common/modules/markdown-editor/plugins/language-document";
+import {
+  referenceCompletion,
+  resolveReferenceCompletion,
+} from "source/workspace-service/language-server/reference-completion";
 import { ReferenceTable } from "source/workspace-service/references/reference-table";
 
 export class AnsweredReferences {
@@ -53,10 +59,21 @@ export class AnsweredReferences {
     };
   }
 
-  /** The requests that the hover and the navigation of an editor of the document make. */
-  requests(documentPath: string): Extension {
+  /** The requests of an editor of the document, which has this text. */
+  requests(documentPath: string, text: () => Text = () => Text.empty): Extension {
     return languageDocument.of(() => ({
-      completions: async () => [],
+      completions: async (position) =>
+        completionsOf(
+          referenceCompletion(
+            { text: text() },
+            positionAt(text(), position),
+            this.table,
+            documentPath,
+          ),
+          text(),
+          position,
+        ),
+      resolveCompletion: async (item) => resolveReferenceCompletion(item, this.table),
       referenceDefinition: async (label) => {
         const definition = this.table.definitionOf(label);
         return definition === undefined
