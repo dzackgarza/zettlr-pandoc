@@ -27,10 +27,18 @@ import type {
 const OPEN_DOCUMENTS = 30;
 
 const WEIGHT: Record<ProblemSeverity, number> = {
-  info: 0,
-  warning: 1,
-  error: 2,
+  hint: 0,
+  info: 1,
+  warning: 2,
+  error: 3,
 };
+
+type FindingEntry = { document: ProblemDocument; finding: ProblemFinding };
+
+/** The most severe finding first, as in the Problems panel of VS Code. */
+function bySeverity(a: FindingEntry, b: FindingEntry): number {
+  return WEIGHT[b.finding.severity] - WEIGHT[a.finding.severity];
+}
 
 export type ProblemListRow = { key: string } & (
   | {
@@ -67,21 +75,29 @@ interface FindingGroup {
   key: string;
   title: string;
   detail: string;
-  findings: { document: ProblemDocument; finding: ProblemFinding }[];
+  findings: FindingEntry[];
 }
 
 function byDocument(
   documents: ProblemDocument[],
   isShown: (finding: ProblemFinding) => boolean,
+  hintsShown: boolean,
 ): FindingGroup[] {
-  return documents.map((document) => {
-    const { error, warning, info } = document.counts;
+  const withErrorsFirst = [...documents].sort(
+    (a, b) => Number(b.counts.error > 0) - Number(a.counts.error > 0),
+  );
+  return withErrorsFirst.map((document) => {
+    const { error, warning, info, hint } = document.counts;
+    const suggestions = hintsShown ? ` · ${hint} suggestions` : "";
     const stale = document.state === "stale" ? " · Stale" : "";
     return {
       key: `document:${document.path}`,
       title: document.name,
-      detail: `${error} errors · ${warning} warnings · ${info} info${stale}`,
-      findings: document.diagnostics.filter(isShown).map((finding) => ({ document, finding })),
+      detail: `${error} errors · ${warning} warnings · ${info} info${suggestions}${stale}`,
+      findings: document.diagnostics
+        .filter(isShown)
+        .map((finding) => ({ document, finding }))
+        .sort(bySeverity),
     };
   });
 }
@@ -99,7 +115,8 @@ function byRule(
     }
   }
   return [...groups]
-    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([rule, findings]): [string, FindingEntry[]] => [rule, findings.sort(bySeverity)])
+    .sort(([a, inA], [b, inB]) => bySeverity(inA[0], inB[0]) || a.localeCompare(b))
     .map(([rule, findings]) => ({
       key: `rule:${rule}`,
       title: rule,
@@ -112,9 +129,11 @@ export function problemList(source: ProblemListSource): ProblemListRow[] {
   const { documents, failed, pending, grouping, minimumSeverity, toggled } = source;
   const isShown = ({ severity }: ProblemFinding): boolean =>
     WEIGHT[severity] >= WEIGHT[minimumSeverity];
-  const groups = (grouping === "document" ? byDocument : byRule)(documents, isShown).filter(
-    ({ findings }) => findings.length > 0,
-  );
+  const groups = (
+    grouping === "document"
+      ? byDocument(documents, isShown, minimumSeverity === "hint")
+      : byRule(documents, isShown)
+  ).filter(({ findings }) => findings.length > 0);
   const openAtFirst = grouping === "rule" || groups.length <= OPEN_DOCUMENTS;
 
   const list: ProblemListRow[] = [];

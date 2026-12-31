@@ -16,6 +16,9 @@
         v-model="minimumSeverity"
         aria-label="Minimum severity"
       >
+        <option value="hint">
+          All severities and suggestions
+        </option>
         <option value="info">
           All severities
         </option>
@@ -343,8 +346,12 @@ function toggle(group: string): void {
     toggled.add(group);
   }
 }
+/** A hint offers a choice and is no problem. */
 const count = computed(() =>
-  documents.value.reduce((total, document) => total + document.diagnostics.length, 0),
+  documents.value.reduce(
+    (total, { diagnostics, counts }) => total + diagnostics.length - counts.hint,
+    0,
+  ),
 );
 
 function take(result: WorkspaceLintPartialResult): void {

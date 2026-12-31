@@ -2331,6 +2331,7 @@ components:
         - error
         - warning
         - info
+        - hint
       properties:
         error:
           type: integer
@@ -2339,6 +2340,9 @@ components:
           type: integer
           minimum: 0
         info:
+          type: integer
+          minimum: 0
+        hint:
           type: integer
           minimum: 0
     LintDiagnostic:
@@ -2377,10 +2381,15 @@ components:
           minimum: 1
         severity:
           type: string
+          description: >-
+            The severity of the Language Server Protocol. A hint offers a
+            choice and names no fault, such as a macro of the author that
+            also writes this notation.
           enum:
             - error
             - warning
             - info
+            - hint
         message:
           type: string
         source:
@@ -4373,10 +4382,11 @@ paths:
           schema:
             type: string
             enum:
+              - hint
               - info
               - warning
               - error
-            default: info
+            default: hint
       responses:
         "200":
           description: Lint diagnostics.

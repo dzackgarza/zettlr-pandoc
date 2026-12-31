@@ -23,7 +23,7 @@ const SEVERITIES: Record<DiagnosticSeverity, ProblemSeverity> = {
   [DiagnosticSeverity.Error]: "error",
   [DiagnosticSeverity.Warning]: "warning",
   [DiagnosticSeverity.Information]: "info",
-  [DiagnosticSeverity.Hint]: "info",
+  [DiagnosticSeverity.Hint]: "hint",
 };
 
 function findingOf({ range, severity, code, source, message, data }: Diagnostic): ProblemFinding {
@@ -53,7 +53,7 @@ export function problemRow({ uri, items, lint }: WorkspaceLintReport): ProblemRo
     return { path, name, cause, document: null };
   }
   const diagnostics = items.map((item) => findingOf(item));
-  const counts: Record<ProblemSeverity, number> = { error: 0, warning: 0, info: 0 };
+  const counts: Record<ProblemSeverity, number> = { error: 0, warning: 0, info: 0, hint: 0 };
   for (const { severity } of diagnostics) {
     counts[severity] += 1;
   }

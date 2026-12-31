@@ -476,7 +476,9 @@ describe("The language server", function () {
     try {
       const context = new CompletionContext(view.state, cursor, false);
       const result = await autocompleteSourceFor(plugin)(context);
-      const option = result?.options.find((candidate) => candidate.label === label);
+      const option = result?.options.find(
+        (candidate) => (candidate.displayLabel ?? candidate.label) === label,
+      );
       if (result === null || typeof option?.apply !== "function") {
         return null;
       }
@@ -492,7 +494,7 @@ describe("The language server", function () {
 
   it("completes a wikilink with a document or an unresolved target", async function () {
     const client = new LanguageClient((take) => take(connect()));
-    indexed.write(path.join(directory, "x/genus.md"), { firstHeading: "The $U_{10}$ \\ genus" });
+    indexed.write(path.join(directory, "x/genus.md"), { yamlTitle: "The $U_{10}$ \\ genus" });
     indexed.write(path.join(directory, "y/genus.md"), { id: "2026", links: ["to write#Part"] });
     const written = "a [[ge¦ b";
     const named = String.raw`The $U_{10}$ \ genus`;
@@ -512,6 +514,22 @@ describe("The language server", function () {
     });
     assert.equal(await complete(client, "[[¦]]", "genus.md"), "[[2026]]¦¦");
     assert.equal(await complete(client, "[[¦]]", named), "[[x/genus]]¦¦");
+  });
+
+  it("tells documents with one name apart, and finds each by its title or its file", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    indexed.write(path.join(directory, "x/README.md"), { firstHeading: "Lattices" });
+    indexed.write(path.join(directory, "y/README.md"), { yamlTitle: "Genera" });
+    const document = open(client, "typing.md", "[[");
+    const options = await document.languageDocument?.completions(2);
+    const shown = options?.map(({ displayLabel, detail }) => [displayLabel, detail]);
+    assert.deepEqual(shown?.slice(0, 2), [
+      ["README", "x/README · Lattices"],
+      ["Genera", "y/README · README"],
+    ]);
+    // CodeMirror compares what the author types with the label.
+    assert.match(options?.[0].label ?? "", /Lattices/);
+    assert.match(options?.[1].label ?? "", /README/);
   });
 
   it("completes a tag with a tag of the workspace", async function () {

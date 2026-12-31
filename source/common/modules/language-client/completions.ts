@@ -75,12 +75,15 @@ export function completionsOf(
   const range = list.itemDefaults?.editRange;
   const after = Range.is(range) ? offsetAt(text, range.end) - position : 0;
   return list.items.map((item) => {
-    const { label, detail, documentation, kind, labelDetails, sortText, textEdit } = item;
+    const { label, detail, documentation, filterText, kind, labelDetails, sortText, textEdit } =
+      item;
     const written = textEdit?.newText ?? item.textEditText ?? label;
     const format = item.insertTextFormat ?? list.itemDefaults?.insertTextFormat;
     return {
       item,
-      label,
+      // CodeMirror compares the typed text with `label`.
+      label: filterText ?? label,
+      displayLabel: filterText === undefined ? undefined : label,
       sortText,
       detail,
       info: typeof documentation === "string" ? documentation : undefined,

@@ -162,6 +162,18 @@
     `workspace/diagnostic/refresh`; the client asks for each open document
     again with the `resultId` that it has, and an editor lints again only
     when it gets another result.
+- **A finding shows by its severity** (`diagnostics/problems-panel.ts`), as in
+  VS Code. An author looks for the one undefined reference among the remarks,
+  so the panel, "Next problem" (F8), the tooltips and the Problems view go from
+  errors to remarks and then by the place in the text. A *hint* offers a choice
+  and names no fault, such as a macro that also writes this formula: a paper
+  has one at most of its formulas. So a hint is not counted, has no mark in the
+  gutter, is no stop of "Next problem", and is one row that opens in the panel;
+  the Problems view lists hints when the author asks for them. Flowmark decides
+  what is a hint, in its rule registry, and the editor keeps no list of rules.
+  The panel is not the one of CodeMirror, which can only list in the order of
+  the text. A tooltip or a panel with some findings shows the actions of the
+  chosen one, because the actions of all cover the text that they are about.
 - **The Problems view is `workspace/diagnostic`.** The request stays open while
   the view shows, and its partial results have the reports of the documents
   that are new or changed since the `previousResultIds` of the request. The

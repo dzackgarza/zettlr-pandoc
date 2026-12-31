@@ -1,6 +1,6 @@
 /** Editor-neutral diagnostic shape shared by renderer lint and HTTP lint. */
 
-export type SourceLintSeverity = "info" | "warning" | "error";
+export type SourceLintSeverity = "error" | "warning" | "info" | "hint";
 
 export interface SourceLintDiagnostic {
   from: number;

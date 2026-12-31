@@ -270,6 +270,7 @@ function handleDoubleClick(origin: "titlebar" | "toolbar"): void {
   // primitive reads these and none states a colour of its own.
   --chrome-text: rgb(36, 39, 43);
   --chrome-text-muted: rgb(110, 116, 124);
+  --chrome-danger-text: rgb(176, 32, 32);
   --chrome-border: rgba(0, 0, 0, 0.1);
   --chrome-row-hover-bg: rgba(0, 0, 0, 0.05);
   --chrome-row-active-bg: rgba(0, 0, 0, 0.08);
@@ -290,6 +291,7 @@ function handleDoubleClick(origin: "titlebar" | "toolbar"): void {
 body.dark {
   --chrome-text: rgb(230, 230, 230);
   --chrome-text-muted: rgb(160, 166, 174);
+  --chrome-danger-text: rgb(255, 142, 142);
   --chrome-border: rgba(255, 255, 255, 0.12);
   --chrome-row-hover-bg: rgba(255, 255, 255, 0.06);
   --chrome-row-active-bg: rgba(255, 255, 255, 0.1);

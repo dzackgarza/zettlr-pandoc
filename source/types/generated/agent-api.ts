@@ -1133,6 +1133,7 @@ export interface components {
             error: number;
             warning: number;
             info: number;
+            hint: number;
         };
         LintDiagnostic: {
             from: number;
@@ -1141,7 +1142,7 @@ export interface components {
             column: number;
             endLine: number;
             endColumn: number;
-            severity: "error" | "warning" | "info";
+            severity: "error" | "warning" | "info" | "hint";
             message: string;
             source: string;
             rule?: string;
@@ -2585,7 +2586,7 @@ export interface operations {
                 scope?: "focused" | "open" | "document" | "workspace" | "all";
                 documentId?: string;
                 workspaceId?: string;
-                minimumSeverity?: "info" | "warning" | "error";
+                minimumSeverity?: "hint" | "info" | "warning" | "error";
             };
             header?: never;
             path?: never;

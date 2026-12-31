@@ -16,7 +16,7 @@
  * END HEADER
  */
 
-import { listedDocumentName } from "@common/util/document-title";
+import { type DocumentLabel, documentLabel } from "@common/util/document-title";
 import { movedPath } from "@common/util/replace-links";
 import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { ZettelkastenLink } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
@@ -51,6 +51,8 @@ export interface LinkTarget {
   target: string;
   /** The name that the file manager lists. */
   name: string;
+  /** What the file manager shows beside the name: the title or the file name. */
+  addition?: string;
   /** The Zettelkasten ID, or "" without one. */
   id: string;
 }
@@ -157,11 +159,10 @@ export class WorkspaceLinks {
 
   /** Each document, and each target of a link that names no document yet. */
   linkTargets(): LinkTarget[] {
-    const documents = [...this.documents.values()].map((descriptor) => ({
-      target: this.names.canonical(descriptor.path),
-      name: this.listedName(descriptor),
-      id: descriptor.id,
-    }));
+    const documents = [...this.documents.values()].map((descriptor) => {
+      const { name, addition } = this.label(descriptor);
+      return { target: this.names.canonical(descriptor.path), name, addition, id: descriptor.id };
+    });
     const unresolved = new Set<string>();
     for (const sourcePath of this.documents.keys()) {
       for (const { target, path: linked } of this.edgesOf(sourcePath)) {
@@ -173,8 +174,8 @@ export class WorkspaceLinks {
     return [...documents, ...[...unresolved].map((target) => ({ target, name: target, id: "" }))];
   }
 
-  private listedName(descriptor: IndexedMarkdownFile): string {
-    return listedDocumentName(
+  private label(descriptor: IndexedMarkdownFile): DocumentLabel {
+    return documentLabel(
       descriptor,
       this.config.get("fileNameDisplay"),
       this.config.get("display.markdownFileExtensions"),
@@ -247,7 +248,7 @@ export class WorkspaceLinks {
   private graph(): LinkedDocument[] {
     return [...this.documents.values()].map((descriptor) => ({
       path: descriptor.path,
-      name: this.listedName(descriptor),
+      name: this.label(descriptor).name,
       links: this.edgesOf(descriptor.path),
     }));
   }

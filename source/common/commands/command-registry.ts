@@ -303,6 +303,27 @@ const registrations = [
     palette: false,
     menuItems: ["menu.follow_link"],
   }),
+  // The keys of VS Code's Next Problem and Previous Problem.
+  registerCommand({
+    id: "nav-next-problem",
+    label: "Go to the next problem",
+    group: "Navigation",
+    scope: "editor",
+    when: "editorFocus",
+    defaultKeybinding: { key: "F8" },
+    palette: false,
+    menuItems: ["menu.next_problem"],
+  }),
+  registerCommand({
+    id: "nav-previous-problem",
+    label: "Go to the previous problem",
+    group: "Navigation",
+    scope: "editor",
+    when: "editorFocus",
+    defaultKeybinding: { key: "Shift-F8" },
+    palette: false,
+    menuItems: ["menu.previous_problem"],
+  }),
   registerCommand({
     id: "folding-fold-at-cursor",
     label: "Fold at cursor",

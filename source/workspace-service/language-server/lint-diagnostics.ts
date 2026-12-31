@@ -40,6 +40,7 @@ const SEVERITIES: Record<SourceLintDiagnostic["severity"], DiagnosticSeverity> =
   error: DiagnosticSeverity.Error,
   warning: DiagnosticSeverity.Warning,
   info: DiagnosticSeverity.Information,
+  hint: DiagnosticSeverity.Hint,
 };
 
 function lspDiagnostic(found: DocumentLintDiagnostic): Diagnostic {

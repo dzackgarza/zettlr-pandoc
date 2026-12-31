@@ -107,7 +107,7 @@ function submit(): void {
   }
 
   .just-recipe-error {
-    color: var(--chrome-danger-text, var(--chrome-text));
+    color: var(--chrome-danger-text);
   }
 }
 </style>

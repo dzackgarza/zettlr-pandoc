@@ -12,18 +12,14 @@
  * END HEADER
  */
 
-import {
-  closeLintPanel,
-  type Diagnostic,
-  openLintPanel,
-  setDiagnosticsEffect,
-} from "@codemirror/lint";
+import { type Diagnostic, setDiagnosticsEffect } from "@codemirror/lint";
 import { type EditorState, StateField } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import { toggleProblemsPanel } from "../diagnostics/problems-panel";
 import { type StatusbarItem } from ".";
 
-/** How many diagnostics of each severity a state carries. */
+/** How many problems of each severity a state carries. A hint is no problem. */
 export interface DiagnosticCounts {
   info: number;
   warning: number;
@@ -34,11 +30,9 @@ const NO_DIAGNOSTICS: DiagnosticCounts = { info: 0, warning: 0, error: 0 };
 
 function countBySeverity(diagnostics: readonly Diagnostic[]): DiagnosticCounts {
   const counts: DiagnosticCounts = { ...NO_DIAGNOSTICS };
-  for (const { severity } of diagnostics) {
-    if (severity === "info" || severity === "warning") {
-      counts[severity]++;
-    } else {
-      counts.error++;
+  for (const diagnostic of diagnostics) {
+    if (diagnostic.severity !== "hint") {
+      counts[diagnostic.severity]++;
     }
   }
   return counts;
@@ -61,18 +55,6 @@ export function diagnosticCounts(state: EditorState): DiagnosticCounts {
   return state.field(diagnosticCountsField, false) ?? NO_DIAGNOSTICS;
 }
 
-/**
- * Opens the lint panel, or closes it when it is open. The close is tried
- * first because closeLintPanel() reports false on an already closed panel
- * while openLintPanel() only ever reports true.
- */
-export function toggleLintPanel(view: EditorView): boolean {
-  if (!closeLintPanel(view)) {
-    openLintPanel(view);
-  }
-  return true;
-}
-
 function statusIcon(shape: string): HTMLElement {
   const icon = document.createElement("cds-icon");
   icon.setAttribute("shape", shape);
@@ -92,16 +74,16 @@ export function diagnosticsStatus(state: EditorState, view: EditorView): Statusb
 
   return {
     content: [
-      statusIcon("help-info"),
-      ` ${info} `,
+      statusIcon("times-circle"),
+      ` ${error} `,
       statusIcon("warning-standard"),
       ` ${warning} `,
-      statusIcon("times-circle"),
-      ` ${error}`,
+      statusIcon("help-info"),
+      ` ${info}`,
     ],
     title: trans("Toggle diagnostics panel"),
     onClick(_event) {
-      toggleLintPanel(view);
+      toggleProblemsPanel(view);
     },
   };
 }

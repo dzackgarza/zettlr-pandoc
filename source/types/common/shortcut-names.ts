@@ -39,6 +39,8 @@ export const EDITOR_COMMAND_NAMES = [
   "markdownOrderedList",
   "toggleReadabilityMode",
   "toggleLintPanel",
+  "nextProblem",
+  "previousProblem",
   "followLink",
 ] as const;
 

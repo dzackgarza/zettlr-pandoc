@@ -42,7 +42,7 @@ function finding(severity: ProblemSeverity, rule: string, from: number): Problem
 }
 
 function lintedDocument(name: string, diagnostics: ProblemFinding[]): ProblemDocument {
-  const counts = { error: 0, warning: 0, info: 0 };
+  const counts = { error: 0, warning: 0, info: 0, hint: 0 };
   for (const { severity } of diagnostics) {
     counts[severity]++;
   }
@@ -96,23 +96,41 @@ function shown(row: ProblemListRow): string {
 }
 
 describe("The list of the Problems view", () => {
-  it("has the findings of each document after its name", () => {
+  it("has the findings of each document after its name, the errors first", () => {
     deepEqual(listed({}), [
       "v lattice.md",
-      "lattice.md: document/authorial-residue at 4",
       "lattice.md: math/bare-operator at 9",
+      "lattice.md: document/authorial-residue at 4",
       "v surface.md",
       "surface.md: math/bare-operator at 2",
     ]);
   });
 
-  it("has the findings of each rule after its name", () => {
+  it("has the findings of each rule after its name, the rules with errors first", () => {
     deepEqual(listed({ grouping: "rule" }), [
-      "v document/authorial-residue",
-      "lattice.md: document/authorial-residue at 4",
       "v math/bare-operator",
       "lattice.md: math/bare-operator at 9",
       "surface.md: math/bare-operator at 2",
+      "v document/authorial-residue",
+      "lattice.md: document/authorial-residue at 4",
+    ]);
+  });
+
+  it("starts with the documents that have an error, and shows suggestions on request", () => {
+    const abelian = lintedDocument("abelian.md", [
+      finding("hint", "math/environment", 3),
+      finding("warning", "document/title", 7),
+    ]);
+    deepEqual(listed({ documents: [abelian, SURFACE] }), [
+      "v surface.md",
+      "surface.md: math/bare-operator at 2",
+      "v abelian.md",
+      "abelian.md: document/title at 7",
+    ]);
+    deepEqual(listed({ documents: [abelian], minimumSeverity: "hint" }), [
+      "v abelian.md",
+      "abelian.md: document/title at 7",
+      "abelian.md: math/environment at 3",
     ]);
   });
 

@@ -17,10 +17,10 @@
 
 import { type EditorView } from "@codemirror/view";
 import type { EditorCommandName } from "@dts/common/shortcut-names";
+import { nextProblem, previousProblem, toggleProblemsPanel } from "../diagnostics/problems-panel";
 import { followLinkAtCursor } from "../plugins/click-listeners";
 import { createReferenceLabel } from "../plugins/create-reference-label";
 import { toggleReadability } from "../renderers/readability";
-import { toggleLintPanel } from "../statusbar/diagnostics";
 import { addNewFootnote } from "./footnotes";
 import {
   applyBlockquote,
@@ -63,7 +63,9 @@ const EDITOR_COMMANDS: Record<EditorCommandName, (view: EditorView) => boolean> 
   markdownBulletList: applyBulletList,
   markdownOrderedList: applyOrderedList,
   toggleReadabilityMode: toggleReadability,
-  toggleLintPanel,
+  toggleLintPanel: toggleProblemsPanel,
+  nextProblem,
+  previousProblem,
   followLink: followLinkAtCursor,
 };
 

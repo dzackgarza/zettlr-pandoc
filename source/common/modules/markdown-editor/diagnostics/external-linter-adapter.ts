@@ -86,6 +86,7 @@ function actionToCodeMirror<Context, Metadata>(
       markClass: action.markClass,
       apply(view, from, to) {
         view.dispatch({ changes: { from, to, insert: action.replacement } });
+        view.focus();
       },
     };
   }
@@ -95,8 +96,22 @@ function actionToCodeMirror<Context, Metadata>(
     markClass: action.markClass,
     apply(view) {
       adapter.onCommand?.(view, action);
+      view.focus();
     },
   };
+}
+
+/**
+ * The message of a diagnostic with actions, which the author can choose. A
+ * tooltip with more than one message shows the actions of the chosen one
+ * (`problems-panel.ts`).
+ */
+function choosableMessage(message: string): HTMLElement {
+  const dom = document.createElement("span");
+  dom.className = "cm-problem-choose";
+  dom.tabIndex = 0;
+  dom.textContent = message;
+  return dom;
 }
 
 export function externalDiagnosticToCodeMirror<Context, Metadata>(
@@ -110,6 +125,9 @@ export function externalDiagnosticToCodeMirror<Context, Metadata>(
     message: diagnostic.message,
     source: diagnostic.source,
     markClass: diagnostic.markClass,
+    renderMessage: diagnostic.actions?.length
+      ? () => choosableMessage(diagnostic.message)
+      : undefined,
     actions: diagnostic.actions?.map((action) => actionToCodeMirror(action, adapter)),
   };
 }

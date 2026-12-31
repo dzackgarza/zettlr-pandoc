@@ -677,6 +677,20 @@
       },
       {
         "type": "normal",
+        "id": "menu.next_problem",
+        "label": "Next problem",
+        "enabled": true,
+        "accelerator": "F8"
+      },
+      {
+        "type": "normal",
+        "id": "menu.previous_problem",
+        "label": "Previous problem",
+        "enabled": true,
+        "accelerator": "Shift+F8"
+      },
+      {
+        "type": "normal",
         "id": "menu.toggle_annotation_panel",
         "label": "Toggle Annotation Panel",
         "enabled": true,

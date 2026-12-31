@@ -1,5 +1,5 @@
 export type ProblemScope = "workspace" | "all";
-export type ProblemSeverity = "error" | "warning" | "info";
+export type ProblemSeverity = "error" | "warning" | "info" | "hint";
 
 export interface ProblemFinding {
   severity: ProblemSeverity;

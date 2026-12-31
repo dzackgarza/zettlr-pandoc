@@ -513,6 +513,20 @@ export default function getMenu(
           },
         },
         {
+          id: "menu.next_problem",
+          label: trans("Next problem"),
+          click: function (_menuitem, focusedWindow) {
+            sendShortcut(focusedWindow, "nextProblem");
+          },
+        },
+        {
+          id: "menu.previous_problem",
+          label: trans("Previous problem"),
+          click: function (_menuitem, focusedWindow) {
+            sendShortcut(focusedWindow, "previousProblem");
+          },
+        },
+        {
           id: "menu.toggle_annotation_panel",
           label: trans("Toggle Annotation Panel"),
           click: function (_menuitem, focusedWindow) {

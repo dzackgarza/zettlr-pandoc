@@ -143,6 +143,7 @@ import { toDoubleQuotes } from "../commands/transforms/to-double-quotes";
 import { toSentenceCase } from "../commands/transforms/to-sentence-case";
 import { toTitleCase } from "../commands/transforms/to-title-case";
 import { zapGremlins } from "../commands/transforms/zap-gremlins";
+import { nextProblem, previousProblem } from "../diagnostics/problems-panel";
 import { followLinkAtCursor } from "../plugins/click-listeners";
 import { requestFormatDocument } from "../plugins/format-document-effect";
 import { expandQuickTexOnSpace } from "../quicktex";
@@ -279,6 +280,8 @@ export function mainEditorKeybindings(
     { key: sc("nav-history-forward"), run: navigateHistoryForward, preventDefault: true },
     // A caret on no link leaves the key to the next binding.
     { key: sc("nav-follow-link"), run: followLinkAtCursor },
+    { key: sc("nav-next-problem"), run: nextProblem, scope: "editor problems-panel" },
+    { key: sc("nav-previous-problem"), run: previousProblem, scope: "editor problems-panel" },
     { key: "Mod-Alt-ArrowRight", run: cursorSyntaxRight },
     { key: sc("table-add-col-after"), run: addColAfter },
     { key: "Alt-Shift-ArrowRight", mac: "Ctrl-Shift-ArrowRight", run: selectSyntaxRight },

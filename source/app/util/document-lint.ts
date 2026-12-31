@@ -70,6 +70,7 @@ const SEVERITIES = new Map<unknown, SourceLintDiagnostic["severity"]>([
   [DiagnosticSeverity.Error, "error"],
   [DiagnosticSeverity.Warning, "warning"],
   [DiagnosticSeverity.Information, "info"],
+  [DiagnosticSeverity.Hint, "hint"],
 ]);
 
 function positionForOffset(doc: Text, offset: number): { line: number; column: number } {

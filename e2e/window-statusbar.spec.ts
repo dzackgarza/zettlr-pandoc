@@ -273,11 +273,11 @@ describe("the window status bar", function () {
 
     await activePage.locator(ITEM("diagnostics")).click();
     await activePage
-      .locator(".editor-pane .cm-panel-lint")
+      .locator(".editor-pane .cm-problems")
       .waitFor({ state: "visible", timeout: 10_000 });
     await activePage.locator(ITEM("diagnostics")).click();
     await activePage
-      .locator(".editor-pane .cm-panel-lint")
+      .locator(".editor-pane .cm-problems")
       .waitFor({ state: "detached", timeout: 10_000 });
   });
 

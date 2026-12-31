@@ -21,7 +21,7 @@ import { history } from "@codemirror/commands";
 import { json } from "@codemirror/lang-json";
 import { yaml } from "@codemirror/lang-yaml";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
-import { lintGutter } from "@codemirror/lint";
+import { type Diagnostic, lintGutter } from "@codemirror/lint";
 import { Compartment, EditorState, type Extension, Prec } from "@codemirror/state";
 import {
   type DOMEventHandlers,
@@ -53,6 +53,7 @@ import { texCommandAutocomplete } from "./autocomplete/tex";
 import { markdownFolding } from "./code-folding/markdown";
 import { externalLinterExtension } from "./diagnostics/external-linter-adapter";
 import { markdownDiagnosticExtensions } from "./diagnostics/markdown-diagnostic-plugins";
+import { bySeverity, documentProblems, isHint } from "./diagnostics/problems-panel";
 import { zettlrKeymap } from "./keymaps";
 import { activeTikzField } from "./plugins/active-tikz-block";
 import { tagOpener } from "./plugins/click-listeners";
@@ -188,6 +189,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     // Ensure the cursor never completely sticks to the top or bottom of the editor
     // EditorView.scrollMargins.of(_view => { return { top: 30, bottom: 30 } }),
     documentSearch(),
+    documentProblems(),
     // TAB SIZES/INDENTATION -> Depend on the configuration field
     EditorState.tabSize.from(configField, (val) => val.indentUnit),
     indentUnit.from(configField, (val) => (val.indentWithTabs ? "\t" : " ".repeat(val.indentUnit))),
@@ -268,14 +270,16 @@ function getGenericCodeExtensions(options: CoreExtensionOptions): Extension[] {
 export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[] {
   // The gutter is presentation-only. Provider semantics and configuration do
   // not live in the editor.
+  // Show any linter warnings and errors in the gutter *except* wrongly spelled
+  // words, since that would be weird, and hints, which name no fault.
+  const problemsOfTheGutter = (diagnostics: readonly Diagnostic[]): Diagnostic[] =>
+    diagnostics.filter(
+      (d) =>
+        d.source !== "spellcheck" && d.source?.startsWith("language-tool") === false && !isHint(d),
+    );
   const diagnosticGutter = lintGutter({
-    markerFilter(diagnostics) {
-      // Show any linter warnings and errors in the gutter *except* wrongly
-      // spelled words, since that would be weird.
-      return diagnostics.filter(
-        (d) => d.source !== "spellcheck" && d.source?.startsWith("language-tool") === false,
-      );
-    },
+    markerFilter: problemsOfTheGutter,
+    tooltipFilter: (diagnostics) => problemsOfTheGutter(diagnostics).sort(bySeverity),
   });
 
   return [

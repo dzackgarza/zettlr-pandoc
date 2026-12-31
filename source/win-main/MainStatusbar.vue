@@ -114,18 +114,20 @@
         v-bind:title="diagnosticsTitle"
         v-on:click="emit('toggle-lint-panel')"
       >
-        <cds-icon
-          shape="help-info"
-          role="presentation"
-        ></cds-icon> {{ info.diagnostics.info }}
+        <span :class="{ 'has-errors': info.diagnostics.error > 0 }">
+          <cds-icon
+            shape="times-circle"
+            role="presentation"
+          ></cds-icon> {{ info.diagnostics.error }}
+        </span>
         <cds-icon
           shape="warning-standard"
           role="presentation"
         ></cds-icon> {{ info.diagnostics.warning }}
         <cds-icon
-          shape="times-circle"
+          shape="help-info"
           role="presentation"
-        ></cds-icon> {{ info.diagnostics.error }}
+        ></cds-icon> {{ info.diagnostics.info }}
       </button>
     </div>
     <div class="main-statusbar-group main-statusbar-right">
@@ -496,6 +498,14 @@ body .main-statusbar {
       width: 14px;
       height: 14px;
     }
+  }
+
+  .has-errors {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--chrome-danger-text);
+    font-weight: 600;
   }
 
   .main-statusbar-left button.main-statusbar-item {

@@ -66,11 +66,20 @@ export function linkCompletion(
       },
       insertTextFormat: InsertTextFormat.Snippet,
     },
-    items: links.linkTargets().map((linkTarget) => ({
-      label: linkTarget.name,
-      detail: linkTarget.id === "" ? undefined : linkTarget.id,
-      kind: CompletionItemKind.File,
-      textEditText: linkSnippet(linkTarget, zkn),
-    })),
+    items: links.linkTargets().map((linkTarget) => {
+      const { name, target, addition, id } = linkTarget;
+      // Two documents can have one name; the target tells them apart. The
+      // author finds a document by each text that names it.
+      const others = [...new Set([target, addition, id])].filter(
+        (text) => text !== undefined && text !== "" && text !== name,
+      );
+      return {
+        label: name,
+        filterText: [name, ...others].join(" "),
+        detail: others.length === 0 ? undefined : others.join(" · "),
+        kind: CompletionItemKind.File,
+        textEditText: linkSnippet(linkTarget, zkn),
+      };
+    }),
   };
 }

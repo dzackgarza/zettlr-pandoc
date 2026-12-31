@@ -2636,7 +2636,7 @@ export default class AgentHTTPProvider extends ProviderContract {
   }
 
   private static lintCounts(diagnostics: readonly LintDiagnostic[]): LintSeverityCounts {
-    const counts: LintSeverityCounts = { error: 0, warning: 0, info: 0 };
+    const counts: LintSeverityCounts = { error: 0, warning: 0, info: 0, hint: 0 };
     for (const diagnostic of diagnostics) {
       counts[diagnostic.severity] += 1;
     }
@@ -2755,7 +2755,7 @@ export default class AgentHTTPProvider extends ProviderContract {
       }
     }
 
-    const severityWeight = { info: 0, warning: 1, error: 2 } as const;
+    const severityWeight = { hint: 0, info: 1, warning: 2, error: 3 } as const;
     const minimum = query.minimumSeverity;
     const textOf = async (target: Target): Promise<string> => {
       const read = await this._queries.readDocumentContent(
