@@ -120,7 +120,6 @@ export class LintService {
   constructor(readonly at: LintHome) {
     this.config = new ServiceConfig(at.config);
     const registry = new ServiceRegistry();
-    const templateListeners = new Set<() => void>();
     const figures = new TikzFigures({
       config: async () =>
         await resolveTikzRenderConfig(
@@ -175,10 +174,9 @@ export class LintService {
       readDocument: async (documentPath) => await this.read(documentPath),
       figures: {
         check: async (request, call) => await figures.check(request, call),
-        templateHash: async () => await figures.templateHash(),
-        onTemplateChanged: (listener) => {
-          templateListeners.add(listener);
-        },
+        input: async (name, changed, unwatched) => await figures.input(name, changed, unwatched),
+        contextHash: async () => await figures.contextHash(),
+        onContextChanged: () => {},
       },
       home: at.home,
       env: process.env,

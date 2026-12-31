@@ -90,10 +90,9 @@ export interface DocumentLintDependencies {
     check: (
       request: TikzRenderRequest,
       call: { priority: number; signal: AbortSignal },
-    ) => Promise<TikzCheckResult>;
-    templateHash: () => Promise<string>;
-    onTemplateChanged: (listener: () => void) => void;
-  };
+    ) => Promise<{ result: TikzCheckResult; inputs: Array<{ name: string; value: string }> }>;
+    onContextChanged: (listener: () => void) => void;
+  } & LintInputSources["figures"];
   home: string;
   env: NodeJS.ProcessEnv;
   userDataDirectory: string;
@@ -192,7 +191,7 @@ export class DocumentLint implements ServiceProvider {
         return { mainLibrary: config.export.cslLibrary, linkFormat: config.zkn.linkFormat };
       },
       flowmark: () => this.flowmark,
-      tikzTemplate: async () => await deps.figures.templateHash(),
+      figures: deps.figures,
       definitions: deps.references,
       links: deps.links,
       directories: deps.directories,
@@ -210,8 +209,8 @@ export class DocumentLint implements ServiceProvider {
     deps.links.onNamesChanged(() => {
       this.linkNamesChanged();
     });
-    deps.figures.onTemplateChanged(() => {
-      this.inputs.tikzTemplateChanged();
+    deps.figures.onContextChanged(() => {
+      this.inputs.tikzContextChanged();
     });
     deps.service.handle("document-lint", {
       "lint-editor": async ({ payload }, { signal }) => await this.lintEditor(payload, signal),
@@ -781,11 +780,18 @@ export class DocumentLint implements ServiceProvider {
     const tikzFindings = await collectTikzCompilerFindings(text, documentPath, async (request) => {
       figures += 1;
       if (figures === 1) {
-        inputs.set("tikz-template", await this.inputs.tikzTemplate());
+        inputs.set("tikz-context", await this.inputs.tikzContext());
       }
-      return await run.fromOwner(
+      const figure = await run.fromOwner(
         async (priority, signal) => await this.deps.figures.check(request, { priority, signal }),
       );
+      for (const input of figure.inputs) {
+        const name = `figure:${input.name}`;
+        const other = inputs.get(name) ?? input.value;
+        // A file that changed between two figures: no present value is that of both.
+        inputs.set(name, other === input.value ? input.value : "changed");
+      }
+      return figure.result;
     });
     const outcome = await run.inQueue(
       1,

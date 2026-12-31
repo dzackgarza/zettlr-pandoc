@@ -17,7 +17,11 @@
  */
 
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
-import { type TikzFigureCall, TikzFigures } from "@dzack/tikz-render/figure-owner";
+import {
+  type TikzFigureCall,
+  type TikzFigureInput,
+  TikzFigures,
+} from "@dzack/tikz-render/figure-owner";
 import type PQueue from "p-queue";
 import { resolveTikzRenderConfig } from "source/app/util/resolve-tikz-render-config";
 import type { MainProcess } from "../main-process";
@@ -29,7 +33,7 @@ import type { TikzCheckResult } from "./ipc-contract";
 
 export class TikzFigureService implements ServiceProvider {
   private readonly figures: TikzFigures;
-  private readonly templateListeners: Array<() => void> = [];
+  private readonly contextListeners: Array<() => void> = [];
 
   constructor(
     private readonly _main: MainProcess,
@@ -48,7 +52,7 @@ export class TikzFigureService implements ServiceProvider {
         this._service.broadcast("tikz-figures-invalidated", keys);
       },
       contextReplaced: () => {
-        for (const listener of this.templateListeners) {
+        for (const listener of this.contextListeners) {
           listener();
         }
       },
@@ -63,18 +67,26 @@ export class TikzFigureService implements ServiceProvider {
     });
   }
 
-  /** The outcome of the compile, for the lint of a document. */
-  async check(request: TikzRenderRequest, call: TikzFigureCall): Promise<TikzCheckResult> {
+  /** The outcome of the compile and what it was made with, for the lint of a document. */
+  async check(
+    request: TikzRenderRequest,
+    call: TikzFigureCall,
+  ): Promise<{ result: TikzCheckResult; inputs: TikzFigureInput[] }> {
     return await this.figures.check(request, call);
   }
 
-  /** The digest of the template of the figures with the local files that it reads. */
-  async templateHash(): Promise<string> {
-    return await this.figures.templateHash();
+  /** The present value of an input that `check` named (`TikzFigures.input`). */
+  async input(name: string, changed: () => void, unwatched: () => void): Promise<string> {
+    return await this.figures.input(name, changed, unwatched);
   }
 
-  onTemplateChanged(listener: () => void): void {
-    this.templateListeners.push(listener);
+  /** The digest of the settings, the template and the filter of the figures. */
+  async contextHash(): Promise<string> {
+    return await this.figures.contextHash();
+  }
+
+  onContextChanged(listener: () => void): void {
+    this.contextListeners.push(listener);
   }
 
   async boot(): Promise<void> {

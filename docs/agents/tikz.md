@@ -36,7 +36,10 @@ Zettlr starts it on one diagram.
   files of the template in the same way. A repeat request hashes nothing and
   reads no more than the stored figure. A change ends the validity of the key, and the
   event `tikz-figures-invalidated` goes to each window. A view that shows the
-  key asks again; no view registers itself with the service. Proof:
+  key asks again; no view registers itself with the service. The lint keeps
+  results longer than the owner keeps figures, also over a restart: `check`
+  gives the files of a figure with what was found in each, and `input` tells
+  what one is now and when that changes. Proof:
   `test/tikz-figure-owner.spec.ts`,
   `test/editor-tikz-widget.spec.ts`, `e2e/tikz-input-reload.spec.ts`.
 - **A window keeps its valid figures.** `tikzFigures`

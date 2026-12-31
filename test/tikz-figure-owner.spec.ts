@@ -123,7 +123,7 @@ describe("The owner of the TikZ figures", function () {
       figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible }),
     ]);
     assert.ok(seen.result.ok && seen.result.svg.includes("drawn"));
-    assert.deepEqual(linted, { ok: true });
+    assert.deepEqual(linted.result, { ok: true });
     assert.deepEqual(again, seen);
     assert.deepEqual(
       await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible }),
@@ -209,7 +209,7 @@ describe("The owner of the TikZ figures", function () {
     assert.ok(!broken.result.ok && broken.result.kind === "compile-error");
     assert.equal(broken.result.errors[0].message, "bad label");
     assert.deepEqual(
-      await figures.check(figure("a"), { priority: PROCESS_PRIORITY.workspace }),
+      (await figures.check(figure("a"), { priority: PROCESS_PRIORITY.workspace })).result,
       broken.result,
     );
     assert.equal((await runs()).length, 2);
@@ -235,14 +235,14 @@ describe("The owner of the TikZ figures", function () {
   it("drops every figure when a file of the template changes", async function () {
     await input("a", "drawn");
     const before = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible });
-    const hash = await figures.templateHash();
+    const hash = await figures.contextHash();
     const changed = once(changes, "change");
     await mkdir(path.join(root, "data", "styles"));
     await writeFile(path.join(root, "data", "styles", "own.sty"), "\\newcommand{\\own}{1}\n");
     await writeFile(config.templatePath, "\\documentclass{standalone}\n\\usepackage{own}\n");
     await changed;
     assert.deepEqual(invalidated, [[before.key]]);
-    assert.notEqual(await figures.templateHash(), hash);
+    assert.notEqual(await figures.contextHash(), hash);
     const after = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible });
     assert.notEqual(after.key, before.key);
     assert.equal((await runs()).length, 4);

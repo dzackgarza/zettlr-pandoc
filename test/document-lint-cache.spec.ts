@@ -266,6 +266,47 @@ describe("stored lint results", function () {
     ok(unreadable.diagnostics.some(({ message }) => message.includes("macro aliases")));
   });
 
+  it("lints a document again when a file of one of its figures changes, and no other document", async function () {
+    const drawing = path.join(at.workspace, "square.tikz");
+    const drawn = "\\begin{tikzcd}\nA \\arrow[r] & B\n\\end{tikzcd}\n";
+    const broken = drawn.replace("B", "B \\thisMacroDoesNotExist");
+    const talkPath = path.join(at.workspace, "talk.md");
+    const compileErrors = (record: DocumentLintRecord): string[] =>
+      record.diagnostics
+        .filter(({ rule }) => rule === "tikz/compile-error")
+        .map(({ message }) => message);
+    await writeFile(drawing, drawn);
+    await writeFile(talkPath, "A square.\n\n\\input{square.tikz}\n");
+    await writeFile(notePath, "\\begin{tikzcd}\nC \\arrow[r] & D\n\\end{tikzcd}\n\nResidue ???\n");
+
+    const first = await open([notePath, talkPath]);
+    const note = await first.current(notePath);
+    const talk = await first.current(talkPath);
+    deepEqual(compileErrors(talk), []);
+
+    await writeFile(drawing, broken);
+    const failing = await newResult(first, talkPath, talk);
+    equal(compileErrors(failing).length, 1);
+    await writeFile(drawing, drawn);
+    const repaired = await newResult(first, talkPath, failing);
+    deepEqual(compileErrors(repaired), []);
+    await keepsItsResult(first, note);
+    await first.close();
+
+    // Nothing asks for a figure after the restart, and a change still counts.
+    const second = await open([notePath, talkPath]);
+    equal((await second.current(talkPath)).lintedAt, repaired.lintedAt);
+    await writeFile(drawing, broken);
+    const again = await newResult(second, talkPath, repaired);
+    equal(compileErrors(again).length, 1);
+    await second.close();
+
+    await writeFile(drawing, drawn);
+    const third = await open([notePath, talkPath]);
+    deepEqual(compileErrors(await newResult(third, talkPath, again)), []);
+    await keepsItsResult(third, note);
+  });
+
   it("lints only the document again that refers to a new label", async function () {
     const citingPath = path.join(at.workspace, "citing.md");
     await writeFile(citingPath, "The argument uses @thm:main.\n");

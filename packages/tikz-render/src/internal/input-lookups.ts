@@ -53,44 +53,57 @@ export async function isDirectory(target: string): Promise<boolean> {
   return (await found(target))?.isDirectory() === true;
 }
 
-async function holds(lookup: InputLookup): Promise<boolean> {
-  if (lookup.lookup === "file") {
-    return (await isFile(lookup.path)) === lookup.exists;
+/** What a new lookup of a path finds. A read that finds no file is the lookup of a missing one. */
+export async function lookUp(kind: InputLookup["lookup"], target: string): Promise<InputLookup> {
+  try {
+    if (kind === "file") {
+      return { lookup: kind, path: target, exists: await isFile(target) };
+    }
+    if (kind === "read") {
+      return (await isFile(target))
+        ? {
+            lookup: kind,
+            path: target,
+            sha1: createHash("sha1")
+              .update(await readFile(target))
+              .digest("hex"),
+          }
+        : { lookup: "file", path: target, exists: false };
+    }
+    const exists = await isDirectory(target);
+    const entries = exists ? (await readdir(target)).join("/") : "";
+    return { lookup: kind, path: target, exists, entries };
+  } catch (error) {
+    if (isMissing(error)) {
+      return { lookup: "file", path: target, exists: false }; // It went away meanwhile.
+    }
+    if (error instanceof Error && "code" in error) {
+      return { lookup: "read", path: target, sha1: `error:${String(error.code)}` };
+    }
+    throw error;
   }
+}
+
+/** What a lookup found: two lookups of one kind and path have one value when they found the same. */
+export function lookupValue(lookup: InputLookup): string {
   if (lookup.lookup === "read") {
-    return (
-      (await isFile(lookup.path)) &&
-      createHash("sha1")
-        .update(await readFile(lookup.path))
-        .digest("hex") === lookup.sha1
-    );
+    return lookup.sha1;
   }
-  if (!(await isDirectory(lookup.path))) {
-    return !lookup.exists;
+  if (!lookup.exists) {
+    return "none";
   }
-  const recorded = lookup.entries === "" ? [] : lookup.entries.split("/");
-  const entries = new Set(await readdir(lookup.path));
-  return (
-    lookup.exists &&
-    recorded.length === entries.size &&
-    recorded.every((entry) => entries.has(entry))
-  );
+  return lookup.lookup === "file"
+    ? "file"
+    : `directory:${lookup.entries.split("/").sort().join("/")}`;
 }
 
 /** Whether a new read of the files finds what each lookup recorded. */
 export async function lookupsHold(lookups: readonly InputLookup[]): Promise<boolean> {
-  // A file that disappears between two of its reads does not hold.
   const held = await Promise.all(
-    lookups.map(async (lookup) => {
-      try {
-        return await holds(lookup);
-      } catch (error) {
-        if (isMissing(error)) {
-          return false;
-        }
-        throw error;
-      }
-    }),
+    lookups.map(
+      async (lookup) =>
+        lookupValue(await lookUp(lookup.lookup, lookup.path)) === lookupValue(lookup),
+    ),
   );
   return held.every((value) => value);
 }

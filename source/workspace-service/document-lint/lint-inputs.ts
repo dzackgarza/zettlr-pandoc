@@ -17,7 +17,8 @@
  *                  bytes changes nothing. The value of a file is read when
  *                  the first document asks for it and again after a change
  *                  on the disk (chokidar), and `changed` hears of each input
- *                  whose value is another than before.
+ *                  whose value is another than before. The files of a TikZ
+ *                  figure are read and watched by the owner of the figures.
  *
  * END HEADER
  */
@@ -59,8 +60,16 @@ export interface LintInputSources {
   settings: () => LintSettings;
   /** The installed Flowmark; undefined when it is unknown. */
   flowmark: () => string | undefined;
-  /** A digest of the template and the packages that each TikZ figure compiles with. */
-  tikzTemplate: () => Promise<string>;
+  /** The owner of the TikZ figures. */
+  figures: {
+    /** The digest of what every figure compiles with. */
+    contextHash: () => Promise<string>;
+    /**
+     * The present value of a file that a figure looked up. `changed` is called
+     * once, when it has another; `unwatched` when nothing can tell of that.
+     */
+    input: (name: string, changed: () => void, unwatched: () => void) => Promise<string>;
+  };
   /** The cross-reference labels of the workspace. */
   definitions: Pick<
     WorkspaceReferences,
@@ -239,9 +248,9 @@ export class LintInputs {
     return true;
   }
 
-  /** The value of the TikZ template, for a document with a figure. */
-  async tikzTemplate(): Promise<string> {
-    return await this.current("tikz-template", "");
+  /** What every TikZ figure compiles with, for a document with a figure. */
+  async tikzContext(): Promise<string> {
+    return await this.current("tikz-context", "");
   }
 
   private current(name: string, documentPath: string): string | Promise<string> {
@@ -299,8 +308,18 @@ export class LintInputs {
         return await contentHash(subject);
       case "tree":
         return await treeHash(subject);
-      case "tikz-template":
-        return await this.sources.tikzTemplate();
+      case "tikz-context":
+        return await this.sources.figures.contextHash();
+      case "figure":
+        return await this.sources.figures.input(
+          subject,
+          () => {
+            this.readAgain(name);
+          },
+          () => {
+            this.values.delete(name); // The next reader reads it again.
+          },
+        );
       case "project":
         return await this.projectOf(subject);
       case "flowmark-files":
@@ -317,7 +336,7 @@ export class LintInputs {
           : digest([own, await this.onDisk(`flowmark-config:${parent}`)]);
       }
       default:
-        throw new Error(`[Document Lint] A result was made with the unknown input ${name}`);
+        return "unknown"; // An input of another version: its result is outdated.
     }
   }
 
@@ -349,9 +368,9 @@ export class LintInputs {
     }
   }
 
-  /** Call after the owner of the TikZ figures read another template. */
-  tikzTemplateChanged(): void {
-    this.readAgain("tikz-template");
+  /** Call after the settings, the template or the filter of the TikZ figures changed. */
+  tikzContextChanged(): void {
+    this.readAgain("tikz-context");
   }
 
   private pathChanged(changedPath: string): void {

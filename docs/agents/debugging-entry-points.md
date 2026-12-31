@@ -94,17 +94,18 @@
     content of Pandoc's `authoring.py`, `authoring.json` and
     `citation-forms.json`, of the macro tree, `mathjax-macros.json`,
     `shortcuts.json`, the bibliographies and the Flowmark config files, the
-    project, the TikZ template, and the resolution of each label and each
-    wikilink of the document. `LintResultStore` keeps the last result of each
+    project, what every TikZ figure compiles with (`tikz-context`), the files
+    that each figure of the document looked up (`figure:…`), and the
+    resolution of each label and each wikilink of the document. The owner of
+    the TikZ figures reads and watches the files of the figures
+    (`TikzFigures.input`, [§7](tikz.md)); the lint has no watch of its own on them. `LintResultStore` keeps the last result of each
     document with these names and values in `userData/derived-state.sqlite`.
     A result is current while its text and each value are the same.
   - **A change asks only for the documents that read it.** The store finds
     the results that were made with a changed input. Nothing goes through
     the workspace to look for outdated results, and the start of the app
     lints nothing that has a current result. A new input that Flowmark reads
-    must get a name in `LintInputs`, or results go stale silently. An image,
-    an `\input` target or an input file of one figure is not an input yet:
-    a change of it does not make the result of a closed document outdated.
+    must get a name in `LintInputs`, or results go stale silently.
   - **An open editor asks for its document** (`lint-editor`). The event
     `document-lint-refresh` names the open documents whose result is
     outdated though their text is the same, and their editors ask again

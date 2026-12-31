@@ -25,6 +25,10 @@
  *                  as LaTeX Workshop builds again when a dependency of the
  *                  document changes.
  *
+ *                  Whoever keeps something that it made with a figure keeps
+ *                  the inputs of the figure with it: `check` gives them, and
+ *                  `input` tells what each one is now.
+ *
  * END HEADER
  */
 
@@ -39,7 +43,9 @@ import {
   type InputLookup,
   isFile,
   isMissing,
+  lookUp,
   lookupsHold,
+  lookupValue,
   parseLookups,
 } from "./internal/input-lookups";
 import { InputWatches } from "./internal/input-watches";
@@ -74,7 +80,7 @@ export interface TikzFiguresOptions {
   enqueue: EnqueueCompile;
   /** These figures are not valid any longer: a view that shows one asks again. */
   invalidated: (keys: string[]) => void;
-  /** The template, its filter or a setting is another one: `templateHash` tells which. */
+  /** The template, its filter or a setting is another one, and so is `contextHash`. */
   contextReplaced?: () => void;
   report: (error: Error) => void;
 }
@@ -97,6 +103,13 @@ export interface TikzFigure {
   held: boolean;
 }
 
+/** A file or a directory that a figure looked up. */
+export interface TikzFigureInput {
+  name: string;
+  /** What was found. It is the same for as long as a new lookup finds the same. */
+  value: string;
+}
+
 /** The rendered figure in the cache directory. */
 interface StoredFigure {
   ok: true;
@@ -105,6 +118,12 @@ interface StoredFigure {
 }
 
 type FigureOutcome = StoredFigure | TikzFailure;
+
+/** What the work on a figure gave, with the files that it was made with. */
+interface ProducedFigure {
+  outcome: FigureOutcome;
+  lookups: readonly InputLookup[];
+}
 
 /** What every figure has in common: the settings, the template and the filter. */
 interface FigureContext {
@@ -118,7 +137,7 @@ interface FigureContext {
 /** A figure that was answered, with the watch of its files. */
 interface AnsweredFigure {
   /** Absent when the next request has to look again. */
-  outcome?: FigureOutcome;
+  produced?: ProducedFigure;
   stopWatch: () => void;
 }
 
@@ -136,8 +155,8 @@ interface FigureWork {
 /** The one piece of work on a key, with the callers that wait for it. */
 interface Flight {
   work: FigureWork;
-  outcome: Promise<FigureOutcome>;
-  /** Settles with `outcome`: no process of the figure runs then. */
+  produced: Promise<ProducedFigure>;
+  /** Settles with `produced`: no process of the figure runs then. */
   ended: Promise<void>;
   callers: number;
 }
@@ -177,6 +196,7 @@ export class TikzFigures {
   private context: Promise<FigureContext> | undefined;
   private stopContextWatch: () => void = () => {};
   private readonly watches: InputWatches;
+  private readonly inputWatches = new Set<() => void>();
   private readonly flights = new Map<string, Flight>();
   private readonly answered = new LRUCache<string, AnsweredFigure>({
     max: ANSWERED_FIGURES,
@@ -230,21 +250,56 @@ export class TikzFigures {
         this.options.invalidated([key]);
       });
     }
-    return { key, result, held: answered?.outcome !== undefined };
+    return { key, result, held: answered?.produced !== undefined };
   }
 
-  /** Whether the figure of a request compiles, or how it fails. */
+  /** Whether the figure of a request compiles, or how it fails, with the inputs of this answer. */
   async check(
     request: TikzRenderRequest,
     call: TikzFigureCall,
-  ): Promise<{ ok: true } | TikzFailure> {
-    const { outcome } = await this.ask(request, call);
-    return outcome.ok ? { ok: true } : outcome;
+  ): Promise<{ result: { ok: true } | TikzFailure; inputs: TikzFigureInput[] }> {
+    const { outcome, lookups } = await this.ask(request, call);
+    return {
+      result: outcome.ok ? { ok: true } : outcome,
+      inputs: lookups.map((lookup) => ({
+        name: `${lookup.lookup}:${lookup.path}`,
+        value: lookupValue(lookup),
+      })),
+    };
   }
 
-  /** The digest of the template with the local files that it reads. */
-  async templateHash(): Promise<string> {
-    return (await this.currentContext()).templateHash;
+  /**
+   * The present value of an input that `check` named.
+   *
+   * @param  {string}    name       The name of the input
+   * @param  {Function}  changed    Called once, when the input has another value
+   * @param  {Function}  unwatched  Called when nothing can tell of a change
+   */
+  async input(name: string, changed: () => void, unwatched: () => void): Promise<string> {
+    const colon = name.indexOf(":");
+    const kind = name.slice(0, colon);
+    if (kind !== "file" && kind !== "directory" && kind !== "read") {
+      throw new Error(`${name} is not an input of a TikZ figure`);
+    }
+    const lookup = await lookUp(kind, name.slice(colon + 1));
+    const stop = this.watches.observe(
+      [lookup],
+      () => {
+        this.inputWatches.delete(stop);
+        changed();
+      },
+      () => {
+        this.inputWatches.delete(stop);
+        unwatched();
+      },
+    );
+    this.inputWatches.add(stop);
+    return lookupValue(lookup);
+  }
+
+  /** The digest of what every figure compiles with: the settings, the template and the filter. */
+  async contextHash(): Promise<string> {
+    return sha1((await this.currentContext()).identity);
   }
 
   /** Call after a setting changed that `config` reads, or a file that the context was read from. */
@@ -274,6 +329,10 @@ export class TikzFigures {
   /** Stops each compile and each watch. Resolves when no process runs. */
   async close(): Promise<void> {
     this.stopContextWatch();
+    for (const stop of this.inputWatches) {
+      stop();
+    }
+    this.inputWatches.clear();
     const flights = [...this.flights.values()];
     for (const flight of flights) {
       flight.work.stop.abort(new DOMException("The TikZ renderer stopped", "AbortError"));
@@ -338,7 +397,7 @@ export class TikzFigures {
   private async ask(
     request: TikzRenderRequest,
     { priority, signal }: TikzFigureCall,
-  ): Promise<{ key: string; outcome: FigureOutcome; context: FigureContext }> {
+  ): Promise<ProducedFigure & { key: string; context: FigureContext }> {
     const refresh = request.cachePolicy === "refresh";
     for (;;) {
       signal?.throwIfAborted();
@@ -360,12 +419,12 @@ export class TikzFigures {
         flight.work.priority = priority;
         flight.work.queued?.setPriority(priority);
       }
-      return { key, outcome: await this.wait(flight, signal), context };
+      return { key, context, ...(await this.wait(flight, signal)) };
     }
   }
 
   /** Waits as one caller of the flight. */
-  private async wait(flight: Flight, signal: AbortSignal | undefined): Promise<FigureOutcome> {
+  private async wait(flight: Flight, signal: AbortSignal | undefined): Promise<ProducedFigure> {
     const left = Promise.withResolvers<never>();
     const leave = (): void => {
       left.reject(signal?.reason);
@@ -373,7 +432,7 @@ export class TikzFigures {
     signal?.addEventListener("abort", leave, { once: true });
     flight.callers++;
     try {
-      return await Promise.race([flight.outcome, left.promise]);
+      return await Promise.race([flight.produced, left.promise]);
     } finally {
       signal?.removeEventListener("abort", leave);
       flight.callers--;
@@ -395,11 +454,11 @@ export class TikzFigures {
       stop: new AbortController(),
       begun: false,
     };
-    const outcome = this.produce(key, request, context, work);
-    const ended = Promise.allSettled([outcome]).then(() => {
+    const produced = this.produce(key, request, context, work);
+    const ended = Promise.allSettled([produced]).then(() => {
       this.flights.delete(key);
     });
-    const flight: Flight = { work, outcome, ended, callers: 0 };
+    const flight: Flight = { work, produced, ended, callers: 0 };
     this.flights.set(key, flight);
     return flight;
   }
@@ -409,20 +468,21 @@ export class TikzFigures {
     request: TikzRenderRequest,
     context: FigureContext,
     work: FigureWork,
-  ): Promise<FigureOutcome> {
+  ): Promise<ProducedFigure> {
     if (work.refresh) {
       if (this.answered.delete(key)) {
         this.options.invalidated([key]);
       }
     } else {
-      const answered = this.answered.get(key)?.outcome;
+      const answered = this.answered.get(key)?.produced;
       if (answered !== undefined) {
         return answered;
       }
       const stored = await storedFigure(key, context.config);
       if (stored !== undefined) {
-        await this.answer(key, context, stored.figure, stored.lookups);
-        return stored.figure;
+        const produced = { outcome: stored.figure, lookups: stored.lookups };
+        await this.answer(key, context, produced);
+        return produced;
       }
     }
 
@@ -437,37 +497,36 @@ export class TikzFigures {
     );
     work.queued = queued;
     const { result, lookups } = await queued.result;
-    if (result.ok) {
-      const figure = await storeFigure(key, context.config, result.html, lookups);
-      await this.answer(key, context, figure, lookups);
-      return figure;
-    }
+    const outcome = result.ok
+      ? await storeFigure(key, context.config, result.html, lookups)
+      : result;
+    const produced = { outcome, lookups };
     // A failed rebuild leaves the stored figure, which answers the next request.
-    await this.answer(key, context, work.refresh ? undefined : result, lookups);
-    return result;
+    await this.answer(key, context, produced, outcome.ok || !work.refresh);
+    return produced;
   }
 
-  /** Keeps the answer of a key until one of its files changes. */
+  /** Watches the files of a key, and keeps its answer until one of them changes. */
   private async answer(
     key: string,
     context: FigureContext,
-    outcome: FigureOutcome | undefined,
-    lookups: readonly InputLookup[],
+    produced: ProducedFigure,
+    keep = true,
   ): Promise<void> {
     const current = await this.currentContext().catch(() => undefined);
     if (current?.identity !== context.identity) {
       return; // The template or a setting changed during the work.
     }
     const figure: AnsweredFigure = {
-      outcome: outcome !== undefined && lasts(outcome) ? outcome : undefined,
+      produced: keep && lasts(produced.outcome) ? produced : undefined,
       stopWatch: this.watches.observe(
-        lookups,
+        produced.lookups,
         () => {
           this.answered.delete(key);
           this.options.invalidated([key]);
         },
         () => {
-          figure.outcome = undefined;
+          figure.produced = undefined;
         },
       ),
     };
