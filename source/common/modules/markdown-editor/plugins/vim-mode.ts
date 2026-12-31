@@ -17,9 +17,11 @@
  */
 
 import type { Extension } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { type CodeMirror, type ExParams, Vim, vim } from "@replit/codemirror-vim";
+import { turnPagesByKey } from "../commands/page-moves";
 import { configField } from "../util/configuration";
 import { saveBuffer } from "../util/save-buffer";
 import { documentOf, type EditorDocument } from "./editor-document";
@@ -123,6 +125,41 @@ Vim.map("k", "gk"); // Account for line wraps when moving up
 Vim.map("s", "cl"); // Add missing substitute-character command
 // @ts-expect-error The types are not properly updated
 Vim.map("S", "cc"); // Add missing substitute-line command
+
+/**
+ * Turns pages as the page keys of the editor do, so that what the caret comes
+ * to stays drawn. For the Vim package the editor makes this selection, as it
+ * makes that of the mouse: the package takes it over, and does not scroll.
+ */
+function turnPages(
+  cm: Parameters<Parameters<typeof Vim.defineAction>[1]>[0],
+  pages: number,
+  extend: boolean,
+): void {
+  if (cm.curOp) {
+    cm.curOp.isVimOp = false;
+  }
+  turnPagesByKey(cm.cm6, pages, extend);
+}
+
+// In Vim the page keys are no motions either: no operator takes them. A count
+// before Ctrl+D and Ctrl+U is one of lines.
+Vim.defineAction("turnPages", (cm, { forward, repeat }, vim) => {
+  turnPages(cm, forward === true ? repeat : -repeat, vim.visualMode);
+});
+Vim.defineAction("turnHalfPage", (cm, { forward, repeat, repeatIsExplicit }, vim) => {
+  const view: EditorView = cm.cm6;
+  const lines = (repeat * view.defaultLineHeight) / view.scrollDOM.clientHeight;
+  const pages = repeatIsExplicit === true ? lines : 0.5;
+  turnPages(cm, forward === true ? pages : -pages, vim.visualMode);
+});
+Vim.mapCommand("<PageDown>", "action", "turnPages", { forward: true }, {});
+Vim.mapCommand("<PageUp>", "action", "turnPages", { forward: false }, {});
+for (const context of ["normal", "visual"]) {
+  Vim.mapCommand("<C-b>", "action", "turnPages", { forward: false }, { context });
+  Vim.mapCommand("<C-d>", "action", "turnHalfPage", { forward: true }, { context });
+  Vim.mapCommand("<C-u>", "action", "turnHalfPage", { forward: false }, { context });
+}
 
 // Unmap bindings to restore default editor behavior
 // @ts-expect-error The types are not properly updated

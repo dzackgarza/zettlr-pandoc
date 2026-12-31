@@ -44,7 +44,6 @@ import {
 import { foldGutter } from "@dzack/pandoc-editor/plugins/fold-gutter";
 import { themed, useDarkModeEditor } from "@dzack/pandoc-editor/theme/index";
 import { codeSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
-import { emacs } from "@replit/codemirror-emacs";
 import { autocomplete } from "./autocomplete";
 import { snippetsUpdateField } from "./autocomplete/snippets";
 import { texCommandAutocomplete } from "./autocomplete/tex";
@@ -58,6 +57,7 @@ import { tagOpener } from "./plugins/click-listeners";
 import { defaultContextMenu } from "./plugins/default-context-menu";
 import { distractionFree } from "./plugins/distraction-free";
 import { documentReferencesField } from "./plugins/document-references-field";
+import { emacsPlugin } from "./plugins/emacs-mode";
 import { footnoteBackground } from "./plugins/footnote-background";
 import { footnoteGutter } from "./plugins/footnote-gutter";
 import { highlightWhitespace } from "./plugins/highlight-whitespace";
@@ -162,7 +162,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
   if (options.initialConfig.inputMode === "vim") {
     inputMode.push(vimPlugin());
   } else if (options.initialConfig.inputMode === "emacs") {
-    inputMode.push(emacs());
+    inputMode.push(emacsPlugin());
   }
 
   const autoCloseBracketsConfig: Extension[] = [];

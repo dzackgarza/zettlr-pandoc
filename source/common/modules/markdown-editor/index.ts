@@ -61,7 +61,6 @@ import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
 import { texCommandsAt } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 // Keymaps/Input modes
-import { emacs } from "@replit/codemirror-emacs";
 /**
  * APIs
  */
@@ -108,6 +107,7 @@ import {
 import { changesSinceVersion } from "./plugins/document-version";
 import { type EditorDocument, editorDocument } from "./plugins/editor-document";
 import { editorMetadataFacet } from "./plugins/editor-metadata";
+import { emacsPlugin } from "./plugins/emacs-mode";
 import { formatDocumentEffect } from "./plugins/format-document-effect";
 import { jumpTo } from "./plugins/jump";
 import { openPandocQuickHelpEffect } from "./plugins/pandoc-quick-help-effect";
@@ -1079,7 +1079,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     if (inputModeChanged) {
       if (newConfig.inputMode === "emacs") {
         this.dispatch({
-          effects: inputModeCompartment.reconfigure(emacs()),
+          effects: inputModeCompartment.reconfigure(emacsPlugin()),
         });
       } else if (newConfig.inputMode === "vim") {
         const vimFactory: unknown = vimPlugin;

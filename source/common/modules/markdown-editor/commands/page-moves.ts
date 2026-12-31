@@ -86,12 +86,12 @@ class PageMoves {
 
   constructor(private readonly view: EditorView) {}
 
-  press(forward: boolean, extend: boolean): void {
+  press(pages: number, extend: boolean): void {
     if (extend !== this.extend) {
       this.turn();
     }
     this.extend = extend;
-    this.pages += forward ? 1 : -1;
+    this.pages += pages;
     if (!this.held || this.frame === null) {
       this.turn();
       this.nextFrame();
@@ -145,14 +145,19 @@ const pageMoves = ViewPlugin.fromClass(PageMoves, {
 
 export const pageMovesExtension = pageMoves.extension;
 
+/** Turns so many pages (up: < 0; a part of a page: 0.5) as a press of a key does. */
+export function turnPagesByKey(view: EditorView, pages: number, extend: boolean): void {
+  view.plugin(pageMoves)?.press(pages, extend);
+}
+
 const pageCommand =
-  (forward: boolean, extend: boolean): Command =>
+  (pages: number, extend: boolean): Command =>
   (view) => {
-    view.plugin(pageMoves)?.press(forward, extend);
+    turnPagesByKey(view, pages, extend);
     return true;
   };
 
-export const cursorPageUp = pageCommand(false, false);
-export const cursorPageDown = pageCommand(true, false);
-export const selectPageUp = pageCommand(false, true);
-export const selectPageDown = pageCommand(true, true);
+export const cursorPageUp = pageCommand(-1, false);
+export const cursorPageDown = pageCommand(1, false);
+export const selectPageUp = pageCommand(-1, true);
+export const selectPageDown = pageCommand(1, true);

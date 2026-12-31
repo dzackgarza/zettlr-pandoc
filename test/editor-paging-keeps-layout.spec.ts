@@ -4,7 +4,7 @@
  * in the text (#304).
  */
 
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import {
   cursorPageDown,
@@ -15,6 +15,8 @@ import {
   activeTikz,
   activeTikzField,
 } from "@common/modules/markdown-editor/plugins/active-tikz-block";
+import { emacsPlugin } from "@common/modules/markdown-editor/plugins/emacs-mode";
+import { vimPlugin } from "@common/modules/markdown-editor/plugins/vim-mode";
 import { configField, getDefaultConfig } from "@common/modules/markdown-editor/util/configuration";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { renderMath } from "@dzack/pandoc-editor/renderers/render-math";
@@ -35,11 +37,12 @@ describe("Turning pages over formulas and figures", function () {
 
   let view: EditorView;
 
-  function open(doc: string): void {
+  function open(doc: string, inputMode: Extension = []): void {
     view = new EditorView({
       state: EditorState.create({
         doc: `Read this first.\n\n${doc}`,
         extensions: [
+          inputMode,
           markdownParser(),
           configField.init(() => ({
             ...getDefaultConfig(),
@@ -55,11 +58,16 @@ describe("Turning pages over formulas and figures", function () {
     });
   }
 
-  function turnPage(shiftKey = false): void {
-    const before = view.state.selection.main.head;
+  function press(key: string, modifiers: KeyboardEventInit = {}): void {
+    const code = key.length === 1 ? `Key${key.toUpperCase()}` : key;
     view.contentDOM.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true, shiftKey }),
+      new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true, ...modifiers }),
     );
+  }
+
+  function turnPage(key = "PageDown", modifiers: KeyboardEventInit = {}): void {
+    const before = view.state.selection.main.head;
+    press(key, modifiers);
     assert.ok(view.state.selection.main.head > before, "the caret comes along");
   }
 
@@ -82,7 +90,7 @@ describe("Turning pages over formulas and figures", function () {
     open(FORMULAS);
     turnPage();
     assert.ok(isDrawnAtCaret());
-    turnPage(true);
+    turnPage("PageDown", { shiftKey: true });
     assert.ok(isDrawnAtCaret());
   });
 
@@ -136,5 +144,37 @@ describe("Turning pages over formulas and figures", function () {
     assert.notEqual(block, undefined);
     turnPage();
     assert.equal(activeTikz(view.state)?.block, block);
+  });
+  it("leaves a formula drawn for the page keys of Vim, and opens it for a motion", function () {
+    open(FORMULAS, vimPlugin());
+    turnPage();
+    assert.ok(isDrawnAtCaret());
+    turnPage("d", { ctrlKey: true });
+    assert.ok(isDrawnAtCaret());
+    press("l");
+    assert.ok(!isDrawnAtCaret());
+  });
+
+  it("extends the selection of Vim by pages", function () {
+    open(FORMULAS, vimPlugin());
+    press("v");
+    turnPage();
+    turnPage();
+    const { head } = view.state.selection.main;
+    press("w");
+    assert.equal(view.state.selection.main.from, 0);
+    assert.ok(view.state.selection.main.head > head);
+    press("Escape");
+    assert.ok(view.state.selection.main.empty);
+  });
+
+  it("leaves a formula drawn for the page keys of Emacs, and opens it for a motion", function () {
+    open(FORMULAS, emacsPlugin());
+    turnPage();
+    assert.ok(isDrawnAtCaret());
+    turnPage("v", { ctrlKey: true });
+    assert.ok(isDrawnAtCaret());
+    press("f", { ctrlKey: true });
+    assert.ok(!isDrawnAtCaret());
   });
 });

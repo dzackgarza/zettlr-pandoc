@@ -36,6 +36,9 @@ A display equation that shows its source is also drawn below it
 (`equationPreviewField`, `renderers/render-math.ts`), after the frame of the
 key, so that no key waits for MathJax. Proof:
 `test/editor-math-widget.spec.ts`.
+The page keys of the Vim and Emacs input modes are bound to the same commands
+(`plugins/vim-mode.ts`, `plugins/emacs-mode.ts`), because those packages bring
+commands of their own that say nothing of a page.
 
 A click on a rendered widget shows its source and puts the caret into it, as a
 click in text does: at the character that is now under the pointer, or at the

@@ -60,7 +60,14 @@ declare module "joplin-turndown-plugin-gfm";
 // use, typed — a bare declaration would erase the real types to `any`.
 declare module "@replit/codemirror-emacs" {
   import { type Extension } from "@codemirror/state";
+  import { type Command } from "@codemirror/view";
   export function emacs(): Extension;
+  export class EmacsHandler {
+    static bindKey(
+      keyGroup: string,
+      command: Command | { command: "goOrSelect"; args: [move: Command, select: Command] },
+    ): void;
+  }
 }
 declare module "@replit/codemirror-lang-nix" {
   import { type LanguageSupport, type LRLanguage } from "@codemirror/language";
