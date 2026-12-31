@@ -18,6 +18,7 @@ import {
   assertCleanExit,
   attach,
   createFixture,
+  equationsAreTypeset,
   findEditorPage,
   preserveArtifacts,
   shutdown,
@@ -136,6 +137,7 @@ describe("assembled Markdown rendering", function () {
       (await page.locator('.preview-math[data-equation="x+y"]').count()) > 0,
       "inline math must render",
     );
+    await equationsAreTypeset(page);
     // Every math widget the editor mounts records its TeX source in
     // data-equation (render-math.ts); a widget without it is a broken render.
     const equations = await page.locator(".preview-math").evaluateAll((elements: HTMLElement[]) =>
@@ -199,6 +201,7 @@ describe("assembled Markdown rendering", function () {
   it("renders \\[ \\] as display math (#47)", async function () {
     assert.ok(page !== undefined, "editor page was not initialized");
 
+    await equationsAreTypeset(page);
     const widgets = await page.locator(".preview-math").evaluateAll((elements: HTMLElement[]) =>
       elements
         .filter((element) => element.dataset.equation?.includes("\\Delta_{E_8} = 1") === true)

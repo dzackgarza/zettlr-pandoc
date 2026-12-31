@@ -14,6 +14,7 @@ import {
   assertCleanExit,
   attach,
   createFixture,
+  equationsAreTypeset,
   findEditorPage,
   preserveArtifacts,
   shutdown,
@@ -190,6 +191,7 @@ describe("inline math in the live editor", function () {
       return { anchor: view.state.selection.main.head }
     })()`);
     await page.waitForTimeout(600);
+    await equationsAreTypeset(page);
     console.log("cursor placed at", JSON.stringify(activation));
     if (process.env.REPRO_EDIT !== undefined) {
       // The reported state arises while typing a citekey that the library does

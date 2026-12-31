@@ -9,6 +9,7 @@ import {
   attach,
   createFixture,
   delay,
+  equationsAreTypeset,
   findEditorPage,
   makeUnreadableAndNewer,
   outputTail,
@@ -247,6 +248,7 @@ describe("opening a Markdown document", function () {
     );
     assert.match(await table.innerText(), /Construction/);
     assert.match(await table.innerText(), /quotient group/);
+    await equationsAreTypeset(page);
     assert.equal(
       await table.locator("mjx-container").count(),
       4,

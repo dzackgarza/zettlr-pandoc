@@ -31,6 +31,7 @@ import {
   attach,
   createFixture,
   delay,
+  equationsAreTypeset,
   findEditorPage,
   preserveArtifacts,
   REPO_ROOT,
@@ -608,6 +609,7 @@ describe("assembled app: the document of the report of titled fenced divs", func
         .locator(".citeproc-citation:not(.citeproc-pending)")
         .nth(2)
         .waitFor({ state: "attached", timeout: 30_000 });
+      await equationsAreTypeset(editorPage);
       await delay(1000);
       screenshots.set(`report-${String(width)}.png`, await editorPage.screenshot());
 

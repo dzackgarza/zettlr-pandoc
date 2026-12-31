@@ -211,6 +211,14 @@ export async function waitForApplicationBoot(
   });
 }
 
+/**
+ * Waits until each equation in the window is typeset. An equation shows its
+ * source with the text and is typeset after it.
+ */
+export async function equationsAreTypeset(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.querySelector(".preview-math-source") === null);
+}
+
 export async function findEditorPage(browser: Browser, timeoutMs: number): Promise<Page> {
   const deadline = Date.now() + timeoutMs;
 
