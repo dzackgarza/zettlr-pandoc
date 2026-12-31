@@ -14,6 +14,7 @@
         :class="{
           active: activeFile !== null && file.path === activeFile.path,
           modified: modifiedPaths.includes(file.path),
+          removed: isRemoved(file.path),
           pinned: file.pinned
         }"
         :title="file.path"
@@ -130,6 +131,8 @@ const { label: labelOf } = useDocumentTitles(openPaths);
 const descriptors = useDescriptors(openPaths);
 const modifiedPaths = computed(() => documentTreeStore.modifiedDocuments);
 const unsavedChangesLabel = trans("Unsaved changes");
+/** Whether another program removed or renamed the file; its tab says so, as in VS Code. */
+const isRemoved = (path: string): boolean => documentTreeStore.diskStates[path] === "removed";
 
 watch(activeFile, () => {
   // Make sure the activeFile is in view
@@ -325,6 +328,9 @@ function getAccessibleTabLabel(doc: OpenDocument): string {
   if (modifiedPaths.value.includes(doc.path)) {
     parts.push(unsavedChangesLabel);
   }
+  if (isRemoved(doc.path)) {
+    parts.push(trans("Deleted from disk"));
+  }
   return parts.join(" — ");
 }
 
@@ -424,10 +430,9 @@ function handleTabbarContext(event: MouseEvent): void {
 }
 
 function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
+  // The file of a tab can be gone, so only its ID needs the index.
   const descriptor = descriptors.value.get(doc.path);
-  if (descriptor === undefined || descriptor.type === "directory") {
-    return;
-  }
+  const documentId = descriptor?.type === "file" ? descriptor.id : "";
 
   const isMac = process.platform === "darwin";
   const isWin = process.platform === "win32";
@@ -442,10 +447,10 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
           .invoke("documents-provider", {
             command: "close-file",
             payload: {
-              path: descriptor.path,
+              path: doc.path,
               leafId: props.leafId,
               windowId: props.windowId,
-              edits: windowEdits(descriptor.path),
+              edits: windowEdits(doc.path),
             },
           } satisfies DocumentManagerIPCAPI)
           .catch((e) => reportError(e));
@@ -459,7 +464,7 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
           .invoke("documents-provider", {
             command: "close-other-tabs",
             payload: {
-              path: descriptor.path,
+              path: doc.path,
               leafId: props.leafId,
               windowId: props.windowId,
               edits: windowEdits(),
@@ -531,14 +536,14 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
       label: trans("Copy filename"),
       type: "normal",
       action() {
-        navigator.clipboard.writeText(descriptor.name).catch((err) => reportError(err));
+        navigator.clipboard.writeText(pathBasename(doc.path)).catch((err) => reportError(err));
       },
     },
     {
       label: trans("Copy path"),
       type: "normal",
       action() {
-        navigator.clipboard.writeText(descriptor.path).catch((err) => reportError(err));
+        navigator.clipboard.writeText(doc.path).catch((err) => reportError(err));
       },
     },
     {
@@ -549,17 +554,15 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
           : trans("Reveal in File Browser"),
       type: "normal",
       action() {
-        revealInFileBrowser({ path: descriptor.path });
+        revealInFileBrowser({ path: doc.path });
       },
     },
     {
       label: trans("Copy ID"),
       type: "normal",
-      enabled: descriptor.type === "file" && descriptor.id !== "",
+      enabled: documentId !== "",
       action() {
-        if (descriptor.type === "file" && descriptor.id !== "") {
-          navigator.clipboard.writeText(descriptor.id).catch((err) => reportError(err));
-        }
+        navigator.clipboard.writeText(documentId).catch((err) => reportError(err));
       },
     },
     {
@@ -568,9 +571,9 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
     {
       label: trans("Close file"),
       type: "normal",
-      enabled: workspaceStore.openPaths.includes(descriptor.path),
+      enabled: workspaceStore.openPaths.includes(doc.path),
       action() {
-        closeRoots([descriptor.path]);
+        closeRoots([doc.path]);
       },
     },
   ];
@@ -949,6 +952,8 @@ body div.tab-container {
       text-overflow: ellipsis;
       max-width: 160px;
     }
+
+    &.removed .filename { text-decoration: line-through; }
 
     .deduplicate {
       font-style: italic;

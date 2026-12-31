@@ -182,6 +182,7 @@
     @create="handleCreateReferenceLabel($event)"
   />
   <FixAllDialog ref="fixAllDialog" />
+  <DiskComparisonDialog />
   <IgnoreRulesDialog />
   <WorkspaceEditProposals />
 </template>
@@ -214,9 +215,9 @@ import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plu
 import { windowEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import { navigatePaneHistory } from "@common/modules/markdown-editor/util/reference-navigation";
 import { workspaceService } from "@common/modules/workspace-service";
+import { compareWithDiskAction, loadFromDiskAction } from "@common/util/disk-version-actions";
 import { reportError } from "@common/util/error-reporting";
 import generateId from "@common/util/generate-id";
-import { loadFromDiskAction } from "@common/util/load-document-from-disk";
 import localiseNumber from "@common/util/localise-number";
 import { mainWindowId } from "@common/util/main-window-id";
 import { recordRendererError, runRecoverably } from "@common/util/run-recoverably";
@@ -272,6 +273,7 @@ import type {
   PomodoroConfig,
   ReferenceJumpIntent,
 } from "./component-contracts";
+import DiskComparisonDialog from "./DiskComparisonDialog.vue";
 import EditorBranch from "./EditorBranch.vue";
 import EditorPane from "./EditorPane.vue";
 import FixAllDialog from "./FixAllDialog.vue";
@@ -1094,9 +1096,17 @@ onMounted(() => {
     );
   });
 
+  /** Whether a pane shows the document, with the bar about its file over it (DiskStateBar). */
+  const paneShows = (filePath: string): boolean =>
+    documentTreeStore.paneData.some((pane) => pane.activeFile?.path === filePath);
+
   // A loaded file changed on disk and the editor kept its contents. The user
-  // decides, when they choose, whether the disk version replaces them.
+  // decides, when they choose, whether the disk version replaces them. The
+  // message is for a document behind another tab.
   ipcRenderer.on(REMOTE_CHANGE_KEPT_CHANNEL, (event, payload) => {
+    if (paneShows(payload.filePath)) {
+      return;
+    }
     const name = pathBasename(payload.filePath);
     if (payload.frozenReview) {
       // The review of the document refuses a save over the new file, so the
@@ -1118,18 +1128,27 @@ onMounted(() => {
     const message = payload.unsavedChanges
       ? trans("%s changed on disk. The editor keeps your unsaved changes.", name)
       : trans("%s changed on disk. The editor keeps its contents.", name);
-    showToast(message, "info", 12000, loadFromDiskAction(payload.filePath));
+    showToast(
+      message,
+      "info",
+      12000,
+      compareWithDiskAction(payload.filePath),
+      loadFromDiskAction(payload.filePath),
+    );
   });
 
-  // The file of a document with unsaved text was removed, and the document
-  // stayed open. The save of a document with a review needs the file, so
-  // that document offers a copy of its text.
+  // Another program removed or renamed the file of a document, which stays
+  // open. The save of a document with a review needs the file, so that
+  // document offers a copy of its text.
   ipcRenderer.on(FILE_REMOVED_KEPT_CHANNEL, (event, payload) => {
+    if (paneShows(payload.filePath)) {
+      return;
+    }
     const name = pathBasename(payload.filePath);
     if (payload.saveWritesFile) {
       showToast(
         trans(
-          "%s was removed from disk. The editor keeps your unsaved changes; a save writes the file again.",
+          "%s was removed from disk or renamed. The editor keeps its text; a save writes the file again.",
           name,
         ),
         "info",
@@ -1139,7 +1158,7 @@ onMounted(() => {
     }
     showToast(
       trans(
-        "%s was removed from disk. The editor keeps your unsaved changes. A save compares the file with the review of the document, so it is refused while the file is not there.",
+        "%s was removed from disk or renamed. The editor keeps its text. A save compares the file with the review of the document, so it is refused while the file is not there.",
         name,
       ),
       "info",

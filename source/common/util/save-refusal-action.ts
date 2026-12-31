@@ -9,16 +9,21 @@
  *
  * Description:     A refused save leaves text that is not on disk. Each
  *                  message about a refused save offers each step that the
- *                  author can take: load the disk version or go to the
- *                  review when the file changed on disk under a review, or
- *                  write the text to another file when the text cannot
- *                  reach the file of the document.
+ *                  author can take: compare, overwrite or load the disk
+ *                  version when another program changed the file, go to the
+ *                  review when that froze one, or write the text to another
+ *                  file when the text cannot reach the file of the
+ *                  document.
  *
  * END HEADER
  */
 
 import { trans } from "@common/i18n-renderer";
-import { loadFromDiskAction } from "@common/util/load-document-from-disk";
+import {
+  compareWithDiskAction,
+  loadFromDiskAction,
+  overwriteOnDiskAction,
+} from "@common/util/disk-version-actions";
 import showToast, { type ToastAction } from "@common/util/show-toast";
 import type { SaveRefusal, UnsavedDocument } from "@dts/common/documents";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -83,15 +88,22 @@ export function showReviewAction(): ToastAction {
 
 /**
  * The actions that a refused save of the document at `filePath` offers.
- * A save is refused as `disk-changed` when the file changed on disk under
- * a review: the disk version resolves it, and so does a decision on the
- * review. A copy takes the text out of a document whose file or review
+ * A save is refused as `disk-changed` when another program changed the file:
+ * the author compares the two texts and says which one stays, as in VS Code.
+ * Under a review (`disk-changed-under-review`) the disk version resolves it,
+ * and so does a decision on the review. A copy takes the text out of a document whose file or review
  * cannot be written. The other refusals leave no text that only the
  * application holds.
  */
 export function saveRefusalActions(filePath: string, refusal: SaveRefusal): ToastAction[] {
   switch (refusal.reason) {
     case "disk-changed":
+      return [
+        compareWithDiskAction(filePath),
+        overwriteOnDiskAction(filePath),
+        loadFromDiskAction(filePath),
+      ];
+    case "disk-changed-under-review":
       return [loadFromDiskAction(filePath), showReviewAction()];
     case "disk-unreadable":
     case "write-failed":

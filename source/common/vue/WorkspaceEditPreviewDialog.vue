@@ -48,20 +48,23 @@
 
         <div class="button-row">
           <button
+            ref="cancelButton"
             type="button"
             data-cancel
             v-on:click="emit('cancel')"
           >
             {{ trans('Cancel') }}
           </button>
-          <button
-            ref="applyButton"
-            type="button"
-            data-apply
-            v-on:click="emit('apply')"
-          >
-            {{ trans('Apply') }}
-          </button>
+          <slot name="actions">
+            <button
+              ref="applyButton"
+              type="button"
+              data-apply
+              v-on:click="emit('apply')"
+            >
+              {{ trans('Apply') }}
+            </button>
+          </slot>
         </div>
       </div>
     </div>
@@ -82,7 +85,9 @@
  *                  document, and each changed run of its lines before and
  *                  after. Nothing changes until the author applies. Apply
  *                  emits 'apply'; Cancel, Escape and a click outside the
- *                  dialog emit 'cancel'. The host owns the apply.
+ *                  dialog emit 'cancel'. The host owns the apply. A host
+ *                  with other actions on the changes puts their buttons in
+ *                  the slot 'actions', in place of Apply.
  *
  * END HEADER
  */
@@ -108,6 +113,7 @@ const emit = defineEmits<{
 }>()
 
 const applyButton = ref<HTMLButtonElement | null>(null)
+const cancelButton = ref<HTMLButtonElement | null>(null)
 
 const totals = computed<string>(() => {
   const changes = props.documents.reduce((sum, document) => sum + document.changes.length, 0)
@@ -127,7 +133,9 @@ function handleKeydown (event: KeyboardEvent): void {
 
 onMounted(() => {
   document.addEventListener('keydown', handleKeydown)
-  applyButton.value?.focus()
+  // The actions of a host replace text for good, so none of them has the focus.
+  const initial = applyButton.value ?? cancelButton.value
+  initial?.focus()
 })
 onBeforeUnmount(() => document.removeEventListener('keydown', handleKeydown))
 </script>

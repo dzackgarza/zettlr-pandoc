@@ -1,7 +1,7 @@
 import { trans } from "@common/i18n-renderer";
+import { loadFromDiskAction } from "@common/util/disk-version-actions";
 import { reportError } from "@common/util/error-reporting";
 import errorToString from "@common/util/error-to-string";
-import { loadFromDiskAction } from "@common/util/load-document-from-disk";
 import showToast, { type ToastAction } from "@common/util/show-toast";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 

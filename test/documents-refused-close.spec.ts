@@ -379,13 +379,13 @@ describe("Documents-provider close that cannot write the collaboration state", f
     assert.deepEqual(provider.loadedDocuments, [], "the document is closed");
   });
 
-  it("keeps a document whose file another program removed, and names the cause", async function () {
+  it("names the cause when the author closes a document whose file another program removed", async function () {
     const { id, annotation } = await openAndAnnotate();
 
-    refuseWrites(STATE_DATABASE);
     unlinkSync(filePath);
     emitWatchdogEvent("unlink", filePath);
-    await untilRefused();
+    refuseWrites(STATE_DATABASE);
+    assert.equal(await provider.closeFileEverywhere(filePath), false);
 
     assert.deepEqual(refusedCloses(), [id], "the window gets the cause of the close that failed");
     assert.equal(provider.getActiveFile(pane()), filePath, "the pane still shows the document");

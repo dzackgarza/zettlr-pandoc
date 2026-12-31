@@ -12,6 +12,10 @@
       'tikz-live-preview-open': tikzPreviewTarget !== null
     }"
   >
+    <DiskStateBar
+      v-if="activePath !== null"
+      :file-path="activePath"
+    />
     <SplitterGroup direction="horizontal" class="main-editor-workspace">
       <!-- No default size: the editor takes what the preview panel leaves,
            which is all of the group while no preview is open. -->
@@ -182,6 +186,7 @@ import _ from "underscore";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRef, watch } from "vue";
 import AnnotationCreateDialog from "./AnnotationCreateDialog.vue";
 import type { CreateReferenceLabelDialogPrompt, EditorCommands } from "./component-contracts";
+import DiskStateBar from "./DiskStateBar.vue";
 import InlineCollaborationControls, {
   type CollaborationBlock,
 } from "./editor-collaboration/InlineCollaborationControls.vue";
@@ -1594,6 +1599,8 @@ function highlightSearchResults({ editor, path }: PaneDocument): void {
 @editor-margin-fullscreen-xxl: 30vw;
 
 .main-editor-wrapper {
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
   overflow-x: hidden;
@@ -1603,8 +1610,8 @@ function highlightSearchResults({ editor, path }: PaneDocument): void {
   position: relative;
 
   .main-editor-workspace {
+    flex: 1 1 0;
     width: 100%;
-    height: 100%;
     min-width: 0;
     min-height: 0;
     display: flex;

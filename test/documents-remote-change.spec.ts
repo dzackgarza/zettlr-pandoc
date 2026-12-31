@@ -122,11 +122,13 @@ describe("Documents-provider remote changes", function () {
     assert.deepEqual(remoteChangeErrors, []);
   });
 
-  it("closes a tab no editor has shown when its file is deleted", async function () {
+  it("keeps the tab when the watcher reports a removal and the file is there", async function () {
     await emitDiskEvent("unlink", HALPHEN);
+    assert.deepEqual(closedFiles, []);
     assert.deepEqual(
-      closedFiles.map((context) => context.filePath),
-      [HALPHEN],
+      await invokeMain("documents-provider", { command: "get-disk-states" }),
+      {},
+      "a program that replaces a file has the new one at the path",
     );
   });
 });

@@ -10,8 +10,8 @@
  * Description:     The author typed text that is not on disk, and another
  *                  program removes the file of the document. The text is
  *                  only in the application then. The document stays open
- *                  with its text, the window says one time that the file was
- *                  removed, a save writes the file again, and the
+ *                  with its text, a bar over it says that the file was removed
+ *                  or renamed, a save writes the file again, and the
  *                  application follows the new file.
  *
  * END HEADER
@@ -38,7 +38,7 @@ const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-external-delete-unsaved-e
 const CONTENTS = "# Lattices\n\nAn even unimodular lattice has a rank that 8 divides.\n";
 const SENTENCE = "The Leech lattice has rank 24.";
 const REPLACEMENT = "# Genera\n\nTwo forms of one genus are isometric over each completion.\n";
-const TOAST = "#zettlr-toast-container .zettlr-toast";
+const REMOVED_BAR = '.disk-state-bar[data-disk-state="removed"]';
 /** The editor of the tab that a pane shows; a pane keeps a hidden editor for each other tab. */
 const EDITOR = ".cm-content:visible";
 /** The application handles the event of a write of its own before this time ends. */
@@ -118,7 +118,7 @@ describe("a file that another program removes while its document has unsaved tex
     assert.deepEqual(await modifiedDocuments(editorPage), [documentPath]);
 
     await rm(documentPath);
-    const removed = editorPage.locator(TOAST).filter({ hasText: "removed from disk" });
+    const removed = editorPage.locator(REMOVED_BAR);
     const withText = editorPage.locator(EDITOR).filter({ hasText: SENTENCE });
     const deadline = Date.now() + 30_000;
     while ((await removed.count()) === 0 && (await withText.count()) === 1) {
@@ -129,8 +129,8 @@ describe("a file that another program removes while its document has unsaved tex
     screenshots.set("file-removed.png", await editorPage.screenshot());
 
     assert.equal(await withText.count(), 1, "the editor keeps the text that is not on disk");
-    assert.equal(await removed.count(), 1, "the window says one time that the file was removed");
-    const message = await removed.first().locator("span:first-child").innerText();
+    assert.equal(await removed.count(), 1, "the pane says that the file was removed");
+    const message = await removed.innerText();
     assert.ok(message.includes("note.md"), `the message names the file: ${message}`);
     assert.deepEqual(
       await modifiedDocuments(editorPage),

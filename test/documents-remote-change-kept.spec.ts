@@ -20,7 +20,7 @@
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "assert";
 import { BrowserWindow } from "electron";
-import { mkdirSync, utimesSync, writeFileSync } from "fs";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
@@ -28,6 +28,7 @@ import type DocumentManager from "source/app/service-providers/documents";
 import {
   REMOTE_CHANGE_KEPT_CHANNEL,
   type RemoteChangeKeptBroadcast,
+  type SaveFileResult,
 } from "source/types/common/documents";
 import { bootDocumentManager, emitWatchdogEvent } from "./documents-provider-seam";
 import { messageBoxes, sentMessagesFor, userData } from "./headless-electron-harness.cjs";
@@ -98,6 +99,72 @@ describe("Documents-provider kept remote change", function () {
     assert.equal(keptBroadcasts().length, 2, "a newer disk version is a new notice");
   });
 
+  /** The author types at the start of the document. */
+  async function type(text: string): Promise<void> {
+    await provider.applyWorkspaceTextEdits([
+      { documentPath: filePath, range: { from: 0, to: 0 }, insert: text },
+    ]);
+  }
+
+  async function diskStates(): Promise<unknown> {
+    return await invokeMain("documents-provider", { command: "get-disk-states" });
+  }
+
+  it("does not save over the text of another program before the author says so (#273)", async function () {
+    await type("Unsaved. ");
+    changeOnDisk(DISK_SOURCE, 10);
+    emitWatchdogEvent("change", filePath);
+    await settle();
+    assert.deepEqual(await diskStates(), { [filePath]: "changed" });
+
+    const refused = await provider.saveFile(filePath);
+
+    assert.equal(refused.ok ? undefined : refused.refusal.reason, "disk-changed");
+    assert.equal(readFileSync(filePath, "utf-8"), DISK_SOURCE);
+    assert.equal(provider.isModified(filePath), true);
+    assert.deepEqual(
+      await invokeMain("documents-provider", {
+        command: "compare-with-disk",
+        payload: { path: filePath, edits: [] },
+      }),
+      { disk: DISK_SOURCE, editor: `Unsaved. ${EDITOR_SOURCE}` },
+    );
+
+    const overwritten = (await invokeMain("documents-provider", {
+      command: "overwrite-disk-version",
+      payload: { path: filePath, edits: [] },
+    })) as SaveFileResult;
+
+    assert.equal(overwritten.ok, true);
+    assert.equal(readFileSync(filePath, "utf-8"), `Unsaved. ${EDITOR_SOURCE}`);
+    assert.equal(provider.isModified(filePath), false);
+    assert.deepEqual(await diskStates(), {});
+    assert.equal((await provider.saveFile(filePath)).ok, true, "the next save asks nothing");
+  });
+
+  it("refuses the save when no event told of the change on disk yet (#273)", async function () {
+    await type("Unsaved. ");
+    changeOnDisk(DISK_SOURCE, 10);
+
+    const refused = await provider.saveFile(filePath);
+
+    assert.equal(refused.ok ? undefined : refused.refusal.reason, "disk-changed");
+    assert.equal(readFileSync(filePath, "utf-8"), DISK_SOURCE);
+    assert.deepEqual(await diskStates(), { [filePath]: "changed" });
+  });
+
+  it("is over when the other program takes its change back (#273)", async function () {
+    changeOnDisk(DISK_SOURCE, 10);
+    emitWatchdogEvent("change", filePath);
+    await settle();
+    changeOnDisk(EDITOR_SOURCE, 20);
+    emitWatchdogEvent("change", filePath);
+    await settle();
+
+    assert.deepEqual(await diskStates(), {});
+    assert.equal(provider.isModified(filePath), false);
+  });
+
   it("replaces the buffer with the disk version when the user loads it", async function () {
     changeOnDisk(DISK_SOURCE, 10);
     emitWatchdogEvent("change", filePath);
@@ -111,5 +178,6 @@ describe("Documents-provider kept remote change", function () {
 
     assert.equal(provider.readMarkdownBufferContent(filePath), DISK_SOURCE);
     assert.equal(provider.isModified(filePath), false);
+    assert.deepEqual(await diskStates(), {});
   });
 });

@@ -86,6 +86,8 @@ export enum DP_EVENTS {
   TEXT_CHANGED = "document-text-changed",
   /** A document got its first unsaved change, or it has none any more. */
   MODIFIED_CHANGED = "document-modified-changed",
+  /** Another program changed or removed the file of an open document, or that is over. */
+  DISK_STATE_CHANGED = "document-disk-state-changed",
   FILE_SAVED = "file-saved",
   ACTIVE_FILE = "active-file-changed",
   /**
@@ -125,9 +127,13 @@ export enum DP_EVENTS {
  * renderer bundle, which fails the webpack build outright.
  */
 export type SaveRefusalReason =
+  // Another program changed the file, and the author did not decide which of
+  // the two texts stays. Nothing was written.
   | "disk-changed"
-  // The file could not be read, so the save could not compare it with the
-  // review. Nothing was written.
+  // The same for a document with a review, which the author ends or reapplies.
+  | "disk-changed-under-review"
+  // The file could not be read, so the save could not tell whether another
+  // program changed it. Nothing was written.
   | "disk-unreadable"
   // The provider holds no text of the document. Nothing was written.
   | "not-loaded"
@@ -147,6 +153,13 @@ export type SaveRefusalReason =
   // The author answered a close prompt with "discard" and the discard
   // failed. The close was aborted and the document keeps its text.
   | "discard-failed";
+
+/**
+ * What another program did to the file of an open document: it wrote another
+ * text and the document kept its own, or the file is gone from its path
+ * (removed or renamed). A pane shows this for as long as it holds.
+ */
+export type DiskState = "changed" | "removed";
 
 export interface SaveRefusal {
   reason: SaveRefusalReason;
@@ -214,9 +227,8 @@ export type RemoteChangeKeptBroadcast = {
 export const REMOTE_CHANGE_KEPT_CHANNEL = "remote-change-kept";
 
 /**
- * Broadcast on FILE_REMOVED_KEPT_CHANNEL when the file of a loaded document
- * with unsaved text was removed and the document stayed open with that
- * text. `saveWritesFile` is false for a document with a review: its save
+ * Broadcast on FILE_REMOVED_KEPT_CHANNEL when another program removed or
+ * renamed the file of a loaded document, which stays open with its text. `saveWritesFile` is false for a document with a review: its save
  * compares the file with the review and is refused while no file is there.
  */
 export type FileRemovedKeptBroadcast = { filePath: string; saveWritesFile: boolean };

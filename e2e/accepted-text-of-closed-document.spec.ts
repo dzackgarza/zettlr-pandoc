@@ -48,7 +48,7 @@ const REVIEWED = "# Genus\n\nTwo lattices in one genus are isometric over each l
 const ACCEPTED = REVIEWED.replace("localization", "completion");
 const OTHER_PROGRAM = `${REVIEWED}\nThe genus of an even unimodular lattice of rank 8 has one class.\n`;
 const ANNOTATIONS_VIEW = "#annotations-panel";
-const TOAST = "#zettlr-toast-container .zettlr-toast";
+const CHANGED_BAR = '.disk-state-bar[data-disk-state="changed"]';
 
 /** The paths of the documents that hold text which is not on disk. */
 function modifiedDocuments(page: Page): Promise<string[]> {
@@ -172,16 +172,16 @@ describe("assembled app: accepted text of a closed document", function () {
     await writeFile(reviewedPath, OTHER_PROGRAM, "utf8");
     await unsaved.locator(".annotation-unsaved-open").click();
 
-    const kept = editorPage.locator(TOAST, { hasText: "genus.md changed on disk" });
+    const kept = editorPage.locator(CHANGED_BAR, { hasText: "genus.md" });
     await kept.first().waitFor({ state: "visible", timeout: 30_000 });
     await editorPage
       .locator(".cm-content", { hasText: "completion" })
       .waitFor({ state: "visible", timeout: 30_000 });
     screenshots.set("kept-over-disk.png", await editorPage.screenshot());
     assert.deepEqual(
-      await kept.first().locator("[data-toast-action]").allInnerTexts(),
-      ["Load from disk", "Show the review", "Save a copy…"],
-      "the message offers the disk version, the review and a copy of the text",
+      await kept.first().locator("button").allInnerTexts(),
+      ["Compare", "Load from disk", "Show the review", "Save a copy…"],
+      "the bar offers the comparison, the disk version, the review and a copy of the text",
     );
     assert.deepEqual(
       await modifiedDocuments(editorPage),

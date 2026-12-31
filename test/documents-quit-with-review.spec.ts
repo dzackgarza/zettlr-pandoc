@@ -469,7 +469,7 @@ describe("Documents-provider quit with an open review", function () {
       const saved = await provider.saveFile(reviewedPath);
       assert.equal(
         saved.ok ? undefined : saved.refusal.reason,
-        "disk-changed",
+        "disk-changed-under-review",
         "a save does not write over the text of the other program",
       );
       assert.equal(readFileSync(reviewedPath, "utf-8"), CHANGED_ON_DISK);

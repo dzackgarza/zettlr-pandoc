@@ -77,6 +77,11 @@ describe("Documents-provider removed file", function () {
     }
   }
 
+  /** What the windows show about the files of the open documents. */
+  async function diskStates(): Promise<unknown> {
+    return await invokeMain("documents-provider", { command: "get-disk-states" });
+  }
+
   function removedBroadcasts(): FileRemovedKeptBroadcast[] {
     return sentMessagesFor(window)
       .filter(([channel]) => channel === FILE_REMOVED_KEPT_CHANNEL)
@@ -267,15 +272,39 @@ describe("Documents-provider removed file", function () {
     assert.equal(existsSync(filePath), false, "the discard writes no file");
   });
 
-  it("closes a document whose text is on disk", async function () {
+  it("keeps the tab of a saved document, and a save writes the file again (#282)", async function () {
     await removeOnDisk();
 
-    assert.deepEqual(
-      closedFiles.map((context) => context.filePath),
-      [filePath],
-    );
-    assert.deepEqual(removedBroadcasts(), [], "no text is kept, so there is no message");
-    assert.equal(provider.readMarkdownBufferContent(filePath), undefined);
+    assert.equal(provider.getActiveFile(leafId), filePath, "the pane keeps the tab");
+    assert.equal(provider.readMarkdownBufferContent(filePath), SOURCE, "the text stays");
+    assert.deepEqual(removedBroadcasts(), [{ filePath, saveWritesFile: true }]);
+    assert.deepEqual(await diskStates(), { [filePath]: "removed" }, "the tab shows it");
+
+    const saved = await provider.saveFile(filePath);
+
+    assert.equal(saved.ok, true);
+    assert.equal(readFileSync(filePath, "utf-8"), SOURCE);
+    assert.deepEqual(await diskStates(), {}, "the file is there again");
+  });
+
+  it("shows the file again when another program writes it back (#282)", async function () {
+    await removeOnDisk();
+    writeFileSync(filePath, SOURCE, "utf-8");
+    emitWatchdogEvent("add", filePath);
+    await settle();
+
+    assert.deepEqual(await diskStates(), {});
+    assert.equal(provider.isModified(filePath), false);
+  });
+
+  it("closes a removed document at the word of the author, without a question", async function () {
+    await removeOnDisk();
+
+    assert.equal(await provider.closeFile(windowId, leafId, filePath), true);
+
+    assert.deepEqual(messageBoxes.shown, []);
+    assert.deepEqual(await diskStates(), {}, "no tab is left to show it");
+    assert.equal(existsSync(filePath), false, "the close writes no file");
   });
 
   it("keeps the renamed document when the unlink of the file that the rename replaced is late (#210)", async function () {
@@ -325,7 +354,7 @@ describe("Documents-provider removed file", function () {
     assert.equal(provider.getActiveFile(leafId), renamedPath, "its tab has the new path");
   });
 
-  it("closes a document whose file went away while its move failed (#261)", async function () {
+  it("keeps a document whose file went away while its move failed (#261)", async function () {
     await assert.rejects(
       provider.duringMove(filePath, async () => {
         unlinkSync(filePath);
@@ -337,7 +366,8 @@ describe("Documents-provider removed file", function () {
     );
     await settle();
 
-    assert.equal(provider.readMarkdownBufferContent(filePath), undefined);
+    assert.equal(provider.readMarkdownBufferContent(filePath), SOURCE);
+    assert.deepEqual(await diskStates(), { [filePath]: "removed" });
   });
 
   it("refuses the close of a removed file whose review state cannot be written, with the action (#210)", async function () {
@@ -346,9 +376,10 @@ describe("Documents-provider removed file", function () {
     if ("ok" in created) {
       assert.fail(`the annotation is refused: ${created.message}`);
     }
+    await removeOnDisk();
     refuseWrites(STATE_DATABASE);
 
-    await removeOnDisk();
+    assert.equal(await provider.closeFile(windowId, leafId, filePath), false);
 
     assert.deepEqual(
       sentMessagesFor(window)

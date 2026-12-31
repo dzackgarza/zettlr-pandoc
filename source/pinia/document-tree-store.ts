@@ -24,6 +24,7 @@ import { defineStore } from "pinia";
 import { useConfigStore, useWindowStateStore } from "source/pinia";
 import {
   type BranchNodeJSON,
+  type DiskState,
   DP_EVENTS,
   type LeafNodeJSON,
   type OpenDocument,
@@ -145,6 +146,9 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
    */
   const modifiedDocuments = ref<string[]>([]);
 
+  /** What another program did to the files of open documents, by path. */
+  const diskStates = ref<Record<string, DiskState>>({});
+
   const lastLeafId = ref<undefined | string>(undefined);
   const lastLeafActiveFile = ref<OpenDocument | undefined>(undefined);
   const pendingRangeNavigation = ref<{ leafId: string; filePath: string; range: SourceRange }>();
@@ -173,10 +177,14 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
 
   /** Applies one message of the documents provider. It has all that changed. */
   function applyUpdate({ event, context }: DocumentsUpdateBroadcast): void {
-    const { filePath, leafId, modified, panes, tabs } = context;
+    const { diskState, filePath, leafId, modified, panes, tabs } = context;
     if (event === DP_EVENTS.MODIFIED_CHANGED && filePath !== undefined) {
       const others = modifiedDocuments.value.filter((path) => path !== filePath);
       modifiedDocuments.value = modified === true ? [...others, filePath] : others;
+    }
+    if (event === DP_EVENTS.DISK_STATE_CHANGED && filePath !== undefined) {
+      const { [filePath]: _previous, ...others } = diskStates.value;
+      diskStates.value = diskState === undefined ? others : { ...others, [filePath]: diskState };
     }
     if (context.windowId !== windowId) {
       return; // The tabs of another window, or no change of tabs
@@ -196,7 +204,7 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
     }
   }
 
-  // The window reads its panes and the modified documents one time. A message
+  // The window reads its panes and the states of the documents one time. A message
   // that arrives before the answers waits for them: the answers can be older
   // than it.
   let waitingUpdates: DocumentsUpdateBroadcast[] | undefined = [];
@@ -222,7 +230,12 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
       command: "get-file-modification-status",
     });
   };
-  Promise.all([readPanes(), readModifiedDocuments()])
+  const readDiskStates = async (): Promise<void> => {
+    diskStates.value = await ipcRenderer.invoke("documents-provider", {
+      command: "get-disk-states",
+    });
+  };
+  Promise.all([readPanes(), readModifiedDocuments(), readDiskStates()])
     .catch((err) => reportError(err))
     .finally(() => {
       const updates = waitingUpdates ?? [];
@@ -259,6 +272,7 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
     paneStructure,
     paneData,
     modifiedDocuments,
+    diskStates,
     lastLeafId,
     lastLeafActiveFile,
     pendingRangeNavigation,

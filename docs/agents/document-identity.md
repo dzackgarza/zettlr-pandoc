@@ -84,7 +84,8 @@
   of a leaf has its tabs (`_broadcastTabs`), an event about a new or a closed
   leaf has the panes of the window (`_broadcastPanes`), and
   `MODIFIED_CHANGED` has the path of a document and whether it has unsaved
-  text. `document-tree-store.ts` applies the message and asks for nothing; it
+  text, and `DISK_STATE_CHANGED` has what another program did to its file.
+  `document-tree-store.ts` applies the message and asks for nothing; it
   asks for the whole state one time, when the window starts. `TEXT_CHANGED`
   goes out for each new version of a text, and `MODIFIED_CHANGED` only for the
   first unsaved change and for its end (`_broadcastModifiedStates`). A new
@@ -98,9 +99,10 @@
 - **A refused save has a reason and names its cause.** `SaveFileResult` is
   `{ ok: true }` or a `SaveRefusal` (`types/common/documents.ts`); no save
   answers a bare `false`. The window shows the message of the refusal
-  (`save-buffer.ts`, `App.vue`). A refusal that the disk version resolves
-  (`disk-changed`) and a failed reload of a changed file offer "Load from
-  disk" (`common/util/load-document-from-disk.ts`). A refusal that leaves
+  (`save-buffer.ts`, `App.vue`). A save over a file that another program
+  changed (`disk-changed`) offers "Compare", "Overwrite" and "Load from
+  disk" (`common/util/disk-version-actions.ts`); a failed reload of a changed
+  file offers "Load from disk". A refusal that leaves
   text which cannot reach its file (`write-failed`, `disk-unreadable`,
   `review-not-persisted`) offers "Save a copy…"
   (`common/util/save-refusal-action.ts`): the command `save-copy` writes the
@@ -263,22 +265,42 @@
   `DocumentManager.duringMove`, and a removal reported in that time closes
   nothing. When the move ends, a reported path that still has no file is a
   removed file. Proof: `test/documents-removed-file.spec.ts`.
-- **A removed file closes only a document whose text is on disk.** The
-  watcher reports the removal of the file of a tab (`unlink`). A document
-  without unsaved text closes with its tabs. A document with unsaved text
-  stays loaded with its tabs, and each window that shows it gets one
-  message (`FILE_REMOVED_KEPT_CHANNEL`): a save writes the file again, or, for a
-  document with a review, the save is refused and the message offers
-  "Save a copy…". The watcher follows the path through the removal: a
+- **No save writes over a text that the author did not see.** Each save
+  reads the file first (`_checkFileBeforeSave`) and compares it with the text
+  that the application last read from it or wrote to it, as Kate compares the
+  digest of the file. Another text refuses the save with `disk-changed`, also
+  before the watcher reports the change; "Overwrite" (`overwrite-disk-version`)
+  is the word of the author. This holds for each save: the key, save all, the
+  autosave, a close, a quit. The event of the application's own save finds the
+  text that the save recorded, so no list of expected events exists.
+- **What another program did to a file is a state, not a message.**
+  `_diskStates` has `changed` or `removed` for the file of an open document,
+  and each window keeps it (`document-tree-store.ts`, `diskStates`). While it
+  holds, the pane of the document shows a bar with the actions
+  (`win-main/DiskStateBar.vue`, as Kate and GNOME Text Editor do), a changed
+  file is not autosaved over (as in VS Code), and the tab of a removed file is
+  struck through. It ends when the document is saved or loaded, or when the
+  file has its text again. A toast tells of it only when no pane of the window
+  shows the document. Proof: `test/documents-remote-change-kept.spec.ts`,
+  `e2e/changed-on-disk-save.spec.ts`.
+- **A removed file closes nothing.** The watcher reports the removal of the
+  file of a tab (`unlink`): another program removed or renamed it. The tab,
+  the pane and the text stay, as in VS Code (`workbench.editor.closeOnFileDelete`
+  is off there), with the state `removed`: a save writes the file again, or,
+  for a document with a review, the save is refused and the bar offers
+  "Save a copy…". The close of such a document is the author's, and asks only
+  about unsaved text. The watcher follows the path through the removal: a
   file that is written again arrives as `add`, which the provider handles
-  as a change (the `add` of its own save is not a change).
+  as a change. "Delete" in the application still closes the tabs.
 - **Unsaved text of the author stays when its file changes.** The stored
   state holds the text that the author typed, or accepted from a review of a
-  document that is closed now, and did not save. When another program changed the file before
-  the next load (`driftedCollaboration`), the document loads with that text,
-  as an open document keeps its text (`REMOTE_CHANGE_KEPT_CHANNEL`):
-  a review is frozen, the annotations keep their anchors, the window gets
-  the message of a kept change, and a save is refused with `disk-changed`
+  document that is closed now, and did not save. When another program changed
+  the file before the next load (`driftedCollaboration`), the document loads
+  with that text, as an open document keeps its text
+  (`REMOTE_CHANGE_KEPT_CHANNEL`): the file has the state `changed`, or
+  `removed` when it is gone, a review is frozen, the annotations keep their
+  anchors, and a save is refused with `disk-changed`, or under a review with
+  `disk-changed-under-review`,
   until the author loads the file or reapplies or discards the review. A
   review with a proposal opens on the file. A kept change of a document with
   a review (`RemoteChangeKeptBroadcast.frozenReview`) offers "Load from

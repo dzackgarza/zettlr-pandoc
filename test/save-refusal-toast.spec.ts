@@ -93,9 +93,35 @@ describe("A save or a reload that the window asked for and that did not happen",
     );
   });
 
+  it("offers to compare, to overwrite and to load when another program changed the file (#273)", async function () {
+    const message = "Another program changed the file.";
+    providerAnswers(async () => ({ ok: false, refusal: { reason: "disk-changed", message } }));
+
+    assert.equal(await saveBuffer(view, FILE), false);
+
+    assert.deepEqual(
+      errors()[0].actions.map(({ label }) => label),
+      ["Compare", "Overwrite", "Load from disk"],
+    );
+    documentCollaborationIpcDouble.setInvokeResponder(async (request) => {
+      requests.push(request);
+      return { ok: true };
+    });
+    runNotificationAction(errors()[0].id, 1);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(
+      requests.filter(({ command }) => command === "overwrite-disk-version"),
+      [{ command: "overwrite-disk-version", payload: { path: FILE, edits: [] } }],
+    );
+    assert.deepEqual(errors(), [], "the author's word is final");
+  });
+
   it("offers the disk version and the review when the file changed on disk under a review", async function () {
     const message = "The document changed on disk after this review opened.";
-    providerAnswers(async () => ({ ok: false, refusal: { reason: "disk-changed", message } }));
+    providerAnswers(async () => ({
+      ok: false,
+      refusal: { reason: "disk-changed-under-review", message },
+    }));
 
     assert.equal(await saveBuffer(view, FILE), false);
 
@@ -115,7 +141,10 @@ describe("A save or a reload that the window asked for and that did not happen",
 
   it("opens the Annotations view from a save that a changed file refused", async function () {
     const message = "The document changed on disk after this review opened.";
-    providerAnswers(async () => ({ ok: false, refusal: { reason: "disk-changed", message } }));
+    providerAnswers(async () => ({
+      ok: false,
+      refusal: { reason: "disk-changed-under-review", message },
+    }));
     // The window stores read the configuration of the window, whose
     // Annotations view is closed; the config provider saves each setting.
     const settings: unknown[] = [];

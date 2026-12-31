@@ -49,6 +49,13 @@ async function updatePhraseCompletions(phrases: Ref<PhraseDictionaryEntry[]>): P
   });
 }
 
+/** The text of a document and the text that its file has. */
+export interface DiskComparison {
+  filePath: string;
+  disk: string;
+  editor: string;
+}
+
 /** The saved setting that holds whether a pane of the main window is shown. */
 export type PaneSetting = "window.fileManagerVisible" | "window.sidebarVisible";
 
@@ -77,6 +84,8 @@ export const useWindowStateStore = defineStore("window-state", () => {
     configStore.setConfigValue(setting, visible);
   }
   const activeDocumentInfo = ref<undefined | DocumentInfo>(undefined);
+  /** The document that the window compares with its file, while it does. */
+  const diskComparison = shallowRef<DiskComparison | undefined>(undefined);
   // The file-manager/editor path that most recently held the user's working
   // focus. Modal UI such as the command launcher may temporarily take DOM
   // focus without changing what "here" means for desktop actions.
@@ -172,6 +181,7 @@ export const useWindowStateStore = defineStore("window-state", () => {
   });
 
   return {
+    diskComparison,
     uncollapsedDirectories,
     distractionFreeMode,
     navigationSidebarShown,

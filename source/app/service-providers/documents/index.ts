@@ -46,6 +46,7 @@ import {
 } from "@dts/common/document-collaboration";
 import {
   type BranchNodeJSON,
+  type DiskState,
   DocumentType,
   DP_EVENTS,
   type EditorEdits,
@@ -249,6 +250,8 @@ export type DocumentsUpdateContext = {
   panes?: BranchNodeJSON | LeafNodeJSON;
   /** Whether the document has unsaved text: MODIFIED_CHANGED events only. */
   modified?: boolean;
+  /** What another program did to the file: DISK_STATE_CHANGED events only. */
+  diskState?: DiskState;
   /**
    * Additive (issue #1 Phase 5): the exact DocumentLocation to restore in
    * the renderer when a Back/Forward navigation restored a stamped history
@@ -497,6 +500,20 @@ export type DocumentManagerIPCContract = {
   "load-from-disk": {
     request: { payload: { path: string } };
     response: undefined;
+  };
+  /** Writes the text of the document over what another program wrote. */
+  "overwrite-disk-version": {
+    request: { payload: { path: string; edits: EditorEdits[] } };
+    response: SaveFileResult;
+  };
+  /** The text of the file and the text of the document, for a comparison. */
+  "compare-with-disk": {
+    request: { payload: { path: string; edits: EditorEdits[] } };
+    response: { disk: string; editor: string };
+  };
+  "get-disk-states": {
+    request: { payload?: undefined };
+    response: Record<string, DiskState>;
   };
   "close-without-review": {
     request: { payload: { documentId: string } };
@@ -787,13 +804,13 @@ export default class DocumentManager
   private readonly _removeIndexListeners: (() => void)[];
 
   /**
-   * Holds a list of strings for files that have recently been saved by the
-   * user. For those files, we need to ignore remote changes since they
-   * originate here.
-   *
-   * @var {string[]}
+   * The files of open documents whose state on disk the author has to know:
+   * another program changed the file and the document kept its text, or the
+   * file is gone. An entry stays until a save, a load from disk or the disk
+   * itself ends that state; until then a changed file is not written over
+   * without the author's word.
    */
-  private readonly _ignoreChanges: string[];
+  private readonly _diskStates: Map<string, DiskState>;
   /**
    * The moves and renames that the application runs now: the path that
    * moves, and each path below it that the watcher reported as removed.
@@ -902,7 +919,7 @@ export default class DocumentManager
     this._config = new PersistentDataContainer(containerPath, "yaml", (filePath, failure) => {
       showStoreWriteFailure(this._app.log, this._app.windows, filePath, failure);
     });
-    this._ignoreChanges = [];
+    this._diskStates = new Map();
     this._runningMoves = new Set();
     this._announcedRemoteModtime = new Map();
     this._remoteChangeErrorShownFor = [];
@@ -952,20 +969,15 @@ export default class DocumentManager
         );
         return;
       }
-      if (this._ignoreChanges.includes(changedPath) && changeEvent !== "unlink") {
-        this._app.log.info(`[DocumentManager] Ignoring change for ${changedPath}`);
-        this._ignoreChanges.splice(this._ignoreChanges.indexOf(changedPath), 1);
-        return;
-      } else {
-        this._app.log.info(`[DocumentManager] Processing ${changeEvent} for ${changedPath}`);
-      }
+      this._app.log.info(`[DocumentManager] Processing ${changeEvent} for ${changedPath}`);
 
       if (changeEvent === "unlink") {
         this._handleRemoval(changedPath);
       } else if (!this.documents.some((doc) => doc.filePath === changedPath)) {
-        // Every open tab is watched so that a deletion closes it, but only a
-        // tab an editor has shown has a loaded document. An unloaded tab has
+        // Every open tab is watched so that its tab shows a removal, but only
+        // a tab an editor has shown has a loaded document. An unloaded tab has
         // no buffer to reconcile: it reads the file from disk when shown.
+        this._setDiskState(changedPath, undefined);
         this._app.log.info(`[DocumentManager] ${changedPath} is not loaded; nothing to reload`);
       } else {
         this.handleRemoteChange(changedPath).catch((err: unknown) => {
@@ -1251,6 +1263,22 @@ export default class DocumentManager
         }
         await this.notifyRemoteChange(payload.path);
       },
+      "overwrite-disk-version": async (_event, { payload }) => {
+        await this.takeWindowEdits(payload.edits);
+        return await this.saveFile(payload.path, { overwriteDiskVersion: true });
+      },
+      "compare-with-disk": async (_event, { payload }) => {
+        await this.takeWindowEdits(payload.edits);
+        const doc = this.documents.find((doc) => doc.filePath === payload.path);
+        if (doc === undefined) {
+          throw new Error(this._notLoadedMessage(payload.path));
+        }
+        return {
+          disk: await this._app.fsal.loadAnySupportedFile(payload.path),
+          editor: doc.document.toString(),
+        };
+      },
+      "get-disk-states": () => Object.fromEntries(this._diskStates),
       "close-without-review": async (_event, { payload }) =>
         await this.closeWithoutReview(payload.documentId),
       "save-copy": async (_event, { payload }) => await this.saveCopy(payload.path),
@@ -1961,6 +1989,19 @@ export default class DocumentManager
     }
   }
 
+  /** Records what another program did to a file and tells the windows. */
+  private _setDiskState(filePath: string, diskState: DiskState | undefined): void {
+    if (this._diskStates.get(filePath) === diskState) {
+      return;
+    }
+    if (diskState === undefined) {
+      this._diskStates.delete(filePath);
+    } else {
+      this._diskStates.set(filePath, diskState);
+    }
+    this.broadcastEvent(DP_EVENTS.DISK_STATE_CHANGED, { filePath, diskState });
+  }
+
   // DOCUMENT AUTHORITY FUNCTIONS
 
   public async getDocument(
@@ -2025,6 +2066,7 @@ export default class DocumentManager
     };
 
     this.documents.push(doc);
+    this._setDiskState(filePath, undefined);
     this.syncWatchedFilePaths();
 
     // Reattachment: a sidecar for this path means a review detached here.
@@ -2341,8 +2383,9 @@ current contents from the editor somewhere else, and restart the application.`,
 
     const autoSave = this._app.config.get().editor.autoSave;
 
-    // No autosave
-    if (autoSave === "off") {
+    // No autosave. A file that another program changed is the author's to
+    // decide on, so its document does not autosave until then, as in VS Code.
+    if (autoSave === "off" || this._diskStates.get(doc.filePath) === "changed") {
       return true;
     }
 
@@ -2353,11 +2396,10 @@ current contents from the editor somewhere else, and restart the application.`,
             return;
           }
           // A refusal resolves; only disk errors reject. Without this branch
-          // the autosave timer swallowed refusals entirely: the review gate
-          // above returns early for an open review, but a disk-changed
-          // refusal reaches here, and the document stayed dirty with nothing
-          // recorded anywhere. The buffer is preserved either way — this
-          // makes the reason findable instead of inventing a silent success.
+          // the autosave timer swallowed refusals entirely. The buffer is
+          // preserved either way — this makes the reason findable instead of
+          // inventing a silent success. The pane of a document shows that its
+          // file changed on disk (`_diskStates`), so that needs no message.
           // A failed disk write leaves the text only in memory, so the user
           // learns of it now, through the same toast as a refused close.
           if (result.refusal.reason === "write-failed") {
@@ -3045,7 +3087,7 @@ current contents from the editor somewhere else, and restart the application.`,
     };
   }
 
-  /** Tells the author that a removed file left a document with unsaved text. */
+  /** Tells the author that the file of a loaded document is gone. */
   private _announceRemovedFileKept(filePath: string): void {
     const documentId = this.getDocumentId(filePath);
     const payload: FileRemovedKeptBroadcast = {
@@ -3054,7 +3096,7 @@ current contents from the editor somewhere else, and restart the application.`,
         documentId === undefined || this._reviewApplication.getReview(documentId) === undefined,
     };
     this._app.log.warning(
-      `[DocumentManager] ${filePath} was removed from disk; its document has unsaved text and stays open.`,
+      `[DocumentManager] ${filePath} was removed from disk; its document stays open.`,
     );
     this._tellAbout(filePath, undefined, FILE_REMOVED_KEPT_CHANNEL, payload);
   }
@@ -3066,77 +3108,85 @@ current contents from the editor somewhere else, and restart the application.`,
    * @param   {string}  filePath  The file in question
    */
   private async handleRemoteChange(filePath: string): Promise<void> {
-    // First thing we have to look up is: Did the file really change? Then, we
-    // have to update the file descriptors across all leafs and broadcast an event.
-    const openFiles: OpenDocument[] = [];
-    for (const key in this._windows) {
-      const allLeafs = this._windows[key].getAllLeafs();
-      for (const leaf of allLeafs) {
-        openFiles.push(...leaf.tabMan.openFiles.filter((x) => x.path === filePath));
-      }
-    }
+    // Under the lock of the document, so a save that runs has recorded what
+    // it wrote. The text of the file decides whether this is a change of
+    // another program: the event of a save of the application finds the text
+    // that the save recorded.
+    const kept = await this._reviewApplication.withDocumentLock(
+      this.ensureDocumentId(filePath),
+      async (): Promise<RemoteChangeKeptBroadcast | "reload" | "announced" | undefined> => {
+        const doc = this.documents.find((doc) => doc.filePath === filePath);
+        if (doc === undefined) {
+          return undefined; // It closed while the event waited.
+        }
+        const { modtime } = await this._app.fsal.getFilesystemMetadata(filePath);
 
-    const doc = this.documents.find((doc) => doc.filePath === filePath);
+        // In response to issue #1621: We will not check for equal modtime but only
+        // for newer modtime to prevent sluggish cloud synchronization services
+        // (e.g. OneDrive and Box) from having text appear to "jump" from time to time.
+        if (modtime <= doc.modtime && !this._diskStates.has(filePath)) {
+          return undefined;
+        }
 
-    if (doc === undefined) {
-      throw new Error(
-        `Could not handle remote change for file ${filePath}: Could not find corresponding file!`,
-      );
-    }
+        // ... however, some cloud services may still emit additional change events
+        // that merely change attributes, but not the content. We handle this case
+        // next
+        if ((await this._app.fsal.loadAnySupportedFile(filePath)) === doc.lastSavedContent) {
+          this._fileHasSavedText(doc);
+          return undefined;
+        }
 
-    const metadata = await this._app.fsal.getFilesystemMetadata(filePath);
-    const modtime = metadata.modtime;
-    const ourModtime = doc.modtime;
+        const isModified = hasUnsavedText(doc);
+        if (!isModified && this._app.config.get().alwaysReloadFiles) {
+          return "reload";
+        }
 
-    // In response to issue #1621: We will not check for equal modtime but only
-    // for newer modtime to prevent sluggish cloud synchronization services
-    // (e.g. OneDrive and Box) from having text appear to "jump" from time to time.
-    if (modtime <= ourModtime) {
-      return; // Nothing to do
-    }
-
-    // ... however, some cloud services may still emit additional change events
-    // that merely change attributes, but not the content. We handle this case
-    // next
-    const diskContents = await this._app.fsal.loadAnySupportedFile(filePath);
-
-    if (diskContents === doc.lastSavedContent) {
+        // The buffer has unsaved changes, or the user does not reload changes
+        // automatically. The editor keeps its contents, which now differ from
+        // the disk, and the author decides which of the two stays.
+        doc.savedText = undefined;
+        this._setDiskState(filePath, "changed");
+        this._broadcastModifiedStates();
+        if ((this._announcedRemoteModtime.get(filePath) ?? -Infinity) >= modtime) {
+          return "announced";
+        }
+        this._announcedRemoteModtime.set(filePath, modtime);
+        return {
+          filePath,
+          unsavedChanges: isModified,
+          frozenReview: this._reviewApplication.getReview(doc.documentId) !== undefined,
+        };
+      },
+    );
+    if (kept === undefined) {
       return;
     }
 
-    // Spec section 10: if there is an active review for this document,
-    // invalidate it before proceeding with external-change resolution.
-    // The review rejects further proposals; both the live editor content
-    // and external disk content are preserved; the existing external-change
-    // resolution dialog proceeds as normal.
-    const _docId = this.getDocumentId(filePath);
-    if (_docId !== undefined) {
-      await this._reviewApplication.invalidateOnDiskDrift(_docId);
+    // Spec section 10: a change on disk ends a review of the document. The
+    // review rejects further proposals; both the live editor content and the
+    // content on disk are preserved.
+    const documentId = this.getDocumentId(filePath);
+    if (documentId !== undefined) {
+      await this._reviewApplication.invalidateOnDiskDrift(documentId);
     }
-
-    const isModified = hasUnsavedText(doc);
-    const { alwaysReloadFiles } = this._app.config.get();
-    if (isModified || !alwaysReloadFiles) {
-      // The buffer has unsaved changes, or the user does not reload changes
-      // automatically. The editor keeps its contents, which now differ from
-      // the disk, and the renderer offers to load the disk version.
-      if ((this._announcedRemoteModtime.get(filePath) ?? -Infinity) >= modtime) {
-        return;
-      }
-      this._announcedRemoteModtime.set(filePath, modtime);
-      doc.savedText = undefined;
-      this._broadcastModifiedStates();
-      const payload: RemoteChangeKeptBroadcast = {
-        filePath,
-        unsavedChanges: isModified,
-        frozenReview:
-          _docId !== undefined && this._reviewApplication.getReview(_docId) !== undefined,
-      };
-      this._tellAbout(filePath, undefined, REMOTE_CHANGE_KEPT_CHANNEL, payload);
-    } else {
-      // The user has activated the setting to alwaysReloadFiles.
+    if (kept === "reload") {
       await this.notifyRemoteChange(filePath);
+    } else if (kept !== "announced") {
+      this._tellAbout(filePath, undefined, REMOTE_CHANGE_KEPT_CHANNEL, kept);
     }
+  }
+
+  /**
+   * The file has the text that the application last read from it or wrote to
+   * it. When another program had changed or removed it, that is over.
+   */
+  private _fileHasSavedText(doc: Document): void {
+    if (!this._diskStates.has(doc.filePath)) {
+      return;
+    }
+    this._setDiskState(doc.filePath, undefined);
+    doc.savedText = Text.of(doc.lastSavedContent.split("\n"));
+    this._broadcastModifiedStates();
   }
 
   /**
@@ -3149,15 +3199,16 @@ current contents from the editor somewhere else, and restart the application.`,
       for (const move of moves) {
         move.removed.add(filePath);
       }
-    } else if (this.isModified(filePath)) {
-      // The text of the document is only in the application now. The
-      // document stays open with it, and the author decides: a save writes
-      // the file again, a close asks about the text.
-      this._announceRemovedFileKept(filePath);
-    } else {
-      this.closeFileEverywhere(filePath).catch((err: unknown) =>
-        this._app.log.error(err instanceof Error ? err.message : String(err)),
-      );
+    } else if (!existsSync(filePath) && this._heldPaths().has(filePath)) {
+      // Another program removed or renamed the file. Its tabs and its text
+      // stay, as in VS Code: the tab and the pane show that the file is gone,
+      // a save writes it again, and a close is the author's. A program that
+      // replaces a file has the new one at the path here, and the watcher
+      // reports that file next.
+      this._setDiskState(filePath, "removed");
+      if (this.documents.some((doc) => doc.filePath === filePath)) {
+        this._announceRemovedFileKept(filePath);
+      }
     }
   }
 
@@ -3245,6 +3296,13 @@ current contents from the editor somewhere else, and restart the application.`,
     this._moveDocumentId(documentId, oldPath, newPath);
     this._announcedRemoteModtime.delete(oldPath);
     this._announcedRemoteModtime.delete(newPath);
+    // The document has a file at its new path, whatever happened at the old
+    // one; a change that the author did not decide on moves with it.
+    this._setDiskState(
+      newPath,
+      this._diskStates.get(oldPath) === "changed" ? "changed" : undefined,
+    );
+    this._setDiskState(oldPath, undefined);
 
     const openDoc = this.documents.find((doc) => doc.filePath === oldPath);
     if (openDoc !== undefined) {
@@ -3373,6 +3431,13 @@ current contents from the editor somewhere else, and restart the application.`,
     for (const openFile of openFiles) {
       if (!watchedFiles.includes(openFile)) {
         this._watcher.watchPath(openFile);
+      }
+    }
+
+    // Nobody has to know about a file that nothing holds.
+    for (const filePath of [...this._diskStates.keys()]) {
+      if (!openFiles.includes(filePath)) {
+        this._setDiskState(filePath, undefined);
       }
     }
 
@@ -4088,57 +4153,115 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /**
-   * Returns the reason a review blocks saving `filePath`, or undefined when the
-   * save may proceed. Presentation is the renderer's job — see SaveRefusal.
+   * The reason that the file does not take `content`, the text of `doc`, or
+   * undefined when the save may write it. Presentation is the renderer's job
+   * (see SaveRefusal).
+   *
+   * No save writes over a text that another program wrote and that the author
+   * did not decide on. The file is compared with the text that the application
+   * last read from it or wrote to it, as Kate compares the digest of the file
+   * before a save; `overwrite` is the author's word that the text of the
+   * editor stays. A review also has a fence, the text of the file that it is
+   * a review of: no word overrides that, the author reapplies or discards the
+   * review.
    */
-  private async checkReviewDiffSaveGate(filePath: string): Promise<SaveRefusal | undefined> {
-    const docId = this.getDocumentId(filePath);
-    if (docId === undefined) {
-      return undefined;
-    }
-    const review = this._reviewApplication.getReview(docId);
-    if (review === undefined) {
-      return undefined;
-    }
-
+  private async _checkFileBeforeSave(
+    doc: Document,
+    content: string,
+    overwrite: boolean,
+  ): Promise<SaveRefusal | undefined> {
+    const { filePath } = doc;
     // Pending chunks do not block a save: saving persists the document as-is
     // and the review's status alongside it, so a pending review can be closed
     // and revisited later. The only refusal left is external drift.
+    const review = this._reviewApplication.getReview(doc.documentId);
+    if (review === undefined && overwrite) {
+      return undefined;
+    }
+
     const disk = await this._app.fsal.loadAnySupportedFile(filePath).then(
       (contents): { contents: string } => ({ contents }),
-      (err: unknown): { unreadable: string } => {
-        this._app.log.error(
-          `[DocumentManager] Save gate closed for ${filePath}: the file could not be read.`,
-          err,
-        );
-        return { unreadable: err instanceof Error ? err.message : String(err) };
-      },
+      (err: unknown): { failure: unknown } => ({ failure: err }),
     );
-    if ("unreadable" in disk) {
-      // The gate cannot tell whether the file changed after the review
-      // opened, so the save does not replace the file.
+    if ("failure" in disk) {
+      const { failure } = disk;
+      if (review === undefined && (await this._fileIsMissingOrAsKnown(doc))) {
+        return undefined;
+      }
+      this._app.log.error(
+        `[DocumentManager] Save gate closed for ${filePath}: the file could not be read.`,
+        failure,
+      );
+      const cause = failure instanceof Error ? failure.message : String(failure);
+      // The gate cannot tell whether the file changed, so the save does not
+      // replace the file.
       return {
         reason: "disk-unreadable",
-        message: trans(
-          "The file could not be read, so the save could not compare it with its review, and nothing was written: %s",
-          disk.unreadable,
-        ),
+        message:
+          review === undefined
+            ? trans(
+                "%s could not be read, so the save could not tell whether another program changed it, and nothing was written: %s",
+                path.basename(filePath),
+                cause,
+              )
+            : trans(
+                "The file could not be read, so the save could not compare it with its review, and nothing was written: %s",
+                cause,
+              ),
       };
     }
-    if (sha256Text(normalizeText(disk.contents)) !== review.diskFenceSha256) {
+
+    if (
+      review !== undefined &&
+      sha256Text(normalizeText(disk.contents)) !== review.diskFenceSha256
+    ) {
       this._app.log.warning(
         `[DocumentManager] Save gate closed for ${filePath}: the document changed on disk ` +
           "after the review opened; the external edit was preserved.",
       );
+      this._setDiskState(filePath, "changed");
       return {
-        reason: "disk-changed",
+        reason: "disk-changed-under-review",
         message: trans(
           "The document changed on disk after this review opened, so it was not saved. Load the disk version, or reapply or discard the review in the Annotations view and save again.",
         ),
       };
     }
 
-    return undefined;
+    const undecided = this._diskStates.get(filePath) === "changed";
+    if (
+      overwrite ||
+      disk.contents === content ||
+      (disk.contents === doc.lastSavedContent && !undecided)
+    ) {
+      return undefined;
+    }
+    this._app.log.warning(
+      `[DocumentManager] Save gate closed for ${filePath}: another program changed the file.`,
+    );
+    this._setDiskState(filePath, "changed");
+    return {
+      reason: "disk-changed",
+      message: trans(
+        "%s was not saved, because another program changed the file. Compare the two versions, overwrite the file with your text, or load the file from disk.",
+        path.basename(filePath),
+      ),
+    };
+  }
+
+  /**
+   * Whether a file that cannot be read has no change of another program that
+   * a save would lose: it is gone, and the save writes it again, or it is as
+   * old as when it was last read or saved.
+   */
+  private async _fileIsMissingOrAsKnown(doc: Document): Promise<boolean> {
+    if (!existsSync(doc.filePath)) {
+      return true;
+    }
+    return await this._app.fsal.getFilesystemMetadata(doc.filePath).then(
+      ({ modtime }) => modtime === doc.modtime,
+      () => false,
+    );
   }
 
   /**
@@ -4146,11 +4269,17 @@ current contents from the editor somewhere else, and restart the application.`,
    * the save gate, the disk write, and the review's own resolution all have
    * to see one consistent state, and an editor update or an agent decision
    * arriving mid-save is exactly what would break that.
+   *
+   * `overwriteDiskVersion` is the author's answer to a file that another
+   * program changed: the text of the editor stays.
    */
-  public async saveFile(filePath: string): Promise<SaveFileResult> {
+  public async saveFile(
+    filePath: string,
+    { overwriteDiskVersion = false }: { overwriteDiskVersion?: boolean } = {},
+  ): Promise<SaveFileResult> {
     return this._reviewApplication.withDocumentLock(
       this.ensureDocumentId(filePath),
-      async () => await this._saveFileLocked(filePath),
+      async () => await this._saveFileLocked(filePath, overwriteDiskVersion),
     );
   }
 
@@ -4170,7 +4299,7 @@ current contents from the editor somewhere else, and restart the application.`,
           refusal: { reason: "session-lost", message: this._sessionLostMessage(filePath) },
         };
       }
-      return await this._saveFileLocked(filePath);
+      return await this._saveFileLocked(filePath, false);
     });
   }
 
@@ -4240,7 +4369,15 @@ current contents from the editor somewhere else, and restart the application.`,
       : content;
   }
 
-  private async _saveFileLocked(filePath: string): Promise<SaveFileResult> {
+  /** The message for a command on a document that is not loaded. */
+  private _notLoadedMessage(filePath: string): string {
+    return trans(
+      "The application holds no text of %s, so nothing was written. Open the document again.",
+      path.basename(filePath),
+    );
+  }
+
+  private async _saveFileLocked(filePath: string, overwrite: boolean): Promise<SaveFileResult> {
     const doc = this.documents.find((doc) => doc.filePath === filePath);
 
     if (doc === undefined) {
@@ -4249,13 +4386,7 @@ current contents from the editor somewhere else, and restart the application.`,
       );
       return {
         ok: false,
-        refusal: {
-          reason: "not-loaded",
-          message: trans(
-            "The application holds no text of %s, so nothing was written. Open the document again.",
-            path.basename(filePath),
-          ),
-        },
+        refusal: { reason: "not-loaded", message: this._notLoadedMessage(filePath) },
       };
     }
 
@@ -4266,11 +4397,6 @@ current contents from the editor somewhere else, and restart the application.`,
     if (doc.saveTimeout !== undefined) {
       clearTimeout(doc.saveTimeout);
       doc.saveTimeout = undefined;
-    }
-
-    const refusal = await this.checkReviewDiffSaveGate(filePath);
-    if (refusal !== undefined) {
-      return { ok: false, refusal };
     }
 
     // The version and the text of this save are read here, before the write,
@@ -4287,6 +4413,11 @@ current contents from the editor somewhere else, and restart the application.`,
     const docLines = [...doc.document.iterLines()];
     const content = docLines.join("\n");
     const savedText = doc.document;
+
+    const refusal = await this._checkFileBeforeSave(doc, content, overwrite);
+    if (refusal !== undefined) {
+      return { ok: false, refusal };
+    }
 
     // 8.6: a surviving review's sidecar records the save it is about to
     // survive BEFORE the document write, naming both hashes. A process that
@@ -4307,8 +4438,6 @@ current contents from the editor somewhere else, and restart the application.`,
       return { ok: false, refusal: this._persistenceRefusal(filePath, err) };
     }
 
-    this._ignoreChanges.push(filePath);
-
     let written = false;
     try {
       await this._app.fsal.writeTextFile(doc.filePath, this._fileTextOf(doc, content));
@@ -4317,6 +4446,7 @@ current contents from the editor somewhere else, and restart the application.`,
       written = true;
       doc.savedText = savedText;
       doc.lastSavedContent = content;
+      this._setDiskState(filePath, undefined);
       this._broadcastModifiedStates();
       // The next remote change is compared with this state. A file that can be
       // written and not read is one that the application cannot follow.
@@ -4330,8 +4460,6 @@ current contents from the editor somewhere else, and restart the application.`,
       if (written) {
         return { ok: false, refusal: this._savedNotRefreshed(doc, reason, err) };
       }
-      // The write failed, so the next change of the file is not this save.
-      this._ignoreChanges.splice(this._ignoreChanges.lastIndexOf(filePath), 1);
       this._app.log.error(`[DocumentManager] Could not write ${filePath}: ${reason}`, err);
       return {
         ok: false,
@@ -4581,6 +4709,9 @@ current contents from the editor somewhere else, and restart the application.`,
     }
     this.documents.splice(index, 1);
     this._refusedCloses.delete(document.documentId);
+    if (this._diskStates.get(document.filePath) === "changed") {
+      this._setDiskState(document.filePath, undefined); // The next load reads the file.
+    }
     this.syncWatchedFilePaths();
     this._broadcastModifiedStates();
   }
@@ -4776,6 +4907,9 @@ current contents from the editor somewhere else, and restart the application.`,
     this._applyWorkingTextToDocument(doc.filePath, diskContents);
     doc.lastSavedContent = diskContents;
     doc.savedText = doc.document;
+    if (this._diskStates.get(doc.filePath) === "changed") {
+      this._setDiskState(doc.filePath, undefined); // The document took the file's text.
+    }
     this._broadcastModifiedStates();
   }
 
@@ -4837,8 +4971,10 @@ current contents from the editor somewhere else, and restart the application.`,
         this._applyWorkingTextToDocument(doc.filePath, restored.workingText);
       }
       if (restored.keptOverDisk && !existsSync(doc.filePath)) {
+        this._setDiskState(doc.filePath, "removed");
         this._announceRemovedFileKept(doc.filePath);
       } else if (restored.keptOverDisk) {
+        this._setDiskState(doc.filePath, "changed");
         const payload: RemoteChangeKeptBroadcast = {
           filePath: doc.filePath,
           unsavedChanges: true,

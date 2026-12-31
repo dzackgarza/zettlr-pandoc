@@ -38,7 +38,7 @@ const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-print-unsaved-text-e2e-la
 const CONTENTS = "# Lattices\n\nAn even unimodular lattice has a rank that 8 divides.\n";
 const TYPED = "The Leech lattice has rank 24.";
 const AFTER_REMOVAL = " It has no roots.";
-const TOAST = "#zettlr-toast-container .zettlr-toast";
+const REMOVED_BAR = '.disk-state-bar[data-disk-state="removed"]';
 const EDITOR = ".cm-content:visible";
 
 function printPages(browser: Browser): Page[] {
@@ -160,7 +160,7 @@ describe("a print window of a document with unsaved text", function () {
   it("shows the text of a document whose file another program removed", async function () {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
     await rm(documentPath);
-    const removed = editorPage.locator(TOAST).filter({ hasText: "removed from disk" });
+    const removed = editorPage.locator(REMOVED_BAR);
     await removed.first().waitFor({ state: "visible", timeout: 30_000 });
     await editorPage.locator(EDITOR).click();
     await editorPage.keyboard.press("ControlOrMeta+End");
