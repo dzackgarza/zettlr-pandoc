@@ -190,5 +190,6 @@ command -v context >/dev/null
 command -v biber >/dev/null
 command -v pdf2svg >/dev/null
 command -v xvfb-run >/dev/null
-languagetool-server --help 2>&1 | grep -q 'HTTPServer'
+# Its help ends with the exit code 1.
+{ languagetool-server --help 2>&1 || true; } | grep 'HTTPServer' >/dev/null
 test -f "${pandoc_config_dir}/justfile"
