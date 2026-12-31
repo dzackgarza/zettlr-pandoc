@@ -44,7 +44,7 @@ import { configField } from "../util/configuration";
 import openMarkdownLink from "../util/open-markdown-link";
 import { getCoordinatesForRange } from "./commands/util";
 import { displayTableContextMenu } from "./context-menu";
-import { createSubviewForCell, hiddenSpanField } from "./subview";
+import { closeSubview, createSubviewForCell, hiddenSpanField } from "./subview";
 import { interceptAnchorClicks } from "./util/anchor-callbacks";
 import {
   generateColumnControls,
@@ -247,7 +247,7 @@ export class TableWidget extends WidgetType {
     for (const cell of cells) {
       const subview = EditorView.findFromDOM(cell);
       if (subview !== null) {
-        subview.destroy();
+        closeSubview(subview);
       }
     }
   }
@@ -566,7 +566,7 @@ function updateRow(
         event.preventDefault();
         event.stopPropagation();
 
-        setSelectionToCell(td, cell, view);
+        setSelectionToCell(td, view, event);
       });
 
       td.addEventListener("contextmenu", (event) => {
@@ -581,7 +581,7 @@ function updateRow(
         const subview = EditorView.findFromDOM(td);
 
         if (subview === null) {
-          setSelectionToCell(td, cell, view);
+          setSelectionToCell(td, view, event);
         }
 
         displayTableContextMenu(event, view, subview ?? view);
@@ -629,7 +629,7 @@ function updateRow(
     const subview = EditorView.findFromDOM(contentWrapper);
 
     if (subview !== null && !selectionInCell) {
-      subview.destroy();
+      closeSubview(subview);
       contentWrapper.classList.remove("editing");
       delete contentWrapper.dataset.rendering;
       renderCellContent(contentWrapper, cell, view);
@@ -651,10 +651,6 @@ function updateRow(
       // the inserted characters at completely arbitrary positions of the table.
       // So, here we enforce that the main selection is definitely somewhere
       // inside the table cell *content*.
-      const sel = view.state.selection.main;
-      const newFrom = Math.min(Math.max(sel.from, cell.from), cell.to);
-      const newTo = Math.min(Math.max(sel.to, cell.from), cell.to);
-
       // NOTE: This entire code runs during updates (since that's when the
       // widget's updateDOM function will be called), so we must wait until that
       // update is complete before we do anything.
@@ -662,6 +658,15 @@ function updateRow(
         if (!view.dom.contains(contentWrapper)) {
           return; // The view drew the table again, or shows another document
         }
+        if (EditorView.findFromDOM(contentWrapper) !== null) {
+          return; // Two updates in one frame asked for the same cell editor
+        }
+        // A key that came since the update is in the document already, so the
+        // cell and the selection are read now.
+        const cellRange = cellRangeOf(tds[i], view);
+        const sel = view.state.selection.main;
+        const newFrom = Math.min(Math.max(sel.from, cellRange.from), cellRange.to);
+        const newTo = Math.min(Math.max(sel.to, cellRange.from), cellRange.to);
         if (newFrom !== sel.from || newTo !== sel.to) {
           view.dispatch({ selection: { anchor: newFrom, head: newTo } });
         }
@@ -670,7 +675,7 @@ function updateRow(
         // itself is empty before we mount the subview.
         contentWrapper.innerHTML = "";
         delete contentWrapper.dataset.rendering;
-        createSubviewForCell(view, contentWrapper, { from: cell.from, to: cell.to });
+        createSubviewForCell(view, contentWrapper, cellRange);
         contentWrapper.classList.add("editing");
       });
     } else if (subview === null) {
@@ -688,7 +693,7 @@ function updateRow(
       // we also check for whether the amount of columns or rows has changed.
       // This is usually a good indicator that the subview may contain an
       // outdated cell view.
-      subview.destroy();
+      closeSubview(subview);
       createSubviewForCell(view, contentWrapper, { from: cell.from, to: cell.to });
     } // Else: The cell has a subview and the selection is still in there.
   }
@@ -708,40 +713,47 @@ function subviewShowsCell(subview: EditorView, cell: TableCell): boolean {
 }
 
 /**
- * Sets the selection into a targeted cell in preparation for instantiating a
- * table editor here. This utility function attempts to set the cursor position
- * as close as possible to the actual mouse cursor click coordinates.
+ * Returns where the content of a drawn cell is in the document now.
  *
  * @param   {HTMLTableCellElement}  td    The table cell element
- * @param   {TableCell}             cell  The table cell contents
- * @param   {EditorView}            view  The editor view
+ * @param   {EditorView}            view  The EditorView
  */
-function setSelectionToCell(td: HTMLTableCellElement, cell: TableCell, view: EditorView): void {
+function cellRangeOf(td: HTMLTableCellElement, view: EditorView): { from: number; to: number } {
   const wrapper = td.closest<HTMLElement>(`.${TABLE_WIDGET_WRAPPER_CLASS}`);
   if (wrapper === null) {
-    throw new Error("Cannot select a table cell outside of a table widget");
+    throw new Error("Cannot find a table cell outside of a table widget");
+  }
+  if (td.dataset.cellFrom === undefined || td.dataset.cellTo === undefined) {
+    throw new Error("Cannot find a table cell that carries no source offsets");
   }
   // The cell holds offsets from the table start; the view knows where the
   // table is now.
   const tableFrom = view.posAtDOM(wrapper);
-  if (td.dataset.cellFrom === undefined || td.dataset.cellTo === undefined) {
-    throw new Error("Cannot select a table cell that carries no source offsets");
-  }
-  const from = tableFrom + parseInt(td.dataset.cellFrom, 10);
-  const cellTo = tableFrom + parseInt(td.dataset.cellTo, 10);
-  const selection = getSelection();
-  if (selection === null) {
-    throw new Error("Cannot select a table cell: the window has no selection object");
-  }
-  // A click that placed no caret gives no position inside the cell, so the
-  // cursor goes to the start of the cell.
-  if (selection.anchorNode === null) {
+  return {
+    from: tableFrom + parseInt(td.dataset.cellFrom, 10),
+    to: tableFrom + parseInt(td.dataset.cellTo, 10),
+  };
+}
+
+/**
+ * Puts the cursor of the main view into a cell, at the character under the
+ * mouse.
+ *
+ * @param   {HTMLTableCellElement}  td     The clicked table cell element
+ * @param   {EditorView}            view   The EditorView
+ * @param   {MouseEvent}            event  The mouse event on that cell
+ */
+function setSelectionToCell(td: HTMLTableCellElement, view: EditorView, event: MouseEvent): void {
+  const { from, to } = cellRangeOf(td, view);
+  // The window's own selection still is where the last click put it.
+  const caret = document.caretPositionFromPoint(event.clientX, event.clientY);
+  if (caret === null || !td.contains(caret.offsetNode)) {
     view.dispatch({ selection: { anchor: from } });
     return;
   }
-  const nodeOffset = estimateNodeOffset(selection.anchorNode, td, cell.textContent);
+  const nodeOffset = estimateNodeOffset(caret.offsetNode, td, view.state.sliceDoc(from, to));
   view.dispatch({
-    selection: { anchor: Math.min(from + nodeOffset + selection.focusOffset, cellTo) },
+    selection: { anchor: Math.min(from + nodeOffset + caret.offset, to) },
   });
 }
 

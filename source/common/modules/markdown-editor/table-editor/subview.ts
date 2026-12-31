@@ -323,6 +323,11 @@ export function createSubviewForCell(
     ],
   });
 
+  const cellEditors = mainView.plugin(cellEditorPlugin);
+  if (cellEditors === null) {
+    throw new Error("Cannot edit a table cell: the editor does not hold the cell editor plugin");
+  }
+
   const subview = new EditorView({
     state,
     parent: contentWrapper,
@@ -330,6 +335,7 @@ export function createSubviewForCell(
     // view.
     dispatch: dispatchFromSubview(mainView),
   });
+  cellEditors.add(subview);
 
   // We must delay the subview focusing until the DOM has been updated and any
   // other callbacks and event listeners have been attached. We achieve this
@@ -340,24 +346,66 @@ export function createSubviewForCell(
   return subview;
 }
 
-/**
- * A view plugin that passes any transaction from the main view into the various
- * subviews.
- */
-export const subviewUpdatePlugin = ViewPlugin.define((view) => ({
-  update(u: ViewUpdate) {
-    const cells = [
-      ...view.dom.querySelectorAll(".cm-table-editor-widget td"),
-      ...view.dom.querySelectorAll(".cm-table-editor-widget th"),
-    ] as HTMLTableCellElement[];
+/** The plugin that owns the editor of a cell. */
+const ownerOf = new WeakMap<EditorView, CellEditors>();
 
-    for (const cell of cells) {
-      const subview = EditorView.findFromDOM(cell);
-      if (subview !== null) {
-        for (const tr of u.transactions) {
-          maybeDispatchToSubview(subview, tr);
+/**
+ * Closes the editor of a cell. A main view that lost the focus to that editor
+ * gets it back, so that the next key goes to the document.
+ *
+ * @param  {EditorView}  subview  The editor of the cell
+ */
+export function closeSubview(subview: EditorView): void {
+  const owner = ownerOf.get(subview);
+  if (owner === undefined) {
+    throw new Error("Cannot close a table cell: no editor owns this cell editor");
+  }
+  owner.close(subview);
+}
+
+/**
+ * Owns the cell editors of a main view. The main view and each cell editor hold
+ * the same document, as the two views of CodeMirror's split view example do:
+ * a transaction of the one goes to the other by reference.
+ */
+class CellEditors {
+  private readonly open = new Set<EditorView>();
+
+  constructor(private readonly mainView: EditorView) {}
+
+  add(subview: EditorView): void {
+    this.open.add(subview);
+    ownerOf.set(subview, this);
+  }
+
+  close(subview: EditorView): void {
+    const hadFocus = subview.hasFocus;
+    this.open.delete(subview);
+    subview.destroy();
+    if (hadFocus) {
+      // The main view draws its document at this moment. A cell editor that
+      // opens next takes the focus after this.
+      setTimeout(() => {
+        if (this.mainView.dom.isConnected && document.activeElement === document.body) {
+          this.mainView.focus();
         }
+      }, 0);
+    }
+  }
+
+  update(update: ViewUpdate): void {
+    for (const subview of this.open) {
+      for (const tr of update.transactions) {
+        maybeDispatchToSubview(subview, tr);
       }
     }
-  },
-}));
+  }
+
+  destroy(): void {
+    for (const subview of this.open) {
+      this.close(subview);
+    }
+  }
+}
+
+export const cellEditorPlugin = ViewPlugin.fromClass(CellEditors);

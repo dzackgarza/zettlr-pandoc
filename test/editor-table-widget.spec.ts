@@ -94,7 +94,14 @@ describe("Table widgets follow the size of a change", function () {
     return cell;
   }
 
-  function click(cell: HTMLTableCellElement): void {
+  // A document without layout has no character under the mouse, so the test
+  // says which one it is: `offset` characters into the text of the cell.
+  function click(cell: HTMLTableCellElement, offset = 0): void {
+    const text = document.createTreeWalker(cell, 4 /* NodeFilter.SHOW_TEXT */).nextNode();
+    assert.ok(text !== null, "the clicked cell must show text");
+    Object.assign(document, {
+      caretPositionFromPoint: () => ({ offsetNode: text, offset }),
+    });
     const Mouse = cell.ownerDocument.defaultView?.MouseEvent;
     assert.ok(Mouse !== undefined, "the document must have a window");
     cell.dispatchEvent(new Mouse("mousedown", { bubbles: true, cancelable: true }));
@@ -154,6 +161,37 @@ describe("Table widgets follow the size of a change", function () {
     await nextFrame();
     assert.equal(view.dom.querySelectorAll("td div.content.editing").length, 0);
     assert.equal(cellWithText(view, "beta").tagName, "TD");
+  });
+
+  it("puts the cursor at the clicked character, wherever the cursor was before", function () {
+    const view = createView(3);
+
+    click(cellWithText(view, "gamma"), 4);
+
+    assert.equal(view.state.selection.main.anchor, DOC.indexOf("gamma") + 4);
+  });
+
+  it("keeps what is typed in a cell after the document changed around it", async function () {
+    const view = createView(0);
+    view.dispatch({ selection: { anchor: DOC.indexOf("beta") + 4 } });
+    await nextFrame();
+    const cell = view.dom.querySelector<HTMLElement>("td div.content.editing .cm-editor");
+    assert.ok(cell !== null, "the cell holds an editor");
+    const cellEditor = EditorView.findFromDOM(cell);
+    assert.ok(cellEditor !== null, "the cell holds an editor");
+
+    // As an undo does, the main view changes the text of the cell and before it.
+    view.dispatch({
+      changes: [
+        { from: 0, insert: "New. " },
+        { from: DOC.indexOf("beta"), to: DOC.indexOf("beta") + 4, insert: "zeta" },
+      ],
+    });
+    assert.equal(cellEditor.state.sliceDoc(), view.state.sliceDoc(), "the cell shows the change");
+
+    const end = view.state.sliceDoc().indexOf("zeta") + 4;
+    cellEditor.dispatch({ changes: { from: end, insert: "!" } });
+    assert.ok(view.state.sliceDoc().includes("| zeta! "), "the document has the typed character");
   });
 
   it("shows a changed cell of the table that an edit is in", function () {

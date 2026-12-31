@@ -16,6 +16,12 @@
  * END HEADER
  */
 
+import {
+  acceptCompletion,
+  closeCompletion,
+  moveCompletionSelection,
+  startCompletion,
+} from "@codemirror/autocomplete";
 import { redo, undo } from "@codemirror/commands";
 import { type Extension } from "@codemirror/state";
 import { type EditorView, keymap } from "@codemirror/view";
@@ -86,7 +92,22 @@ export function tableEditorKeymap(
   const alignCenter = setAlignment("center");
   const alignRight = setAlignment("right");
 
+  // The main view shows the completions of a cell, so it also gets their keys.
+  // Without an open list these commands leave the key to the next binding.
+  const completionKeymap = keymap.of([
+    { key: "Enter", run: () => config.autocompleteWithEnter && acceptCompletion(mainView) },
+    { key: "Tab", run: () => config.autocompleteWithTab && acceptCompletion(mainView) },
+    { key: "Escape", run: () => closeCompletion(mainView) },
+    { key: "ArrowUp", run: () => moveCompletionSelection(false)(mainView) },
+    { key: "ArrowDown", run: () => moveCompletionSelection(true)(mainView) },
+    { key: "PageUp", run: () => moveCompletionSelection(false, "page")(mainView) },
+    { key: "PageDown", run: () => moveCompletionSelection(true, "page")(mainView) },
+    { key: sc("autocomplete-invoke"), run: () => startCompletion(mainView) },
+    { key: sc("autocomplete-accept"), run: () => acceptCompletion(mainView) },
+  ]);
+
   return [
+    completionKeymap,
     // This is a custom keymap that overrides some of the commands of the Zettlr
     // keymap to make them work within table editors.
     keymap.of([

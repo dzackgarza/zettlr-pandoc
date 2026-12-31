@@ -6,7 +6,10 @@ import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
-import { createSubviewForCell } from "source/common/modules/markdown-editor/table-editor/subview";
+import {
+  cellEditorPlugin,
+  createSubviewForCell,
+} from "source/common/modules/markdown-editor/table-editor/subview";
 import {
   configField,
   getDefaultConfig,
@@ -40,7 +43,7 @@ describe("Table-cell rendering (issue #23)", function () {
     const state = EditorState.create({
       doc: DOC,
       selection: { anchor: 0 },
-      extensions: [markdownParser(), configField.init(() => config)],
+      extensions: [markdownParser(), configField.init(() => config), cellEditorPlugin],
     });
     const view = new EditorView({ state, parent: document.body });
     assert.ok(forceParsing(view, DOC.length, 5000), "the main syntax tree must be fully parsed");

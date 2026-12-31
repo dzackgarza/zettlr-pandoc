@@ -12,7 +12,7 @@
  * END HEADER
  */
 import { EditorView } from "@codemirror/view";
-import { subviewUpdatePlugin } from "./subview";
+import { cellEditorPlugin } from "./subview";
 import { tableDecorations } from "./widget";
 
 // TODO: Think of an appropriate place for this. Or do we want to keep this
@@ -171,7 +171,11 @@ export const renderTables = [
       },
     },
     // Override the large margins from the main editor view
-    ".cm-content .cm-table-editor-widget-wrapper .cm-scroller": { padding: "0" },
+    // A cell grows with its text and wraps it, so its editor has nothing to scroll.
+    ".cm-content .cm-table-editor-widget-wrapper .cm-scroller": {
+      padding: "0",
+      overflow: "visible",
+    },
     ".cm-content .cm-table-editor-widget-wrapper .cm-content": { padding: "0" },
     // DARK STYLES
     "&dark div.cm-table-editor-widget-wrapper table": {
@@ -182,5 +186,5 @@ export const renderTables = [
       },
     },
   }),
-  subviewUpdatePlugin,
+  cellEditorPlugin,
 ];
