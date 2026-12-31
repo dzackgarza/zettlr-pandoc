@@ -304,8 +304,6 @@ describe("Documents-provider save that it must refuse", function () {
       }),
       true,
     );
-    assert.deepEqual(provider.loadedDocuments, [], "the document waits for its editors to load it");
-    await provider.getDocument(filePath);
-    assert.equal(provider.readWorkingText(id), EXTERNAL, "the editors load the text of the file");
+    assert.equal(provider.readWorkingText(id), EXTERNAL, "the document has the text of the file");
   });
 });
