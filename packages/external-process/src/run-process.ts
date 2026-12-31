@@ -1,7 +1,5 @@
 import { type ChildProcess, spawn } from 'child_process';
 import { stat } from 'fs/promises';
-import { readdirSync, readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 
 export const KILL_GRACE_MS = 2_000;
 
@@ -45,34 +43,22 @@ function signalGroup(run: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-function groupHasLiveMembers(pid: number): boolean {
+/**
+ * Whether the group still has a process. The kernel answers for the group
+ * itself: signal 0 finds a member or gives ESRCH. macOS gives EPERM for a
+ * group that has only ended processes left.
+ */
+function groupHasMembers(pid: number): boolean {
   try {
     process.kill(-pid, 0);
+    return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ESRCH' || code === 'EPERM') return false;
     throw error;
   }
-  if (process.platform !== 'linux') {
-    const listed = spawnSync('/bin/ps', ['-axo', 'pgid=,stat='], { encoding: 'utf8' });
-    if (listed.status !== 0) throw listed.error ?? new Error('Cannot inspect process groups');
-    return listed.stdout.split('\n').some((line) => {
-      const [group, state] = line.trim().split(/\s+/);
-      return Number(group) === pid && !/^[ZX]/.test(state ?? '');
-    });
-  }
-  for (const entry of readdirSync('/proc')) {
-    if (!/^\d+$/.test(entry)) continue;
-    try {
-      const stat = readFileSync('/proc/' + entry + '/stat', 'utf8');
-      const [state, , group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-      if (Number(group) === pid && state !== 'Z' && state !== 'X') return true;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'ENOENT' && code !== 'ESRCH' && code !== 'EACCES') throw error;
-    }
-  }
-  return false;
 }
+
 process.on('exit', () => {
   for (const run of activeRuns) {
     signalGroup(run, 'SIGKILL');
@@ -162,7 +148,7 @@ export async function runProcess(request: ProcessRequest): Promise<ProcessOutcom
     const finishWhenGroupStops = (): void => {
       if (settled || closed === undefined || child.pid === undefined) return;
       const { code, signal } = closed;
-      if ((request.waitForGroup || timedOut || aborted || signal !== null) && groupHasLiveMembers(child.pid)) {
+      if ((request.waitForGroup || timedOut || aborted || signal !== null) && groupHasMembers(child.pid)) {
         if (forceKill) signalGroup(child, 'SIGKILL');
         groupTimer = setTimeout(finishWhenGroupStops, 25);
         return;
