@@ -2,6 +2,20 @@ diff --git a/dist/index.cjs b/dist/index.cjs
 index f1d7845..fbf1823 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
+@@ -5885,11 +5885,11 @@
+         else {
+             let mid = this.lineAt(rightOffset, QueryType.ByPos, oracle, top, offset);
+             if (from < mid.from)
+-                this.left.forEachLine(from, mid.from - 1, oracle, top, offset, f);
++                this.left.forEachLine(from, Math.min(to, mid.from - 1), oracle, top, offset, f);
+             if (mid.to >= from && mid.from <= to)
+                 f(mid);
+             if (to > mid.to)
+-                this.right.forEachLine(mid.to + 1, to, oracle, rightTop, rightOffset, f);
++                this.right.forEachLine(Math.max(from, mid.to + 1), to, oracle, rightTop, rightOffset, f);
+         }
+     }
+     replace(from, to, nodes) {
 @@ -6294,7 +6294,14 @@ class ViewState {
          this.heightMap = this.heightMap.applyChanges(this.stateDeco, update.startState.doc, this.heightOracle.setDoc(this.state.doc), heightChanges);
          if (this.heightMap.height != prevHeight || heightChangeFlag)
@@ -22,6 +36,20 @@ diff --git a/dist/index.js b/dist/index.js
 index c2513c7..d2de216 100644
 --- a/dist/index.js
 +++ b/dist/index.js
+@@ -5880,11 +5880,11 @@
+         else {
+             let mid = this.lineAt(rightOffset, QueryType.ByPos, oracle, top, offset);
+             if (from < mid.from)
+-                this.left.forEachLine(from, mid.from - 1, oracle, top, offset, f);
++                this.left.forEachLine(from, Math.min(to, mid.from - 1), oracle, top, offset, f);
+             if (mid.to >= from && mid.from <= to)
+                 f(mid);
+             if (to > mid.to)
+-                this.right.forEachLine(mid.to + 1, to, oracle, rightTop, rightOffset, f);
++                this.right.forEachLine(Math.max(from, mid.to + 1), to, oracle, rightTop, rightOffset, f);
+         }
+     }
+     replace(from, to, nodes) {
 @@ -6289,7 +6289,14 @@ class ViewState {
          this.heightMap = this.heightMap.applyChanges(this.stateDeco, update.startState.doc, this.heightOracle.setDoc(this.state.doc), heightChanges);
          if (this.heightMap.height != prevHeight || heightChangeFlag)

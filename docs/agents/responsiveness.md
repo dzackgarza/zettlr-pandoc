@@ -153,6 +153,12 @@ each block costs little.
     around it, no more. Each key and each movement of the page works on all
     that is drawn. A page that comes late is a fault of the work that a new
     page starts, and a larger margin only moves that work into each key.
+  - The lines that the view names as those of the page are the lines of the page
+    (`viewportLineBlocks`). In CodeMirror 6.43.9 they went back over hundreds
+    of lines wherever a figure or a displayed formula stands on its own, and
+    the margin went through all of them for each key; the patch of
+    `@codemirror/view` ends them at the page. *Proof.*
+    `test/editor-lines-of-the-page.spec.ts` (#270).
   - The page moves together with its text. Chromium moves the last picture of
     a page by itself, before the page has been painted at the new place, so a
     scroll bar pulled beyond the drawn margin showed an empty page. The
