@@ -45,6 +45,7 @@ import {
 import { externalLinterExtension } from "@common/modules/markdown-editor/diagnostics/external-linter-adapter";
 import { insertedBrackets } from "@common/modules/markdown-editor/plugins/inserted-brackets";
 import { pressBesideText } from "@common/modules/markdown-editor/plugins/press-beside-text";
+import { wheelOverTooltips } from "@common/modules/markdown-editor/plugins/scroll-under-tooltip";
 import { documentSearch } from "@common/modules/markdown-editor/search-panel";
 import { showStatusbarEffect, statusbar } from "@common/modules/markdown-editor/statusbar";
 import { undoHistory } from "@common/modules/markdown-editor/util/undo-history";
@@ -110,6 +111,7 @@ function getExtensions(mode: SupportedLanguage): Extension[] {
     foldGutter,
     undoHistory(),
     pressBesideText,
+    wheelOverTooltips,
     highlightWhitespace(editor.showWhitespace),
     drawSelection({ drawRangeCursor: false, cursorBlinkRate: 1000 }),
     dropCursor(),

@@ -16,6 +16,7 @@ import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { registeredEditorKeybindings } from "@common/commands/command-registry";
 import _ from "underscore";
+import { completionAttention } from "../autocomplete/completion-focus";
 import { pageMovesExtension } from "../commands/page-moves";
 import { configField, configUpdateEffect, type EditorConfiguration } from "../util/configuration";
 import { mainEditorKeybindings } from "./default";
@@ -60,6 +61,8 @@ export function zettlrKeymap(
   return [
     keybindingsTransactionExtender,
     pageMovesExtension,
+    // The keys of a list of completions read whether the author moved in it.
+    completionAttention,
     keymapCompartment.of(
       keymap.of([
         ...registeredEditorKeybindings(customShortcutMap),

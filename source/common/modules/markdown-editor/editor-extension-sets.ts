@@ -74,6 +74,7 @@ import referenceKeyEditPrompt, {
 } from "./plugins/reference-key-edit-prompt";
 import { documentAuthority } from "./plugins/remote-doc";
 import { revealUndoneChange } from "./plugins/reveal-undone-change";
+import { wheelOverTooltips } from "./plugins/scroll-under-tooltip";
 import { textStatistics } from "./plugins/statistics-fields";
 import { tagClasses } from "./plugins/tag-classes";
 import { textAnnotationsExtension } from "./plugins/text-annotations";
@@ -217,6 +218,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     highlightRanges,
     revealUndoneChange,
     pressBesideText,
+    wheelOverTooltips,
   ];
 }
 

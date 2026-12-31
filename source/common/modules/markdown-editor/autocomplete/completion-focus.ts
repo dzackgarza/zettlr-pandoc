@@ -7,6 +7,10 @@
  * has the focus when the author asked for the list, when a character such as `@`
  * or `\` opened it, or when the author moved in it. Elsewhere the first
  * completion always has the focus, as with CodeMirror's `selectOnOpen`.
+ *
+ * The settings `autocompleteWithEnter` and `autocompleteWithTab` are about the
+ * completion that the list selects by itself. One that the author moved to with a
+ * cursor key is inserted by Enter whatever they say, as in Vim (`popupmenu-keys`).
  */
 
 import {
@@ -18,7 +22,7 @@ import {
   startCompletion,
 } from "@codemirror/autocomplete";
 import { type EditorState, StateEffect, StateField } from "@codemirror/state";
-import type { Command } from "@codemirror/view";
+import type { Command, EditorView } from "@codemirror/view";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { type CompletionSourceName, completionSourceOf } from "./completion-presentation";
 
@@ -26,7 +30,7 @@ import { type CompletionSourceName, completionSourceOf } from "./completion-pres
 const WORD_SOURCES = new Set<CompletionSourceName | undefined>(["Buffer", "Dictionary", "Prose"]);
 
 const askForCompletion = StateEffect.define<null>();
-const moveToFirst = StateEffect.define<null>();
+const moveToSelected = StateEffect.define<null>();
 
 interface Attention {
   /** The author asked for the open list. */
@@ -43,17 +47,10 @@ export const completionAttention = StateField.define<Attention>({
     if (tr.effects.some((effect) => effect.is(askForCompletion))) {
       return { asked: true, movedTo: null };
     }
-    if (tr.effects.some((effect) => effect.is(moveToFirst))) {
+    if (tr.effects.some((effect) => effect.is(moveToSelected))) {
       return { ...value, movedTo: selectedCompletion(tr.state) };
     }
-    if (completionStatus(tr.state) === null) {
-      return NONE;
-    }
-    const before = selectedCompletion(tr.startState);
-    const now = selectedCompletion(tr.state);
-    return !tr.docChanged && before !== null && now !== null && now !== before
-      ? { ...value, movedTo: now }
-      : value;
+    return completionStatus(tr.state) === null ? NONE : value;
   },
 });
 
@@ -72,6 +69,12 @@ export function isInTable(state: EditorState): boolean {
   return false;
 }
 
+/** Whether the author moved to the selected completion. */
+function choseCompletion(state: EditorState): boolean {
+  const selected = selectedCompletion(state);
+  return selected !== null && state.field(completionAttention).movedTo === selected;
+}
+
 export function hasFocusedCompletion(state: EditorState): boolean {
   const selected = selectedCompletion(state);
   if (selected === null) {
@@ -80,23 +83,35 @@ export function hasFocusedCompletion(state: EditorState): boolean {
   if (!isInTable(state)) {
     return true;
   }
-  const { asked, movedTo } = state.field(completionAttention);
-  return asked || movedTo === selected || !WORD_SOURCES.has(completionSourceOf(selected));
+  return (
+    choseCompletion(state) ||
+    state.field(completionAttention).asked ||
+    !WORD_SOURCES.has(completionSourceOf(selected))
+  );
 }
 
-/** Accepts the selected completion if it has the focus. */
-export const acceptFocusedCompletion: Command = (view) =>
-  hasFocusedCompletion(view.state) && acceptCompletion(view);
+/**
+ * Accepts the selected completion if the author moved to it, or if it has the
+ * focus and the setting of the key lets it accept one.
+ */
+export function acceptFocusedCompletion(view: EditorView, isEnabled: boolean): boolean {
+  return (
+    (choseCompletion(view.state) || (isEnabled && hasFocusedCompletion(view.state))) &&
+    acceptCompletion(view)
+  );
+}
 
 /** Moves in the open list. From a list without the focus, down goes to its first entry. */
 export function moveInCompletions(forward: boolean, by?: "page"): Command {
   const move = moveCompletionSelection(forward, by);
   return (view) => {
-    if (forward && selectedCompletion(view.state) !== null && !hasFocusedCompletion(view.state)) {
-      view.dispatch({ effects: moveToFirst.of(null) });
-      return true;
+    const entersList =
+      forward && selectedCompletion(view.state) !== null && !hasFocusedCompletion(view.state);
+    if (!entersList && !move(view)) {
+      return false;
     }
-    return move(view);
+    view.dispatch({ effects: moveToSelected.of(null) });
+    return true;
   };
 }
 

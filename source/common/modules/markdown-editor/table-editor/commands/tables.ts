@@ -25,18 +25,30 @@ import {
   mapSelectionsWithTables,
 } from "./util";
 
+/** The line breaks that a block needs between it and the text on one side of it. */
+function breaksBeside(text: string, isBefore: boolean): string {
+  const breaks = (isBefore ? /(?:\n[ \t]*)*$/u : /^(?:[ \t]*\n)*/u).exec(text)?.[0] ?? "";
+  return breaks === text ? "" : "\n".repeat(Math.max(0, 2 - breaks.split("\n").length + 1));
+}
+
 /**
  * Inserts a table with empty cells, with the caret in the first one, as
- * LibreOffice Writer does.
+ * LibreOffice Writer does. It splits the paragraph that holds the caret, as it
+ * does there: Pandoc reads no table in the middle of one.
  */
 export function insertEmptyTable(target: EditorView, rows: number, cols: number): void {
-  const table = target.state.replaceSelection(emptyPipeTable(rows, cols));
-  const { from } = target.state.selection.main;
-  // The main selection is mapped, as the ranges before it insert a table too.
-  const start = target.state.changes(table.changes).mapPos(from, -1);
+  const { state } = target;
+  const table = state.changeByRange(({ from, to }) => {
+    const before = breaksBeside(state.sliceDoc(0, from), true);
+    const after = breaksBeside(state.sliceDoc(to), false);
+    return {
+      changes: { from, to, insert: before + emptyPipeTable(rows, cols) + after },
+      range: EditorSelection.cursor(from + before.length + "| ".length),
+    };
+  });
   target.dispatch({
     ...table,
-    selection: { anchor: start + "| ".length },
+    selection: { anchor: table.selection.main.head },
     userEvent: "input",
     scrollIntoView: true,
   });

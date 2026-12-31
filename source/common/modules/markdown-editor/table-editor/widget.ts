@@ -326,8 +326,9 @@ export class TableWidget extends WidgetType {
  * tables, since they can have (a) colspans and rowspans, and (b) multiple
  * lines, which is just too difficult to represent using our approach here.
  * (Also, grids are much easier to parse visually than pipes and less common,
- * reducing the need for us to support them.) A row with a cell too few or too
- * many stays source as well.
+ * reducing the need for us to support them.) A table with a row that has a cell
+ * too many stays source as well: the cells of a Table are the ones that Pandoc
+ * keeps, and drawing those alone would hide what the author wrote after them.
  *
  * @param   {EditorState}  state  The EditorState
  * @param   {SyntaxNode}   node   The Table node
@@ -339,8 +340,9 @@ function drawableTable(state: EditorState, node: SyntaxNode): Table | undefined 
   if (ast.type !== "Table" || ast.tableType !== "pipe") {
     return undefined;
   }
-  const rowLength = ast.alignment.length;
-  return ast.rows.every((row) => row.cells.length === rowLength) ? ast : undefined;
+  const holdsWholeRow = ({ cells, to }: TableRow): boolean =>
+    /^\|?\s*$/u.test(state.sliceDoc(cells[cells.length - 1].padding.to, to));
+  return ast.rows.every(holdsWholeRow) ? ast : undefined;
 }
 
 /** The Table node that touches a position. */

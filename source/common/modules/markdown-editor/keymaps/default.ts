@@ -199,19 +199,16 @@ export function mainEditorKeybindings(
 
   // Read autocomplete preferences when the key actually runs. This means the
   // keymap does not need to be rebuilt merely because a checkbox changed.
-  const acceptCompletionWithTab: Command = (view) => {
-    return (
-      (view.state.field(configField, false)?.autocompleteWithTab ?? config.autocompleteWithTab) &&
-      acceptFocusedCompletion(view)
+  const acceptCompletionWithTab: Command = (view) =>
+    acceptFocusedCompletion(
+      view,
+      view.state.field(configField, false)?.autocompleteWithTab ?? config.autocompleteWithTab,
     );
-  };
-  const acceptCompletionWithEnter: Command = (view) => {
-    return (
-      (view.state.field(configField, false)?.autocompleteWithEnter ??
-        config.autocompleteWithEnter) &&
-      acceptFocusedCompletion(view)
+  const acceptCompletionWithEnter: Command = (view) =>
+    acceptFocusedCompletion(
+      view,
+      view.state.field(configField, false)?.autocompleteWithEnter ?? config.autocompleteWithEnter,
     );
-  };
 
   const alignLeft = setAlignment("left");
   const alignCenter = setAlignment("center");

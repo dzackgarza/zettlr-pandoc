@@ -17,7 +17,6 @@ import { EditorState } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { strict as assert } from "assert";
-import { completionAttention } from "source/common/modules/markdown-editor/autocomplete/completion-focus";
 import { withCompletionSource } from "source/common/modules/markdown-editor/autocomplete/completion-presentation";
 import { zettlrKeymap } from "source/common/modules/markdown-editor/keymaps";
 import {
@@ -60,7 +59,6 @@ describe("The keys of a list of completions in a table", function () {
           configField.init(() => config),
           zettlrKeymap([], config),
           autocompletion({ override: [source], defaultKeymap: false, interactionDelay: 0 }),
-          completionAttention,
         ],
       }),
     });
@@ -105,6 +103,24 @@ describe("The keys of a list of completions in a table", function () {
     await open(IN_TEXT);
     press("Tab");
     assert.match(text(), /^Some groupoid\n/u);
+  });
+
+  it("inserts on Enter the completion that the author moved to, and breaks no line", async function () {
+    await open(IN_TEXT);
+    press("ArrowDown");
+    press("Enter");
+    assert.match(text(), /^Some groupoids\n\n\|/u);
+    view.destroy();
+    await open(IN_CELL);
+    press("ArrowDown");
+    press("Enter");
+    assert.match(text(), /\| groupoid \| x/u);
+  });
+
+  it("leaves Enter to the line in a list that the author did not move in", async function () {
+    await open(IN_TEXT);
+    press("Enter");
+    assert.match(text(), /^Some group\n\n\n/u);
   });
 
   it("keeps Escape, so that the next Tab stays in the table", async function () {

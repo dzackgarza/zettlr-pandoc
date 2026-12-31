@@ -155,6 +155,36 @@ describe("A pipe table that the author types", function () {
     assert.equal(drawn(), 1);
   });
 
+  it("gives an inserted table blank lines to the text around it", function () {
+    const empty = "| x  |   |\n|---|---|\n|   |   |";
+    for (const [before, after, expected] of [
+      ["Before.", "", `Before.\n\n${empty}`],
+      ["Before.\n", "", `Before.\n\n${empty}`],
+      ["Before.\n", "\n", `Before.\n\n${empty}\n`],
+      ["Be", "fore.\n", `Be\n\n${empty}\n\nfore.\n`],
+      ["", "\nAfter.", `${empty}\n\nAfter.`],
+      ["Before.\n\n", "\n\nAfter.", `Before.\n\n${empty}\n\nAfter.`],
+    ]) {
+      open(before + after, before.length);
+      insertEmptyTable(view, 2, 2);
+      type("x");
+      assert.equal(text(), expected);
+      assert.equal(drawn(), 1);
+      view.destroy();
+    }
+  });
+
+  it("shows the source of a row with a cell too many", function () {
+    open("Before.\n\n| a | b |\n|---|---|\n| 1 | 2 | 3 |");
+    assert.equal(drawn(), 0);
+    view.destroy();
+    open("Before.\n\n| a | b |\n|---|---|\n| 1 |");
+    assert.equal(drawn(), 1);
+    view.destroy();
+    open("Before.\n\na | b\n--|--\n1 | `|x|`\n\nAfter.");
+    assert.equal(drawn(), 1);
+  });
+
   it("keeps the caret in a cell when a row or a column goes or the table is aligned", function () {
     open(`Before.\n\n${TABLE}\n`, `Before.\n\n${TABLE}`.indexOf("2"));
     alignTables(view);

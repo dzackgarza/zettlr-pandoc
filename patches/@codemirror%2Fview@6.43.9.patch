@@ -1,8 +1,30 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index f1d7845..fbf1823 100644
+index f1d7845..d7efe7e 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -5885,11 +5885,11 @@
+@@ -4748,6 +4748,7 @@ class MouseSelection {
+         this.scrollSpeed = { x: 0, y: 0 };
+         this.scrolling = -1;
+         this.lastEvent = startEvent;
++        this.offeredDrag = false;
+         this.scrollParents = scrollableParents(view.contentDOM);
+         this.atoms = view.state.facet(atomicRanges).map(f => f(view));
+         let doc = view.contentDOM.ownerDocument;
+@@ -4768,6 +4769,13 @@ class MouseSelection {
+             return this.destroy();
+         if (this.dragging || this.dragging == null && dist(this.startEvent, event) < 10)
+             return;
++        if (this.dragging == null && !this.offeredDrag) {
++            // The browser starts a drag after it dispatches the move that goes
++            // far enough. The selection that it drags must be the pressed one.
++            this.offeredDrag = true;
++            this.lastEvent = event;
++            return;
++        }
+         this.select(this.lastEvent = event);
+         let sx = 0, sy = 0;
+         let left = 0, top = 0, right = this.view.win.innerWidth, bottom = this.view.win.innerHeight;
+@@ -5885,11 +5893,11 @@ class HeightMapBranch extends HeightMap {
          else {
              let mid = this.lineAt(rightOffset, QueryType.ByPos, oracle, top, offset);
              if (from < mid.from)
@@ -16,7 +38,7 @@ index f1d7845..fbf1823 100644
          }
      }
      replace(from, to, nodes) {
-@@ -6294,7 +6294,14 @@ class ViewState {
+@@ -6294,7 +6302,14 @@ class ViewState {
          this.heightMap = this.heightMap.applyChanges(this.stateDeco, update.startState.doc, this.heightOracle.setDoc(this.state.doc), heightChanges);
          if (this.heightMap.height != prevHeight || heightChangeFlag)
              update.flags |= 2 /* UpdateFlag.Height */;
@@ -48,10 +70,32 @@ index f1d7845..fbf1823 100644
          let result = 0, bias = 0;
          if (domRect.width && domRect.height) {
 diff --git a/dist/index.js b/dist/index.js
-index c2513c7..d2de216 100644
+index c2513c7..54f2503 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -5880,11 +5880,11 @@
+@@ -4744,6 +4744,7 @@ class MouseSelection {
+         this.scrollSpeed = { x: 0, y: 0 };
+         this.scrolling = -1;
+         this.lastEvent = startEvent;
++        this.offeredDrag = false;
+         this.scrollParents = scrollableParents(view.contentDOM);
+         this.atoms = view.state.facet(atomicRanges).map(f => f(view));
+         let doc = view.contentDOM.ownerDocument;
+@@ -4764,6 +4765,13 @@ class MouseSelection {
+             return this.destroy();
+         if (this.dragging || this.dragging == null && dist(this.startEvent, event) < 10)
+             return;
++        if (this.dragging == null && !this.offeredDrag) {
++            // The browser starts a drag after it dispatches the move that goes
++            // far enough. The selection that it drags must be the pressed one.
++            this.offeredDrag = true;
++            this.lastEvent = event;
++            return;
++        }
+         this.select(this.lastEvent = event);
+         let sx = 0, sy = 0;
+         let left = 0, top = 0, right = this.view.win.innerWidth, bottom = this.view.win.innerHeight;
+@@ -5880,11 +5888,11 @@ class HeightMapBranch extends HeightMap {
          else {
              let mid = this.lineAt(rightOffset, QueryType.ByPos, oracle, top, offset);
              if (from < mid.from)
@@ -65,7 +109,7 @@ index c2513c7..d2de216 100644
          }
      }
      replace(from, to, nodes) {
-@@ -6289,7 +6289,14 @@ class ViewState {
+@@ -6289,7 +6297,14 @@ class ViewState {
          this.heightMap = this.heightMap.applyChanges(this.stateDeco, update.startState.doc, this.heightOracle.setDoc(this.state.doc), heightChanges);
          if (this.heightMap.height != prevHeight || heightChangeFlag)
              update.flags |= 2 /* UpdateFlag.Height */;
