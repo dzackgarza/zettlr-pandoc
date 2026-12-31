@@ -34,6 +34,7 @@ import {
 } from "source/common/modules/markdown-editor/autocomplete";
 import { completionSourceOf } from "source/common/modules/markdown-editor/autocomplete/completion-presentation";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
+import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
 import { AnsweredReferences } from "./document-references-seam";
 
 /** The works of the bibliography. */
@@ -48,7 +49,7 @@ const WORKS: CSLItem[] = [
     id: "Kod63",
     type: "article-journal",
     author: [{ family: "Kodaira" }],
-    title: "On compact analytic surfaces II",
+    title: 'On <i>compact</i> analytic surfaces: <span class="nocase">II</span>',
   },
   {
     id: "BHPV04",
@@ -78,6 +79,17 @@ function expectedDetail({ family, title }: ReferenceDefinition): string {
 
 describe("The completion after an @", function () {
   const views: EditorView[] = [];
+
+  before(function () {
+    documentCollaborationIpcDouble.setServiceResponder(async (channel) => {
+      assert.equal(channel, "dictionary-provider");
+      return { authored: [], language: [] };
+    });
+  });
+
+  after(function () {
+    documentCollaborationIpcDouble.reset();
+  });
 
   afterEach(function () {
     for (const view of views.splice(0)) {
@@ -170,6 +182,16 @@ describe("The completion after an @", function () {
     );
     assert.strictEqual(shown.length, 3);
     assert.strictEqual(shown[0].label, "Kod63");
+  });
+
+  it("shows the title of a work as print has it", async function () {
+    const surface = await offered(createEditor("See @"), "Cite");
+    const work = surface?.options.find(({ label }) => label === "Kod63");
+    assert.ok(typeof work?.info === "function");
+    const panel = work.info(work);
+    assert.ok(panel instanceof HTMLElement);
+    assert.match(panel.textContent ?? "", /On compact analytic surfaces: II$/u);
+    assert.equal(panel.querySelector("i")?.textContent, "compact");
   });
 
   it("lists every label of the workspace with its type and title", async function () {

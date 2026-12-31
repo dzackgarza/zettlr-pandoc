@@ -20,7 +20,6 @@ import {
   CompletionContext,
   type CompletionResult,
   type CompletionSource,
-  completeAnyWord,
 } from "@codemirror/autocomplete";
 import { type Extension } from "@codemirror/state";
 import { citing } from "./citing";
@@ -43,6 +42,7 @@ import { tags } from "./tags";
 import { texCommandCompletionSource } from "./tex";
 import { texCommandSource } from "./tex-commands";
 import { texConstructionSource } from "./tex-constructions";
+import { documentWords } from "./words";
 
 /** What the entries of a plugin are: a list, or a promise of one from another process. */
 type Entries = Completion[] | Promise<Completion[]>;
@@ -141,21 +141,6 @@ export function autocompleteSourceFor(
   };
 }
 
-/** CodeMirror's own cached current-buffer word source, labeled and de-prioritized. */
-export const bufferWordSource: CompletionSource = (ctx) => {
-  const result = completeAnyWord(ctx);
-  if (result === null || result instanceof Promise) {
-    return result;
-  }
-  return {
-    ...result,
-    options: result.options.map((option) => ({
-      ...withCompletionSource(option, "Buffer"),
-      boost: adjustedBoost(option, -20),
-    })),
-  };
-};
-
 // NOTE: Headings has to be checked before tags
 export const AUTOCOMPLETE_PROVIDERS: AutocompleteProvider[] = [
   codeBlocks,
@@ -179,13 +164,12 @@ export const AUTOCOMPLETE_SOURCES: CompletionSource[] = [
   texCommandSource,
   phraseCompletionSource,
   proseDictionarySource,
-  bufferWordSource,
+  documentWords,
 ];
 
 export const autocomplete = [
   autocompletion({
     activateOnTyping: true, // Always show immediately
-    activateOnTypingDelay: 25,
     selectOnOpen: true,
     closeOnBlur: true,
     maxRenderedOptions: 20,

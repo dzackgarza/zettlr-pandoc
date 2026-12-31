@@ -1,19 +1,8 @@
-import { type CompletionContext, type CompletionSource, ifNotIn } from "@codemirror/autocomplete";
+import type { CompletionContext, CompletionSource } from "@codemirror/autocomplete";
 import { StateEffect, StateField } from "@codemirror/state";
 import { type PhraseDictionaryEntry } from "../../../util/phrase-dictionary";
 import { withCompletionSource } from "./completion-presentation";
-
-const nonProseNodes = [
-  "FencedCode",
-  "CodeBlock",
-  "InlineCode",
-  "YAMLFrontmatter",
-  "MathEquation",
-  "HTMLBlock",
-  "Comment",
-  "URL",
-  "LinkReference",
-];
+import { AUTOMATIC_LENGTH, isProsePosition, wordResult } from "./words";
 
 const wordPattern = /[\p{L}\p{N}][\p{L}\p{M}\p{N}'’.\-\u2010-\u2015]*/gu;
 const phrasePattern = /^[\p{L}\p{M}\p{N}'’. \-\u2010-\u2015]*$/u;
@@ -40,7 +29,10 @@ export const phraseCompletionsField = StateField.define<readonly PhraseDictionar
   },
 });
 
-export const phraseCompletionSource: CompletionSource = ifNotIn(nonProseNodes, (context) => {
+export const phraseCompletionSource: CompletionSource = (context) => {
+  if (!isProsePosition(context.state, context.pos)) {
+    return null;
+  }
   const word = context.matchBefore(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’.\-\u2010-\u2015]* */u);
   if (word === null || reservedPrefix(context, word.from)) {
     return null;
@@ -73,25 +65,23 @@ export const phraseCompletionSource: CompletionSource = ifNotIn(nonProseNodes, (
     }
   }
 
-  if (!context.explicit && context.state.sliceDoc(from, context.pos).trim().length < 2) {
+  const typed = context.state.sliceDoc(from, context.pos);
+  if (!context.explicit && typed.trim().length < AUTOMATIC_LENGTH) {
     return null;
   }
-  return {
-    from,
-    options: entries.map((entry) =>
-      withCompletionSource(
-        {
-          label: entry.text,
-          apply: entry.text,
-          type: "text",
-          detail: "[dictionary]",
-          info: `${entry.text}\n\nDictionary: ${entry.source}`,
-        },
-        "Dictionary",
-      ),
+  const options = entries.map((entry) =>
+    withCompletionSource(
+      {
+        label: entry.text,
+        apply: entry.text,
+        type: "text",
+        detail: "[dictionary]",
+        info: `${entry.text}\n\nDictionary: ${entry.source}`,
+      },
+      "Dictionary",
     ),
-    // Spaces and hyphens must not terminate a phrase already being completed.
-    // Native CodeMirror filtering, scoring, UI and insertion remain in charge.
-    validFor: phrasePattern,
-  };
-});
+  );
+  // Spaces and hyphens must not terminate a phrase already being completed.
+  // Native CodeMirror filtering, scoring, UI and insertion remain in charge.
+  return wordResult(from, typed, options, phrasePattern);
+};

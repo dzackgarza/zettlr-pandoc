@@ -21,11 +21,28 @@ import {
   type CompletionSource,
 } from "@codemirror/autocomplete";
 import { texCommandStart } from "@common/language-server/completion-start";
+import { isUsed } from "@common/language-server/used-first";
+import type { ServerCompletion } from "@common/modules/language-client/completions";
 import { completionSourceOf } from "./completion-presentation";
 import { serverCompletion } from "./server-completion";
+import { authoredCommands } from "./tex-commands";
 
 const VALID_FOR = /^\\[A-Za-z@]*$/u;
 const commands = serverCompletion("LaTeX", texCommandStart, VALID_FOR);
+
+/**
+ * The commands of the author come before the index of all packages: those that
+ * the document uses, those that it defines, and those of the author's macros.
+ */
+function boostOf(entry: ServerCompletion, authored: ReadonlySet<string>): number {
+  if (isUsed(entry.item)) {
+    return 60;
+  }
+  if (completionSourceOf(entry) === "Macro") {
+    return 50;
+  }
+  return authored.has(entry.label) ? 40 : 0;
+}
 
 export const texCommandCompletionSource: CompletionSource = (ctx) => {
   const from = commands.applies(ctx);
@@ -33,17 +50,19 @@ export const texCommandCompletionSource: CompletionSource = (ctx) => {
   if (from === false || (!ctx.explicit && ctx.pos - from < 2)) {
     return null;
   }
-  return commands.entries(ctx, "").then((entries): CompletionResult | null =>
-    // No commands: this place is code or a comment.
-    entries.length === 0
-      ? null
-      : {
-          from,
-          options: entries.map((entry) =>
-            completionSourceOf(entry) === "Macro" ? { ...entry, boost: 50 } : entry,
-          ),
-          validFor: VALID_FOR,
-        },
+  return Promise.all([commands.entries(ctx, ""), authoredCommands()]).then(
+    ([entries, authored]): CompletionResult | null =>
+      // No commands: this place is code or a comment.
+      entries.length === 0
+        ? null
+        : {
+            from,
+            options: (entries as ServerCompletion[]).map((entry) => ({
+              ...entry,
+              boost: boostOf(entry, authored),
+            })),
+            validFor: VALID_FOR,
+          },
   );
 };
 

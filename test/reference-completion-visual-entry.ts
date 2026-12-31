@@ -142,7 +142,7 @@ async function mount(): Promise<void> {
   };
   const service = openWindowWorkspaceService((registry) => {
     registry.handle("dictionary-provider", {
-      "get-prose-completions": () => [],
+      "get-prose-completions": () => ({ authored: [], language: [] }),
       "get-user-dictionary": notAsked,
       "set-user-dictionary": notAsked,
       suggest: notAsked,

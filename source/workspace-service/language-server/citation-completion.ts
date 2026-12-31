@@ -16,6 +16,7 @@
 
 import { citationStart } from "@common/language-server/completion-start";
 import { offsetAt, positionAt } from "@common/language-server/positions";
+import { usedSortText } from "@common/language-server/used-first";
 import { extractASTNodes, type WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { CitationNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import {
@@ -98,15 +99,12 @@ export async function citationCompletion(
   const range = { start: positionAt(text, line.from + start), end: position };
   const cited = uses(document, linkFormat);
   return (await bibliographies.worksOf(document)).map((item) => {
-    const count = cited.get(item.id);
     return {
       label: item.id,
       labelDetails: { description: "Cite" },
       documentation: workText(item),
       insertTextFormat: InsertTextFormat.PlainText,
-      // The number, which starts with a zero, sorts before the keys.
-      sortText:
-        count === undefined ? undefined : `${String(1e6 - count).padStart(7, "0")} ${item.id}`,
+      sortText: usedSortText(item.id, cited.get(item.id)),
       textEdit: { range, newText: item.id },
     };
   });

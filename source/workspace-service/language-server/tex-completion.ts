@@ -19,6 +19,7 @@
 import { texCommandStart } from "@common/language-server/completion-start";
 import { pathOfFileUri } from "@common/language-server/file-uri";
 import { offsetAt, positionAt } from "@common/language-server/positions";
+import { usedSortText } from "@common/language-server/used-first";
 import { LATEX_EXT, YAML_EXT } from "@common/util/file-extention-checks";
 import { collectTexContext, type TexDocument, texCommandSurface } from "@common/util/tex-context";
 import { buildTexCommandAuthority } from "@common/util/texstudio-command-index";
@@ -67,6 +68,17 @@ function commandItem(command: string, packages: string[]): CompletionItem {
   };
 }
 
+/** How many times the text uses each command, without the one at `place`, which the author types. */
+function uses(text: string, place: number): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { 0: command, index } of text.matchAll(/\\[A-Za-z@]+/gu)) {
+    if (index !== place) {
+      counts.set(command, (counts.get(command) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
 export class TexCompletion {
   private reading: Promise<TexCommandVocabulary> | undefined;
   private unreadable = false;
@@ -107,10 +119,11 @@ export class TexCompletion {
     }
     const from = line.from + start;
     const tex = texOf(document, linkFormat);
-    if (
-      tex === null ||
-      texCommandSurface(tex).slice(from, offset) !== tex.source.slice(from, offset)
-    ) {
+    if (tex === null) {
+      return null;
+    }
+    const surface = texCommandSurface(tex);
+    if (surface.slice(from, offset) !== tex.source.slice(from, offset)) {
       return null;
     }
     const vocabulary = await this.vocabulary();
@@ -118,6 +131,7 @@ export class TexCompletion {
       return null;
     }
     const { roots, userCommands } = collectTexContext(vocabulary.index, tex);
+    const used = uses(surface, from);
     const macros = new Set(userCommands);
     const { activePackages, activeCommands, providersByCommand } = buildTexCommandAuthority(
       vocabulary,
@@ -137,7 +151,7 @@ export class TexCompletion {
               providersByCommand.get(command)!.filter((name) => activePackages.has(name)),
             ),
           ),
-      ],
+      ].map((item) => ({ ...item, sortText: usedSortText(item.label, used.get(item.label)) })),
     };
   }
 }

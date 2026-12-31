@@ -50,9 +50,10 @@ export type DictionaryProviderIPCContract = {
     request: { payload?: undefined };
     response: void;
   };
+  /** Entries of the author's catalogues, and words of the dictionaries of the languages. */
   "get-prose-completions": {
     request: { payload?: undefined };
-    response: string[];
+    response: { authored: string[]; language: string[] };
   };
   "add-prose-completion": {
     request: { payload: { entry: string } };

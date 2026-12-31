@@ -24,7 +24,7 @@ import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { showRefusal } from "@common/util/show-refusal";
 import { type SyntaxNode } from "@lezer/common";
-import { isProseCompletionPosition } from "../autocomplete/prose-dictionary";
+import { isProsePosition } from "../autocomplete/words";
 import { currentDiagnostics, lintNow } from "../diagnostics/external-linter-adapter";
 import {
   extractLTSpellcheckSuggestionsFrom,
@@ -43,7 +43,7 @@ const suggestionCache = new Map<string, string[]>();
  * menu was opened inside it; otherwise the word under the click is the entry.
  */
 export function proseCompletionMenuItem(view: EditorView, pos: number): AnyMenuItem | undefined {
-  if (!isProseCompletionPosition(view.state, pos)) {
+  if (!isProsePosition(view.state, pos)) {
     return undefined;
   }
 

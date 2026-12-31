@@ -35,6 +35,7 @@ import {
   completionInfoPanel,
   type PresentedCompletion,
 } from "./completion-presentation";
+import { AUTOMATIC_LENGTH } from "./words";
 
 const STANDARD_VARIABLE_NAMES = new Set([
   "CURRENT_YEAR",
@@ -399,9 +400,26 @@ function completionFor(userSnippet: UserSnippet, prefix: string): Completion {
   return completion;
 }
 
+/** A snippet with one of its prefixes. */
+interface SnippetPrefix {
+  snippet: UserSnippet;
+  prefix: string;
+}
+
+/** The snippets of this place with a prefix that starts with the typed text. */
+function snippetsFrom(state: EditorState, pos: number, typed: string): SnippetPrefix[] {
+  const start = typed.toLowerCase();
+  return applicableSnippets(state, pos).flatMap((userSnippet) =>
+    userSnippet.prefixes
+      .filter((prefix) => prefix.toLowerCase().startsWith(start))
+      .map((prefix) => ({ snippet: userSnippet, prefix })),
+  );
+}
+
 /**
- * Ordinary snippets are an always-on completion source. CodeMirror owns fuzzy
- * matching/ranking; this source only declares the replacement range and items.
+ * The snippets that an author types the prefix of. As the words do, they show
+ * by themselves after three letters; a shorter prefix shows its snippet when
+ * the author has typed all of it.
  */
 export const snippets: AutocompletePlugin = {
   source: "Snippet",
@@ -410,11 +428,15 @@ export const snippets: AutocompletePlugin = {
     if (match === null) {
       return ctx.explicit ? ctx.pos : false;
     }
-    return match.from;
+    return ctx.explicit ||
+      match.text.length >= AUTOMATIC_LENGTH ||
+      snippetsFrom(ctx.state, ctx.pos, match.text).some(({ prefix }) => prefix === match.text)
+      ? match.from
+      : false;
   },
-  entries(ctx, _query) {
-    return applicableSnippets(ctx.state, ctx.pos).flatMap((userSnippet) =>
-      userSnippet.prefixes.map((prefix) => completionFor(userSnippet, prefix)),
+  entries(ctx, query) {
+    return snippetsFrom(ctx.state, ctx.pos, query).map(({ snippet, prefix }) =>
+      completionFor(snippet, prefix),
     );
   },
   fields: [snippetsUpdateField],

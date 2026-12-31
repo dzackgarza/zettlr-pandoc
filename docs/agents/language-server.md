@@ -57,6 +57,17 @@
   - After a `\` in math or raw TeX the answer holds the commands that the lint
     accepts in the document (`tex-completion.ts`): Flowmark's index for the
     packages that the document loads, and the macros that it defines.
+  - The server orders the works and the commands that the text uses before the
+    others (`used-first.ts`, in `sortText`), because an author repeats a
+    notation more often than they look for a new one. The client puts the
+    macros of the author before the rest of the index, which the server does
+    not know.
+- **A list of words opens by itself only where it saves typing**
+  (`autocomplete/words.ts`), after the word completion of LibreOffice Writer:
+  after three letters, for a word of the prose from eight letters on. The
+  syntax tree says which words are prose; an address, a key, an attribute and
+  encoded data give none. A dictionary of a language has a word for nearly
+  each beginning, so its words come on request, as from Vim's `dictionary`.
 - **The dialog that makes a label asks for the references first**
   (`MarkdownEditor.createReferenceLabel`): the definitions of the present text
   tell whether the target got a label while the dialog was open.

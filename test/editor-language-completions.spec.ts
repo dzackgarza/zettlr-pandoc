@@ -291,7 +291,10 @@ describe("portable prose dictionary completion", function () {
     __resetProseCompletionCacheForTests();
     documentCollaborationIpcDouble.setServiceResponder(async (channel, { command }) => {
       if (channel === "dictionary-provider" && command === "get-prose-completions") {
-        return ["therefore", "theorem", "on the other hand", "in particular"];
+        return {
+          authored: ["therefore", "theorem", "on the other hand", "in particular"],
+          language: ["theretofore"],
+        };
       }
       throw new Error(`unexpected request ${channel}:${command}`);
     });
@@ -310,6 +313,21 @@ describe("portable prose dictionary completion", function () {
     assert.equal(therefore.detail, "prose word");
   });
 
+  it("offers no entry for a word that is complete", async function () {
+    const result = await proseDictionarySource(contextFor("therefore"));
+    assert.deepEqual(result?.options ?? [], []);
+  });
+
+  it("offers the words of a language when the author asks for them", async function () {
+    const typed = contextFor("thereto");
+    assert.deepEqual((await proseDictionarySource(typed))?.options ?? [], []);
+    const asked = new CompletionContext(typed.state, typed.pos, true);
+    assert.deepEqual(
+      (await proseDictionarySource(asked))?.options.map(({ label }) => label),
+      ["theretofore"],
+    );
+  });
+
   it("completes a multi-word phrase from a partially typed phrase", async function () {
     const result = await proseDictionarySource(contextFor("on th"));
     assert.ok(result !== null);
@@ -317,8 +335,8 @@ describe("portable prose dictionary completion", function () {
     assert.ok(result.options.some((option) => option.label === "on the other hand"));
   });
 
-  it("also offers phrase entries from their first word", async function () {
-    const result = await proseDictionarySource(contextFor("in"));
+  it("also offers phrase entries after a short first word", async function () {
+    const result = await proseDictionarySource(contextFor("in p"));
     assert.ok(result !== null);
     assert.ok(result.options.some((option) => option.label === "in particular"));
   });

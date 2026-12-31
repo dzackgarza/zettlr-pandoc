@@ -262,18 +262,15 @@ export class Dictionaries implements ServiceProvider {
     this._service.broadcast("dictionary-provider", { command: "prose-completions-updated" });
   }
 
-  /** Merged read-only language vocabulary plus portable user catalogues. */
-  getProseCompletions(): string[] {
-    const result = new Set<string>();
-    // Portable entries lead so authored phrases/terminology win stable ordering
-    // ahead of the much larger language dictionaries.
-    for (const entries of this._portableCompletionEntries.values()) {
-      for (const entry of entries) result.add(entry);
-    }
-    for (const entries of this._hunspellCompletionWords.values()) {
-      for (const entry of entries) result.add(entry);
-    }
-    return [...result];
+  /** The words and phrases of the author's catalogues, and the words of the dictionaries of the languages. */
+  getProseCompletions(): { authored: string[]; language: string[] } {
+    const entriesOf = (lists: Map<string, string[]>): string[] => [
+      ...new Set([...lists.values()].flat()),
+    ];
+    return {
+      authored: entriesOf(this._portableCompletionEntries),
+      language: entriesOf(this._hunspellCompletionWords),
+    };
   }
 
   /** Append one word or phrase to the portable primary completion file. */

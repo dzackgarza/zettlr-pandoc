@@ -16,6 +16,7 @@
 import { type Completion } from "@codemirror/autocomplete";
 import { type EditorView } from "@codemirror/view";
 import type { ServerCompletion } from "@common/modules/language-client/completions";
+import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { configField } from "../util/configuration";
 
 /**
@@ -60,7 +61,15 @@ const apply = function (view: EditorView, completion: Completion, from: number, 
   }
 };
 
+/** What names the work in the panel beside the list, in the letters of its record: italics, small capitals. */
+function description(html: string): HTMLElement {
+  const panel = document.createElement("div");
+  setSanitizedHTML(panel, html, "document");
+  return panel;
+}
+
 /** An entry of a work: the settings of the editor say how it is cited. */
 export function workEntry(option: ServerCompletion): Completion {
-  return { ...option, apply };
+  const { info } = option;
+  return { ...option, apply, info: typeof info === "string" ? () => description(info) : info };
 }

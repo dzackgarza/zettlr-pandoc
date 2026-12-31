@@ -88,6 +88,20 @@ describe("package-aware TeX command completion", function () {
   let withMathtools: TexCommandVocabulary;
   const homes: string[] = [];
 
+  // The macros that the author has for each document
+  let invoke: typeof window.ipc.invoke;
+  before(function () {
+    invoke = window.ipc.invoke;
+    window.ipc.invoke = (async (channel: string) => {
+      assert.equal(channel, "mathjax-macros");
+      return { xauthored: bs + "xfoo" };
+    }) as typeof window.ipc.invoke;
+  });
+
+  after(function () {
+    window.ipc.invoke = invoke;
+  });
+
   before(async function () {
     for (const [file, text] of [
       ["base.tex", bs + "newcommand{" + bs + "ZZ}{x}\n"],
@@ -138,15 +152,16 @@ describe("package-aware TeX command completion", function () {
   it("puts the macros of the document before the commands of its packages", async function () {
     const doc = [bs + "newcommand{" + bs + "xmine}{x}", "$" + bs + "x"].join("\n");
     const options = (await completionFor(written(doc, withMathtools)))?.options ?? [];
-    const shown = [bs + "xmine", bs + "xmapsto"].map((label) => {
-      const option = options.find((candidate) => candidate.label === label);
-      assert.ok(option !== undefined, label);
-      return [option.boost ?? 0, completionSourceOf(option), option.type];
-    });
-    assert.deepEqual(shown, [
-      [50, "Macro", "function"],
-      [0, "LaTeX", "function"],
-    ]);
+    const best = [...options].sort((a, b) => (b.boost ?? 0) - (a.boost ?? 0))[0];
+    assert.equal(best.label, bs + "xmine");
+    assert.equal(completionSourceOf(best), "Macro");
+  });
+
+  it("puts the commands that the document uses before those that nothing uses", async function () {
+    const doc = ["$" + bs + "xmapsto{f}$", "", "$" + bs + "x"].join("\n");
+    const options = (await completionFor(written(doc, withMathtools)))?.options ?? [];
+    const best = [...options].sort((a, b) => (b.boost ?? 0) - (a.boost ?? 0))[0];
+    assert.equal(best.label, bs + "xmapsto");
   });
 
   it("offers the commands of the packages that the central macro tree loads", async function () {

@@ -138,7 +138,7 @@ describe("phrase completion", function () {
 
     try {
       view.dispatch({ effects: phraseCompletionsUpdate.of(phrases) });
-      await insertCandidate("Sm", "Smith-Minkowski-Siegel");
+      await insertCandidate("Smi", "Smith-Minkowski-Siegel");
       await insertCandidate("minimal mo", "minimal model program");
       await insertCandidate("GRR", "Grothendieck-Riemann-Roch");
 

@@ -63,6 +63,7 @@ interface UserMathJaxCommand {
 }
 
 let userMathJaxCommandPromise: Promise<readonly UserMathJaxCommand[]> | null = null;
+let authoredCommandPromise: Promise<ReadonlySet<string>> | null = null;
 let compilerTexCommandPromise: Promise<readonly string[]> | null = null;
 let knownTexControlWordPromise: Promise<ReadonlySet<string>> | null = null;
 
@@ -90,6 +91,20 @@ async function userMathJaxCommands(): Promise<readonly UserMathJaxCommand[]> {
     );
   }
   return await userMathJaxCommandPromise;
+}
+
+/** The author's macros, and the commands that their definitions use. */
+export async function authoredCommands(): Promise<ReadonlySet<string>> {
+  authoredCommandPromise ??= userMathJaxCommands().then(
+    (macros) =>
+      new Set(
+        macros.flatMap((macro) => [
+          macro.label,
+          ...(macroExpansion(macro).match(/\\[A-Za-z@]+/gu) ?? []),
+        ]),
+      ),
+  );
+  return await authoredCommandPromise;
 }
 
 async function compilerTexCommands(): Promise<readonly string[]> {
@@ -523,6 +538,7 @@ export const texCommandSource: CompletionSource = async (ctx): Promise<Completio
 export function __resetTikzTemplateCompletionCacheForTests(): void {
   tikzTemplateCommandPromise = null;
   userMathJaxCommandPromise = null;
+  authoredCommandPromise = null;
   compilerTexCommandPromise = null;
   knownTexControlWordPromise = null;
 }

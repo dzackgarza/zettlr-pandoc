@@ -18,7 +18,6 @@ import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import {
   autocomplete,
   autocompleteSourceFor,
-  bufferWordSource,
 } from "../source/common/modules/markdown-editor/autocomplete";
 import {
   codeMirrorTemplateForSnippet,
@@ -28,6 +27,7 @@ import {
   snippetsUpdate,
   snippetsUpdateField,
 } from "../source/common/modules/markdown-editor/autocomplete/snippets";
+import { documentWords } from "../source/common/modules/markdown-editor/autocomplete/words";
 import { mainEditorKeybindings } from "../source/common/modules/markdown-editor/keymaps/default";
 import {
   EMPTY_QUICKTEX,
@@ -44,6 +44,7 @@ import {
 } from "../source/common/modules/snippets/vscode-snippet-file";
 import type { QuickTexCatalogue } from "../source/types/common/quicktex";
 import type { UserSnippet } from "../source/types/common/snippets";
+import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
 
 function userSnippet(overrides: Partial<UserSnippet> = {}): UserSnippet {
   return {
@@ -195,8 +196,8 @@ function awaitImportSnippet(): typeof import("@codemirror/autocomplete")["snippe
 
 describe("always-on completion sources", function () {
   it("offers actual snippets during ordinary typing, not only explicit completion", function () {
-    const view = editor("th", [userSnippet()]);
-    const ctx = new CompletionContext(view.state, 2, false);
+    const view = editor("thm", [userSnippet()]);
+    const ctx = new CompletionContext(view.state, 3, false);
     const result = autocompleteSourceFor(snippets, 25)(ctx);
     assert.ok(result !== null && !(result instanceof Promise));
     assert.ok(result.options.some((option) => option.label === "thm"));
@@ -249,27 +250,50 @@ describe("always-on completion sources", function () {
     );
   });
 
-  it("uses CodeMirror completeAnyWord as the buffer-word source", function () {
-    const view = editor("algebra algebraic alg");
-    const ctx = new CompletionContext(view.state, view.state.doc.length, false);
-    const result = bufferWordSource(ctx);
-    assert.ok(result !== null && !(result instanceof Promise));
-    assert.ok(result.options.some((option) => option.label === "algebra"));
-    assert.ok(result.options.some((option) => option.label === "algebraic"));
-    assert.equal(
-      (
-        result.options.find((option) => option.label === "algebra") as
-          | (Completion & { zettlrSource?: string })
-          | undefined
-      )?.zettlrSource,
-      "Buffer",
-    );
+  /** The words that the document gives at the end of a text, as the author types. */
+  function wordsAt(text: string): string[] {
+    const { state } = editor(text);
+    const result = documentWords(new CompletionContext(state, state.doc.length, false));
+    assert.ok(!(result instanceof Promise));
+    return result?.options.map(({ label }) => label) ?? [];
+  }
+
+  it("completes a long word that the text already has, after three letters", function () {
+    assert.deepEqual(wordsAt("An intersection of lattices. The int"), ["intersection"]);
+    assert.deepEqual(wordsAt("An intersection of lattices. The in"), []);
+    assert.deepEqual(wordsAt("A lattice over a ring. The lat"), []);
+  });
+
+  it("offers nothing for a word that is complete", function () {
+    assert.deepEqual(wordsAt("An intersection. The intersection"), []);
+  });
+
+  it("offers in prose no address, key, tag, attribute, code or encoded data", function () {
+    const text = [
+      "[page](https://example.com/compactification/index.html)",
+      "![](data:image/png;base64,compactBase64Data)",
+      "[@compactifications2020] #compactTagged",
+      "[span]{.compactClassName} `compactIdentifier` $\\compactMacro compactVariable$",
+      "The compactification of a moduli space.",
+      "",
+      "comp",
+    ].join("\n");
+    assert.deepEqual(wordsAt(text), ["compactification"]);
+  });
+
+  it("offers in math and code the names of math and code", function () {
+    const text = "A discriminant.\n\n```\ndiscValue = 1\n```\n\n```\ndisc";
+    assert.deepEqual(wordsAt(text), ["discValue"]);
   });
 
   it("merges and ranks snippet and buffer-word candidates in the real production completion session", async function () {
+    documentCollaborationIpcDouble.setServiceResponder(async () => ({
+      authored: [],
+      language: [],
+    }));
     const state = EditorState.create({
-      doc: "algebra algebraic al",
-      selection: { anchor: "algebra algebraic al".length },
+      doc: "algebraically algebraist al",
+      selection: { anchor: "algebraically algebraist al".length },
       extensions: [markdownParser(), configField, autocomplete],
     });
     const view = new CodeMirrorView({ state, parent: document.body });
@@ -288,13 +312,20 @@ describe("always-on completion sources", function () {
       const completions = currentCompletions(view.state);
       const labels = completions.map((option) => option.label);
       assert.ok(labels.includes("alg"), `snippet missing from ${JSON.stringify(labels)}`);
-      assert.ok(labels.includes("algebra"), `buffer word missing from ${JSON.stringify(labels)}`);
-      assert.ok(labels.includes("algebraic"), `buffer word missing from ${JSON.stringify(labels)}`);
       assert.ok(
-        labels.indexOf("alg") < labels.indexOf("algebra"),
+        labels.includes("algebraically"),
+        `buffer word missing from ${JSON.stringify(labels)}`,
+      );
+      assert.ok(
+        labels.includes("algebraist"),
+        `buffer word missing from ${JSON.stringify(labels)}`,
+      );
+      assert.ok(
+        labels.indexOf("alg") < labels.indexOf("algebraically"),
         "snippet boost should rank above buffer words for the same prefix",
       );
     } finally {
+      documentCollaborationIpcDouble.reset();
       view.destroy();
       document.body.replaceChildren();
     }

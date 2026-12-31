@@ -81,8 +81,12 @@ For example:
 }
 ```
 
-Snippets participate in the ordinary always-on completion menu alongside words
-from the current buffer and Zettlr's context-specific completion sources.
+Snippets participate in the ordinary completion menu alongside the words of
+the document and Zettlr's context-specific completion sources. The menu opens
+by itself after three letters, or after the whole prefix of a snippet, and
+offers the longer words of the prose, the entries of your own catalogues and
+your snippets; **Ctrl+Space** opens it at once and adds the words of the
+selected dictionaries.
 CodeMirror owns fuzzy matching/ranking, active snippet fields, indentation, and
 **Tab / Shift-Tab / Escape** navigation. In Markdown, a parsed math zone also
 exposes the standard `latex`/`tex` language scopes, so a normal `scope: "latex"`
