@@ -9,7 +9,8 @@
  * Description:     A window asks the main process for the running tasks once
  *                  and follows the broadcasts from then on. The answer and
  *                  the broadcasts take different ways to the window, so a
- *                  broadcast that is newer than the answer can come first.
+ *                  broadcast that is newer than the answer can come first,
+ *                  and one that is older can come after it.
  *
  * END HEADER
  */
@@ -74,5 +75,18 @@ describe("the tasks of a window", function () {
         ["late", "2 of 3"],
       ],
     );
+  });
+
+  it("lists a task once whose start is told after the first answer had it", async function () {
+    const store = useLRTStore();
+    answer([task("lint", "1 of 3")]);
+    await new Promise((resolve) => setTimeout(resolve));
+    broadcast("new-task", { task: task("lint") });
+    assert.deepEqual(
+      store.tasks.map(({ id }) => id),
+      ["lint"],
+    );
+    broadcast("delete-task", { id: "lint" });
+    assert.deepEqual(store.tasks, []);
   });
 });

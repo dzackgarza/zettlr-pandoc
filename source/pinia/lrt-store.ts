@@ -54,20 +54,7 @@ export const useLRTStore = defineStore("lrt", () => {
 
   // Hook event listeners
   ipcRenderer.on("lrt-provider", (event, args) => {
-    if (args.command === "update-task") {
-      // A single task was updated
-      const { task } = args.payload;
-      const taskIdx = tasks.value.findIndex((t) => t.id === task.id);
-
-      if (taskIdx > -1) {
-        tasks.value.splice(taskIdx, 1, task);
-      } else {
-        // This can happen if the task has a rapid update before this store has
-        // had a chance to re-fetch the new tasks.
-        tasks.value.push(task);
-      }
-    } else if (args.command === "delete-task") {
-      // A single task was deleted
+    if (args.command === "delete-task") {
       const { id } = args.payload;
       const taskIdx = tasks.value.findIndex((t) => t.id === id);
 
@@ -77,13 +64,18 @@ export const useLRTStore = defineStore("lrt", () => {
       if (!answered) {
         goneEarly.add(id);
       }
+      return;
     }
-  });
 
-  ipcRenderer.on("lrt-provider", (event, args) => {
-    if (args.command === "new-task") {
-      // A new task has been started
-      tasks.value.push(args.payload.task);
+    // A new or a changed task. The first answer can have a task whose
+    // `new-task` arrives after it, so a new task can be in the list already.
+    const { task } = args.payload;
+    const taskIdx = tasks.value.findIndex((t) => t.id === task.id);
+
+    if (taskIdx > -1) {
+      tasks.value.splice(taskIdx, 1, task);
+    } else {
+      tasks.value.push(task);
     }
   });
 
