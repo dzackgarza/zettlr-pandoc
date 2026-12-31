@@ -21,61 +21,25 @@
  */
 
 import type { InlineParser, BlockParser, BlockContext, Line, DelimiterType } from '../markdown'
-import type { Input } from '@lezer/common'
 import { scanPandocAttributeList, scanPandocFencedDivOpening, type PandocFencedDivOpeningScan } from './attribute-syntax'
 
 const pandocDivClosingRe = /^(?<mark>:{3,})\s*$/d
 const PandocSpanDelimiter: DelimiterType = { consumeWithLink: true }
-
-
-interface BlockContextInput {
-  /** @lezer/markdown exposes this at runtime but marks it internal in the d.ts. */
-  input: Input
-}
-
-function blockInput (ctx: BlockContext): Input {
-  return (ctx as unknown as BlockContextInput).input
-}
-
-function readPhysicalLine (input: Input, start: number): { text: string, next: number, eof: boolean } {
-  let cursor = start
-  let text = ''
-  while (cursor < input.length) {
-    const chunk = input.chunk(cursor)
-    if (chunk.length === 0) {
-      break
-    }
-    const newline = chunk.indexOf('\n')
-    if (newline !== -1) {
-      text += chunk.slice(0, newline + 1)
-      return { text, next: cursor + newline + 1, eof: false }
-    }
-    text += chunk
-    cursor += chunk.length
-  }
-  return { text, next: cursor, eof: true }
-}
 
 /**
  * Read only as many physical lines as the Pandoc attribute scanner asks for.
  * No BlockContext state moves until a complete, valid opening has been found.
  */
 function scanDivOpening (ctx: BlockContext): PandocFencedDivOpeningScan|undefined {
-  const input = blockInput(ctx)
-  let cursor = ctx.parsedPos
   let source = ''
-  while (true) {
-    const line = readPhysicalLine(input, cursor)
-    source += line.text
-    const scanned = scanPandocFencedDivOpening(source, line.eof)
-    if (scanned.status === 'match') {
-      return scanned.value
+  for (const line of ctx.lookahead(ctx.parsedPos).lines()) {
+    source += line.last ? line.text : `${line.text}\n`
+    const scanned = scanPandocFencedDivOpening(source, line.last)
+    if (scanned.status !== 'incomplete') {
+      return scanned.status === 'match' ? scanned.value : undefined
     }
-    if (scanned.status === 'no-match' || line.eof) {
-      return undefined
-    }
-    cursor = line.next
   }
+  return undefined
 }
 
 
@@ -144,7 +108,7 @@ function getNestingLevel (ctx: BlockContext): number {
 export const pandocDivParser: BlockParser = {
   name: 'pandoc-div',
   parse: (ctx, line) => {
-    if (line.pos > 0) {
+    if (line.pos > 0 || !line.text.startsWith(':::')) {
       return false
     }
 

@@ -1,7 +1,7 @@
 import {Tree, TreeBuffer, NodeType, NodeProp, NodePropSource, TreeFragment, NodeSet, TreeCursor,
         Input, Parser, PartialParse, SyntaxNode, ParseWrapper} from "@lezer/common"
 import {styleTags, tags as t, Tag} from "@lezer/highlight"
-import {linesFrom} from "./pandoc/input-lines"
+import {Lookahead} from "./pandoc/input-lines"
 
 class CompositeBlock {
   static create(type: number, value: number, from: number, parentHash: number, end: number) {
@@ -16,6 +16,9 @@ class CompositeBlock {
   /// blank line, `listContinuation` requires the continuation indent before
   /// lazy continuation can resume. @internal
   pandocListNeedsIndent = false
+  /// The position up to which the parse of this block and its children
+  /// looked. @internal
+  lookedTo = 0
 
   constructor(readonly type: number,
               // Used for indentation in list items, markup character in lists
@@ -28,9 +31,15 @@ class CompositeBlock {
     this.hashProp = [[NodeProp.contextHash, hash]]
   }
 
-  addChild(child: Tree, pos: number) {
-    if (child.prop(NodeProp.contextHash) != this.hash)
-      child = new Tree(child.type, child.children, child.positions, child.length, this.hashProp)
+  /// Add a child node. `lookedTo` is the position up to which its parse
+  /// looked. A reused node has its own `NodeProp.lookAhead` already.
+  addChild(child: Tree, pos: number, lookedTo = 0) {
+    let end = this.from + pos + child.length
+    let lookAhead = Math.max(lookedTo - end, child.prop(NodeProp.lookAhead) || 0)
+    if (child.prop(NodeProp.contextHash) != this.hash || lookAhead != (child.prop(NodeProp.lookAhead) || 0))
+      child = new Tree(child.type, child.children, child.positions, child.length,
+                       lookAhead ? [...this.hashProp, [NodeProp.lookAhead, lookAhead]] : this.hashProp)
+    this.lookedTo = Math.max(this.lookedTo, end + lookAhead)
     this.children.push(child)
     this.positions.push(pos)
   }
@@ -676,7 +685,7 @@ function lineEnd(text: string, pos: number) {
 function inlineRunsPastLine(cx: BlockContext, leaf: LeafBlock) {
   let lineEnd = leaf.start + leaf.content.length
   let text = leaf.content
-  for (let next of linesFrom(cx.input, lineEnd + 1)) {
+  for (let next of cx.lookahead(lineEnd + 1).lines()) {
     if (next.text.trim() == "") break
     text += "\n" + next.text
   }
@@ -745,6 +754,8 @@ export class BlockContext implements PartialParse {
   reusePlaceholders: Map<Tree, Tree> = new Map
   stoppedAt: number | null = null
   private opaqueBlockDepth = 0
+  /// The position up to which the rules looked for the current block
+  private lookedTo = 0
 
   /// The start of the current line.
   lineStart: number
@@ -810,6 +821,7 @@ export class BlockContext implements PartialParse {
       if (!this.nextLine()) return this.finish()
     }
 
+    this.lookedTo = 0
     if (this.fragments && this.reuseFragment(line.basePos)) return null
 
     start: for (;;) {
@@ -903,7 +915,20 @@ export class BlockContext implements PartialParse {
   /// Retrieve the text of the line after the current one, without
   /// actually moving the context's current line forward.
   peekLine() {
-    return this.scanLine(this.absoluteLineEnd + 1).text
+    let {text, end} = this.scanLine(this.absoluteLineEnd + 1)
+    this.lookedTo = Math.max(this.lookedTo, end + 1)
+    return text
+  }
+
+  /// Read the input from the given position on without moving the
+  /// context. This is for rules that have to see more than the next
+  /// line before they can tell whether a block starts here. How far
+  /// the rule looked is stored in the
+  /// [`lookAhead`](https://lezer.codemirror.net/docs/ref/#common.NodeProp^lookAhead)
+  /// prop of the node, so that an incremental parse does not reuse it
+  /// when that text changed.
+  lookahead(from: number) {
+    return new Lookahead(this.input, from, to => { if (to > this.lookedTo) this.lookedTo = to })
   }
 
   private moveRangeI() {
@@ -952,6 +977,7 @@ export class BlockContext implements PartialParse {
       if (!handler(cx, this, line)) {
         if (this.line.markers.length > marks)
           cx.end = this.line.markers[this.line.markers.length - 1].to
+        this.contextsLookedTo(line.depth)
         line.forward()
         break
       }
@@ -988,13 +1014,13 @@ export class BlockContext implements PartialParse {
   /// @internal
   addNode(block: Type | Tree, from: number, to?: number) {
     if (typeof block == "number") block = new Tree(this.parser.nodeSet.types[block], none, none, (to ?? this.prevLineEnd()) - from)
-    this.block.addChild(block, from - this.block.from)
+    this.block.addChild(block, from - this.block.from, this.lookedTo)
   }
 
   /// Add a block element. Can be called by [block
   /// parsers](#BlockParser.parse).
   addElement(elt: Element) {
-    this.block.addChild(elt.toTree(this.parser.nodeSet), elt.from - this.block.from)
+    this.block.addChild(elt.toTree(this.parser.nodeSet), elt.from - this.block.from, this.lookedTo)
   }
 
   /// Add a block element from a [leaf parser](#LeafBlockParser). This
@@ -1010,11 +1036,19 @@ export class BlockContext implements PartialParse {
   finishContext() {
     let cx = this.stack.pop()!
     let top = this.stack[this.stack.length - 1]
-    top.addChild(cx.toTree(this.parser.nodeSet), cx.from - top.from)
+    top.addChild(cx.toTree(this.parser.nodeSet), cx.from - top.from, cx.lookedTo)
     this.block = top
   }
 
+  // The open contexts from `depth` on end because of the current line,
+  // and what their handlers saw after it
+  private contextsLookedTo(depth: number) {
+    for (let i = depth; i < this.stack.length; i++)
+      this.stack[i].lookedTo = Math.max(this.stack[i].lookedTo, this.lookedTo, this.absoluteLineEnd + 1)
+  }
+
   private finish() {
+    this.contextsLookedTo(1)
     while (this.stack.length > 1) this.finishContext()
     return this.addGaps(this.block.toTree(this.parser.nodeSet, this.lineStart))
   }
@@ -2137,7 +2171,9 @@ class FragmentCursor {
     let rPos = pos + this.fragment.offset
     while (c.to <= rPos) if (!c.parent()) return false
     for (;;) {
-      if (c.from >= rPos) return this.fragment.from <= lineStart
+      // An open start at the start of the line can be the rest of a line
+      // whose indentation was deleted
+      if (c.from >= rPos) return this.fragment.from + (this.fragment.openStart ? 1 : 0) <= lineStart
       if (!c.childAfter(rPos)) return false
     }
   }
@@ -2149,10 +2185,16 @@ class FragmentCursor {
 
   takeNodes(cx: BlockContext) {
     let cur = this.cursor!, off = this.fragment!.offset, fragEnd = this.fragmentEnd - (this.fragment!.openEnd ? 1 : 0)
-    let start = cx.absoluteLineStart, end = start, blockI = cx.block.children.length
-    let prevEnd = end, prevI = blockI
+    let start = cx.absoluteLineStart
+    // The blocks that were taken, with the child count after each
+    let taken: {type: NodeType, from: number, to: number, count: number}[] = []
+    let blockI = cx.block.children.length, end = start
+    // A node that looked past its end depends on the text up to there. At
+    // the end of the document it can have looked at the end itself.
+    let lookEnd = this.fragment!.to + (this.fragment!.openEnd ? 0 : 1)
     for (;;) {
-      if (cur.to - off > fragEnd) {
+      let lookAhead = cur.tree?.prop(NodeProp.lookAhead) || 0
+      if (cur.to - off > fragEnd || cur.to - off + lookAhead > lookEnd) {
         if (cur.type.isAnonymous && cur.firstChild()) continue
         break
       }
@@ -2163,29 +2205,43 @@ class FragmentCursor {
         let dummy = new Tree(cx.parser.nodeSet.types[Type.Paragraph], [], [], 0, cx.block.hashProp)
         cx.reusePlaceholders.set(dummy, cur.tree!)
         cx.addNode(dummy, pos)
+        cx.block.lookedTo = Math.max(cx.block.lookedTo, cur.to - off + lookAhead)
       }
-      // Taken content must always end in a block, because incremental
-      // parsing happens on block boundaries. Never stop directly
-      // after an indented code block, since those can continue after
-      // any number of blank lines.
-      if (cur.type.is("Block")) {
-        if (NotLast.indexOf(cur.type.id) < 0) {
-          end = cur.to - off
-          blockI = cx.block.children.length
-        } else {
-          end = prevEnd
-          blockI = prevI
-        }
-        prevEnd = cur.to - off
-        prevI = cx.block.children.length
-      }
+      if (cur.type.is("Block"))
+        taken.push({type: cur.type, from: cur.from - off, to: cur.to - off, count: cx.block.children.length})
       if (!cur.nextSibling()) break
+    }
+    // Taken content must always end in a block, because incremental
+    // parsing happens on block boundaries. Never stop directly
+    // after an indented code block, since those can continue after
+    // any number of blank lines.
+    if (taken.length && NotLast.indexOf(taken[taken.length - 1].type.id) > -1) taken.pop()
+    // The parse goes on at the line after the last block.
+    for (let last; last = taken.pop();) {
+      let lineEnd = this.resumeAfter(cx, last.from, last.to)
+      if (lineEnd > -1) { end = lineEnd; blockI = last.count; break }
     }
     while (cx.block.children.length > blockI) {
       cx.block.children.pop()
       cx.block.positions.pop()
     }
     return end - start
+  }
+
+  // The end of the line on which a block ends, or -1 when the parse
+  // cannot go on after that line without having read the block. That is
+  // so when there is Markdown after the block (which a raw TeX block
+  // allows), and in a list item when there is a blank line in the block,
+  // since the item keeps whether a line after a blank line is indented.
+  private resumeAfter(cx: BlockContext, from: number, to: number) {
+    let end = to
+    for (; end < this.input.length; end++) {
+      let next = this.input.read(end, end + 1)
+      if (next == "\n") break
+      if (!space(next.charCodeAt(0))) return -1
+    }
+    let inItem = cx.stack.some(block => block.type == Type.ListItem)
+    return inItem && /\n[ \t\r>]*(\n|$)/.test(this.input.read(from, end)) ? -1 : end
   }
 }
 

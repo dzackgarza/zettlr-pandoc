@@ -10,7 +10,7 @@ they must be threaded through **four** layers:
   equation is an `InlineCode` node in a `Paragraph`, as Pandoc reads it as an
   inline `Math` element; its first `CodeMark` is `$$` or `\[`. A consumer that
   looks for display math tests that mark (`mathDisplayForOpen`), not the node
-  name. The `blockMathParser` of the same file is registered nowhere.
+  name.
 - **TeX overlay:** `packages/pandoc-editor/src/parser/math-parser.ts`
   (`mathCodeParse`, the stex parser inside a math node), used by
   `packages/pandoc-editor/src/parser/markdown-parser.ts`.

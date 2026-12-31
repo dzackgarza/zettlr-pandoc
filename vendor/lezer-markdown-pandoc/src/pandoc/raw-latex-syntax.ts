@@ -13,6 +13,7 @@ import {
   PANDOC_INLINE_COMMAND_STRATEGIES,
   type PandocInlineCommandStrategy,
 } from './pandoc-inline-command-strategies'
+import { stringSource, type CharSource, type LineSource } from './input-lines'
 
 /**
  * Pure recognition of Pandoc-style raw LaTeX environment blocks.
@@ -20,6 +21,10 @@ import {
  * This module deliberately knows nothing about CodeMirror. The editor parser,
  * custom Markdown AST, linting, and renderer adapters all use the same rules so
  * structural recognition cannot drift between surfaces.
+ *
+ * The rules of a block read a `LineSource`: a character or a line at a time.
+ * The block parser gives them the document from the block on, which is read
+ * only as far as a rule asks; the other callers give them a string.
  */
 
 /**
@@ -94,67 +99,69 @@ export function rawLatexBlockStartsAt(text: string): boolean {
   ) {
     return true;
   }
-  return genericRawMaybeBlockEndAtStart(text) !== null;
+  return genericRawMaybeBlockEnd(stringSource(text), 0) !== null;
 }
 
-function skipHorizontalSpace(text: string, from: number): number {
+function skipHorizontalSpace(source: CharSource, from: number): number {
   let cursor = from;
-  while (cursor < text.length && (text[cursor] === " " || text[cursor] === "\t")) {
+  while (source.charAt(cursor) === " " || source.charAt(cursor) === "\t") {
     cursor++;
   }
   return cursor;
 }
 
-function skipWhitespace(text: string, from: number): number {
+function skipWhitespace(source: CharSource, from: number): number {
   let cursor = from;
-  while (cursor < text.length && /\s/u.test(text[cursor])) {
+  while (/\s/u.test(source.charAt(cursor))) {
     cursor++;
   }
   return cursor;
 }
 
-function escapedAt(text: string, index: number): boolean {
+function escapedAt(source: CharSource, index: number): boolean {
   let count = 0;
-  for (let cursor = index - 1; cursor >= 0 && text[cursor] === "\\"; cursor--) {
+  for (let cursor = index - 1; cursor >= 0 && source.charAt(cursor) === "\\"; cursor--) {
     count++;
   }
   return count % 2 === 1;
 }
 
 function balancedGroupEnd(
-  text: string,
+  source: CharSource,
   from: number,
   open: "[" | "{",
   close: "]" | "}",
 ): number | null {
-  if (text[from] !== open) {
+  if (source.charAt(from) !== open) {
     return null;
   }
   let depth = 0;
   let inComment = false;
-  for (let cursor = from; cursor < text.length; cursor++) {
-    const char = text[cursor];
+  for (let cursor = from; ; cursor++) {
+    const char = source.charAt(cursor);
+    if (char === "") {
+      return null;
+    }
     if (inComment) {
       if (char === "\n") {
         inComment = false;
       }
       continue;
     }
-    if (char === "%" && !escapedAt(text, cursor)) {
+    if (char === "%" && !escapedAt(source, cursor)) {
       inComment = true;
       continue;
     }
-    if (char === open && !escapedAt(text, cursor)) {
+    if (char === open && !escapedAt(source, cursor)) {
       depth++;
     }
-    if (char === close && !escapedAt(text, cursor)) {
+    if (char === close && !escapedAt(source, cursor)) {
       depth--;
       if (depth === 0) {
         return cursor + 1;
       }
     }
   }
-  return null;
 }
 
 function bracketedGroupEnd(text: string, from: number): number | null {
@@ -473,24 +480,24 @@ function rawCommandArgsEnd(text: string, from: number): number {
   }
 }
 
-function controlSequenceEnd(text: string, from: number): number | null {
-  if (text[from] !== "\\") {
+function controlSequenceEnd(source: LineSource, from: number): number | null {
+  if (source.charAt(from) !== "\\") {
     return null;
   }
-  const match = /^\\(?:[A-Za-z@]+|.)/u.exec(text.slice(from));
+  const match = /^\\(?:[A-Za-z@]+|.)/u.exec(source.lineFrom(from));
   return match === null ? null : from + match[0].length;
 }
 
-function genericBlockCommandEnd(text: string, initialEnd: number): number {
+function genericBlockCommandEnd(source: LineSource, initialEnd: number): number {
   let cursor = initialEnd;
   let end = initialEnd;
   while (true) {
-    const argumentStart = skipWhitespace(text, cursor);
-    const char = text[argumentStart];
+    const argumentStart = skipWhitespace(source, cursor);
+    const char = source.charAt(argumentStart);
     if (char !== "[" && char !== "{") {
       break;
     }
-    const argumentEnd = balancedGroupEnd(text, argumentStart, char, char === "[" ? "]" : "}");
+    const argumentEnd = balancedGroupEnd(source, argumentStart, char, char === "[" ? "]" : "}");
     if (argumentEnd === null) {
       break;
     }
@@ -500,123 +507,115 @@ function genericBlockCommandEnd(text: string, initialEnd: number): number {
   return end;
 }
 
-function newCommandDefinitionEnd(text: string, initialEnd: number): number | null {
-  let cursor = skipWhitespace(text, initialEnd);
-  if (text[cursor] === "*") {
-    cursor = skipWhitespace(text, cursor + 1);
+function newCommandDefinitionEnd(source: LineSource, initialEnd: number): number | null {
+  let cursor = skipWhitespace(source, initialEnd);
+  if (source.charAt(cursor) === "*") {
+    cursor = skipWhitespace(source, cursor + 1);
   }
-  if (text[cursor] === "{") {
-    const end = balancedGroupEnd(text, cursor, "{", "}");
+  if (source.charAt(cursor) === "{") {
+    const end = balancedGroupEnd(source, cursor, "{", "}");
     if (end === null) {
       return null;
     }
     cursor = end;
   } else {
-    const end = controlSequenceEnd(text, cursor);
+    const end = controlSequenceEnd(source, cursor);
     if (end === null) {
       return null;
     }
     cursor = end;
   }
-  cursor = skipWhitespace(text, cursor);
-  for (let optional = 0; optional < 2 && text[cursor] === "["; optional++) {
-    const end = balancedGroupEnd(text, cursor, "[", "]");
+  cursor = skipWhitespace(source, cursor);
+  for (let optional = 0; optional < 2 && source.charAt(cursor) === "["; optional++) {
+    const end = balancedGroupEnd(source, cursor, "[", "]");
     if (end === null) {
       return null;
     }
-    cursor = skipWhitespace(text, end);
+    cursor = skipWhitespace(source, end);
   }
-  if (text[cursor] === "{") {
-    return balancedGroupEnd(text, cursor, "{", "}");
+  if (source.charAt(cursor) === "{") {
+    return balancedGroupEnd(source, cursor, "{", "}");
   }
-  return controlSequenceEnd(text, cursor);
+  return controlSequenceEnd(source, cursor);
 }
 
-function newEnvironmentDefinitionEnd(text: string, initialEnd: number): number | null {
-  let cursor = skipWhitespace(text, initialEnd);
-  if (text[cursor] === "*") {
-    cursor = skipWhitespace(text, cursor + 1);
+function newEnvironmentDefinitionEnd(source: LineSource, initialEnd: number): number | null {
+  let cursor = skipWhitespace(source, initialEnd);
+  if (source.charAt(cursor) === "*") {
+    cursor = skipWhitespace(source, cursor + 1);
   }
-  const nameEnd = balancedGroupEnd(text, cursor, "{", "}");
+  const nameEnd = balancedGroupEnd(source, cursor, "{", "}");
   if (nameEnd === null) {
     return null;
   }
-  cursor = skipWhitespace(text, nameEnd);
-  for (let optional = 0; optional < 2 && text[cursor] === "["; optional++) {
-    const end = balancedGroupEnd(text, cursor, "[", "]");
+  cursor = skipWhitespace(source, nameEnd);
+  for (let optional = 0; optional < 2 && source.charAt(cursor) === "["; optional++) {
+    const end = balancedGroupEnd(source, cursor, "[", "]");
     if (end === null) {
       return null;
     }
-    cursor = skipWhitespace(text, end);
+    cursor = skipWhitespace(source, end);
   }
   for (let body = 0; body < 2; body++) {
-    const end = balancedGroupEnd(text, cursor, "{", "}");
+    const end = balancedGroupEnd(source, cursor, "{", "}");
     if (end === null) {
       return null;
     }
-    cursor = skipWhitespace(text, end);
+    cursor = skipWhitespace(source, end);
   }
   return cursor;
 }
 
-function defCommandEnd(text: string, initialEnd: number): number | null {
-  let cursor = skipHorizontalSpace(text, initialEnd);
-  const nameEnd = controlSequenceEnd(text, cursor);
+function defCommandEnd(source: LineSource, initialEnd: number): number | null {
+  let cursor = skipHorizontalSpace(source, initialEnd);
+  const nameEnd = controlSequenceEnd(source, cursor);
   if (nameEnd === null) {
     return null;
   }
   cursor = nameEnd;
-  while (cursor < text.length) {
-    if (text[cursor] === "{") {
-      return balancedGroupEnd(text, cursor, "{", "}");
+  for (;;) {
+    const char = source.charAt(cursor);
+    if (char === "{") {
+      return balancedGroupEnd(source, cursor, "{", "}");
     }
-    if (text[cursor] === "\n") {
+    if (char === "\n" || char === "") {
       return null;
     }
     cursor++;
   }
-  return null;
 }
 
-function lineEnd(text: string, from: number): number {
-  const newline = text.indexOf("\n", from);
-  const end = newline === -1 ? text.length : newline;
-  let trimmed = end;
-  while (trimmed > from && (text[trimmed - 1] === " " || text[trimmed - 1] === "\t")) {
-    trimmed--;
-  }
-  return trimmed;
+function lineEnd(source: LineSource, from: number): number {
+  return from + source.lineFrom(from).replace(/[ \t]+$/u, "").length;
 }
 
-function rawLatexCommandEndAtStart(text: string): number | null {
-  const match = CONTROL_SEQUENCE_RE.exec(text);
+function rawLatexCommandEnd(source: LineSource, from: number): number | null {
+  const match = CONTROL_SEQUENCE_RE.exec(source.lineFrom(from));
   if (match === null) {
     return null;
   }
   const name = match[1];
-  const initialEnd = match[0].length;
+  const initialEnd = from + match[0].length;
 
   if (name === "global") {
-    const nestedStart = skipWhitespace(text, initialEnd);
-    const nestedEnd = rawLatexCommandEndAtStart(text.slice(nestedStart));
-    return nestedEnd === null ? null : nestedStart + nestedEnd;
+    return rawLatexCommandEnd(source, skipWhitespace(source, initialEnd));
   }
   if (NEW_COMMAND_DEFINITIONS.has(name)) {
-    return newCommandDefinitionEnd(text, initialEnd);
+    return newCommandDefinitionEnd(source, initialEnd);
   }
   if (NEW_ENVIRONMENT_DEFINITIONS.has(name)) {
-    return newEnvironmentDefinitionEnd(text, initialEnd);
+    return newEnvironmentDefinitionEnd(source, initialEnd);
   }
   if (DEF_COMMANDS.has(name)) {
-    return defCommandEnd(text, initialEnd);
+    return defCommandEnd(source, initialEnd);
   }
   if (name === "let" || name === "newif") {
-    return lineEnd(text, initialEnd);
+    return lineEnd(source, initialEnd);
   }
   if (!PANDOC_BLOCK_COMMAND_NAMES.has(name)) {
     return null;
   }
-  return genericBlockCommandEnd(text, initialEnd);
+  return genericBlockCommandEnd(source, initialEnd);
 }
 
 /**
@@ -630,8 +629,8 @@ function rawLatexCommandEndAtStart(text: string): number | null {
  * construction in `pandoc-inline-commands.ts`; this function therefore does
  * not maintain an independent inline/block classification.
  */
-function genericRawCommandUnitEnd(text: string): number | null {
-  const match = CONTROL_SEQUENCE_RE.exec(text);
+function genericRawCommandUnitEnd(source: LineSource, from: number): number | null {
+  const match = CONTROL_SEQUENCE_RE.exec(source.lineFrom(from));
   if (
     match === null ||
     match[1] === 'begin' ||
@@ -642,15 +641,15 @@ function genericRawCommandUnitEnd(text: string): number | null {
     return null;
   }
 
-  let cursor = match[0].length;
+  let cursor = from + match[0].length;
   for (;;) {
     const beforeSpace = cursor;
-    const argumentStart = skipHorizontalSpace(text, cursor);
-    const opener = text[argumentStart];
+    const argumentStart = skipHorizontalSpace(source, cursor);
+    const opener = source.charAt(argumentStart);
 
     if (opener === '[' || opener === '{') {
       const end = balancedGroupEnd(
-        text,
+        source,
         argumentStart,
         opener,
         opener === '[' ? ']' : '}',
@@ -662,10 +661,9 @@ function genericRawCommandUnitEnd(text: string): number | null {
 
     // Beamer overlay specifications are part of Pandoc's `skipopts`.
     if (opener === '<') {
-      const end = text.indexOf('>', argumentStart + 1);
-      const newline = text.indexOf('\n', argumentStart + 1);
-      if (end < 0 || (newline >= 0 && newline < end)) return null;
-      cursor = end + 1;
+      const width = source.lineFrom(argumentStart).indexOf('>');
+      if (width < 0) return null;
+      cursor = argumentStart + width + 1;
       continue;
     }
 
@@ -677,32 +675,33 @@ function genericRawCommandUnitEnd(text: string): number | null {
   return cursor;
 }
 
-function genericRawMaybeBlockEndAtStart(text: string): number | null {
-  let first = genericRawCommandUnitEnd(text);
+function genericRawMaybeBlockEnd(source: LineSource, from: number): number | null {
+  const first = genericRawCommandUnitEnd(source, from);
   if (first === null) return null;
   let cursor = first;
 
   // Pandoc `rest <- many blockCommand`: adjacent block commands with no
   // intervening space are one raw block. A known inline command aborts the
   // generic promotion, exactly as `guard $ not $ isInlineCommand name` does.
-  while (text[cursor] === '\\') {
-    const remainder = text.slice(cursor);
-    const environment = rawLatexEnvironmentAtStart(remainder);
+  while (source.charAt(cursor) === '\\') {
+    const environment = rawLatexEnvironmentAtStart(source.lineFrom(cursor));
     let consumed: number | null = null;
     if (environment !== null) {
-      consumed = rawLatexEnvironmentEnd(remainder, environment);
+      consumed = environmentEnd(source, cursor, environment);
     }
-    consumed ??= rawLatexCommandEndAtStart(remainder);
-    consumed ??= genericRawCommandUnitEnd(remainder);
+    consumed ??= rawLatexCommandEnd(source, cursor);
+    consumed ??= genericRawCommandUnitEnd(source, cursor);
     if (consumed === null) return null;
-    cursor += consumed;
+    cursor = consumed;
   }
 
-  const boundary = skipHorizontalSpace(text, cursor);
-  if (boundary === text.length || text[boundary] === '\n' || text.startsWith('\r\n', boundary)) {
-    return cursor;
-  }
-  return null;
+  return atLineEnd(source, skipHorizontalSpace(source, cursor)) ? cursor : null;
+}
+
+/** Whether a line end (LF or CRLF) or the end of the source is at `at`. */
+function atLineEnd(source: CharSource, at: number): boolean {
+  const char = source.charAt(at);
+  return char === '' || char === '\n' || (char === '\r' && source.charAt(at + 1) === '\n');
 }
 
 function escapedPercent(text: string, index: number): boolean {
@@ -733,19 +732,20 @@ function escapeRegExp(text: string): string {
  * not contribute fake open/close tokens.
  */
 export function rawLatexEnvironmentEnd(text: string, environment: string): number | null {
-  if (latexEnvironmentAtStart(text) !== environment) {
-    return null;
-  }
+  return latexEnvironmentAtStart(text) === environment
+    ? environmentEnd(stringSource(text), 0, environment)
+    : null;
+}
 
+/** The end of the environment that opens at `from`, or null when no line closes it. */
+function environmentEnd(source: LineSource, from: number, environment: string): number | null {
   const escaped = escapeRegExp(environment);
   const tokenRe = new RegExp(`\\\\(?:begin|end)\\{${escaped}\\}`, "gu");
   let depth = 0;
-  let lineFrom = 0;
 
-  while (lineFrom <= text.length) {
-    const newline = text.indexOf("\n", lineFrom);
-    const lineTo = newline === -1 ? text.length : newline;
-    const line = withoutLatexComment(text.slice(lineFrom, lineTo));
+  for (let lineFrom = from; ; ) {
+    const physicalLine = source.lineFrom(lineFrom);
+    const line = withoutLatexComment(physicalLine);
 
     tokenRe.lastIndex = 0;
     for (let match = tokenRe.exec(line); match !== null; match = tokenRe.exec(line)) {
@@ -759,13 +759,12 @@ export function rawLatexEnvironmentEnd(text: string, environment: string): numbe
       }
     }
 
-    if (newline === -1) {
-      break;
+    const lineTo = lineFrom + physicalLine.length;
+    if (source.charAt(lineTo) === "") {
+      return null;
     }
-    lineFrom = newline + 1;
+    lineFrom = lineTo + 1;
   }
-
-  return null;
 }
 
 /**
@@ -832,11 +831,15 @@ export function rawLatexInlineEndAtStart(text: string): number | null {
 
 /** Exact end of one editor-supported Pandoc RawBlock(tex) source unit. */
 export function rawLatexBlockEndAtStart(text: string): number | null {
-  const environment = rawLatexEnvironmentAtStart(text);
+  return rawLatexBlockEnd(stringSource(text), 0);
+}
+
+function rawLatexBlockEnd(source: LineSource, from: number): number | null {
+  const environment = rawLatexEnvironmentAtStart(source.lineFrom(from));
   if (environment !== null) {
-    return rawLatexEnvironmentEnd(text, environment);
+    return environmentEnd(source, from, environment);
   }
-  return rawLatexCommandEndAtStart(text) ?? genericRawMaybeBlockEndAtStart(text);
+  return rawLatexCommandEnd(source, from) ?? genericRawMaybeBlockEnd(source, from);
 }
 
 /**
@@ -850,33 +853,29 @@ export function rawLatexBlockEndAtStart(text: string): number | null {
  * whitespace plus at most one newline not followed by another newline.
  * Consequently adjacent raw blocks coalesce, but a blank line separates them.
  */
-export function rawLatexBlockSequenceEndAtStart(text: string): number | null {
-  const firstEnd = rawLatexBlockEndAtStart(text);
+export function rawLatexBlockSequenceEnd(source: LineSource, from: number): number | null {
+  const firstEnd = rawLatexBlockEnd(source, from);
   if (firstEnd === null) return null;
 
   let end = firstEnd;
   for (;;) {
-    let cursor = end;
-    while (text[cursor] === " " || text[cursor] === "\t") cursor++;
-
-    let afterGap = cursor;
-    if (text.startsWith("\r\n", cursor)) {
-      afterGap = cursor + 2;
-    } else if (text[cursor] === "\n") {
-      afterGap = cursor + 1;
-    }
-
-    if (afterGap !== cursor) {
-      while (text[afterGap] === " " || text[afterGap] === "\t") afterGap++;
+    let next = skipHorizontalSpace(source, end);
+    if (source.charAt(next) !== "" && atLineEnd(source, next)) {
+      next = skipHorizontalSpace(source, next + (source.charAt(next) === "\r" ? 2 : 1));
       // `spnl'` refuses the optional newline when it would create a blank line.
-      if (text[afterGap] === "\n" || text.startsWith("\r\n", afterGap)) break;
+      if (atLineEnd(source, next)) break;
     }
 
-    const nextEnd = rawLatexBlockEndAtStart(text.slice(afterGap));
+    const nextEnd = rawLatexBlockEnd(source, next);
     if (nextEnd === null) break;
-    end = afterGap + nextEnd;
+    end = nextEnd;
   }
   return end;
+}
+
+/** `rawLatexBlockSequenceEnd` of a string that starts with the block. */
+export function rawLatexBlockSequenceEndAtStart(text: string): number | null {
+  return rawLatexBlockSequenceEnd(stringSource(text), 0);
 }
 
 export interface RawBlockSyntaxNode {

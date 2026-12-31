@@ -619,39 +619,29 @@ export const citationParser: InlineParser = {
           continue
         }
 
-        // Check explicit locator labels first so labels like "liv." or "c." or "v."
-        // are never misparsed as implicit Roman numerals.
-        const slice = ctx.slice(i, i + maxLocatorLabelLength + 1)
-        const lclocIndex = slice.indexOf(' ')
-        const lcloc = slice.substring(0, lclocIndex).toLowerCase()
-        const explicitLabel = lclocIndex > 0 && allValidLocatorLabels.has(lcloc) ? lcloc : undefined
-
-        if (citekeyEnd > -1 && locatorStart < 0 && prevCh === CHAR.SPACE && explicitLabel !== undefined) {
-          // First, check if there are only punctuation marks and spaces between
-          // the citekey end and the locator start. If not, we should not detect
-          // this as a locator.
-          if (/^[\s,\.:;+-]*$/.test(ctx.slice(citekeyEnd, i - 1))) {
-            // Found a valid locator label -> begin explicit locator
-            locatorStart = i
-            // Move i forward until after the space so that the implicit locator
-            // logic can take over. This way, regardless of how a locator starts,
-            // its end will be found the same way.
-            i += explicitLabel.length + 1
+        if (citekeyEnd > -1 && locatorStart < 0 && prevCh === CHAR.SPACE) {
+          // Check explicit locator labels first so labels like "liv." or "c."
+          // or "v." are never misparsed as implicit Roman numerals.
+          const slice = ctx.slice(i, i + maxLocatorLabelLength + 1)
+          const lclocIndex = slice.indexOf(' ')
+          const lcloc = slice.substring(0, lclocIndex).toLowerCase()
+          const explicitLabel = lclocIndex > 0 && allValidLocatorLabels.has(lcloc) ? lcloc : undefined
+          // Implicit locators: digits or canonical Roman numerals
+          if (explicitLabel !== undefined || (ch >= 48 && ch <= 57) || startsWithRomanNumeralLocator(ctx.slice(i, ctxEndPos))) {
+            // First, check if there are only punctuation marks and spaces between
+            // the citekey end and the locator start. If not, we should not detect
+            // this as a locator.
+            if (/^[\s,\.:;+-]*$/.test(ctx.slice(citekeyEnd, i - 1))) {
+              locatorStart = i
+              if (explicitLabel !== undefined) {
+                // Move i forward until after the space so that the implicit locator
+                // logic can take over. This way, regardless of how a locator starts,
+                // its end will be found the same way.
+                i += explicitLabel.length + 1
+              }
+            }
+            continue
           }
-          continue
-        }
-
-        // Implicit locators: digits or canonical Roman numerals
-        const startsImplicitLocator = (ch >= 48 && ch <= 57) || startsWithRomanNumeralLocator(ctx.slice(i, ctxEndPos))
-        if (citekeyEnd > -1 && locatorStart < 0 && prevCh === CHAR.SPACE && startsImplicitLocator) {
-          // First, check if there are only punctuation marks and spaces between
-          // the citekey end and the locator start. If not, we should not detect
-          // this as a locator.
-          if (/^[\s,\.:;+-]*$/.test(ctx.slice(citekeyEnd, i - 1))) {
-            // Found a number -> begin implicit locator
-            locatorStart = i
-          }
-          continue
         }
 
         if (locatorStart > -1 && locatorEnd < 0) {

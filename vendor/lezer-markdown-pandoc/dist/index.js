@@ -3,39 +3,97 @@ import { styleTags, tags, Tag } from '@lezer/highlight';
 import { decodeHTMLStrict } from 'entities';
 
 /**
- * Line lookahead over the block input.
+ * Lookahead over the block input.
  *
  * A Lezer BlockParser cannot roll BlockContext back after `nextLine()`, so a
- * Pandoc rule that needs lookahead reads the input ahead of the context. The
- * input is read in growing windows: a lookahead that stops after a few lines
- * reads a few lines, not the rest of the document.
+ * Pandoc rule that needs lookahead reads the input ahead of the context. As
+ * `InputStream.peek` of @lezer/lr, a rule asks for one position after the
+ * other, the input is read when a position is asked for, and the context
+ * keeps how far the rule looked: a node whose parse looked past its end has
+ * that distance in `NodeProp.lookAhead`, and an incremental parse uses the
+ * node again only when the text that it looked at did not change.
+ *
+ * This interface has no read to the end of the input and no length of the
+ * input. A rule that has to look at the whole rest of the document (an
+ * environment that is never closed) reads it line by line.
  */
 const FIRST_WINDOW = 2048;
-/**
- * The physical lines of `input` that start at or after `from`. The sequence
- * is the one `input.read(from, input.length).split("\n")` gives.
- */
-function* linesFrom(input, from) {
-    let text = "";
-    let textFrom = from;
-    let lineFrom = from;
-    let window = FIRST_WINDOW;
-    for (;;) {
-        let newline = text.indexOf("\n", lineFrom - textFrom);
-        while (newline < 0 && textFrom + text.length < input.length) {
-            const readFrom = textFrom + text.length;
-            const readTo = Math.min(input.length, readFrom + window);
-            text = text.slice(lineFrom - textFrom) + input.read(readFrom, readTo);
-            textFrom = lineFrom;
-            window *= 2;
-            newline = text.indexOf("\n");
+/** A complete string as the source of a syntax rule. */
+function stringSource(text) {
+    return {
+        charAt: offset => text.charAt(offset),
+        lineFrom: offset => {
+            const newline = text.indexOf("\n", offset);
+            return text.slice(offset, newline < 0 ? text.length : newline);
+        },
+    };
+}
+/** The input from the document offset `start` on. Offsets are relative to it. */
+class Lookahead {
+    constructor(input, start, 
+    /** Called with the document offset after the last position a rule asked for. */
+    looked) {
+        this.input = input;
+        this.start = start;
+        this.looked = looked;
+        this.text = "";
+        this.window = FIRST_WINDOW;
+    }
+    /** Read the next window. False when the input has no more text. */
+    readMore() {
+        const from = this.start + this.text.length;
+        if (from >= this.input.length)
+            return false;
+        this.text += this.input.read(from, Math.min(this.input.length, from + this.window));
+        this.window *= 2;
+        return true;
+    }
+    charAt(offset) {
+        this.looked(this.start + offset + 1);
+        while (offset >= this.text.length) {
+            if (!this.readMore())
+                return "";
         }
-        if (newline < 0) {
-            yield { from: lineFrom, text: text.slice(lineFrom - textFrom) };
-            return;
+        return this.text.charAt(offset);
+    }
+    lineFrom(offset) {
+        const newline = this.lineFeedFrom(offset);
+        return this.text.slice(offset, newline < 0 ? this.text.length : newline);
+    }
+    /** The source between two offsets that a rule has read already. */
+    slice(from, to) {
+        return this.text.slice(from, to);
+    }
+    /**
+     * The physical lines that start at or after `offset`. Text that ends with a
+     * line feed has an empty last line, as with `split("\n")`.
+     */
+    *lines(offset = 0) {
+        for (let from = offset;;) {
+            const newline = this.lineFeedFrom(from);
+            const last = newline < 0;
+            yield {
+                from: this.start + from,
+                text: this.text.slice(from, last ? this.text.length : newline),
+                last,
+            };
+            if (last)
+                return;
+            from = newline + 1;
         }
-        yield { from: lineFrom, text: text.slice(lineFrom - textFrom, newline) };
-        lineFrom = textFrom + newline + 1;
+    }
+    lineFeedFrom(offset) {
+        let newline = this.text.indexOf("\n", offset);
+        while (newline < 0) {
+            const searched = Math.max(offset, this.text.length);
+            if (!this.readMore()) {
+                this.looked(this.start + this.text.length + 1);
+                return -1;
+            }
+            newline = this.text.indexOf("\n", searched);
+        }
+        this.looked(this.start + newline + 1);
+        return newline;
     }
 }
 
@@ -61,11 +119,23 @@ class CompositeBlock {
         lazy continuation can resume. @internal
         */
         this.pandocListNeedsIndent = false;
+        /**
+        The position up to which the parse of this block and its children
+        looked. @internal
+        */
+        this.lookedTo = 0;
         this.hashProp = [[NodeProp.contextHash, hash]];
     }
-    addChild(child, pos) {
-        if (child.prop(NodeProp.contextHash) != this.hash)
-            child = new Tree(child.type, child.children, child.positions, child.length, this.hashProp);
+    /**
+    Add a child node. `lookedTo` is the position up to which its parse
+    looked. A reused node has its own `NodeProp.lookAhead` already.
+    */
+    addChild(child, pos, lookedTo = 0) {
+        let end = this.from + pos + child.length;
+        let lookAhead = Math.max(lookedTo - end, child.prop(NodeProp.lookAhead) || 0);
+        if (child.prop(NodeProp.contextHash) != this.hash || lookAhead != (child.prop(NodeProp.lookAhead) || 0))
+            child = new Tree(child.type, child.children, child.positions, child.length, lookAhead ? [...this.hashProp, [NodeProp.lookAhead, lookAhead]] : this.hashProp);
+        this.lookedTo = Math.max(this.lookedTo, end + lookAhead);
         this.children.push(child);
         this.positions.push(pos);
     }
@@ -788,7 +858,7 @@ function lineEnd$1(text, pos) {
 function inlineRunsPastLine(cx, leaf) {
     let lineEnd = leaf.start + leaf.content.length;
     let text = leaf.content;
-    for (let next of linesFrom(cx.input, lineEnd + 1)) {
+    for (let next of cx.lookahead(lineEnd + 1).lines()) {
         if (next.text.trim() == "")
             break;
         text += "\n" + next.text;
@@ -873,6 +943,10 @@ class BlockContext {
         this.stoppedAt = null;
         this.opaqueBlockDepth = 0;
         /**
+        The position up to which the rules looked for the current block
+        */
+        this.lookedTo = 0;
+        /**
         The range index that absoluteLineStart points into @internal
         */
         this.rangeI = 0;
@@ -923,6 +997,7 @@ class BlockContext {
             if (!this.nextLine())
                 return this.finish();
         }
+        this.lookedTo = 0;
         if (this.fragments && this.reuseFragment(line.basePos))
             return null;
         start: for (;;) {
@@ -1032,7 +1107,22 @@ class BlockContext {
     actually moving the context's current line forward.
     */
     peekLine() {
-        return this.scanLine(this.absoluteLineEnd + 1).text;
+        let { text, end } = this.scanLine(this.absoluteLineEnd + 1);
+        this.lookedTo = Math.max(this.lookedTo, end + 1);
+        return text;
+    }
+    /**
+    Read the input from the given position on without moving the
+    context. This is for rules that have to see more than the next
+    line before they can tell whether a block starts here. How far
+    the rule looked is stored in the
+    [`lookAhead`](https://lezer.codemirror.net/docs/ref/#common.NodeProp^lookAhead)
+    prop of the node, so that an incremental parse does not reuse it
+    when that text changed.
+    */
+    lookahead(from) {
+        return new Lookahead(this.input, from, to => { if (to > this.lookedTo)
+            this.lookedTo = to; });
     }
     moveRangeI() {
         while (this.rangeI < this.ranges.length - 1 && this.absoluteLineStart >= this.ranges[this.rangeI].to) {
@@ -1084,6 +1174,7 @@ class BlockContext {
             if (!handler(cx, this, line)) {
                 if (this.line.markers.length > marks)
                     cx.end = this.line.markers[this.line.markers.length - 1].to;
+                this.contextsLookedTo(line.depth);
                 line.forward();
                 break;
             }
@@ -1125,14 +1216,14 @@ class BlockContext {
     addNode(block, from, to) {
         if (typeof block == "number")
             block = new Tree(this.parser.nodeSet.types[block], none, none, (to !== null && to !== void 0 ? to : this.prevLineEnd()) - from);
-        this.block.addChild(block, from - this.block.from);
+        this.block.addChild(block, from - this.block.from, this.lookedTo);
     }
     /**
     Add a block element. Can be called by [block
     parsers](#BlockParser.parse).
     */
     addElement(elt) {
-        this.block.addChild(elt.toTree(this.parser.nodeSet), elt.from - this.block.from);
+        this.block.addChild(elt.toTree(this.parser.nodeSet), elt.from - this.block.from, this.lookedTo);
     }
     /**
     Add a block element from a [leaf parser](#LeafBlockParser). This
@@ -1150,10 +1241,17 @@ class BlockContext {
     finishContext() {
         let cx = this.stack.pop();
         let top = this.stack[this.stack.length - 1];
-        top.addChild(cx.toTree(this.parser.nodeSet), cx.from - top.from);
+        top.addChild(cx.toTree(this.parser.nodeSet), cx.from - top.from, cx.lookedTo);
         this.block = top;
     }
+    // The open contexts from `depth` on end because of the current line,
+    // and what their handlers saw after it
+    contextsLookedTo(depth) {
+        for (let i = depth; i < this.stack.length; i++)
+            this.stack[i].lookedTo = Math.max(this.stack[i].lookedTo, this.lookedTo, this.absoluteLineEnd + 1);
+    }
     finish() {
+        this.contextsLookedTo(1);
         while (this.stack.length > 1)
             this.finishContext();
         return this.addGaps(this.block.toTree(this.parser.nodeSet, this.lineStart));
@@ -2223,8 +2321,10 @@ class FragmentCursor {
             if (!c.parent())
                 return false;
         for (;;) {
+            // An open start at the start of the line can be the rest of a line
+            // whose indentation was deleted
             if (c.from >= rPos)
-                return this.fragment.from <= lineStart;
+                return this.fragment.from + (this.fragment.openStart ? 1 : 0) <= lineStart;
             if (!c.childAfter(rPos))
                 return false;
         }
@@ -2234,11 +2334,18 @@ class FragmentCursor {
         return tree && tree.prop(NodeProp.contextHash) == hash;
     }
     takeNodes(cx) {
+        var _a;
         let cur = this.cursor, off = this.fragment.offset, fragEnd = this.fragmentEnd - (this.fragment.openEnd ? 1 : 0);
-        let start = cx.absoluteLineStart, end = start, blockI = cx.block.children.length;
-        let prevEnd = end, prevI = blockI;
+        let start = cx.absoluteLineStart;
+        // The blocks that were taken, with the child count after each
+        let taken = [];
+        let blockI = cx.block.children.length, end = start;
+        // A node that looked past its end depends on the text up to there. At
+        // the end of the document it can have looked at the end itself.
+        let lookEnd = this.fragment.to + (this.fragment.openEnd ? 0 : 1);
         for (;;) {
-            if (cur.to - off > fragEnd) {
+            let lookAhead = ((_a = cur.tree) === null || _a === void 0 ? void 0 : _a.prop(NodeProp.lookAhead)) || 0;
+            if (cur.to - off > fragEnd || cur.to - off + lookAhead > lookEnd) {
                 if (cur.type.isAnonymous && cur.firstChild())
                     continue;
                 break;
@@ -2251,31 +2358,50 @@ class FragmentCursor {
                 let dummy = new Tree(cx.parser.nodeSet.types[Type.Paragraph], [], [], 0, cx.block.hashProp);
                 cx.reusePlaceholders.set(dummy, cur.tree);
                 cx.addNode(dummy, pos);
+                cx.block.lookedTo = Math.max(cx.block.lookedTo, cur.to - off + lookAhead);
             }
-            // Taken content must always end in a block, because incremental
-            // parsing happens on block boundaries. Never stop directly
-            // after an indented code block, since those can continue after
-            // any number of blank lines.
-            if (cur.type.is("Block")) {
-                if (NotLast.indexOf(cur.type.id) < 0) {
-                    end = cur.to - off;
-                    blockI = cx.block.children.length;
-                }
-                else {
-                    end = prevEnd;
-                    blockI = prevI;
-                }
-                prevEnd = cur.to - off;
-                prevI = cx.block.children.length;
-            }
+            if (cur.type.is("Block"))
+                taken.push({ type: cur.type, from: cur.from - off, to: cur.to - off, count: cx.block.children.length });
             if (!cur.nextSibling())
                 break;
+        }
+        // Taken content must always end in a block, because incremental
+        // parsing happens on block boundaries. Never stop directly
+        // after an indented code block, since those can continue after
+        // any number of blank lines.
+        if (taken.length && NotLast.indexOf(taken[taken.length - 1].type.id) > -1)
+            taken.pop();
+        // The parse goes on at the line after the last block.
+        for (let last; last = taken.pop();) {
+            let lineEnd = this.resumeAfter(cx, last.from, last.to);
+            if (lineEnd > -1) {
+                end = lineEnd;
+                blockI = last.count;
+                break;
+            }
         }
         while (cx.block.children.length > blockI) {
             cx.block.children.pop();
             cx.block.positions.pop();
         }
         return end - start;
+    }
+    // The end of the line on which a block ends, or -1 when the parse
+    // cannot go on after that line without having read the block. That is
+    // so when there is Markdown after the block (which a raw TeX block
+    // allows), and in a list item when there is a blank line in the block,
+    // since the item keeps whether a line after a blank line is indented.
+    resumeAfter(cx, from, to) {
+        let end = to;
+        for (; end < this.input.length; end++) {
+            let next = this.input.read(end, end + 1);
+            if (next == "\n")
+                break;
+            if (!space(next.charCodeAt(0)))
+                return -1;
+        }
+        let inItem = cx.stack.some(block => block.type == Type.ListItem);
+        return inItem && /\n[ \t\r>]*(\n|$)/.test(this.input.read(from, end)) ? -1 : end;
     }
 }
 // Convert an input-stream-relative position to a
@@ -3551,37 +3677,29 @@ const citationParser = {
                     parts.push(ctx.elt(NODES.MARK, i, i + 1));
                     continue;
                 }
-                // Check explicit locator labels first so labels like "liv." or "c." or "v."
-                // are never misparsed as implicit Roman numerals.
-                const slice = ctx.slice(i, i + maxLocatorLabelLength + 1);
-                const lclocIndex = slice.indexOf(' ');
-                const lcloc = slice.substring(0, lclocIndex).toLowerCase();
-                const explicitLabel = lclocIndex > 0 && allValidLocatorLabels.has(lcloc) ? lcloc : undefined;
-                if (citekeyEnd > -1 && locatorStart < 0 && prevCh === CHAR.SPACE && explicitLabel !== undefined) {
-                    // First, check if there are only punctuation marks and spaces between
-                    // the citekey end and the locator start. If not, we should not detect
-                    // this as a locator.
-                    if (/^[\s,\.:;+-]*$/.test(ctx.slice(citekeyEnd, i - 1))) {
-                        // Found a valid locator label -> begin explicit locator
-                        locatorStart = i;
-                        // Move i forward until after the space so that the implicit locator
-                        // logic can take over. This way, regardless of how a locator starts,
-                        // its end will be found the same way.
-                        i += explicitLabel.length + 1;
+                if (citekeyEnd > -1 && locatorStart < 0 && prevCh === CHAR.SPACE) {
+                    // Check explicit locator labels first so labels like "liv." or "c."
+                    // or "v." are never misparsed as implicit Roman numerals.
+                    const slice = ctx.slice(i, i + maxLocatorLabelLength + 1);
+                    const lclocIndex = slice.indexOf(' ');
+                    const lcloc = slice.substring(0, lclocIndex).toLowerCase();
+                    const explicitLabel = lclocIndex > 0 && allValidLocatorLabels.has(lcloc) ? lcloc : undefined;
+                    // Implicit locators: digits or canonical Roman numerals
+                    if (explicitLabel !== undefined || (ch >= 48 && ch <= 57) || startsWithRomanNumeralLocator(ctx.slice(i, ctxEndPos))) {
+                        // First, check if there are only punctuation marks and spaces between
+                        // the citekey end and the locator start. If not, we should not detect
+                        // this as a locator.
+                        if (/^[\s,\.:;+-]*$/.test(ctx.slice(citekeyEnd, i - 1))) {
+                            locatorStart = i;
+                            if (explicitLabel !== undefined) {
+                                // Move i forward until after the space so that the implicit locator
+                                // logic can take over. This way, regardless of how a locator starts,
+                                // its end will be found the same way.
+                                i += explicitLabel.length + 1;
+                            }
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                // Implicit locators: digits or canonical Roman numerals
-                const startsImplicitLocator = (ch >= 48 && ch <= 57) || startsWithRomanNumeralLocator(ctx.slice(i, ctxEndPos));
-                if (citekeyEnd > -1 && locatorStart < 0 && prevCh === CHAR.SPACE && startsImplicitLocator) {
-                    // First, check if there are only punctuation marks and spaces between
-                    // the citekey end and the locator start. If not, we should not detect
-                    // this as a locator.
-                    if (/^[\s,\.:;+-]*$/.test(ctx.slice(citekeyEnd, i - 1))) {
-                        // Found a number -> begin implicit locator
-                        locatorStart = i;
-                    }
-                    continue;
                 }
                 if (locatorStart > -1 && locatorEnd < 0) {
                     // We are inside the locator
@@ -3758,47 +3876,20 @@ const citationParser = {
  */
 const pandocDivClosingRe = /^(?<mark>:{3,})\s*$/d;
 const PandocSpanDelimiter = { consumeWithLink: true };
-function blockInput$2(ctx) {
-    return ctx.input;
-}
-function readPhysicalLine(input, start) {
-    let cursor = start;
-    let text = '';
-    while (cursor < input.length) {
-        const chunk = input.chunk(cursor);
-        if (chunk.length === 0) {
-            break;
-        }
-        const newline = chunk.indexOf('\n');
-        if (newline !== -1) {
-            text += chunk.slice(0, newline + 1);
-            return { text, next: cursor + newline + 1, eof: false };
-        }
-        text += chunk;
-        cursor += chunk.length;
-    }
-    return { text, next: cursor, eof: true };
-}
 /**
  * Read only as many physical lines as the Pandoc attribute scanner asks for.
  * No BlockContext state moves until a complete, valid opening has been found.
  */
 function scanDivOpening(ctx) {
-    const input = blockInput$2(ctx);
-    let cursor = ctx.parsedPos;
     let source = '';
-    while (true) {
-        const line = readPhysicalLine(input, cursor);
-        source += line.text;
-        const scanned = scanPandocFencedDivOpening(source, line.eof);
-        if (scanned.status === 'match') {
-            return scanned.value;
+    for (const line of ctx.lookahead(ctx.parsedPos).lines()) {
+        source += line.last ? line.text : `${line.text}\n`;
+        const scanned = scanPandocFencedDivOpening(source, line.last);
+        if (scanned.status !== 'incomplete') {
+            return scanned.status === 'match' ? scanned.value : undefined;
         }
-        if (scanned.status === 'no-match' || line.eof) {
-            return undefined;
-        }
-        cursor = line.next;
     }
+    return undefined;
 }
 const pandocSpanParser = {
     name: 'pandoc-span',
@@ -3855,7 +3946,7 @@ function getNestingLevel(ctx) {
 const pandocDivParser = {
     name: 'pandoc-div',
     parse: (ctx, line) => {
-        if (line.pos > 0) {
+        if (line.pos > 0 || !line.text.startsWith(':::')) {
             return false;
         }
         const opening = scanDivOpening(ctx);
@@ -4129,9 +4220,6 @@ function footnoteComposite(ctx, line, _value) {
  * (line 310). The editor's YAML language mount is deliberately outside this
  * package; this module owns only Markdown syntax.
  */
-function blockInput$1(ctx) {
-    return ctx.input;
-}
 /**
  * Pandoc `blankline` (`skipMany spaceChar >> newline`) after a fence: spaces
  * and tabs to the line end. Pandoc reads CRLF text as LF text, so a CR before
@@ -4147,19 +4235,15 @@ function isFenceLine(text, fence) {
  * be complete before the block parser advances at all.
  */
 function frontmatterExtent(ctx, openingStart) {
-    const input = blockInput$1(ctx);
     let bodyFrom = -1;
     // The end of the last body line, before its line end (LF or CRLF)
     let bodyTo = -1;
     let linesToClose = 0;
-    for (const line of linesFrom(input, openingStart)) {
+    for (const line of ctx.lookahead(openingStart).lines()) {
         if (bodyFrom < 0) {
             if (!isFenceLine(line.text, '---'))
                 return undefined;
             bodyFrom = line.from + line.text.length + 1;
-            // The opener must end in a line feed.
-            if (bodyFrom > input.length)
-                return undefined;
             bodyTo = bodyFrom;
             continue;
         }
@@ -5427,6 +5511,10 @@ const PANDOC_INLINE_COMMAND_STRATEGIES = {
  * This module deliberately knows nothing about CodeMirror. The editor parser,
  * custom Markdown AST, linting, and renderer adapters all use the same rules so
  * structural recognition cannot drift between surfaces.
+ *
+ * The rules of a block read a `LineSource`: a character or a line at a time.
+ * The block parser gives them the document from the block on, which is read
+ * only as far as a rule asks; the other callers give them a string.
  */
 /**
  * Environments consumed by Pandoc's LaTeX `inlineEnvironment` parser. When
@@ -5488,58 +5576,60 @@ function rawLatexBlockStartsAt(text) {
         (PANDOC_BLOCK_COMMAND_NAMES.has(command[1]) || RAW_DEFINITION_COMMANDS.has(command[1]))) {
         return true;
     }
-    return genericRawMaybeBlockEndAtStart(text) !== null;
+    return genericRawMaybeBlockEnd(stringSource(text), 0) !== null;
 }
-function skipHorizontalSpace$1(text, from) {
+function skipHorizontalSpace$1(source, from) {
     let cursor = from;
-    while (cursor < text.length && (text[cursor] === " " || text[cursor] === "\t")) {
+    while (source.charAt(cursor) === " " || source.charAt(cursor) === "\t") {
         cursor++;
     }
     return cursor;
 }
-function skipWhitespace(text, from) {
+function skipWhitespace(source, from) {
     let cursor = from;
-    while (cursor < text.length && /\s/u.test(text[cursor])) {
+    while (/\s/u.test(source.charAt(cursor))) {
         cursor++;
     }
     return cursor;
 }
-function escapedAt(text, index) {
+function escapedAt(source, index) {
     let count = 0;
-    for (let cursor = index - 1; cursor >= 0 && text[cursor] === "\\"; cursor--) {
+    for (let cursor = index - 1; cursor >= 0 && source.charAt(cursor) === "\\"; cursor--) {
         count++;
     }
     return count % 2 === 1;
 }
-function balancedGroupEnd(text, from, open, close) {
-    if (text[from] !== open) {
+function balancedGroupEnd(source, from, open, close) {
+    if (source.charAt(from) !== open) {
         return null;
     }
     let depth = 0;
     let inComment = false;
-    for (let cursor = from; cursor < text.length; cursor++) {
-        const char = text[cursor];
+    for (let cursor = from;; cursor++) {
+        const char = source.charAt(cursor);
+        if (char === "") {
+            return null;
+        }
         if (inComment) {
             if (char === "\n") {
                 inComment = false;
             }
             continue;
         }
-        if (char === "%" && !escapedAt(text, cursor)) {
+        if (char === "%" && !escapedAt(source, cursor)) {
             inComment = true;
             continue;
         }
-        if (char === open && !escapedAt(text, cursor)) {
+        if (char === open && !escapedAt(source, cursor)) {
             depth++;
         }
-        if (char === close && !escapedAt(text, cursor)) {
+        if (char === close && !escapedAt(source, cursor)) {
             depth--;
             if (depth === 0) {
                 return cursor + 1;
             }
         }
     }
-    return null;
 }
 function bracketedGroupEnd(text, from) {
     return balancedGroupEnd(text, from, '[', ']');
@@ -5877,23 +5967,23 @@ function rawCommandArgsEnd(text, from) {
         cursor = group;
     }
 }
-function controlSequenceEnd(text, from) {
-    if (text[from] !== "\\") {
+function controlSequenceEnd(source, from) {
+    if (source.charAt(from) !== "\\") {
         return null;
     }
-    const match = /^\\(?:[A-Za-z@]+|.)/u.exec(text.slice(from));
+    const match = /^\\(?:[A-Za-z@]+|.)/u.exec(source.lineFrom(from));
     return match === null ? null : from + match[0].length;
 }
-function genericBlockCommandEnd(text, initialEnd) {
+function genericBlockCommandEnd(source, initialEnd) {
     let cursor = initialEnd;
     let end = initialEnd;
     while (true) {
-        const argumentStart = skipWhitespace(text, cursor);
-        const char = text[argumentStart];
+        const argumentStart = skipWhitespace(source, cursor);
+        const char = source.charAt(argumentStart);
         if (char !== "[" && char !== "{") {
             break;
         }
-        const argumentEnd = balancedGroupEnd(text, argumentStart, char, char === "[" ? "]" : "}");
+        const argumentEnd = balancedGroupEnd(source, argumentStart, char, char === "[" ? "]" : "}");
         if (argumentEnd === null) {
             break;
         }
@@ -5902,119 +5992,111 @@ function genericBlockCommandEnd(text, initialEnd) {
     }
     return end;
 }
-function newCommandDefinitionEnd(text, initialEnd) {
-    let cursor = skipWhitespace(text, initialEnd);
-    if (text[cursor] === "*") {
-        cursor = skipWhitespace(text, cursor + 1);
+function newCommandDefinitionEnd(source, initialEnd) {
+    let cursor = skipWhitespace(source, initialEnd);
+    if (source.charAt(cursor) === "*") {
+        cursor = skipWhitespace(source, cursor + 1);
     }
-    if (text[cursor] === "{") {
-        const end = balancedGroupEnd(text, cursor, "{", "}");
+    if (source.charAt(cursor) === "{") {
+        const end = balancedGroupEnd(source, cursor, "{", "}");
         if (end === null) {
             return null;
         }
         cursor = end;
     }
     else {
-        const end = controlSequenceEnd(text, cursor);
+        const end = controlSequenceEnd(source, cursor);
         if (end === null) {
             return null;
         }
         cursor = end;
     }
-    cursor = skipWhitespace(text, cursor);
-    for (let optional = 0; optional < 2 && text[cursor] === "["; optional++) {
-        const end = balancedGroupEnd(text, cursor, "[", "]");
+    cursor = skipWhitespace(source, cursor);
+    for (let optional = 0; optional < 2 && source.charAt(cursor) === "["; optional++) {
+        const end = balancedGroupEnd(source, cursor, "[", "]");
         if (end === null) {
             return null;
         }
-        cursor = skipWhitespace(text, end);
+        cursor = skipWhitespace(source, end);
     }
-    if (text[cursor] === "{") {
-        return balancedGroupEnd(text, cursor, "{", "}");
+    if (source.charAt(cursor) === "{") {
+        return balancedGroupEnd(source, cursor, "{", "}");
     }
-    return controlSequenceEnd(text, cursor);
+    return controlSequenceEnd(source, cursor);
 }
-function newEnvironmentDefinitionEnd(text, initialEnd) {
-    let cursor = skipWhitespace(text, initialEnd);
-    if (text[cursor] === "*") {
-        cursor = skipWhitespace(text, cursor + 1);
+function newEnvironmentDefinitionEnd(source, initialEnd) {
+    let cursor = skipWhitespace(source, initialEnd);
+    if (source.charAt(cursor) === "*") {
+        cursor = skipWhitespace(source, cursor + 1);
     }
-    const nameEnd = balancedGroupEnd(text, cursor, "{", "}");
+    const nameEnd = balancedGroupEnd(source, cursor, "{", "}");
     if (nameEnd === null) {
         return null;
     }
-    cursor = skipWhitespace(text, nameEnd);
-    for (let optional = 0; optional < 2 && text[cursor] === "["; optional++) {
-        const end = balancedGroupEnd(text, cursor, "[", "]");
+    cursor = skipWhitespace(source, nameEnd);
+    for (let optional = 0; optional < 2 && source.charAt(cursor) === "["; optional++) {
+        const end = balancedGroupEnd(source, cursor, "[", "]");
         if (end === null) {
             return null;
         }
-        cursor = skipWhitespace(text, end);
+        cursor = skipWhitespace(source, end);
     }
     for (let body = 0; body < 2; body++) {
-        const end = balancedGroupEnd(text, cursor, "{", "}");
+        const end = balancedGroupEnd(source, cursor, "{", "}");
         if (end === null) {
             return null;
         }
-        cursor = skipWhitespace(text, end);
+        cursor = skipWhitespace(source, end);
     }
     return cursor;
 }
-function defCommandEnd(text, initialEnd) {
-    let cursor = skipHorizontalSpace$1(text, initialEnd);
-    const nameEnd = controlSequenceEnd(text, cursor);
+function defCommandEnd(source, initialEnd) {
+    let cursor = skipHorizontalSpace$1(source, initialEnd);
+    const nameEnd = controlSequenceEnd(source, cursor);
     if (nameEnd === null) {
         return null;
     }
     cursor = nameEnd;
-    while (cursor < text.length) {
-        if (text[cursor] === "{") {
-            return balancedGroupEnd(text, cursor, "{", "}");
+    for (;;) {
+        const char = source.charAt(cursor);
+        if (char === "{") {
+            return balancedGroupEnd(source, cursor, "{", "}");
         }
-        if (text[cursor] === "\n") {
+        if (char === "\n" || char === "") {
             return null;
         }
         cursor++;
     }
-    return null;
 }
-function lineEnd(text, from) {
-    const newline = text.indexOf("\n", from);
-    const end = newline === -1 ? text.length : newline;
-    let trimmed = end;
-    while (trimmed > from && (text[trimmed - 1] === " " || text[trimmed - 1] === "\t")) {
-        trimmed--;
-    }
-    return trimmed;
+function lineEnd(source, from) {
+    return from + source.lineFrom(from).replace(/[ \t]+$/u, "").length;
 }
-function rawLatexCommandEndAtStart(text) {
-    const match = CONTROL_SEQUENCE_RE.exec(text);
+function rawLatexCommandEnd(source, from) {
+    const match = CONTROL_SEQUENCE_RE.exec(source.lineFrom(from));
     if (match === null) {
         return null;
     }
     const name = match[1];
-    const initialEnd = match[0].length;
+    const initialEnd = from + match[0].length;
     if (name === "global") {
-        const nestedStart = skipWhitespace(text, initialEnd);
-        const nestedEnd = rawLatexCommandEndAtStart(text.slice(nestedStart));
-        return nestedEnd === null ? null : nestedStart + nestedEnd;
+        return rawLatexCommandEnd(source, skipWhitespace(source, initialEnd));
     }
     if (NEW_COMMAND_DEFINITIONS.has(name)) {
-        return newCommandDefinitionEnd(text, initialEnd);
+        return newCommandDefinitionEnd(source, initialEnd);
     }
     if (NEW_ENVIRONMENT_DEFINITIONS.has(name)) {
-        return newEnvironmentDefinitionEnd(text, initialEnd);
+        return newEnvironmentDefinitionEnd(source, initialEnd);
     }
     if (DEF_COMMANDS.has(name)) {
-        return defCommandEnd(text, initialEnd);
+        return defCommandEnd(source, initialEnd);
     }
     if (name === "let" || name === "newif") {
-        return lineEnd(text, initialEnd);
+        return lineEnd(source, initialEnd);
     }
     if (!PANDOC_BLOCK_COMMAND_NAMES.has(name)) {
         return null;
     }
-    return genericBlockCommandEnd(text, initialEnd);
+    return genericBlockCommandEnd(source, initialEnd);
 }
 /**
  * Port of LaTeX.hs `blockCommand.rawMaybeBlock` + Parsing.hs `getRawCommand`
@@ -6027,8 +6109,8 @@ function rawLatexCommandEndAtStart(text) {
  * construction in `pandoc-inline-commands.ts`; this function therefore does
  * not maintain an independent inline/block classification.
  */
-function genericRawCommandUnitEnd(text) {
-    const match = CONTROL_SEQUENCE_RE.exec(text);
+function genericRawCommandUnitEnd(source, from) {
+    const match = CONTROL_SEQUENCE_RE.exec(source.lineFrom(from));
     if (match === null ||
         match[1] === 'begin' ||
         match[1] === 'end' ||
@@ -6036,13 +6118,13 @@ function genericRawCommandUnitEnd(text) {
         PANDOC_INLINE_COMMAND_NAMES.has(match[1])) {
         return null;
     }
-    let cursor = match[0].length;
+    let cursor = from + match[0].length;
     for (;;) {
         const beforeSpace = cursor;
-        const argumentStart = skipHorizontalSpace$1(text, cursor);
-        const opener = text[argumentStart];
+        const argumentStart = skipHorizontalSpace$1(source, cursor);
+        const opener = source.charAt(argumentStart);
         if (opener === '[' || opener === '{') {
-            const end = balancedGroupEnd(text, argumentStart, opener, opener === '[' ? ']' : '}');
+            const end = balancedGroupEnd(source, argumentStart, opener, opener === '[' ? ']' : '}');
             if (end === null)
                 return null;
             cursor = end;
@@ -6050,11 +6132,10 @@ function genericRawCommandUnitEnd(text) {
         }
         // Beamer overlay specifications are part of Pandoc's `skipopts`.
         if (opener === '<') {
-            const end = text.indexOf('>', argumentStart + 1);
-            const newline = text.indexOf('\n', argumentStart + 1);
-            if (end < 0 || (newline >= 0 && newline < end))
+            const width = source.lineFrom(argumentStart).indexOf('>');
+            if (width < 0)
                 return null;
-            cursor = end + 1;
+            cursor = argumentStart + width + 1;
             continue;
         }
         // Horizontal whitespace belongs to the raw command only when followed by
@@ -6064,32 +6145,32 @@ function genericRawCommandUnitEnd(text) {
     }
     return cursor;
 }
-function genericRawMaybeBlockEndAtStart(text) {
-    let first = genericRawCommandUnitEnd(text);
+function genericRawMaybeBlockEnd(source, from) {
+    const first = genericRawCommandUnitEnd(source, from);
     if (first === null)
         return null;
     let cursor = first;
     // Pandoc `rest <- many blockCommand`: adjacent block commands with no
     // intervening space are one raw block. A known inline command aborts the
     // generic promotion, exactly as `guard $ not $ isInlineCommand name` does.
-    while (text[cursor] === '\\') {
-        const remainder = text.slice(cursor);
-        const environment = rawLatexEnvironmentAtStart(remainder);
+    while (source.charAt(cursor) === '\\') {
+        const environment = rawLatexEnvironmentAtStart(source.lineFrom(cursor));
         let consumed = null;
         if (environment !== null) {
-            consumed = rawLatexEnvironmentEnd(remainder, environment);
+            consumed = environmentEnd(source, cursor, environment);
         }
-        consumed !== null && consumed !== void 0 ? consumed : (consumed = rawLatexCommandEndAtStart(remainder));
-        consumed !== null && consumed !== void 0 ? consumed : (consumed = genericRawCommandUnitEnd(remainder));
+        consumed !== null && consumed !== void 0 ? consumed : (consumed = rawLatexCommandEnd(source, cursor));
+        consumed !== null && consumed !== void 0 ? consumed : (consumed = genericRawCommandUnitEnd(source, cursor));
         if (consumed === null)
             return null;
-        cursor += consumed;
+        cursor = consumed;
     }
-    const boundary = skipHorizontalSpace$1(text, cursor);
-    if (boundary === text.length || text[boundary] === '\n' || text.startsWith('\r\n', boundary)) {
-        return cursor;
-    }
-    return null;
+    return atLineEnd(source, skipHorizontalSpace$1(source, cursor)) ? cursor : null;
+}
+/** Whether a line end (LF or CRLF) or the end of the source is at `at`. */
+function atLineEnd(source, at) {
+    const char = source.charAt(at);
+    return char === '' || char === '\n' || (char === '\r' && source.charAt(at + 1) === '\n');
 }
 function escapedPercent(text, index) {
     let backslashes = 0;
@@ -6116,17 +6197,18 @@ function escapeRegExp(text) {
  * not contribute fake open/close tokens.
  */
 function rawLatexEnvironmentEnd(text, environment) {
-    if (latexEnvironmentAtStart(text) !== environment) {
-        return null;
-    }
+    return latexEnvironmentAtStart(text) === environment
+        ? environmentEnd(stringSource(text), 0, environment)
+        : null;
+}
+/** The end of the environment that opens at `from`, or null when no line closes it. */
+function environmentEnd(source, from, environment) {
     const escaped = escapeRegExp(environment);
     const tokenRe = new RegExp(`\\\\(?:begin|end)\\{${escaped}\\}`, "gu");
     let depth = 0;
-    let lineFrom = 0;
-    while (lineFrom <= text.length) {
-        const newline = text.indexOf("\n", lineFrom);
-        const lineTo = newline === -1 ? text.length : newline;
-        const line = withoutLatexComment(text.slice(lineFrom, lineTo));
+    for (let lineFrom = from;;) {
+        const physicalLine = source.lineFrom(lineFrom);
+        const line = withoutLatexComment(physicalLine);
         tokenRe.lastIndex = 0;
         for (let match = tokenRe.exec(line); match !== null; match = tokenRe.exec(line)) {
             if (match[0].startsWith("\\begin")) {
@@ -6139,12 +6221,12 @@ function rawLatexEnvironmentEnd(text, environment) {
                 }
             }
         }
-        if (newline === -1) {
-            break;
+        const lineTo = lineFrom + physicalLine.length;
+        if (source.charAt(lineTo) === "") {
+            return null;
         }
-        lineFrom = newline + 1;
+        lineFrom = lineTo + 1;
     }
-    return null;
 }
 /**
  * Recognize the LaTeX math environments that Pandoc's Markdown reader keeps as
@@ -6204,12 +6286,15 @@ function rawLatexInlineEndAtStart(text) {
 }
 /** Exact end of one editor-supported Pandoc RawBlock(tex) source unit. */
 function rawLatexBlockEndAtStart(text) {
+    return rawLatexBlockEnd(stringSource(text), 0);
+}
+function rawLatexBlockEnd(source, from) {
     var _a;
-    const environment = rawLatexEnvironmentAtStart(text);
+    const environment = rawLatexEnvironmentAtStart(source.lineFrom(from));
     if (environment !== null) {
-        return rawLatexEnvironmentEnd(text, environment);
+        return environmentEnd(source, from, environment);
     }
-    return (_a = rawLatexCommandEndAtStart(text)) !== null && _a !== void 0 ? _a : genericRawMaybeBlockEndAtStart(text);
+    return (_a = rawLatexCommandEnd(source, from)) !== null && _a !== void 0 ? _a : genericRawMaybeBlockEnd(source, from);
 }
 /**
  * End of one Pandoc Markdown `rawTeXBlock`, which may aggregate several
@@ -6222,35 +6307,29 @@ function rawLatexBlockEndAtStart(text) {
  * whitespace plus at most one newline not followed by another newline.
  * Consequently adjacent raw blocks coalesce, but a blank line separates them.
  */
-function rawLatexBlockSequenceEndAtStart(text) {
-    const firstEnd = rawLatexBlockEndAtStart(text);
+function rawLatexBlockSequenceEnd(source, from) {
+    const firstEnd = rawLatexBlockEnd(source, from);
     if (firstEnd === null)
         return null;
     let end = firstEnd;
     for (;;) {
-        let cursor = end;
-        while (text[cursor] === " " || text[cursor] === "\t")
-            cursor++;
-        let afterGap = cursor;
-        if (text.startsWith("\r\n", cursor)) {
-            afterGap = cursor + 2;
-        }
-        else if (text[cursor] === "\n") {
-            afterGap = cursor + 1;
-        }
-        if (afterGap !== cursor) {
-            while (text[afterGap] === " " || text[afterGap] === "\t")
-                afterGap++;
+        let next = skipHorizontalSpace$1(source, end);
+        if (source.charAt(next) !== "" && atLineEnd(source, next)) {
+            next = skipHorizontalSpace$1(source, next + (source.charAt(next) === "\r" ? 2 : 1));
             // `spnl'` refuses the optional newline when it would create a blank line.
-            if (text[afterGap] === "\n" || text.startsWith("\r\n", afterGap))
+            if (atLineEnd(source, next))
                 break;
         }
-        const nextEnd = rawLatexBlockEndAtStart(text.slice(afterGap));
+        const nextEnd = rawLatexBlockEnd(source, next);
         if (nextEnd === null)
             break;
-        end = afterGap + nextEnd;
+        end = nextEnd;
     }
     return end;
+}
+/** `rawLatexBlockSequenceEnd` of a string that starts with the block. */
+function rawLatexBlockSequenceEndAtStart(text) {
+    return rawLatexBlockSequenceEnd(stringSource(text), 0);
 }
 /**
  * Reconstruct the semantic raw-block source from parser-owned content ranges.
@@ -6281,20 +6360,6 @@ function rawBlockLineRangesFromNode(node, read) {
  * src/Text/Pandoc/Readers/LaTeX.hs `rawLaTeXBlock` (line 153).
  */
 /** Pandoc-compatible block parser for raw non-math LaTeX environments. */
-function isLezerInput(value) {
-    if (typeof value !== "object" || value === null) {
-        return false;
-    }
-    return (typeof Reflect.get(value, "read") === "function" &&
-        typeof Reflect.get(value, "length") === "number");
-}
-function blockInput(ctx) {
-    const input = Reflect.get(ctx, "input");
-    if (!isLezerInput(input)) {
-        throw new Error("raw-latex-block parser requires Lezer BlockContext.input");
-    }
-    return input;
-}
 /**
  * Pandoc does not let a raw-TeX block preempt an inline construct that began
  * on an earlier physical line. In particular, Markdown.hs `symbol` only tests
@@ -6325,15 +6390,14 @@ function leafInlineElements(ctx, leaf) {
     if (known !== undefined) {
         return known;
     }
-    const input = blockInput(ctx);
-    let end = input.length;
-    for (const line of linesFrom(input, ctx.lineStart)) {
-        if (BLANK_LINE.test(line.text)) {
-            end = line.from - 1;
+    const ahead = ctx.lookahead(leaf.start);
+    let end = 0;
+    for (const line of ahead.lines(ctx.lineStart - leaf.start)) {
+        if (BLANK_LINE.test(line.text))
             break;
-        }
+        end = line.from + line.text.length - leaf.start;
     }
-    const elements = ctx.parser.parseInline(input.read(leaf.start, end), leaf.start);
+    const elements = ctx.parser.parseInline(ahead.slice(0, end), leaf.start);
     inlineElementsOfLeaf.set(leaf, elements);
     return elements;
 }
@@ -6352,8 +6416,7 @@ const rawLatexBlockParser = {
             return false;
         }
         const absoluteStart = ctx.parsedPos + line.pos;
-        const remaining = blockInput(ctx).read(absoluteStart, blockInput(ctx).length);
-        const relativeEnd = rawLatexBlockSequenceEndAtStart(remaining);
+        const relativeEnd = rawLatexBlockSequenceEnd(ctx.lookahead(absoluteStart), 0);
         if (relativeEnd === null) {
             return false;
         }
@@ -6781,30 +6844,6 @@ const pipeTableParser = {
         return scanPipeDelimiter(ctx.peekLine()) !== null;
     },
 };
-function tableBlockInput(ctx) {
-    return ctx.input;
-}
-function readGridPhysicalLine(input, from) {
-    let cursor = from;
-    let text = '';
-    while (cursor < input.length) {
-        const chunk = input.chunk(cursor);
-        if (chunk.length === 0)
-            break;
-        const newline = chunk.indexOf('\n');
-        if (newline >= 0) {
-            text += chunk.slice(0, newline);
-            if (text.endsWith('\r'))
-                text = text.slice(0, -1);
-            return { text, next: cursor + newline + 1 };
-        }
-        text += chunk;
-        cursor += chunk.length;
-    }
-    if (text.endsWith('\r'))
-        text = text.slice(0, -1);
-    return { text, next: cursor };
-}
 function gridSpecs(line, fill) {
     const source = line.trimEnd();
     if (!source.startsWith('+'))
@@ -6831,24 +6870,18 @@ function collectGridLines(ctx, line) {
     if (gridSpecs(opening, '-') === undefined)
         return undefined;
     const lines = [{ text: opening, start: ctx.lineStart + line.pos }];
-    const input = tableBlockInput(ctx);
-    let physicalStart = ctx.lineStart;
-    let current = readGridPhysicalLine(input, physicalStart);
-    let cursor = current.next;
     // Composite prefixes (`> `, list indentation, etc.) are stable across a
     // table. `basePos` is the prefix already consumed by the active containers;
     // ordinary nonindent spaces are skipped after it just as on the first line.
     const basePrefix = line.basePos;
-    while (cursor < input.length) {
-        physicalStart = cursor;
-        current = readGridPhysicalLine(input, cursor);
-        cursor = current.next;
-        let pos = Math.min(basePrefix, current.text.length);
-        pos = skipHorizontalSpace(current.text, pos);
-        const text = current.text.slice(pos).trimEnd();
+    for (const physical of ctx.lookahead(ctx.lineStart).lines()) {
+        if (physical.from === ctx.lineStart)
+            continue;
+        const pos = skipHorizontalSpace(physical.text, Math.min(basePrefix, physical.text.length));
+        const text = physical.text.slice(pos).trimEnd();
         if (text[0] !== '+' && text[0] !== '|')
             break;
-        lines.push({ text, start: physicalStart + pos });
+        lines.push({ text, start: physical.from + pos });
     }
     return lines.length > 1 ? lines : undefined;
 }

@@ -1,6 +1,65 @@
-import { PartialParse, Tree, NodeType, NodePropSource, ParseWrapper, Parser, NodeSet, Input, TreeFragment } from '@lezer/common';
+import { Input, PartialParse, Tree, NodeType, NodePropSource, ParseWrapper, Parser, NodeSet, TreeFragment } from '@lezer/common';
 import { Tag } from '@lezer/highlight';
 import { InlineParser as InlineParser$1 } from './markdown';
+
+/**
+ * Lookahead over the block input.
+ *
+ * A Lezer BlockParser cannot roll BlockContext back after `nextLine()`, so a
+ * Pandoc rule that needs lookahead reads the input ahead of the context. As
+ * `InputStream.peek` of @lezer/lr, a rule asks for one position after the
+ * other, the input is read when a position is asked for, and the context
+ * keeps how far the rule looked: a node whose parse looked past its end has
+ * that distance in `NodeProp.lookAhead`, and an incremental parse uses the
+ * node again only when the text that it looked at did not change.
+ *
+ * This interface has no read to the end of the input and no length of the
+ * input. A rule that has to look at the whole rest of the document (an
+ * environment that is never closed) reads it line by line.
+ */
+
+interface InputLine {
+    /** Document offset of the first character of the line. */
+    from: number;
+    /** The line without its line feed. */
+    text: string;
+    /** Whether the input ends with this line. */
+    last: boolean;
+}
+/** Source that a syntax rule reads character by character. A string is one. */
+interface CharSource {
+    /** The code unit at `offset`, or "" after the end of the source. */
+    charAt(offset: number): string;
+}
+/** Source that a syntax rule also reads line by line. */
+interface LineSource extends CharSource {
+    /** The text from `offset` to the end of its line, without the line feed. */
+    lineFrom(offset: number): string;
+}
+/** The input from the document offset `start` on. Offsets are relative to it. */
+declare class Lookahead implements LineSource {
+    private readonly input;
+    readonly start: number;
+    /** Called with the document offset after the last position a rule asked for. */
+    private readonly looked;
+    private text;
+    private window;
+    constructor(input: Input, start: number, 
+    /** Called with the document offset after the last position a rule asked for. */
+    looked: (to: number) => void);
+    /** Read the next window. False when the input has no more text. */
+    private readMore;
+    charAt(offset: number): string;
+    lineFrom(offset: number): string;
+    /** The source between two offsets that a rule has read already. */
+    slice(from: number, to: number): string;
+    /**
+     * The physical lines that start at or after `offset`. Text that ends with a
+     * line feed has an empty last line, as with `split("\n")`.
+     */
+    lines(offset?: number): Generator<InputLine>;
+    private lineFeedFrom;
+}
 
 /**
 Data structure used to accumulate a block's content during [leaf
@@ -105,6 +164,10 @@ declare class BlockContext implements PartialParse {
     stoppedAt: number | null;
     private opaqueBlockDepth;
     /**
+    The position up to which the rules looked for the current block
+    */
+    private lookedTo;
+    /**
     The start of the current line.
     */
     lineStart: number;
@@ -142,6 +205,16 @@ declare class BlockContext implements PartialParse {
     actually moving the context's current line forward.
     */
     peekLine(): string;
+    /**
+    Read the input from the given position on without moving the
+    context. This is for rules that have to see more than the next
+    line before they can tell whether a block starts here. How far
+    the rule looked is stored in the
+    [`lookAhead`](https://lezer.codemirror.net/docs/ref/#common.NodeProp^lookAhead)
+    prop of the node, so that an incremental parse does not reuse it
+    when that text changed.
+    */
+    lookahead(from: number): Lookahead;
     private moveRangeI;
     private lineChunkAt;
     /**
@@ -164,6 +237,7 @@ declare class BlockContext implements PartialParse {
     markers) inside the block are also added to the syntax tree.
     */
     addLeafElement(leaf: LeafBlock, elt: Element): void;
+    private contextsLookedTo;
     private finish;
     private addGaps;
     /**
@@ -836,6 +910,7 @@ declare const citationParser: InlineParser$1;
  * Markdown integration is src/Text/Pandoc/Readers/Markdown.hs
  * `rawLaTeXInline'` (line 2113) under Ext_raw_tex.
  */
+
 interface PandocLatexMathEnvironment {
     environment: string;
     display: boolean;
@@ -873,17 +948,7 @@ declare function pandocLatexMathEnvironmentAtStart(text: string): PandocLatexMat
 declare function rawLatexInlineEndAtStart(text: string): number | null;
 /** Exact end of one editor-supported Pandoc RawBlock(tex) source unit. */
 declare function rawLatexBlockEndAtStart(text: string): number | null;
-/**
- * End of one Pandoc Markdown `rawTeXBlock`, which may aggregate several
- * adjacent LaTeX blocks.
- *
- * Reference implementation: Pandoc 3.10.2 commit
- * f2ee5dfee866aab007a33552acc6bc01810c6918,
- * Text/Pandoc/Readers/Markdown.hs `rawTeXBlock`:
- * `many1 ((<>) <$> rawLaTeXBlock <*> spnl')`; `spnl'` accepts horizontal
- * whitespace plus at most one newline not followed by another newline.
- * Consequently adjacent raw blocks coalesce, but a blank line separates them.
- */
+/** `rawLatexBlockSequenceEnd` of a string that starts with the block. */
 declare function rawLatexBlockSequenceEndAtStart(text: string): number | null;
 interface RawBlockSyntaxNode {
     from: number;

@@ -60,3 +60,15 @@ different Pandoc release, is not sufficient evidence for a Pandoc grammar rule.
 
 CodeMirror language mounting (YAML, TeX highlighting, TikZ, etc.) is deliberately
 not part of this grammar. Those are presentation adapters over the syntax tree.
+
+## Lookahead
+
+Upstream block rules see at most the line after the current one. Pandoc rules
+look over blank lines: a raw TeX environment, a metadata block and a grid table
+are blocks only when their end exists. Such a rule reads the document with
+`BlockContext.lookahead` (`src/pandoc/input-lines.ts`), one character or line
+after the other, as `InputStream.peek` of `@lezer/lr` does, and never takes the
+rest of the document as a string. The block context keeps how far the rules
+looked in `NodeProp.lookAhead`, and an incremental parse uses a node again only
+when the text up to there did not change. Without this, an edit that closes a
+block after a blank line would leave the old nodes in the tree.

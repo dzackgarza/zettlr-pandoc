@@ -7,32 +7,11 @@
 /** Pandoc-compatible block parser for raw non-math LaTeX environments. */
 
 import {
-  rawLatexBlockEndAtStart,
-  rawLatexBlockSequenceEndAtStart,
+  rawLatexBlockSequenceEnd,
   rawLatexBlockStartsAt,
   rawLatexInlineEndAtStart,
 } from "./raw-latex-syntax";
-import { linesFrom } from "./input-lines";
-import type { Input } from "@lezer/common";
 import type { BlockContext, BlockParser, Element, InlineParser, LeafBlock } from "../markdown";
-
-function isLezerInput(value: unknown): value is Input {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  return (
-    typeof Reflect.get(value, "read") === "function" &&
-    typeof Reflect.get(value, "length") === "number"
-  );
-}
-
-function blockInput(ctx: BlockContext): Input {
-  const input: unknown = Reflect.get(ctx, "input");
-  if (!isLezerInput(input)) {
-    throw new Error("raw-latex-block parser requires Lezer BlockContext.input");
-  }
-  return input;
-}
 
 /**
  * Pandoc does not let a raw-TeX block preempt an inline construct that began
@@ -70,15 +49,13 @@ function leafInlineElements(ctx: BlockContext, leaf: LeafBlock): readonly Elemen
   if (known !== undefined) {
     return known;
   }
-  const input = blockInput(ctx);
-  let end = input.length;
-  for (const line of linesFrom(input, ctx.lineStart)) {
-    if (BLANK_LINE.test(line.text)) {
-      end = line.from - 1;
-      break;
-    }
+  const ahead = ctx.lookahead(leaf.start);
+  let end = 0;
+  for (const line of ahead.lines(ctx.lineStart - leaf.start)) {
+    if (BLANK_LINE.test(line.text)) break;
+    end = line.from + line.text.length - leaf.start;
   }
-  const elements = ctx.parser.parseInline(input.read(leaf.start, end), leaf.start);
+  const elements = ctx.parser.parseInline(ahead.slice(0, end), leaf.start);
   inlineElementsOfLeaf.set(leaf, elements);
   return elements;
 }
@@ -101,8 +78,7 @@ export const rawLatexBlockParser: BlockParser = {
     }
 
     const absoluteStart = ctx.parsedPos + line.pos;
-    const remaining = blockInput(ctx).read(absoluteStart, blockInput(ctx).length);
-    const relativeEnd = rawLatexBlockSequenceEndAtStart(remaining);
+    const relativeEnd = rawLatexBlockSequenceEnd(ctx.lookahead(absoluteStart), 0);
     if (relativeEnd === null) {
       return false;
     }

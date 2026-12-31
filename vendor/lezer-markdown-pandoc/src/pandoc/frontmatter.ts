@@ -9,18 +9,7 @@
  * package; this module owns only Markdown syntax.
  */
 
-import { linesFrom } from './input-lines'
-import type { Input } from '@lezer/common'
 import type { BlockContext, BlockParser } from '../markdown'
-
-interface BlockContextInput {
-  /** @lezer/markdown exposes this at runtime but marks it internal in the d.ts. */
-  input: Input
-}
-
-function blockInput (ctx: BlockContext): Input {
-  return (ctx as unknown as BlockContextInput).input
-}
 
 /**
  * Pandoc `blankline` (`skipMany spaceChar >> newline`) after a fence: spaces
@@ -47,18 +36,15 @@ interface FrontmatterExtent {
  * be complete before the block parser advances at all.
  */
 function frontmatterExtent (ctx: BlockContext, openingStart: number): FrontmatterExtent | undefined {
-  const input = blockInput(ctx)
   let bodyFrom = -1
   // The end of the last body line, before its line end (LF or CRLF)
   let bodyTo = -1
   let linesToClose = 0
 
-  for (const line of linesFrom(input, openingStart)) {
+  for (const line of ctx.lookahead(openingStart).lines()) {
     if (bodyFrom < 0) {
       if (!isFenceLine(line.text, '---')) return undefined
       bodyFrom = line.from + line.text.length + 1
-      // The opener must end in a line feed.
-      if (bodyFrom > input.length) return undefined
       bodyTo = bodyFrom
       continue
     }

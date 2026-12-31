@@ -21,7 +21,6 @@ import type {
   LeafBlockParser,
   Line,
 } from '../markdown'
-import type { Input } from '@lezer/common'
 import { rawLatexInlineEndAtStart } from './raw-latex-syntax'
 
 interface PipeCellSpan {
@@ -334,33 +333,6 @@ interface GridTrace {
   alignment: GridAlignment[]
 }
 
-interface BlockContextInput {
-  input: Input
-}
-
-function tableBlockInput (ctx: BlockContext): Input {
-  return (ctx as unknown as BlockContextInput).input
-}
-
-function readGridPhysicalLine (input: Input, from: number): { text: string, next: number } {
-  let cursor = from
-  let text = ''
-  while (cursor < input.length) {
-    const chunk = input.chunk(cursor)
-    if (chunk.length === 0) break
-    const newline = chunk.indexOf('\n')
-    if (newline >= 0) {
-      text += chunk.slice(0, newline)
-      if (text.endsWith('\r')) text = text.slice(0, -1)
-      return { text, next: cursor + newline + 1 }
-    }
-    text += chunk
-    cursor += chunk.length
-  }
-  if (text.endsWith('\r')) text = text.slice(0, -1)
-  return { text, next: cursor }
-}
-
 function gridSpecs (line: string, fill: '-'|'='): GridAlignment[] | undefined {
   const source = line.trimEnd()
   if (!source.startsWith('+')) return undefined
@@ -385,24 +357,17 @@ function collectGridLines (ctx: BlockContext, line: Line): GridPhysicalLine[] | 
   if (gridSpecs(opening, '-') === undefined) return undefined
 
   const lines: GridPhysicalLine[] = [{ text: opening, start: ctx.lineStart + line.pos }]
-  const input = tableBlockInput(ctx)
-  let physicalStart = ctx.lineStart
-  let current = readGridPhysicalLine(input, physicalStart)
-  let cursor = current.next
   // Composite prefixes (`> `, list indentation, etc.) are stable across a
   // table. `basePos` is the prefix already consumed by the active containers;
   // ordinary nonindent spaces are skipped after it just as on the first line.
   const basePrefix = line.basePos
 
-  while (cursor < input.length) {
-    physicalStart = cursor
-    current = readGridPhysicalLine(input, cursor)
-    cursor = current.next
-    let pos = Math.min(basePrefix, current.text.length)
-    pos = skipHorizontalSpace(current.text, pos)
-    const text = current.text.slice(pos).trimEnd()
+  for (const physical of ctx.lookahead(ctx.lineStart).lines()) {
+    if (physical.from === ctx.lineStart) continue
+    const pos = skipHorizontalSpace(physical.text, Math.min(basePrefix, physical.text.length))
+    const text = physical.text.slice(pos).trimEnd()
     if (text[0] !== '+' && text[0] !== '|') break
-    lines.push({ text, start: physicalStart + pos })
+    lines.push({ text, start: physical.from + pos })
   }
   return lines.length > 1 ? lines : undefined
 }
