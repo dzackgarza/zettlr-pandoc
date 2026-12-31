@@ -5,19 +5,20 @@
  * A browser hands a wheel that an element cannot use to the element that scrolls
  * it (scroll chaining, https://drafts.csswg.org/css-overscroll-1/). CodeMirror
  * draws its tooltips beside its scrolled element, so the chain ends at them.
- * This gives a tooltip the document as the next element of its chain.
+ * This gives a tooltip the document as the next element of its chain. A list or
+ * a message that scrolls keeps the wheel at its end too, as in VS Code
+ * (`consumeMouseWheelIfScrollbarIsNeeded`).
  */
 
 import { type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 
-function canScroll(element: Element, { deltaX, deltaY }: WheelEvent): boolean {
+function scrollsItself(element: Element, { deltaX, deltaY }: WheelEvent): boolean {
   const { overflowX, overflowY } = getComputedStyle(element);
-  const hasRoom = (overflow: string, delta: number, before: number, room: number): boolean =>
-    /auto|scroll/u.test(overflow) && (delta < 0 ? before > 0 : delta > 0 && before + 1 < room);
+  const scrolls = /auto|scroll/u;
   return (
-    hasRoom(overflowX, deltaX, element.scrollLeft, element.scrollWidth - element.clientWidth) ||
-    hasRoom(overflowY, deltaY, element.scrollTop, element.scrollHeight - element.clientHeight)
+    (deltaX !== 0 && scrolls.test(overflowX) && element.scrollWidth > element.clientWidth) ||
+    (deltaY !== 0 && scrolls.test(overflowY) && element.scrollHeight > element.clientHeight)
   );
 }
 
@@ -28,7 +29,7 @@ function scrollUnderTooltip({ scrollDOM }: EditorView, event: WheelEvent): void 
     return;
   }
   for (let node = target as Element | null; node !== null; node = node.parentElement) {
-    if (canScroll(node, event)) {
+    if (scrollsItself(node, event)) {
       return;
     }
     if (node === tooltip) {

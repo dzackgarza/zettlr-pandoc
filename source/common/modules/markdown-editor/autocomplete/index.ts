@@ -24,7 +24,7 @@ import {
 import { type Extension } from "@codemirror/state";
 import { citing } from "./citing";
 import { codeBlocks } from "./code-blocks";
-import { hasFocusedCompletion } from "./completion-focus";
+import { hasFocusedCompletion, wordSource } from "./completion-focus";
 import {
   type CompletionSourceName,
   completionOptionClass,
@@ -166,13 +166,13 @@ export const AUTOCOMPLETE_SOURCES: CompletionSource[] = [
   autocompleteSourceFor(headings, 40),
   autocompleteSourceFor(tags, 30),
   autocompleteSourceFor(emojis, 10),
-  autocompleteSourceFor(snippets, 25),
+  wordSource(autocompleteSourceFor(snippets, 25)),
   texCommandCompletionSource,
-  texConstructionSource,
+  wordSource(texConstructionSource),
   texCommandSource,
-  phraseCompletionSource,
-  proseDictionarySource,
-  documentWords,
+  wordSource(phraseCompletionSource),
+  wordSource(proseDictionarySource),
+  wordSource(documentWords),
 ];
 
 export const autocomplete = [

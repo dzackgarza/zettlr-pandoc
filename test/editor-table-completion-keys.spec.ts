@@ -17,6 +17,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { strict as assert } from "assert";
+import { wordSource } from "source/common/modules/markdown-editor/autocomplete/completion-focus";
 import { withCompletionSource } from "source/common/modules/markdown-editor/autocomplete/completion-presentation";
 import { zettlrKeymap } from "source/common/modules/markdown-editor/keymaps";
 import {
@@ -28,17 +29,17 @@ const DOC = "Some group\n\n| A     | B |\n|-------|---|\n| group | x |\n";
 const IN_CELL = DOC.indexOf("group |") + 5;
 const IN_TEXT = DOC.indexOf("group") + 5;
 
-const words: CompletionSource = (ctx) => {
+const words = wordSource((ctx) => {
   const word = ctx.matchBefore(/\w+$/u);
   return word === null
     ? null
     : {
         from: word.from,
         options: ["groupoid", "groupoids"].map((label) =>
-          withCompletionSource({ label }, "Buffer"),
+          withCompletionSource({ label }, "Pandoc"),
         ),
       };
-};
+});
 
 describe("The keys of a list of completions in a table", function () {
   let view: EditorView;

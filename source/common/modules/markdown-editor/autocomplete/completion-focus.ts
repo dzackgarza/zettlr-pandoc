@@ -16,6 +16,9 @@
 import {
   acceptCompletion,
   type Completion,
+  type CompletionContext,
+  type CompletionResult,
+  type CompletionSource,
   completionStatus,
   moveCompletionSelection,
   selectedCompletion,
@@ -24,10 +27,31 @@ import {
 import { type EditorState, StateEffect, StateField } from "@codemirror/state";
 import type { Command, EditorView } from "@codemirror/view";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
-import { type CompletionSourceName, completionSourceOf } from "./completion-presentation";
+import type { PresentedCompletion } from "./completion-presentation";
 
-/** The sources whose lists open for the letters of a word. */
-const WORD_SOURCES = new Set<CompletionSourceName | undefined>(["Buffer", "Dictionary", "Prose"]);
+/**
+ * A source that completes words. It marks its completions of a word, because
+ * their name does not tell: a snippet for a theorem and a TeX command that the
+ * author begins with a backslash can both be of LaTeX.
+ */
+export function wordSource(source: CompletionSource): CompletionSource {
+  const mark = (
+    ctx: CompletionContext,
+    result: CompletionResult | null,
+  ): CompletionResult | null =>
+    result === null || !/^[\p{L}\p{N}]/u.test(ctx.state.sliceDoc(result.from, ctx.pos))
+      ? result
+      : {
+          ...result,
+          options: result.options.map(
+            (option): PresentedCompletion => ({ ...option, completesWord: true }),
+          ),
+        };
+  return (ctx) => {
+    const result = source(ctx);
+    return result instanceof Promise ? result.then((found) => mark(ctx, found)) : mark(ctx, result);
+  };
+}
 
 const askForCompletion = StateEffect.define<null>();
 const moveToSelected = StateEffect.define<null>();
@@ -86,7 +110,7 @@ export function hasFocusedCompletion(state: EditorState): boolean {
   return (
     choseCompletion(state) ||
     state.field(completionAttention).asked ||
-    !WORD_SOURCES.has(completionSourceOf(selected))
+    (selected as PresentedCompletion).completesWord !== true
   );
 }
 

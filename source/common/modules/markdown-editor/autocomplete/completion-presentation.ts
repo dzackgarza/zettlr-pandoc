@@ -32,6 +32,8 @@ export type CompletionSourceName =
 export interface PresentedCompletion extends Completion {
   /** Compact source column analogous to nvim-cmp's `vim_item.menu`. */
   zettlrSource?: CompletionSourceName;
+  /** The list opened for the letters of a word, and not for a character such as `@`. */
+  completesWord?: true;
 }
 
 export interface CompletionInfoSpec {
