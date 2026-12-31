@@ -63,7 +63,7 @@ import _ from "underscore";
 import type { MainProcess, ServiceTask } from "../main-process";
 import type { ServiceConfig } from "../service-config";
 import type { ServiceProvider } from "../service-provider";
-import type { ServiceRegistry } from "../service-registry";
+import type { RequestContext, ServiceRegistry } from "../service-registry";
 import { parse as parseAttachment } from "./attachment";
 import { parse as parseCodeFile } from "./code-file";
 import DescriptorCache from "./descriptor-cache";
@@ -150,6 +150,8 @@ export class WorkspaceIndex implements ServiceProvider {
   private readonly listed = new Map<string, IndexedDescriptor>();
   /** The last queued index of the open roots. It never rejects. */
   private indexed: Promise<void> = Promise.resolve();
+  /** The number of the queued indexes that did not end */
+  private unfinishedIndexes = 0;
   private readonly watchers = new Map<string, FSALWatchdog>();
   /**
    * Each workspace that is listed as missing, with the causes that its row
@@ -224,10 +226,7 @@ export class WorkspaceIndex implements ServiceProvider {
         await this.whenIndexed();
         return [...this.listed.values()].filter(isProjectDirectory);
       },
-      "find-paths": async ({ payload }) => {
-        await this.whenIndexed();
-        return this.findPaths(payload);
-      },
+      "find-paths": async ({ payload }, context) => await this.searchPaths(payload, context),
       "list-files": async ({ payload: { inside } }) => {
         await this.whenIndexed();
         return this.listFiles(inside);
@@ -453,12 +452,46 @@ export class WorkspaceIndex implements ServiceProvider {
     return [...folders].map(([folder, children]) => ({ folder, children }));
   }
 
-  /** The listed paths that match a query, and the folders on the way to them. */
-  private findPaths({ query, title, heading, filesOnly }: PathQuery): PathMatches {
-    const matchesQuery = matchQuery(query, title, heading);
+  /** Finds the listed paths that match a query, and sends those of a running index as it finds them. */
+  private async searchPaths(
+    query: PathQuery,
+    { signal, sendProgress }: RequestContext<PathMatches>,
+  ): Promise<PathMatches> {
+    if (this.unfinishedIndexes > 0) {
+      const sendMatchesOf = (events: readonly IndexEvent[]): void => {
+        const found = this.matchesAmong(
+          events.flatMap((event) => ("descriptor" in event ? [event.descriptor] : [])),
+          query,
+        );
+        if (found.matches.length > 0) {
+          sendProgress(found);
+        }
+      };
+      const stop = (): void => {
+        this._emitter.off("fsal-events", sendMatchesOf);
+      };
+      this.onEvents(sendMatchesOf);
+      signal.addEventListener("abort", stop);
+      sendProgress(this.matchesAmong(this.listed.values(), query));
+      await this.whenIndexed();
+      stop();
+      signal.throwIfAborted();
+    }
+    return this.matchesAmong(this.listed.values(), query);
+  }
+
+  /** Those of some listed paths that match a query, and the folders on the way to them. */
+  private matchesAmong(
+    candidates: Iterable<IndexedDescriptor>,
+    { query, filesOnly }: PathQuery,
+  ): PathMatches {
+    const matchesQuery = matchQuery(query, ({ path: absPath, dir }) => {
+      const root = innermostRoot(absPath, this.ignoreSources.workspaceRules.keys());
+      return root === undefined ? "" : dir.slice(root.length);
+    });
     const matches: string[] = [];
     const descriptors = new Map<string, IndexedDescriptor>();
-    for (const descriptor of this.listed.values()) {
+    for (const descriptor of candidates) {
       if ((filesOnly && descriptor.type === "directory") || !matchesQuery(descriptor)) {
         continue;
       }
@@ -1135,8 +1168,10 @@ export class WorkspaceIndex implements ServiceProvider {
    *                                                could not be read, so there is nothing to index.
    */
   private reindex(rootsSynchronized: Promise<boolean> = Promise.resolve(true)): void {
+    this.unfinishedIndexes++;
     this.indexed = this.indexed.then(async () => {
       if (!(await rootsSynchronized)) {
+        this.unfinishedIndexes--;
         return;
       }
       // The task ends with the index: a success leaves the list, a failure
@@ -1154,6 +1189,7 @@ export class WorkspaceIndex implements ServiceProvider {
         },
       );
       this.publishNow();
+      this.unfinishedIndexes--;
       this._emitter.emit("workspace-indexed");
       this._registry.broadcast("workspace-indexed");
     });

@@ -85,6 +85,21 @@ function useLiveValues<T>(
   });
 }
 
+/** The paths that a search of the workspaces found */
+export interface FoundPaths extends PathMatches {
+  /** Whether the search ended. Until then more paths can match. */
+  complete: boolean;
+}
+
+/** The matches of a search with some more of them. */
+function joinMatches(found: PathMatches, more: PathMatches): PathMatches {
+  const descriptors = [...found.descriptors, ...more.descriptors];
+  return {
+    matches: [...new Set([...found.matches, ...more.matches])],
+    descriptors: [...new Map(descriptors.map((each) => [each.path, each])).values()],
+  };
+}
+
 export const useWorkspaceStore = defineStore("workspace", () => {
   const configStore = useConfigStore();
 
@@ -117,12 +132,20 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   );
 
   // The key is the JSON text of the query.
-  const pathMatches = new LiveReads<PathMatches>(
-    async (query) =>
-      await workspaceService.invoke("workspace-index", {
-        command: "find-paths",
-        payload: JSON.parse(query) as PathQuery,
-      }),
+  const pathMatches = new LiveReads<FoundPaths>(
+    async (query, { signal, publish }) => {
+      let found: PathMatches = { matches: [], descriptors: [] };
+      const all = await workspaceService.invoke(
+        "workspace-index",
+        { command: "find-paths", payload: JSON.parse(query) as PathQuery },
+        signal,
+        (more) => {
+          found = joinMatches(found, more);
+          publish({ ...found, complete: false });
+        },
+      );
+      return { ...all, complete: true };
+    },
     (query, err) => reportError(`[Workspace Store] Could not find the paths of ${query}`, err),
   );
 
@@ -218,12 +241,13 @@ export function useDescriptor(
 }
 
 /**
- * The listed paths that match a query, or undefined without a query. The
- * matches of the last query stay until those of the next one are read.
+ * The listed paths that match a query, as far as they are known, or undefined
+ * without a query. The matches of the last query stay until the index
+ * answers the next one.
  */
 export function usePathMatches(
   query: () => PathQuery | undefined,
-): Readonly<ShallowRef<PathMatches | undefined>> {
+): Readonly<ShallowRef<FoundPaths | undefined>> {
   const key = computed(() => {
     const wanted = query();
     return wanted === undefined ? undefined : JSON.stringify(wanted);
@@ -231,11 +255,15 @@ export function usePathMatches(
   const values = useLiveValues(useWorkspaceStore().pathMatches, () =>
     key.value === undefined ? [] : [key.value],
   );
-  const matches = shallowRef<PathMatches>();
+  const matches = shallowRef<FoundPaths>();
   watch(
     [key, values],
     ([wanted, read]) => {
-      matches.value = wanted === undefined ? undefined : (read.get(wanted) ?? matches.value);
+      matches.value =
+        wanted === undefined
+          ? undefined
+          : (read.get(wanted) ??
+            matches.value ?? { matches: [], descriptors: [], complete: false });
     },
     { immediate: true, flush: "sync" },
   );

@@ -53,10 +53,29 @@ const yaml: CodeFileDescriptor = {
 
 describe("the file name search of the file manager", function () {
   it("matches the query against files of every type", function () {
-    const matching = matchQuery("theorem", false, false);
+    const matching = matchQuery("theorem", () => "");
 
     assert.equal(matching(markdown), true);
     assert.equal(matching(latex), true);
     assert.equal(matching(yaml), false);
+  });
+
+  it("matches each word in the name, the title, the first heading, a tag or the folder", function () {
+    const file = {
+      ...markdown,
+      name: "main.md",
+      firstHeading: "Stability of pairs",
+      yamlTitle: "K3 moduli",
+      tags: ["talk"],
+    };
+    const matches = (query: string): boolean =>
+      matchQuery(query, () => "/talks/2026-12-Compactifications")(file);
+
+    assert.equal(matches("main"), true);
+    assert.equal(matches("stability"), true);
+    assert.equal(matches("k3 compactifications main"), true);
+    assert.equal(matches("#talk"), true);
+    assert.equal(matches("#"), true);
+    assert.equal(matches("main lattices"), false);
   });
 });

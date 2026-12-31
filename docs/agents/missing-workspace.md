@@ -38,7 +38,12 @@
   Two components that name the same path share one read (`LiveReads`), and
   the last one that leaves drops it. A search or a decision over all files
   is a request to the index (`find-paths`, `list-files`,
-  `get-project-info`), because a window cannot answer it. Proof:
+  `get-project-info`), because a window cannot answer it. `find-paths`
+  does not keep the author waiting for the index of a large workspace: it
+  sends the matches that are known, then those that the index finds, and the
+  answer ends the search (`FoundPaths.complete`). The tree says that it is
+  searching until then, so an empty tree with "No results" always means that
+  there are none. A query that nobody shows any longer is cancelled. Proof:
   `test/workspace-live-reads.spec.ts`, `test/workspace-index-folders.spec.ts`.
 - **A notification names what changed, and the window reads that again.**
   `folders-changed` has the folder of each path that came, went or changed.

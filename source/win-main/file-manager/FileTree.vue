@@ -12,7 +12,14 @@
   >
     <template v-if="rootDescriptors.length > 0">
       <div
-        v-if="filterQuery.trim() !== '' && pathMatches?.matches.length === 0"
+        v-if="pathMatches?.complete === false"
+        class="search-state"
+        role="status"
+      >
+        {{ searchingMessage }}
+      </div>
+      <div
+        v-else-if="pathMatches?.matches.length === 0"
         class="empty-tree"
       >
         <div class="info">
@@ -298,6 +305,7 @@ const fileSectionHeading = trans("Files");
 const workspaceSectionHeading = trans("Workspaces");
 const noRootsMessage = trans("No open files or folders");
 const noResultsMessage = trans("No results");
+const searchingMessage = trans("Searching…");
 const hideFilesLabel = trans("Hide files");
 const showFilesLabel = trans("Show files");
 const hideWorkspacesLabel = trans("Hide workspaces");
@@ -307,20 +315,12 @@ const metadataFieldHeading = trans("Sort by metadata field");
 const metadataFieldLabel = trans("Metadata field");
 const applyLabel = trans("Apply");
 
-const useH1 = computed(() => configStore.config.fileNameDisplay.includes("heading"));
-const useTitle = computed(() => configStore.config.fileNameDisplay.includes("title"));
-
 // The paths that the filter or the file picker shows; undefined without both
 const pathMatches = usePathMatches(() => {
   const query = props.filterQuery.trim().toLowerCase();
   return query === "" && !props.filePickerActive
     ? undefined
-    : {
-        query,
-        title: useTitle.value,
-        heading: useH1.value,
-        filesOnly: props.filePickerActive,
-      };
+    : { query, filesOnly: props.filePickerActive };
 });
 const matchingPaths = computed(() =>
   pathMatches.value === undefined ? undefined : new Set(pathMatches.value.matches),
@@ -1028,6 +1028,13 @@ body {
       height: 0;
 
       .tree-item { background-color: #fafafa; }
+    }
+
+    // Above the matches that are known while the index finds more
+    .search-state {
+        padding: 6px 12px;
+        color: var(--chrome-text-muted);
+        font-size: 12px;
     }
 
     .empty-tree {

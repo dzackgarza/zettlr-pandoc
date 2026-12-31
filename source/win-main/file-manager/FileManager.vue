@@ -163,8 +163,12 @@ const isExpanded = computed<boolean>(() => fileManagerMode.value === "expanded")
 const isFileListVisible = computed<boolean>(() => isExpanded.value || fileListVisible.value);
 
 watch(selectedDirectory, (value, _oldValue) => {
-  // Reset the local search when a new directory has been selected
-  filterQuery.value = "";
+  // The search of the file list is of the selected folder, and a new selection
+  // starts without one. The tree shows every folder: its search stays, and so
+  // do the folders that the search shows, when an opened file selects its folder.
+  if (!isCombined.value) {
+    filterQuery.value = "";
+  }
   // If the directory just got de-selected and the fileList
   // is visible, switch to the directories.
   if (value === null && isFileListVisible.value) {

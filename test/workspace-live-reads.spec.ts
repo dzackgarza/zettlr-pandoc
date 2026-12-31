@@ -184,9 +184,7 @@ describe("The reads of the workspaces by a window", function () {
     const words = ref<string | undefined>("cusp");
     const matches = scope.run(() =>
       usePathMatches(() =>
-        words.value === undefined
-          ? undefined
-          : { query: words.value, title: true, heading: true, filesOnly: false },
+        words.value === undefined ? undefined : { query: words.value, filesOnly: false },
       ),
     )!;
     await settled();
@@ -199,5 +197,34 @@ describe("The reads of the workspaces by a window", function () {
 
     words.value = undefined;
     assert.equal(matches.value, undefined);
+  });
+
+  it("fills in the matches of a query while the workspaces are indexed, and says when the search ended", async function () {
+    const cusp = figure(CURVES, "cusp.png");
+    const cuspidal = figure(SURFACES, "cuspidal.png");
+    let sendFound: (more: OtherFileDescriptor[]) => void = () => {};
+    let end: () => void = () => {};
+    documentCollaborationIpcDouble.setServiceResponder(async (_channel, _message, sendProgress) => {
+      sendFound = (more) =>
+        sendProgress({ matches: more.map((file) => file.path), descriptors: more });
+      await new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      return { matches: [cuspidal.path, cusp.path], descriptors: [cuspidal, cusp] };
+    });
+
+    const found = scope.run(() => usePathMatches(() => ({ query: "cusp", filesOnly: false })))!;
+    assert.deepEqual(found.value, { matches: [], descriptors: [], complete: false });
+    await settled();
+    sendFound([cusp]);
+    await settled();
+    assert.deepEqual(found.value, { matches: [cusp.path], descriptors: [cusp], complete: false });
+    sendFound([cuspidal]);
+    await settled();
+    assert.deepEqual(found.value?.matches, [cusp.path, cuspidal.path]);
+    end();
+    await settled();
+    assert.equal(found.value?.complete, true);
+    assert.deepEqual(found.value?.matches, [cuspidal.path, cusp.path]);
   });
 });

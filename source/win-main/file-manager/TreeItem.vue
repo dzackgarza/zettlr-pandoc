@@ -157,7 +157,7 @@
     v-if="showPopover && displayText !== null && item.type === 'directory'"
     v-bind:target="displayText"
     v-bind:directory="item"
-    v-bind:children="children"
+    v-bind:children="children ?? []"
     v-on:close="showPopover = false"
   ></PopoverDirProps>
   <PopoverFileProps
@@ -258,7 +258,7 @@ const newObjectInput = ref<HTMLInputElement | null>(null);
 const childrenByFolder = useFolderChildren(() =>
   props.item.type === "directory" ? [props.item.path] : [],
 );
-const children = computed(() => childrenByFolder.value.get(props.item.path) ?? []);
+const children = computed(() => childrenByFolder.value.get(props.item.path));
 
 const configStore = useConfigStore();
 const windowStateStore = useWindowStateStore();
@@ -429,13 +429,18 @@ const combined = computed(() => configStore.config.fileManagerMode === "combined
  */
 const dirname = computed(() => pathBasename(props.item.dir));
 
-/** Whether the folder has children that the tree can show. */
-const hasShownChildren = computed(() =>
+/**
+ * Whether the folder has children that the tree can show. A folder that is not
+ * read yet can be opened, and its children come below it when they are known.
+ */
+const hasShownChildren = computed(() => {
+  const known = props.matchingChildren ?? children.value;
+  if (known === undefined) {
+    return props.item.type === "directory";
+  }
   // The thin and expanded modes list only folders in the tree.
-  (props.matchingChildren ?? children.value).some(
-    (child) => combined.value || child.type === "directory",
-  ),
-);
+  return known.some((child) => combined.value || child.type === "directory");
+});
 
 const label = computed(() => {
   const display =

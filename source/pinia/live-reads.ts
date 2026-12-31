@@ -15,8 +15,20 @@
 
 import { type ShallowRef, shallowRef } from "vue";
 
+/** What the read of a value gets beside the key. */
+export interface LiveReadContext<T> {
+  /** Aborted when nobody uses the value any longer. */
+  signal: AbortSignal;
+  /**
+   * Gives what is known of the value before the read ends. A value that an
+   * earlier read gave stays until the end of this one.
+   */
+  publish: (value: T) => void;
+}
+
 interface LiveRead<T> {
   readonly value: ShallowRef<T | undefined>;
+  readonly unused: AbortController;
   users: number;
   /** Whether a read of the value runs */
   reading: boolean;
@@ -33,11 +45,11 @@ export class LiveReads<T> {
    *                               value of the last good read stays.
    */
   constructor(
-    private readonly read: (key: string) => Promise<T>,
+    private readonly read: (key: string, context: LiveReadContext<T>) => Promise<T>,
     private readonly onFailed: (key: string, error: unknown) => void,
   ) {}
 
-  /** Gives the value of a key, which is undefined until its first read ends. */
+  /** Gives the value of a key, which is undefined until its first read gives something. */
   acquire(key: string): ShallowRef<T | undefined> {
     const known = this.entries.get(key);
     if (known !== undefined) {
@@ -46,6 +58,7 @@ export class LiveReads<T> {
     }
     const entry: LiveRead<T> = {
       value: shallowRef(undefined),
+      unused: new AbortController(),
       users: 1,
       reading: false,
       outdated: false,
@@ -60,6 +73,7 @@ export class LiveReads<T> {
     const entry = this.entries.get(key);
     if (entry !== undefined && --entry.users === 0) {
       this.entries.delete(key);
+      entry.unused.abort();
     }
   }
 
@@ -81,10 +95,19 @@ export class LiveReads<T> {
     entry.reading = true;
     while (entry.outdated && entry.users > 0) {
       entry.outdated = false;
+      const isFirst = entry.value.value === undefined;
+      const { signal } = entry.unused;
+      const publish = (value: T): void => {
+        if (isFirst) {
+          entry.value.value = value;
+        }
+      };
       try {
-        entry.value.value = await this.read(key);
+        entry.value.value = await this.read(key, { signal, publish });
       } catch (error) {
-        this.onFailed(key, error);
+        if (!signal.aborted) {
+          this.onFailed(key, error);
+        }
       }
     }
     entry.reading = false;

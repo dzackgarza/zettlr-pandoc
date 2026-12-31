@@ -30,7 +30,7 @@ describe("The answers of the workspace index about folders", function () {
   async function find(query: string, filesOnly: boolean): Promise<PathMatches> {
     const found = await booted.service.invoke("workspace-index", {
       command: "find-paths",
-      payload: { query, title: false, heading: true, filesOnly },
+      payload: { query, filesOnly },
     });
     return {
       matches: found.matches.sort(),
@@ -89,9 +89,45 @@ describe("The answers of the workspace index about folders", function () {
     );
   });
 
-  it("finds a folder by its name, but not for a search of files", async function () {
-    assert.deepEqual((await find("curves", false)).matches, [at("curves")]);
-    assert.deepEqual((await find("curves", true)).matches, []);
+  it("finds a folder by its name with what it holds, and a search of files gives its files", async function () {
+    assert.deepEqual((await find("curves", false)).matches, [
+      at("curves"),
+      at("curves", "cusps.md"),
+    ]);
+    assert.deepEqual((await find("curves", true)).matches, [at("curves", "cusps.md")]);
+    assert.deepEqual((await find("enriques sextics", true)).matches, [
+      at("surfaces", "enriques", "halphen.md"),
+    ]);
+  });
+
+  it("does not find each path by a word of the folders above the workspace", async function () {
+    assert.deepEqual((await find("zettlr-index-folders", false)).matches, [root]);
+  });
+
+  it("gives the matches that it finds while the workspace is indexed, and all of them at the end", async function () {
+    const other = await mkdtemp(path.join(tmpdir(), "zettlr-index-early-"));
+    await mkdir(path.join(other, "quartics"));
+    const files = ["fermat.md", "kummer.md"].map((name) => path.join(other, "quartics", name));
+    for (const file of files) {
+      await writeFile(file, "# A surface\n");
+    }
+    const early = await bootFsal(other);
+    try {
+      const parts: PathMatches[] = [];
+      const found = await early.service.invoke(
+        "workspace-index",
+        { command: "find-paths", payload: { query: "surface", filesOnly: true } },
+        undefined,
+        (part) => {
+          parts.push(part);
+        },
+      );
+      assert.deepEqual(found.matches.sort(), files);
+      assert.deepEqual([...new Set(parts.flatMap((part) => part.matches))].sort(), files);
+    } finally {
+      await early.shutdown();
+      await rm(other, { recursive: true, force: true });
+    }
   });
 
   it("finds each file for the file picker without words", async function () {

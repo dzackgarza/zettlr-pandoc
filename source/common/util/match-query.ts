@@ -17,82 +17,40 @@
  * END HEADER
  */
 
-import type { AnyDescriptor } from "@dts/common/fsal";
+import type { AnyDescriptor, MDFileDescriptor } from "@dts/common/fsal";
+
+/** Whether a query word names what a file shows of itself: its tags, title or first heading. */
+function fileMatches(file: MDFileDescriptor, word: string): boolean {
+  // A "#" alone matches each file with tags.
+  if (word.startsWith("#") && file.tags.some((tag) => tag.includes(word.slice(1)))) {
+    return true;
+  }
+  const { yamlTitle, firstHeading } = file;
+  return [yamlTitle, firstHeading].some((label) => label?.toLowerCase().includes(word));
+}
 
 /**
- * Returns a function that can be used as a filter (i.e. in Array.filter) to match
- * descriptors (Codefiles, Directories, Markdown files) against the given query.
+ * Returns a filter of descriptors (Markdown files, code files, directories)
+ * for a query. Each word of the query must be in the name of the item, in its
+ * title, its first heading or its tags, or in the path of the folder that
+ * holds it. The search reads the same of an item whatever the lists show of it.
  *
- * @param   {string}    query                   The query string to match against.
- * @param   {boolean}   includeTitle            Whether or not to include titles
- * @param   {boolean}   includeH1               Whether or not to include headings level 1
+ * @param   {string}    query     The words, in lower case
+ * @param   {Function}  folderOf  The path of the folder that holds an item, from
+ *                                the folder that the search is of
  *
- * @return  {(item: AnyDescriptor) => boolean}  The filter function. Takes a descriptor as its only argument.
+ * @return  {Function}            Whether a descriptor matches
  */
 export default function matchQuery(
   query: string,
-  includeTitle: boolean,
-  includeH1: boolean,
+  folderOf: (item: AnyDescriptor) => string,
 ): (item: AnyDescriptor) => boolean {
-  const queries = query
-    .split(" ")
-    .map((q) => q.trim())
-    .filter((q) => q !== "");
-
-  // Returns a function that takes a Meta descriptor and returns whether it matches all queries or not
-  return function (item: AnyDescriptor): boolean {
-    let allQueriesMatched = true;
-
-    for (const q of queries) {
-      let queryMatched = false;
-
-      // First, see if the name gives a match since that's what all descriptors have.
-      if (item.name.toLowerCase().includes(q)) {
-        queryMatched = true;
-      }
-
-      // The rest can only match files
-      if (item.type === "file") {
-        // Type assertion to check if 'firstHeading' exists on file descriptors
-        const fileDescriptor = item;
-
-        // If the query only consists of a "#" also include files that
-        // contain tags, no matter which.
-        if (q === "#" && item.tags.length > 0) {
-          queryMatched = true;
-        }
-
-        // Let's check for tag matches
-        if (q.startsWith("#")) {
-          const tagMatch = item.tags.find((tag) => tag.includes(q.substr(1)));
-          if (tagMatch !== undefined) {
-            queryMatched = true;
-          }
-        }
-
-        const frontmatter: unknown = item.frontmatter;
-        const hasTitle =
-          typeof frontmatter === "object" && frontmatter !== null && "title" in frontmatter;
-
-        // Does the frontmatter work?
-        if (includeTitle && hasTitle && String(frontmatter.title).toLowerCase().includes(q)) {
-          queryMatched = true;
-        }
-
-        if (includeH1 && "firstHeading" in fileDescriptor && fileDescriptor.firstHeading !== null) {
-          if (fileDescriptor.firstHeading?.toLowerCase().includes(q)) {
-            queryMatched = true;
-          }
-        }
-      }
-
-      // If any of the queries are not matched, set allQueriesMatched to false
-      if (!queryMatched) {
-        allQueriesMatched = false;
-        break; // No need to continue checking other queries if one is not matched
-      }
-    } // END for
-
-    return allQueriesMatched;
-  };
+  const words = query.split(" ").filter((word) => word !== "");
+  return (item) =>
+    words.every(
+      (word) =>
+        item.name.toLowerCase().includes(word) ||
+        (item.type === "file" && fileMatches(item, word)) ||
+        folderOf(item).toLowerCase().includes(word),
+    );
 }

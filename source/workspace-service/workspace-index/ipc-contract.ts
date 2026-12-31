@@ -33,10 +33,6 @@ export interface DocumentPreview {
 export interface PathQuery {
   /** The words that a path must match, as the filter of the file manager reads them. */
   query: string;
-  /** Whether the words can match the YAML title. */
-  title: boolean;
-  /** Whether the words can match the first heading. */
-  heading: boolean;
   /** Whether only files match. */
   filesOnly: boolean;
 }
@@ -89,9 +85,14 @@ export type WorkspaceIndexIPCContract = {
     request: { payload?: undefined };
     response: ProjectDirDescriptor[];
   };
-  /** The listed paths that match a query. */
+  /**
+   * The listed paths that match a query. While the workspaces are indexed the
+   * index sends the matches that it knows, and then those that it finds, each
+   * as a part of its own. The answer has all of them.
+   */
   "find-paths": {
     request: { payload: PathQuery };
+    progress: PathMatches;
     response: PathMatches;
   };
   /** The listed Markdown and code files, of one directory when the request names it. */

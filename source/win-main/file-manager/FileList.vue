@@ -78,7 +78,6 @@
 
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
-import { effectiveExplorerDisplayForDirectory } from "@common/util/explorer-ordering";
 import matchQuery from "@common/util/match-query";
 import { isInWorkspaces } from "@common/util/workspace-membership";
 import {
@@ -87,7 +86,6 @@ import {
   useDocumentTreeStore,
   useFolderTree,
   useWindowStateStore,
-  useWorkspaceStore,
 } from "source/pinia";
 import tippy, { type Instance } from "tippy.js";
 import { computed, nextTick, onBeforeUnmount, onUpdated, ref, watch } from "vue";
@@ -111,7 +109,6 @@ const activePath = ref<string | undefined>(undefined); // Can contain the path o
 
 const documentTreeStore = useDocumentTreeStore();
 const windowStateStore = useWindowStateStore();
-const workspaceStore = useWorkspaceStore();
 const configStore = useConfigStore();
 
 /** The folder that the list shows; the combined mode has no list */
@@ -130,18 +127,6 @@ const noResultsMessage = trans("No results");
 const emptyFileListMessage = trans("No directory selected");
 const emptyDirectoryMessage = trans("Empty directory");
 const selectedFile = computed(() => documentTreeStore.lastLeafActiveFile);
-const displayMode = computed(() => {
-  const dir = directory.value;
-  return dir?.type === "directory"
-    ? effectiveExplorerDisplayForDirectory(
-        dir,
-        workspaceStore.projectDirectories,
-        configStore.config.fileNameDisplay,
-      )
-    : configStore.config.fileNameDisplay;
-});
-const useH1 = computed(() => displayMode.value.includes("heading"));
-const useTitle = computed(() => displayMode.value.includes("title"));
 const itemHeight = computed(() => (configStore.config.fileMeta ? 70 : 30));
 const rootElement = ref<HTMLDivElement | null>(null);
 
@@ -163,7 +148,8 @@ const shownRows = computed(() => {
     return listedRows.value;
   }
 
-  const matches = matchQuery(query, useTitle.value, useH1.value);
+  const root = folder.value ?? "";
+  const matches = matchQuery(query, ({ dir }) => dir.slice(root.length));
   return listedRows.value.filter(
     ({ item }) => !(props.filePickerActive && item.type === "directory") && matches(item),
   );

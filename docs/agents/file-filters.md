@@ -66,7 +66,12 @@
   Treatment has the same button. The Workspaces header menu, the
   application menu and the launcher (`menu.edit_ignore_rules`) open the
   window. "Search files" (`menu.filter_files`) is the file name search of
-  the file manager, not a filter setting. The context menus
+  the file manager, not a filter setting. `matchQuery` compares each word
+  with the name, the title, the first heading and the tags of a file, and
+  with the folders that hold it below the workspace: an author remembers a
+  document by any of them, whatever the lists are set to show. The search
+  of the combined tree stays when a file is opened, because the folders that
+  it shows are where the author is working. The context menus
   are actions on the same state: hide or show a path or a name
   (`file-manager/util/ignore-menu.ts`) and the project file filter of a
   project folder.

@@ -46,8 +46,15 @@ const invokeCallCountByCommand = new Map<string, number>();
 
 let invokeResponder: (message: InvokeMessage) => Promise<unknown> = async () => undefined;
 const servicePorts: EventTarget[] = [];
-let serviceResponder: (channel: string, message: InvokeMessage) => Promise<unknown> = async () =>
-  undefined;
+
+/** Answers a request to the service, and can send parts of the work before the answer. */
+type ServiceResponder = (
+  channel: string,
+  message: InvokeMessage,
+  sendProgress: (value: unknown) => void,
+) => Promise<unknown>;
+
+let serviceResponder: ServiceResponder = async () => undefined;
 
 export const documentCollaborationIpcDouble = {
   /** The `send` of the preload bridge, for a spec that installs a bridge of its own. */
@@ -57,9 +64,7 @@ export const documentCollaborationIpcDouble = {
     }
   },
   /** Install what `workspaceService.invoke` resolves to. */
-  setServiceResponder(
-    responder: (channel: string, message: InvokeMessage) => Promise<unknown>,
-  ): void {
+  setServiceResponder(responder: ServiceResponder): void {
     serviceResponder = responder;
   },
 
@@ -117,11 +122,19 @@ function handOverServicePort(nonce: unknown): void {
   Object.assign(port, {
     start: () => {},
     close: () => {},
-    postMessage: (request: { id?: number | string; method: string; params: [InvokeMessage] }) => {
+    postMessage: (request: {
+      id?: number | string;
+      method: string;
+      params: [InvokeMessage, number | null];
+    }) => {
       if (request.id === undefined) {
         return; // The cancellation of a request
       }
-      serviceResponder(request.method, request.params[0]).then(
+      const [message, token] = request.params;
+      const sendProgress = (value: unknown): void => {
+        deliver(port, { jsonrpc: "2.0", method: "$/progress", params: { token, value } });
+      };
+      serviceResponder(request.method, message, sendProgress).then(
         (answer) => {
           deliver(port, { jsonrpc: "2.0", id: request.id, result: [answer] });
         },
