@@ -9,8 +9,8 @@ Zettlr starts it on one diagram.
   `@dzack/tikz-render`) owns the TeX compiler (`src/tikz-render.ts`), the
   compiler log, the preview state and the preview pane
   (`src/ui/TikzPreviewPane.vue`). It must import nothing from `source/`. The
-  application gives the pane a `TikzPreviewHost` (`src/host.ts`); Zettlr's host
-  is in `MainEditor.vue`. See
+  application gives the pane a `TikzPreviewHost` (`src/host.ts`) and the
+  controller of the preview; both are in `MainEditor.vue`. See
   `packages/tikz-render/README.md`.
 - **One owner has every figure.** `TikzFigures`
   (`packages/tikz-render/src/figure-owner.ts`) runs in the workspace service
@@ -40,6 +40,15 @@ Zettlr starts it on one diagram.
   key at the event and all keys when the service process ends. CodeMirror
   creates widgets again while the author types and scrolls: a widget shows
   the figure that the window has and sends no request.
+- **The live pane belongs to a block, not to a position.** `activeTikzField`
+  (`markdown-editor/plugins/active-tikz-block.ts`) names the block with the
+  caret and maps it through each edit, so neither an edit above it nor a move
+  of the caret out of it and back discards its last good figure. `MainEditor.vue` has one `TikzLivePreviewController`
+  for its lifetime and gives it that block; the pane shows its state, and to
+  open or close the pane starts nothing. The controller waits for a pause of
+  the typing; one request runs, and only the newest source waits. Proof:
+  `packages/tikz-render/test/tikz-live-preview.spec.ts`,
+  `test/editor-tikz-widget.spec.ts`, `e2e/tikz-live-preview.spec.ts`.
 - **The filter states its protocol on its first line.** The filter of
   `~/.pandoc` (`filters/tikzcd.lua` of `pandoc-config`) starts with the code
   line `local ZETTLR_TIKZ_RENDER_PROTOCOL = <n>`, and the number must be

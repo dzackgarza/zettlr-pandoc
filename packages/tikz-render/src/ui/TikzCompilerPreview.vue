@@ -51,81 +51,30 @@
  * CVM-Role:        View
  * License:         GNU GPL v3
  *
- * Description:     Owns the debounced Pandoc/TeX preview renderer: target
- *                  in, status out, and a refresh handle for the pane.
+ * Description:     Shows one state of the live preview: the last good
+ *                  figure, and the failure of the present source.
  *
  * END HEADER
  */
 
-import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { tikzCompilerLogHeadline } from "../compiler-log";
 import type { TikzPreviewHost, TikzPreviewTheme } from "../host";
-import {
-  TikzLivePreviewController,
-  type TikzLivePreviewState,
-  type TikzLivePreviewTarget,
-  type TikzRenderFailure,
-} from "../live-preview";
-import type { TikzRenderResult } from "../tikz-render";
+import type { TikzLivePreviewState, TikzRenderFailure } from "../live-preview";
 import TikzFigureViewer from "./TikzFigureViewer.vue";
 
 const props = defineProps<{
-  target: TikzLivePreviewTarget;
+  state: TikzLivePreviewState;
   host: TikzPreviewHost;
   theme: TikzPreviewTheme;
   fullscreen: boolean;
-}>();
-
-const emit = defineEmits<{
-  (e: "status", text: string): void;
-  (e: "busy", busy: boolean): void;
 }>();
 
 interface FigureViewerHandle {
   fit: () => void;
 }
 
-async function render(request: TikzRenderRequest): Promise<TikzRenderResult> {
-  try {
-    return await (preview ?? props.host).render(request);
-  } catch (error) {
-    props.host.reportError("TikZ render request failed", error);
-    return {
-      ok: false,
-      kind: "pandoc-error",
-      log: error instanceof Error ? error.message : String(error),
-    };
-  }
-}
-
-const EMPTY_STATE: TikzLivePreviewState = {
-  target: null,
-  lastGood: null,
-  failure: null,
-  pending: false,
-  rendering: false,
-  stale: false,
-};
-
-const preview = props.host.createPreview?.(refresh);
-const state = shallowRef<TikzLivePreviewState>(EMPTY_STATE);
 const figureViewer = ref<FigureViewerHandle | null>(null);
-const controller = new TikzLivePreviewController(
-  render,
-  (next) => {
-    state.value = next;
-  },
-  250,
-);
-
-watch(
-  () => props.target,
-  (target) => {
-    controller.setTarget(target);
-  },
-  { immediate: true },
-);
 
 watch(
   () => props.fullscreen,
@@ -133,31 +82,6 @@ watch(
     await nextTick();
     figureViewer.value?.fit();
   },
-);
-
-const statusText = computed(() => {
-  if (state.value.failure !== null) {
-    return state.value.lastGood === null ? "Render failed" : "Last good render";
-  }
-  if (state.value.pending) {
-    return state.value.lastGood === null ? "Rendering…" : "Updating…";
-  }
-  return state.value.lastGood === null ? "" : "Up to date";
-});
-
-watch(
-  statusText,
-  (text) => {
-    emit("status", text);
-  },
-  { immediate: true },
-);
-watch(
-  () => state.value.rendering,
-  (busy) => {
-    emit("busy", busy);
-  },
-  { immediate: true },
 );
 
 function summarizeFailure(failure: TikzRenderFailure): string {
@@ -188,11 +112,11 @@ function summarizeFailure(failure: TikzRenderFailure): string {
 }
 
 const failureSummary = computed(() =>
-  state.value.failure === null ? "" : summarizeFailure(state.value.failure),
+  props.state.failure === null ? "" : summarizeFailure(props.state.failure),
 );
 
 const failureDetails = computed(() => {
-  const failure = state.value.failure;
+  const failure = props.state.failure;
   if (failure === null) {
     return "";
   }
@@ -221,17 +145,6 @@ function copyDiagnostics(): void {
       props.host.reportError("Could not copy TikZ diagnostics", error);
     });
 }
-
-function refresh(): void {
-  controller.forceRender();
-}
-
-defineExpose({ refresh });
-
-onBeforeUnmount(() => {
-  controller.dispose();
-  preview?.dispose();
-});
 </script>
 
 <style scoped lang="less">

@@ -10,7 +10,6 @@ import { sendIPCMessage } from "@common/util/broadcast-ipc-message";
 import enumDictFiles from "@common/util/enum-dict-files";
 import enumLangFiles from "@common/util/enum-lang-files";
 import type { LinkPreviewResult } from "@common/util/fetch-link-preview";
-import { askTikzFigures } from "@common/workspace-connection/tikz-figure-requests";
 import { COMMAND_FAILED_CHANNEL, type CommandFailedBroadcast } from "@dts/common/command-failure";
 import type { DocumentType, EditorEdits } from "@dts/common/documents";
 import type { FixAllOutcome, FixAllPlan, FixAllRequest } from "@dts/common/fix-all";
@@ -34,8 +33,7 @@ import {
 } from "@dts/common/workspace-edit";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import type { CrossReferenceSystem } from "@dzack/pandoc-editor/references/types";
-import type { TikzEditOutcome, TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
-import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
+import type { TikzEditOutcome } from "@dzack/pandoc-editor/tikz/types";
 import ProviderContract, { type IPCMessage } from "@providers/provider-contract";
 import { clipboard, ipcMain, nativeImage, type WebContents } from "electron";
 import { type AppServiceContainer } from "source/app/app-service-container";
@@ -382,10 +380,6 @@ export type ApplicationIPCContract = {
     request: { payload: TikzEditOpenRequest };
     response: TikzEditOutcome;
   };
-  "tikz-render": {
-    request: { payload: TikzRenderRequest };
-    response: TikzRenderResult;
-  };
   "undo-reference-rename": {
     request: { payload?: undefined };
     response: UndoRenameOutcome;
@@ -413,7 +407,6 @@ const CALLER_SHOWS_FAILURE: ReadonlySet<string> = new Set([
   "list-workspace-lint",
   "preview-reference-rename",
   "run-external-linter",
-  "tikz-render",
 ]);
 
 export type ApplicationResponse<K extends ApplicationCommand> =
@@ -669,8 +662,6 @@ export default class CommandProvider extends ProviderContract {
       },
       "tikz-edit-open": async (request) => await tikzEdit.open(request),
       "tikz-extract": async (request) => await tikzEdit.extract(request),
-      "tikz-render": async (payload) =>
-        (await askTikzFigures(_app.workspaceService, { command: "figure", payload })).result,
       "tutorial-open": async () => {
         await tutorialOpen.run("tutorial-open", undefined);
       },

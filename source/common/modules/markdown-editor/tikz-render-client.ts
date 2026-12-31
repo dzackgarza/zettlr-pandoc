@@ -159,30 +159,3 @@ export function showTikzFigure(
     },
   };
 }
-
-/** The figures of the live pane, which schedules its own requests. */
-export function createTikzPreview(invalidate: () => void): {
-  render: (request: TikzRenderRequest) => Promise<TikzRenderResult>;
-  dispose: () => void;
-} {
-  const disposed = new AbortController();
-  let shown: string | undefined;
-  const stopListening = tikzFigures.onInvalidated((gone) => {
-    if (shown !== undefined && gone(shown)) {
-      shown = undefined;
-      invalidate();
-    }
-  });
-  return {
-    render: async (request) => {
-      shown = undefined;
-      const { key, result } = await tikzFigures.figure(request, disposed.signal);
-      shown = key;
-      return result;
-    },
-    dispose: () => {
-      stopListening();
-      disposed.abort();
-    },
-  };
-}

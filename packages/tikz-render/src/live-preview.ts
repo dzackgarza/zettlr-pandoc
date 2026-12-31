@@ -6,22 +6,33 @@
  * CVM-Role:        Controller
  * License:         GNU GPL v3
  *
- * Description:     Schedules microlocal TikZ preview renders without coupling
- *                  scheduling to Vue or CodeMirror. Source edits are trailing
- *                  debounced, at most one render is in flight, and while it
- *                  runs only the newest debounced source is retained. A
- *                  successful older render may become the last-good visual
- *                  for the same block, but stale failures are never surfaced
- *                  over newer source.
+ * Description:     Follows the TikZ block that the author edits and shows its
+ *                  figure, without coupling to Vue or CodeMirror. A figure
+ *                  that the application has already shows at once. Source
+ *                  edits are trailing debounced, at most one request of the
+ *                  preview runs, and while it runs only the newest source
+ *                  waits. A successful older render may become the last-good
+ *                  visual for the same block, but stale failures are never
+ *                  surfaced over newer source.
+ *
+ *                  The editor makes one controller and gives it the block of
+ *                  each moment. The pane shows the state of the controller
+ *                  and starts no render by its mount.
  *
  * END HEADER
  */
 
 import type { TikzSourceBlock } from "@dzack/pandoc-editor/tikz/source-block";
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import type { TikzFigureSource } from "./host";
 import type { TikzRenderResult } from "./tikz-render";
 
 export interface TikzLivePreviewTarget extends TikzSourceBlock {
+  /**
+   * Names the block for as long as the author edits the document around it or
+   * in it. A position cannot do this: an edit above the block moves it.
+   */
+  block: string;
   docPath: string;
   /** Exact Markdown bytes spanning the semantic source, including container prefixes. */
   authoredSource: string;
@@ -36,26 +47,13 @@ export interface TikzLivePreviewState {
   failure: TikzRenderFailure | null;
   /** A debounce, queued render, or actual subprocess request is outstanding. */
   pending: boolean;
-  /** The render service is presently executing one request for this preview. */
+  /** The owner of the figures works on one request of this preview. */
   rendering: boolean;
   /** The visible last-good figure was compiled from older source. */
   stale: boolean;
 }
 
-interface RenderJob {
-  identity: string;
-  source: string;
-  request: TikzRenderRequest;
-}
-
-export type TikzLiveRender = (request: TikzRenderRequest) => Promise<TikzRenderResult>;
 export type TikzLivePreviewListener = (state: TikzLivePreviewState) => void;
-
-function blockIdentity(target: TikzLivePreviewTarget): string {
-  // `from` is stable while editing within a block. `to` is deliberately not
-  // part of the identity because inserting source changes it on every edit.
-  return `${target.docPath}\0${target.kind}\0${target.language}\0${target.from}`;
-}
 
 function asRequest(
   target: TikzLivePreviewTarget,
@@ -70,58 +68,92 @@ function asRequest(
   };
 }
 
+/** Whether both targets ask for the same figure. */
+function sameFigure(one: TikzLivePreviewTarget, other: TikzLivePreviewTarget): boolean {
+  return (
+    one.source === other.source &&
+    one.kind === other.kind &&
+    one.language === other.language &&
+    one.docPath === other.docPath
+  );
+}
+
 export class TikzLivePreviewController {
   private target: TikzLivePreviewTarget | null = null;
   private lastGood: { source: string; result: TikzRenderSuccess } | null = null;
   private failure: TikzRenderFailure | null = null;
+  /** The key of the answer to the present source. */
+  private answered: string | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  private inFlight = false;
-  private queued: RenderJob | null = null;
+  /** Stops the one request that runs. */
+  private running: AbortController | null = null;
+  private queued: TikzRenderRequest | null = null;
+  private readonly listeners = new Set<TikzLivePreviewListener>();
+  /** The caret is in the block, so the pane shows it. */
+  private shown = false;
+  /** A file of the figure changed while the caret was elsewhere. */
+  private outdated = false;
   private disposed = false;
+  private readonly stopListening: () => void;
 
   constructor(
-    private readonly render: TikzLiveRender,
-    private readonly listener: TikzLivePreviewListener,
+    private readonly figures: TikzFigureSource,
+    private readonly reportError: (message: string, error: unknown) => void,
     private readonly debounceMs = 250,
-  ) {}
+  ) {
+    this.stopListening = figures.onInvalidated((gone) => {
+      if (this.answered === null || !gone(this.answered)) {
+        return;
+      }
+      // A file of the figure changed; the source did not. No more edits of
+      // the author are to come, so nothing waits for them.
+      this.answered = null;
+      if (this.shown) {
+        this.queueCurrent("use");
+        this.publish();
+      } else {
+        this.outdated = true;
+      }
+    });
+  }
 
   /** Current immutable presentation snapshot. */
   get state(): TikzLivePreviewState {
     return this.snapshot();
   }
 
+  /** Calls the listener with each new state. Returns its removal. */
+  subscribe(listener: TikzLivePreviewListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
   /**
    * Tracks the block under the caret. Moving to another block resets visual
    * history; editing the current block preserves its last successful render.
+   * Null means that the caret is in no block. That discards nothing: a render
+   * that runs is of the figure that the text shows now, and the caret may come
+   * back to the block.
    */
   setTarget(target: TikzLivePreviewTarget | null): void {
     if (this.disposed) {
       return;
     }
 
-    const previous = this.target;
-    const sameIdentity =
-      previous !== null && target !== null && blockIdentity(previous) === blockIdentity(target);
-    const sameSource =
-      sameIdentity && previous?.source === target?.source && previous?.kind === target?.kind;
-
-    this.target = target;
-
+    this.shown = target !== null;
     if (target === null) {
-      this.clearDebounce();
-      this.queued = null;
-      this.lastGood = null;
-      this.failure = null;
-      this.publish();
       return;
     }
 
-    if (!sameIdentity) {
-      this.lastGood = null;
-      this.failure = null;
+    const previous = this.target;
+    this.target = target;
+    const sameBlock = previous?.block === target.block;
+    if (!sameBlock) {
+      this.forgetBlock();
     }
-
-    if (sameSource) {
+    if (previous !== null && sameBlock && !this.outdated && sameFigure(previous, target)) {
       this.publish();
       return;
     }
@@ -129,31 +161,50 @@ export class TikzLivePreviewController {
     // A source edit supersedes any not-yet-started request. This is the key
     // latest-wins rule: if A is compiling and B was queued, typing C removes B
     // immediately; only C may be queued after the trailing debounce expires.
+    this.clearDebounce();
     this.queued = null;
     this.failure = null;
-    this.scheduleDebouncedRender();
+    this.answered = null;
+    this.outdated = false;
+    const known = this.figures.known(asRequest(target, "use"));
+    if (known === undefined) {
+      this.scheduleDebouncedRender();
+    } else {
+      this.accept(target.source, known);
+    }
     this.publish();
   }
 
-  /** Recompile the current bytes while explicitly bypassing the filter cache. */
+  /** Recompile the current bytes while explicitly bypassing the stored figure. */
   forceRender(): void {
     if (this.disposed || this.target === null) {
       return;
     }
     this.clearDebounce();
     this.failure = null;
+    this.answered = null;
     this.queueCurrent("refresh");
     this.publish();
   }
 
   dispose(): void {
     this.disposed = true;
+    this.stopListening();
+    this.listeners.clear();
+    this.forgetBlock();
+  }
+
+  private forgetBlock(): void {
     this.clearDebounce();
+    this.running?.abort(new DOMException("The TikZ preview left this figure", "AbortError"));
     this.queued = null;
+    this.lastGood = null;
+    this.failure = null;
+    this.answered = null;
+    this.outdated = false;
   }
 
   private scheduleDebouncedRender(): void {
-    this.clearDebounce();
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
       this.queueCurrent("use");
@@ -174,60 +225,58 @@ export class TikzLivePreviewController {
       return;
     }
 
-    this.queued = {
-      identity: blockIdentity(target),
-      source: target.source,
-      request: asRequest(target, cachePolicy),
-    };
-
-    if (!this.inFlight) {
-      this.startNext();
-    }
+    this.queued = asRequest(target, cachePolicy);
+    this.startNext();
   }
 
   private startNext(): void {
-    const job = this.queued;
-    if (job === null || this.inFlight || this.disposed) {
+    const request = this.queued;
+    if (request === null || this.running !== null || this.disposed) {
       return;
     }
 
     this.queued = null;
-    this.inFlight = true;
+    const running = new AbortController();
+    this.running = running;
     this.publish();
 
-    this.render(job.request)
-      .then(
-        (result) => {
-          this.accept(job, result);
-        },
-        (error) => {
-          this.accept(job, {
-            ok: false,
-            kind: "pandoc-error",
-            log: error instanceof Error ? error.message : String(error),
-          });
-        },
-      )
-      .finally(() => {
-        this.inFlight = false;
-        if (this.queued !== null) {
-          this.startNext();
+    this.figures
+      .figure(request, running.signal)
+      .catch((error: unknown) => {
+        if (running.signal.aborted) {
+          return null;
         }
+        this.reportError("TikZ render request failed", error);
+        const result: TikzRenderFailure = {
+          ok: false,
+          kind: "pandoc-error",
+          log: error instanceof Error ? error.message : String(error),
+        };
+        return { key: null, result };
+      })
+      .then((answer) => {
+        this.running = null;
+        if (answer !== null && !running.signal.aborted) {
+          this.accept(request.source, answer);
+        }
+        this.startNext();
         this.publish();
       });
   }
 
-  private accept(job: RenderJob, result: TikzRenderResult): void {
-    const current = this.target;
-    if (this.disposed || current === null || blockIdentity(current) !== job.identity) {
-      return;
+  private accept(source: string, answer: { key: string | null; result: TikzRenderResult }): void {
+    const current = this.target?.source === source;
+    if (current) {
+      this.answered = answer.key;
     }
 
-    if (result.ok) {
+    if (answer.result.ok) {
       // A completed successful render remains useful as the visual baseline
       // even if the author typed newer source while it was compiling.
-      this.lastGood = { source: job.source, result };
-      if (current.source === job.source) {
+      if (current || this.lastGood?.source !== this.target?.source) {
+        this.lastGood = { source, result: answer.result };
+      }
+      if (current) {
         this.failure = null;
       }
       return;
@@ -235,8 +284,8 @@ export class TikzLivePreviewController {
 
     // A diagnostic for source the author has already changed is stale noise.
     // Keep the last-good picture and wait for the newest queued source.
-    if (current.source === job.source) {
-      this.failure = result;
+    if (current) {
+      this.failure = answer.result;
     }
   }
 
@@ -245,8 +294,8 @@ export class TikzLivePreviewController {
       target: this.target,
       lastGood: this.lastGood,
       failure: this.failure,
-      pending: this.inFlight || this.queued !== null || this.debounceTimer !== null,
-      rendering: this.inFlight,
+      pending: this.running !== null || this.queued !== null || this.debounceTimer !== null,
+      rendering: this.running !== null,
       stale:
         this.lastGood !== null &&
         this.target !== null &&
@@ -255,8 +304,9 @@ export class TikzLivePreviewController {
   }
 
   private publish(): void {
-    if (!this.disposed) {
-      this.listener(this.snapshot());
+    const state = this.snapshot();
+    for (const listener of [...this.listeners]) {
+      listener(state);
     }
   }
 }

@@ -29,7 +29,7 @@
         :min-size="20"
       >
         <TikzPreviewPane
-          :target="tikzPreviewTarget"
+          :preview="tikzPreview"
           :host="tikzPreviewHost"
           :theme="configStore.config.darkMode ? 'dark' : 'light'"
         >
@@ -116,6 +116,10 @@ import {
   ipcMarkdownFormatter,
   surfaceFormatResult,
 } from "@common/modules/markdown-editor/commands/format-document-ipc";
+import {
+  type ActiveTikzBlock,
+  activeTikzField,
+} from "@common/modules/markdown-editor/plugins/active-tikz-block";
 import { ANNOTATE_SELECTION_EVENT } from "@common/modules/markdown-editor/plugins/annotate-selection";
 import type { CollaborationControl } from "@common/modules/markdown-editor/plugins/collaboration-controls";
 import {
@@ -131,12 +135,11 @@ import {
   selectNextReviewChunk,
   selectPreviousReviewChunk,
 } from "@common/modules/markdown-editor/plugins/review-chunks";
-import { activeTikzBlock as findActiveTikzBlock } from "@common/modules/markdown-editor/tikz-block";
 import {
   EDIT_IN_VISUAL_TIKZ_EDITOR,
   editTikzInVisualEditor,
 } from "@common/modules/markdown-editor/tikz-edit-client";
-import { createTikzPreview } from "@common/modules/markdown-editor/tikz-render-client";
+import { tikzFigures } from "@common/modules/markdown-editor/tikz-render-client";
 import { type EditorWindowConfiguration } from "@common/modules/markdown-editor/util/configuration";
 import { documentAuthorityIPCAPI } from "@common/modules/markdown-editor/util/ipc-api";
 import { saveBuffer } from "@common/modules/markdown-editor/util/save-buffer";
@@ -175,10 +178,7 @@ import type {
 } from "@dzack/pandoc-editor/references/types";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { renderingConfiguration } from "@dzack/pandoc-editor/settings";
-import {
-  type TikzSourceBlock,
-  tikzBlockHasContiguousSource,
-} from "@dzack/pandoc-editor/tikz/source-block";
+import { tikzBlockHasContiguousSource } from "@dzack/pandoc-editor/tikz/source-block";
 import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import {
@@ -188,7 +188,10 @@ import {
 } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { wikilinkTargetsIn } from "@dzack/pandoc-editor/util/wikilink-target";
 import type { TikzPreviewHost } from "@dzack/tikz-render/host";
-import type { TikzLivePreviewTarget } from "@dzack/tikz-render/live-preview";
+import {
+  TikzLivePreviewController,
+  type TikzLivePreviewTarget,
+} from "@dzack/tikz-render/live-preview";
 import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
 import { storeToRefs } from "pinia";
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from "reka-ui";
@@ -378,13 +381,10 @@ function giveTexVocabulary(editor: MarkdownEditor): void {
     .then((vocabulary) => editor.setTexVocabulary(vocabulary))
     .catch((error) => reportError("Could not read the TeX vocabulary of Flowmark", error));
 }
-const activeTikzSource = shallowRef<TikzSourceBlock | null>(null);
+const activeTikzSource = shallowRef<ActiveTikzBlock | null>(null);
 
-/** The main process compiles; the window shows the figure file that it wrote. */
+const tikzPreview = new TikzLivePreviewController(tikzFigures, reportError);
 const tikzPreviewHost: TikzPreviewHost = {
-  createPreview: createTikzPreview,
-  render: async (request) =>
-    await ipcRenderer.invoke("application", { command: "tikz-render", payload: request }),
   figureUrl: (figure) => makeValidUri(figure.svgPath),
   reportError,
 };
@@ -418,7 +418,8 @@ function updateActiveTikzSource(document: PaneDocument): void {
   if (!ownsWindowActiveState(document) || !hasMarkdownExt(document.path)) {
     return;
   }
-  activeTikzSource.value = findActiveTikzBlock(document.editor.state);
+  // A document that still loads has no Markdown extensions.
+  activeTikzSource.value = document.editor.state.field(activeTikzField, false)?.active ?? null;
 }
 
 function publishActiveEditorState(document: PaneDocument): void {
@@ -726,6 +727,7 @@ onBeforeUnmount(() => {
     stop();
   }
   refreshDocumentRequests.cancel();
+  tikzPreview.dispose();
   mainEditorWrapper.value?.removeEventListener(ANNOTATE_SELECTION_EVENT, requestAnnotationComposer);
   for (const document of documents.values()) {
     document.editor.close();
@@ -819,6 +821,9 @@ const tikzPreviewTarget = computed<TikzLivePreviewTarget | null>(() =>
         ),
       },
 );
+watch(tikzPreviewTarget, (target) => {
+  tikzPreview.setTarget(target);
+});
 
 const editorConfiguration = computed<EditorWindowConfiguration>(() => {
   // We update everything, because not so many values are actually updated

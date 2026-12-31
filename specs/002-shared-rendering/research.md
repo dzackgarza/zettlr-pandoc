@@ -334,13 +334,13 @@ Risks: two implementations of one lifecycle exist (TypeScript, Python); the case
 
 | File in Z/packages/tikz-render/src | Content | Runs in a web view |
 | --- | --- | --- |
-| live-preview.ts, 261 lines | `TikzLivePreviewController`: 250 ms delay, one render at a time, last good figure stays | yes; types only from tikz-render.ts |
-| host.ts, 15 | `TikzPreviewHost`: `render`, `figureUrl`, `reportError` | yes |
+| live-preview.ts | `TikzLivePreviewController`: 250 ms delay, one render at a time, last good figure stays; the editor makes it, not the pane | yes; types only from tikz-render.ts |
+| host.ts | `TikzFigureSource`: the figures of the window. `TikzPreviewHost`: `figureUrl`, `reportError` | yes |
 | source-block.ts, 80; compiler-log.ts, 20 | recognition, first line of a log | yes |
 | mathjax-config.ts, tex-command-declarations.ts | macro data | yes |
 | tikz-render.ts, 624 | compile through Pandoc | no: crypto, fs, os, path, child process |
 | ui/TikzPreviewPane.vue, 194 | header, status, `Rebuild TikZ preview`, full screen, Escape | Vue |
-| ui/TikzCompilerPreview.vue, 311 | controller, status texts, error summary :161-186, `Copy diagnostics` | Vue |
+| ui/TikzCompilerPreview.vue, 311 | error summary, `Copy diagnostics` | Vue |
 | ui/TikzFigureViewer.vue, 383 | viewerjs, zoom and fit | Vue, mostly direct DOM code |
 
 - The three components import vue, viewerjs and files of the package. They import nothing of the application and no other UI library.
@@ -370,7 +370,7 @@ Risks: two implementations of one lifecycle exist (TypeScript, Python); the case
 // packages/tikz-preview/src/mount.ts
 export interface TikzPreviewAction { label: string; title: string; enabled: boolean; run(): void }
 export interface TikzPreviewOptions {
-  target: TikzLivePreviewTarget; theme: TikzPreviewTheme; host: TikzPreviewHost;
+  preview: TikzLivePreviewController; theme: TikzPreviewTheme; host: TikzPreviewHost;
   actions: readonly TikzPreviewAction[];
 }
 export interface MountedTikzPreview {

@@ -8,6 +8,7 @@ import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import { strict as assert } from "assert";
 import { collectTikzCompilerFindings } from "source/app/util/tikz-compiler-findings";
+import { activeTikzField } from "source/common/modules/markdown-editor/plugins/active-tikz-block";
 import { renderImages } from "source/common/modules/markdown-editor/renderers/render-images";
 import { renderTikzFigures } from "source/common/modules/markdown-editor/renderers/render-tikz";
 import { activeTikzBlock } from "source/common/modules/markdown-editor/tikz-block";
@@ -958,5 +959,31 @@ describe("TikZ editor widgets (issue #14)", function () {
       }),
     );
     assert.strictEqual(nonTikzBlock, null, "ordinary .tex \\input is not treated as a TikZ block");
+  });
+
+  it("keeps the identity of the block with the caret while the document changes around it", function () {
+    const caret = DOC.indexOf("arrow[r]") + 3;
+    const start = EditorState.create({
+      doc: DOC,
+      selection: { anchor: caret },
+      extensions: [markdownParser(), configField, activeTikzField],
+    });
+    const blockOf = (state: EditorState) => state.field(activeTikzField).active?.block;
+    const first = blockOf(start);
+    assert.ok(first !== undefined);
+
+    const above = start.update({ changes: { from: 0, insert: "A new paragraph.\n\n" } }).state;
+    assert.strictEqual(blockOf(above), first, "an edit above the block moves it only");
+    const inside = above.update({
+      changes: { from: above.selection.main.head, insert: "x" },
+    }).state;
+    assert.strictEqual(blockOf(inside), first, "an edit in the block changes its source only");
+
+    const left = inside.update({ selection: { anchor: 0 } }).state;
+    assert.strictEqual(blockOf(left), undefined);
+    const edited = left.update({ changes: { from: 0, insert: "One more.\n\n" } }).state;
+    const anchor = edited.doc.toString().indexOf(RAW_BLOCK.slice(0, 14)) + 3;
+    const back = edited.update({ selection: { anchor } }).state;
+    assert.strictEqual(blockOf(back), first, "the caret came back to the same block");
   });
 });

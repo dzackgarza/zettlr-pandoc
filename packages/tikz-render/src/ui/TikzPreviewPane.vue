@@ -3,13 +3,13 @@
     class="tikz-live-preview"
     :class="{ fullscreen, dark: props.theme === 'dark' }"
     aria-label="TikZ preview"
-    :data-tikz-language="props.target.language"
+    :data-tikz-language="state.target?.language"
   >
     <header class="tikz-live-preview-header">
       <slot name="actions" />
       <span class="tikz-live-preview-status">{{ status }}</span>
       <span
-        v-if="busy"
+        v-if="state.rendering"
         class="tikz-live-preview-spinner"
         aria-hidden="true"
       />
@@ -18,7 +18,7 @@
         class="tikz-live-preview-action tikz-live-preview-refresh"
         title="Rebuild TikZ preview"
         aria-label="Rebuild TikZ preview"
-        @click="preview?.refresh()"
+        @click="props.preview.forceRender()"
       >
         <span aria-hidden="true">↻</span>
       </button>
@@ -35,14 +35,11 @@
 
     <div class="tikz-live-preview-content">
       <TikzCompilerPreview
-        ref="preview"
         class="tikz-live-preview-provider"
-        :target="props.target"
+        :state="state"
         :host="props.host"
         :theme="props.theme"
         :fullscreen="fullscreen"
-        @status="status = $event"
-        @busy="busy = $event"
       />
     </div>
   </aside>
@@ -65,21 +62,34 @@
  * END HEADER
  */
 
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import type { TikzPreviewHost, TikzPreviewTheme } from "../host";
-import type { TikzLivePreviewTarget } from "../live-preview";
+import type { TikzLivePreviewController } from "../live-preview";
 import TikzCompilerPreview from "./TikzCompilerPreview.vue";
 
 const props = defineProps<{
-  target: TikzLivePreviewTarget;
+  /** Belongs to the editor, which gives it the block and ends it. */
+  preview: TikzLivePreviewController;
   host: TikzPreviewHost;
   theme: TikzPreviewTheme;
 }>();
 
 const fullscreen = ref(false);
-const status = ref("");
-const busy = ref(false);
-const preview = ref<{ refresh: () => void } | null>(null);
+const state = shallowRef(props.preview.state);
+const stopFollowing = props.preview.subscribe((next) => {
+  state.value = next;
+});
+
+const status = computed(() => {
+  const { failure, lastGood, pending } = state.value;
+  if (failure !== null) {
+    return lastGood === null ? "Render failed" : "Last good render";
+  }
+  if (pending) {
+    return lastGood === null ? "Rendering…" : "Updating…";
+  }
+  return lastGood === null ? "" : "Up to date";
+});
 
 function onWindowKeydown(event: KeyboardEvent): void {
   if (fullscreen.value && event.key === "Escape") {
@@ -94,6 +104,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopFollowing();
   window.removeEventListener("keydown", onWindowKeydown, true);
 });
 </script>

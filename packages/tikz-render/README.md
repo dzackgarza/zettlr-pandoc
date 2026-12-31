@@ -21,8 +21,8 @@ import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
 | `compiler-log`                                          | The TeX log lines that a failed compilation reports.                                                                                                               |
 | `mathjax-config`                                        | `mathJaxPackages`, the TeX packages of each renderer; `parseMathJaxMacros`, the format of the central projection. A malformed entry throws. |
 | `tex-command-declarations`                              | The commands that a TeX source declares.                                                                                                                           |
-| `live-preview`                                          | `TikzLivePreviewController`: the state of a preview, which request is current, and which figure it shows.                                                          |
-| `host`                                                  | `TikzPreviewHost`: what the preview needs from its application.                                                                                                    |
+| `live-preview`                                          | `TikzLivePreviewController`: the figure of the block that the author edits, which request is current, and which figure shows meanwhile.                            |
+| `host`                                                  | `TikzFigureSource` and `TikzPreviewHost`: what the views need from their application.                                                                              |
 | `ui/TikzPreviewPane.vue`                                | The preview pane: figure, compiler status, rebuild, fullscreen. The `actions` slot takes controls of the application.                                              |
 | `ui/TikzCompilerPreview.vue`, `ui/TikzFigureViewer.vue` | The parts of the pane.                                                                                                                                             |
 
@@ -117,9 +117,13 @@ The compile cases run the real toolchain with the filter of
 `pandoc-config`; its `PROVENANCE.toml` names the changes). On a machine
 without pdflatex and pdf2svg the same cases expect `missing-tools`.
 
-The application supplies a `TikzPreviewHost`: `render` asks the owner (in
-Zettlr, through the port to the workspace service), `figureUrl` gives the URL of a
-rendered figure, and `reportError` takes an error for the application log.
+The application supplies a `TikzFigureSource`, which asks the owner (in Zettlr,
+through the port to the workspace service) and keeps the valid figures of the
+window. The editor makes one `TikzLivePreviewController` from it and gives it
+the block with the caret; `block` of a target names that block while edits move
+it. The pane takes the controller as `preview`, and a `TikzPreviewHost`:
+`figureUrl` gives the URL of a rendered figure, and `reportError` takes an
+error for the application log.
 
 Run the tests of the package with `just test-file packages/tikz-render/test/<file>`.
 

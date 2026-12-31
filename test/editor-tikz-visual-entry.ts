@@ -7,17 +7,20 @@
  * with production render output.
  */
 
+// `windowRegister` gives this to each window of the application.
+import "vscode-jsonrpc/browser";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { defaultDark, defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
 import { markdownSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import { TikzLivePreviewController } from "@dzack/tikz-render/live-preview";
 import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
+import { activeTikzField } from "source/common/modules/markdown-editor/plugins/active-tikz-block";
 import { renderTikzFigures } from "source/common/modules/markdown-editor/renderers/render-tikz";
-import { activeTikzBlock } from "source/common/modules/markdown-editor/tikz-block";
-import { createTikzPreview } from "source/common/modules/markdown-editor/tikz-render-client";
+import { tikzFigures } from "source/common/modules/markdown-editor/tikz-render-client";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { reportError } from "source/common/util/error-reporting";
 import makeValidUri from "source/common/util/make-valid-uri";
@@ -104,6 +107,7 @@ async function mount(): Promise<void> {
       EditorView.lineWrapping,
       editorTheme,
       dark ? defaultDark : defaultLight,
+      activeTikzField,
       renderTikzFigures,
     ],
   });
@@ -116,7 +120,7 @@ async function mount(): Promise<void> {
   view.focus();
 
   if (livePreview) {
-    const block = activeTikzBlock(view.state);
+    const block = view.state.field(activeTikzField).active;
     if (block === null) {
       throw new Error("Live TikZ visual scene caret did not resolve to its raw TikZ block");
     }
@@ -124,14 +128,15 @@ async function mount(): Promise<void> {
     if (previewHost === null) {
       throw new Error("Live TikZ visual preview host is missing");
     }
+    const preview = new TikzLivePreviewController(tikzFigures, reportError);
+    preview.setTarget({
+      ...block,
+      docPath: "",
+      authoredSource: view.state.sliceDoc(block.sourceFrom, block.sourceTo),
+    });
     createApp(TikzPreviewPane, {
-      target: {
-        ...block,
-        docPath: "",
-        authoredSource: view.state.sliceDoc(block.sourceFrom, block.sourceTo),
-      },
+      preview,
       host: {
-        createPreview: createTikzPreview,
         figureUrl: (figure: { svgPath: string }) => makeValidUri(figure.svgPath),
         reportError,
       },

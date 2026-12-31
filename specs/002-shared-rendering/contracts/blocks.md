@@ -399,12 +399,12 @@ Sources: M/tikz-edit-client.ts, M/tikz-edit-sessions.ts, CMD/tikz-edit.ts:55-89,
 
 - It opens beside the editor when the main caret, or the start of the main selection, is in a TikZ block (M/tikz-block.ts:100-126), in the active tab of a Markdown file (source/win-main/MainEditor.vue:367-383, 802-813). Default width 42 % (MainEditor.vue:26-48).
 - It does not open for a fence that has both `\documentclass{` and `\begin{document}` (tikz-source-blocks.ts:27-34).
-- Header, in order (packages/tikz-render/src/ui/TikzPreviewPane.vue:8-45): "Edit in Visual TikZ Editor" (disabled with the same tooltip text as 2.5 when the source is not one range); status; spinner; "↻" ("Rebuild TikZ preview"); "⤢" ("Open fullscreen preview") or "↙" ("Exit fullscreen preview (Esc)").
-- Escape ends the full screen (TikzPreviewPane.vue:84-90).
-- Status texts (packages/tikz-render/src/ui/TikzCompilerPreview.vue:136-144): "Render failed", "Last good render", "Rendering…", "Updating…", "Up to date", or empty.
-- Placeholders: "Rendering TikZ…" (21), "No successful render yet." (27).
-- It renders 250 ms after a change (112-118).
-- Failure texts (161-186): "TikZ line <N>: <message>", "TikZ failed to compile without compiler output.", "TikZ tools not found: …", "TikZ cannot use <tool>: <cause>", "Pandoc returned no diagnostic.", "TikZ render was terminated by <signal>.", "TikZ render did not finish in <N> s and was stopped.". Button "Copy diagnostics" (38).
+- Header, in order (packages/tikz-render/src/ui/TikzPreviewPane.vue, template): "Edit in Visual TikZ Editor" (disabled with the same tooltip text as 2.5 when the source is not one range); status; spinner; "↻" ("Rebuild TikZ preview"); "⤢" ("Open fullscreen preview") or "↙" ("Exit fullscreen preview (Esc)").
+- Escape ends the full screen (`onWindowKeydown` of TikzPreviewPane.vue).
+- Status texts (`status` of TikzPreviewPane.vue): "Render failed", "Last good render", "Rendering…", "Updating…", "Up to date", or empty.
+- Placeholders (packages/tikz-render/src/ui/TikzCompilerPreview.vue): "Rendering TikZ…", "No successful render yet."
+- It shows a figure of the window at once, and renders another source 250 ms after the last change (packages/tikz-render/src/live-preview.ts). An edit outside the block keeps its figure (M/plugins/active-tikz-block.ts).
+- Failure texts (`summarizeFailure`): "TikZ line <N>: <message>", "TikZ failed to compile without compiler output.", "TikZ tools not found: …", "TikZ cannot use <tool>: <cause>", "Pandoc returned no diagnostic.", "TikZ render was terminated by <signal>.", "TikZ render did not finish in <N> s and was stopped.". Button "Copy diagnostics".
 
 ### 2.10 Read-only
 

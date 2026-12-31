@@ -55,6 +55,7 @@ import { markdownFolding } from "./code-folding/markdown";
 import { externalLinterExtension } from "./diagnostics/external-linter-adapter";
 import { markdownDiagnosticExtensions } from "./diagnostics/markdown-diagnostic-plugins";
 import { zettlrKeymap } from "./keymaps";
+import { activeTikzField } from "./plugins/active-tikz-block";
 import { tagOpener } from "./plugins/click-listeners";
 import { defaultContextMenu } from "./plugins/default-context-menu";
 import { distractionFree } from "./plugins/distraction-free";
@@ -301,6 +302,7 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
     typewriter(options.initialConfig.typewriterMode),
     distractionFree,
     tocField,
+    activeTikzField,
     projectInfoField,
     // The resolved workspace reference view (issue #1 Phase 4): the single
     // typed state source for reference chips, definition badges, reference
