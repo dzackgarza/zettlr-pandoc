@@ -35,6 +35,8 @@ import { DocumentBibliographies } from "source/workspace-service/citations/docum
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
 import { WorkspaceLinks } from "source/workspace-service/links";
 import { MainProcess } from "source/workspace-service/main-process";
+import { WorkspaceReferences } from "source/workspace-service/references";
+import { ReferenceRename } from "source/workspace-service/references/reference-rename";
 import { WorkspaceSearch } from "source/workspace-service/search";
 import { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
@@ -56,6 +58,9 @@ export class BootedWorkspace {
     readonly service: WorkspaceServiceClient,
     readonly index: WorkspaceIndex,
     readonly config: ConfigProvider,
+    readonly references: WorkspaceReferences,
+    /** The previews of renames, which a window asks for at the language server. */
+    readonly rename: ReferenceRename,
     readonly shutdown: () => Promise<void>,
   ) {}
 
@@ -165,10 +170,13 @@ async function boot(
   const index = new WorkspaceIndex(main, serviceConfig, registry, userData, false);
   // They answer on their channels of the registry.
   new WorkspaceSearch(main, serviceConfig, registry, index);
-  new WorkspaceLinks(index, serviceConfig, registry);
+  const texts = new DocumentTexts();
+  new WorkspaceLinks(index, texts, serviceConfig, registry);
+  const references = new WorkspaceReferences(index, texts, serviceConfig);
+  const rename = new ReferenceRename(index, texts, references, serviceConfig, registry);
   const tags = new WorkspaceTags(main, index, registry, userData);
   // No engine: this workspace answers which files a document cites from.
-  new DocumentBibliographies(main, serviceConfig, registry, index, new DocumentTexts(), {
+  new DocumentBibliographies(main, serviceConfig, registry, index, texts, {
     synchronizeDatabases: async () => {},
   });
 
@@ -188,6 +196,8 @@ async function boot(
     service,
     index,
     config,
+    references,
+    rename,
     async () => {
       // A running index sends its progress on the port.
       await index.whenIndexed();

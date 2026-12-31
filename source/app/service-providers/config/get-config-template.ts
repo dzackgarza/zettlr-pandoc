@@ -62,8 +62,6 @@ export type AgentApiConfig = {
   skillsDirectory: string | null;
 };
 
-export type ReferenceConfig = { authorityReportDebounceMs: number };
-
 export type ConfigOptions = {
   version: string;
   buildDate: string;
@@ -71,8 +69,6 @@ export type ConfigOptions = {
   appLang: string;
   /** Agent API HTTP server configuration (OpenAPI / REST). */
   agentApi: AgentApiConfig;
-  /** Workspace-reference extraction policy. */
-  references: ReferenceConfig;
   /** Where the app reaches Zotero. */
   zotero: EditorSettings["zotero"];
 
@@ -494,9 +490,6 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
       enabled: true,
       port: 27412,
       skillsDirectory: null,
-    },
-    references: {
-      authorityReportDebounceMs: 500,
     },
     zotero: shared.zotero,
   };

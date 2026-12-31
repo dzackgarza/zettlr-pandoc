@@ -207,6 +207,7 @@ import { EditorView } from "@codemirror/view";
 import type { CommandId } from "@common/commands/command-registry";
 import { emptyPipeTable } from "@common/commands/editing-menu-items";
 import { trans } from "@common/i18n-renderer";
+import { languageClient } from "@common/modules/language-client";
 import type {
   ConfirmReferenceLabelOutcome,
   CreateReferenceLabelIntent,
@@ -220,7 +221,7 @@ import generateId from "@common/util/generate-id";
 import { loadFromDiskAction } from "@common/util/load-document-from-disk";
 import localiseNumber from "@common/util/localise-number";
 import { mainWindowId } from "@common/util/main-window-id";
-import { recordRendererError } from "@common/util/run-recoverably";
+import { recordRendererError, runRecoverably } from "@common/util/run-recoverably";
 import {
   saveCopyAction,
   saveRefusalActions,
@@ -247,7 +248,6 @@ import {
   type ShortcutName,
 } from "@dts/common/shortcut-names";
 import { isSidebarViewId } from "@dts/common/sidebar-views";
-import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import { referenceLabelSeparator, type SourceRange } from "@dzack/pandoc-editor/references/types";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from "reka-ui";
@@ -301,7 +301,6 @@ import {
 import { getSemanticDocumentTitle } from "./util/get-document-title";
 import { EDITOR_FILLS_ITS_PANE, type EditorSlide, paneSlide } from "./util/pane-slide";
 import { showQuickTexProblem } from "./util/quicktex-problem-toast";
-import { invokeReferenceProviderRecoverably } from "./util/recoverable-reference-errors";
 import { REFUSED_ACTION_TEXT } from "./util/refused-action-text";
 import { surfaceDocumentLoadFailure } from "./util/surface-document-load-error";
 
@@ -505,7 +504,7 @@ const createLabelExistingKeys = ref<string[]>([]);
 const createLabelSeparator = ref<":" | "-">(":");
 
 /**
- * Fetches the current workspace definition keys from the reference provider
+ * Fetches the present definition keys of the workspaces
  * (the live uniqueness verdict's data) and mounts the create-label dialog
  * over the relayed request.
  *
@@ -513,9 +512,8 @@ const createLabelSeparator = ref<":" | "-">(":");
  */
 function openCreateReferenceLabel(prompt: CreateReferenceLabelDialogPrompt): void {
   Promise.all([
-    invokeReferenceProviderRecoverably(
-      async (channel, message) => await ipcRenderer.invoke(channel, message),
-      { command: "get-snapshot" },
+    runRecoverably(
+      async () => await languageClient.referenceDefinitions(),
       trans("Loading workspace references"),
     ),
     ipcRenderer.invoke("application", {
@@ -527,9 +525,7 @@ function openCreateReferenceLabel(prompt: CreateReferenceLabelDialogPrompt): voi
       if (outcome.status === "failed") {
         return; // The boundary surfaced the closable toast; nothing to open.
       }
-      createLabelExistingKeys.value = outcome.value.snapshots
-        .flatMap((snapshot) => snapshot.definitions)
-        .map((definition) => definition.key);
+      createLabelExistingKeys.value = outcome.value.map(({ definition }) => definition.key);
       createLabelSeparator.value = referenceLabelSeparator(prompt.family, system);
       createLabelPrompt.value = prompt;
     })

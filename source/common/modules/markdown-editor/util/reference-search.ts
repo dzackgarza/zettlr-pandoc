@@ -24,96 +24,47 @@
  *                    definitions are ordered by descending fzf score, so
  *                    consecutive-substring matches rank above scattered
  *                    fuzzy matches.
- *                  - With a WorkspaceSearchContext (review A3, US-16):
- *                    current-Project definitions — same file, or listed in
- *                    the active document's Project root — rank before every
+ *                  - Definitions of the current Project (their status is
+ *                    same-file or in-active-project) rank before every
  *                    other definition, while the fzf score order is
- *                    preserved WITHIN each group. The grouping never gates:
- *                    the match set is identical with and without a context.
+ *                    preserved WITHIN each group (review A3, US-16). The
+ *                    grouping never gates: the match set is the same.
  *
  * END HEADER
  */
 
-import { computeProjectReferenceStatus } from "@dzack/pandoc-editor/references/project-reference-status";
-import {
-  type ProjectRootSpec,
-  type ReferenceDefinition,
-} from "@dzack/pandoc-editor/references/types";
+import type { ListedDefinition } from "@common/language-server/document-references";
 // NOTE: fzf is ESM-only; this must remain a real ESM import. A require()
 // call resolves to an empty object at runtime.
 import { Fzf } from "fzf";
 
-/**
- * The Project context of a Mod-P search: the document the search was invoked
- * from and every visible Project root. Supplying it activates the US-16
- * current-Project-first ranking.
- */
-export interface WorkspaceSearchContext {
-  activeDocumentPath: string;
-  projectRoots: ProjectRootSpec[];
+/** Whether a definition is in the file or the Project that the search is for. */
+export function isCurrentProjectDefinition({ projectStatus }: ListedDefinition): boolean {
+  return projectStatus === "same-file" || projectStatus === "in-active-project";
 }
 
 /**
- * Whether a definition belongs to the searcher's current Project: its own
- * file, or a file listed in the active document's Project root.
+ * The definitions that match a fuzzy query, the ones of the current Project
+ * first and each group in the order of the fzf score. The empty query matches
+ * each definition and keeps their order.
  *
- * @param   {ReferenceDefinition}      definition  The definition
- * @param   {WorkspaceSearchContext}   context     The search context
+ * @param   {ListedDefinition[]}  definitions  Each definition of the workspaces
+ * @param   {string}              query        The typed query
+ * @param   {Function}            searchText   The text that the query matches, the key by default
  *
- * @return  {boolean}                              Whether the definition is current
- */
-export function isCurrentProjectDefinition(
-  definition: ReferenceDefinition,
-  context: WorkspaceSearchContext,
-): boolean {
-  const status = computeProjectReferenceStatus(
-    definition.documentPath,
-    context.activeDocumentPath,
-    context.projectRoots,
-  );
-  return status === "same-file" || status === "in-active-project";
-}
-
-/**
- * Ranks the workspace's reference definitions against a fuzzy query.
- *
- * The search haystack of a definition is its authored key. The empty query
- * reaches every workspace definition (including duplicate definitions of the
- * same key); non-empty queries return the fzf matches in descending score
- * order, so consecutive-substring matches rank above scattered fuzzy ones.
- * With a context, current-Project definitions rank first and the fzf order
- * is preserved within each group (review A3, US-16).
- *
- * @param   {ReferenceDefinition[]}   definitions  Every workspace definition
- * @param   {string}                  query        The typed fuzzy query
- * @param   {WorkspaceSearchContext}  context      The optional Project context
- *
- * @return  {ReferenceDefinition[]}                The ranked matches
+ * @return  {ListedDefinition[]}               The ranked matches
  */
 export function searchWorkspaceDefinitions(
-  definitions: ReferenceDefinition[],
+  definitions: ListedDefinition[],
   query: string,
-  context?: WorkspaceSearchContext,
-  searchText: (definition: ReferenceDefinition) => string = (definition) => definition.key,
-): ReferenceDefinition[] {
-  let matches: ReferenceDefinition[];
-  if (query === "") {
-    matches = [...definitions];
-  } else {
-    const fzf = new Fzf(definitions, {
-      selector: searchText,
-    });
-    matches = fzf.find(query).map((result) => result.item);
-  }
-
-  if (context === undefined) {
-    return matches;
-  }
-
-  // Stable partition: current-Project definitions first, everything else
-  // after, each group keeping its fzf (or feed) order.
+  searchText: (listed: ListedDefinition) => string = ({ definition }) => definition.key,
+): ListedDefinition[] {
+  const matches =
+    query === ""
+      ? definitions
+      : new Fzf(definitions, { selector: searchText }).find(query).map(({ item }) => item);
   return [
-    ...matches.filter((definition) => isCurrentProjectDefinition(definition, context)),
-    ...matches.filter((definition) => !isCurrentProjectDefinition(definition, context)),
+    ...matches.filter((listed) => isCurrentProjectDefinition(listed)),
+    ...matches.filter((listed) => !isCurrentProjectDefinition(listed)),
   ];
 }

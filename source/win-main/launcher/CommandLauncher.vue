@@ -21,12 +21,10 @@
                 state.view.kind === 'browse-content'
             "
             :definitions="referenceDefinitions"
-            :occurrences="referenceOccurrences"
+            :occurrences-of="referenceOccurrences"
             :initial-request="
               state.view.kind === 'references' ? state.view.request : null
             "
-            :project-roots="referenceProjectRoots"
-            :active-document-path="referenceActiveDocumentPath"
             :browse="state.view.kind === 'browse-content'"
             @jump="onReferenceJump"
             @close="close"
@@ -89,18 +87,16 @@ import {
   getConfiguredShortcut,
 } from "@common/commands/command-registry";
 import { trans } from "@common/i18n-renderer";
+import type { ListedDefinition } from "@common/language-server/document-references";
+import { languageClient } from "@common/modules/language-client";
 import { SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
 import { reportError } from "@common/util/error-reporting";
+import { runRecoverably } from "@common/util/run-recoverably";
 import { cmShortcutToElectron } from "@common/util/shortcuts";
 import showToast from "@common/util/show-toast";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
 import type { SerializedMenuItem } from "@dts/common/serialized-menu";
-import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
-import type {
-  ProjectRootSpec,
-  ReferenceDefinition,
-  ReferenceOccurrence,
-} from "@dzack/pandoc-editor/references/types";
+import type { ReferenceOccurrence } from "@dzack/pandoc-editor/references/types";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
   type ExportItem,
@@ -124,7 +120,6 @@ import { buildPreferenceIndex } from "source/win-preferences/schema";
 import { computed, onBeforeMount, ref } from "vue";
 import type { ReferenceJumpIntent } from "../component-contracts";
 import getDocumentTitle from "../util/get-document-title";
-import { invokeReferenceProviderRecoverably } from "../util/recoverable-reference-errors";
 import JustRecipeArgumentsView from "./JustRecipeArgumentsView.vue";
 import {
   allMenuLeafRows,
@@ -524,8 +519,8 @@ function viewRows(view: LauncherView, query: string): LauncherRow[] {
 const dynamicGroupLoaders: Partial<Record<DynamicGroupId, () => Promise<boolean>>> = {
   "recent-opened": loadRecentFiles,
   "recent-edited": loadRecentFiles,
-  "search-references": loadReferences,
-  "browse-content": loadReferences,
+  "search-references": loadReferenceDefinitions,
+  "browse-content": loadReferenceDefinitions,
   justfile: loadJustfileCommands,
   export: loadExportItems,
 };
@@ -563,39 +558,25 @@ const breadcrumb = computed<readonly string[]>(() => {
   return [];
 });
 
-// The references view's data: fetched from the reference provider when the
-// view opens, the same snapshot the editor's badges read (issues #53, #46).
-const referenceDefinitions = ref<ReferenceDefinition[]>([]);
-const referenceOccurrences = ref<ReferenceOccurrence[]>([]);
-const referenceProjectRoots = ref<ProjectRootSpec[]>([]);
-const referenceActiveDocumentPath = ref<string | undefined>(undefined);
+// The definitions that the references views search, as they are when a view opens.
+const referenceDefinitions = ref<ListedDefinition[]>([]);
 
-/**
- * Every Project root visible in the workspace, projected to the pure
- * ProjectRootSpec shape the ranking consumes.
- */
-function collectProjectRoots(): ProjectRootSpec[] {
-  return workspaceStore.projectDirectories.map((directory) => ({
-    rootPath: directory.path,
-    files: [...directory.settings.project.files],
-  }));
-}
-
-/** Loads the workspace reference snapshot; a failed fetch surfaces its own toast and returns false. */
-async function loadReferences(): Promise<boolean> {
-  const outcome = await invokeReferenceProviderRecoverably(
-    async (channel, message) => await ipcRenderer.invoke(channel, message),
-    { command: "get-snapshot" },
+/** Loads the definitions of the workspaces; a failure surfaces its own toast and returns false. */
+async function loadReferenceDefinitions(): Promise<boolean> {
+  const outcome = await runRecoverably(
+    async () =>
+      await languageClient.referenceDefinitions(documentTreeStore.lastLeafActiveFile?.path),
     trans("Loading workspace references"),
   );
   if (outcome.status === "failed") {
     return false;
   }
-  referenceDefinitions.value = outcome.value.snapshots.flatMap((snapshot) => snapshot.definitions);
-  referenceOccurrences.value = outcome.value.snapshots.flatMap((snapshot) => snapshot.occurrences);
-  referenceProjectRoots.value = collectProjectRoots();
-  referenceActiveDocumentPath.value = documentTreeStore.lastLeafActiveFile?.path;
+  referenceDefinitions.value = outcome.value;
   return true;
+}
+
+async function referenceOccurrences(key: string): Promise<ReferenceOccurrence[]> {
+  return await languageClient.referenceOccurrences(key);
 }
 
 /** Opens the launcher on a view: the root, a dynamic group, or the references search for a relayed request. */
@@ -603,7 +584,10 @@ async function open(view: LauncherView): Promise<void> {
   if (view.kind === "root") {
     await loadJustfileCommands();
   }
-  if ((view.kind === "references" || view.kind === "browse-content") && !(await loadReferences())) {
+  // A view for one key asks for the references to that key itself.
+  const showsDefinitions =
+    view.kind === "browse-content" || (view.kind === "references" && view.request === null);
+  if (showsDefinitions && !(await loadReferenceDefinitions())) {
     return;
   }
   if (view.kind === "dynamic-group") {

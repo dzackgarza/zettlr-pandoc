@@ -15,10 +15,12 @@
  * END HEADER
  */
 
+import type { IssuedReferenceRenamePreview } from "@dts/common/reference-rename";
 import type { Citation } from "@dzack/pandoc-editor/parser/citation-parser";
 import type {
   ProjectReferenceStatus,
   ReferenceDefinition,
+  ReferenceOccurrence,
   SourceRange,
 } from "@dzack/pandoc-editor/references/types";
 import {
@@ -82,3 +84,49 @@ export const ReferenceDefinitionRequest = new RequestType<
   LocatedDefinition | null,
   void
 >("zettlr/referenceDefinition");
+
+export interface ReferenceDefinitionsParams {
+  /** The document to which the Project status of each definition is. */
+  textDocument?: TextDocumentIdentifier;
+}
+
+/** A definition in the list of all of them. */
+export interface ListedDefinition {
+  definition: ReferenceDefinition;
+  /** Absent when the request names no document. */
+  projectStatus?: ProjectReferenceStatus;
+}
+
+/** Each definition of a label in the workspaces, in the order of the documents. */
+export const ReferenceDefinitionsRequest = new RequestType<
+  ReferenceDefinitionsParams,
+  ListedDefinition[],
+  void
+>("zettlr/referenceDefinitions");
+
+export interface ReferenceOccurrencesParams {
+  label: string;
+}
+
+/** Each reference to a label in the workspaces, in the order of the documents. */
+export const ReferenceOccurrencesRequest = new RequestType<
+  ReferenceOccurrencesParams,
+  ReferenceOccurrence[],
+  void
+>("zettlr/referenceOccurrences");
+
+export interface RenameReferenceParams {
+  oldKey: string;
+  newKey: string;
+}
+
+/**
+ * The preview of the rename of a label. The answer to `textDocument/rename` of
+ * the protocol has no text of a file from before the edit, and no reason of a
+ * refusal that a window can translate.
+ */
+export const RenameReferenceRequest = new RequestType<
+  RenameReferenceParams,
+  IssuedReferenceRenamePreview,
+  void
+>("zettlr/renameReference");

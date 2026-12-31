@@ -33,6 +33,7 @@ import type {
   ProjectReferenceStatus,
   ProjectRootSpec,
   ReferenceDefinition,
+  ReferenceOccurrence,
 } from "@dzack/pandoc-editor/references/types";
 
 function sameDefinitions(
@@ -152,6 +153,33 @@ export class ReferenceTable {
   /** The number of the references to a label in all documents. */
   citationCount(label: string): number {
     return [...(this.citing.get(label)?.values() ?? [])].reduce((sum, count) => sum + count, 0);
+  }
+
+  /** The documents that define one of these labels or refer to it. */
+  documentsNaming(labels: string[]): string[] {
+    return [
+      ...new Set(
+        labels.flatMap((label) => [
+          ...(this.sites.get(label) ?? []),
+          ...(this.citing.get(label)?.keys() ?? []),
+        ]),
+      ),
+    ];
+  }
+
+  /** Each definition, in the order of the documents. */
+  definitions(): ReferenceDefinition[] {
+    return [...this.snapshots.values()].flatMap(({ definitions }) => definitions);
+  }
+
+  /** The references to a label, in the order of the documents. */
+  occurrencesOf(label: string): ReferenceOccurrence[] {
+    const documents = this.citing.get(label);
+    return documents === undefined
+      ? []
+      : [...this.snapshots.values()]
+          .filter(({ documentPath }) => documents.has(documentPath))
+          .flatMap(({ occurrences }) => occurrences.filter(({ key }) => key === label));
   }
 
   /** The number of each of these labels that has exactly one definition. */

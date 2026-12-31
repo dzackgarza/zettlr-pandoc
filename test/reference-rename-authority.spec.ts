@@ -19,8 +19,7 @@
 
 // The harness must load before provider modules, which import Electron.
 import "./headless-electron-harness.cjs";
-import type { ReferenceRenamePreview } from "@dzack/pandoc-editor/references/compute-reference-edits";
-import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import type { WorkspaceReferenceEdit } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
@@ -31,9 +30,9 @@ import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-
 import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
 import LogProvider from "source/app/service-providers/log";
 import ReferenceProvider from "source/app/service-providers/references";
-import type { MDFileDescriptor } from "source/types/common/fsal";
+import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
-import { type WorkspaceServiceDouble, workspaceServiceDouble } from "./workspace-service-double";
+import { workspaceServiceDouble } from "./workspace-service-double";
 
 const OLD_KEY = "thm:authority-owned";
 const NEW_KEY = "thm:authority-acknowledged";
@@ -54,44 +53,13 @@ const OCCURRENCE_SOURCE = [
 const RENAMED_DEFINITION_SOURCE = DEFINITION_SOURCE.replace(OLD_KEY, NEW_KEY);
 const RENAMED_OCCURRENCE_SOURCE = OCCURRENCE_SOURCE.replace(OLD_KEY, NEW_KEY);
 
-/** Build the real markdown descriptor consumed by both owned providers. */
-function descriptorFor(filePath: string): MDFileDescriptor {
-  const content = readFileSync(filePath, "utf-8");
-  const stat = statSync(filePath);
-  return {
-    dir: path.dirname(filePath),
-    path: filePath,
-    name: path.basename(filePath),
-    ext: path.extname(filePath),
-    size: stat.size,
-    id: "",
-    tags: [],
-    links: [],
-    fileLinks: [],
-    citekeys: [],
-    bom: "",
-    type: "file",
-    wordCount: 0,
-    charCount: content.length,
-    modtime: stat.mtimeMs,
-    creationtime: stat.birthtimeMs,
-    linefeed: "\n",
-    firstHeading: null,
-    firstSentence: null,
-    yamlTitle: undefined,
-    aliases: [],
-    frontmatter: null,
-    references: extractReferences(filePath, content),
-  };
-}
-
 interface ScratchBoundary {
   root: string;
   definitionPath: string;
   occurrencePath: string;
   documents: DocumentManager;
   references: ReferenceProvider;
-  indexEvents: WorkspaceServiceDouble;
+  workspace: BootedWorkspace;
 }
 
 async function createScratchBoundary(): Promise<ScratchBoundary> {
@@ -104,7 +72,6 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
   mkdirSync(userData, { recursive: true });
   mkdirSync(path.join(userData, "logs"), { recursive: true });
 
-  const indexEvents = workspaceServiceDouble();
   const watcher = {
     on: () => {},
     getWatched: () => ({}),
@@ -112,7 +79,6 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
     unwatchPath: (_filePath: string) => {},
     shutdown: async () => {},
   };
-  let references: ReferenceProvider;
   const app = {
     log: new LogProvider(),
     config: {
@@ -164,55 +130,33 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
         throw new Error("This spec opens no file with the desktop");
       },
     },
-    references: {
-      reportAuthorityBuffer: (filePath: string, immediate?: boolean) => {
-        references.reportAuthorityBuffer(filePath, immediate);
-      },
-      dropAuthorityBuffer: (filePath: string) => {
-        references.dropAuthorityBuffer(filePath);
-      },
-    },
   };
 
   const documents = new DocumentManager(app);
-  references = new ReferenceProvider(app.log, indexEvents, documents, () => 500, userData);
+  const workspace = await bootFsal(root);
+  const references = new ReferenceProvider(app.log, workspace.service, documents, userData);
   await references.boot();
 
-  indexEvents.emit("fsal-events", [
-    { event: "change", descriptor: descriptorFor(definitionPath) },
-    { event: "change", descriptor: descriptorFor(occurrencePath) },
-  ]);
   await documents.getDocument(definitionPath);
   await documents.getDocument(occurrencePath);
 
-  return { root, definitionPath, occurrencePath, documents, references, indexEvents };
+  return { root, definitionPath, occurrencePath, documents, references, workspace };
 }
 
-function acceptedEdit(
-  preview: ReferenceRenamePreview,
-): Extract<ReferenceRenamePreview, { status: "ok" }>["edit"] {
-  assert.equal(preview.status, "ok");
-  if (preview.status !== "ok") {
+/** The edit of the rename of the label, as the commit takes it from the service. */
+async function previewedEdit({ workspace }: ScratchBoundary): Promise<WorkspaceReferenceEdit> {
+  const preview = await workspace.rename.preview(OLD_KEY, NEW_KEY);
+  const edit =
+    preview.status === "ok"
+      ? await workspace.service.invoke("workspace-references", {
+          command: "take-rename",
+          payload: { id: preview.id },
+        })
+      : null;
+  if (edit === null) {
     assert.fail("The representative workspace rename was rejected");
   }
-  return preview.edit;
-}
-
-/**
- * The keys that the reference state, which a window reads at the broadcast
- * 'references', gives for the definitions and the occurrences of each document.
- */
-function servedKeys(
-  references: ReferenceProvider,
-): Record<string, { definitions: string[]; occurrences: string[] }> {
-  const keys: Record<string, { definitions: string[]; occurrences: string[] }> = {};
-  for (const snapshot of references.getSnapshot().snapshots) {
-    keys[snapshot.documentPath] = {
-      definitions: snapshot.definitions.map((definition) => definition.key),
-      occurrences: snapshot.occurrences.map((occurrence) => occurrence.key),
-    };
-  }
-  return keys;
+  return edit;
 }
 
 describe("Workspace reference rename authority application", function () {
@@ -224,12 +168,13 @@ describe("Workspace reference rename authority application", function () {
 
   afterEach(async function () {
     await scratch.references.shutdown();
+    await scratch.workspace.shutdown();
     await scratch.documents.shutdown();
     await rm(scratch.root, { recursive: true, force: true });
   });
 
   it("previews each changed line of each document before anything changes", async function () {
-    const preview = await scratch.references.previewRename(OLD_KEY, NEW_KEY);
+    const preview = await scratch.workspace.rename.preview(OLD_KEY, NEW_KEY);
 
     assert.equal(preview.status, "ok");
     assert.deepEqual(preview.status === "ok" ? preview.documents : [], [
@@ -262,7 +207,7 @@ describe("Workspace reference rename authority application", function () {
   });
 
   it("applies every open touched document in the central authority before reporting success", async function () {
-    const edit = acceptedEdit(await scratch.references.previewRename(OLD_KEY, NEW_KEY));
+    const edit = await previewedEdit(scratch);
 
     const outcome = await scratch.references.commitRename(edit);
 
@@ -280,7 +225,7 @@ describe("Workspace reference rename authority application", function () {
   });
 
   it("makes immediate undo safe only after the open-buffer application is acknowledged", async function () {
-    const edit = acceptedEdit(await scratch.references.previewRename(OLD_KEY, NEW_KEY));
+    const edit = await previewedEdit(scratch);
     const committed = await scratch.references.commitRename(edit);
     assert.equal(committed.status, "applied");
 
@@ -297,30 +242,24 @@ describe("Workspace reference rename authority application", function () {
     );
   });
 
-  it("serves the renamed keys when the commit and the undo announce them (#57)", async function () {
-    // A closed document: the FSAL gave its saved snapshot, and the commit
-    // writes its file. The watcher of this spec reports no write.
+  it("has the new labels of a closed document in the index when the commit and the undo end (#57)", async function () {
     const closedPath = path.join(scratch.root, "Closed.md");
     writeFileSync(closedPath, OCCURRENCE_SOURCE, "utf-8");
-    scratch.indexEvents.emit("fsal-events", [
-      { event: "change", descriptor: descriptorFor(closedPath) },
-    ]);
-    const edit = acceptedEdit(await scratch.references.previewRename(OLD_KEY, NEW_KEY));
+    await scratch.workspace.service.invoke("workspace-index", {
+      command: "files-changed",
+      payload: [closedPath],
+    });
+    // The open documents are unsaved: their files keep the label.
+    const closedNaming = (label: string): boolean =>
+      scratch.workspace.references.documentsNaming([label]).includes(closedPath);
+    const edit = await previewedEdit(scratch);
 
     assert.equal((await scratch.references.commitRename(edit)).status, "applied");
     assert.equal(readFileSync(closedPath, "utf-8"), RENAMED_OCCURRENCE_SOURCE);
-    assert.deepEqual(servedKeys(scratch.references), {
-      [closedPath]: { definitions: [], occurrences: [NEW_KEY] },
-      [scratch.definitionPath]: { definitions: [NEW_KEY], occurrences: [] },
-      [scratch.occurrencePath]: { definitions: [], occurrences: [NEW_KEY] },
-    });
+    assert.deepEqual([closedNaming(OLD_KEY), closedNaming(NEW_KEY)], [false, true]);
 
     assert.equal((await scratch.references.undoRename()).status, "applied");
-    assert.deepEqual(servedKeys(scratch.references), {
-      [closedPath]: { definitions: [], occurrences: [OLD_KEY] },
-      [scratch.definitionPath]: { definitions: [OLD_KEY], occurrences: [] },
-      [scratch.occurrencePath]: { definitions: [], occurrences: [OLD_KEY] },
-    });
+    assert.deepEqual([closedNaming(OLD_KEY), closedNaming(NEW_KEY)], [true, false]);
   });
 
   describe("a rename of open and closed documents (#57)", function () {
@@ -329,12 +268,13 @@ describe("Workspace reference rename authority application", function () {
     let closedPath: string;
     const journalFile = path.join(userData, "workspace-edit-journal.json");
 
-    beforeEach(function () {
+    beforeEach(async function () {
       closedPath = path.join(scratch.root, "Closed.md");
       writeFileSync(closedPath, OCCURRENCE_SOURCE, "utf-8");
-      scratch.indexEvents.emit("fsal-events", [
-        { event: "change", descriptor: descriptorFor(closedPath) },
-      ]);
+      await scratch.workspace.service.invoke("workspace-index", {
+        command: "files-changed",
+        payload: [closedPath],
+      });
     });
 
     afterEach(function () {
@@ -342,7 +282,7 @@ describe("Workspace reference rename authority application", function () {
     });
 
     it("changes nothing when an open document closes before the authority takes the edit", async function () {
-      const edit = acceptedEdit(await scratch.references.previewRename(OLD_KEY, NEW_KEY));
+      const edit = await previewedEdit(scratch);
 
       // The commit reads the open buffers at once and then waits for the
       // file of the closed document; the open document closes in that time.
@@ -361,7 +301,7 @@ describe("Workspace reference rename authority application", function () {
     });
 
     it("gives each open buffer its text again when a closed file cannot be written", async function () {
-      const edit = acceptedEdit(await scratch.references.previewRename(OLD_KEY, NEW_KEY));
+      const edit = await previewedEdit(scratch);
       chmodSync(closedPath, 0o444);
 
       await assert.rejects(scratch.references.commitRename(edit), Error);
@@ -380,7 +320,7 @@ describe("Workspace reference rename authority application", function () {
     });
 
     it("restores no file when an open document closes during the undo, and keeps the undo", async function () {
-      const edit = acceptedEdit(await scratch.references.previewRename(OLD_KEY, NEW_KEY));
+      const edit = await previewedEdit(scratch);
       assert.equal((await scratch.references.commitRename(edit)).status, "applied");
       assert.equal(readFileSync(closedPath, "utf-8"), RENAMED_OCCURRENCE_SOURCE);
 

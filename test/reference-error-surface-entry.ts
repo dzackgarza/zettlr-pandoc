@@ -2,14 +2,10 @@
  * Mounts the recoverable reference-error scene for the Chromium probe
  * (reference-error-surface-probe.mjs). Issue #1, Phase 8 red (workstream 5).
  *
- * The scene: a REAL CodeMirror editor is on screen, and a
- * reference-provider invocation fails (the injected ipc seam rejects —
- * exactly what ipcRenderer.invoke does when the provider handler is missing
- * or throws). The production boundary under test is
- * source/win-main/util/recoverable-reference-errors.ts
- * (invokeReferenceProviderRecoverably), resolved through a webpack context
- * so its absence is a structured, reportable state instead of a bundler
- * crash.
+ * The scene: a REAL CodeMirror editor is on screen, and a request for the
+ * references of the workspace rejects, as it does when the language server
+ * ends. The production boundary under test is
+ * source/common/util/run-recoverably.ts.
  *
  * Contract exercised here (locked red by
  * test/reference-error-surface.spec.ts):
@@ -29,6 +25,7 @@
 
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { type RecoverableOutcome, runRecoverably } from "@common/util/run-recoverably";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 
 interface ToastState {
@@ -37,15 +34,9 @@ interface ToastState {
   dismissLabel: string | null;
 }
 
-interface ErrorSurfaceRunReport {
-  moduleAvailable: boolean;
-  moduleFailure: string | null;
-  outcome: unknown;
-}
-
 declare global {
   interface Window {
-    errorSurfaceProbeRun: () => Promise<ErrorSurfaceRunReport>;
+    errorSurfaceProbeRun: () => Promise<RecoverableOutcome<never>>;
     errorSurfaceProbeToastState: () => ToastState[];
     errorSurfaceProbeDismiss: () => boolean;
     errorSurfaceProbeFocusEditor: () => void;
@@ -53,14 +44,6 @@ declare global {
     errorSurfaceProbeUncaught: () => string[];
   }
 }
-
-// Resolved through a context (not a static import) so the bundle builds and
-// reports structured absence while the boundary does not exist yet.
-const boundaryContext = require.context(
-  "../source/win-main/util/",
-  false,
-  /recoverable-reference-errors\.ts$/,
-);
 
 const uncaught: string[] = [];
 window.addEventListener("error", (event) => {
@@ -93,7 +76,7 @@ Object.defineProperty(window, "ipc", {
 const EDITOR_SEED = "The buffer under the failing index.\n";
 let view: EditorView | null = null;
 
-window.errorSurfaceProbeRun = async (): Promise<ErrorSurfaceRunReport> => {
+window.errorSurfaceProbeRun = async (): Promise<RecoverableOutcome<never>> => {
   // The real editor the user keeps working in while the index misbehaves.
   const host = document.createElement("div");
   host.id = "error-surface-editor";
@@ -103,55 +86,9 @@ window.errorSurfaceProbeRun = async (): Promise<ErrorSurfaceRunReport> => {
     parent: host,
   });
 
-  const boundaryKey = boundaryContext
-    .keys()
-    .find((key) => key.includes("recoverable-reference-errors"));
-  if (boundaryKey === undefined) {
-    return {
-      moduleAvailable: false,
-      moduleFailure:
-        "source/win-main/util/recoverable-reference-errors.ts does not exist yet (issue #1 Phase 8 red)",
-      outcome: null,
-    };
-  }
-
-  const boundaryModule = boundaryContext(boundaryKey) as {
-    invokeReferenceProviderRecoverably?: (
-      ipcInvoke: (
-        channel: string,
-        message: { command: string; payload?: unknown },
-      ) => Promise<unknown>,
-      message: { command: string; payload?: unknown },
-      operationLabel: string,
-    ) => Promise<unknown>;
-  };
-  if (boundaryModule.invokeReferenceProviderRecoverably === undefined) {
-    return {
-      moduleAvailable: false,
-      moduleFailure:
-        "recoverable-reference-errors.ts exists but exports no invokeReferenceProviderRecoverably",
-      outcome: null,
-    };
-  }
-
-  // The injected ipc seam rejects — the real failure shape of
-  // ipcRenderer.invoke when the main-process handler is missing or throws.
-  const rejectingSeam = async (
-    _channel: string,
-    message: { command: string },
-  ): Promise<unknown> => {
-    throw new Error(
-      `No handler registered for 'reference-provider' (probe-forced failure of '${message.command}')`,
-    );
-  };
-
-  const outcome = await boundaryModule.invokeReferenceProviderRecoverably(
-    rejectingSeam,
-    { command: "get-snapshot" },
-    "Loading workspace references",
-  );
-
-  return { moduleAvailable: true, moduleFailure: null, outcome };
+  return await runRecoverably(async () => {
+    throw new Error("The language server ended before it answered");
+  }, "Loading workspace references");
 };
 
 window.errorSurfaceProbeToastState = (): ToastState[] => {

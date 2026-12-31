@@ -18,11 +18,7 @@ import type { ProjectSettings } from "@dts/common/fsal";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
 import type { PreferenceNavigationTarget } from "@dts/common/preferences";
 import type { ApplyProblemFixRequest } from "@dts/common/problems";
-import type {
-  CommitRenameOutcome,
-  IssuedReferenceRenamePreview,
-  UndoRenameOutcome,
-} from "@dts/common/reference-rename";
+import type { CommitRenameOutcome, UndoRenameOutcome } from "@dts/common/reference-rename";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import {
   WORKSPACE_EDIT_PROPOSAL_CHANNEL,
@@ -119,7 +115,7 @@ export type ApplicationIPCContract = {
     response: undefined;
   };
   "commit-reference-rename": {
-    request: { payload: { id: string } };
+    request: { payload: { id: string; edits: EditorEdits } };
     response: CommitRenameOutcome;
   };
   "commit-fix-all": {
@@ -302,10 +298,6 @@ export type ApplicationIPCContract = {
     request: { payload: FixAllRequest & { edits: EditorEdits[] } };
     response: FixAllPlan;
   };
-  "preview-reference-rename": {
-    request: { payload: { oldKey: string; newKey: string; edits: EditorEdits } };
-    response: IssuedReferenceRenamePreview;
-  };
   print: {
     request: { payload: { filePath: string; edits: EditorEdits[] } };
     response: undefined;
@@ -390,7 +382,6 @@ export type ApplicationPayload<K extends ApplicationCommand> =
 const CALLER_SHOWS_FAILURE: ReadonlySet<string> = new Set([
   "fetch-link-preview",
   "file-find-and-return-meta-data",
-  "preview-reference-rename",
   "run-external-linter",
 ]);
 
@@ -609,7 +600,6 @@ export default class CommandProvider extends ProviderContract {
         await this._app.documents.takeWindowEdits(payload.edits);
         return await fixAll.preview(payload);
       },
-      "preview-reference-rename": async (payload) => await renameReference.preview(payload),
       print: async ({ filePath, edits }) => {
         await this._app.documents.takeWindowEdits(edits);
         await print.run("print", filePath);

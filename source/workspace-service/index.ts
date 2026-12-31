@@ -44,6 +44,7 @@ import { MainProcess } from "./main-process";
 import { createProcessQueue } from "./process-queue";
 import { WorkspaceReferences } from "./references";
 import { CitationReadings } from "./references/pandoc-citations";
+import { ReferenceRename } from "./references/reference-rename";
 import { WorkspaceSearch } from "./search";
 import { ServiceConfig } from "./service-config";
 import type { ServiceProvider } from "./service-provider";
@@ -83,9 +84,9 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
 
   const processes = createProcessQueue();
   const index = new WorkspaceIndex(main, config, registry, userData, clearDerivedState);
-  const links = new WorkspaceLinks(index, config, registry);
-  const tags = new WorkspaceTags(main, index, registry, userData);
   const texts = new DocumentTexts();
+  const links = new WorkspaceLinks(index, texts, config, registry);
+  const tags = new WorkspaceTags(main, index, registry, userData);
   const references = new WorkspaceReferences(index, texts, config);
   const dictionaries = new Dictionaries(main, config, registry, userData, home, [
     path.join(userData, "dict"),
@@ -98,6 +99,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     links,
     tags,
     references,
+    rename: new ReferenceRename(index, texts, references, config, registry),
     citations: new CitationReadings(processes),
     dictionaries,
   });

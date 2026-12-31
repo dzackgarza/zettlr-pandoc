@@ -106,10 +106,6 @@ describe("Recent files", function () {
       },
       recentDocs,
       workspaceService: workspaceServiceDouble(),
-      references: {
-        reportAuthorityBuffer: (_filePath: string) => {},
-        dropAuthorityBuffer: (_filePath: string) => {},
-      },
     };
 
     provider = new DocumentManager(appSeam as unknown as AppServiceContainer);

@@ -16,10 +16,16 @@
 import { Facet } from "@codemirror/state";
 import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
 
-/** The requests that the extensions of an editor make at a place of its text. */
+/** The requests that the extensions of an editor make about its text. */
 export type EditorRequests = Pick<
   LanguageDocument,
-  "completions" | "resolveCompletion" | "referenceDefinition"
+  | "completions"
+  | "diagnostics"
+  | "headings"
+  | "referenceDefinition"
+  | "resolveCompletion"
+  | "statistics"
+  | "tableOfContents"
 >;
 
 type LanguageDocumentGetter = () => EditorRequests | null;

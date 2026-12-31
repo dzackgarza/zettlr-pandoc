@@ -158,15 +158,12 @@ export class AppServiceContainer {
       this._documentManager,
       app.getPath("userData"),
     );
-    // The references provider reads live buffers through the document
-    // authority (issue #53), so it is constructed right after it; the
-    // manager reaches back through the container's references getter at
-    // runtime only, never during construction.
+    // The references provider edits the open documents, so it is constructed
+    // after the document manager.
     this._referenceProvider = new ReferenceProvider(
       this._logProvider,
       this._workspaceService,
       this._documentManager,
-      () => this._configProvider.get().references.authorityReportDebounceMs,
       app.getPath("userData"),
     );
     this._windowProvider = new WindowProvider(

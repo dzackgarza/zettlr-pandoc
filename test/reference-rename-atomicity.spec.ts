@@ -7,29 +7,17 @@
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     Locks the ReferenceProvider rename protocol against a
- *                  SCRATCH COPY of the reference-workspace fixture on disk —
- *                  the committed fixture is never mutated. The rename
- *                  protocol is driven through the PRODUCTION command surface
- *                  (review B7): the 'application' channel's RenameReference
- *                  command ('preview-/commit-/undo-reference-rename')
- *                  delegating to the real provider — the same chain
- *                  MainEditor.vue invokes. Live-buffer plays stay on the
- *                  real 'reference-provider' ipcMain handler (their own
- *                  production path). The provider is constructed exactly
- *                  like production (LogProvider + injected FSAL seam) and
- *                  fed real FSAL event payloads whose snapshots come from
- *                  the real extractor.
+ * Description:     The commit and the undo of a rename on a scratch copy of
+ *                  the reference-workspace fixture. The workspace service
+ *                  over the real index previews the rename and keeps its
+ *                  edit, and the commands 'commit-reference-rename' and
+ *                  'undo-reference-rename' apply it, as in the application.
  *
- *                  BOUNDARY SPLIT (stated per the red-proof contract): the
- *                  main-process provider owns hash-fencing and CLOSED-FILE
- *                  atomic disk writes. Open buffers remain unsaved, but the
- *                  DOCUMENT AUTHORITY applies their transactions and records
- *                  collab updates for every renderer pane before it
- *                  acknowledges success (issue #53). This spec exercises
- *                  that authority seam through a real mutable buffer map —
- *                  the provider's open-set partition, hash fences, live
- *                  overlay, commit, and undo all read it.
+ *                  The main process checks the hash of each document and
+ *                  writes the closed files. The document authority changes
+ *                  the open documents, which stay unsaved, and acknowledges
+ *                  each of them before the rename is applied (issue #53).
+ *                  The authority of this spec is a map of buffers.
  *
  * END HEADER
  */
@@ -37,16 +25,8 @@
 // The harness must load before any provider module: LogProvider imports
 // 'electron' at module scope.
 import "./headless-electron-harness.cjs";
-import type {
-  CommitRenameOutcome,
-  IssuedReferenceRenamePreview,
-  UndoRenameOutcome,
-} from "@dts/common/reference-rename";
-import {
-  extractReferences,
-  hashDocumentSource,
-} from "@dzack/pandoc-editor/references/extract-references";
-import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
+import type { CommitRenameOutcome } from "@dts/common/reference-rename";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
 import type {
   WorkspaceReferenceEdit,
   WorkspaceTextEdit,
@@ -56,13 +36,11 @@ import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 
 import { cp, mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import type { AppServiceContainer } from "source/app/app-service-container";
 import RenameReference from "source/app/service-providers/commands/rename-reference";
 import LogProvider from "source/app/service-providers/log";
 import ReferenceProvider from "source/app/service-providers/references";
-import type { MDFileDescriptor } from "source/types/common/fsal";
+import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
-import { invokeMain } from "./main-ipc";
 import { workspaceServiceDouble } from "./workspace-service-double";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
@@ -77,36 +55,6 @@ const RELATIVE_FILES = [
 const OLD_KEY = "thm:torelli";
 const NEW_KEY = "thm:torelli-enriques";
 
-/** Builds the real markdown descriptor FSAL would emit for a scratch file. */
-function makeDescriptor(documentPath: string): MDFileDescriptor {
-  const content = readFileSync(documentPath, "utf-8");
-  return {
-    dir: path.dirname(documentPath),
-    path: documentPath,
-    name: path.basename(documentPath),
-    ext: path.extname(documentPath),
-    size: content.length,
-    id: "",
-    tags: [],
-    links: [],
-    fileLinks: [],
-    citekeys: [],
-    bom: "",
-    type: "file",
-    wordCount: 0,
-    charCount: 0,
-    modtime: 0,
-    creationtime: 0,
-    linefeed: "\n",
-    firstHeading: null,
-    firstSentence: null,
-    yamlTitle: undefined,
-    aliases: [],
-    frontmatter: null,
-    references: extractReferences(documentPath, content),
-  };
-}
-
 /** Renderer/disk application oracle (descending by range start). */
 function applyEdits(source: string, edits: WorkspaceTextEdit[]): string {
   const ordered = [...edits].sort((a, b) => b.range.from - a.range.from);
@@ -117,20 +65,26 @@ function applyEdits(source: string, edits: WorkspaceTextEdit[]): string {
   return result;
 }
 
-/** Narrows an accepted preview, failing loudly (red) on rejection. */
-function editOf(preview: IssuedReferenceRenamePreview, label: string): WorkspaceReferenceEdit {
-  assert.equal(
-    preview.status,
-    "ok",
-    `${label}: the preview must be accepted, got ${JSON.stringify(preview)}`,
-  );
-  return (preview as Extract<IssuedReferenceRenamePreview, { status: "ok" }>).edit;
+/** The id of a preview of the rename, and the edit that the service keeps under it. */
+async function previewedRename({
+  workspace,
+}: Pick<ScratchWorkspace, "workspace">): Promise<{ id: string; edit: WorkspaceReferenceEdit }> {
+  const previewId = async (): Promise<string> => {
+    const preview = await workspace.rename.preview(OLD_KEY, NEW_KEY);
+    assert.equal(preview.status, "ok", `the preview is refused: ${JSON.stringify(preview)}`);
+    return (preview as Extract<typeof preview, { status: "ok" }>).id;
+  };
+  // The service gives an edit once, so the edit is that of an equal preview.
+  const edit = await workspace.service.invoke("workspace-references", {
+    command: "take-rename",
+    payload: { id: await previewId() },
+  });
+  assert.ok(edit !== null);
+  return { id: await previewId(), edit };
 }
 
-/** The id under which the command keeps an accepted preview. */
-function idOf(preview: IssuedReferenceRenamePreview): string {
-  return (preview as Extract<IssuedReferenceRenamePreview, { status: "ok" }>).id;
-}
+/** The editors of this workspace hold no edit that the authority does not have. */
+const NO_EDITS = { filePath: "", version: 0, updates: [] };
 
 /**
  * How the document authority fails the NEXT application it is asked for. The
@@ -147,9 +101,10 @@ function idOf(preview: IssuedReferenceRenamePreview): string {
  */
 type AuthorityFault = "none" | "throw" | "unacknowledged" | "divergent" | "journal-locked";
 
-/** One scratch workspace: fixture copy, provider, FSAL seam, live Halphen buffer. */
+/** One scratch workspace: fixture copy, workspace service, provider, live Halphen buffer. */
 interface ScratchWorkspace {
   root: string;
+  workspace: BootedWorkspace;
   provider: ReferenceProvider;
   /** The real 'application'-channel command chain over this provider (B7) */
   command: RenameReference;
@@ -163,8 +118,6 @@ interface ScratchWorkspace {
    * open markdown buffer with exactly this text.
    */
   authorityBuffers: Map<string, string>;
-  /** Fires every pending debounced authority extraction (injected scheduler). */
-  fireScheduled: () => void;
   paths: {
     theorems: string;
     halphen: string;
@@ -205,13 +158,12 @@ async function setUpScratchWorkspace(
     originals.set(absolute, readFileSync(absolute, "utf-8"));
   }
 
-  const seam = workspaceServiceDouble();
+  const workspace = await bootFsal(root);
   const authorityBuffers = new Map<string, string>();
   const authorityFault: { next: AuthorityFault } = { next: "none" };
-  const scheduled: Array<{ callback: () => void; cancelled: boolean }> = [];
   const provider = new ReferenceProvider(
     new LogProvider(),
-    seam,
+    workspace.service,
     {
       readMarkdownBufferContent: (filePath: string) => authorityBuffers.get(filePath),
       applyWorkspaceTextEdits: async (edits: WorkspaceTextEdit[]) => {
@@ -253,60 +205,33 @@ async function setUpScratchWorkspace(
       // The buffers of this authority have no review and no annotations.
       restoreStoredWorkingText: async () => false,
     },
-    () => 500,
     journalDirectory,
-    {
-      schedule: (callback: () => void, _delayMs: number) => {
-        const task = { callback, cancelled: false };
-        scheduled.push(task);
-        return {
-          cancel: () => {
-            task.cancelled = true;
-          },
-        };
-      },
-    },
   );
-  const fireScheduled = (): void => {
-    for (const task of scheduled.splice(0)) {
-      if (!task.cancelled) {
-        task.callback();
-      }
-    }
-  };
   await provider.boot();
-  seam.emit(
-    "fsal-events",
-    [...originals.keys()].map((absolute) => ({
-      event: "change",
-      descriptor: makeDescriptor(absolute),
-    })),
-  );
 
   // The REAL command object CommandProvider dispatches 'application'-channel
   // rename events to, bound to this provider at the exact injection point
   // (this._app.references) — the renderer-reachable production route.
   const command = new RenameReference({
     references: provider,
+    workspaceService: workspace.service,
     // The editors of this workspace hold no unconfirmed edit.
     documents: { takeEditorEdits: async () => {} },
   });
 
   // Halphen_Surfaces.md is OPEN in the document authority (content identical
-  // to disk), and the authority reported the load (issue #53). The commit
-  // must route Halphen through the authority, never through a disk write.
+  // to disk). The commit must route Halphen through the authority, never
+  // through a disk write.
   authorityBuffers.set(paths.halphen, originalText(originals, paths.halphen));
-  provider.reportAuthorityBuffer(paths.halphen);
-  fireScheduled();
 
   return {
     root,
+    workspace,
     provider,
     command,
     journalFile: path.join(journalDirectory, "workspace-edit-journal.json"),
     authorityFault,
     authorityBuffers,
-    fireScheduled,
     paths,
     originals,
   };
@@ -337,17 +262,13 @@ describe("Workspace rename commit protocol", function () {
     });
 
     after(async function () {
+      await scratch.workspace.shutdown();
       await scratch.provider.shutdown();
       await rm(scratch.root, { recursive: true, force: true });
     });
 
-    it("preview-reference-rename over the merged workspace computes the complete four-document edit", async function () {
-      const preview = await scratch.command.preview({
-        oldKey: OLD_KEY,
-        newKey: NEW_KEY,
-        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
-      });
-      const edit = editOf(preview, "command preview-reference-rename");
+    it("a preview over the workspace computes the complete four-document edit", async function () {
+      const { id, edit } = await previewedRename(scratch);
 
       const touched = [...new Set(edit.edits.map((e) => e.documentPath))].sort();
       assert.deepEqual(
@@ -381,16 +302,10 @@ describe("Workspace rename commit protocol", function () {
     });
 
     it("commit-reference-rename aborts atomically with a structured conflict when a closed file changed on disk", async function () {
-      const preview = await scratch.command.preview({
-        oldKey: OLD_KEY,
-        newKey: NEW_KEY,
-        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
-      });
-      const edit = editOf(preview, "conflict-path preview");
+      const { id, edit } = await previewedRename(scratch);
 
       // Concurrent interference: ONE closed file changes on disk after the
-      // preview, with NO FSAL event — the provider's index still holds the
-      // stale snapshot, so the commit must RE-READ THE DISK to notice.
+      // preview, so the commit must read the disk to notice.
       const mutated =
         originalText(scratch.originals, scratch.paths.standalone) + "\nAppended concurrent edit.\n";
       writeFileSync(scratch.paths.standalone, mutated, "utf-8");
@@ -398,9 +313,7 @@ describe("Workspace rename commit protocol", function () {
       const expectedBytes = new Map(scratch.originals);
       expectedBytes.set(scratch.paths.standalone, mutated);
 
-      const outcome = await scratch.command.commit({
-        id: idOf(preview),
-      });
+      const outcome = await scratch.command.commit({ id, edits: NO_EDITS });
       assert.equal(
         outcome.status,
         "conflict",
@@ -436,14 +349,10 @@ describe("Workspace rename commit protocol", function () {
         "Standalone_Notes.md",
       ]);
 
-      // The live overlay is untouched: Halphen still serves the authority's
-      // load-time content, and no transaction reached any buffer.
-      const state = await invokeMain("reference-provider", { command: "get-snapshot" });
-      const halphen = state.snapshots.find((s) => s.documentPath === scratch.paths.halphen);
       assert.equal(
-        halphen?.sourceHash,
-        hashDocumentSource(originalText(scratch.originals, scratch.paths.halphen)),
-        "a conflicted commit must leave the open buffer overlay untouched",
+        scratch.authorityBuffers.get(scratch.paths.halphen),
+        originalText(scratch.originals, scratch.paths.halphen),
+        "a conflicted commit must leave the open buffer untouched",
       );
     });
   });
@@ -456,22 +365,18 @@ describe("Workspace rename commit protocol", function () {
     });
 
     after(async function () {
+      await scratch.workspace.shutdown();
       await scratch.provider.shutdown();
       await rm(scratch.root, { recursive: true, force: true });
     });
 
     it("commits no rename under an id that no preview gave", async function () {
-      const preview = await scratch.command.preview({
-        oldKey: OLD_KEY,
-        newKey: NEW_KEY,
-        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
-      });
-      editOf(preview, "preview of the forged commit");
+      const { id } = await previewedRename(scratch);
 
       // The window commits a rename by the id of a preview; an id that the
       // command did not give names no edit that the author saw.
       await assert.rejects(
-        async () => await scratch.command.commit({ id: `${preview.status}-forged` }),
+        async () => await scratch.command.commit({ id: `${id}-forged`, edits: NO_EDITS }),
       );
       assertWorkspaceBytes(scratch, scratch.originals, "after the refused commit");
     });
@@ -487,21 +392,16 @@ describe("Workspace rename commit protocol", function () {
     });
 
     after(async function () {
+      await scratch.workspace.shutdown();
       await scratch.provider.shutdown();
       await rm(scratch.root, { recursive: true, force: true });
     });
 
     it("commit-reference-rename writes closed files atomically and acknowledges open authority buffers", async function () {
-      const preview = await scratch.command.preview({
-        oldKey: OLD_KEY,
-        newKey: NEW_KEY,
-        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
-      });
-      previewedEdit = editOf(preview, "applied-path preview");
+      const { id, edit } = await previewedRename(scratch);
+      previewedEdit = edit;
 
-      const outcome = await scratch.command.commit({
-        id: idOf(preview),
-      });
+      const outcome = await scratch.command.commit({ id, edits: NO_EDITS });
       assert.equal(
         outcome.status,
         "applied",
@@ -565,9 +465,6 @@ describe("Workspace rename commit protocol", function () {
         "ProjectB",
         "Standalone_Notes.md",
       ]);
-
-      scratch.provider.reportAuthorityBuffer(scratch.paths.halphen);
-      scratch.fireScheduled();
     });
 
     it("undo-reference-rename is hash-fenced, restores every byte, and is one-shot", async function () {
@@ -649,9 +546,6 @@ describe("Workspace rename commit protocol", function () {
         scratch.originals.get(scratch.paths.halphen),
         "the inverse authority transaction must restore the open buffer byte-exactly",
       );
-      scratch.provider.reportAuthorityBuffer(scratch.paths.halphen);
-      scratch.fireScheduled();
-
       // One-shot: the applied undo consumed the record.
       const exhausted = await scratch.command.undo();
       assert.deepEqual(
@@ -672,17 +566,13 @@ describe("Workspace edit transaction rollback and recovery", function () {
     });
 
     after(async function () {
+      await scratch.workspace.shutdown();
       await scratch.provider.shutdown();
       await rm(scratch.root, { recursive: true, force: true });
     });
 
     it("restores every installed file and every mutated buffer, and leaves no journal", async function () {
-      const preview = await scratch.command.preview({
-        oldKey: OLD_KEY,
-        newKey: NEW_KEY,
-        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
-      });
-      const edit = editOf(preview, "rollback-path preview");
+      const { id, edit } = await previewedRename(scratch);
 
       // The transaction installs closed files in the order the edit fences
       // them, so this is what makes ProjectB a LATER installation. Asserted,
@@ -702,7 +592,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
       chmodSync(scratch.paths.otherPaper, 0o444);
 
       await assert.rejects(
-        async () => await scratch.command.commit({ id: idOf(preview) }),
+        async () => await scratch.command.commit({ id, edits: NO_EDITS }),
         "an installation that cannot be performed must fail loudly",
       );
 
@@ -740,24 +630,18 @@ describe("Workspace edit transaction rollback and recovery", function () {
 
     after(async function () {
       chmodSync(path.join(scratch.root, "ProjectB"), 0o755);
+      await scratch.workspace.shutdown();
       await scratch.provider.shutdown();
       await rm(scratch.root, { recursive: true, force: true });
     });
 
     it("takes the edit in place, as a save of the file does", async function () {
-      const preview = await scratch.command.preview({
-        oldKey: OLD_KEY,
-        newKey: NEW_KEY,
-        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
-      });
-      const edit = editOf(preview, "read-only folder preview");
+      const { id, edit } = await previewedRename(scratch);
       // The author may write the file but not create a file beside it, so
       // no temporary file can take its place (§16).
       chmodSync(path.join(scratch.root, "ProjectB"), 0o555);
 
-      const outcome = await scratch.command.commit({
-        id: idOf(preview),
-      });
+      const outcome = await scratch.command.commit({ id, edits: NO_EDITS });
 
       assert.equal(outcome.status, "applied", `the commit applies, got ${JSON.stringify(outcome)}`);
       const expected = new Map(scratch.originals);
@@ -791,21 +675,17 @@ describe("Workspace edit transaction rollback and recovery", function () {
     });
 
     after(async function () {
+      await scratch.workspace.shutdown();
       await scratch.provider.shutdown();
       await rm(scratch.root, { recursive: true, force: true });
     });
 
     it("leaves every closed file untouched when the authority cannot apply the open buffers", async function () {
-      const preview = await scratch.command.preview({
-        oldKey: OLD_KEY,
-        newKey: NEW_KEY,
-        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
-      });
-      const edit = editOf(preview, "authority-failure preview");
+      const { id, edit } = await previewedRename(scratch);
 
       scratch.authorityFault.next = "throw";
       await assert.rejects(
-        async () => await scratch.command.commit({ id: idOf(preview) }),
+        async () => await scratch.command.commit({ id, edits: NO_EDITS }),
         "an open-buffer application the authority refuses must fail loudly",
       );
 
@@ -838,6 +718,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
 
     after(async function () {
       for (const scratch of workspaces) {
+        await scratch.workspace.shutdown();
         await scratch.provider.shutdown();
         await rm(scratch.root, { recursive: true, force: true });
       }
@@ -863,16 +744,11 @@ describe("Workspace edit transaction rollback and recovery", function () {
         const scratch = await setUpScratchWorkspace();
         workspaces.push(scratch);
 
-        const preview = await scratch.command.preview({
-          oldKey: OLD_KEY,
-          newKey: NEW_KEY,
-          edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
-        });
-        const edit = editOf(preview, `${fault} preview`);
+        const { id, edit } = await previewedRename(scratch);
 
         scratch.authorityFault.next = fault;
         await assert.rejects(
-          async () => await scratch.command.commit({ id: idOf(preview) }),
+          async () => await scratch.command.commit({ id, edits: NO_EDITS }),
           `${fault}: an unverified open-buffer application must not be reported as applied`,
         );
 
@@ -905,18 +781,14 @@ describe("Workspace edit transaction rollback and recovery", function () {
 
     after(async function () {
       chmodSync(journalDirectory, 0o755);
+      await scratch.workspace.shutdown();
       await scratch.provider.shutdown();
       await rm(scratch.root, { recursive: true, force: true });
       await rm(journalDirectory, { recursive: true, force: true });
     });
 
     it("mutates nothing when the journal cannot be written", async function () {
-      const preview = await scratch.command.preview({
-        oldKey: OLD_KEY,
-        newKey: NEW_KEY,
-        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
-      });
-      const edit = editOf(preview, "journal-failure preview");
+      const { id, edit } = await previewedRename(scratch);
 
       // The journal is the only thing standing between a crash mid-install
       // and an unrecoverable workspace. A transaction that mutates before it
@@ -925,7 +797,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
       chmodSync(journalDirectory, 0o555);
 
       await assert.rejects(
-        async () => await scratch.command.commit({ id: idOf(preview) }),
+        async () => await scratch.command.commit({ id, edits: NO_EDITS }),
         "a transaction that cannot journal must fail loudly",
       );
 
@@ -958,23 +830,20 @@ describe("Workspace edit transaction rollback and recovery", function () {
       if (recovering !== undefined) {
         await recovering.shutdown();
       }
+      await scratch.workspace.shutdown();
       await scratch.provider.shutdown();
       await rm(scratch.root, { recursive: true, force: true });
       await rm(journalDirectory, { recursive: true, force: true });
     });
 
     it("leaves no edit that the next start undoes, and keeps the later text of the author", async function () {
-      const preview = await scratch.command.preview({
-        oldKey: OLD_KEY,
-        newKey: NEW_KEY,
-        edits: { filePath: scratch.paths.halphen, version: 0, updates: [] },
-      });
+      const { id } = await previewedRename(scratch);
 
       // The journal is written; then its folder refuses each write, so the
       // journal stays on disk after the files of the edit are installed.
       scratch.authorityFault.next = "journal-locked";
       await assert.rejects(
-        async () => await scratch.command.commit({ id: idOf(preview) }),
+        async () => await scratch.command.commit({ id, edits: NO_EDITS }),
         "a transaction that cannot finish its journal must fail loudly",
       );
 
@@ -1000,14 +869,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
           applyWorkspaceTextEdits: async () => [],
           restoreStoredWorkingText: async () => false,
         },
-        () => 500,
         journalDirectory,
-        {
-          schedule: (callback: () => void) => {
-            callback();
-            return { cancel: () => {} };
-          },
-        },
       );
       await recovering.boot();
 
@@ -1059,14 +921,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
           applyWorkspaceTextEdits: async () => [],
           restoreStoredWorkingText: async () => false,
         },
-        () => 500,
         userData,
-        {
-          schedule: (callback: () => void) => {
-            callback();
-            return { cancel: () => {} };
-          },
-        },
       );
       await provider.boot();
 

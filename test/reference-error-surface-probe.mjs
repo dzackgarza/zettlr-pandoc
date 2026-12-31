@@ -1,12 +1,10 @@
 // Drives the recoverable reference-error scene in Chromium, modeled on
 // reference-create-label-probe.mjs. Loads the webpack bundle produced by
-// visual-build.cjs, forces a rejecting reference-provider invocation through
-// the production error boundary, records the toast surface before and after
+// visual-build.cjs, forces a rejecting request through the production error
+// boundary, records the toast surface before and after
 // a dismissal click, then types REAL keyboard input into the CodeMirror
 // editor to prove it stayed interactive. Screenshots every state and prints
-// one JSON result line the spec asserts on. While the boundary only logs
-// (the Phase 8 red), the toast list stays empty and the spec fails on
-// assertions, not on a crash.
+// one JSON result line the spec asserts on.
 
 import path from "node:path";
 import { openScene, outputDirectory } from "./visual/scene.mjs";
@@ -37,7 +35,7 @@ if (readiness !== "function") {
   );
 }
 
-const runReport = await view.page.evaluate(() => window.errorSurfaceProbeRun());
+const outcome = await view.page.evaluate(() => window.errorSurfaceProbeRun());
 
 const toastsAfterFailure = await view.page.evaluate(() => window.errorSurfaceProbeToastState());
 const screenshots = ["error-surface-after-failure.png"];
@@ -62,9 +60,7 @@ screenshots.push("error-surface-typing-after-dismiss.png");
 
 process.stdout.write(
   `${JSON.stringify({
-    moduleAvailable: runReport.moduleAvailable === true,
-    moduleFailure: runReport.moduleFailure ?? null,
-    outcome: runReport.outcome ?? null,
+    outcome,
     toastsAfterFailure,
     dismissPerformed,
     toastsAfterDismiss,

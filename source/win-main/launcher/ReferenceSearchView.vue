@@ -56,28 +56,31 @@
             <span class="key">{{ occurrence.clusterRaw }}</span>
             <span class="path">{{ occurrence.documentPath }}</span>
           </LauncherRow>
-          <ComboboxEmpty class="launcher-empty">
+          <ComboboxEmpty
+            v-if="citingLocationsAnswered"
+            class="launcher-empty"
+          >
             {{ trans('No uses of this reference were found') }}
           </ComboboxEmpty>
         </template>
         <template v-else>
           <LauncherRow
-            v-for="definition in matches"
+            v-for="{ definition, projectStatus } in markedMatches"
             :key="rowKey(definition)"
             :value="rowKey(definition)"
             v-bind:label="definition.key"
             class="reference-row"
             v-bind:data-reference-key="definition.key"
             v-bind:data-reference-path="definition.documentPath"
-            v-bind:data-project-status="projectMarkerOf(definition)?.status"
+            v-bind:data-project-status="projectStatus"
             v-on:run="emitJump(definition)"
           >
             <span class="type-title">
               {{ typeAndTitle(definition) }}
               <span
-                v-if="projectMarkerOf(definition) !== null"
+                v-if="projectStatus !== undefined"
                 class="project-marker"
-              >{{ projectMarkerOf(definition)?.display }}</span>
+              >{{ projectStatusDisplayName(projectStatus) }}</span>
             </span>
             <span class="key">{{ definition.key }}</span>
             <span class="path">{{ definition.documentPath }}</span>
@@ -120,8 +123,8 @@
  *
  * Description:     The workspace reference search as one view of the
  *                  command launcher (issue #1 Phase 3b; contract locked by
- *                  test/reference-search-overlay.spec.ts). Receives the full
- *                  workspace definition list, ranks it with
+ *                  test/reference-search-overlay.spec.ts). Receives each
+ *                  definition of the workspaces, ranks them with
  *                  searchWorkspaceDefinitions() as the user types, and emits
  *                  a 'jump' intent ({ key, documentPath, range }) for the
  *                  selected definition on Enter or click.
@@ -132,8 +135,8 @@
  *                  which opens the launcher on this view with initialRequest
  *                  set. The view then opens in 'citing-locations' mode (the
  *                  root carries data-search-mode), pre-populates the query
- *                  with the key, and lists that key's workspace OCCURRENCES
- *                  in document order, where Enter/click emits the jump
+ *                  with the key, and asks for that key's workspace
+ *                  OCCURRENCES in document order, where Enter/click emits the jump
  *                  intent for the occurrence's own range, never the
  *                  definition's.
  *
@@ -146,19 +149,16 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import type { ListedDefinition } from "@common/language-server/document-references";
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
 import { renderReferencePreview } from "@common/modules/markdown-editor/util/reference-preview";
 import {
   isCurrentProjectDefinition,
   searchWorkspaceDefinitions,
-  type WorkspaceSearchContext,
 } from "@common/modules/markdown-editor/util/reference-search";
+import { runRecoverably } from "@common/util/run-recoverably";
+import { projectStatusDisplayName } from "@dzack/pandoc-editor/references/project-reference-status";
 import {
-  computeProjectReferenceStatus,
-  projectStatusDisplayName,
-} from "@dzack/pandoc-editor/references/project-reference-status";
-import {
-  type ProjectRootSpec,
   type ReferenceDefinition,
   type ReferenceOccurrence,
   referenceFamilyDisplayName,
@@ -179,22 +179,16 @@ import LauncherRow from "./LauncherRow.vue";
 
 const props = withDefaults(
   defineProps<{
-    definitions: ReferenceDefinition[];
-    /** The merged workspace occurrence list feeding the reverse lookup */
-    occurrences?: ReferenceOccurrence[];
+    /** Each definition of the workspaces. The reverse lookup needs none. */
+    definitions: ListedDefinition[];
+    /** Asks for the references to a key, in document order. */
+    occurrencesOf: (key: string) => Promise<ReferenceOccurrence[]>;
     /** The relayed request: null keeps the plain definition search */
     initialRequest?: ReferenceSearchRequest;
-    /** Every visible Project root (review A3: current-Project-first ranking) */
-    projectRoots?: ProjectRootSpec[];
-    /** The document the search was invoked from (review A3) */
-    activeDocumentPath?: string;
     browse?: boolean;
   }>(),
   {
-    occurrences: () => [],
     initialRequest: null,
-    projectRoots: () => [],
-    activeDocumentPath: undefined,
     browse: false,
   },
 );
@@ -219,13 +213,6 @@ function rowKey(definition: ReferenceDefinition): string {
   return `${definition.documentPath}:${definition.key}:${definition.range.from}`;
 }
 
-/** The US-16 ranking context, when the host names the invoking document. */
-const searchContext = computed<WorkspaceSearchContext | undefined>(() => {
-  return props.activeDocumentPath === undefined
-    ? undefined
-    : { activeDocumentPath: props.activeDocumentPath, projectRoots: props.projectRoots };
-});
-
 /** A keyed request opens the reverse lookup; null keeps definition search. */
 const mode = computed<"browse" | "definitions" | "citing-locations">(() => {
   if (props.browse) {
@@ -244,23 +231,33 @@ const breadcrumbLabel = computed(() =>
 
 const query = ref<string>(props.initialRequest?.key ?? "");
 
-const matches = computed<ReferenceDefinition[]>(() => {
+const matches = computed<ListedDefinition[]>(() => {
   return searchWorkspaceDefinitions(
     props.definitions,
     query.value,
-    searchContext.value,
     props.browse
-      ? (definition) =>
+      ? ({ definition }) =>
           `${referenceFamilyDisplayName(definition.family)} ${definition.title ?? ""} ${definition.key} ${definition.previewSource}`
-      : (definition) => definition.key,
+      : ({ definition }) => definition.key,
   );
 });
 
+/**
+ * The matches with the Project status that their row shows (review A3,
+ * US-16): a definition of the current Project shows none.
+ */
+const markedMatches = computed(() =>
+  matches.value.map((listed) => ({
+    definition: listed.definition,
+    projectStatus: isCurrentProjectDefinition(listed) ? undefined : listed.projectStatus,
+  })),
+);
+
 const activeDefinition = computed(() => {
   const highlighted = matches.value.find(
-    (definition) => rowKey(definition) === highlightedKey.value,
+    ({ definition }) => rowKey(definition) === highlightedKey.value,
   );
-  return highlighted === undefined ? (matches.value[0] ?? null) : highlighted;
+  return (highlighted ?? matches.value.at(0))?.definition ?? null;
 });
 
 watch(
@@ -278,38 +275,29 @@ watch(
   { immediate: true },
 );
 
-/**
- * The Project marker of a result row (review A3, US-16): current-Project
- * definitions stay unmarked; every other definition is marked with its
- * computed Project status. Null without a ranking context.
- *
- * @param   {ReferenceDefinition}  definition  The row's definition
- *
- * @return  {{ status: string, display: string }|null}  The marker, if any
- */
-function projectMarkerOf(
-  definition: ReferenceDefinition,
-): { status: string; display: string } | null {
-  const context = searchContext.value;
-  if (context === undefined || isCurrentProjectDefinition(definition, context)) {
-    return null;
-  }
+/** The references to the queried key, in document order. */
+const citingLocations = ref<ReferenceOccurrence[]>([]);
+/** Whether `citingLocations` answers the present query. */
+const citingLocationsAnswered = ref(false);
 
-  const status = computeProjectReferenceStatus(
-    definition.documentPath,
-    context.activeDocumentPath,
-    context.projectRoots,
-  );
-  return { status, display: projectStatusDisplayName(status) };
-}
-
-/**
- * The workspace citing locations of the queried key, in workspace document
- * order (the merged occurrence list's own order): filtering never reorders.
- */
-const citingLocations = computed<ReferenceOccurrence[]>(() => {
-  return props.occurrences.filter((occurrence) => occurrence.key === query.value);
-});
+watch(
+  query,
+  async (key) => {
+    if (mode.value !== "citing-locations") {
+      return;
+    }
+    citingLocationsAnswered.value = false;
+    const outcome = await runRecoverably(
+      async () => await props.occurrencesOf(key),
+      trans("Loading workspace references"),
+    );
+    if (outcome.status === "ok" && key === query.value) {
+      citingLocations.value = outcome.value;
+      citingLocationsAnswered.value = true;
+    }
+  },
+  { immediate: true },
+);
 
 /**
  * Restarts the selection at the top match. reka-ui's listbox clears its

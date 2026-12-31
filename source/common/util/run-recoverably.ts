@@ -18,11 +18,7 @@
  *
  *                  This module lives in common/ so the markdown-editor
  *                  modules (reference navigation, the @-completion append
- *                  continuation) can route through
- *                  it; the window-level
- *                  win-main/util/recoverable-reference-errors.ts boundary
- *                  delegates here, keeping one implementation of the
- *                  surfacing semantics.
+ *                  continuation) can route through it too.
  *
  * END HEADER
  */

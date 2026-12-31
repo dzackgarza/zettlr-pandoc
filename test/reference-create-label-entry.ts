@@ -18,9 +18,8 @@
  *                                      the dialog never lets it change),
  *     proposedSlug: string           — the editable initial slug proposal,
  *     existingKeys: string[]         — every workspace definition key (the
- *                                      production host fetches these over
- *                                      the reference-provider 'get-snapshot'
- *                                      ipc command; the probe supplies the
+ *                                      production host asks the language
+ *                                      server for these; the probe supplies the
  *                                      same data extracted with the real
  *                                      extractor at the same seam)
  *   }

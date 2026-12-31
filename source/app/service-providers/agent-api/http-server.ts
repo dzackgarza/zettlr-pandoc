@@ -52,7 +52,6 @@ import type {
 import type { DirectoryListing } from "@dts/common/fsal";
 import type { ServiceResponse } from "@dts/workspace-service/contract";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
-import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import type { AnnotationMessage as DomainAnnotationMessage } from "@dzack/pandoc-editor/types/annotation-domain";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -399,7 +398,6 @@ export interface AgentApiHost {
       };
     };
   };
-  references?: { getSnapshot(): WorkspaceReferenceState };
   workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
   search: Pick<SearchProvider, "searchWorkspace">;
   fsal?: Pick<FSAL, "getAnyDirectoryDescriptor">;

@@ -22,8 +22,8 @@
  * END HEADER
  */
 
+import type { ListedDefinition } from "@common/language-server/document-references";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { type ReferenceDefinition } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
@@ -39,16 +39,18 @@ const WORKSPACE_FILES = [
 ];
 
 /** Every definition of the fixture workspace, in workspace-feed order. */
-function workspaceDefinitions(): ReferenceDefinition[] {
+function workspaceDefinitions(): ListedDefinition[] {
   return WORKSPACE_FILES.flatMap((relativePath) => {
     const documentPath = path.join(FIXTURE_ROOT, relativePath);
-    return extractReferences(documentPath, readFileSync(documentPath, "utf-8")).definitions;
+    return extractReferences(documentPath, readFileSync(documentPath, "utf-8")).definitions.map(
+      (definition) => ({ definition }),
+    );
   });
 }
 
 /** A stable identity for one definition (duplicates keep both documents). */
-function identities(definitions: ReferenceDefinition[]): string[] {
-  return definitions.map((definition) => `${definition.documentPath}::${definition.key}`);
+function identities(definitions: ListedDefinition[]): string[] {
+  return definitions.map(({ definition }) => `${definition.documentPath}::${definition.key}`);
 }
 
 describe("Mod-P workspace definition search ranks with fzf (issue #1 Phase 3)", function () {
@@ -69,7 +71,9 @@ describe("Mod-P workspace definition search ranks with fzf (issue #1 Phase 3)", 
   });
 
   it("ranks consecutive-substring matches above scattered fuzzy matches", function () {
-    const keys = searchWorkspaceDefinitions(workspace, "cob").map((definition) => definition.key);
+    const keys = searchWorkspaceDefinitions(workspace, "cob").map(
+      ({ definition }) => definition.key,
+    );
 
     // 'cob' matches exactly three workspace keys: the two consecutive
     // 'coble' substrings and the scattered c…o…b of conj:borcherds-form.
@@ -109,7 +113,7 @@ describe("Mod-P workspace definition search ranks with fzf (issue #1 Phase 3)", 
     const results = searchWorkspaceDefinitions(workspace, "kodemb");
 
     assert.deepStrictEqual(
-      results.map((definition) => [definition.key, definition.documentPath]),
+      results.map(({ definition }) => [definition.key, definition.documentPath]),
       [["lem:kodaira:embedding", path.join(FIXTURE_ROOT, "ProjectA", "Theorems.md")]],
     );
   });

@@ -9,7 +9,6 @@ config.app.openFiles = [];
 config.app.openWorkspaces = [];
 config.openDirectory = null;
 config.tikz = { dataDir: "", figuresDir: "" };
-config.references = { authorityReportDebounceMs: 500 };
 config.editor.autocompleteSuggestEmojis = false;
 config.editor.autocompleteWithEnter = false;
 config.editor.autocompleteWithTab = true;
@@ -150,7 +149,6 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
       if (channel === 'fsal' && command === 'get-descriptor') return clone(getDescriptor(payload));
       if (channel === 'assets-provider' && command === 'list-snippets') return { snippets: [], diagnostics: [], sourceFile: '' };
       if (channel === 'assets-provider' && command === 'get-quicktex') return { prose: {}, math: {}, excludeChars: ['{','(','['], sourceFile: '', diagnostics: [] };
-      if (channel === 'reference-provider' && command === 'get-snapshot') return { snapshots: [], resolutions: new Map() };
       if (channel === 'flowmark-lint') return { ok: true, diagnostics: [] };
       return undefined;
     }

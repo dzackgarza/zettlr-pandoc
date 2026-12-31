@@ -46,6 +46,14 @@ export type WorkspaceLinksIPCContract = {
     request: { payload: { target: string; sourcePath: string } };
     response: WikilinkResolution;
   };
+  /**
+   * The line, from 1, of the heading of the document at `path` that the part
+   * of a link after `#` names. Null when no heading has that text.
+   */
+  "heading-line": {
+    request: { payload: { path: string; fragment: string } };
+    response: number | null;
+  };
   /** The other documents that link to a document, and the ones it links to. */
   "related-documents": {
     request: { payload: { filePath: string } };

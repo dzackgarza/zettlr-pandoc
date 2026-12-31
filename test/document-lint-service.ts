@@ -143,7 +143,7 @@ export class LintService {
       listedDescriptors: () => this.listed.values(),
       whenIndexed: async () => {},
     };
-    const links = new WorkspaceLinks(index, this.config, registry);
+    const links = new WorkspaceLinks(index, new DocumentTexts(), this.config, registry);
     const references = new WorkspaceReferences(index, new DocumentTexts(), this.config);
     this.lint = new DocumentLint({
       main: {

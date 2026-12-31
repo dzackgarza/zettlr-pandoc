@@ -132,7 +132,6 @@ async function mount(): Promise<void> {
       "get-prose-completions": () => [],
       "get-user-dictionary": notAsked,
       "set-user-dictionary": notAsked,
-      check: notAsked,
       suggest: notAsked,
       add: notAsked,
       "open-dictionary-folder": notAsked,

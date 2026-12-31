@@ -224,6 +224,12 @@ export class WorkspaceIndex implements ServiceProvider {
       "file-written": ({ payload }) => {
         this._cache.del(payload);
       },
+      "files-changed": async ({ payload }) => {
+        // A running index lists the files as it found them.
+        await this.whenIndexed();
+        await Promise.all(payload.map((filePath) => this.publishChange(filePath)));
+        this.publishNow();
+      },
       "directory-changed": ({ payload }) => {
         this.publishDirectory(payload);
       },
@@ -402,6 +408,17 @@ export class WorkspaceIndex implements ServiceProvider {
       } catch (cause: unknown) {
         this._logger.error(`[Workspace index] Could not index the moved path ${absPath}`, cause);
       }
+    }
+  }
+
+  /** Reads a file again and publishes its change. A file that no open root lists has none. */
+  private async publishChange(filePath: string): Promise<void> {
+    this._cache.del(filePath);
+    if (this.isListed(filePath, false)) {
+      this.publishEvent({
+        event: "change",
+        descriptor: await this.getDescriptorFor(filePath, false),
+      });
     }
   }
 

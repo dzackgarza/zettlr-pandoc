@@ -20,7 +20,7 @@ import { trans } from "@common/i18n-renderer";
 import { referenceStart } from "@common/language-server/completion-start";
 import type { ReferenceCompletionData } from "@common/language-server/reference-completion";
 import type { ServerCompletion } from "@common/modules/language-client/completions";
-import { LanguageServerEnded } from "@common/modules/language-client/language-client";
+import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
 import { workspaceService } from "@common/modules/workspace-service";
 import { applyAppendPlan } from "@common/pandoc-util/apply-append-plan";
 import { reportError } from "@common/util/error-reporting";

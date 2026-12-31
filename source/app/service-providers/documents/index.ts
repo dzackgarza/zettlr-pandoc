@@ -192,17 +192,6 @@ type DocumentManagerApp = {
   >;
   log: Pick<AppServiceContainer["log"], "error" | "info" | "verbose" | "warning">;
   recentDocs: Pick<AppServiceContainer["recentDocs"], "add" | "markEdited">;
-  /**
-   * The live-reference seam of the references provider (issue #53): this
-   * manager is the document authority and DRIVES the provider's live
-   * overlay at its own mutation points — load/change reports and
-   * close/move/reload drops. The provider reads the buffer text back
-   * through readMarkdownBufferContent().
-   */
-  references: {
-    reportAuthorityBuffer: (filePath: string, immediate?: boolean) => void;
-    dropAuthorityBuffer: (filePath: string) => void;
-  };
   workspaceService: Pick<AppServiceContainer["workspaceService"], "invoke" | "on">;
   windows: Pick<
     AppServiceContainer["windows"],
@@ -1905,15 +1894,6 @@ export default class DocumentManager
     // text, so the content and version returned must be read AFTER it.
     await this._reattachCollaborationSidecar(doc);
 
-    // The authority loaded a markdown buffer: feed the references provider's
-    // live overlay (issue #53). Reporting on LOAD — not only on the first
-    // edit — means an open document's occurrences are part of the merged
-    // reference view even when the index never read the file, and a load is
-    // a single event, so it skips the typing debounce (issue #46).
-    if (doc.type === DocumentType.Markdown) {
-      this._app.references.reportAuthorityBuffer(filePath, true);
-    }
-
     return {
       content: doc.document.toString(),
       type,
@@ -2207,9 +2187,6 @@ current contents from the editor somewhere else, and restart the application.`,
         filePath,
         status: "modification",
       });
-      if (doc.type === DocumentType.Markdown) {
-        this._app.references.reportAuthorityBuffer(filePath);
-      }
     };
 
     // The collaboration service commits the document. For a document with a
@@ -3088,7 +3065,7 @@ current contents from the editor somewhere else, and restart the application.`,
   /**
    * Every record of the provider that names the path of a document takes
    * the new path, in one synchronous step: the id maps, the loaded
-   * document, the reference overlay, the tabs and the watcher.
+   * document, the tabs and the watcher.
    */
   private _movePathOfDocument(documentId: string, oldPath: string, newPath: string): void {
     this._moveDocumentId(documentId, oldPath, newPath);
@@ -3098,15 +3075,7 @@ current contents from the editor somewhere else, and restart the application.`,
     const openDoc = this.documents.find((doc) => doc.filePath === oldPath);
     if (openDoc !== undefined) {
       openDoc.filePath = newPath;
-
-      // The buffer moved with the document: its live reference overlay moves
-      // too (issue #53) — the old path's overlay dies, the new path reports
-      // immediately (a move is a single event, not a typing storm).
-      this._app.references.dropAuthorityBuffer(oldPath);
       this._tellLintOfClose(oldPath);
-      if (openDoc.type === DocumentType.Markdown) {
-        this._app.references.reportAuthorityBuffer(newPath, true);
-      }
     }
 
     const leafsToNotify: Array<[string, string]> = [];
@@ -3820,12 +3789,6 @@ current contents from the editor somewhere else, and restart the application.`,
       filePath: prepared.documentPath,
       status: "modification",
     });
-
-    // A review decision changed the authority text: feed the references
-    // provider's live overlay (issue #53).
-    if (doc.type === DocumentType.Markdown) {
-      this._app.references.reportAuthorityBuffer(prepared.documentPath);
-    }
   }
 
   /**
@@ -4442,7 +4405,7 @@ current contents from the editor somewhere else, and restart the application.`,
     );
   }
 
-  /** Removes a document from the loaded set, with its reference overlay. */
+  /** Removes a document from the loaded set. */
   private _unload(document: Document): void {
     const index = this.documents.indexOf(document);
     if (index === -1) {
@@ -4450,7 +4413,6 @@ current contents from the editor somewhere else, and restart the application.`,
     }
     this.documents.splice(index, 1);
     this._refusedCloses.delete(document.documentId);
-    this._app.references.dropAuthorityBuffer(document.filePath);
     this._tellLintOfClose(document.filePath);
     this.syncWatchedFilePaths();
   }
@@ -5102,12 +5064,9 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /**
-   * The references provider's read seam into the document authority
-   * (issue #53): returns the CURRENT text of an open markdown buffer, or
-   * undefined when the path is not an open markdown document. This is the
-   * single source the provider derives live reference state from — both the
-   * merged snapshot's live overlays and the rename protocol's open-buffer
-   * partition and hash fences.
+   * The present text of an open Markdown document, or undefined for a path
+   * that is not one. A workspace edit tells the open documents from the
+   * closed files by it, and compares the hashes of the edit with it.
    *
    * @param   {string}  filePath  The document's path
    *
@@ -5227,7 +5186,6 @@ current contents from the editor somewhere else, and restart the application.`,
             filePath,
             status: "modification",
           });
-          this._app.references.reportAuthorityBuffer(filePath);
         });
       });
     }

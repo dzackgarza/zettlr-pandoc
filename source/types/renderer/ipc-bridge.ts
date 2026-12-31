@@ -43,7 +43,6 @@ import type {
   MenuProviderIPCContract,
   MenuProviderSendMessage,
 } from "source/app/service-providers/menu/ipc-contract";
-import type { ReferenceProviderIPCContract } from "source/app/service-providers/references";
 import type { SearchProviderIPCContract } from "source/app/service-providers/search";
 import type {
   TargetProviderBroadcast,
@@ -96,7 +95,6 @@ export interface IpcInvokeContracts {
   application: ApplicationIPCContract;
   "documents-provider": DocumentManagerIPCContract;
   "documents-authority": DocumentAuthorityIPCContract;
-  "reference-provider": ReferenceProviderIPCContract;
   "config-provider": ConfigProviderIPCContract;
   "assets-provider": AssetsProviderIPCContract;
   "search-provider": SearchProviderIPCContract;
@@ -165,8 +163,6 @@ export interface IpcBroadcastContracts {
   "lrt-provider": [message: LRTBroadcast];
   "menu-provider": [message: MenuProviderMessage];
   "tikz-edit": [event: TikzEditEvent];
-  references: [];
-  links: [];
 }
 
 type CarriedByIpc<T extends { [C in keyof T]: Cloneable<T[C]> }> = T;

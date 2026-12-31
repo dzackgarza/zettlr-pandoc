@@ -76,6 +76,14 @@ export type WorkspaceIndexIPCContract = {
     response: void;
   };
   /**
+   * The application changed the text of files: the index has their new
+   * descriptors when this is answered, before the watcher reports them.
+   */
+  "files-changed": {
+    request: { payload: string[] };
+    response: void;
+  };
+  /**
    * What describes a directory changed outside its workspace, where no
    * watcher sees it: a Quarto manifest that the directory is bound to.
    */

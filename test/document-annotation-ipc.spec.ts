@@ -119,10 +119,6 @@ describe("Document annotation IPC (M6, WU-14)", function () {
         getFirstMainWindow: () => undefined,
         getMainWindowKey: (_window: unknown) => "",
       },
-      references: {
-        reportAuthorityBuffer: (_filePath: string) => {},
-        dropAuthorityBuffer: (_filePath: string) => {},
-      },
     };
 
     const manager = new DocumentManager(appSeam as unknown as AppServiceContainer);

@@ -128,6 +128,21 @@ describe("The links of the workspaces", function () {
     assert.deepEqual(await inboundOf("chain.md"), [at("plan.md")]);
   });
 
+  it("gives the line of the heading that a link names", async function () {
+    await workspaceOf({
+      "chain.md":
+        "---\ntitle: The chain\n---\n\n# First\n\nWords.\n\n## The *second* step {#sec:two}\n",
+    });
+    const lineOf = async (fragment: string): Promise<number | null> =>
+      await booted.service.invoke("workspace-links", {
+        command: "heading-line",
+        payload: { path: at("chain.md"), fragment },
+      });
+    assert.equal(await lineOf("First"), 5);
+    assert.equal(await lineOf("first"), 5);
+    assert.equal(await lineOf("Third"), null);
+  });
+
   it("gives the written form of the Markdown documents only", async function () {
     await workspaceOf({ "a/moduli.md": "", "b/moduli.md": "", "c/cusp.md": "", "plot.png": "" });
     const names = ["a/moduli.md", "c/cusp.md", "plot.png", "none.md"];

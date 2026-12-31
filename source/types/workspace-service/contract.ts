@@ -30,6 +30,7 @@ import type {
 } from "source/workspace-service/dictionary/ipc-contract";
 import type { DocumentLintIPCContract } from "source/workspace-service/document-lint/ipc-contract";
 import type { WorkspaceLinksIPCContract } from "source/workspace-service/links/ipc-contract";
+import type { WorkspaceReferencesIPCContract } from "source/workspace-service/references/ipc-contract";
 import type { SearchIPCContract } from "source/workspace-service/search/ipc-contract";
 import type { Stats, StatsProviderIPCContract } from "source/workspace-service/stats/ipc-contract";
 import type {
@@ -50,6 +51,7 @@ export interface ServiceInvokeContracts {
   "tikz-figures": TikzFiguresIPCContract;
   "workspace-index": WorkspaceIndexIPCContract;
   "workspace-links": WorkspaceLinksIPCContract;
+  "workspace-references": WorkspaceReferencesIPCContract;
   "workspace-tags": WorkspaceTagsIPCContract;
 }
 

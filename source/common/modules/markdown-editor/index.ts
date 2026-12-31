@@ -802,16 +802,9 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     }
     if (state.field(documentReferencesField, false) !== undefined) {
       const references = new ServerAnswer(
-        async () => {
-          const { doc } = this.state;
-          return { doc, answer: await languageDocument.references() };
-        },
-        ({ doc, answer }) => {
-          // The places in the answer are those of the text that it is about. A
-          // change of the text asks again.
-          if (this.state.doc.eq(doc)) {
-            showDocumentReferences(this, answer);
-          }
+        async () => await languageDocument.references(),
+        (answer) => {
+          showDocumentReferences(this, answer);
         },
         "Could not read the references of the document",
       );

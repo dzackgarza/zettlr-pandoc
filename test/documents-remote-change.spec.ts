@@ -84,10 +84,6 @@ describe("Documents-provider remote changes", function () {
         add: (_path: string) => {},
         markEdited: (_path: string) => {},
       },
-      references: {
-        reportAuthorityBuffer: (_filePath: string) => {},
-        dropAuthorityBuffer: (_filePath: string) => {},
-      },
     };
 
     provider = new DocumentManager(appSeam as unknown as AppServiceContainer);

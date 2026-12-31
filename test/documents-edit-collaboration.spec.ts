@@ -278,14 +278,7 @@ describe("Documents-provider edits of a document with annotations", function () 
       new LogProvider(),
       workspaceServiceDouble(),
       provider,
-      () => 500,
       root,
-      {
-        schedule: (callback: () => void) => {
-          callback();
-          return { cancel: () => {} };
-        },
-      },
     );
     await references.boot();
     await references.shutdown();

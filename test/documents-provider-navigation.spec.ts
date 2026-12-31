@@ -100,13 +100,6 @@ describe("Documents-provider navigation join (review C6)", function () {
         add: (_path: string) => {},
         markEdited: (_path: string) => {},
       },
-      // The manager drives the references provider's live overlay at its
-      // mutation points (issue #53); this spec asserts navigation, not
-      // reference state, so the seam only has to exist.
-      references: {
-        reportAuthorityBuffer: (_filePath: string) => {},
-        dropAuthorityBuffer: (_filePath: string) => {},
-      },
     };
 
     provider = new DocumentManager(appSeam as unknown as AppServiceContainer);

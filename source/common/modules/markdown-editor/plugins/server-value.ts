@@ -24,9 +24,8 @@ import {
   StateField,
 } from "@codemirror/state";
 import { type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
-import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
 import { reportError } from "@common/util/error-reporting";
-import { languageDocument } from "./language-document";
+import { type EditorRequests, languageDocument } from "./language-document";
 
 export interface ServerValue<Value> {
   /** The value, or undefined before the first answer. */
@@ -45,7 +44,7 @@ export interface ServerValue<Value> {
  *                            asks, in milliseconds
  */
 export function serverValue<Value>(
-  ask: (document: LanguageDocument) => Promise<Value | undefined>,
+  ask: (document: EditorRequests) => Promise<Value | undefined>,
   delay: number,
 ): ServerValue<Value> {
   const received = StateEffect.define<Value>();

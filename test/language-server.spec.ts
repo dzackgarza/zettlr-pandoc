@@ -264,7 +264,9 @@ describe("The language server", function () {
 
   async function referencesOf(document: TestDocument): Promise<EditorReferences> {
     assert(document.languageDocument !== undefined);
-    return await document.languageDocument.references();
+    const references = await document.languageDocument.references();
+    assert(references !== undefined);
+    return references;
   }
 
   async function replaceText(document: TestDocument, insert: string): Promise<void> {
@@ -335,6 +337,80 @@ describe("The language server", function () {
     assert.equal(await citing.languageDocument?.referenceDefinition("thm:none"), null);
     open(client, "c.md", text);
     assert.equal(await citing.languageDocument?.referenceDefinition("thm:main"), null);
+  });
+
+  it("lists the definitions and the references of a label, from the unsaved texts too", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    const theorem = '::: {.theorem #thm:main title="Torelli"}\nIt holds.\n:::\n';
+    const closed = path.join(directory, "c.md");
+    indexed.write(closed, { references: extractReferences(closed, "By @thm:main.\n") });
+    indexed.writeProject(directory, ["a.md"]);
+    // No document is open: the launcher asks before an editor shows.
+    assert.deepEqual(await client.referenceDefinitions(), []);
+    const places = async (): Promise<string[]> =>
+      (await client.referenceOccurrences("thm:main")).map(({ documentPath, range }) =>
+        [path.relative(directory, documentPath), range.from].join(" "),
+      );
+    assert.deepEqual(await places(), ["c.md 3"]);
+
+    open(client, "b.md", theorem);
+    const citing = open(client, "a.md", "Nothing yet.\n");
+    citing.dispatch({ changes: { from: 0, insert: "By @thm:main. " } });
+    assert.deepEqual((await places()).sort(), ["a.md 3", "c.md 3"]);
+    const listed = async (citingPath?: string): Promise<Array<[string, string | undefined]>> =>
+      (await client.referenceDefinitions(citingPath)).map(({ definition, projectStatus }) => [
+        definition.key,
+        projectStatus,
+      ]);
+    assert.deepEqual(await listed(), [["thm:main", undefined]]);
+    assert.deepEqual(await listed(path.join(directory, "a.md")), [
+      ["thm:main", "omitted-from-active-project"],
+    ]);
+  });
+
+  it("previews a rename in the unsaved texts and the closed files, and gives the reason of a refusal", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    const theorem = "::: {.theorem #thm:old}\nIt holds.\n:::\n";
+    const closed = path.join(directory, "c.md");
+    const closedText = "First.\r\n\r\nBy @thm:old.\r\n";
+    writeFileSync(closed, closedText);
+    // The index has the text with the line ends of an editor.
+    indexed.write(closed, {
+      references: extractReferences(closed, closedText.replaceAll("\r\n", "\n")),
+    });
+    open(client, "b.md", theorem);
+    const citing = open(client, "a.md", "Nothing yet.\n");
+    citing.dispatch({ changes: { from: 0, insert: "See @thm:old. " } });
+
+    const preview = await client.renameReference("thm:old", "thm:new");
+    assert.equal(preview.status, "ok");
+    assert.deepEqual(
+      Object.fromEntries(
+        preview.documents.map(({ documentPath, changes }) => [
+          path.relative(directory, documentPath),
+          changes.map(({ line, after }) => [line, after.trimEnd()]),
+        ]),
+      ),
+      {
+        "b.md": [[1, "::: {.theorem #thm:new}"]],
+        "a.md": [[1, "See @thm:new. Nothing yet."]],
+        "c.md": [[3, "By @thm:new."]],
+      },
+    );
+
+    assert.deepEqual(await client.renameReference("thm:none", "thm:new"), {
+      status: "rejected",
+      reason: { kind: "unknown-key", oldKey: "thm:none" },
+    });
+    open(client, "d.md", theorem.replace("old", "taken"));
+    const collision = await client.renameReference("thm:old", "thm:taken");
+    assert.equal(collision.status === "rejected" && collision.reason.kind, "collision");
+
+    rmSync(closed);
+    await assert.rejects(
+      client.renameReference("thm:old", "thm:new"),
+      (failure: Error) => failure instanceof Error && failure.message.includes(closed),
+    );
   });
 
   it("gives the citations of a text when Pandoc read them, and at once when it read them before", async function () {

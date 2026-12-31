@@ -10,15 +10,13 @@
  * Description:     Locks the workstream-5 recoverable-error contract in
  *                  Chromium (webpack renderer bundle, xvfb Electron, real
  *                  keyboard input — the reference-create-label trio
- *                  harness): a failed reference-provider invocation must
+ *                  harness): a failed request about references must
  *                  surface as EXACTLY ONE closable error toast naming the
  *                  failed operation, return the typed { status: 'failed' }
  *                  outcome, never escape as an uncaught error or rejection
  *                  (the uncloseable runtime-error overlay path), dismiss on
  *                  click, and leave the editor fully interactive — real
- *                  typing lands in the document after the dismissal. Today
- *                  the production catch paths log only, so the toast list
- *                  stays empty and every spec below fails on assertions.
+ *                  typing lands in the document after the dismissal.
  *
  * END HEADER
  */
@@ -40,8 +38,6 @@ interface ToastState {
 }
 
 interface ErrorSurfaceProbeResult {
-  moduleAvailable: boolean;
-  moduleFailure: string | null;
   outcome: unknown;
   toastsAfterFailure: ToastState[];
   dismissPerformed: boolean;
@@ -85,15 +81,6 @@ describe("Recoverable reference-error surface", function () {
     if (outputDirectory !== undefined) {
       await rm(outputDirectory, { recursive: true, force: true });
     }
-  });
-
-  it("provides the recoverable reference-error boundary in source/win-main/util", function () {
-    assert.equal(
-      result.moduleFailure,
-      null,
-      `the error boundary must exist and load: ${result.moduleFailure ?? ""}`,
-    );
-    assert.equal(result.moduleAvailable, true, "the boundary module must report a successful load");
   });
 
   it("surfaces the forced provider failure as one closable error toast, never an uncaught error", function () {

@@ -1,14 +1,16 @@
-import type { ReferenceRenamePreview } from "@dzack/pandoc-editor/references/compute-reference-edits";
+import type { ReferenceRenameRejection } from "@dzack/pandoc-editor/references/compute-reference-edits";
+import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 
 /**
- * The preview that the command 'preview-reference-rename' gives a window.
- * The main process keeps the edit of an accepted preview under `id`, and
- * 'commit-reference-rename' commits that edit for that `id` only: a window
- * commits the rename that the author saw, never an edit of its own.
+ * The preview of a rename that the language server gives a window: each
+ * changed line of each document before and after. The workspace service keeps
+ * the edit under `id`, and 'commit-reference-rename' commits the edit of that
+ * `id` only: a window commits the rename that the author saw, never an edit
+ * of its own.
  */
 export type IssuedReferenceRenamePreview =
-  | (Extract<ReferenceRenamePreview, { status: "ok" }> & { id: string })
-  | Extract<ReferenceRenamePreview, { status: "rejected" }>;
+  | { status: "ok"; id: string; documents: WorkspaceEditDocumentPreview[] }
+  | { status: "rejected"; reason: ReferenceRenameRejection };
 
 /**
  * The wire outcome of ReferenceProvider's 'commit-rename' command.

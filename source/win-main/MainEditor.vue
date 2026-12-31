@@ -110,6 +110,7 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { isCommandId, runRegisteredEditorCommand } from "@common/commands/command-registry";
 import { trans } from "@common/i18n-renderer";
+import { languageClient } from "@common/modules/language-client";
 import MarkdownEditor from "@common/modules/markdown-editor";
 import {
   ipcMarkdownFormatter,
@@ -157,11 +158,7 @@ import showToast from "@common/util/show-toast";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
 import { DP_EVENTS, type OpenDocument } from "@dts/common/documents";
 import type { CodeFileDescriptor, DirDescriptor, MDFileDescriptor } from "@dts/common/fsal";
-import type {
-  CommitRenameOutcome,
-  IssuedReferenceRenamePreview,
-  UndoRenameOutcome,
-} from "@dts/common/reference-rename";
+import type { CommitRenameOutcome, UndoRenameOutcome } from "@dts/common/reference-rename";
 import { isEditorCommandName } from "@dts/common/shortcut-names";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
@@ -661,12 +658,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  for (const stop of [
-    stopCiteprocUpdates,
-    stopShortcuts,
-    stopDocumentUpdates,
-    stopReloads,
-  ]) {
+  for (const stop of [stopCiteprocUpdates, stopShortcuts, stopDocumentUpdates, stopReloads]) {
     stop();
   }
   tikzPreview.dispose();
@@ -1015,16 +1007,6 @@ watch(toRef(props.editorCommands, "insertPandoc"), () => {
 watch(storeToRefs(workspaceStore).descriptorMap, () => {
   if (shownDocument.value !== null) {
     refreshWorkspaceState(shownDocument.value);
-  }
-});
-
-// The references that a document shows carry the status of their files in its
-// Project, which a change of a Project changes too.
-watch(storeToRefs(workspaceStore).projectDirectories, () => {
-  if (shownDocument.value !== null) {
-    updateReferenceEntries(shownDocument.value).catch((err) =>
-      reportError("Could not update workspace reference entries", err),
-    );
   }
 });
 
@@ -1676,24 +1658,15 @@ async function runWorkspaceRename(
   document: PaneDocument,
   intent: ReferenceKeyEditPromptIntent,
 ): Promise<void> {
-  const { editor, path } = document;
+  const { editor } = document;
 
   // Withdraw the local definition edit so the previewed rename computes
   // and applies the complete, consistent workspace edit set.
   editor.dispatch({
     changes: { from: intent.range.from, to: intent.range.to, insert: "#" + intent.oldKey },
   });
-  // The preview reads the text of the document authority, so the request
-  // holds the withdrawal.
-  const preview: IssuedReferenceRenamePreview = await ipcRenderer
-    .invoke("application", {
-      command: "preview-reference-rename",
-      payload: {
-        oldKey: intent.oldKey,
-        newKey: intent.newKey,
-        edits: unconfirmedEdits(editor.state, path),
-      },
-    })
+  const preview = await languageClient
+    .renameReference(intent.oldKey, intent.newKey)
     .catch((error: Error) => {
       restoreAuthoredKey(editor, intent);
       throw error;
@@ -1747,11 +1720,11 @@ async function applyWorkspaceRename(): Promise<void> {
   if (prompt === undefined) {
     return;
   }
-  const { intent, id, documents } = prompt;
+  const { document, intent, id, documents } = prompt;
 
   const outcome: CommitRenameOutcome = await ipcRenderer.invoke("application", {
     command: "commit-reference-rename",
-    payload: { id },
+    payload: { id, edits: unconfirmedEdits(document.editor.state, document.path) },
   });
 
   if (outcome.status === "conflict") {

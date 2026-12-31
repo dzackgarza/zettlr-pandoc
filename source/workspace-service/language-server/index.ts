@@ -20,12 +20,16 @@ import { trans } from "@common/i18n-main";
 import {
   DocumentReferencesRequest,
   ReferenceDefinitionRequest,
+  ReferenceDefinitionsRequest,
+  ReferenceOccurrencesRequest,
+  RenameReferenceRequest,
 } from "@common/language-server/document-references";
 import { pathOfFileUri } from "@common/language-server/file-uri";
 import { headingSymbols } from "@common/language-server/heading-symbols";
 import { rangeAt } from "@common/language-server/positions";
 import { TextStatisticsRequest } from "@common/language-server/text-statistics";
 import { countAll } from "@common/util/counter";
+import { responseErrorOf } from "@common/workspace-connection/port-connection";
 import type { PortEnd } from "@common/workspace-connection/port-end";
 import { PortTextReader, PortTextWriter } from "@common/workspace-connection/port-text-connection";
 import type { WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
@@ -45,6 +49,7 @@ import type { WorkspaceLinks } from "../links";
 import type { MainProcess } from "../main-process";
 import type { WorkspaceReferences } from "../references";
 import type { CitationReadings } from "../references/pandoc-citations";
+import type { ReferenceRename } from "../references/reference-rename";
 import type { ServiceConfig } from "../service-config";
 import type { WorkspaceTags } from "../tags";
 import { DocumentLinks } from "./document-links";
@@ -75,8 +80,16 @@ interface LanguageServerSources {
   tags: Pick<WorkspaceTags, "tags" | "coloredTag">;
   references: Pick<
     WorkspaceReferences,
-    "shownBy" | "onChanged" | "definitionOf" | "projectStatus" | "snapshots" | "insertionAffordance"
+    | "shownBy"
+    | "onChanged"
+    | "definitionOf"
+    | "definitions"
+    | "occurrencesOf"
+    | "projectStatus"
+    | "snapshots"
+    | "insertionAffordance"
   >;
+  rename: Pick<ReferenceRename, "preview">;
   citations: Pick<CitationReadings, "known" | "read">;
   dictionaries: Pick<Dictionaries, "check">;
 }
@@ -106,7 +119,7 @@ export class LanguageServer {
 
   /** Serves one client until its end of the port closes. */
   connect(end: PortEnd): void {
-    const { main, texts, config, links, tags, references, citations } = this.sources;
+    const { main, texts, config, links, tags, references, rename, citations } = this.sources;
     const connection = createConnection(
       (logger) =>
         createProtocolConnection(new PortTextReader(end), new PortTextWriter(end), logger),
@@ -180,6 +193,25 @@ export class LanguageServer {
             ),
           };
     });
+    connection.onRequest(ReferenceDefinitionsRequest, ({ textDocument }) => {
+      const citingPath = textDocument === undefined ? undefined : pathOfFileUri(textDocument.uri);
+      return references.definitions().map((definition) =>
+        citingPath === undefined
+          ? { definition }
+          : {
+              definition,
+              projectStatus: references.projectStatus(definition.documentPath, citingPath),
+            },
+      );
+    });
+    connection.onRequest(ReferenceOccurrencesRequest, ({ label }) =>
+      references.occurrencesOf(label),
+    );
+    connection.onRequest(RenameReferenceRequest, async ({ oldKey, newKey }) =>
+      rename.preview(oldKey, newKey).catch((failure: Error) => {
+        throw responseErrorOf(failure);
+      }),
+    );
     connection.onCompletion(async ({ textDocument, position }) => {
       const filePath = pathOfFileUri(textDocument.uri);
       if (!hasMarkdownExt(filePath)) {

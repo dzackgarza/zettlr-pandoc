@@ -11,8 +11,8 @@
  * test/reference-search-overlay.spec.ts):
  *
  * - default export of source/win-main/launcher/ReferenceSearchView.vue
- * - props: { definitions: ReferenceDefinition[] } — the full workspace
- *   definition list; the component ranks them with
+ * - props: { definitions: ListedDefinition[] } — each definition of the
+ *   workspaces with its Project status; the component ranks them with
  *   searchWorkspaceDefinitions() as the user types
  * - the overlay autofocuses its query <input> on mount, so real keyboard
  *   input lands in it without programmatic focus
@@ -26,7 +26,9 @@
 
 import "./provision-renderer-window-seams";
 
+import type { ListedDefinition } from "@common/language-server/document-references";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { computeProjectReferenceStatus } from "@dzack/pandoc-editor/references/project-reference-status";
 import type {
   ProjectRootSpec,
   ReferenceDefinition,
@@ -137,9 +139,19 @@ window.referenceSearchProbeMount = async (
       : { key: target.key, documentPath: target.documentPath, range: target.range };
 
   const overlayApp = createApp(ReferenceSearchView, {
-    definitions,
-    projectRoots: context?.projectRoots ?? [],
-    activeDocumentPath: context?.activeDocumentPath,
+    definitions: definitions.map(
+      (definition): ListedDefinition => ({
+        definition,
+        projectStatus:
+          context &&
+          computeProjectReferenceStatus(
+            definition.documentPath,
+            context.activeDocumentPath,
+            context.projectRoots,
+          ),
+      }),
+    ),
+    occurrencesOf: async () => [],
     onJump: (intent: JumpIntent) => {
       recordedJumpIntents.push(intent);
       // Mirror the overlay's OWNER (App.vue): its jump handler sets
@@ -198,10 +210,8 @@ window.referenceSearchProbeOverlayPresent = () => {
  * test/reference-search-overlay.spec.ts):
  *
  * - props gain: {
- *     occurrences: ReferenceOccurrence[]  — the merged workspace occurrence
- *                                           list (the same data MainEditor
- *                                           already aggregates as
- *                                           workspaceOccurrences),
+ *     occurrencesOf: (key) => Promise     — asks the language server for the
+ *                                           references to a key,
  *     initialRequest: ReferenceSearchRequest — the relayed effect payload:
  *                                           null keeps today's definition
  *                                           search; { key } opens the
@@ -223,7 +233,6 @@ window.referenceSearchProbeMountKeyed = async (
   key: string,
 ): Promise<KeyedMountReport> => {
   const snapshots = documents.map((document) => extractReferences(document.path, document.content));
-  const definitions: ReferenceDefinition[] = snapshots.flatMap((snapshot) => snapshot.definitions);
   const occurrences: ReferenceOccurrence[] = snapshots.flatMap((snapshot) => snapshot.occurrences);
 
   const expectedCitingLocations: CitingLocation[] = occurrences
@@ -235,8 +244,9 @@ window.referenceSearchProbeMountKeyed = async (
     }));
 
   const keyedApp = createApp(ReferenceSearchView, {
-    definitions,
-    occurrences,
+    definitions: [],
+    occurrencesOf: async (asked: string) =>
+      occurrences.filter((occurrence) => occurrence.key === asked),
     initialRequest: { key },
     onJump: (intent: JumpIntent) => {
       recordedJumpIntents.push(intent);

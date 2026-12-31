@@ -14,9 +14,6 @@
  */
 
 import { trans } from "@common/i18n-main";
-import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
-import type { Heading } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
-import { fragmentHeadingIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import ZettlrCommand from "./zettlr-command";
@@ -28,16 +25,6 @@ export interface ForceOpenAPI {
   /** The document that contains the link. */
   sourcePath: string;
   newTab?: boolean;
-}
-
-/** The 1-based line of the heading whose text is `fragment`, ignoring case. */
-function headingLine(markdown: string, fragment: string): number | undefined {
-  const headings = extractASTNodes(markdownToAST(markdown), "Heading") as Heading[];
-  const index = fragmentHeadingIndex(headings, fragment);
-  if (index < 0) {
-    return undefined;
-  }
-  return markdown.slice(0, headings[index].from).split("\n").length;
 }
 
 export default class ForceOpen extends ZettlrCommand {
@@ -68,11 +55,11 @@ export default class ForceOpen extends ZettlrCommand {
     if (resolution.status === "resolved") {
       await this._app.documents.openFile(windowId, leafId, resolution.path, newTab);
       if (fragment !== undefined && fragment !== "") {
-        const markdown =
-          this._app.documents.readMarkdownBufferContent(resolution.path) ??
-          (await this._app.fsal.readTextFile(resolution.path));
-        const line = headingLine(markdown, fragment);
-        if (line !== undefined) {
+        const line = await this._app.workspaceService.invoke("workspace-links", {
+          command: "heading-line",
+          payload: { path: resolution.path, fragment },
+        });
+        if (line !== null) {
           this._app.windows.jumpToLine(windowId, resolution.path, line);
         }
       }

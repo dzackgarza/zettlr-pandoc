@@ -71,7 +71,6 @@ import {
   type WorkspaceReferenceEdit,
   type WorkspaceTextEdit,
 } from "./types";
-import type { WorkspaceEditDocumentPreview } from "./workspace-edit-preview";
 
 /**
  * A typed reason for refusing to compute a rename. Rejections are values,
@@ -90,15 +89,6 @@ export type ReferenceRenameRejection =
  */
 export type ReferenceRenameResult =
   | { status: "ok"; edit: WorkspaceReferenceEdit }
-  | { status: "rejected"; reason: ReferenceRenameRejection };
-
-/**
- * The outcome of a rename preview: the edit with each changed line of each
- * document before and after (the window shows them before the commit), or
- * a typed rejection.
- */
-export type ReferenceRenamePreview =
-  | { status: "ok"; edit: WorkspaceReferenceEdit; documents: WorkspaceEditDocumentPreview[] }
   | { status: "rejected"; reason: ReferenceRenameRejection };
 
 /**

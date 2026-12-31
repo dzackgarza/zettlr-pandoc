@@ -25,7 +25,6 @@ import type { ExternalDiagnostic } from "@common/diagnostics/external-linter";
 import {
   type CitationReading,
   type DocumentReferences,
-  type DocumentReferencesParams,
   DocumentReferencesRequest,
   type LocatedDefinition,
   type ReferenceDefinitionParams,
@@ -49,7 +48,7 @@ import {
   DiagnosticSeverity,
   DocumentDiagnosticRequest,
   type DocumentLink,
-  type DocumentLinkParams,
+  DocumentLinkRequest,
   type DocumentSymbol,
   DocumentSymbolRequest,
   type FullDocumentDiagnosticReport,
@@ -263,33 +262,31 @@ export class LanguageDocument {
    * is written before its `#`. A target that names no document, or several, is
    * not in the answer.
    */
-  async wikilinkTargets(): Promise<Map<string, string>> {
-    this.sync();
+  async wikilinkTargets(): Promise<Map<string, string> | undefined> {
+    const links = await this.ask<DocumentLink[]>(DocumentLinkRequest.method);
     const { text } = this;
-    const links = await this.workspace.client.request<DocumentLinkParams, DocumentLink[]>(
-      "textDocument/documentLink",
-      { textDocument: { uri: this.uri } },
-    );
-    return new Map(
-      links.flatMap(({ range, target }) => {
-        if (target === undefined) {
-          return [];
-        }
-        const written = text.sliceString(offsetAt(text, range.start), offsetAt(text, range.end));
-        return [[splitWikilinkTarget(written).target, pathOfFileUri(target)] as const];
-      }),
+    return (
+      links &&
+      new Map(
+        links.flatMap(({ range, target }) => {
+          if (target === undefined) {
+            return [];
+          }
+          const written = text.sliceString(offsetAt(text, range.start), offsetAt(text, range.end));
+          return [[splitWikilinkTarget(written).target, pathOfFileUri(target)] as const];
+        }),
+      )
     );
   }
 
   /** The references and the citations of the text that the document has now. */
-  async references(): Promise<EditorReferences> {
-    this.sync();
+  async references(): Promise<EditorReferences | undefined> {
+    const answer = await this.ask<DocumentReferences>(DocumentReferencesRequest.method);
+    if (answer === undefined) {
+      return undefined;
+    }
     const { text } = this;
-    const { definitions, numbers, terms, citations, citationError } =
-      await this.workspace.client.request<DocumentReferencesParams, DocumentReferences>(
-        DocumentReferencesRequest.method,
-        { textDocument: { uri: this.uri } },
-      );
+    const { definitions, numbers, terms, citations, citationError } = answer;
     return {
       definitions: definitions.map(({ range, ...definition }) => ({
         ...definition,

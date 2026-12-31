@@ -23,6 +23,7 @@ import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
+  fragmentHeadingIndex,
   type WikilinkDocument,
   WikilinkIndex,
   type WikilinkResolution,
@@ -30,6 +31,7 @@ import {
 import { splitWikilinkTarget, wikilinkTargetsIn } from "@dzack/pandoc-editor/util/wikilink-target";
 import path from "path";
 import _ from "underscore";
+import type { DocumentTexts } from "../language-server/document-texts";
 import type { ServiceConfig } from "../service-config";
 import type { ServiceRegistry } from "../service-registry";
 import type { WorkspaceIndex } from "../workspace-index";
@@ -78,6 +80,7 @@ export class WorkspaceLinks {
       WorkspaceIndex,
       "onEvents" | "onIndexed" | "listedDescriptor" | "listedDescriptors" | "whenIndexed"
     >,
+    private readonly texts: Pick<DocumentTexts, "get">,
     private readonly config: Pick<ServiceConfig, "get">,
     private readonly registry: Pick<ServiceRegistry, "handle" | "broadcast">,
   ) {
@@ -96,6 +99,7 @@ export class WorkspaceLinks {
         await files.whenIndexed();
         return this.resolve(target, sourcePath);
       },
+      "heading-line": async ({ payload }) => await this.headingLine(payload.path, payload.fragment),
       "related-documents": async ({ payload: { filePath } }) => {
         await files.whenIndexed();
         return this.relatedDocuments(filePath);
@@ -138,6 +142,16 @@ export class WorkspaceLinks {
   /** Resolves the target of a wikilink, before its `#` and `|`, in the document at `sourcePath`. */
   resolve(target: string, sourcePath: string): WikilinkResolution {
     return this.names.resolve(target, sourcePath);
+  }
+
+  private async headingLine(filePath: string, fragment: string): Promise<number | null> {
+    const document = await this.texts.get(filePath);
+    const headings = document.headings(this.config.get("zkn.linkFormat"));
+    const index = fragmentHeadingIndex(
+      headings.map(({ text }) => ({ content: text })),
+      fragment,
+    );
+    return index < 0 ? null : document.text.lineAt(headings[index].from).number;
   }
 
   /** Each document, and each target of a link that names no document yet. */

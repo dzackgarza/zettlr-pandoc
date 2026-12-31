@@ -59,9 +59,17 @@ export class AnsweredReferences {
     };
   }
 
-  /** The requests of an editor of the document, which has this text. */
+  /**
+   * The requests of an editor of the document, which has this text. Its other
+   * requests get no answer, as when the text changes before one arrives.
+   */
   requests(documentPath: string, text: () => Text = () => Text.empty): Extension {
+    const unanswered = async (): Promise<undefined> => undefined;
     return languageDocument.of(() => ({
+      diagnostics: unanswered,
+      headings: unanswered,
+      statistics: unanswered,
+      tableOfContents: unanswered,
       completions: async (position) =>
         completionsOf(
           referenceCompletion(

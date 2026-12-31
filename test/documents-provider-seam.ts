@@ -152,10 +152,6 @@ export async function bootDocumentManager(
       markEdited: (_filePath: string) => {},
     },
     workspaceService: parts.workspaceService ?? indexDouble,
-    references: {
-      reportAuthorityBuffer: (_filePath: string) => {},
-      dropAuthorityBuffer: (_filePath: string) => {},
-    },
     windows: {
       // The real prompt, with no window to attach it to.
       askSaveChanges: async (detail?: string) => await askSaveChanges(null, detail),

@@ -317,13 +317,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
           throw new Error("This spec opens no file with the desktop");
         },
       },
-      // The manager drives the references provider's live overlay at its
-      // mutation points (issue #53); this spec asserts the agent API, so
-      // the seam only has to exist.
-      references: {
-        reportAuthorityBuffer: (_filePath: string) => {},
-        dropAuthorityBuffer: (_filePath: string) => {},
-      },
     };
 
     const manager = new DocumentManager(appSeam);

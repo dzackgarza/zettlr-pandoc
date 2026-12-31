@@ -142,10 +142,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
           throw new Error("This spec opens no file with the desktop");
         },
       },
-      references: {
-        reportAuthorityBuffer: (_filePath: string) => {},
-        dropAuthorityBuffer: (_filePath: string) => {},
-      },
     };
 
     const manager = new DocumentManager(appSeam);

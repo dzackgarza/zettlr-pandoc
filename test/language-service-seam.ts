@@ -28,6 +28,7 @@ import { WorkspaceLinks } from "source/workspace-service/links";
 import { createProcessQueue } from "source/workspace-service/process-queue";
 import { WorkspaceReferences } from "source/workspace-service/references";
 import { CitationReadings } from "source/workspace-service/references/pandoc-citations";
+import { ReferenceRename } from "source/workspace-service/references/reference-rename";
 import type { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
 import { WorkspaceTags } from "source/workspace-service/tags";
@@ -199,7 +200,7 @@ export class LanguageService {
       },
       texts: this.texts,
       config,
-      links: new WorkspaceLinks(indexed, config, registry),
+      links: new WorkspaceLinks(indexed, this.texts, config, registry),
       tags: new WorkspaceTags(
         { storeWriteFailed: unexpectedStoreWriteFailure },
         indexed,
@@ -207,6 +208,7 @@ export class LanguageService {
         userData,
       ),
       references: this.references,
+      rename: new ReferenceRename(indexed, this.texts, this.references, config, registry),
       citations: new CitationReadings(createProcessQueue()),
       dictionaries: { check: (word) => !unknownWords.includes(word) },
     });

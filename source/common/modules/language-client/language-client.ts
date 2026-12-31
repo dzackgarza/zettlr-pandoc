@@ -17,10 +17,22 @@
  */
 
 import { LSPClient } from "@codemirror/lsp-client";
+import {
+  type ListedDefinition,
+  type ReferenceDefinitionsParams,
+  ReferenceDefinitionsRequest,
+  type ReferenceOccurrencesParams,
+  ReferenceOccurrencesRequest,
+  type RenameReferenceParams,
+  RenameReferenceRequest,
+} from "@common/language-server/document-references";
 import { fileUriOf } from "@common/language-server/file-uri";
 import { DocumentLinkRefresh, DocumentReferencesRefresh } from "@common/language-server/refresh";
 import type { PortEnd } from "@common/workspace-connection/port-end";
 import { portTransport } from "@common/workspace-connection/port-text-connection";
+import type { IssuedReferenceRenamePreview } from "@dts/common/reference-rename";
+import type { ReferenceOccurrence } from "@dzack/pandoc-editor/references/types";
+import { ResponseError, type ResponseMessage } from "vscode-jsonrpc";
 import type { TextDocumentIdentifier } from "vscode-languageserver-protocol";
 import type { EditorDocument } from "../markdown-editor/plugins/editor-document";
 import { DocumentWorkspace, type LanguageDocument } from "./document-workspace";
@@ -42,7 +54,7 @@ export class LanguageClient extends LSPClient {
 
   /**
    * @param  {Function}  onPort  Calls its argument with a port to each server
-   *                             process, from the first opened document on
+   *                             process, from the first document or request on
    */
   constructor(private readonly onPort: (connect: (end: PortEnd) => void) => void) {
     let documents: DocumentWorkspace | undefined;
@@ -80,13 +92,50 @@ export class LanguageClient extends LSPClient {
    * caller announces each change of the text.
    */
   openDocument(filePath: string, languageId: string, document: EditorDocument): LanguageDocument {
+    this.askForPorts();
+    return this.documents.openDocument(fileUriOf(filePath), languageId, document);
+  }
+
+  /**
+   * Each definition of a label in the workspaces, with its Project status to
+   * the document at `citingPath`, if there is one.
+   */
+  async referenceDefinitions(citingPath?: string): Promise<ListedDefinition[]> {
+    this.sync();
+    return await this.request<ReferenceDefinitionsParams, ListedDefinition[]>(
+      ReferenceDefinitionsRequest.method,
+      citingPath === undefined ? {} : { textDocument: { uri: fileUriOf(citingPath) } },
+    );
+  }
+
+  /** Each reference to a label in the workspaces. */
+  async referenceOccurrences(label: string): Promise<ReferenceOccurrence[]> {
+    this.sync();
+    return await this.request<ReferenceOccurrencesParams, ReferenceOccurrence[]>(
+      ReferenceOccurrencesRequest.method,
+      { label },
+    );
+  }
+
+  /**
+   * What the rename of a label changes, in the texts that the documents have
+   * now. Nothing changes yet.
+   */
+  async renameReference(oldKey: string, newKey: string): Promise<IssuedReferenceRenamePreview> {
+    this.sync();
+    return await this.request<RenameReferenceParams, IssuedReferenceRenamePreview>(
+      RenameReferenceRequest.method,
+      { oldKey, newKey },
+    );
+  }
+
+  private askForPorts(): void {
     if (!this.asksForPorts) {
       this.asksForPorts = true;
       this.onPort((end) => {
         this.connectPort(end);
       });
     }
-    return this.documents.openDocument(fileUriOf(filePath), languageId, document);
   }
 
   private connectPort(end: PortEnd): void {
@@ -103,9 +152,18 @@ export class LanguageClient extends LSPClient {
   }
 
   override async request<Params, Result>(method: string, params: Params): Promise<Result> {
+    this.askForPorts();
     await this.initializing;
     return await Promise.race([
-      super.request<Params, Result>(method, params),
+      super
+        .request<Params, Result>(method, params)
+        .catch((failure: Error | NonNullable<ResponseMessage["error"]>) => {
+          // The library rejects with the object of the message for an error
+          // of the server, and with an Error for its own.
+          throw failure instanceof Error
+            ? failure
+            : new ResponseError(failure.code, failure.message, failure.data);
+        }),
       this.connectionEnd.promise,
     ]);
   }

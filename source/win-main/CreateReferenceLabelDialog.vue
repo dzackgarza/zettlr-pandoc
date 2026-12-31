@@ -62,8 +62,7 @@
  *                  input autofocuses holding the proposed slug; the live
  *                  workspace-uniqueness verdict of family + separator + slug is
  *                  reported against the supplied existingKeys (the host
- *                  fetches them over the reference-provider 'get-snapshot'
- *                  ipc command); confirmation is blocked while the key is
+ *                  asks the language server for them); confirmation is blocked while the key is
  *                  taken or the slug is empty. Confirming emits exactly one
  *                  'create' intent { key, insertText, clipboardText } —
  *                  insertion position, clipboard write, and toast are

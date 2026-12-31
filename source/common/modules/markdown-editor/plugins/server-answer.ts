@@ -16,7 +16,6 @@
  * END HEADER
  */
 
-import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
 import { reportError } from "@common/util/error-reporting";
 import _ from "underscore";
 
@@ -30,7 +29,8 @@ export class ServerAnswer<Answer> {
   private lastRequest = 0;
 
   constructor(
-    private readonly request: () => Promise<Answer>,
+    /** The answer is undefined when the document has another text by then. */
+    private readonly request: () => Promise<Answer | undefined>,
     private readonly show: (answer: Answer) => void,
     private readonly failureMessage: string,
   ) {
@@ -46,13 +46,12 @@ export class ServerAnswer<Answer> {
     const request = ++this.lastRequest;
     this.request().then(
       (answer) => {
-        if (request === this.lastRequest) {
+        if (request === this.lastRequest && answer !== undefined) {
           this.show(answer);
         }
       },
       (error: unknown) => {
-        // The next server makes the document ask again.
-        if (request === this.lastRequest && !(error instanceof LanguageServerEnded)) {
+        if (request === this.lastRequest) {
           reportError(this.failureMessage, error);
         }
       },
