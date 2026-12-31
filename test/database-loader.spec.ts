@@ -23,8 +23,8 @@ import assert from "assert";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
-import type { DatabaseRecord } from "../source/app/service-providers/citeproc";
-import { loadDatabase } from "../source/app/service-providers/citeproc/util/database-loader";
+import type { DatabaseRecord } from "../source/workspace-service/citations";
+import { loadDatabase } from "../source/workspace-service/citations/util/database-loader";
 
 interface Test {
   input: string;
@@ -75,7 +75,7 @@ const dbTesters: Test[] = [
   },
 ];
 
-describe("CiteprocProvider#LoadDatabase()", async function () {
+describe("The load of a citation database", async function () {
   let idx = 0;
 
   for (const test of dbTesters) {

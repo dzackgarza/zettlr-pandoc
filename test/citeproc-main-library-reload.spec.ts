@@ -7,10 +7,10 @@
  * License:         GNU GPL v3
  *
  * Description:     Better BibTeX rewrites its auto-export after each change in
- *                  Zotero. The provider must reload the main library when the
+ *                  Zotero. The engine must reload the main library when the
  *                  file changes, wherever the file is: the library of this
  *                  machine is ~/.pandoc/bib/references.bib, below a
- *                  dot-directory. The REAL CiteprocProvider watches a REAL
+ *                  dot-directory. The REAL citation engine watches a REAL
  *                  .bib file.
  *
  * END HEADER
@@ -23,11 +23,7 @@ import { strict as assert } from "assert";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
-import CiteprocProvider from "source/app/service-providers/citeproc";
-import LogProvider from "source/app/service-providers/log";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
-
-const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
+import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 
 const NIKULIN = `@article{Nik80,
   author = {Nikulin, V. V.},
@@ -48,43 +44,34 @@ const WALL = `@article{Wal62,
 describe("A changed main citation library", function () {
   let directory: string;
   let libraryPath: string;
-  let provider: CiteprocProvider;
+  let engine: CitationsUnderTest;
 
   before(async function () {
     directory = mkdtempSync(path.join(os.tmpdir(), "zettlr-citeproc-reload-"));
     mkdirSync(path.join(directory, ".pandoc"));
     libraryPath = path.join(directory, ".pandoc", "references.bib");
     writeFileSync(libraryPath, NIKULIN);
-    provider = new CiteprocProvider(
-      new LogProvider(),
-      {
-        on: () => {},
-        get: () => ({
-          appLang: "en-US",
-          export: { cslLibrary: libraryPath, cslStyle: CHICAGO_STYLE },
-        }),
-      },
-      path.resolve("static", "csl-locales"),
-      DATABASE_LOADER_THREAD,
+    engine = new CitationsUnderTest(
+      new CitationSettings({ cslLibrary: libraryPath, cslStyle: CHICAGO_STYLE }),
     );
-    await provider.boot();
-    await provider.loadsEnded();
-    assert.deepEqual(provider.problems(), [], "the main library loaded");
+    await engine.citations.boot();
+    await engine.citations.loadsEnded();
+    assert.deepEqual(engine.citations.problems(), [], "the main library loaded");
   });
 
   after(async function () {
-    await provider.shutdown();
+    await engine.shutdown();
     rmSync(directory, { recursive: true, force: true });
   });
 
   it("is reloaded when the library is below a dot-directory", async function () {
-    assert.equal(provider.mainLibraryHas("Wal62"), false);
+    assert.equal(engine.citations.mainLibraryHas("Wal62"), false);
     writeFileSync(libraryPath, NIKULIN + WALL);
-    assert.equal(await provider.awaitMainLibraryItem("Wal62", 15000), true);
+    assert.equal(await engine.citations.awaitMainLibraryItem("Wal62", 15000), true);
     assert.equal(
-      provider.getItem("main", "Wal62")?.title,
+      engine.citations.getItem("main", "Wal62")?.title,
       "On the orthogonal groups of unimodular quadratic forms",
     );
-    assert.equal(provider.mainLibraryHas("Nik80"), true);
+    assert.equal(engine.citations.mainLibraryHas("Nik80"), true);
   });
 });

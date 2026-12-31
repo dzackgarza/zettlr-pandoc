@@ -8,7 +8,7 @@
  * License:         GNU GPL v3
  *
  * Description:     `export.cslStyle` names the citation style of the editor.
- *                  When the provider cannot load that file, the app starts,
+ *                  When the engine cannot load that file, the app starts,
  *                  each window can read the problem with its path and its
  *                  cause, and no citation is rendered in another style. A
  *                  style that loads again removes the problem, and the
@@ -22,21 +22,13 @@
 import "./headless-electron-harness.cjs";
 import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
 import { strict as assert } from "assert";
-import { BrowserWindow } from "electron";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { readFile } from "fs/promises";
 import os from "os";
 import path from "path";
-import CiteprocProvider, { CitationStyleError } from "source/app/service-providers/citeproc";
-import LogProvider from "source/app/service-providers/log";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
-import { sentMessagesFor, userData } from "./headless-electron-harness.cjs";
-import { invokeMain } from "./main-ipc";
-
-const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
-const LOCALES = path.resolve("static", "csl-locales");
-const PROBLEMS_CHANNEL = "citeproc-problems";
-const UPDATED_CHANNEL = "citeproc-database-updated";
+import { CitationStyleError, type Citations } from "source/workspace-service/citations";
+import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
+import { userData } from "./headless-electron-harness.cjs";
 
 const LIBRARY = `@article{AW71,
   title = {Degenerate {{Fibers}} and {{Stable Reduction}} of {{Curves}}},
@@ -67,20 +59,16 @@ const YEAR_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 </style>
 `;
 
-interface Settings {
-  cslLibrary: string;
-  cslStyle: string;
-}
-
-describe("a citation style that the provider cannot load", function () {
+describe("a citation style that the engine cannot load", function () {
   let directory: string;
   let libraryPath: string;
   let yearStyle: string;
   let missingStyle: string;
   let notAStyle: string;
-  let window: BrowserWindow;
-  const log = new LogProvider();
-  const providers: CiteprocProvider[] = [];
+  let engine: CitationsUnderTest;
+  /** What an open window heard of the engine, in order. */
+  let problemEvents: CitationResourceProblem[][];
+  let updateEvents: number;
 
   before(function () {
     directory = mkdtempSync(path.join(os.tmpdir(), "zettlr-citeproc-style-"));
@@ -94,62 +82,40 @@ describe("a citation style that the provider cannot load", function () {
     rmSync(path.join(userData, "citeproc-cache"), { recursive: true, force: true });
   });
 
-  beforeEach(function () {
-    window = new BrowserWindow();
-  });
-
   afterEach(async function () {
-    window.close();
-    for (const provider of providers.splice(0)) {
-      await provider.shutdown();
-    }
+    await engine.shutdown();
   });
 
   after(function () {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  /** A provider on settings that the spec changes as the Preferences window does. */
-  function providerWith(settings: Settings): {
-    provider: CiteprocProvider;
-    set: (option: keyof Settings, value: string) => void;
+  /** An engine with an open window, on settings that a spec changes. */
+  function engineWith(settings: { cslLibrary: string; cslStyle: string }): {
+    provider: Citations;
+    set: CitationSettings["set"];
   } {
-    const listeners: Array<(option?: string) => void> = [];
-    const provider = new CiteprocProvider(
-      log,
-      {
-        on: (_event, callback) => listeners.push(callback),
-        get: () => ({ appLang: "en-US", export: settings }),
-      },
-      LOCALES,
-      DATABASE_LOADER_THREAD,
-    );
-    providers.push(provider);
-    return {
-      provider,
-      set: (option, value) => {
-        settings[option] = value;
-        for (const listener of listeners) {
-          listener(`export.${option}`);
-        }
-      },
-    };
+    const made = new CitationSettings(settings);
+    engine = new CitationsUnderTest(made);
+    problemEvents = [];
+    updateEvents = 0;
+    engine.service.on("citeproc-problems", (problems) => {
+      problemEvents.push(problems);
+    });
+    engine.service.on("citeproc-database-updated", () => {
+      updateEvents += 1;
+    });
+    return { provider: engine.citations, set: made.set.bind(made) };
   }
 
-  /** What a window reads when it asks the provider for its problems. */
+  /** What a window reads when it asks for the problems. It heard each event before. */
   async function problemsReadByAWindow(): Promise<CitationResourceProblem[]> {
-    return await invokeMain("citeproc-provider", { command: "get-problems" });
+    return await engine.service.invoke("citeproc-provider", { command: "get-problems" });
   }
 
-  function broadcasts(channel: string): unknown[][] {
-    return sentMessagesFor(window)
-      .filter((message) => message[0] === channel)
-      .map((message) => message.slice(1));
-  }
-
-  async function untilBroadcast(channel: string, count: number): Promise<void> {
+  async function until(condition: () => boolean): Promise<void> {
     const deadline = Date.now() + 5000;
-    while (broadcasts(channel).length < count && Date.now() < deadline) {
+    while (!condition() && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
@@ -163,7 +129,7 @@ describe("a citation style that the provider cannot load", function () {
   }
 
   it("starts, and names the path and the cause to a window that asks", async function () {
-    const { provider } = providerWith({ cslLibrary: "", cslStyle: missingStyle });
+    const { provider } = engineWith({ cslLibrary: "", cslStyle: missingStyle });
 
     await provider.boot();
 
@@ -173,7 +139,7 @@ describe("a citation style that the provider cannot load", function () {
   });
 
   it("gives the cite keys of a library, and renders no citation", async function () {
-    const { provider } = providerWith({ cslLibrary: "", cslStyle: missingStyle });
+    const { provider } = engineWith({ cslLibrary: "", cslStyle: missingStyle });
     await provider.boot();
     await provider.synchronizeDatabases([libraryPath]);
 
@@ -189,7 +155,7 @@ describe("a citation style that the provider cannot load", function () {
   });
 
   it("tells the windows when a change of the setting names a file that is absent", async function () {
-    const { provider, set } = providerWith({ cslLibrary: "", cslStyle: CHICAGO_STYLE });
+    const { provider, set } = engineWith({ cslLibrary: "", cslStyle: CHICAGO_STYLE });
     await provider.boot();
     await provider.synchronizeDatabases([libraryPath]);
     assert.equal(
@@ -198,14 +164,14 @@ describe("a citation style that the provider cannot load", function () {
     );
 
     set("cslStyle", missingStyle);
-    await untilBroadcast(PROBLEMS_CHANNEL, 1);
+    await until(() => problemEvents.length >= 1);
 
     const problem = {
       resource: "style",
       path: missingStyle,
       cause: await readFailure(missingStyle),
     };
-    assert.deepEqual(broadcasts(PROBLEMS_CHANNEL), [[[problem]]]);
+    assert.deepEqual(problemEvents, [[problem]]);
     assert.deepEqual(await problemsReadByAWindow(), [problem]);
     // The style of the last setting is not the style of this one.
     assert.throws(
@@ -215,7 +181,7 @@ describe("a citation style that the provider cannot load", function () {
   });
 
   it("names a file that is not a citation style", async function () {
-    const { provider } = providerWith({ cslLibrary: "", cslStyle: notAStyle });
+    const { provider } = engineWith({ cslLibrary: "", cslStyle: notAStyle });
     await provider.boot();
     await provider.synchronizeDatabases([libraryPath]);
 
@@ -231,46 +197,48 @@ describe("a citation style that the provider cannot load", function () {
   });
 
   it("renders in the style of the setting when the setting names a style again", async function () {
-    const { provider, set } = providerWith({ cslLibrary: "", cslStyle: missingStyle });
+    const { provider, set } = engineWith({ cslLibrary: "", cslStyle: missingStyle });
     await provider.boot();
     await provider.synchronizeDatabases([libraryPath]);
-    const updatesBefore = broadcasts(UPDATED_CHANNEL).length;
+    await problemsReadByAWindow();
+    const updatesBefore = updateEvents;
 
     set("cslStyle", yearStyle);
-    await untilBroadcast(PROBLEMS_CHANNEL, 2);
+    await until(() => problemEvents.length >= 2);
 
     // An open window gets the problem of the start, and then its end.
-    assert.deepEqual(broadcasts(PROBLEMS_CHANNEL), [
-      [[{ resource: "style", path: missingStyle, cause: await readFailure(missingStyle) }]],
-      [[]],
+    assert.deepEqual(problemEvents, [
+      [{ resource: "style", path: missingStyle, cause: await readFailure(missingStyle) }],
+      [],
     ]);
     assert.deepEqual(await problemsReadByAWindow(), []);
     assert.equal(provider.getCitation(libraryPath, [{ id: "AW71" }], false), "[1971]");
     assert.equal(
-      broadcasts(UPDATED_CHANNEL).length,
+      updateEvents,
       updatesBefore + 1,
       "the windows learn that the rendered citations changed",
     );
   });
 
   it("tells the windows that the rendered citations changed when one style replaces another", async function () {
-    const { provider, set } = providerWith({ cslLibrary: "", cslStyle: CHICAGO_STYLE });
+    const { provider, set } = engineWith({ cslLibrary: "", cslStyle: CHICAGO_STYLE });
     await provider.boot();
     await provider.synchronizeDatabases([libraryPath]);
-    const updatesBefore = broadcasts(UPDATED_CHANNEL).length;
+    await problemsReadByAWindow();
+    const updatesBefore = updateEvents;
 
     set("cslStyle", yearStyle);
-    await untilBroadcast(UPDATED_CHANNEL, updatesBefore + 1);
+    await until(() => updateEvents > updatesBefore);
 
-    assert.equal(broadcasts(UPDATED_CHANNEL).length, updatesBefore + 1);
+    assert.equal(updateEvents, updatesBefore + 1);
     assert.equal(provider.getCitation(libraryPath, [{ id: "AW71" }], false), "[1971]");
-    assert.deepEqual(broadcasts(PROBLEMS_CHANNEL), []);
+    assert.deepEqual(problemEvents, []);
     assert.deepEqual(await problemsReadByAWindow(), []);
   });
 
   it("names a main library that is absent at the start", async function () {
     const missingLibrary = path.join(directory, "unmounted", "references.bib");
-    const { provider } = providerWith({ cslLibrary: missingLibrary, cslStyle: CHICAGO_STYLE });
+    const { provider } = engineWith({ cslLibrary: missingLibrary, cslStyle: CHICAGO_STYLE });
 
     await provider.boot();
     await provider.loadsEnded();

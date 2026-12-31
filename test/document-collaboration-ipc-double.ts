@@ -70,6 +70,17 @@ export const documentCollaborationIpcDouble = {
     }
   },
 
+  /**
+   * Closes each open port, as the end of the service process does: the
+   * client of the window then asks the bridge that is installed now for a
+   * port. For a spec with a service of its own.
+   */
+  endService(): void {
+    for (const port of servicePorts.splice(0)) {
+      port.dispatchEvent(new Event("close"));
+    }
+  },
+
   /** Simulate a main-process broadcast reaching every renderer listener. */
   emit(channel: string, payload: unknown): void {
     for (const listener of listenersByChannel.get(channel) ?? []) {

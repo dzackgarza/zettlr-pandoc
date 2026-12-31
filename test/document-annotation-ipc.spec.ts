@@ -112,7 +112,6 @@ describe("Document annotation IPC (M6, WU-14)", function () {
         },
         getFilesystemMetadata: async (_filePath: string) => ({ modtime: 0 }),
       },
-      citeproc: { synchronizeDatabases: async (_libraries: string[]) => {} },
       recentDocs: { add: (_path: string) => {}, markEdited: (_path: string) => {} },
       workspaceService: workspaceServiceDouble({ "list-directory": listDirectoryFromDisk }),
       windows: {

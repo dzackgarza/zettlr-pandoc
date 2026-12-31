@@ -15,6 +15,3 @@ export interface CitationResourceProblem {
   /** The cause, as the failed read or the failed parse gave it. */
   cause: string;
 }
-
-/** Carries the current `CitationResourceProblem[]` to each window when it changes. */
-export const CITEPROC_PROBLEMS_CHANNEL = "citeproc-problems";

@@ -24,35 +24,20 @@ import "./headless-electron-harness.cjs";
 import { strict as assert } from "assert";
 import http from "http";
 import type { AddressInfo } from "net";
-import path from "path";
 import ZoteroLibrary from "source/app/service-providers/agent-api/zotero-library";
-import CiteprocProvider from "source/app/service-providers/citeproc";
-import LogProvider from "source/app/service-providers/log";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
+import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 
 describe("Zotero without the local-write-api add-on (#210)", function () {
-  let citeproc: CiteprocProvider;
+  let citeproc: CitationsUnderTest;
   let zotero: ZoteroLibrary;
   let zoteroServer: http.Server;
   const writeRequests: string[] = [];
 
   before(async function () {
-    citeproc = new CiteprocProvider(
-      new LogProvider(),
-      {
-        on: () => {},
-        get: () => ({
-          appLang: "en-US",
-          export: {
-            cslLibrary: "",
-            cslStyle: path.resolve("static", "csl-styles", "chicago-author-date.csl"),
-          },
-        }),
-      },
-      path.resolve("static", "csl-locales"),
-      DATABASE_LOADER_THREAD,
+    citeproc = new CitationsUnderTest(
+      new CitationSettings({ cslLibrary: "", cslStyle: CHICAGO_STYLE }),
     );
-    await citeproc.boot();
+    await citeproc.citations.boot();
     zoteroServer = http.createServer((req, res) => {
       writeRequests.push(`${req.method} ${req.url}`);
       req.resume();
@@ -65,7 +50,7 @@ describe("Zotero without the local-write-api add-on (#210)", function () {
     });
     await new Promise<void>((resolve) => zoteroServer.listen(0, "127.0.0.1", resolve));
     zotero = new ZoteroLibrary(
-      citeproc,
+      citeproc.service,
       `http://127.0.0.1:${(zoteroServer.address() as AddressInfo).port}`,
     );
   });

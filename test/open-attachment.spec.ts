@@ -8,7 +8,7 @@
  * License:         GNU GPL v3
  *
  * Description:     The command "Open attachment" of a citation, from the
- *                  real command over the real citation provider and the real
+ *                  real command over the real citation engine and the real
  *                  document manager. A library can name an attachment file
  *                  that is not on disk: Zotero's BibTeX export writes a file
  *                  name without its braces and doubled spaces. The command
@@ -30,19 +30,15 @@ import { existsSync } from "fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
-import type { CiteprocConfig } from "source/app/service-providers/citeproc";
-import CiteprocProvider from "source/app/service-providers/citeproc";
 import OpenAttachment, {
   type OpenAttachmentServices,
 } from "source/app/service-providers/commands/open-attachment";
 import type DocumentManager from "source/app/service-providers/documents";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
 import LogProvider from "source/app/service-providers/log";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
+import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { userData } from "./headless-electron-harness.cjs";
-
-const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
 
 // Nik80 names an absent file first and a file on disk second; Cob19 names
 // only an absent file.
@@ -71,7 +67,7 @@ describe("Open attachment of a citation", function () {
   let notePath = "";
   let openedLog = "";
   let originalPath: string;
-  let citeproc: CiteprocProvider;
+  let citeproc: CitationsUnderTest;
   let documents: DocumentManager;
   let command: OpenAttachment;
 
@@ -102,24 +98,14 @@ describe("Open attachment of a citation", function () {
     process.env.PATH = `${bin}:${originalPath}`;
 
     await rm(path.join(userData, "citeproc-cache"), { recursive: true, force: true });
-    const config: CiteprocConfig = {
-      on: () => {},
-      get: () => ({
-        appLang: "en-US",
-        export: { cslLibrary: "", cslStyle: CHICAGO_STYLE },
-      }),
-    };
-    citeproc = new CiteprocProvider(
-      new LogProvider(),
-      config,
-      path.resolve("static", "csl-locales"),
-      DATABASE_LOADER_THREAD,
+    citeproc = new CitationsUnderTest(
+      new CitationSettings({ cslLibrary: "", cslStyle: CHICAGO_STYLE }),
     );
-    await citeproc.boot();
+    await citeproc.citations.boot();
     documents = await bootDocumentManager([directory]);
     const app: OpenAttachmentServices = {
       log: new LogProvider(),
-      citeproc,
+      workspaceService: citeproc.service,
       documents,
       fsal: {
         getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),

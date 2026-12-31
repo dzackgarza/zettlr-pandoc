@@ -17,6 +17,7 @@ import {
   type EditorConfiguration,
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
+import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
 import { openWindowWorkspaceService } from "./window-workspace-service";
 
 const RAW_BLOCK = "\\begin{tikzcd}\nA \\arrow[r] & B\n\\end{tikzcd}";
@@ -68,15 +69,19 @@ describe("TikZ editor widgets (issue #14)", function () {
         },
       },
     });
+    // The client of the window is one for the whole test run, and a spec
+    // that ran before can have connected it.
+    documentCollaborationIpcDouble.endService();
   });
 
   after(function () {
-    service.close();
     if (previousIpc === undefined) {
       Reflect.deleteProperty(window, "ipc");
     } else {
       Object.defineProperty(window, "ipc", previousIpc);
     }
+    // The client asks the bridge of the next spec for a port.
+    service.close();
   });
 
   beforeEach(function () {

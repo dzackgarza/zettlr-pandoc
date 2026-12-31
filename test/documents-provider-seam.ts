@@ -23,7 +23,6 @@ import { EventEmitter } from "events";
 import { readFileSync, rmSync, statSync, unlinkSync } from "fs";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
-import type CiteprocProvider from "source/app/service-providers/citeproc";
 import DirDelete from "source/app/service-providers/commands/dir-delete";
 import FileDelete from "source/app/service-providers/commands/file-delete";
 import ConfigProvider from "source/app/service-providers/config";
@@ -80,22 +79,20 @@ export function openMainWindow(windowId: string): BrowserWindow {
 
 /** The providers of the application that a spec gives to the DocumentManager. */
 interface DocumentManagerParts {
-  /** Gets the bibliographies of the documents and of the Quarto books. */
-  citeproc: Pick<CiteprocProvider, "synchronizeDatabases">;
-  /** The workspace index of the workspaces. Without it, the index is empty. */
+  /**
+   * The index of the workspaces, and the citation engine, which gets the
+   * bibliographies of the documents. Without it, the index is empty.
+   */
   workspaceService?: Pick<WorkspaceServiceDouble, "invoke" | "on">;
 }
 
 /**
  * A booted DocumentManager whose open workspaces are `workspaces`. The file
- * dialogs open in the first one. Without `parts`, no citation provider gets
- * the bibliographies of its documents.
+ * dialogs open in the first one.
  */
 export async function bootDocumentManager(
   workspaces: [string, ...string[]],
-  parts: DocumentManagerParts = {
-    citeproc: { synchronizeDatabases: async (_libraries: string[]) => {} },
-  },
+  parts: DocumentManagerParts = {},
 ): Promise<DocumentManager> {
   const [root] = workspaces;
   const watcher = {
@@ -150,7 +147,6 @@ export async function bootDocumentManager(
       testAccess: FSAL.prototype.testAccess,
       writeTextFile,
     },
-    citeproc: parts.citeproc,
     recentDocs: {
       add: (_filePath: string) => {},
       markEdited: (_filePath: string) => {},

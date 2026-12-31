@@ -42,6 +42,7 @@ import {
   shutdown,
   waitForDevTools,
 } from "./support/electron-app";
+import { invokeWorkspaceService } from "./support/workspace-service";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-citation-thread-e2e-latest");
 const ERROR_TOAST = "#zettlr-toast-container .zettlr-toast.error";
@@ -114,10 +115,7 @@ async function until(condition: () => Promise<boolean>, timeoutMs: number): Prom
 
 /** The citation resource problems, as a window reads them. */
 function problemsReadByTheWindow(page: Page): Promise<Problem[]> {
-  return page.evaluate(
-    async () =>
-      (await window.ipc.invoke("citeproc-provider", { command: "get-problems" })) as Problem[],
-  );
+  return invokeWorkspaceService(page, "citeproc-provider", { command: "get-problems" });
 }
 
 describe("packaged app: a citation library is read on a thread of its own", function () {

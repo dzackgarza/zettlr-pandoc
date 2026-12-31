@@ -18,10 +18,8 @@
  */
 
 import { trans } from "@common/i18n-renderer";
-import {
-  CITEPROC_PROBLEMS_CHANNEL,
-  type CitationResourceProblem,
-} from "@dzack/pandoc-editor/references/citation-database";
+import { workspaceService } from "@common/modules/workspace-service";
+import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
 import { reportError } from "./error-reporting";
 
 /**
@@ -30,20 +28,25 @@ import { reportError } from "./error-reporting";
 export function followCitationProblems(
   onProblems: (problems: CitationResourceProblem[]) => void,
 ): void {
-  // A broadcast is newer than the answer to the read below.
-  let broadcastArrived = false;
-  window.ipc.on(CITEPROC_PROBLEMS_CHANNEL, (_event, problems) => {
-    broadcastArrived = true;
+  // An event is newer than the answer to a read that it overtakes.
+  let events = 0;
+  workspaceService.on("citeproc-problems", (problems) => {
+    events += 1;
     onProblems(problems);
   });
-  window.ipc
-    .invoke("citeproc-provider", { command: "get-problems" })
-    .then((problems: CitationResourceProblem[]) => {
-      if (!broadcastArrived) {
-        onProblems(problems);
-      }
-    })
-    .catch((err) => reportError("Could not read the citation resource problems", err));
+  const read = (): void => {
+    const before = events;
+    workspaceService
+      .invoke("citeproc-provider", { command: "get-problems" })
+      .then((problems) => {
+        if (events === before) {
+          onProblems(problems);
+        }
+      })
+      .catch((err) => reportError("Could not read the citation resource problems", err));
+  };
+  workspaceService.onReconnect(read);
+  read();
 }
 
 /**

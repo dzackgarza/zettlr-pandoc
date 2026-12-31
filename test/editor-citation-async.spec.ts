@@ -4,7 +4,9 @@
 
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { workspaceService } from "@common/modules/workspace-service";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { strict as assert } from "assert";
 import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { citationTooltip } from "source/common/modules/markdown-editor/tooltips/citations";
@@ -17,38 +19,32 @@ async function nextTurn(): Promise<void> {
 }
 
 describe("async citation widget rendering", function () {
-  // Read the seam when the suite runs: at file load no spec may have provided it yet
-  let originalIpc: typeof window.ipc;
+  const invoke = workspaceService.invoke;
   let view: EditorView | undefined;
 
-  before(function () {
-    originalIpc = window.ipc;
-  });
+  /** Answers each request of the window to the workspace service. */
+  function answerWith(answer: (channel: string, message: { command: string }) => unknown): void {
+    workspaceService.invoke = (async (channel: string, message: { command: string }) =>
+      answer(channel, message)) as typeof invoke;
+  }
 
   it("shows the winning bibliography and competing paths as text in the citation hover", async () => {
     const doc = "See [@Ols04].";
     const selected = "/live/<draft>.bib";
     const other = "/book/pinned.bib";
-    Object.defineProperty(window, "ipc", {
-      configurable: true,
-      value: {
-        ...originalIpc,
-        invoke: async (
-          channel: string,
-          message: { command: string; payload: { citations: string[] } },
-        ) => {
-          assert.equal(channel, "citeproc-provider");
-          assert.equal(message.command, "get-citation-preview");
-          assert.deepEqual(message.payload.citations, ["Ols04"]);
-          return {
-            bibliography: [
-              { bibstart: "", bibend: "", entryspacing: 1, linespacing: 1 },
-              ['<div class="csl-entry">Live title</div>'],
-            ],
-            sources: [{ work: "Ols04", selected, alternatives: [other] }],
-          };
-        },
-      },
+    answerWith((channel, message) => {
+      assert.equal(channel, "citeproc-provider");
+      assert.deepEqual(message, {
+        command: "get-citation-preview",
+        payload: { database: CITEPROC_MAIN_DB, citations: ["Ols04"] },
+      });
+      return {
+        bibliography: [
+          { bibstart: "", bibend: "", entryspacing: 1, linespacing: 1 },
+          ['<div class="csl-entry">Live title</div>'],
+        ],
+        sources: [{ work: "Ols04", selected, alternatives: [other] }],
+      };
     });
     view = new EditorView({
       state: EditorState.create({ doc, extensions: [markdownParser(), configField] }),
@@ -69,27 +65,18 @@ describe("async citation widget rendering", function () {
     view = undefined;
     document.body.replaceChildren();
     __resetCitationRenderMemoForTests();
-    Object.defineProperty(window, "ipc", {
-      configurable: true,
-      writable: true,
-      value: originalIpc,
-    });
+    workspaceService.invoke = invoke;
   });
 
   it("upgrades authored text asynchronously and reuses the memo after a remount", async function () {
     let invokes = 0;
-    const ipcDouble = {
-      send: () => undefined,
-      on: () => () => undefined,
-      invoke: async (channel: string, message: { command?: string }) => {
-        if (channel === "citeproc-provider" && message.command === "get-citation") {
-          invokes++;
-          return "(Olsson 2004)";
-        }
-        return undefined;
-      },
-    };
-    Object.defineProperty(window, "ipc", { configurable: true, writable: true, value: ipcDouble });
+    answerWith((channel, message) => {
+      if (channel === "citeproc-provider" && message.command === "get-citation") {
+        invokes++;
+        return "(Olsson 2004)";
+      }
+      return undefined;
+    });
 
     const doc = "See [@Ols04] for details.\n";
     const state = EditorState.create({
@@ -124,20 +111,15 @@ describe("async citation widget rendering", function () {
 
   it("keeps authored source visible and visibly errored when citeproc rejects an impossible render", async function () {
     let invokes = 0;
-    const ipcDouble = {
-      send: () => undefined,
-      on: () => () => undefined,
-      invoke: async (channel: string, message: { command?: string }) => {
-        if (channel === "citeproc-provider" && message.command === "get-citation") {
-          invokes++;
-          throw new Error(
-            "Citeproc citation invariant failed for [AW71]: Citation would render no content",
-          );
-        }
-        return undefined;
-      },
-    };
-    Object.defineProperty(window, "ipc", { configurable: true, writable: true, value: ipcDouble });
+    answerWith((channel, message) => {
+      if (channel === "citeproc-provider" && message.command === "get-citation") {
+        invokes++;
+        throw new Error(
+          "Citeproc citation invariant failed for [AW71]: Citation would render no content",
+        );
+      }
+      return undefined;
+    });
 
     const doc = "the work of @AW71 on stable reduction.\n";
     const state = EditorState.create({

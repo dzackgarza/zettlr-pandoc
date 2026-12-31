@@ -3,12 +3,12 @@ import { extractReferences } from "@dzack/pandoc-editor/references/extract-refer
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
-import { loadDatabase } from "source/app/service-providers/citeproc/util/database-loader";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
 import { parseQuartoProject } from "source/app/util/quarto-project";
 import { getBibliographyForDescriptor } from "source/common/util/get-bibliography-for-descriptor";
 import type { MDFileDescriptor } from "source/types/common/fsal";
 import { buildQuartoBookOutline } from "source/win-main/file-manager/quarto-book-outline";
+import { loadDatabase } from "source/workspace-service/citations/util/database-loader";
 
 const ROOT = path.resolve("test", "fixtures", "quarto-book");
 

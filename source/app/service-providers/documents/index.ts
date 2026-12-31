@@ -178,7 +178,6 @@ interface TextCounts {
 }
 
 type DocumentManagerApp = {
-  citeproc: Pick<AppServiceContainer["citeproc"], "synchronizeDatabases">;
   config: DocumentManagerConfig;
   fsal: {
     getWatchdog(): DocumentWatchdog;
@@ -987,7 +986,8 @@ export default class DocumentManager
     this._removeIndexListeners = [
       this._app.workspaceService.on("fsal-events", this._onFsalEvents),
       this._app.workspaceService.on("workspace-indexed", () => {
-        // The Quarto books of the roots are known now.
+        // The Quarto books of the roots are known now, also to a service
+        // process that replaced another one and has no bibliographies yet.
         this.startDatabaseSynchronization();
       }),
     ];
@@ -2302,20 +2302,25 @@ current contents from the editor somewhere else, and restart the application.`,
   // END DOCUMENT AUTHORITY FUNCTIONS
 
   /**
-   * Names to the citation provider the bibliographies that it keeps: those
+   * Names to the citation engine the bibliographies that it keeps: those
    * of the loaded documents and those of the Quarto books of the loaded
-   * roots. Ends when the provider read each of them; a file that does not
-   * load is a problem of the provider and rejects nothing here.
+   * roots. Ends when the engine read each of them; a file that does not
+   * load is a problem of the engine and rejects nothing here.
    *
    * The calls name their bibliographies in the order of the calls, so the
-   * last call decides what the provider keeps. A root-management command
+   * last call decides what the engine keeps. A root-management command
    * waits for this after it changed the roots: the bibliographies of a new
    * root are then available to the editors that are open.
    */
   public async synchronizeDatabases(): Promise<void> {
     const named = this.bibliographiesNamed.then(async () => {
       const libraries = await this.bibliographies();
-      return { read: this._app.citeproc.synchronizeDatabases(libraries) };
+      return {
+        read: this._app.workspaceService.invoke("citeproc-provider", {
+          command: "synchronize-databases",
+          payload: libraries,
+        }),
+      };
     });
     // The next call collects after this one, also when this one failed.
     this.bibliographiesNamed = named.then(
@@ -2333,7 +2338,7 @@ current contents from the editor somewhere else, and restart the application.`,
   private startDatabaseSynchronization(): void {
     this.synchronizeDatabases().catch((err: unknown) => {
       this._app.log.error(
-        `[Document Manager] Could not name the bibliographies to the citation provider: ${err instanceof Error ? err.message : String(err)}`,
+        `[Document Manager] Could not name the bibliographies to the citation engine: ${err instanceof Error ? err.message : String(err)}`,
         err,
       );
     });

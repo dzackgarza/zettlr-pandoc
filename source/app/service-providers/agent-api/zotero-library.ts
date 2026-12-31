@@ -31,7 +31,7 @@ import type {
   ZoteroUrlImportRequest,
   ZoteroUrlImportResponse,
 } from "@dts/common/agent-api";
-import type CiteprocProvider from "@providers/citeproc";
+import type WorkspaceServiceProvider from "@providers/workspace-service";
 
 /**
  * How long an import waits for its key to reach the main citation database.
@@ -190,7 +190,7 @@ interface AddonChildrenEnvelope {
 export default class ZoteroLibrary {
   /** `origin` is the address of Zotero's local HTTP server. */
   constructor(
-    readonly citeproc: CiteprocProvider,
+    readonly service: Pick<WorkspaceServiceProvider, "invoke">,
     readonly origin: string,
   ) {}
 
@@ -251,7 +251,7 @@ export default class ZoteroLibrary {
       return response;
     }
     const items = response.body.filter((item) => item.data.itemType !== "note");
-    const results: ZoteroSearchItem[] = [];
+    const results: Array<Omit<ZoteroSearchItem, "citable">> = [];
     for (const { data } of items) {
       if (data.citationKey === undefined || data.citationKey.length === 0) {
         return {
@@ -271,10 +271,18 @@ export default class ZoteroLibrary {
         DOI: data.DOI,
         url: data.url,
         tags: data.tags.map((tag) => tag.tag),
-        citable: this.citeproc.mainLibraryHas(data.citationKey),
       });
     }
-    return { ok: true, body: { items: results } };
+    const citable = new Set(
+      await this.service.invoke("citeproc-provider", {
+        command: "held-by-main-library",
+        payload: results.map((item) => item.citationKey),
+      }),
+    );
+    return {
+      ok: true,
+      body: { items: results.map((item) => ({ ...item, citable: citable.has(item.citationKey) })) },
+    };
   }
 
   async importIdentifier(
@@ -338,7 +346,10 @@ export default class ZoteroLibrary {
     return {
       itemKey,
       citationKey,
-      citable: await this.citeproc.awaitMainLibraryItem(citationKey, CITABLE_DEADLINE_MS),
+      citable: await this.service.invoke("citeproc-provider", {
+        command: "await-main-library-item",
+        payload: { citekey: citationKey, timeoutMs: CITABLE_DEADLINE_MS },
+      }),
     };
   }
 

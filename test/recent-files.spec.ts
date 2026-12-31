@@ -104,9 +104,6 @@ describe("Recent files", function () {
           writeFileSync(filePath, content, "utf-8");
         },
       },
-      citeproc: {
-        synchronizeDatabases: async (_libraries: string[]) => {},
-      },
       recentDocs,
       workspaceService: workspaceServiceDouble(),
       references: {

@@ -40,7 +40,7 @@ async function capture(view, spec) {
       // render-mermaid registers a config-provider listener and reads the
       // dark-mode flag at module evaluation; provision the preload seams the
       // renderer windows provide.
-      window.ipc = { on: () => () => {}, invoke: async (channel, message) => message?.command === 'get-citation' ? message.payload.citations.map(citation => citation.id).join('; ') : undefined, send: () => {} }
+      window.ipc = { on: () => () => {}, invoke: async () => undefined, send: () => {} }
       window.config = { get: key => key === 'darkMode' ? ${spec.dark} : undefined, set: () => {} }
     </script>
     <script src="./widget-indent-visual-bundle.js"></script>

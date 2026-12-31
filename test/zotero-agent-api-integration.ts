@@ -35,12 +35,10 @@ import type { AddressInfo } from "net";
 import os from "os";
 import path from "path";
 import ZoteroLibrary from "source/app/service-providers/agent-api/zotero-library";
-import CiteprocProvider from "source/app/service-providers/citeproc";
-import LogProvider from "source/app/service-providers/log";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
+import type { Citations } from "source/workspace-service/citations";
+import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 
 const ZOTERO = "http://127.0.0.1:23119";
-const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
 const MAIN_LIBRARY = (
   JSON.parse(
     readFileSync(path.join(os.homedir(), ".config", "Zettlr-Pandoc", "config.json"), "utf8"),
@@ -56,7 +54,7 @@ async function zoteroItem(itemKey: string): Promise<{ citationKey: string; title
 }
 
 /** A CSL title without the case-protection spans that Better BibTeX braces become. */
-function cslTitle(citeproc: CiteprocProvider, citationKey: string): string {
+function cslTitle(citeproc: Citations, citationKey: string): string {
   const title = citeproc.getItem("main", citationKey)?.title;
   if (typeof title !== "string")
     throw new Error(`The main library has no title for ${citationKey}`);
@@ -68,28 +66,21 @@ describe("Zotero operations of the agent API against live Zotero (#142)", functi
 
   const uid = crypto.randomBytes(4).toString("hex");
   const createdItemKeys: string[] = [];
-  let citeproc: CiteprocProvider;
+  let engine: CitationsUnderTest;
+  let citeproc: Citations;
   let zotero: ZoteroLibrary;
   let pageServer: http.Server;
   let pageOrigin: string;
 
   before(async function () {
-    citeproc = new CiteprocProvider(
-      new LogProvider(),
-      {
-        on: () => {},
-        get: () => ({
-          appLang: "en-US",
-          export: { cslLibrary: MAIN_LIBRARY, cslStyle: CHICAGO_STYLE },
-        }),
-      },
-      path.resolve("static", "csl-locales"),
-      DATABASE_LOADER_THREAD,
+    engine = new CitationsUnderTest(
+      new CitationSettings({ cslLibrary: MAIN_LIBRARY, cslStyle: CHICAGO_STYLE }),
     );
+    citeproc = engine.citations;
     await citeproc.boot();
     await citeproc.loadsEnded();
     assert.deepEqual(citeproc.problems(), [], "the main library loaded");
-    zotero = new ZoteroLibrary(citeproc, ZOTERO);
+    zotero = new ZoteroLibrary(engine.service, ZOTERO);
     // A page with no metadata and no identifier: no method of Zotero can name the work.
     pageServer = http.createServer((_req, res) => {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -111,7 +102,7 @@ describe("Zotero operations of the agent API against live Zotero (#142)", functi
       });
       assert.equal(response.status, 200, `cleanup of ${itemKey}: ${await response.text()}`);
     }
-    await citeproc.shutdown();
+    await engine.shutdown();
   });
 
   it("imports an arXiv identifier as an item whose key the citation database has", async function () {

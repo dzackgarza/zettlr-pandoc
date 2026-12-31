@@ -142,9 +142,6 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
         writeFileSync(filePath, content, "utf-8");
       },
     },
-    citeproc: {
-      synchronizeDatabases: async (_libraries: string[]) => {},
-    },
     recentDocs: {
       add: (_filePath: string) => {},
       markEdited: (_filePath: string) => {},

@@ -17,10 +17,10 @@
 
 import { trans } from "@common/i18n-main";
 import { hasPDFExt } from "@common/util/file-extention-checks";
-import type CiteprocProvider from "@providers/citeproc";
 import type DocumentManager from "@providers/documents";
 import type FSAL from "@providers/fsal";
 import type LogProvider from "@providers/log";
+import type WorkspaceServiceProvider from "@providers/workspace-service";
 import ky from "ky";
 import { documentBibliography } from "source/app/util/document-bibliographies";
 import { openPath } from "source/app/util/open-path";
@@ -31,10 +31,7 @@ export interface OpenAttachmentServices {
   log: Pick<LogProvider, "warning">;
   documents: Pick<DocumentManager, "readDocumentText">;
   fsal: Pick<FSAL, "getAnyDirectoryDescriptor">;
-  citeproc: Pick<
-    CiteprocProvider,
-    "loadDatabases" | "hasBibTexAttachments" | "getBibTexAttachments"
-  >;
+  workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
   /** The origin of the Zotero local server. */
   config: { get: () => { zotero: { localServer: string } } };
 }
@@ -58,36 +55,33 @@ export default class OpenAttachment extends ZettlrCommand<OpenAttachmentServices
     // The libraries of the document, as the editor that shows the citation
     // has them (#198).
     const text = await this._app.documents.readDocumentText(arg.filePath);
-    const { database: library } = await documentBibliography(this._app.fsal, arg.filePath, text);
-    await this._app.citeproc.loadDatabases(library);
+    const { database } = await documentBibliography(this._app.fsal, arg.filePath, text);
 
-    let libraryNamesNoFile = false;
-
-    // First let's see if we've got BibTex attachments, so we can
-    // circumvent the Zotero thing directly
-    if (this._app.citeproc.hasBibTexAttachments(library)) {
-      const attachments = this._app.citeproc.getBibTexAttachments(library, arg.citekey);
-      if (attachments === false) {
-        libraryNamesNoFile = true;
-      } else if (attachments.length === 0) {
-        // The library names files for this key, and none is on disk. Zotero
-        // knows where its files are, so the query below is the next source.
-        this._app.log.warning(
-          `No attachment file that the library names for ${arg.citekey} is on disk. Asking Zotero.`,
-        );
-      } else {
+    // A file that a BibTeX library names needs no question to Zotero.
+    const attachments = await this._app.workspaceService.invoke("citeproc-provider", {
+      command: "get-attachments",
+      payload: { database, citekey: arg.citekey },
+    });
+    if (attachments.state === "named") {
+      const [file] = attachments.onDisk;
+      if (file !== undefined) {
         // A refusal names the file; the dispatcher shows it.
-        await openPath(attachments[0]);
+        await openPath(file);
         return true;
       }
+      // Zotero knows where its files are, so the query below is the next source.
+      this._app.log.warning(
+        `No attachment file that the library names for ${arg.citekey} is on disk. Asking Zotero.`,
+      );
     }
 
     // The library names files for the key, but none is on disk, or the
     // library names none: Zotero knows the PDFs of its items.
     const pdf = await this.zoteroPdf(arg.citekey).catch((rejection: Error) => {
-      const cause = libraryNamesNoFile
-        ? trans("the library names no file for it, and %s", rejection.message)
-        : rejection.message;
+      const cause =
+        attachments.state === "not-named"
+          ? trans("the library names no file for it, and %s", rejection.message)
+          : rejection.message;
       throw new Error(trans("Could not open an attachment of %s: %s.", arg.citekey, cause));
     });
 

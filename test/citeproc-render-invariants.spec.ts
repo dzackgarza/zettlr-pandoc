@@ -10,20 +10,12 @@
 import "./headless-electron-harness.cjs";
 import { setTimeout as wait } from "node:timers/promises";
 import { strict as assert } from "assert";
-import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
-import CiteprocProvider, {
-  type CiteprocConfig,
-  CiteprocRenderInvariantError,
-} from "source/app/service-providers/citeproc";
-import { CitationForms } from "source/app/service-providers/citeproc/util/citation-forms";
-import LogProvider from "source/app/service-providers/log";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
+import { CiteprocRenderInvariantError } from "source/workspace-service/citations";
+import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 import { userData } from "./headless-electron-harness.cjs";
-import { invokeMain } from "./main-ipc";
-
-const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
 
 const AW71_BIB = `@article{AW71,
   title = {Degenerate {{Fibers}} and {{Stable Reduction}} of {{Curves}}},
@@ -55,20 +47,12 @@ function style(
 </style>`;
 }
 
-function config(stylePath: string): CiteprocConfig {
-  return {
-    on: () => {},
-    get: () => ({ appLang: "en-US", export: { cslLibrary: "", cslStyle: stylePath } }),
-  };
-}
-
 describe("Citeproc printable-form invariant", function () {
   let directory: string;
   let libraryPath: string;
   let labelStylePath: string;
   let impossibleStylePath: string;
   let impossibleBibliographyStylePath: string;
-  const log = new LogProvider();
 
   before(function () {
     directory = mkdtempSync(path.join(os.tmpdir(), "zettlr-citeproc-invariant-"));
@@ -90,23 +74,31 @@ describe("Citeproc printable-form invariant", function () {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  async function providerFor(stylePath: string, forms?: CitationForms): Promise<CiteprocProvider> {
-    const provider = new CiteprocProvider(
-      log,
-      config(stylePath),
-      path.resolve("static", "csl-locales"),
-      DATABASE_LOADER_THREAD,
-      forms,
+  async function engineFor(
+    stylePath: string,
+    home = path.join(directory, "home"),
+  ): Promise<CitationsUnderTest> {
+    const engine = new CitationsUnderTest(
+      new CitationSettings({ cslLibrary: "", cslStyle: stylePath }),
+      { home },
     );
-    await provider.boot();
-    await provider.synchronizeDatabases([libraryPath]);
-    return provider;
+    await engine.citations.boot();
+    await engine.citations.synchronizeDatabases([libraryPath]);
+    return engine;
+  }
+
+  /** The file of the citation forms of Pandoc below a new home directory. */
+  function formsFile(home: string): string {
+    const filters = path.join(home, ".pandoc", "filters");
+    mkdirSync(filters, { recursive: true });
+    return path.join(filters, "citation-forms.json");
   }
 
   it("identifies the selected record and shadowed source under a shared key", async () => {
     const pin = path.join(directory, "publication.bib");
     writeFileSync(pin, AW71_BIB.replace("Degenerate", "Pinned"));
-    const provider = await providerFor(labelStylePath);
+    const engine = await engineFor(labelStylePath);
+    const provider = engine.citations;
     try {
       await provider.synchronizeDatabases([pin, libraryPath]);
       const sources = [libraryPath, pin];
@@ -117,7 +109,7 @@ describe("Citeproc printable-form invariant", function () {
       });
       assert.match(String(provider.getItem(sources, "AW71")?.title), /Degenerate/);
       assert.match(String(provider.getItem(pin, "AW71")?.title), /Pinned/);
-      const hover = await invokeMain("citeproc-provider", {
+      const hover = await engine.service.invoke("citeproc-provider", {
         command: "get-citation-preview",
         payload: { database: [pin, libraryPath, pin], citations: ["AW71", "AW71"] },
       });
@@ -126,12 +118,13 @@ describe("Citeproc printable-form invariant", function () {
       ]);
       assert.match(hover?.bibliography[1].join("") ?? "", /Pinned/);
     } finally {
-      await provider.shutdown();
+      await engine.shutdown();
     }
   });
 
   it("uses the Pandoc catalog for lookup, linked preview and a single bibliography entry", async function () {
-    const file = path.join(directory, "citation-forms.json");
+    const home = path.join(directory, "forms");
+    const file = formsFile(home);
     writeFileSync(
       file,
       JSON.stringify([
@@ -143,7 +136,8 @@ describe("Citeproc printable-form invariant", function () {
         },
       ]),
     );
-    const provider = await providerFor(labelStylePath, new CitationForms(file));
+    const engine = await engineFor(labelStylePath, home);
+    const provider = engine.citations;
     try {
       const keys = ["part-A1", "part-A2"];
       assert.deepEqual(provider.missingCitekeys(libraryPath, [...keys, "part-A12"]), ["part-A12"]);
@@ -162,12 +156,13 @@ describe("Citeproc printable-form invariant", function () {
         provider.makeBibliography(libraryPath, ["AW71"]),
       );
     } finally {
-      await provider.shutdown();
+      await engine.shutdown();
     }
   });
 
   it("reloads the work and link pattern in an already running provider", async () => {
-    const file = path.join(directory, "reload-forms.json");
+    const home = path.join(directory, "changed-forms");
+    const file = formsFile(home);
     const form = {
       pattern: "^part[-]([A-Z][0-9])$",
       key: "missing",
@@ -175,7 +170,8 @@ describe("Citeproc printable-form invariant", function () {
       url: "https://example.org/",
     };
     writeFileSync(file, JSON.stringify([form]));
-    const provider = await providerFor(labelStylePath, new CitationForms(file));
+    const engine = await engineFor(labelStylePath, home);
+    const provider = engine.citations;
     try {
       assert.deepEqual(provider.missingCitekeys(libraryPath, ["part-A1"]), ["part-A1"]);
       writeFileSync(
@@ -189,33 +185,36 @@ describe("Citeproc printable-form invariant", function () {
       assert.deepEqual(provider.missingCitekeys(libraryPath, ["part-A1", "item-A1"]), ["part-A1"]);
       assert.equal(provider.getItem(libraryPath, "item-A1"), provider.getItem(libraryPath, "AW71"));
     } finally {
-      await provider.shutdown();
+      await engine.shutdown();
     }
   });
 
   it("uses ordinary citation mode for a label style even when Markdown source is narrative", async function () {
-    const provider = await providerFor(labelStylePath);
+    const engine = await engineFor(labelStylePath);
+    const provider = engine.citations;
     try {
       const rendered = provider.getCitation(libraryPath, [{ id: "AW71" }], true);
       assert.equal(rendered, "[AW71]");
       assert.doesNotMatch(rendered ?? "", /NO_PRINTED_FORM|no printed form/i);
     } finally {
-      await provider.shutdown();
+      await engine.shutdown();
     }
   });
 
   it("keeps native composite rendering for an author-date style", async function () {
-    const provider = await providerFor(CHICAGO_STYLE);
+    const engine = await engineFor(CHICAGO_STYLE);
+    const provider = engine.citations;
     try {
       const rendered = provider.getCitation(libraryPath, [{ id: "AW71" }], true);
       assert.equal(rendered, "Artin and Winters (1971)");
     } finally {
-      await provider.shutdown();
+      await engine.shutdown();
     }
   });
 
   it("throws contextual failure when a valid item has no printable citation form", async function () {
-    const provider = await providerFor(impossibleStylePath);
+    const engine = await engineFor(impossibleStylePath);
+    const provider = engine.citations;
     try {
       assert.throws(
         () => provider.getCitation(libraryPath, [{ id: "AW71" }], true),
@@ -228,12 +227,13 @@ describe("Citeproc printable-form invariant", function () {
         },
       );
     } finally {
-      await provider.shutdown();
+      await engine.shutdown();
     }
   });
 
   it("throws contextual failure when a bibliography item has no printable form", async function () {
-    const provider = await providerFor(impossibleBibliographyStylePath);
+    const engine = await engineFor(impossibleBibliographyStylePath);
+    const provider = engine.citations;
     try {
       assert.throws(
         () => provider.makeBibliography(libraryPath, ["AW71"]),
@@ -245,22 +245,22 @@ describe("Citeproc printable-form invariant", function () {
         },
       );
     } finally {
-      await provider.shutdown();
+      await engine.shutdown();
     }
   });
 
-  it("rejects impossible output over async IPC instead of returning a sentinel", async function () {
-    const provider = await providerFor(impossibleStylePath);
+  it("rejects impossible output over the channel of the service instead of returning a sentinel", async function () {
+    const engine = await engineFor(impossibleStylePath);
     try {
       await assert.rejects(
-        invokeMain("citeproc-provider", {
+        engine.service.invoke("citeproc-provider", {
           command: "get-citation",
           payload: { database: libraryPath, citations: [{ id: "AW71" }], composite: true },
         }),
-        /CiteprocRenderInvariantError.*AW71/,
+        /\[AW71\].*Citation would render no content/,
       );
     } finally {
-      await provider.shutdown();
+      await engine.shutdown();
     }
   });
 });

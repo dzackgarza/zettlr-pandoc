@@ -2,7 +2,7 @@ import { strict as assert } from "assert";
 import {
   parseCslStyleMetadata,
   supportsNarrativeComposite,
-} from "source/app/service-providers/citeproc/util/style-metadata";
+} from "source/workspace-service/citations/util/style-metadata";
 
 describe("CSL style citation-format metadata", function () {
   it("reads label and author-date categories structurally", function () {

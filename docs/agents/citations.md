@@ -1,9 +1,18 @@
 # 12. Citations and attachment files
 
+- **The citation engine is in the workspace service.** `Citations`
+  (`source/workspace-service/citations`) owns the CSL engine, the style, the
+  libraries with their watchers and parse cache, and the citation forms
+  ([§31](workspace-service.md)). A window and the main process ask the channel
+  `citeproc-provider` (`citations/ipc-contract.ts`); no other code reads a
+  library. The main process names the libraries of the open documents
+  (`synchronize-databases`) and names them again to a service that started
+  again.
+
 - **Authored citation forms.** Pandoc owns the rules in
   `~/.pandoc/filters/citation-forms.json`. Its Lua filter handles exports.
-  The citeproc provider loads the catalog at startup and watches it for
-  changes. If a new catalog fails validation, the provider reports the
+  The engine loads the catalog at startup and watches it for
+  changes. If a new catalog fails validation, the engine reports the
   error and keeps the last valid version. Look up the work in the selected
   database, retain the identifier links on the citation, and list the work once in the
   bibliography. The lint key covers the catalog, so a change of it lints
@@ -12,7 +21,7 @@
   See `test/citeproc-render-invariants.spec.ts`.
 
 - A citation hover shows the work key, the path of the selected record and
-  any other loaded paths that contain it. The provider returns these paths
+  any other loaded paths that contain it. The engine returns these paths
   with the bibliography in one `get-citation-preview` request. The editor
   treats paths as plain text. See `test/editor-citation-async.spec.ts`.
 
@@ -44,44 +53,42 @@
   document asks it; it does not read the front matter or the Project
   itself (#198). Proof: `e2e/document-bibliography.spec.ts`,
   `test/export-bibliography.spec.ts`.
-- **Locales.** `CiteprocProvider` reads its CSL locales from the one directory
+- **Locales.** `Citations` reads its CSL locales from the one directory
   that its owner gives: `BUNDLED_LOCALE_DIRECTORY` in the app, `static/csl-locales`
   in a spec. The working directory decides nothing. The `en-US` locale is
   required: the engine load stops with the read error when the file is absent or
   unreadable. For another language an absent file is the answer `false` of the
   citeproc-js `retrieveLocale` protocol; each other failure is an error.
 - **Attachments come from the library text.** `extractBibtexAttachments`
-  (`citeproc/util/extract-bibtex-attachments.ts`) reads the `file` field of each
+  (`citations/util/extract-bibtex-attachments.ts`) reads the `file` field of each
   entry as Zotero's BibTeX translator writes it: records apart by an unescaped
   `;`, parts apart by an unescaped `:`. A change to what the loader keeps must
   move the parse cache version.
-- **Only files on disk.** `getBibTexAttachments` gives the files that the library
+- **Only files on disk.** `get-attachments` gives the files that the library
   names for a citation key and that exist. The open-attachment command opens the
   first one. When the library names files and none exists, the command logs
   that and asks Zotero (the Better BibTeX JSON-RPC).
 - **A library is parsed on a thread of its own.** The parse of a BibLaTeX
   library of some thousand entries takes seconds and gives the event loop no
-  turn (#138). `loadDatabaseOnThread` (`citeproc/util/load-database-on-thread.ts`)
+  turn (#138). `loadDatabaseOnThread` (`citations/util/load-database-on-thread.ts`)
   starts one Node worker thread for one read; the thread program is
   `database-loader-worker.ts`, a second entry of `webpack.main.config.js`
-  (`.webpack/main/database-loader-worker.cjs`, `BUNDLED_DATABASE_LOADER_THREAD`).
+  (`.webpack/main/database-loader-worker.cjs`, `BUNDLED_CITATION_RESOURCES`).
   The thread program and what it imports must import nothing of Electron. A
-  spec gives the provider the TypeScript program (`test/citeproc-loader-thread.ts`).
-- **The record of a library comes to the main thread one entry at a time.**
+  spec gives the engine the TypeScript program (`test/citations-seam.ts`).
+- **The record of a library comes to the engine one entry at a time.**
   A record that goes through `postMessage` as one object is made again on
-  the main thread in one step, whose time follows the size of the library.
+  the thread of the service in one step, whose time follows the size of the library.
   The thread serializes each entry on its own into one buffer and transfers
-  the buffer; the main thread reads one entry in each turn of its event loop
-  (`citeproc/util/database-record-transfer.ts`). A new value that a thread
-  sends to the main process and whose size follows a library or a workspace
+  the buffer; the engine reads one entry in each turn of its event loop
+  (`citations/util/database-record-transfer.ts`). A new value that a thread
+  sends to the service and whose size follows a library or a workspace
   goes the same way.
 - **Nothing waits for a library.** The start of the app and the open, close
   and save of a document name the libraries and do not wait for the reads
   (`startDatabaseSynchronization`). A window draws its citations again when a
-  library arrives (`citeproc-database-updated`). The synchronous citation
-  call of an editor answers without a citation while the library of the
-  request is in its first read, and starts the read of a library that the
-  provider does not know. A caller that needs the items waits:
+  library arrives (`citeproc-database-updated`). A request for a library that the
+  engine does not know starts its read and waits for it. A caller that needs the items waits:
   `synchronizeDatabases` for the libraries it names, `loadsEnded()` for each
   running read (the Agent API citation and Zotero routes, a spec after
   `boot()`).
@@ -96,9 +103,9 @@
   action. It does not reject the open, close or save of the document.
 - **A style or a library that does not load is a problem, not a stop.**
   The app starts when `export.cslStyle` or `export.cslLibrary` names a file
-  that cannot be read or parsed. `CiteprocProvider` keeps each such file as a
+  that cannot be read or parsed. `Citations` keeps each such file as a
   `CitationResourceProblem` (resource, path, cause), answers the list on the
-  IPC command `get-problems`, and broadcasts each change of the list on
+  command `get-problems`, and broadcasts each change of the list on
   `citeproc-problems`. A window follows the list through
   `followCitationProblems` (`common/util/citation-problems.ts`): the main
   window shows a message with the action "Open Preferences", the Preferences
@@ -119,7 +126,7 @@
   HTML shows the cause in a message. Proof:
   `e2e/preview-citation-failure.spec.ts`.
 - **The Agent API names a library that did not load.** A citation route
-  whose database the provider does not have answers 503
+  whose database the engine does not have answers 503
   `CITATION_DATABASE_NOT_LOADED` with `error.database`, the file and the
   cause; without it, the settings name no main library. The API reads no
   file that a caller names: a path that is not a library of the settings, of
@@ -131,6 +138,6 @@
 - **Proof:** `test/citeproc-unreadable-style.spec.ts`, `test/agent-http-api.spec.ts`
   ("citation libraries that did not load"),
   `e2e/unreadable-citation-style.spec.ts`,
-  `test/citeproc-library-parse-thread.spec.ts` (the event loop during a
-  parse, the calls that do not wait), and `e2e/citation-library-thread.spec.ts`
+  `test/citeproc-library-parse-thread.spec.ts` (the calls that do not wait
+  for a parse), and `e2e/citation-library-thread.spec.ts`
   (the thread program in the packaged app; run `just package` before it).

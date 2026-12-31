@@ -7,10 +7,10 @@
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     The citation provider reads its CSL locales from the one
+ * Description:     The citation engine reads its CSL locales from the one
  *                  directory that its owner declares. The directory from
  *                  which the process started decides nothing, and a locale
- *                  that the provider cannot read stops it with the cause.
+ *                  that the engine cannot read stops it with the cause.
  *
  * END HEADER
  */
@@ -22,13 +22,10 @@ import { strict as assert } from "assert";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
-import type { CiteprocConfig } from "source/app/service-providers/citeproc";
-import CiteprocProvider from "source/app/service-providers/citeproc";
-import LogProvider from "source/app/service-providers/log";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
+import type { Citations } from "source/workspace-service/citations";
+import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 import { userData } from "./headless-electron-harness.cjs";
 
-const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
 const SHIPPED_LOCALES = path.resolve("static", "csl-locales");
 
 const LIBRARY = `@article{AW71,
@@ -41,13 +38,6 @@ const LIBRARY = `@article{AW71,
 }
 `;
 
-function config(appLang: string): CiteprocConfig {
-  return {
-    on: () => {},
-    get: () => ({ appLang, export: { cslLibrary: "", cslStyle: CHICAGO_STYLE } }),
-  };
-}
-
 describe("citation locale resource", function () {
   let directory: string;
   let libraryPath: string;
@@ -56,8 +46,7 @@ describe("citation locale resource", function () {
   let unreadableLocales: string;
   let launchDirectory: string;
   const startDirectory = process.cwd();
-  const log = new LogProvider();
-  const providers: CiteprocProvider[] = [];
+  const engines: CitationsUnderTest[] = [];
 
   before(function () {
     directory = mkdtempSync(path.join(os.tmpdir(), "zettlr-citeproc-locale-"));
@@ -102,8 +91,8 @@ describe("citation locale resource", function () {
 
   afterEach(async function () {
     process.chdir(startDirectory);
-    for (const provider of providers.splice(0)) {
-      await provider.shutdown();
+    for (const engine of engines.splice(0)) {
+      await engine.shutdown();
     }
   });
 
@@ -111,19 +100,17 @@ describe("citation locale resource", function () {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  function providerWith(appLang: string, localeDirectory: string): CiteprocProvider {
-    const provider = new CiteprocProvider(
-      log,
-      config(appLang),
-      localeDirectory,
-      DATABASE_LOADER_THREAD,
+  function engineWith(appLang: string, localeDirectory: string): Citations {
+    const engine = new CitationsUnderTest(
+      new CitationSettings({ cslLibrary: "", cslStyle: CHICAGO_STYLE }, appLang),
+      { localeDirectory },
     );
-    providers.push(provider);
-    return provider;
+    engines.push(engine);
+    return engine.citations;
   }
 
   it("renders with the locale of the declared directory", async function () {
-    const provider = providerWith("en-US", declaredLocales);
+    const provider = engineWith("en-US", declaredLocales);
     await provider.boot();
     await provider.synchronizeDatabases([libraryPath]);
 
@@ -139,7 +126,7 @@ describe("citation locale resource", function () {
     // "and". The library thread of a spec resolves its TypeScript loader
     // from the working directory, so the library loads after the boot.
     process.chdir(launchDirectory);
-    const provider = providerWith("en-US", SHIPPED_LOCALES);
+    const provider = engineWith("en-US", SHIPPED_LOCALES);
     await provider.boot();
     process.chdir(startDirectory);
     await provider.synchronizeDatabases([libraryPath]);
@@ -151,7 +138,7 @@ describe("citation locale resource", function () {
   });
 
   it("stops with the permission failure when the en-US locale cannot be read", async function () {
-    const provider = providerWith("en-US", unreadableLocales);
+    const provider = engineWith("en-US", unreadableLocales);
 
     await assert.rejects(
       provider.boot(),
@@ -163,7 +150,7 @@ describe("citation locale resource", function () {
   it("renders a language that has no locale file of its own with the base locale of the language", async function () {
     // The app language sv-SV has no CSL locale. citeproc-js asks for the base
     // locale of Swedish, sv-SE, and then for sv-SV, which no directory has.
-    const provider = providerWith("sv-SV", declaredLocales);
+    const provider = engineWith("sv-SV", declaredLocales);
     await provider.boot();
     await provider.synchronizeDatabases([libraryPath]);
 
@@ -174,7 +161,7 @@ describe("citation locale resource", function () {
   });
 
   it("stops with the read failure when the declared directory has no en-US locale", async function () {
-    const provider = providerWith("en-US", emptyLocales);
+    const provider = engineWith("en-US", emptyLocales);
 
     await assert.rejects(
       provider.boot(),

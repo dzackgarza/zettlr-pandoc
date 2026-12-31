@@ -13,6 +13,7 @@
  * END HEADER
  */
 
+import { workspaceService } from "@common/modules/workspace-service";
 import {
   CITEPROC_MAIN_DB,
   type CitationDatabase,
@@ -40,13 +41,26 @@ function citationCacheKey(library: CitationDatabase, citation: CitationRequest):
   return JSON.stringify([library, citation.composite, citation.items]);
 }
 
+/**
+ * Calls the listener when the items of a citation database or the style
+ * changed: no earlier answer of the citation engine stands. A service process
+ * that replaced another one has read them again. Returns the removal of the
+ * listener.
+ */
+export function onCitationDataChange(listener: () => void): () => void {
+  const stopUpdates = workspaceService.on("citeproc-database-updated", listener);
+  const stopReconnects = workspaceService.onReconnect(listener);
+  return () => {
+    stopUpdates();
+    stopReconnects();
+  };
+}
+
 function ensureCitationCacheInvalidation(): void {
   if (stopCitationCacheListener !== undefined) {
     return;
   }
-  stopCitationCacheListener = window.ipc.on("citeproc-database-updated", () => {
-    citationDatabaseChanged();
-  });
+  stopCitationCacheListener = onCitationDataChange(citationDatabaseChanged);
 }
 
 /** The citation database has other data: no earlier answer of the provider stands. */
@@ -72,7 +86,7 @@ export function requestRenderedCitation(
     return cached;
   }
 
-  const pending = window.ipc.invoke("citeproc-provider", {
+  const pending = workspaceService.invoke("citeproc-provider", {
     command: "get-citation",
     payload: {
       database: library,

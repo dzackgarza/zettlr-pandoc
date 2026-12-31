@@ -33,6 +33,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri } from "@common/util/image-source-uri";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
@@ -105,7 +106,7 @@ function render(fileContents: string, library: CitationDatabase): void {
     onCitation: citationsOf(library),
     mathToHTML: mathJaxToHTML,
     onBibliography: async (citations) => {
-      return await ipcRenderer.invoke("citeproc-provider", {
+      return await workspaceService.invoke("citeproc-provider", {
         command: "get-bibliography",
         payload: { database: library, citations },
       });

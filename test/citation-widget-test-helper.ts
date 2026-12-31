@@ -1,9 +1,11 @@
 /**
- * Test double of the citation provider: it answers the `get-citation` requests
+ * Test double of the citation engine: it answers the `get-citation` requests
  * of a window with the renderer that the spec gives, and leaves every other
- * request to the bridge that was there before.
+ * request to the connection of the window.
  */
 
+import { workspaceService } from "@common/modules/workspace-service";
+import type { ServiceMessage } from "@dts/workspace-service/contract";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { __resetCitationRenderMemoForTests } from "source/common/util/rendered-citations";
 
@@ -13,11 +15,7 @@ export type CitationRenderer = (
   database: CitationDatabase,
 ) => string | undefined;
 
-/** A request of a window, as `window.ipc.invoke` gets it. */
-export interface CitationProviderRequest {
-  command?: string;
-  payload?: { database?: CitationDatabase; citations?: CiteItem[]; composite?: boolean };
-}
+type CitationPayload = ServiceMessage<"citeproc-provider", "get-citation">["payload"];
 
 export const renderCitekeys: CitationRenderer = (items) => items.map((item) => item.id).join("; ");
 
@@ -39,41 +37,28 @@ export function renderCitationsWith(next: CitationRenderer): void {
   __resetCitationRenderMemoForTests();
 }
 
-export function isCitationRequest(channel: string, message?: CitationProviderRequest): boolean {
-  return channel === "citeproc-provider" && message?.command === "get-citation";
-}
-
-export function answerCitationRequest(message?: CitationProviderRequest): string | undefined {
-  const payload = message?.payload;
-  if (payload?.database === undefined || payload.citations === undefined) {
-    throw new Error("The citation provider double got a request without a database or items");
-  }
-  return renderer(payload.citations, payload.composite ?? false, payload.database);
-}
-
-/** Puts the double before the bridge of the window. Gives the function that takes it away. */
+/**
+ * Puts the double before the connection of the window to the workspace
+ * service. Gives the function that takes it away.
+ */
 export function installCitationProvider(): () => void {
-  const originalIpc = window.ipc;
-  const invoke = originalIpc.invoke as (channel: string, message?: unknown) => Promise<unknown>;
-  Object.defineProperty(window, "ipc", {
-    configurable: true,
-    writable: true,
-    value: {
-      ...originalIpc,
-      invoke: async (channel: string, message?: CitationProviderRequest): Promise<unknown> =>
-        isCitationRequest(channel, message)
-          ? answerCitationRequest(message)
-          : await invoke(channel, message),
-    },
-  });
+  const invoke = workspaceService.invoke;
+  const answer = async (
+    channel: string,
+    message: { command: string; payload?: unknown },
+    ...rest: unknown[]
+  ): Promise<unknown> => {
+    if (channel !== "citeproc-provider" || message.command !== "get-citation") {
+      return await Reflect.apply(invoke, workspaceService, [channel, message, ...rest]);
+    }
+    const { citations, composite, database } = message.payload as CitationPayload;
+    return renderer(citations, composite, database);
+  };
+  workspaceService.invoke = answer as typeof invoke;
 
   return () => {
     renderCitationsWith(renderCitekeys);
-    Object.defineProperty(window, "ipc", {
-      configurable: true,
-      writable: true,
-      value: originalIpc,
-    });
+    workspaceService.invoke = invoke;
   };
 }
 

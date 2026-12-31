@@ -13,13 +13,13 @@
  */
 
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
+import type { LogDetails } from "@providers/log";
 import { parse as parseBibTex } from "astrocite-bibtex";
 import { BibLatexParser, CSLExporter } from "biblatex-csl-converter";
 import { promises as fs } from "fs";
 import path from "path";
 import writeFileAtomic from "write-file-atomic";
 import YAML from "yaml";
-import type { LogDetails } from "../../log";
 import type { DatabaseRecord } from "..";
 import extractBibTexAttachments from "./extract-bibtex-attachments";
 

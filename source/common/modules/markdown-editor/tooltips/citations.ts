@@ -20,6 +20,7 @@
 
 import { syntaxTree } from "@codemirror/language";
 import { type EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
@@ -32,7 +33,7 @@ import { trans } from "source/common/i18n-renderer";
 import { configField } from "../util/configuration";
 
 /**
- * Fetches a bibliography for the provided citekeys from main
+ * Fetches a bibliography for the provided citekeys from the workspace service
  *
  * @param   {string[]}  citekeys  The cite keys
  * @param   {string}    database  The library to use
@@ -41,7 +42,7 @@ import { configField } from "../util/configuration";
  *          the citation or is not loaded
  */
 async function fetchBibliography(citekeys: string[], database: CitationDatabase) {
-  return await window.ipc.invoke("citeproc-provider", {
+  return await workspaceService.invoke("citeproc-provider", {
     command: "get-citation-preview",
     payload: {
       database,

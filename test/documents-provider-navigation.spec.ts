@@ -96,9 +96,6 @@ describe("Documents-provider navigation join (review C6)", function () {
         testAccess: async () => true,
       },
       workspaceService: workspaceServiceDouble(),
-      citeproc: {
-        synchronizeDatabases: async (_libraries: string[]) => {},
-      },
       recentDocs: {
         add: (_path: string) => {},
         markEdited: (_path: string) => {},

@@ -11,19 +11,11 @@
  *                  configured citation library. `export.cslLibrary` is
  *                  optional and ships empty, so the sentinel has to resolve
  *                  to nothing when no global library is configured, and to
- *                  that library when one is. Driven per the provider-shell
- *                  pattern: the REAL CiteprocProvider loads REAL .bib files
- *                  through its own loader and answers through the REAL
- *                  registered 'citeproc-provider' ipcMain handler -- the same
- *                  channel and 'get-items' command the editor's
- *                  updateCitationKeys() calls for every document it opens.
- *                  Config is injected as the narrow CiteprocConfig
- *                  surface the provider declares, so the double implements a
- *                  complete interface and a member added to it fails
- *                  compilation here. The
- *                  whole ConfigProvider cannot be built headlessly anyway: it
- *                  reads a webpack-copied `lang/` asset directory at
- *                  construction. The config values are its shipped defaults.
+ *                  that library when one is. The REAL
+ *                  citation engine loads REAL .bib files through its own
+ *                  loader and answers the 'get-items' command that the
+ *                  editor's updateCitationKeys() sends for every document it
+ *                  opens.
  *
  * END HEADER
  */
@@ -37,15 +29,9 @@ import { strict as assert } from "assert";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
-import type { CiteprocConfig } from "source/app/service-providers/citeproc";
-import CiteprocProvider from "source/app/service-providers/citeproc";
-import LogProvider from "source/app/service-providers/log";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
+import type { NamedAttachments } from "source/workspace-service/citations/ipc-contract";
+import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 import { userData } from "./headless-electron-harness.cjs";
-import { invokeMain } from "./main-ipc";
-
-/** The style asset the application ships and loads when none is configured. */
-const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
 
 /** The bibliography a Quarto project manifest names. */
 const PROJECT_LIBRARY = `@article{Cob19,
@@ -69,27 +55,32 @@ const GLOBAL_LIBRARY = `@article{Nik80,
 }
 `;
 
-/** The config surface CiteprocProvider consumes, at its shipped defaults. */
-function makeConfigSeam(cslLibrary: string): CiteprocConfig {
-  return {
-    on: () => {},
-    get: () => ({ appLang: "en-US", export: { cslLibrary, cslStyle: CHICAGO_STYLE } }),
-  };
-}
-
-async function citekeysFor(database: CitationDatabase): Promise<string[]> {
-  const items = await invokeMain("citeproc-provider", {
+async function citekeysFor(
+  engine: CitationsUnderTest,
+  database: CitationDatabase,
+): Promise<string[]> {
+  const items = await engine.service.invoke("citeproc-provider", {
     command: "get-items",
     payload: { database },
   });
   return items.map((item) => item.id).sort();
 }
 
+/** The attachments of the entry of the global library, as the open-attachment command asks. */
+async function attachments(
+  engine: CitationsUnderTest,
+  database: CitationDatabase,
+): Promise<NamedAttachments> {
+  return await engine.service.invoke("citeproc-provider", {
+    command: "get-attachments",
+    payload: { database, citekey: "Nik80" },
+  });
+}
+
 describe("CITEPROC_MAIN_DB sentinel", function () {
   let directory: string;
   let projectLibraryPath: string;
   let globalLibraryPath: string;
-  const log = new LogProvider();
 
   before(function () {
     directory = mkdtempSync(path.join(os.tmpdir(), "zettlr-citeproc-sentinel-"));
@@ -108,85 +99,81 @@ describe("CITEPROC_MAIN_DB sentinel", function () {
   });
 
   describe("with no global library configured", function () {
-    let provider: CiteprocProvider;
+    let engine: CitationsUnderTest;
 
     before(async function () {
-      provider = new CiteprocProvider(
-        log,
-        makeConfigSeam(""),
-        path.resolve("static", "csl-locales"),
-        DATABASE_LOADER_THREAD,
+      engine = new CitationsUnderTest(
+        new CitationSettings({ cslLibrary: "", cslStyle: CHICAGO_STYLE }),
       );
-      await provider.boot();
-      await provider.loadsEnded();
+      await engine.citations.boot();
+      await engine.citations.loadsEnded();
     });
 
     after(async function () {
-      await provider.shutdown();
+      await engine.shutdown();
     });
 
     it("serves an empty item set for a document carrying no library of its own", async function () {
-      assert.deepEqual(await citekeysFor(CITEPROC_MAIN_DB), []);
+      assert.deepEqual(await citekeysFor(engine, CITEPROC_MAIN_DB), []);
       // An unconfigured global library is not a problem that a window shows.
-      assert.deepEqual(provider.problems(), []);
+      assert.deepEqual(engine.citations.problems(), []);
     });
 
     it("serves a project bibliography without the unconfigured global library", async function () {
-      assert.deepEqual(await citekeysFor([projectLibraryPath, CITEPROC_MAIN_DB]), ["Cob19"]);
+      assert.deepEqual(await citekeysFor(engine, [projectLibraryPath, CITEPROC_MAIN_DB]), [
+        "Cob19",
+      ]);
       // An unconfigured global library is not a problem that a window shows.
-      assert.deepEqual(provider.problems(), []);
+      assert.deepEqual(engine.citations.problems(), []);
     });
 
-    it("reports no attachment for a document carrying no library of its own", function () {
-      assert.equal(provider.hasBibTexAttachments(CITEPROC_MAIN_DB), false);
-      assert.equal(provider.getBibTexAttachments(CITEPROC_MAIN_DB, "Nik80"), false);
+    it("reports no attachment for a document carrying no library of its own", async function () {
+      assert.deepEqual(await attachments(engine, CITEPROC_MAIN_DB), { state: "no-attachments" });
     });
   });
 
   describe("with a global library configured", function () {
-    let provider: CiteprocProvider;
+    let engine: CitationsUnderTest;
 
     before(async function () {
-      provider = new CiteprocProvider(
-        log,
-        makeConfigSeam(globalLibraryPath),
-        path.resolve("static", "csl-locales"),
-        DATABASE_LOADER_THREAD,
+      engine = new CitationsUnderTest(
+        new CitationSettings({ cslLibrary: globalLibraryPath, cslStyle: CHICAGO_STYLE }),
       );
-      await provider.boot();
-      await provider.loadsEnded();
+      await engine.citations.boot();
+      await engine.citations.loadsEnded();
     });
 
     after(async function () {
-      await provider.shutdown();
+      await engine.shutdown();
     });
 
     it("merges the global library into a project bibliography", async function () {
-      assert.deepEqual(await citekeysFor([projectLibraryPath, CITEPROC_MAIN_DB]), [
+      assert.deepEqual(await citekeysFor(engine, [projectLibraryPath, CITEPROC_MAIN_DB]), [
         "Cob19",
         "Nik80",
       ]);
     });
 
     it("resolves the bare sentinel to the global library", async function () {
-      assert.deepEqual(await citekeysFor(CITEPROC_MAIN_DB), ["Nik80"]);
+      assert.deepEqual(await citekeysFor(engine, CITEPROC_MAIN_DB), ["Nik80"]);
     });
 
     // The open-attachment command asks with the library of the document:
     // the bare sentinel, or the project bibliographies and the sentinel.
-    it("finds the attachment of a global entry for a document with no library of its own", function () {
-      assert.equal(provider.hasBibTexAttachments(CITEPROC_MAIN_DB), true);
-      assert.deepEqual(provider.getBibTexAttachments(CITEPROC_MAIN_DB, "Nik80"), [
-        path.join(directory, GLOBAL_ATTACHMENT),
-      ]);
+    it("finds the attachment of a global entry for a document with no library of its own", async function () {
+      assert.deepEqual(await attachments(engine, CITEPROC_MAIN_DB), {
+        state: "named",
+        onDisk: [path.join(directory, GLOBAL_ATTACHMENT)],
+      });
     });
 
     it("finds the attachment of a global entry behind a project bibliography", async function () {
       const library = [projectLibraryPath, CITEPROC_MAIN_DB];
-      assert.deepEqual(await citekeysFor(library), ["Cob19", "Nik80"]);
-      assert.deepEqual(provider.getBibTexAttachments(library, "Nik80"), [
-        path.join(directory, GLOBAL_ATTACHMENT),
-      ]);
+      assert.deepEqual(await citekeysFor(engine, library), ["Cob19", "Nik80"]);
+      assert.deepEqual(await attachments(engine, library), {
+        state: "named",
+        onDisk: [path.join(directory, GLOBAL_ATTACHMENT)],
+      });
     });
   });
 });

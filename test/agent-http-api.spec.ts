@@ -62,7 +62,6 @@ import AgentHTTPProvider, {
   AgentApiTokenRequiredError,
   MAX_SEARCH_HITS,
 } from "source/app/service-providers/agent-api/http-server";
-import CiteprocProvider from "source/app/service-providers/citeproc";
 import DocumentLintProvider from "source/app/service-providers/document-lint";
 import DocumentManager from "source/app/service-providers/documents";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
@@ -82,7 +81,7 @@ import {
   openApiDocument,
   parseAs,
 } from "./agent-api-contract";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
+import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 import { allowWrites, refuseWrites } from "./database-lock";
 import { type BootedWorkspace, bootFsal, searchOnDisk } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
@@ -297,9 +296,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         // The folders of the documents, as the FSAL reads them from disk.
         getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),
         getFilesystemMetadata: async (_filePath: string) => ({ modtime: 0 }),
-      },
-      citeproc: {
-        synchronizeDatabases: async (_libraries: string[]) => {},
       },
       recentDocs: {
         add: (_path: string) => {},
@@ -2005,7 +2001,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   pages = {373--383},
 }
 `;
-    let citeproc: CiteprocProvider | undefined;
+    let citeproc: CitationsUnderTest | undefined;
     let libraryPath: string;
     let absentLibrary: string;
 
@@ -2020,32 +2016,20 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       citeproc = undefined;
     });
 
-    /** Starts the API again, with a citation provider whose main library is `mainLibrary`. */
-    async function startWithMainLibrary(mainLibrary: string): Promise<CiteprocProvider> {
-      const started = new CiteprocProvider(
-        new LogProvider(),
-        {
-          on: () => {},
-          get: () => ({
-            appLang: "en-US",
-            export: {
-              cslLibrary: mainLibrary,
-              cslStyle: path.resolve("static", "csl-styles", "chicago-author-date.csl"),
-            },
-          }),
-        },
-        path.resolve("static", "csl-locales"),
-        DATABASE_LOADER_THREAD,
+    /** Starts the API again, with a citation engine whose main library is `mainLibrary`. */
+    async function startWithMainLibrary(mainLibrary: string): Promise<CitationsUnderTest> {
+      const started = new CitationsUnderTest(
+        new CitationSettings({ cslLibrary: mainLibrary, cslStyle: CHICAGO_STYLE }),
       );
       citeproc = started;
-      await started.boot();
+      await started.citations.boot();
       await httpProvider.shutdown();
       httpProvider = new AgentHTTPProvider(
         new LogProvider(),
         provider,
         agentHost,
         { homeDirectory: authoringHome, env: TOKEN_ENVIRONMENT },
-        started,
+        started.service,
       );
       await httpProvider.boot();
       httpPort = parseAgentApiDiscovery(
@@ -2105,7 +2089,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
 
     it("lists each library that did not load beside the libraries that loaded", async function () {
       const started = await startWithMainLibrary(libraryPath);
-      await started.synchronizeDatabases([absentLibrary]);
+      await started.citations.synchronizeDatabases([absentLibrary]);
       const cause = await readFailure(absentLibrary);
 
       const listing = await httpRequest("GET", "/v1/citations?target=databases");

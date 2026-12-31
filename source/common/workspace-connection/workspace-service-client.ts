@@ -33,8 +33,8 @@ import {
   ErrorCodes,
   type MessageConnection,
   ParameterStructures,
-  ResponseError,
   ProgressType,
+  ResponseError,
 } from "vscode-jsonrpc";
 import { createPortConnection } from "./port-connection";
 import type { PortEnd } from "./port-end";
@@ -53,6 +53,8 @@ export function serviceEndedDuring(failure: unknown): boolean {
 export class WorkspaceServiceClient {
   private connection: Promise<MessageConnection> | undefined;
   private readonly listeners: { [E in ServiceEvent]: Set<ServiceEventListener<E>> } = {
+    "citeproc-database-updated": new Set(),
+    "citeproc-problems": new Set(),
     "dictionary-provider": new Set(),
     "stats-updated": new Set(),
     "tikz-figures-invalidated": new Set(),
@@ -207,6 +209,8 @@ export class WorkspaceServiceClient {
     }
     const connection = createPortConnection(end);
     this.prepare(connection);
+    this.receive(connection, "citeproc-database-updated");
+    this.receive(connection, "citeproc-problems");
     this.receive(connection, "dictionary-provider");
     this.receive(connection, "stats-updated");
     this.receive(connection, "tikz-figures-invalidated");

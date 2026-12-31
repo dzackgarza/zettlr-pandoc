@@ -11,7 +11,7 @@
  *                  that the library names can be absent: Zotero's BibTeX
  *                  export writes a file name without its braces and doubled
  *                  spaces. The open-attachment command opens the first file
- *                  that the provider gives, so the provider gives only the
+ *                  that the engine gives, so the engine gives only the
  *                  files that are on disk.
  *
  * END HEADER
@@ -24,13 +24,9 @@ import { strict as assert } from "assert";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
-import type { CiteprocConfig } from "source/app/service-providers/citeproc";
-import CiteprocProvider from "source/app/service-providers/citeproc";
-import LogProvider from "source/app/service-providers/log";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
+import type { NamedAttachments } from "source/workspace-service/citations/ipc-contract";
+import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 import { userData } from "./headless-electron-harness.cjs";
-
-const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
 
 const LIBRARY = `@article{Nik80,
   author = {Nikulin, V. V.},
@@ -59,7 +55,7 @@ const LIBRARY = `@article{Nik80,
 describe("citation attachments on disk", function () {
   let directory: string;
   let libraryPath: string;
-  let provider: CiteprocProvider;
+  let engine: CitationsUnderTest;
 
   before(async function () {
     directory = mkdtempSync(path.join(os.tmpdir(), "zettlr-citeproc-attachments-"));
@@ -68,39 +64,37 @@ describe("citation attachments on disk", function () {
     // Of the three files that the library names, one is on disk.
     writeFileSync(path.join(directory, "Nikulin1980.pdf"), "%PDF-1.7\n");
     rmSync(path.join(userData, "citeproc-cache"), { recursive: true, force: true });
-    const config: CiteprocConfig = {
-      on: () => {},
-      get: () => ({
-        appLang: "en-US",
-        export: { cslLibrary: libraryPath, cslStyle: CHICAGO_STYLE },
-      }),
-    };
-    provider = new CiteprocProvider(
-      new LogProvider(),
-      config,
-      path.resolve("static", "csl-locales"),
-      DATABASE_LOADER_THREAD,
+    engine = new CitationsUnderTest(
+      new CitationSettings({ cslLibrary: libraryPath, cslStyle: CHICAGO_STYLE }),
     );
-    await provider.boot();
-    await provider.loadsEnded();
+    await engine.citations.boot();
+    await engine.citations.loadsEnded();
   });
 
   after(async function () {
-    await provider.shutdown();
+    await engine.shutdown();
     rmSync(directory, { recursive: true, force: true });
   });
 
+  async function attachments(citekey: string): Promise<NamedAttachments> {
+    return await engine.service.invoke("citeproc-provider", {
+      command: "get-attachments",
+      payload: { database: libraryPath, citekey },
+    });
+  }
+
   it("gives the file on disk when the first file that the library names is absent", async function () {
-    assert.deepEqual(await provider.getBibTexAttachments(libraryPath, "Nik80"), [
-      path.join(directory, "Nikulin1980.pdf"),
-    ]);
+    assert.deepEqual(await attachments("Nik80"), {
+      state: "named",
+      onDisk: [path.join(directory, "Nikulin1980.pdf")],
+    });
   });
 
   it("gives no file when no file that the library names is on disk", async function () {
-    assert.deepEqual(await provider.getBibTexAttachments(libraryPath, "Cob19"), []);
+    assert.deepEqual(await attachments("Cob19"), { state: "named", onDisk: [] });
   });
 
   it("reports that the library names no file for an entry with no file field", async function () {
-    assert.equal(await provider.getBibTexAttachments(libraryPath, "Dol12"), false);
+    assert.deepEqual(await attachments("Dol12"), { state: "not-named" });
   });
 });

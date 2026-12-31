@@ -212,7 +212,7 @@ of an isolated instance are in the first comment of #132.
   does not wait. New background work that starts processes while the author
   can type waits on the same time. Proof:
   `test/document-lint-idle-gate.spec.ts`.
-- **One load of a citation database.** `CiteprocProvider` shares the load that
+- **One load of a citation database.** `Citations` shares the load that
   runs for a database path between concurrent requests.
 - **`@codemirror/collab` is patched**
   (`patches/@codemirror%2Fcollab@6.1.1.patch`): a local update holds no

@@ -21,6 +21,8 @@
 import type { IgnoreRuleSources } from "@common/util/ignore-rules";
 import type { FSALEventPayload } from "@dts/common/fsal";
 import type { IpcRequestOf, IpcResponseOf } from "@dts/renderer/ipc-bridge";
+import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
+import type { CitationsIPCContract } from "source/workspace-service/citations/ipc-contract";
 import type {
   DictionaryProviderBroadcast,
   DictionaryProviderIPCContract,
@@ -32,6 +34,7 @@ import type { WorkspaceIndexIPCContract } from "source/workspace-service/workspa
 
 /** The channels of the requests, with the commands of each one. */
 export interface ServiceInvokeContracts {
+  "citeproc-provider": CitationsIPCContract;
   "dictionary-provider": DictionaryProviderIPCContract;
   search: SearchIPCContract;
   "stats-provider": StatsProviderIPCContract;
@@ -41,6 +44,10 @@ export interface ServiceInvokeContracts {
 
 /** The channels of the events, with the arguments of each one. */
 export interface ServiceEventContracts {
+  /** The items of a citation database changed, or the style: no earlier rendering stands. */
+  "citeproc-database-updated": [database: string];
+  /** The files that the citation engine needs and that did not load. */
+  "citeproc-problems": [problems: CitationResourceProblem[]];
   "dictionary-provider": [message: DictionaryProviderBroadcast];
   "stats-updated": [stats: Stats];
   /** These figures are not valid any longer: a view that shows one asks again. */

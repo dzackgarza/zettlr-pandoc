@@ -1,0 +1,112 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        CitationsUnderTest, CitationSettings
+ * CVM-Role:        TESTING
+ * License:         GNU GPL v3
+ *
+ * Description:     The REAL citation engine of the workspace service, with the
+ *                  locales that the app ships, over a real message channel: a
+ *                  spec asks as a window or the main process asks, and hears
+ *                  the events that they hear. The parse of a library runs on
+ *                  the thread that the app gives it; the thread of a spec
+ *                  inherits the TypeScript loader of the Mocha process. A
+ *                  spec must import the headless Electron harness before this.
+ *
+ * END HEADER
+ */
+
+import path from "node:path";
+import { createPortConnection } from "@common/workspace-connection/port-connection";
+import { pagePortEnd } from "@common/workspace-connection/port-end";
+import { WorkspaceServiceClient } from "@common/workspace-connection/workspace-service-client";
+import LogProvider from "source/app/service-providers/log";
+import {
+  Citations,
+  type CitationsConfig,
+  type CitationsEnvironment,
+} from "source/workspace-service/citations";
+import { ServiceRegistry } from "source/workspace-service/service-registry";
+import { userData } from "./headless-electron-harness.cjs";
+
+/** The source of the program that the built app has as `database-loader-worker.cjs`. */
+export const DATABASE_LOADER_THREAD = path.resolve(
+  "source",
+  "workspace-service",
+  "citations",
+  "util",
+  "database-loader-worker.ts",
+);
+
+/** The style asset that the application ships and loads when none is configured. */
+export const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
+
+/** The settings of the engine, which a spec can change as the author does. */
+export class CitationSettings implements CitationsConfig {
+  private readonly listeners: Array<(option?: string) => void> = [];
+
+  constructor(
+    private readonly values: { cslLibrary: string; cslStyle: string },
+    private readonly appLang = "en-US",
+  ) {}
+
+  on(_event: "update", callback: (option?: string) => void): void {
+    this.listeners.push(callback);
+  }
+
+  get(): ReturnType<CitationsConfig["get"]> {
+    return { appLang: this.appLang, export: this.values };
+  }
+
+  set(option: "cslLibrary" | "cslStyle", value: string): void {
+    this.values[option] = value;
+    for (const listener of this.listeners) {
+      listener(`export.${option}`);
+    }
+  }
+}
+
+/** The engine, not booted, and a client that is connected to it. */
+export class CitationsUnderTest {
+  readonly citations: Citations;
+  readonly service: WorkspaceServiceClient;
+  private readonly closePort: () => void;
+
+  constructor(settings: CitationSettings, environment: Partial<CitationsEnvironment> = {}) {
+    const { port1, port2 } = new MessageChannel();
+    const serviceEnd = pagePortEnd(port1);
+    const connection = createPortConnection(serviceEnd);
+    const registry = new ServiceRegistry();
+    registry.add(connection);
+    this.citations = new Citations(new LogProvider(), settings, registry, {
+      userData,
+      home: path.join(userData, "home"),
+      localeDirectory: path.resolve("static", "csl-locales"),
+      loaderThread: DATABASE_LOADER_THREAD,
+      ...environment,
+    });
+    connection.listen();
+    this.service = new WorkspaceServiceClient(async () => pagePortEnd(port2));
+    this.closePort = () => {
+      serviceEnd.close();
+    };
+  }
+
+  async shutdown(): Promise<void> {
+    await this.citations.shutdown();
+    this.closePort();
+  }
+}
+
+/** One service of an index and of a citation engine, as the application has it. */
+export function serviceWithCitations(
+  index: Pick<WorkspaceServiceClient, "invoke" | "on">,
+  citations: Pick<WorkspaceServiceClient, "invoke">,
+): Pick<WorkspaceServiceClient, "invoke" | "on"> {
+  return {
+    invoke: async (...request) =>
+      await (request[0] === "citeproc-provider" ? citations : index).invoke(...request),
+    on: index.on.bind(index),
+  };
+}

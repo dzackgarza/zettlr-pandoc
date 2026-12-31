@@ -80,6 +80,9 @@
   that event after each index: at its start, which includes the start after a
   crash, after a change of the open paths, and after a change of `zkn.idRE` or
   `zkn.linkFormat`.
+- **The citation engine is in the service** with its libraries
+  ([§12](citations.md)). The agent API, the attachment command and Zotero ask
+  it through `app.workspaceService`.
 - **Proof:** `test/workspace-service-connection.spec.ts`,
   `test/fsal-reindex.spec.ts`, `test/fsal-watcher-events.spec.ts`,
   `e2e/user-dictionary-write-refused.spec.ts`,

@@ -152,6 +152,7 @@ import { documentTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
 import { isTextFile } from "@common/util/file-extention-checks";
 import makeValidUri from "@common/util/make-valid-uri";
+import { onCitationDataChange } from "@common/util/rendered-citations";
 import { runRecoverably } from "@common/util/run-recoverably";
 import showToast from "@common/util/show-toast";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
@@ -518,7 +519,7 @@ function applyPendingNavigation(): void {
 }
 
 // EVENT LISTENERS
-const stopCiteprocUpdates = ipcRenderer.on("citeproc-database-updated", (_event, _dbPath) => {
+const stopCiteprocUpdates = onCitationDataChange(() => {
   const document = shownDocument.value;
   if (document?.descriptor?.type !== "file") {
     return; // Nothing to do
@@ -1596,7 +1597,7 @@ async function updateCitationKeys(
   library: CitationDatabase,
 ): Promise<void> {
   const items = (
-    await ipcRenderer.invoke("citeproc-provider", {
+    await workspaceService.invoke("citeproc-provider", {
       command: "get-items",
       payload: { database: library },
     })

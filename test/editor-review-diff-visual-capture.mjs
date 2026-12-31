@@ -23,7 +23,7 @@ async function capture(view, spec) {
       // The table editor's subviews import the normal renderer extension set,
       // whose dictionary/config hooks expect the preload seams available in a
       // real Zettlr window.
-      window.ipc = { on: () => () => {}, invoke: async (channel, message) => message?.command === 'get-citation' ? message.payload.citations.map(citation => citation.id).join('; ') : undefined, send: () => {} }
+      window.ipc = { on: () => () => {}, invoke: async () => undefined, send: () => {} }
       window.config = { get: () => undefined, set: () => {} }
     </script>
     <script src="./review-diff-visual-bundle.js"></script>

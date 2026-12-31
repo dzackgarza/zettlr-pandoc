@@ -22,10 +22,6 @@ import AgentHTTPProvider, { type AgentApiHost } from "@providers/agent-api/http-
 // Providers
 import AppearanceProvider from "@providers/appearance";
 import AssetsProvider, { BUNDLED_EXPORT_MATHJAX, BUNDLED_EXPORT_REVEALJS } from "@providers/assets";
-import CiteprocProvider, {
-  BUNDLED_DATABASE_LOADER_THREAD,
-  BUNDLED_LOCALE_DIRECTORY,
-} from "@providers/citeproc";
 import CommandProvider from "@providers/commands";
 import ConfigProvider from "@providers/config";
 import CssProvider from "@providers/css";
@@ -87,7 +83,6 @@ export function setAppServiceContainer(container: AppServiceContainer) {
 export class AppServiceContainer {
   private readonly _appearanceProvider: AppearanceProvider;
   private readonly _assetsProvider: AssetsProvider;
-  private readonly _citeprocProvider: CiteprocProvider;
   private readonly _commandProvider: CommandProvider;
   private readonly _configProvider: ConfigProvider;
   private readonly _cssProvider: CssProvider;
@@ -223,18 +218,12 @@ export class AppServiceContainer {
       this._documentManager,
     );
 
-    this._citeprocProvider = new CiteprocProvider(
-      this._logProvider,
-      this._configProvider,
-      BUNDLED_LOCALE_DIRECTORY,
-      BUNDLED_DATABASE_LOADER_THREAD,
-    );
     this._agentHTTPProvider = new AgentHTTPProvider(
       this._logProvider,
       this._documentManager,
       this,
       { homeDirectory: app.getPath("home"), env: process.env },
-      this._citeprocProvider,
+      this._workspaceService,
     );
     this._trayProvider = new TrayProvider(
       this._logProvider,
@@ -309,7 +298,6 @@ export class AppServiceContainer {
 
     await this._informativeBoot(this._tagProvider, "TagProvider");
     await this._informativeBoot(this._trayProvider, "TrayProvider");
-    await this._informativeBoot(this._citeprocProvider, "CiteprocProvider");
 
     await this._informativeBoot(this._documentManager, "DocumentManager");
     await this._informativeBoot(this._documentLintProvider, "DocumentLintProvider");
@@ -350,9 +338,6 @@ export class AppServiceContainer {
   }
   public get assets(): AssetsProvider {
     return this._assetsProvider;
-  }
-  public get citeproc(): CiteprocProvider {
-    return this._citeprocProvider;
   }
   public get config(): ConfigProvider {
     return this._configProvider;
@@ -450,7 +435,6 @@ export class AppServiceContainer {
     await this._safeShutdown(this._searchProvider, "SearchProvider");
     await this._safeShutdown(this._menuProvider, "MenuProvider");
     await this._safeShutdown(this._recentDocsProvider, "RecentDocsProvider");
-    await this._safeShutdown(this._citeprocProvider, "CiteprocProvider");
     await this._safeShutdown(this._assetsProvider, "AssetsProvider");
     await this._safeShutdown(this._appearanceProvider, "AppearanceProvider");
     await this._safeShutdown(this._workspaceService, "WorkspaceService");

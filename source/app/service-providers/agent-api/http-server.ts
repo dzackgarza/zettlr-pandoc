@@ -56,8 +56,6 @@ import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import type { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
-import type CiteprocProvider from "@providers/citeproc";
-import { CitationStyleError, CiteprocRenderInvariantError } from "@providers/citeproc";
 import type { AgentApiConfig, ConfigOptions } from "@providers/config/get-config-template";
 import type DocumentLintProvider from "@providers/document-lint";
 import type { DocumentLintRecord, DocumentLintSource } from "@providers/document-lint";
@@ -78,6 +76,7 @@ import type FSAL from "@providers/fsal";
 import type LogProvider from "@providers/log";
 import ProviderContract from "@providers/provider-contract";
 import type { SearchProvider } from "@providers/search";
+import type WorkspaceServiceProvider from "@providers/workspace-service";
 import { isUtf8 } from "buffer";
 import crypto from "crypto";
 import { app } from "electron";
@@ -90,6 +89,10 @@ import OpenAPIBackend, {
 } from "openapi-backend";
 import path from "path";
 import { workspaceLintRows } from "source/app/util/workspace-lint-results";
+import type {
+  CitationRefusal,
+  DatabaseAvailability,
+} from "source/workspace-service/citations/ipc-contract";
 import { fileURLToPath } from "url";
 import writeFileAtomic from "write-file-atomic";
 import { type Document, parseDocument } from "yaml";
@@ -483,7 +486,8 @@ export default class AgentHTTPProvider extends ProviderContract {
     private readonly _app: AgentApiHost,
     /** The home directory and the environment variables of the app. */
     private readonly _runtimeEnvironment: AgentApiRuntimeEnvironment,
-    private readonly _citeproc?: CiteprocProvider,
+    /** The workspace service, for the citations. */
+    private readonly _service?: Pick<WorkspaceServiceProvider, "invoke">,
     /**
      * Injectable so the request-body lifecycle tests can exercise the
      * deadline without stalling for tens of real seconds. Production callers
@@ -1163,7 +1167,6 @@ export default class AgentHTTPProvider extends ProviderContract {
         _req,
         res,
       ) => {
-        await this.citationDatabasesRead();
         if (c.request.query.citeKey) {
           return this.handleGetCitationItem(res, c.request.query.citeKey, c.request.query.database);
         }
@@ -1173,7 +1176,6 @@ export default class AgentHTTPProvider extends ProviderContract {
         return this.handleListCitationItems(res, c.request.query.database);
       },
       renderCitations: async (c: OperationContext<"renderCitations">, _req, res) => {
-        await this.citationDatabasesRead();
         const body = c.request.requestBody;
         if (body.mode === "bibliography") {
           if (body.citekeys === undefined) {
@@ -2212,29 +2214,24 @@ export default class AgentHTTPProvider extends ProviderContract {
   // ==========================================================================
 
   /**
-   * Ends when the citation provider read each database that it keeps. The
-   * provider reads a database on a thread and the app does not wait for it,
-   * so a request that arrives during a read waits here: its answer is of the
-   * databases after the read, not of a provider without them.
-   */
-  private async citationDatabasesRead(): Promise<void> {
-    await this._citeproc?.loadsEnded();
-  }
-
-  /**
    * The Zotero operations report whether a citation key is citable, so they
    * need the main citation database. Without it the request is a 503.
    */
   private async zoteroLibrary(res: Reply<ZoteroOperation>): Promise<ZoteroLibrary | undefined> {
-    await this.citationDatabasesRead();
-    if (this._citeproc === undefined) {
+    if (this._service === undefined) {
       this.sendError(res, 503, "APP_NOT_RUNNING", "Citations are unavailable");
       return undefined;
     }
+    const availability = await this._service.invoke("citeproc-provider", {
+      command: "database-availability",
+      payload: { database: CITEPROC_MAIN_DB },
+    });
+    if (availability.state !== "loaded") {
+      this.sendDatabaseUnavailable(res, availability);
+      return undefined;
+    }
     // The setting of each request: a change of the address needs no restart.
-    return this.citationDatabaseAvailable(res, this._citeproc, CITEPROC_MAIN_DB)
-      ? new ZoteroLibrary(this._citeproc, this._app.config.get().zotero.localServer)
-      : undefined;
+    return new ZoteroLibrary(this._service, this._app.config.get().zotero.localServer);
   }
 
   /**
@@ -2265,11 +2262,10 @@ export default class AgentHTTPProvider extends ProviderContract {
   // ==========================================================================
 
   /**
-   * Whether the provider has the items of a database. A database that it
-   * does not have answers 503 with the file and the cause, which the windows
-   * show too (`citeproc-problems`).
+   * Answers 503 for a database that the citation engine does not have, with
+   * the file and the cause, which the windows show too (`citeproc-problems`).
    */
-  private citationDatabaseAvailable(
+  private sendDatabaseUnavailable(
     res: Reply<
       | "getZoteroExtractions"
       | "importZoteroIdentifier"
@@ -2278,13 +2274,8 @@ export default class AgentHTTPProvider extends ProviderContract {
       | "renderCitations"
       | "searchZoteroItems"
     >,
-    citeproc: CiteprocProvider,
-    database: string,
-  ): boolean {
-    const availability = citeproc.databaseAvailability(database);
-    if (availability.state === "loaded") {
-      return true;
-    }
+    availability: Exclude<DatabaseAvailability, { state: "loaded" }>,
+  ): void {
     if (availability.state === "not-configured") {
       this.sendError(
         res,
@@ -2292,7 +2283,7 @@ export default class AgentHTTPProvider extends ProviderContract {
         "CITATION_DATABASE_NOT_LOADED",
         "The settings name no main citation library (export.cslLibrary).",
       );
-      return false;
+      return;
     }
     const { path: databasePath, cause } = availability;
     this.sendError(
@@ -2302,162 +2293,142 @@ export default class AgentHTTPProvider extends ProviderContract {
       `The citation library ${databasePath} is not loaded: ${cause}`,
       { database: { path: databasePath, cause } },
     );
-    return false;
   }
 
-  /** Answers 404 when the database does not hold each cite key of a request. */
-  private citekeysHeld(
+  /** Answers why the citation engine has no answer for the cite keys of a request. */
+  private sendCitationRefusal(
     res: Reply<"queryCitations" | "renderCitations">,
-    citeproc: CiteprocProvider,
     database: string,
-    citekeys: string[],
-  ): boolean {
-    const missingCitekeys = citeproc.missingCitekeys(database, citekeys);
-    if (missingCitekeys.length === 0) {
-      return true;
-    }
-    this.sendError(
-      res,
-      404,
-      "CITATION_NOT_FOUND",
-      `Database ${database} does not hold these citation keys: ${missingCitekeys.join(", ")}`,
-      { missingCitekeys },
-    );
-    return false;
-  }
-
-  /** Answers a render failure that the provider names; another error goes to the dispatcher. */
-  private sendRenderFailure(res: Reply<"renderCitations">, err: unknown): void {
-    if (err instanceof CiteprocRenderInvariantError) {
-      this.sendError(res, 500, "INTERNAL_ERROR", err.message);
-      return;
-    }
-    if (err instanceof CitationStyleError) {
-      this.sendError(res, 503, "CITATION_STYLE_NOT_LOADED", err.message);
-      return;
-    }
-    throw err;
-  }
-
-  private handleListCitationDatabases(res: Reply<"queryCitations">): void {
-    if (this._citeproc === undefined) {
-      this.sendError(res, 503, "APP_NOT_RUNNING", "Citations are unavailable");
-      return;
-    }
-    this.sendJson(res, 200, {
-      databases: this._citeproc.listDatabases(),
-      notLoaded: this._citeproc.databasesNotLoaded(),
-    });
-  }
-
-  private handleListCitationItems(res: Reply<"queryCitations">, database: string): void {
-    if (this._citeproc === undefined) {
-      this.sendError(res, 503, "APP_NOT_RUNNING", "Citations are unavailable");
-      return;
-    }
-    if (!this.citationDatabaseAvailable(res, this._citeproc, database)) {
-      return;
-    }
-    const items = this._citeproc.getItems(database);
-    this.sendJson(res, 200, { items, count: items.length });
-  }
-
-  private handleGetCitationItem(
-    res: Reply<"queryCitations">,
-    citeKey: string,
-    database: string,
+    refusal: CitationRefusal,
   ): void {
-    if (this._citeproc === undefined) {
-      this.sendError(res, 503, "APP_NOT_RUNNING", "Citations are unavailable");
-      return;
+    switch (refusal.state) {
+      case "not-configured":
+      case "not-loaded":
+        this.sendDatabaseUnavailable(res, refusal);
+        return;
+      case "missing-citekeys":
+        this.sendError(
+          res,
+          404,
+          "CITATION_NOT_FOUND",
+          `Database ${database} does not hold these citation keys: ${refusal.citekeys.join(", ")}`,
+          { missingCitekeys: refusal.citekeys },
+        );
+        return;
+      case "style-not-loaded":
+        this.sendError(res, 503, "CITATION_STYLE_NOT_LOADED", refusal.message);
+        return;
+      case "render-failed":
+        this.sendError(res, 500, "INTERNAL_ERROR", refusal.message);
+        return;
     }
-    if (
-      !this.citationDatabaseAvailable(res, this._citeproc, database) ||
-      !this.citekeysHeld(res, this._citeproc, database, [citeKey])
-    ) {
-      return;
-    }
-    const item = this._citeproc.getItem(database, citeKey);
-    if (item === undefined) {
-      // `citekeysHeld` answered that the library holds the key.
-      throw new Error(`The library ${database} holds ${citeKey} and has no item for it.`);
-    }
-    this.sendJson(res, 200, item);
   }
 
-  private handleRenderCitation(res: Reply<"renderCitations">, body: RenderCitationRequest): void {
-    if (this._citeproc === undefined) {
+  private async handleListCitationDatabases(res: Reply<"queryCitations">): Promise<void> {
+    if (this._service === undefined) {
       this.sendError(res, 503, "APP_NOT_RUNNING", "Citations are unavailable");
       return;
     }
-    const db = body.database;
+    this.sendJson(
+      res,
+      200,
+      await this._service.invoke("citeproc-provider", { command: "list-databases" }),
+    );
+  }
+
+  private async handleListCitationItems(
+    res: Reply<"queryCitations">,
+    database: string,
+  ): Promise<void> {
+    if (this._service === undefined) {
+      this.sendError(res, 503, "APP_NOT_RUNNING", "Citations are unavailable");
+      return;
+    }
+    const answer = await this._service.invoke("citeproc-provider", {
+      command: "query-items",
+      payload: { database },
+    });
+    if (answer.state !== "answered") {
+      this.sendCitationRefusal(res, database, answer);
+      return;
+    }
+    this.sendJson(res, 200, { items: answer.value, count: answer.value.length });
+  }
+
+  private async handleGetCitationItem(
+    res: Reply<"queryCitations">,
+    citekey: string,
+    database: string,
+  ): Promise<void> {
+    if (this._service === undefined) {
+      this.sendError(res, 503, "APP_NOT_RUNNING", "Citations are unavailable");
+      return;
+    }
+    const answer = await this._service.invoke("citeproc-provider", {
+      command: "query-item",
+      payload: { database, citekey },
+    });
+    if (answer.state !== "answered") {
+      this.sendCitationRefusal(res, database, answer);
+      return;
+    }
+    this.sendJson(res, 200, answer.value);
+  }
+
+  private async handleRenderCitation(
+    res: Reply<"renderCitations">,
+    body: RenderCitationRequest,
+  ): Promise<void> {
+    if (this._service === undefined) {
+      this.sendError(res, 503, "APP_NOT_RUNNING", "Citations are unavailable");
+      return;
+    }
     if (body.citations.length === 0) {
       this.sendError(res, 400, "INVALID_PARAMS", "citations must name at least one item to render");
       return;
     }
-    const citeItems: CiteItem[] = body.citations.map((c) => ({
-      id: c.id,
-      locator: c.locator,
-      label: c.label,
-      prefix: c.prefix,
-      suffix: c.suffix,
-    }));
-    if (
-      !this.citationDatabaseAvailable(res, this._citeproc, db) ||
-      !this.citekeysHeld(
-        res,
-        this._citeproc,
-        db,
-        citeItems.map((item) => item.id),
-      )
-    ) {
+    const answer = await this._service.invoke("citeproc-provider", {
+      command: "render-citation",
+      payload: {
+        database: body.database,
+        citations: body.citations.map((c) => ({
+          id: c.id,
+          locator: c.locator,
+          label: c.label,
+          prefix: c.prefix,
+          suffix: c.suffix,
+        })),
+        composite: body.composite,
+      },
+    });
+    if (answer.state !== "answered") {
+      this.sendCitationRefusal(res, body.database, answer);
       return;
     }
-    let rendered: string | undefined;
-    try {
-      rendered = this._citeproc.getCitation(db, citeItems, body.composite);
-    } catch (err) {
-      this.sendRenderFailure(res, err);
-      return;
-    }
-    if (rendered === undefined) {
-      throw new Error(`The citation provider rendered no citation of ${db} for loaded cite keys.`);
-    }
-    this.sendJson(res, 200, { rendered });
+    this.sendJson(res, 200, { rendered: answer.value });
   }
 
-  private handleRenderBibliography(
+  private async handleRenderBibliography(
     res: Reply<"renderCitations">,
     body: RenderBibliographyRequest,
-  ): void {
-    if (this._citeproc === undefined) {
+  ): Promise<void> {
+    if (this._service === undefined) {
       this.sendError(res, 503, "APP_NOT_RUNNING", "Citations are unavailable");
       return;
     }
-    const db = body.database;
     if (body.citekeys.length === 0) {
       this.sendError(res, 400, "INVALID_PARAMS", "citekeys must name at least one item to render");
       return;
     }
-    if (
-      !this.citationDatabaseAvailable(res, this._citeproc, db) ||
-      !this.citekeysHeld(res, this._citeproc, db, body.citekeys)
-    ) {
+    const answer = await this._service.invoke("citeproc-provider", {
+      command: "render-bibliography",
+      payload: { database: body.database, citekeys: body.citekeys },
+    });
+    if (answer.state !== "answered") {
+      this.sendCitationRefusal(res, body.database, answer);
       return;
     }
-    let result: ReturnType<CiteprocProvider["makeBibliography"]>;
-    try {
-      result = this._citeproc.makeBibliography(db, body.citekeys);
-    } catch (err) {
-      this.sendRenderFailure(res, err);
-      return;
-    }
-    if (result === undefined) {
-      throw new Error(
-        `The citation provider rendered no bibliography of ${db} for loaded cite keys.`,
-      );
-    }
-    const [options, entries] = result;
+    const [options, entries] = answer.value;
     this.sendJson(res, 200, { options: { ...options }, entries });
   }
 

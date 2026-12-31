@@ -14,8 +14,7 @@ const config = {
     // The program of the worker thread that reads a citation database
     // (BUNDLED_DATABASE_LOADER_THREAD). A worker thread loads a file of its
     // own, so the program is a bundle beside the main one.
-    "database-loader-worker":
-      "./source/app/service-providers/citeproc/util/database-loader-worker.ts",
+    "database-loader-worker": "./source/workspace-service/citations/util/database-loader-worker.ts",
     // The program of the workspace service, a utility process
     // (BUNDLED_WORKSPACE_SERVICE).
     "workspace-service": "./source/workspace-service/index.ts",

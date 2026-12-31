@@ -14,7 +14,7 @@
  */
 
 import assert from "assert";
-import extractBibTexAttachments from "../source/app/service-providers/citeproc/util/extract-bibtex-attachments";
+import extractBibTexAttachments from "../source/workspace-service/citations/util/extract-bibtex-attachments";
 import "mocha";
 
 interface BibTexAttachments {

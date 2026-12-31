@@ -11,7 +11,7 @@
  *                  globs of VS Code's search details, compiled to one
  *                  predicate over a workspace-relative path. This lives
  *                  apart from the query itself because globs are matched
- *                  where the files are — in the main process — while the
+ *                  where the files are — in the workspace service — while the
  *                  query's pattern is also compiled in the renderer, to
  *                  show what a replacement would do.
  *

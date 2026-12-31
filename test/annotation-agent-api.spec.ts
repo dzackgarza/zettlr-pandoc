@@ -122,7 +122,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
         getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),
         getFilesystemMetadata: async (_filePath: string) => ({ modtime: 0 }),
       },
-      citeproc: { synchronizeDatabases: async (_libraries: string[]) => {} },
       recentDocs: {
         add: (_path: string) => {},
         markEdited: (_path: string) => {},

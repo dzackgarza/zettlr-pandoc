@@ -33,6 +33,7 @@ import {
 } from "@dts/workspace-service/host";
 import type { MessageEvent, MessagePortMain } from "electron";
 import path from "path";
+import { BUNDLED_CITATION_RESOURCES, Citations } from "./citations";
 import { Dictionaries } from "./dictionary";
 import { LanguageServer } from "./language-server";
 import { MainProcess } from "./main-process";
@@ -79,6 +80,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     index,
     new WorkspaceSearch(main, config, registry, index),
     new Statistics(main, registry, userData),
+    new Citations(main, config, registry, { userData, home, ...BUNDLED_CITATION_RESOURCES }),
     new Dictionaries(main, config, registry, userData, home, [
       path.join(userData, "dict"),
       path.join(__dirname, "dict"),

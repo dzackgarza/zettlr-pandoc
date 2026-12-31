@@ -2,7 +2,7 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:    Citeproc Provider
+ * Contains:    Citations
  * CVM-Role:    Service Provider
  * Maintainer:  Hendrik Erz
  * License:     GNU GPL v3
@@ -14,37 +14,27 @@
  * END HEADER
  */
 
-import { FSWatcher } from "chokidar";
-import CSL from "citeproc";
-import { app } from "electron";
-import { constants as FS_CONSTANTS, promises as fs, readFileSync } from "fs";
-import path from "path";
-import { handleInvokeChannel } from "../../util/handle-ipc-channel";
-import type LogProvider from "../log";
-import ProviderContract from "../provider-contract";
-
-/**
- * The configuration surface this provider consumes: the update signal, and
- * the three settings it reads. Declared narrow, following the ReferenceProvider
- * pattern (../references/index.ts), so that a member added here is a compile
- * error at every injection site -- depending on the whole ConfigProvider would
- * hide that, and force injectors to satisfy members this provider never touches.
- */
-export interface CiteprocConfig {
-  on: (evt: "update", callback: (option?: string) => void) => void;
-  get: () => { appLang: string; export: { cslLibrary: string; cslStyle: string } };
-}
-
-import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
 import isFile from "@common/util/is-file";
 import type {
   CitationDatabase,
   CitationResourceProblem,
 } from "@dzack/pandoc-editor/references/citation-database";
-import {
-  CITEPROC_MAIN_DB,
-  CITEPROC_PROBLEMS_CHANNEL,
-} from "@dzack/pandoc-editor/references/citation-database";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import { FSWatcher } from "chokidar";
+import CSL from "citeproc";
+import { constants as FS_CONSTANTS, promises as fs, readFileSync } from "fs";
+import path from "path";
+import type { ServiceLogger } from "../main-process";
+import type { ServiceProvider } from "../service-provider";
+import type { ServiceRegistry } from "../service-registry";
+import type {
+  CitationAnswer,
+  DatabaseAvailability,
+  DatabaseNotLoaded,
+  LoadedDatabase,
+  NamedAttachments,
+  RenderedBibliography,
+} from "./ipc-contract";
 import { CitationForms } from "./util/citation-forms";
 import { loadDatabaseOnThread } from "./util/load-database-on-thread";
 import {
@@ -53,57 +43,48 @@ import {
   supportsNarrativeComposite,
 } from "./util/style-metadata";
 
-export interface DatabaseRecord {
-  path: string;
-  // We basically have CSL databases (do not contain attachments) or BibTex
-  // (contain attachments).
-  type: "csl" | "bibtex" | "biblatex";
+/**
+ * The configuration that the engine reads: the update signal and three
+ * settings. ServiceConfig is one.
+ */
+export interface CitationsConfig {
+  on: (evt: "update", callback: (option?: string) => void) => void;
+  get: () => { appLang: string; export: { cslLibrary: string; cslStyle: string } };
+}
+
+/** The files and directories of the engine. */
+export interface CitationsEnvironment {
+  /** The directory of the application's data, for the parse cache. */
+  userData: string;
+  /** The home directory of the author, for the citation forms of Pandoc. */
+  home: string;
+  /** The one directory that holds the CSL locales (`locales-<lang>.xml`). */
+  localeDirectory: string;
+  /** The thread program that reads a database (`util/database-loader-worker`). */
+  loaderThread: string;
+}
+
+export interface DatabaseRecord extends LoadedDatabase {
   cslData: Record<string, CSLItem>;
   bibtexAttachments: Record<string, string[] | false>;
 }
-
-export type CiteprocIPCContract = {
-  "get-citation-preview": {
-    request: { payload: { database: CitationDatabase; citations: string[] } };
-    response:
-      | {
-          bibliography: [BibliographyOptions, string[]];
-          sources: Array<{ work: string; selected: string; alternatives: string[] }>;
-        }
-      | undefined;
-  };
-  "get-items": {
-    request: { payload: { database: CitationDatabase } };
-    response: CSLItem[];
-  };
-  "get-citation": {
-    request: { payload: { database: CitationDatabase; citations: CiteItem[]; composite: boolean } };
-    response: string | undefined;
-  };
-  "get-bibliography": {
-    request: { payload: { database: CitationDatabase; citations: string[] } };
-    response: [BibliographyOptions, string[]] | undefined;
-  };
-  "get-problems": {
-    request: { payload?: undefined };
-    response: CitationResourceProblem[];
-  };
-};
 
 // The default style Zettlr ships with
 const DEFAULT_CHICAGO_STYLE = path.join(__dirname, "./assets/csl-styles/chicago-author-date.csl");
 
 /**
- * The CSL locales of the built app: the build copies `static/csl-locales`
- * beside the main bundle (webpack.main.config.js).
+ * The files of the built app that the engine uses, beside the bundle of the
+ * service (webpack.main.config.js): the CSL locales, a copy of
+ * `static/csl-locales`, and the thread program of a database load, the entry
+ * `database-loader-worker`.
  */
-export const BUNDLED_LOCALE_DIRECTORY = path.join(__dirname, "./assets/csl-locales");
-
-/**
- * The thread program of a database load in the built app: the entry
- * `database-loader-worker` of the main bundle (webpack.main.config.js).
- */
-export const BUNDLED_DATABASE_LOADER_THREAD = path.join(__dirname, "database-loader-worker.cjs");
+export const BUNDLED_CITATION_RESOURCES: Pick<
+  CitationsEnvironment,
+  "localeDirectory" | "loaderThread"
+> = {
+  localeDirectory: path.join(__dirname, "./assets/csl-locales"),
+  loaderThread: path.join(__dirname, "database-loader-worker.cjs"),
+};
 
 const CITEPROC_EMPTY_SENTINELS = [
   "[NO_PRINTED_FORM]",
@@ -129,19 +110,6 @@ export class CitationStyleError extends Error {
   }
 }
 
-/** A database file that the provider does not have, and why. */
-export interface DatabaseNotLoaded {
-  path: string;
-  cause: string;
-}
-
-/**
- * Whether the provider has the items of one database. `not-configured`: the
- * request names the main library and the settings name none.
- */
-export type DatabaseAvailability =
-  { state: "loaded" } | { state: "not-configured" } | ({ state: "not-loaded" } & DatabaseNotLoaded);
-
 /** A read of a database file that runs on a thread. */
 interface RunningLoad {
   /**
@@ -165,7 +133,7 @@ interface LoadedStyle {
 /**
  * This class enables to export citations from a CSL JSON file to HTML.
  */
-export default class CiteprocProvider extends ProviderContract {
+export class Citations implements ServiceProvider {
   /**
    * The main library which is being used everywhere where we don't have
    * specific libraries. This variable holds the absolute path.
@@ -230,19 +198,22 @@ export default class CiteprocProvider extends ProviderContract {
    */
   private readonly sys: CSLKernel;
 
-  constructor(
-    private readonly _logger: LogProvider,
-    private readonly _config: CiteprocConfig,
-    /** The one directory that holds the CSL locales (`locales-<lang>.xml`). */
-    private readonly _localeDirectory: string,
-    /** The thread program that reads a database (`util/database-loader-worker`). */
-    private readonly _loaderThread: string,
-    private forms = new CitationForms(
-      path.join(app.getPath("home"), ".pandoc", "filters", "citation-forms.json"),
-    ),
-  ) {
-    super();
+  /** The citation forms of the author, which name the work of a cite key. */
+  private forms: CitationForms;
 
+  /** The directory of the parse cache. */
+  private readonly cacheDirectory: string;
+
+  constructor(
+    private readonly _logger: ServiceLogger,
+    private readonly _config: CitationsConfig,
+    private readonly _service: Pick<ServiceRegistry, "handle" | "broadcast">,
+    private readonly _environment: CitationsEnvironment,
+  ) {
+    this.forms = new CitationForms(
+      path.join(_environment.home, ".pandoc", "filters", "citation-forms.json"),
+    );
+    this.cacheDirectory = path.join(_environment.userData, "citeproc-cache");
     this._items = {};
     this.lastSelectedDatabase = "";
     this.mainLibrary = "";
@@ -269,7 +240,7 @@ export default class CiteprocProvider extends ProviderContract {
       if (affectedPath === this.forms.file) {
         try {
           this.forms = new CitationForms(affectedPath);
-          broadcastIpcMessage("citeproc-database-updated", CITEPROC_MAIN_DB);
+          this._service.broadcast("citeproc-database-updated", CITEPROC_MAIN_DB);
         } catch (error) {
           this._logger.error(
             `Invalid citation catalog ${affectedPath}: ${causeText(error)}`,
@@ -304,27 +275,24 @@ export default class CiteprocProvider extends ProviderContract {
       this.onConfigUpdate(option);
     });
 
-    /**
-     * Listen to renderer requests
-     */
     // A database that does not load is a problem that the windows show, and
     // a request for it answers nothing.
-    handleInvokeChannel("citeproc-provider", {
+    this._service.handle("citeproc-provider", {
       "get-problems": () => this.problems(),
-      "get-items": async (_event, { payload: { database } }) => {
+      "get-items": async ({ payload: { database } }) => {
         if (!(await this.databasesAvailable(database))) {
           return [];
         }
         this.selectDatabase(database);
         return Object.values(this._items);
       },
-      "get-citation": async (_event, { payload: { database, citations, composite } }) => {
+      "get-citation": async ({ payload: { database, citations, composite } }) => {
         if (!(await this.databasesAvailable(database))) {
           return undefined;
         }
         return this.getCitation(database, citations, composite);
       },
-      "get-citation-preview": async (_event, { payload: { database, citations } }) => {
+      "get-citation-preview": async ({ payload: { database, citations } }) => {
         if (!(await this.databasesAvailable(database))) return undefined;
         const bibliography = this.makeBibliography(database, citations);
         if (bibliography === undefined) return undefined;
@@ -337,14 +305,85 @@ export default class CiteprocProvider extends ProviderContract {
         });
         return { bibliography, sources };
       },
-      "get-bibliography": async (_event, { payload: { database, citations } }) => {
+      "get-bibliography": async ({ payload: { database, citations } }) => {
         if (!(await this.databasesAvailable(database))) {
           return undefined;
         }
         return this.makeBibliography(database, citations);
       },
+      "get-attachments": async ({ payload: { database, citekey } }) => {
+        await this.databasesAvailable(database);
+        return this.namedAttachments(database, citekey);
+      },
+      "synchronize-databases": async ({ payload }) => {
+        await this.synchronizeDatabases(payload);
+        return undefined;
+      },
+      "list-databases": async () => {
+        await this.loadsEnded();
+        return { databases: this.listDatabases(), notLoaded: this.databasesNotLoaded() };
+      },
+      "database-availability": async ({ payload: { database } }) => {
+        await this.loadsEnded();
+        return this.databaseAvailability(database);
+      },
+      "query-items": async ({ payload: { database } }) =>
+        await this.answer(database, [], () => this.getItems(database)),
+      "query-item": async ({ payload: { database, citekey } }) =>
+        await this.answer(database, [citekey], () => this.getItem(database, citekey)),
+      "render-citation": async ({ payload: { database, citations, composite } }) =>
+        await this.answer(
+          database,
+          citations.map((item) => item.id),
+          () => this.getCitation(database, citations, composite),
+        ),
+      "render-bibliography": async ({ payload: { database, citekeys } }) =>
+        await this.answer(database, citekeys, () => this.makeBibliography(database, citekeys)),
+      "held-by-main-library": ({ payload }) =>
+        payload.filter((citekey) => this.mainLibraryHas(citekey)),
+      "await-main-library-item": async ({ payload: { citekey, timeoutMs } }) =>
+        await this.awaitMainLibraryItem(citekey, timeoutMs),
     });
   } // END constructor
+
+  /**
+   * The answer of a request that names one database and cite keys of it, or
+   * why there is none. A request that arrives during a read waits for its
+   * end: the answer is of the database after the read. Between the checks and
+   * `read`, no other request runs.
+   */
+  private async answer<Value>(
+    database: string,
+    citekeys: string[],
+    read: () => Value | undefined,
+  ): Promise<CitationAnswer<Value>> {
+    await this.loadsEnded();
+    const availability = this.databaseAvailability(database);
+    if (availability.state !== "loaded") {
+      return availability;
+    }
+    const missing = this.missingCitekeys(database, citekeys);
+    if (missing.length > 0) {
+      return { state: "missing-citekeys", citekeys: missing };
+    }
+    try {
+      const value = read();
+      if (value === undefined) {
+        throw new Error(
+          `The library ${database} holds ${citekeys.join(", ")} and gave no answer for it.`,
+        );
+      }
+      return { state: "answered", value };
+    } catch (failure) {
+      if (failure instanceof CitationStyleError) {
+        return { state: "style-not-loaded", message: failure.message };
+      }
+      if (failure instanceof CiteprocRenderInvariantError) {
+        return { state: "render-failed", message: failure.message };
+      }
+      throw failure;
+    }
+  }
 
   /**
    * The database paths that a citation database names. The sentinel
@@ -359,35 +398,31 @@ export default class CiteprocProvider extends ProviderContract {
       .map((databasePath) => (databasePath === CITEPROC_MAIN_DB ? this.mainLibrary : databasePath));
   }
 
-  public hasBibTexAttachments(database: CitationDatabase): boolean {
-    return this.databasePaths(database).some((dbPath) => {
-      const db = this.databases.get(dbPath);
-      return db !== undefined && Object.keys(db.bibtexAttachments).length > 0;
-    });
-  }
-
   /**
-   * The attachment files of a citation that are on disk, in the order of the
-   * library. A library can name a file that is absent: Zotero's BibTeX export
-   * writes a file name without its braces and doubled spaces. `false`: the
-   * library names no file for the citation.
+   * The attachment files of a citation. A library can name a file that is
+   * absent: Zotero's BibTeX export writes a file name without its braces and
+   * doubled spaces.
    */
-  public getBibTexAttachments(database: CitationDatabase, authored: string): string[] | false {
-    const id = this.forms.resolve(authored).key;
-    for (const dbPath of this.databasePaths(database)) {
-      const attachments = this.databases.get(dbPath)?.bibtexAttachments[id];
-      if (attachments !== undefined) {
-        return attachments === false ? false : attachments.filter((file) => isFile(file));
-      }
+  private namedAttachments(database: CitationDatabase, authored: string): NamedAttachments {
+    const records = this.databasePaths(database)
+      .map((databasePath) => this.databases.get(databasePath))
+      .filter((record) => record !== undefined);
+    if (!records.some((record) => Object.keys(record.bibtexAttachments).length > 0)) {
+      return { state: "no-attachments" };
     }
-    return false;
+    const id = this.forms.resolve(authored).key;
+    const named = records.find((record) => Object.hasOwn(record.bibtexAttachments, id));
+    const attachments = named?.bibtexAttachments[id];
+    return attachments === undefined || attachments === false
+      ? { state: "not-named" }
+      : { state: "named", onDisk: attachments.filter((file) => isFile(file)) };
   }
 
   /**
    * Metadata for every loaded bibliography database. Does not expose items;
    * call {@link getItems} for that.
    */
-  public listDatabases(): Array<{ path: string; type: DatabaseRecord["type"] }> {
+  public listDatabases(): LoadedDatabase[] {
     return Array.from(this.databases.values()).map((db) => ({
       path: db.path,
       type: db.type,
@@ -533,8 +568,7 @@ export default class CiteprocProvider extends ProviderContract {
    * the library of the citation settings, and each bibliography of a document
    * or a Quarto book. A window shows them to the author: no window is open
    * when the provider starts, so each window asks for them (`get-problems`),
-   * and a change of this list goes to the open windows on
-   * CITEPROC_PROBLEMS_CHANNEL.
+   * and a change of this list goes to the open windows (`citeproc-problems`).
    */
   public problems(): CitationResourceProblem[] {
     const problems: CitationResourceProblem[] = [];
@@ -557,7 +591,7 @@ export default class CiteprocProvider extends ProviderContract {
       return;
     }
     this.broadcastProblems = problems;
-    broadcastIpcMessage(CITEPROC_PROBLEMS_CHANNEL, problems);
+    this._service.broadcast("citeproc-problems", problems);
   }
 
   /**
@@ -638,7 +672,7 @@ export default class CiteprocProvider extends ProviderContract {
     this.styleProblem = problem;
     this.publishProblems();
     // Each rendered citation of a window is of the style before this one.
-    broadcastIpcMessage("citeproc-database-updated", CITEPROC_MAIN_DB);
+    this._service.broadcast("citeproc-database-updated", CITEPROC_MAIN_DB);
   }
 
   private async readStyle(stylePath: string): Promise<LoadedStyle> {
@@ -664,7 +698,7 @@ export default class CiteprocProvider extends ProviderContract {
       cause instanceof Error &&
       "path" in cause &&
       typeof cause.path === "string" &&
-      path.dirname(cause.path) === this._localeDirectory
+      path.dirname(cause.path) === this._environment.localeDirectory
     );
   }
 
@@ -677,16 +711,6 @@ export default class CiteprocProvider extends ProviderContract {
       throw new Error("The citation provider renders before its start loaded a style.");
     }
     throw new CitationStyleError(this.styleProblem);
-  }
-
-  /**
-   * Ends when the provider has each database of a citation database or its
-   * problem, and drops no other database. A window that renders the
-   * citations of a document once (the print window) waits for it, since a
-   * synchronous citation does not wait for a read.
-   */
-  public async loadDatabases(database: CitationDatabase): Promise<void> {
-    await this.databasesAvailable(database);
   }
 
   /**
@@ -787,8 +811,8 @@ export default class CiteprocProvider extends ProviderContract {
     // The cause of an absent or unreadable file is the error of the system.
     await fs.access(databasePath, FS_CONSTANTS.R_OK);
     return await loadDatabaseOnThread(
-      this._loaderThread,
-      { databasePath, cacheDir: path.join(app.getPath("userData"), "citeproc-cache") },
+      this._environment.loaderThread,
+      { databasePath, cacheDir: this.cacheDirectory },
       this._logger,
       stop,
     );
@@ -844,7 +868,7 @@ export default class CiteprocProvider extends ProviderContract {
 
   /** Tells the windows that the items of a database changed. */
   private broadcastDatabaseUpdate(databasePath: string): void {
-    broadcastIpcMessage(
+    this._service.broadcast(
       "citeproc-database-updated",
       databasePath === this.mainLibrary ? CITEPROC_MAIN_DB : databasePath,
     );
@@ -975,7 +999,7 @@ export default class CiteprocProvider extends ProviderContract {
       lang = "en-US";
     }
 
-    const localePath = path.join(this._localeDirectory, `locales-${lang}.xml`);
+    const localePath = path.join(this._environment.localeDirectory, `locales-${lang}.xml`);
     if (lang !== "en-US" && !isFile(localePath)) {
       return false;
     }
@@ -1016,7 +1040,7 @@ export default class CiteprocProvider extends ProviderContract {
     const citekeys = resolved.map((item) => item.key);
     if (!this.ensureCitekeysExist(citekeys)) {
       this._logger.verbose(
-        `[CiteprocProvider] Cannot render citation with citekeys ${citekeys.join(", ")}: At least one key does not exist in database ${database}`,
+        `[Citations] Cannot render citation with citekeys ${citekeys.join(", ")}: At least one key does not exist in database ${database}`,
       );
       return undefined;
     }
@@ -1088,7 +1112,7 @@ export default class CiteprocProvider extends ProviderContract {
   makeBibliography(
     database: CitationDatabase,
     citekeys: string[],
-  ): [BibliographyOptions, string[]] | undefined {
+  ): RenderedBibliography | undefined {
     if (citekeys.length === 0) {
       return undefined;
     }

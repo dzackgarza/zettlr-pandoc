@@ -16,8 +16,8 @@
  * END HEADER
  */
 
+import type { LogDetails } from "@providers/log";
 import { parentPort, workerData } from "worker_threads";
-import type { LogDetails } from "../../log";
 import { type LoaderLog, loadDatabase } from "./database-loader";
 import { encodeRecord } from "./database-record-transfer";
 import type { DatabaseLoadMessage, DatabaseLoadTask } from "./load-database-on-thread";

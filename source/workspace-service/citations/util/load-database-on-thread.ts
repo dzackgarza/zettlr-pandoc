@@ -10,7 +10,7 @@
  * Description:     Reads one citation database on a thread of its own. The
  *                  parse of a BibLaTeX library of some thousand entries takes
  *                  seconds and gives no turn to the event loop, so it must
- *                  not run on the thread of the main process (#138). One load
+ *                  not run on the thread that answers the windows (#138). One load
  *                  owns one thread: the thread ends with the load, and a load
  *                  that its owner stops ends its thread. The record comes
  *                  as one transferred buffer, and the owner reads it one
@@ -23,8 +23,8 @@
  * END HEADER
  */
 
+import type { LogDetails } from "@providers/log";
 import { Worker } from "worker_threads";
-import type { LogDetails } from "../../log";
 import type { DatabaseRecord } from "..";
 import type { LoaderLog } from "./database-loader";
 import { decodeRecord, type SentRecord } from "./database-record-transfer";

@@ -1,7 +1,3 @@
-import type {
-  CITEPROC_PROBLEMS_CHANNEL,
-  CitationResourceProblem,
-} from "@dzack/pandoc-editor/references/citation-database";
 import type { TikzEditEvent } from "@dzack/pandoc-editor/tikz/types";
 import type { IpcEmitter } from "@electron-toolkit/typed-ipc/renderer";
 import type {
@@ -14,7 +10,6 @@ import type {
   AssetsProviderBroadcast,
   AssetsProviderIPCContract,
 } from "source/app/service-providers/assets";
-import type { CiteprocIPCContract } from "source/app/service-providers/citeproc";
 import type { ApplicationIPCContract } from "source/app/service-providers/commands";
 import type {
   PasteImageRetrieveDataIPCResponse,
@@ -107,7 +102,6 @@ export interface IpcInvokeContracts {
   "documents-provider": DocumentManagerIPCContract;
   "documents-authority": DocumentAuthorityIPCContract;
   "reference-provider": ReferenceProviderIPCContract;
-  "citeproc-provider": CiteprocIPCContract;
   "config-provider": ConfigProviderIPCContract;
   "assets-provider": AssetsProviderIPCContract;
   "search-provider": SearchProviderIPCContract;
@@ -168,8 +162,6 @@ export interface IpcBroadcastContracts {
   [COLLABORATION_FILE_UNWRITABLE_CHANNEL]: [message: CollaborationFileUnwritableBroadcast];
   [COMMAND_FAILED_CHANNEL]: [failure: CommandFailedBroadcast];
   [WORKSPACE_EDIT_PROPOSAL_CHANNEL]: [proposal: WorkspaceEditProposal];
-  [CITEPROC_PROBLEMS_CHANNEL]: [problems: CitationResourceProblem[]];
-  "citeproc-database-updated": [database: string];
   "documents-update": [update: DocumentsUpdateBroadcast];
   "config-provider": [message: ConfigProviderBroadcast];
   "reload-editors": [];

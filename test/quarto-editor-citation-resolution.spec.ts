@@ -6,14 +6,14 @@
  * CVM-Role:        TESTING
  * License:         GNU GPL v3
  *
- * Description:     Drives the real CiteprocProvider against real .bib fixtures
+ * Description:     Drives the real citation engine against real .bib fixtures
  *                  and real CodeMirror EditorViews to prove:
  *                  1. When resolving a nested chapter before the workspace walk
  *                     completes, an empty descriptor map defaults to CITEPROC_MAIN_DB.
- *                  2. Real CiteprocProvider cannot resolve @Stacks under CITEPROC_MAIN_DB,
+ *                  2. The real engine cannot resolve @Stacks under CITEPROC_MAIN_DB,
  *                     rendering .citeproc-citation.error in the live editor DOM.
  *                  3. When Quarto project bibliographies are resolved and applied,
- *                     CiteprocProvider returns the formatted citation from web.bib,
+ *                     the engine returns the formatted citation from web.bib,
  *                     and the live widget updates cleanly without .error.
  *
  * END HEADER
@@ -29,9 +29,7 @@ import {
 } from "@dzack/pandoc-editor/references/citation-database";
 import { strict as assert } from "assert";
 import path from "path";
-import CiteprocProvider, { type CiteprocConfig } from "source/app/service-providers/citeproc";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
-import LogProvider from "source/app/service-providers/log";
 import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import {
   configField,
@@ -50,14 +48,12 @@ import {
   renderCitationsWith,
   settleCitationWidgets,
 } from "./citation-widget-test-helper";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
-
-const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
+import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 
 describe("Quarto editor citation resolution and startup race", function () {
   const ROOT = path.resolve("test", "fixtures", "quarto-book");
   const views: EditorView[] = [];
-  let citeproc: CiteprocProvider;
+  let engine: CitationsUnderTest;
   let restoreCitationIpc: (() => void) | undefined;
 
   const chapterDescriptor: MDFileDescriptor = {
@@ -92,17 +88,10 @@ describe("Quarto editor citation resolution and startup race", function () {
   };
 
   before(async function () {
-    const log = new LogProvider();
-    const config: CiteprocConfig = {
-      on: () => {},
-      get: () => ({ appLang: "en-US", export: { cslLibrary: "", cslStyle: CHICAGO_STYLE } }),
-    };
-    citeproc = new CiteprocProvider(
-      log,
-      config,
-      path.resolve("static", "csl-locales"),
-      DATABASE_LOADER_THREAD,
+    engine = new CitationsUnderTest(
+      new CitationSettings({ cslLibrary: "", cslStyle: CHICAGO_STYLE }),
     );
+    const citeproc = engine.citations;
     await citeproc.boot();
     await citeproc.synchronizeDatabases([
       path.join(ROOT, "references.bib"),
@@ -116,9 +105,7 @@ describe("Quarto editor citation resolution and startup race", function () {
   });
 
   after(async function () {
-    if (citeproc) {
-      await citeproc.shutdown();
-    }
+    await engine.shutdown();
     restoreCitationIpc?.();
   });
 
@@ -211,7 +198,7 @@ describe("Quarto editor citation resolution and startup race", function () {
     ]);
   });
 
-  it("proves citation widget fails under CITEPROC_MAIN_DB but resolves under project bibliographies with real CiteprocProvider", async function () {
+  it("proves citation widget fails under CITEPROC_MAIN_DB but resolves under project bibliographies with the real citation engine", async function () {
     const expectedQuartoBibs = [
       path.join(ROOT, "references.bib"),
       path.join(ROOT, "web.bib"),

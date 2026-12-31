@@ -80,9 +80,6 @@ describe("Documents-provider remote changes", function () {
         testAccess: async () => true,
       },
       workspaceService: workspaceServiceDouble(),
-      citeproc: {
-        synchronizeDatabases: async (_libraries: string[]) => {},
-      },
       recentDocs: {
         add: (_path: string) => {},
         markEdited: (_path: string) => {},

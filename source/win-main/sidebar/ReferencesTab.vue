@@ -30,6 +30,7 @@ import { citationProblemMessage, followCitationProblems } from "@common/util/cit
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { uncitedItems } from "@common/util/nocite";
+import { onCitationDataChange } from "@common/util/rendered-citations";
 import { DP_EVENTS } from "@dts/common/documents";
 import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
@@ -115,7 +116,7 @@ watch(activeFile, refreshBibliography);
 
 onMounted(() => {
   // The library or the style changed: the bibliography on screen is of the old one.
-  ipcRenderer.on("citeproc-database-updated", refreshBibliography);
+  onCitationDataChange(refreshBibliography);
   followCitationProblems((problems) => {
     styleProblem.value = problems.find((problem) => problem.resource === "style");
   });
@@ -164,14 +165,14 @@ async function updateBibliography(): Promise<void> {
   const uncited = uncitedItems(descriptor.frontmatter?.nocite);
   const keys = [...descriptor.citekeys, ...uncited.keys];
   if (uncited.all) {
-    const items: CSLItem[] = await ipcRenderer.invoke("citeproc-provider", {
+    const items: CSLItem[] = await workspaceService.invoke("citeproc-provider", {
       command: "get-items",
       payload: { database },
     });
     keys.push(...items.map((item) => item.id));
   }
 
-  bibliography.value = await ipcRenderer.invoke("citeproc-provider", {
+  bibliography.value = await workspaceService.invoke("citeproc-provider", {
     command: "get-bibliography",
     payload: { database, citations: [...new Set(keys)] },
   });

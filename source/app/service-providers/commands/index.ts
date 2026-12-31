@@ -584,7 +584,6 @@ export default class CommandProvider extends ProviderContract {
       "get-document-bibliography": async (filePath) => {
         const text = await this._app.documents.readDocumentText(filePath);
         const { database } = await documentBibliography(this._app.fsal, filePath, text);
-        await this._app.citeproc.loadDatabases(database);
         return database;
       },
       "get-document-text": async (filePath) => await this._app.documents.readDocumentText(filePath),

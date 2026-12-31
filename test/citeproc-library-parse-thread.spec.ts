@@ -2,7 +2,7 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        The parse of a citation library and the main thread (#138)
+ * Contains:        The parse of a citation library on its thread (#138)
  * CVM-Role:        TESTING
  * License:         GNU GPL v3
  *
@@ -11,7 +11,7 @@
  *                  a library before a change stay available until the changed
  *                  library is read. No open of a document and no start of the documents provider
  *                  waits for a library, and a library that does not load
- *                  stops no other library. The REAL CiteprocProvider reads a
+ *                  stops no other library. The REAL citation engine reads a
  *                  REAL .bib file of invented entries, each with the fields
  *                  that the BibLaTeX parser reports as unknown (the fields of
  *                  a MathSciNet export).
@@ -27,17 +27,19 @@ import { strict as assert } from "assert";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
-import CiteprocProvider, { type CiteprocConfig } from "source/app/service-providers/citeproc";
 import type DocumentManager from "source/app/service-providers/documents";
-import LogProvider from "source/app/service-providers/log";
+import type { Citations } from "source/workspace-service/citations";
 import { setTimeout as sleep } from "timers/promises";
-import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
+import {
+  CHICAGO_STYLE,
+  CitationSettings,
+  CitationsUnderTest,
+  serviceWithCitations,
+} from "./citations-seam";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { bootFsal } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
-import { invokeMain } from "./main-ipc";
-
-const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
+import { workspaceServiceDouble } from "./workspace-service-double";
 
 /** The parse of this many entries takes about a second on one thread. */
 const ENTRY_COUNT = 1500;
@@ -75,34 +77,9 @@ function library(count: number): string {
   return text;
 }
 
-/** A configuration whose library setting a spec can change. */
-class Settings implements CiteprocConfig {
-  private readonly listeners: Array<(option?: string) => void> = [];
-
-  constructor(private cslLibrary: string) {}
-
-  on(_event: "update", callback: (option?: string) => void): void {
-    this.listeners.push(callback);
-  }
-
-  get(): ReturnType<CiteprocConfig["get"]> {
-    return {
-      appLang: "en-US",
-      export: { cslLibrary: this.cslLibrary, cslStyle: CHICAGO_STYLE },
-    };
-  }
-
-  setLibrary(libraryPath: string): void {
-    this.cslLibrary = libraryPath;
-    for (const listener of this.listeners) {
-      listener("export.cslLibrary");
-    }
-  }
-}
-
-/** Whether the provider has the database now or within `timeoutMs`. */
+/** Whether the engine has the database now or within `timeoutMs`. */
 async function becomesLoaded(
-  citeproc: CiteprocProvider,
+  citeproc: Citations,
   databasePath: string,
   timeoutMs: number,
 ): Promise<boolean> {
@@ -120,16 +97,13 @@ describe("The parse of a large citation library (#138)", function () {
   this.timeout(60000);
 
   let directory: string;
-  const providers: CiteprocProvider[] = [];
+  const engines: CitationsUnderTest[] = [];
 
-  function provider(settings: Settings): CiteprocProvider {
-    const made = new CiteprocProvider(
-      new LogProvider(),
-      settings,
-      path.resolve("static", "csl-locales"),
-      DATABASE_LOADER_THREAD,
+  function engineWith(cslLibrary: string): CitationsUnderTest {
+    const made = new CitationsUnderTest(
+      new CitationSettings({ cslLibrary, cslStyle: CHICAGO_STYLE }),
     );
-    providers.push(made);
+    engines.push(made);
     return made;
   }
 
@@ -138,27 +112,29 @@ describe("The parse of a large citation library (#138)", function () {
   });
 
   after(async function () {
-    for (const made of providers) {
+    for (const made of engines) {
       await made.shutdown();
     }
     rmSync(directory, { recursive: true, force: true });
   });
 
-  describe("in a running provider", function () {
+  describe("in a running engine", function () {
     let libraryPath: string;
-    let settings: Settings;
-    let citeproc: CiteprocProvider;
+    let settings: CitationSettings;
+    let citeproc: Citations;
 
     before(async function () {
       libraryPath = path.join(directory, "running.bib");
       writeFileSync(libraryPath, library(ENTRY_COUNT));
-      settings = new Settings("");
-      citeproc = provider(settings);
+      settings = new CitationSettings({ cslLibrary: "", cslStyle: CHICAGO_STYLE });
+      const engine = new CitationsUnderTest(settings);
+      engines.push(engine);
+      citeproc = engine.citations;
       await citeproc.boot();
     });
 
     it("loads the library of a new setting", async function () {
-      settings.setLibrary(libraryPath);
+      settings.set("cslLibrary", libraryPath);
       assert.equal(await citeproc.awaitMainLibraryItem(key(ENTRY_COUNT), 30000), true);
 
       assert.equal(citeproc.getItems("main").length, ENTRY_COUNT);
@@ -190,16 +166,16 @@ describe("The parse of a large citation library (#138)", function () {
     });
   });
 
-  it("does not make the start of the provider wait for the library", async function () {
+  it("does not make the start of the engine wait for the library", async function () {
     const libraryPath = path.join(directory, "start.bib");
     writeFileSync(libraryPath, library(ENTRY_COUNT));
-    const citeproc = provider(new Settings(libraryPath));
+    const { citations: citeproc } = engineWith(libraryPath);
 
     await citeproc.boot();
     assert.equal(
       citeproc.mainLibraryHas(key(1)),
       false,
-      "the start of the provider ended after the parse of the library",
+      "the start of the engine ended after the parse of the library",
     );
 
     assert.equal(await citeproc.awaitMainLibraryItem(key(ENTRY_COUNT), 30000), true);
@@ -210,23 +186,24 @@ describe("The parse of a large citation library (#138)", function () {
   it("gives a window that asks during the first read the items of the library", async function () {
     const libraryPath = path.join(directory, "asked.bib");
     writeFileSync(libraryPath, library(ENTRY_COUNT));
-    const citeproc = provider(new Settings(libraryPath));
+    const { citations: citeproc, service } = engineWith(libraryPath);
     await citeproc.boot();
 
-    const items = await invokeMain("citeproc-provider", {
+    const items = await service.invoke("citeproc-provider", {
       command: "get-items",
       payload: { database: CITEPROC_MAIN_DB },
     });
 
     assert.equal(items.length, ENTRY_COUNT);
-    assert.equal(items[0], citeproc.getItem(CITEPROC_MAIN_DB, key(1)));
+    assert.deepEqual(items[0], citeproc.getItem(CITEPROC_MAIN_DB, key(1)));
   });
 
   describe("of the documents", function () {
-    let citeproc: CiteprocProvider;
+    let citeproc: Citations;
+    let service: CitationsUnderTest["service"];
 
     beforeEach(async function () {
-      citeproc = provider(new Settings(""));
+      ({ citations: citeproc, service } = engineWith(""));
       await citeproc.boot();
     });
 
@@ -285,7 +262,7 @@ describe("The parse of a large citation library (#138)", function () {
       const early = path.join(directory, "early.bib");
       writeFileSync(early, library(3));
 
-      const rendered = await invokeMain("citeproc-provider", {
+      const rendered = await service.invoke("citeproc-provider", {
         command: "get-citation",
         payload: { database: early, citations: [{ id: key(1) }], composite: false },
       });
@@ -313,7 +290,8 @@ describe("The parse of a large citation library (#138)", function () {
     let root: string;
     let libraryPath: string;
     let documents: DocumentManager;
-    let citeproc: CiteprocProvider;
+    let citeproc: Citations;
+    let service: CitationsUnderTest["service"];
 
     beforeEach(async function () {
       root = mkdtempSync(path.join(directory, "workspace-"));
@@ -321,7 +299,7 @@ describe("The parse of a large citation library (#138)", function () {
       rmSync(path.join(userData, "documents.yaml"), { force: true });
       libraryPath = path.join(root, "covers.bib");
       writeFileSync(libraryPath, library(ENTRY_COUNT));
-      citeproc = provider(new Settings(""));
+      ({ citations: citeproc, service } = engineWith(""));
       await citeproc.boot();
     });
 
@@ -337,7 +315,9 @@ describe("The parse of a large citation library (#138)", function () {
         `---\nbibliography: ${libraryPath}\n---\n\nThe covers [@${key(1)}] exist.\n`,
       );
       writeFileSync(other, "A second document.\n");
-      documents = await bootDocumentManager([root], { citeproc });
+      documents = await bootDocumentManager([root], {
+        workspaceService: serviceWithCitations(workspaceServiceDouble(), service),
+      });
       const windowId = documents.windowKeys()[0];
       const leafId = documents.leafIds(windowId)[0];
       assert.equal(await documents.openFile(windowId, leafId, cited, true), true);
@@ -364,8 +344,7 @@ describe("The parse of a large citation library (#138)", function () {
       const booted = await bootFsal(root);
 
       documents = await bootDocumentManager([root], {
-        citeproc,
-        workspaceService: booted.service,
+        workspaceService: serviceWithCitations(booted.service, service),
       });
       assert.deepEqual(
         citeproc.listDatabases(),
