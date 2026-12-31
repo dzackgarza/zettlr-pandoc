@@ -8,8 +8,8 @@
  * License:         GNU GPL v3
  *
  * Description:     The requests to the owner of the TikZ figures. An aborted
- *                  request gives up the figure; its compile stops when no
- *                  other request waits for it.
+ *                  request gives up the figure: a compile that waits leaves
+ *                  the queue when no other request wants it.
  *
  * END HEADER
  */

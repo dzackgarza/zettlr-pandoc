@@ -27,13 +27,19 @@ export async function collectTikzCompilerFindings(
   check: (request: TikzRenderRequest) => Promise<TikzCheckResult>,
 ): Promise<TikzCompilerFinding[]> {
   const findings: TikzCompilerFinding[] = [];
-  for (const block of tikzSourceBlocksInMarkdown(markdown)) {
-    const result = await check({
-      source: block.source,
-      kind: block.kind,
-      language: block.language,
-      docPath,
-    });
+  // All at once: the owner of the figures decides which one compiles next.
+  const checked = await Promise.all(
+    tikzSourceBlocksInMarkdown(markdown).map(async (block) => ({
+      block,
+      result: await check({
+        source: block.source,
+        kind: block.kind,
+        language: block.language,
+        docPath,
+      }),
+    })),
+  );
+  for (const { block, result } of checked) {
     if (result.ok || result.kind !== "compile-error") {
       continue;
     }

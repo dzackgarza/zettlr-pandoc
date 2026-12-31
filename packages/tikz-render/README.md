@@ -39,8 +39,9 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
 ```
 
 - Requests for one figure share one compile, at the highest `priority` that a
-  caller gave. An aborted `signal` gives up the figure, and a compile that no
-  caller waits for stops.
+  caller gave. An aborted `signal` gives up the figure. A waiting compile that
+  no caller wants leaves the queue. A running one goes on to its end and its
+  answer is kept.
 - The owner watches the files of each figure that it answered. After a change
   it calls `invalidated` with the keys. A request with one of these keys
   compiles again. Call `contextChanged` after a setting changed that `config`

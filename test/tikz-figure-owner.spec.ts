@@ -166,34 +166,21 @@ describe("The owner of the TikZ figures", function () {
     assert.deepEqual(await runs(), ["start figure-a", "end figure-a"]);
   });
 
-  it("stops the compile when its last caller leaves, and not before", async function () {
+  it("keeps the answer of a running compile whose view went away", async function () {
     await input("a", "hold");
-    await input("b", "drawn");
-    const [one, two] = [new AbortController(), new AbortController()];
-    const first = figures.figure(figure("a"), {
+    const left = new AbortController();
+    const seen = figures.figure(figure("a"), {
       priority: PROCESS_PRIORITY.visible,
-      signal: one.signal,
+      signal: left.signal,
     });
     await started("a");
-    const second = figures.check(figure("a"), {
-      priority: PROCESS_PRIORITY.workspace,
-      signal: two.signal,
-    });
-    const reason = new Error("Closed");
-    one.abort(reason);
-    await assert.rejects(first, reason);
-    const next = figures.figure(figure("b"), { priority: PROCESS_PRIORITY.visible });
-    await sleep(100);
-    assert.deepEqual(await runs(), ["start figure-a"], "the lint still waits for the figure");
-    two.abort(reason);
-    await assert.rejects(second, reason);
-    assert.ok((await next).result.ok);
-    assert.deepEqual(await runs(), ["start figure-a", "start figure-b", "end figure-b"]);
-
+    const reason = new Error("Scrolled away");
+    left.abort(reason);
+    await assert.rejects(seen, reason);
+    const back = figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible });
     await writeFile(path.join(root, "release"), "");
-    assert.ok(
-      (await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.visible })).result.ok,
-    );
+    assert.ok((await back).result.ok);
+    assert.deepEqual(await runs(), ["start figure-a", "end figure-a"]);
   });
 
   it("compiles a figure that somebody sees before the figures of the lint", async function () {

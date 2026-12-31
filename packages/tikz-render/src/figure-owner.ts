@@ -13,9 +13,10 @@
  *                  document, and the files of the template. Requests of one
  *                  key share one compile. The queue of the application runs
  *                  the compiles of different keys, the one with the highest
- *                  priority first. A compile that no caller waits for any
- *                  longer leaves the queue, or its process stops (as the
- *                  check of rust-analyzer's `flycheck` does).
+ *                  priority first. A waiting compile that no caller wants any
+ *                  longer leaves the queue. A running one goes on to its
+ *                  end and its answer is kept: a view that scrolls away and
+ *                  comes back finds the figure.
  *
  *                  An answered figure stays valid until one of its files
  *                  changes. The owner watches the files, so a repeat request
@@ -126,6 +127,8 @@ interface FigureWork {
   priority: number;
   stop: AbortController;
   queued?: ReturnType<EnqueueCompile>;
+  /** The compile left the queue and runs, or ran. */
+  begun: boolean;
 }
 
 /** The one piece of work on a key, with the callers that wait for it. */
@@ -358,7 +361,7 @@ export class TikzFigures {
     }
   }
 
-  /** Waits as one caller of the flight. The flight stops when its last caller leaves. */
+  /** Waits as one caller of the flight. */
   private async wait(flight: Flight, signal: AbortSignal | undefined): Promise<FigureOutcome> {
     const left = Promise.withResolvers<never>();
     const leave = (): void => {
@@ -371,7 +374,7 @@ export class TikzFigures {
     } finally {
       signal?.removeEventListener("abort", leave);
       flight.callers--;
-      if (flight.callers === 0) {
+      if (flight.callers === 0 && !flight.work.begun) {
         flight.work.stop.abort(new DOMException("Nobody waits for this TikZ figure", "AbortError"));
       }
     }
@@ -387,6 +390,7 @@ export class TikzFigures {
       refresh: request.cachePolicy === "refresh",
       priority,
       stop: new AbortController(),
+      begun: false,
     };
     const outcome = this.produce(key, request, context, work);
     const ended = Promise.allSettled([outcome]).then(() => {
@@ -422,8 +426,10 @@ export class TikzFigures {
     const { signal } = work.stop;
     signal.throwIfAborted();
     const queued = this.options.enqueue(
-      async (stopped) =>
-        await compileFigure(request, context.config, context.templateHash, stopped),
+      async (stopped) => {
+        work.begun = true;
+        return await compileFigure(request, context.config, context.templateHash, stopped);
+      },
       { priority: work.priority, signal },
     );
     work.queued = queued;

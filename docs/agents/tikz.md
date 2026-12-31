@@ -21,11 +21,15 @@ Zettlr starts it on one diagram.
   the workspace service (`source/workspace-service/process-queue.ts`) runs the
   compiles, and a figure that somebody sees goes before a figure of the lint.
   A task of that queue does not wait for a figure: it would hold the place that
-  the compile needs. A caller gives an `AbortSignal`; a compile that no
-  caller waits for leaves the queue or its process group stops. LaTeX
-  Workshop has the same rule for the builds of a document: one build runs,
-  and a newer one replaces the one that waits. A new caller asks this owner
-  and holds no queue, lock or cache of its own. Proof:
+  the compile needs. A caller gives an `AbortSignal` when it goes. The end
+  of a view says nothing about its figure: CodeMirror ends the widget of a
+  figure that scrolls away. So a waiting compile that no caller wants leaves
+  the queue, but a running one goes on to its end and its answer is kept.
+  LaTeX Workshop has the same rule for the builds of a document: the build
+  that runs ends, and a newer one replaces the one that waits. The lint asks
+  for all figures of its document at once, so the queue has the whole document
+  and decides the order. A new caller asks this owner and holds no queue, lock
+  or cache of its own. Proof:
   `test/tikz-figure-owner.spec.ts`.
 - **An answered figure is valid until a file of it changes.** The owner reads
   the lookup record of the filter once and watches its directories, and the
