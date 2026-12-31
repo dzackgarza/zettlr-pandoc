@@ -286,7 +286,9 @@ const shownDocument = shallowRef<PaneDocument | null>(null);
  * session of its own.
  */
 const collaborationSession = computed(() =>
-  activePath.value === null ? undefined : collaborationStore.sessionsByDocumentPath[activePath.value],
+  activePath.value === null
+    ? undefined
+    : collaborationStore.sessionsByDocumentPath[activePath.value],
 );
 
 /**
@@ -873,9 +875,7 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
 function projectInfoOf(path: string): ProjectInfo | null {
   // If this file is part of a project, the project must be defined in any
   // containing folder -> traverse up the file tree until we have found one.
-  let dir = workspaceStore.descriptorMap.get(pathDirname(path)) as
-    | DirDescriptor
-    | undefined;
+  let dir = workspaceStore.descriptorMap.get(pathDirname(path)) as DirDescriptor | undefined;
 
   while (dir !== undefined && dir.settings.project === null) {
     dir = workspaceStore.descriptorMap.get(dir.dir) as DirDescriptor | undefined;

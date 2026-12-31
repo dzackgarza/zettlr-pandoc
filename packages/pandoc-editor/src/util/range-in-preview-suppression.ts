@@ -22,6 +22,7 @@
 
 import { type ChangeDesc, type EditorState, Facet, type Transaction } from "@codemirror/state";
 import type { ViewUpdate } from "@codemirror/view";
+import { previewConfiguration } from "./configuration";
 import { rangeInSelection } from "./range-in-selection";
 
 export interface SourceRange {
@@ -67,19 +68,32 @@ export function reviewSuppressionChanged(update: ViewUpdate): boolean {
   return update.startState.facet(previewSuppression) !== update.state.facet(previewSuppression);
 }
 
+/** Whether a transaction changed how far from its source the caret shows it. */
+export function caretReachChanged(transaction: Transaction): boolean {
+  return (
+    previewConfiguration(transaction.startState).previewModeShowSyntaxWhenCursorIsAdjacent !==
+    previewConfiguration(transaction.state).previewModeShowSyntaxWhenCursorIsAdjacent
+  );
+}
+
 function mapped(range: SourceRange, changes: ChangeDesc): SourceRange {
   return { from: changes.mapPos(range.from, -1), to: changes.mapPos(range.to, 1) };
 }
 
 /**
  * The ranges of the new document whose suppression a transaction can have
- * changed: the old and the new selection when either moved, and the ranges
- * that the host changed.
+ * changed: the old and the new selection when either moved or when the setting
+ * for the source beside the caret changed, and the ranges that the host
+ * changed.
  */
 export function previewSuppressionChangedRanges(transaction: Transaction): SourceRange[] {
   const { startState, state, changes } = transaction;
   const ranges: SourceRange[] = [];
-  if (transaction.docChanged || startState.selection !== state.selection) {
+  if (
+    transaction.docChanged ||
+    startState.selection !== state.selection ||
+    caretReachChanged(transaction)
+  ) {
     for (const range of startState.selection.ranges) {
       ranges.push(mapped(range, changes));
     }

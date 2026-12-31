@@ -27,18 +27,21 @@ import { isSupportedPandocCrossref } from "@dzack/pandoc-editor/references/pando
 import { semanticTerm } from "@dzack/pandoc-editor/references/semantic-term";
 import { referenceFamilyOf } from "@dzack/pandoc-editor/references/types";
 import {
+  type RendererOutsideValues,
   type RowJoinedWidget,
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
+import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { citationMenu } from "../context-menu/citation-menu";
+import type { EditorDocument } from "../plugins/editor-document";
 import {
   type CitationReading,
   referencePresentationField,
+  sameReading,
 } from "../plugins/workspace-references-field";
-import type { EditorDocument } from "../plugins/editor-document";
 import { configField } from "../util/configuration";
 
 const citationDataRevisionEffect = StateEffect.define<number>();
@@ -87,6 +90,9 @@ function sameLibrary(a: CitationDatabase, b: CitationDatabase): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** The widget whose citation an element shows. */
+const shownCitation = new WeakMap<HTMLElement, WidgetType>();
+
 class CitationWidget extends WidgetType implements RowJoinedWidget {
   readonly rowJoin = "text";
 
@@ -121,7 +127,6 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
       elem.addEventListener("mousedown", clickAndSelect(view));
       return elem;
     }
-    const { items } = this.citation;
     // PREDICATE SPLIT (review B5, deliberate): createWidget's takeover gate
     // uses referenceFamilyOf — a key counts as a workspace reference only
     // with a supported family AND a non-empty slug, because those are the
@@ -134,16 +139,14 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
     // rejects (no slug) but isSupportedPandocCrossref accepts — with the
     // workspaceReferencesField present, such clusters land exactly here.
     // Field-less harness states additionally exercise it for full keys.
-    const hasCrossref = items.every((i) => isSupportedPandocCrossref(i.id));
-
-    if (hasCrossref) {
+    if (this.isCrossref) {
       // We're not dealing with a citation, but rather with a crossref-style
       // cross-reference. So we can render it directly. NOTE: We're only
       // supporting all-crossref citations here, not mixed.
       const elem = document.createElement("span");
       elem.classList.add("citeproc-citation");
       const citationTexts = [];
-      for (const item of items) {
+      for (const item of this.citation.items) {
         const separatorMatch = /^([a-zA-Z0-9]+)([:-])(.*)$/.exec(item.id);
         const type = separatorMatch !== null ? separatorMatch[1] : item.id;
         const label = separatorMatch !== null ? separatorMatch[3] : item.id;
@@ -162,23 +165,10 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
       return elem;
     }
 
-    const library = this.library === "" ? CITEPROC_MAIN_DB : this.library;
-
     const elem = document.createElement("span");
-    elem.classList.add("citeproc-citation");
+    elem.classList.add("citeproc-citation", "citeproc-pending");
     elem.textContent = this.rawCitation;
-
-    elem.classList.add("citeproc-pending");
-    void requestRenderedCitation(library, this.citation).then(
-      (rendered) => {
-        applyRenderedCitation(elem, this.rawCitation, rendered);
-      },
-      (err: unknown) => {
-        reportError("Citation preview IPC failed", err);
-        applyRenderedCitation(elem, this.rawCitation, undefined);
-        elem.title = err instanceof Error ? err.message : String(err);
-      },
-    );
+    this.render(elem);
     elem.addEventListener("mousedown", clickAndSelect(view));
 
     elem.addEventListener("contextmenu", (event) => {
@@ -189,6 +179,46 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
     });
 
     return elem;
+  }
+
+  /** A citation keeps its text until the changed bibliography has answered. */
+  updateDOM(dom: HTMLElement, _view: EditorView, from: CitationWidget): boolean {
+    if (
+      from.rawCitation !== this.rawCitation ||
+      from.error !== undefined ||
+      this.error !== undefined ||
+      from.isCrossref ||
+      this.isCrossref
+    ) {
+      return false;
+    }
+    this.render(dom);
+    return true;
+  }
+
+  private get isCrossref(): boolean {
+    return this.citation.items.every((item) => isSupportedPandocCrossref(item.id));
+  }
+
+  /** Asks for the text of the citation and shows it when it is here. */
+  private render(elem: HTMLElement): void {
+    const library = this.library === "" ? CITEPROC_MAIN_DB : this.library;
+    shownCitation.set(elem, this);
+
+    // An answer for a widget that the element no longer shows is dropped.
+    const show = (rendered: string | undefined, error = ""): void => {
+      if (shownCitation.get(elem) === this) {
+        applyRenderedCitation(elem, this.rawCitation, rendered);
+        elem.title = error;
+      }
+    };
+    void requestRenderedCitation(library, this.citation).then(
+      (rendered) => show(rendered),
+      (err: unknown) => {
+        reportError("Citation preview IPC failed", err);
+        show(undefined, err instanceof Error ? err.message : String(err));
+      },
+    );
   }
 
   ignoreEvent(event: Event): boolean {
@@ -233,21 +263,48 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): CitationWidget |
     : new CitationWidget(reading, rawCitation, library, dataRevision);
 }
 
-function inputsChanged(before: EditorState, after: EditorState): boolean {
-  const presentation = after.field(referencePresentationField, false);
-  const previous = before.field(referencePresentationField, false);
-  return (
-    !sameLibrary(
-      before.field(configField).metadata.library,
-      after.field(configField).metadata.library,
-    ) ||
-    before.field(citationDataRevisionField) !== after.field(citationDataRevisionField) ||
-    previous?.citations !== presentation?.citations ||
-    previous?.citationError !== presentation?.citationError
-  );
-}
+/** The bibliography that a document cites, and the data that it had. */
+const BIBLIOGRAPHY = "bibliography";
+/** The error of Pandoc's last reading of the document. */
+const READING_ERROR = "citation-error";
+const NO_READINGS: ReadonlyMap<string, CitationReading> = new Map();
+
+/** Pandoc's reading of a citation, and the bibliography that renders it. */
+const citedValues: RendererOutsideValues = {
+  shownBy: (state, node) => [
+    BIBLIOGRAPHY,
+    READING_ERROR,
+    `citation:${state.sliceDoc(node.from, node.to)}`,
+  ],
+  changed(before, after) {
+    const changed: string[] = [];
+    if (
+      before.field(citationDataRevisionField) !== after.field(citationDataRevisionField) ||
+      !sameLibrary(
+        before.field(configField).metadata.library,
+        after.field(configField).metadata.library,
+      )
+    ) {
+      changed.push(BIBLIOGRAPHY);
+    }
+    const previous = before.field(referencePresentationField, false);
+    const presentation = after.field(referencePresentationField, false);
+    if (previous !== presentation) {
+      if (previous?.citationError !== presentation?.citationError) {
+        changed.push(READING_ERROR);
+      }
+      const readings = changedKeys(
+        previous?.citations ?? NO_READINGS,
+        presentation?.citations ?? NO_READINGS,
+        sameReading,
+      );
+      changed.push(...readings.map((source) => `citation:${source}`));
+    }
+    return changed;
+  },
+};
 
 export const renderCitations: Extension = [
   citationDataRevisionField,
-  renderBlockWidgets([NODES.CITATION], shouldHandleNode, createWidget, inputsChanged),
+  renderBlockWidgets([NODES.CITATION], shouldHandleNode, createWidget, citedValues),
 ];

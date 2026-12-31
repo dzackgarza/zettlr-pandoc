@@ -39,8 +39,8 @@ export function citationMenu(
   citationNode: SyntaxNode,
 ): void {
   const { library, path: filePath } = view.state.field(configField).metadata;
-  const citation = nodeToCiteItem(citationNode.node, view.state.sliceDoc());
   const source = view.state.sliceDoc(citationNode.from, citationNode.to);
+  const citation = nodeToCiteItem(citationNode.node, source, citationNode.from);
   const render = citationsOf(library);
 
   const keys = [...new Set(citation.items.map(({ id }) => id))];

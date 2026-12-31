@@ -16,6 +16,7 @@
  */
 
 import { Facet, StateEffect, StateField } from "@codemirror/state";
+import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
 import type { WikilinkResolution } from "@dzack/pandoc-editor/util/wikilink-resolution";
 
 /** Resolutions keyed by target, the text of a wikilink before `#` and `|`. */
@@ -23,17 +24,20 @@ export type WikilinkResolutions = Map<string, WikilinkResolution>;
 
 export const wikilinkResolutionsUpdate = StateEffect.define<WikilinkResolutions>();
 
+/** The targets that two answers of the link provider resolve differently. */
+export function changedResolutions(
+  before: WikilinkResolutions | null,
+  after: WikilinkResolutions | null,
+): string[] {
+  return changedKeys(
+    before ?? new Map(),
+    after ?? new Map(),
+    (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  );
+}
+
 export function sameResolutions(a: WikilinkResolutions, b: WikilinkResolutions): boolean {
-  if (a.size !== b.size) {
-    return false;
-  }
-  for (const [target, resolution] of a) {
-    const other = b.get(target);
-    if (other === undefined || JSON.stringify(other) !== JSON.stringify(resolution)) {
-      return false;
-    }
-  }
-  return true;
+  return changedResolutions(a, b).length === 0;
 }
 
 /**

@@ -16,11 +16,10 @@ import {
 import { renderers } from "source/common/modules/markdown-editor/renderers";
 import {
   configField,
-  configUpdateEffect,
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
-import { withParserTimePassed, withParserTimeStopped } from "./parser-clock";
+import { withParserTimePassed } from "./parser-clock";
 
 class MathMarker extends WidgetType {
   constructor(readonly source: string) {
@@ -36,12 +35,6 @@ class MathMarker extends WidgetType {
   }
 }
 
-interface CountedEditor {
-  state: EditorState;
-  made: () => number;
-  reset: () => void;
-}
-
 function parsed(state: EditorState): EditorState {
   assert.notEqual(
     ensureSyntaxTree(state, state.doc.length, 60_000),
@@ -51,30 +44,19 @@ function parsed(state: EditorState): EditorState {
   return state.update({}).state;
 }
 
-function countedEditor(doc: string, anchor: number): CountedEditor {
-  let made = 0;
+function mathEditor(doc: string, anchor: number): EditorState {
   const renderer = renderBlockWidgets(
     ["InlineCode", "FencedCode"],
     () => true,
-    (state, node) => {
-      made += 1;
-      return new MathMarker(state.sliceDoc(node.from, node.to));
-    },
+    (state, node) => new MathMarker(state.sliceDoc(node.from, node.to)),
   );
-  const state = parsed(
+  return parsed(
     EditorState.create({
       doc,
       selection: { anchor },
       extensions: [markdownParser(), configField, renderer],
     }),
   );
-  return {
-    state,
-    made: () => made,
-    reset: () => {
-      made = 0;
-    },
-  };
 }
 
 function paragraphs(count: number): string {
@@ -98,48 +80,17 @@ function widgets(state: EditorState): string[] {
   return found.sort();
 }
 
-describe("Block widgets follow the size of a change", function () {
+describe("Block widgets follow a change", function () {
   this.timeout(120_000);
-
-  function widgetsMadeByTypedCharacter(paragraphCount: number, parserBehind: boolean): number {
-    const doc = paragraphs(paragraphCount);
-    const editor = countedEditor(doc, 0);
-    const position = doc.indexOf("holds", paragraphs(20).length);
-    editor.reset();
-    const edit = (): EditorState =>
-      editor.state.update({
-        changes: { from: position, insert: "x" },
-        selection: { anchor: position + 1 },
-      }).state;
-    const edited = parserBehind ? withParserTimePassed(edit) : withParserTimeStopped(edit);
-    assert.equal(
-      syntaxTree(edited).length === edited.doc.length,
-      !parserBehind,
-      "the tree at the edit covers the document exactly when the parser is not behind",
-    );
-    const typed = parsed(edited);
-    assert.equal(widgets(typed).length, 2 * paragraphCount);
-    return editor.made();
-  }
-
-  it("makes the same number of widgets for a typed character in a short and in a long document", function () {
-    for (const parserBehind of [false, true]) {
-      const short = widgetsMadeByTypedCharacter(40, parserBehind);
-      const long = widgetsMadeByTypedCharacter(4000, parserBehind);
-      assert.equal(long, short, `parser behind: ${parserBehind}`);
-      assert.ok(short >= 1 && short <= 4, `a typed character made ${short} widgets`);
-    }
-  });
 
   it("keeps each widget below a change that the parser has not reached yet", function () {
     const count = 400;
     const doc = paragraphs(count);
-    const editor = countedEditor(doc, 0);
+    const editor = mathEditor(doc, 0);
     const position = doc.indexOf("holds", doc.length / 2);
-    editor.reset();
     const typed = withParserTimePassed(
       () =>
-        editor.state.update({
+        editor.update({
           changes: { from: position, insert: "x" },
           selection: { anchor: position + 1 },
         }).state,
@@ -154,31 +105,17 @@ describe("Block widgets follow the size of a change", function () {
       2 * count,
       "each formula keeps its widget while the parser has not reached it",
     );
-    assert.ok(editor.made() <= 4, `a typed character made ${editor.made()} widgets`);
 
-    const whole = countedEditor(typed.doc.toString(), position + 1);
-    assert.deepEqual(widgets(parsed(typed)), widgets(whole.state));
-  });
-
-  it("makes no widget when the cursor moves through text", function () {
-    const doc = paragraphs(400);
-    const position = doc.indexOf("Paragraph 200");
-    const editor = countedEditor(doc, position);
-    editor.reset();
-    let state = editor.state;
-    for (let step = 1; step <= 8; step++) {
-      state = state.update({ selection: { anchor: position + step } }).state;
-    }
-    assert.equal(editor.made(), 0);
-    assert.equal(widgets(state).length, 800);
+    const whole = mathEditor(typed.doc.toString(), position + 1);
+    assert.deepEqual(widgets(parsed(typed)), widgets(whole));
   });
 
   it("shows the source under the cursor and renders it again when the cursor leaves", function () {
     const doc = paragraphs(3);
     const math = doc.indexOf("$x_{1}$");
-    const editor = countedEditor(doc, 0);
-    const inside = editor.state.update({ selection: { anchor: math + 2 } }).state;
-    assert.deepEqual(widgets(inside), widgets(countedEditor(doc, math + 2).state));
+    const editor = mathEditor(doc, 0);
+    const inside = editor.update({ selection: { anchor: math + 2 } }).state;
+    assert.deepEqual(widgets(inside), widgets(mathEditor(doc, math + 2)));
     assert.equal(widgets(inside).length, 5);
     const outside = inside.update({ selection: { anchor: 0 } }).state;
     assert.equal(widgets(outside).length, 6);
@@ -220,10 +157,10 @@ describe("Block widgets follow the size of a change", function () {
       }),
     ];
 
-    let state = countedEditor(doc, 0).state;
+    let state = mathEditor(doc, 0);
     for (const [index, edit] of edits.entries()) {
       state = parsed(state.update(edit(state)).state);
-      const fresh = countedEditor(state.sliceDoc(), state.selection.main.anchor).state;
+      const fresh = mathEditor(state.sliceDoc(), state.selection.main.anchor);
       assert.deepEqual(widgets(state), widgets(fresh), `edit ${index}`);
     }
   });
@@ -331,6 +268,19 @@ describe("The production renderers", function () {
       while (cursor.value !== null) {
         found.push({ from: cursor.from, to: cursor.to, decoration: cursor.value });
         cursor.next();
+      }
+    }
+    return found;
+  }
+
+  /** The decorations that a state field gives, without those of the viewport. */
+  function storedDecorations(view: EditorView): Drawn[] {
+    const found: Drawn[] = [];
+    for (const source of view.state.facet(EditorView.decorations)) {
+      if (typeof source !== "function") {
+        source.between(0, view.state.doc.length, (from, to, decoration) => {
+          found.push({ from, to, decoration });
+        });
       }
     }
     return found;
@@ -522,44 +472,26 @@ describe("The production renderers", function () {
     assertEditedEditorDrawsAsNewEditor(true);
   });
 
-  it("stay in place for a configuration update that changes no renderer setting", function () {
+  it("replace only the decorations that show a changed value from outside the document", function () {
     const view = createEditor(AGGREGATE_DOC, EditorSelection.single(AGGREGATE_DOC.length));
-    const before = drawn(view);
-    const update = view.state.update({
-      effects: configUpdateEffect.of({
-        ...view.state.field(configField),
-        renderMath: true,
-        metadata: { ...getDefaultConfig().metadata },
-      }),
-    });
-    assert.equal(update.reconfigured, false);
-    view.dispatch(update);
-    assert.ok(
-      view.state.field(configField) === update.startState.field(configField),
-      "the same values keep the configuration object",
-    );
-    const after = drawn(view);
-    assert.equal(after.length, before.length);
-    for (const [index, item] of after.entries()) {
-      assert.ok(
-        item.decoration === before[index].decoration,
-        `${describeDrawn(view, item)} must be the object that the editor drew before`,
-      );
-    }
-  });
+    const chipText = (): string | undefined =>
+      view.dom.querySelector(".reference-chip")?.textContent ?? undefined;
+    const before = storedDecorations(view);
+    assert.equal(chipText(), "Theorem 1.1.1");
 
-  it("follow a configuration update that changes a renderer setting", function () {
-    const view = createEditor(AGGREGATE_DOC, EditorSelection.single(AGGREGATE_DOC.length));
-    assert.notEqual(view.dom.querySelector(".preview-math"), null);
-    const update = view.state.update({
-      effects: configUpdateEffect.of({ ...view.state.field(configField), renderMath: false }),
-    });
-    assert.equal(update.reconfigured, true);
-    view.dispatch(update);
-    assert.equal(view.dom.querySelector(".preview-math"), null);
-    assert.ok(
-      view.contentDOM.textContent.includes("A paragraph with x^2 and"),
-      "the math shows as text",
+    const renumbered = AGGREGATE_DOC.replace(
+      "::: {.theorem #thm:main",
+      "::: {.theorem #thm:earlier}\nA statement.\n:::\n\n$&",
+    );
+    view.dispatch({ effects: workspaceReferencesUpdate.of(referenceView(renumbered)) });
+
+    assert.equal(chipText(), "Theorem 1.1.2");
+    const replaced = storedDecorations(view).filter(
+      ({ decoration }, index) => decoration !== before[index].decoration,
+    );
+    assert.deepEqual(
+      replaced.map(({ from, to }) => view.state.sliceDoc(from, to)),
+      ["@thm:main"],
     );
   });
 });

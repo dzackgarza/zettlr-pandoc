@@ -17,6 +17,7 @@ import { syntaxTree } from "@codemirror/language";
 import type { SelectionRange } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { Table } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+import { sourceOf } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/markdown-source";
 import { parseTableNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/parse-table-node";
 import type { SyntaxNode, Tree } from "@lezer/common";
 
@@ -317,7 +318,7 @@ export function mapSelectionsWithTables<T>(
       // The AST parser may spit out a TextNode instead of a Table if there was
       // something going on with the SyntaxNode. This means that table offsets
       // aren't guaranteed for any Table node. Here we account for that fact.
-      const tableAST = parseTableNode(tableNode, target.state.sliceDoc());
+      const tableAST = parseTableNode(tableNode, sourceOf(target.state));
       if (tableAST.type !== "Table") {
         return undefined;
       }

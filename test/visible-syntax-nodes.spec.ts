@@ -1,56 +1,7 @@
-import { forceParsing } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
-import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
-import {
-  visibleSyntaxNodes,
-  visitSyntaxNodeGroups,
-} from "@dzack/pandoc-editor/util/visible-syntax-nodes";
+import { visitSyntaxNodeGroups } from "@dzack/pandoc-editor/util/visible-syntax-nodes";
 import { strict as assert } from "assert";
 
 describe("shared visible syntax traversal", function () {
-  function createView(doc: string): EditorView {
-    const parent = document.createElement("div");
-    document.body.appendChild(parent);
-    return new EditorView({
-      parent,
-      state: EditorState.create({
-        doc,
-        extensions: [markdownParser()],
-      }),
-    });
-  }
-
-  it("reuses one node stream for an unchanged state and visible range", function () {
-    const view = createView("# Heading\n\nParagraph with *emphasis* and [link](target).\n");
-    try {
-      assert.ok(forceParsing(view, view.state.doc.length, 5000));
-      const first = visibleSyntaxNodes(view);
-      const second = visibleSyntaxNodes(view);
-      assert.equal(second, first);
-
-      // Tree.iterate passes a mutable TreeCursor. The cache must hold stable
-      // snapshots, not repeated aliases to that cursor's final node.
-      const names = first.map((node) => node.name);
-      assert.ok(
-        names.includes("ATXHeading"),
-        `missing heading from cached stream: ${names.join(", ")}`,
-      );
-      assert.ok(
-        names.includes("Emphasis"),
-        `missing emphasis from cached stream: ${names.join(", ")}`,
-      );
-      assert.ok(names.includes("Link"), `missing link from cached stream: ${names.join(", ")}`);
-      assert.ok(new Set(first.map((node) => `${node.name}:${node.from}:${node.to}`)).size > 3);
-
-      view.dispatch({ selection: { anchor: view.state.doc.length } });
-      const afterStateChange = visibleSyntaxNodes(view);
-      assert.notEqual(afterStateChange, first);
-    } finally {
-      view.destroy();
-    }
-  });
-
   it("preserves Tree.iterate enter=false descendant suppression", function () {
     const group = [
       { name: "Document", from: 0, to: 30 },

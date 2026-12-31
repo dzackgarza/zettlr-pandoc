@@ -23,8 +23,7 @@
 import type { EditorDocument } from "@common/modules/markdown-editor/plugins/editor-document";
 
 export type ReattachSelection =
-  | { ok: true; from: number; to: number }
-  | { ok: false; reason: "empty-selection" };
+  { ok: true; from: number; to: number } | { ok: false; reason: "empty-selection" };
 
 /**
  * The owner's current selection in `document`, as a Reattach replacement range

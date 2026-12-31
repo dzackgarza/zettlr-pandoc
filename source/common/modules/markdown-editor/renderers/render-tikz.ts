@@ -15,9 +15,9 @@ import {
 import { sanitizedFragment } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import { type SyntaxNodeRef } from "@lezer/common";
+import { documentOf } from "../plugins/editor-document";
 import { tikzBlockForNode } from "../tikz-block";
 import { tikzWidthEm } from "../tikz-display-size";
-import { documentOf } from "../plugins/editor-document";
 import { EDIT_IN_VISUAL_TIKZ_EDITOR, editTikzInVisualEditor } from "../tikz-edit-client";
 import { showTikzFigure } from "../tikz-render-client";
 import { configField } from "../util/configuration";
@@ -316,7 +316,9 @@ class TikzWidget extends WidgetType {
             caption || metadata || /[{}\n%]/u.test(file)
               ? "![" + caption + "](" + target + ")" + (metadata ? "{" + metadata + "}" : "")
               : "\\input{" + file + "}";
-          diagramDocument.dispatch({ changes: { from: start, to: start + original.length, insert } });
+          diagramDocument.dispatch({
+            changes: { from: start, to: start + original.length, insert },
+          });
         } catch (error) {
           reportError("Could not extract TikZ figure", error);
           showToast(String(error), "error", 12000);

@@ -48,7 +48,10 @@ export async function saveBuffer(document: EditorDocument, filePath: string): Pr
   const session = getClientID(document.state);
   let result: SaveFileResult;
   try {
-    result = await window.ipc.invoke("documents:save-file", unconfirmedEdits(document.state, filePath));
+    result = await window.ipc.invoke(
+      "documents:save-file",
+      unconfirmedEdits(document.state, filePath),
+    );
   } catch (error) {
     reportError(`[saveBuffer] The save request for ${filePath} failed`, error);
     showToast(

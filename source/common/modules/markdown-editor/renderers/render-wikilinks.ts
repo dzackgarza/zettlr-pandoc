@@ -21,6 +21,7 @@
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import {
+  type RendererOutsideValues,
   type RowJoinedWidget,
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
@@ -28,7 +29,11 @@ import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { linkModifier } from "../plugins/link-modifier";
-import { wikilinkOpener, wikilinkResolutionsField } from "../plugins/wikilink-resolutions-field";
+import {
+  changedResolutions,
+  wikilinkOpener,
+  wikilinkResolutionsField,
+} from "../plugins/wikilink-resolutions-field";
 
 class WikilinkChipWidget extends WidgetType implements RowJoinedWidget {
   readonly rowJoin = "box";
@@ -118,6 +123,28 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
   return new WikilinkChipWidget(linkContents, label, documentPath);
 }
 
+/**
+ * How the target of a wikilink resolves. A link into the document itself has
+ * no target; it waits for the first answer of the link provider.
+ */
+const FIRST_ANSWER = "wikilinks";
+const linkResolutions: RendererOutsideValues = {
+  shownBy(state, node) {
+    const content = node.node.getChild("ZknLinkContent");
+    if (content === null) {
+      return [];
+    }
+    const { target } = splitWikilinkTarget(state.sliceDoc(content.from, content.to));
+    return [FIRST_ANSWER, `wikilink:${target}`];
+  },
+  changed(before, after) {
+    const previous = before.field(wikilinkResolutionsField, false) ?? null;
+    const resolutions = after.field(wikilinkResolutionsField, false) ?? null;
+    const changed = changedResolutions(previous, resolutions).map((target) => `wikilink:${target}`);
+    return (previous === null) === (resolutions === null) ? changed : [FIRST_ANSWER, ...changed];
+  },
+};
+
 const chipTheme = EditorView.baseTheme({
   ".wikilink-chip": {
     display: "inline-block",
@@ -149,14 +176,7 @@ const chipTheme = EditorView.baseTheme({
 });
 
 export const renderWikilinks = [
-  renderBlockWidgets(
-    ["ZknLink"],
-    shouldHandleNode,
-    createWidget,
-    (before, after) =>
-      before.field(wikilinkResolutionsField, false) !==
-      after.field(wikilinkResolutionsField, false),
-  ),
+  renderBlockWidgets(["ZknLink"], shouldHandleNode, createWidget, linkResolutions),
   chipTheme,
   linkModifier,
 ];

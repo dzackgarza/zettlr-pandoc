@@ -17,7 +17,7 @@
 
 import { type EditorState, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, type Panel, showPanel } from "@codemirror/view";
-import { diagnosticsStatus } from "./diagnostics";
+import { diagnosticCountsField, diagnosticsStatus } from "./diagnostics";
 import { charcountStatus, cursorStatus, inputModeStatus, wordcountStatus } from "./info-fields";
 
 /**
@@ -134,4 +134,4 @@ const statusbarTheme = EditorView.baseTheme({
   },
 });
 
-export const statusbar = [statusbarState, statusbarTheme];
+export const statusbar = [statusbarState, diagnosticCountsField, statusbarTheme];

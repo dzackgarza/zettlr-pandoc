@@ -44,6 +44,7 @@ import {
 import { rawBlockLineRangesFromNode, rawBlockSourceFromNode } from "../../util/raw-latex-block";
 import { genericTextNode } from "./generic-text-node";
 import { getWhitespaceBeforeNode } from "./get-whitespace-before-node";
+import type { MarkdownSource } from "./markdown-source";
 import { parseChildren } from "./parse-children";
 import { parseTableNode } from "./parse-table-node";
 
@@ -656,17 +657,18 @@ function pandocNodeAttributes(
  * The range of a fenced code block's info string when Pandoc reads the whole
  * info string as one attribute list.
  *
- * @param   {string}      markdown  The Markdown source
+ * @param   {MarkdownSource}  markdown  The Markdown source
  * @param   {SyntaxNode}  info      The CodeInfo node
  *
  * @return  {{ from: number, to: number }|undefined}  The range, if any
  */
 function infoAttributeRange(
-  markdown: string,
+  markdown: MarkdownSource,
   info: SyntaxNode,
 ): { from: number; to: number } | undefined {
-  const scanned = scanPandocAttributeList(markdown, info.from);
-  if (scanned.status !== "match" || scanned.value.to !== info.to) {
+  const text = markdown.substring(info.from, info.to);
+  const scanned = scanPandocAttributeList(text, 0);
+  if (scanned.status !== "match" || scanned.value.to !== text.length) {
     return undefined;
   }
   return { from: info.from, to: info.to };
@@ -676,13 +678,13 @@ function infoAttributeRange(
  * Parses a single Lezer style SyntaxNode to an ASTNode.
  *
  * @param   {SyntaxNode}  node      The node to convert
- * @param   {string}      markdown  The Markdown source, required to extract the
+ * @param   {MarkdownSource}  markdown  The Markdown source, required to extract the
  *                                  actual text content of the SyntaxNodes,
  *                                  which isn't stored in the nodes themselves.
  *
  * @return  {ASTNode}               The root node of a Markdown AST
  */
-export function parseNode(node: SyntaxNode, markdown: string): ASTNode {
+export function parseNode(node: SyntaxNode, markdown: MarkdownSource): ASTNode {
   switch (node.name) {
     case "Document":
       const docNode: Document = {
@@ -804,7 +806,7 @@ export function parseNode(node: SyntaxNode, markdown: string): ASTNode {
         from: node.from,
         to: node.to,
         whitespaceBefore: getWhitespaceBeforeNode(node, markdown),
-        content: markdown.slice(mark?.to ?? node.from, node.to).trim(),
+        content: markdown.substring(mark?.to ?? node.from, node.to).trim(),
         children: [],
         level,
       };
@@ -821,20 +823,21 @@ export function parseNode(node: SyntaxNode, markdown: string): ASTNode {
         from: node.from,
         to: node.to,
         whitespaceBefore: getWhitespaceBeforeNode(node, markdown),
-        content: markdown.slice(node.from, mark?.from ?? node.to),
+        content: markdown.substring(node.from, mark?.from ?? node.to),
         children: [],
         level,
       };
       return parseChildren(astNode, node, markdown);
     }
     case "Citation": {
+      const citation = markdown.substring(node.from, node.to);
       const astNode: CitationNode = {
         name: "Citation",
         type: "Citation",
         attributes: {},
-        value: markdown.substring(node.from, node.to),
-        parsedCitation: nodeToCiteItem(node, markdown),
-        keyRanges: citationKeyRanges(node, markdown),
+        value: citation,
+        parsedCitation: nodeToCiteItem(node, citation, node.from),
+        keyRanges: citationKeyRanges(node, citation, node.from),
         from: node.from,
         to: node.to,
         whitespaceBefore: getWhitespaceBeforeNode(node, markdown),
@@ -846,7 +849,7 @@ export function parseNode(node: SyntaxNode, markdown: string): ASTNode {
       const contents = markdown.substring(node.from + 2, node.to - 1);
       // Pandoc reads the text of an inline note as inlines (`Markdown.hs`:
       // `inlineNote`); the grammar parses them as the children of the node.
-      const inline = markdown.charAt(node.from) === "^";
+      const inline = markdown.substring(node.from, node.from + 1) === "^";
       const children = inline
         ? parseChildren<GenericNode>(
             {
@@ -1204,7 +1207,7 @@ export function parseNode(node: SyntaxNode, markdown: string): ASTNode {
         from: node.from,
         to: node.to,
         whitespaceBefore: getWhitespaceBeforeNode(node, markdown),
-        value: markdown.slice(node.from + 4, node.to - 3).trim(), // <!-- and -->
+        value: markdown.substring(node.from + 4, node.to - 3).trim(), // <!-- and -->
       };
       return astNode;
     }

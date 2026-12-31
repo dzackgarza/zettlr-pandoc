@@ -38,6 +38,8 @@ import {
 } from "@dzack/pandoc-editor/renderers/reveal-rendered-source";
 import {
   incrementalNodeDecorations,
+  NO_CHANGED_VALUES,
+  type NodeDrawing,
   type SourceRange,
 } from "@dzack/pandoc-editor/util/incremental-node-decorations";
 import { MATH_DELIMITERS } from "@dzack/pandoc-editor/util/math-delimiters";
@@ -48,6 +50,7 @@ import {
 } from "@dzack/pandoc-editor/util/pandoc-div-model";
 import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import {
+  caretReachChanged,
   rangeInPreviewSuppression,
   reviewSuppressionChanged,
 } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
@@ -413,7 +416,7 @@ function addFenceWrappers(
  * it is inactive, and it is inactive exactly while no selection range touches
  * it: a touched div is active itself or holds the active div.
  */
-function divHeaderDecorations(state: EditorState, from: number, to: number): Range<Decoration>[] {
+function divHeaderDecorations(state: EditorState, from: number, to: number): NodeDrawing {
   const ranges: Range<Decoration>[] = [];
   const includeAdjacent = state.field(configField).previewModeShowSyntaxWhenCursorIsAdjacent;
   syntaxTree(state).iterate({
@@ -447,7 +450,7 @@ function divHeaderDecorations(state: EditorState, from: number, to: number): Ran
       }
     },
   });
-  return ranges;
+  return { decorations: ranges, shownValues: [] };
 }
 
 /**
@@ -473,17 +476,13 @@ function divHeaderReach(state: EditorState, ranges: readonly SourceRange[]): Sou
 
 const pandocDivHeaderField = incrementalNodeDecorations({
   decorate: divHeaderDecorations,
-  inputsChanged: (before, after) => {
-    return (
-      before.field(configField).previewModeShowSyntaxWhenCursorIsAdjacent !==
-      after.field(configField).previewModeShowSyntaxWhenCursorIsAdjacent
-    );
-  },
+  changedValues: () => NO_CHANGED_VALUES,
   // The start of each div that the old or the new selection touches.
   changedReach: (transaction) => {
     if (
       !transaction.docChanged &&
-      transaction.startState.selection === transaction.state.selection
+      transaction.startState.selection === transaction.state.selection &&
+      !caretReachChanged(transaction)
     ) {
       return [];
     }

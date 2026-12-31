@@ -71,10 +71,12 @@ import {
 } from "@dzack/pandoc-editor/references/types";
 import {
   ATOMIC_INLINE_JOINT_CLASS,
+  type RendererOutsideValues,
   type RowJoinedWidget,
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
+import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { linkModifier } from "../plugins/link-modifier";
 import { referencePresentationField } from "../plugins/workspace-references-field";
@@ -110,6 +112,17 @@ class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
       other.rawCluster === this.rawCluster &&
       JSON.stringify(other.chips) === JSON.stringify(this.chips)
     );
+  }
+
+  /** Another number of the same reference changes the text of its chip only. */
+  updateDOM(dom: HTMLElement, _view: EditorView, from: ReferenceChipClusterWidget): boolean {
+    if (from.rawCluster !== this.rawCluster || from.chips.length !== this.chips.length) {
+      return false;
+    }
+    for (const [index, chip] of dom.querySelectorAll(".reference-chip").entries()) {
+      chip.textContent = this.chips[index].label;
+    }
+    return true;
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -245,14 +258,34 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
   return new ReferenceChipClusterWidget(rawCluster, chips);
 }
 
-function displayNumbersChanged(before: EditorState, after: EditorState): boolean {
-  return (
-    before.field(referencePresentationField, false)?.termDisplays !==
-      after.field(referencePresentationField, false)?.termDisplays ||
-    before.field(referencePresentationField, false)?.displayNumbers !==
-      after.field(referencePresentationField, false)?.displayNumbers
-  );
-}
+const sameText = (a: string, b: string): boolean => a === b;
+
+/** The numbers and the term forms that the chips of a cluster show. */
+const presentedReferences: RendererOutsideValues = {
+  shownBy(state, node) {
+    const rawCluster = state.sliceDoc(node.from, node.to);
+    const term = semanticTerm(rawCluster);
+    if (term) {
+      return [`term:${term.owner}/${term.selector}`];
+    }
+    return nodeToCiteItem(node.node, rawCluster, node.from).items.map(({ id }) => `number:${id}`);
+  },
+  changed(before, after) {
+    const previous = before.field(referencePresentationField, false);
+    const presentation = after.field(referencePresentationField, false);
+    if (previous === presentation || previous === undefined || presentation === undefined) {
+      return [];
+    }
+    return [
+      ...changedKeys(previous.termDisplays, presentation.termDisplays, sameText).map(
+        (key) => `term:${key}`,
+      ),
+      ...changedKeys(previous.displayNumbers, presentation.displayNumbers, sameText).map(
+        (key) => `number:${key}`,
+      ),
+    ];
+  },
+};
 
 /**
  * Base styling for the chip presentation: compact pills that stay legible in
@@ -289,7 +322,7 @@ const chipTheme = EditorView.baseTheme({
 });
 
 export const renderReferenceChips = [
-  renderBlockWidgets([NODES.CITATION], shouldHandleNode, createWidget, displayNumbersChanged),
+  renderBlockWidgets([NODES.CITATION], shouldHandleNode, createWidget, presentedReferences),
   chipTheme,
   linkModifier,
 ];

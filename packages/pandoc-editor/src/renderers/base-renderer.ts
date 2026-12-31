@@ -33,7 +33,11 @@ import {
 } from "@codemirror/view";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { previewConfiguration } from "../util/configuration";
-import { incrementalNodeDecorations } from "../util/incremental-node-decorations";
+import {
+  incrementalNodeDecorations,
+  type NodeDrawing,
+  ShownValues,
+} from "../util/incremental-node-decorations";
 import {
   previewSuppressionChangedRanges,
   rangeInPreviewSuppression,
@@ -42,16 +46,25 @@ import {
 import { syntaxTreeChanged, visitVisibleSyntaxNodes } from "../util/visible-syntax-nodes";
 
 /**
- * Whether a state value that a renderer's `createWidget` reads changed between
- * two states. The node's own text and the selection are not such values.
+ * The outside values that the widgets of a renderer show: state values that
+ * `createWidget` reads besides the node's own text and the selection. A
+ * widget holds the values that it shows, so that its `eq` compares them.
  */
-export type RendererInputsChanged = (before: EditorState, after: EditorState) => boolean;
+export interface RendererOutsideValues {
+  /**
+   * The keys of the values that the widget of a node shows. A node that has
+   * no widget because it waits for a value names that value.
+   */
+  shownBy: (state: EditorState, node: SyntaxNodeRef) => readonly string[];
+  /** The keys of the values that differ between two states. */
+  changed: (before: EditorState, after: EditorState) => Iterable<string>;
+}
 
 interface RendererSpec {
   nodeTypes: ReadonlySet<string>;
   shouldHandleNode: (node: SyntaxNodeRef) => boolean;
   createWidget: (state: EditorState, node: SyntaxNodeRef) => WidgetType | undefined;
-  inputsChanged: RendererInputsChanged;
+  outsideValues?: RendererOutsideValues;
 }
 
 const blockRendererFacet = Facet.define<RendererSpec, readonly RendererSpec[]>({
@@ -289,8 +302,9 @@ class LineStyleResetWidget extends WidgetType {
  *                                                         view's visible
  *                                                         ranges.
  *
- * @return  {Range<Decoration>[]}                          The rendered
- *                                                         decorations, in
+ * @return  {NodeDrawing}                                  The decorations and
+ *                                                         the outside values
+ *                                                         that they show, in
  *                                                         document order.
  */
 function renderWidgets(
@@ -298,8 +312,9 @@ function renderWidgets(
   visibleRanges: ReadonlyArray<{ from: number; to: number }>,
   specs: readonly RendererSpec[],
   visibleView?: EditorView,
-): Range<Decoration>[] {
+): NodeDrawing {
   const widgets: Range<Decoration>[] = [];
+  const shownValues: Range<ShownValues>[] = [];
 
   const includeAdjacent = previewConfiguration(state).previewModeShowSyntaxWhenCursorIsAdjacent;
   const specsByNodeType = new Map<string, RendererSpec[]>();
@@ -323,9 +338,13 @@ function renderWidgets(
       return;
     }
 
+    const keys: string[] = [];
     for (const spec of candidates) {
       if (!spec.shouldHandleNode(node)) {
         continue;
+      }
+      if (spec.outsideValues !== undefined) {
+        keys.push(...spec.outsideValues.shownBy(state, node));
       }
       const renderedWidget = spec.createWidget(state, node);
       if (renderedWidget === undefined) {
@@ -344,6 +363,9 @@ function renderWidgets(
       widgets.push(widget.range(node.from, node.to));
       break;
     }
+    if (keys.length > 0) {
+      shownValues.push(new ShownValues(keys).range(node.from, node.to));
+    }
   };
 
   if (visibleView !== undefined) {
@@ -354,7 +376,7 @@ function renderWidgets(
     }
   }
 
-  return widgets;
+  return { decorations: widgets, shownValues };
 }
 
 /**
@@ -384,7 +406,6 @@ export function renderInlineWidgets(
     nodeTypes: new Set(nodeTypes),
     shouldHandleNode,
     createWidget,
-    inputsChanged: () => false,
   };
   const plugin = ViewPlugin.fromClass(
     class {
@@ -392,7 +413,7 @@ export function renderInlineWidgets(
 
       constructor(view: EditorView) {
         this.decorations = Decoration.set(
-          renderWidgets(view.state, view.visibleRanges, [spec], view),
+          renderWidgets(view.state, view.visibleRanges, [spec], view).decorations,
           true,
         );
       }
@@ -406,7 +427,8 @@ export function renderInlineWidgets(
           reviewSuppressionChanged(update)
         ) {
           this.decorations = Decoration.set(
-            renderWidgets(update.view.state, update.view.visibleRanges, [spec], update.view),
+            renderWidgets(update.view.state, update.view.visibleRanges, [spec], update.view)
+              .decorations,
             true,
           );
         }
@@ -423,22 +445,24 @@ export function renderInlineWidgets(
 /**
  * One field holds the widgets of every block renderer. A transaction renders
  * again only the nodes that it can change: the nodes of the blocks that the
- * parser parsed again, and the nodes that touch the old or the new selection
- * or a review chunk. All widgets are rendered again only when a value changes
- * that a renderer declares through `inputsChanged`.
+ * parser parsed again, the nodes that touch the old or the new selection or a
+ * review chunk, and the nodes that show an outside value that changed.
  */
 const sharedBlockRendererField = incrementalNodeDecorations({
   decorate: (state, from, to) =>
     renderWidgets(state, [{ from, to }], state.facet(blockRendererFacet)),
-  inputsChanged(before, after) {
-    const specs = after.facet(blockRendererFacet);
-    return (
-      specs !== before.facet(blockRendererFacet) ||
-      previewConfiguration(before).previewModeShowSyntaxWhenCursorIsAdjacent !==
-        previewConfiguration(after).previewModeShowSyntaxWhenCursorIsAdjacent ||
-      specs.some((spec) => spec.inputsChanged(before, after))
-    );
+  changedValues(before, after) {
+    const changed = new Set<string>();
+    for (const { outsideValues } of after.facet(blockRendererFacet)) {
+      for (const key of outsideValues?.changed(before, after) ?? []) {
+        changed.add(key);
+      }
+    }
+    return changed;
   },
+  // The author turned a renderer on or off in the settings.
+  constructsChanged: (before, after) =>
+    before.facet(blockRendererFacet) !== after.facet(blockRendererFacet),
   changedReach: previewSuppressionChangedRanges,
 });
 
@@ -459,12 +483,10 @@ const sharedBlockRendererField = incrementalNodeDecorations({
  *                                          state and the syntax node and should
  *                                          return a widget to render in its
  *                                          place.
- * @param   {Function}    inputsChanged     A function that receives two states
- *                                          and should return true if a state
- *                                          value that `createWidget` reads
- *                                          differs between them. Leave it out
- *                                          if `createWidget` reads only the
+ * @param   {RendererOutsideValues}  outsideValues  The state values that
+ *                                          `createWidget` reads besides the
  *                                          node's text and the selection.
+ *                                          Leave it out if there are none.
  *
  * @return  {Extension}                     The decoration StateField plus the
  *                                          shared widget line-style reset theme
@@ -473,14 +495,14 @@ export function renderBlockWidgets(
   nodeTypes: readonly string[],
   shouldHandleNode: (node: SyntaxNodeRef) => boolean,
   createWidget: (state: EditorState, node: SyntaxNodeRef) => WidgetType | undefined,
-  inputsChanged: RendererInputsChanged = () => false,
+  outsideValues?: RendererOutsideValues,
 ): Extension {
   return [
     blockRendererFacet.of({
       nodeTypes: new Set(nodeTypes),
       shouldHandleNode,
       createWidget,
-      inputsChanged,
+      outsideValues,
     }),
     widgetDecorationPrecedence(sharedBlockRendererField),
     widgetTheme,

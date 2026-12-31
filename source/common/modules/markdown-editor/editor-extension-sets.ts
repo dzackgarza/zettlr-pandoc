@@ -80,6 +80,7 @@ import { wikilinkOpener, wikilinkResolutionsField } from "./plugins/wikilink-res
 import { workspaceReferencesField } from "./plugins/workspace-references-field";
 import { quickTexField } from "./quicktex";
 import { zettlrRenderers } from "./renderers";
+import { diagnosticCountsField } from "./statusbar/diagnostics";
 import { tikzEditSessionsField } from "./tikz-edit-sessions";
 import { filePreview, footnoteHover, urlHover } from "./tooltips";
 import { citationTooltips } from "./tooltips/citations";
@@ -161,6 +162,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
   }
 
   return [
+    diagnosticCountsField,
     EditorView.cursorScrollMargin.of({ x: 50, y: 50 }), // Corresponds to the padding set to the MainEditor.vue for now
     // Both vim and emacs modes need to be included first, before any other
     // keymap.

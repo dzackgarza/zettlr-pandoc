@@ -22,6 +22,7 @@
 import type { SyntaxNode } from "@lezer/common";
 import { genericTextNode } from "./generic-text-node";
 import type { Table, TableCell, TableRow, TextNode } from "./index";
+import type { MarkdownSource } from "./markdown-source";
 import { parseChildren } from "./parse-children";
 
 /**
@@ -35,13 +36,13 @@ import { parseChildren } from "./parse-children";
  *   superfluous ones, or even add new cells to all other rows).
  *
  * @param   {SyntaxNode}      node      The node to parse
- * @param   {string}          markdown  The original Markdown source
+ * @param   {MarkdownSource}  markdown  The original Markdown source
  *
  * @return  {Table|TextNode}            The parsed Table AST node. If the parser
  *                                      could not parse the table, a TextNode is
  *                                      returned instead.
  */
-export function parseTableNode(node: SyntaxNode, markdown: string): Table | TextNode {
+export function parseTableNode(node: SyntaxNode, markdown: MarkdownSource): Table | TextNode {
   // A few NOTEs on how the Lezer parser handles Markdown tables.
   // 1. It only supports GFM tables, i.e., pipe tables. Marijn has implemented
   //    this spec: https://github.github.com/gfm/#tables-extension-
@@ -74,7 +75,7 @@ export function parseTableNode(node: SyntaxNode, markdown: string): Table | Text
     console.warn(
       "Could not parse Table: Could not find a delimiting row. This can be caused by ambiguous table markup.",
     );
-    return genericTextNode(node.from, node.to, markdown.slice(node.from, node.to));
+    return genericTextNode(node.from, node.to, markdown.substring(node.from, node.to));
   }
 
   const astNode: Table = {
@@ -97,7 +98,7 @@ export function parseTableNode(node: SyntaxNode, markdown: string): Table | Text
   // 2. We detect both the number of columns as well as the alignment using the
   //    delimiter row. Grid-table border plus signs are column boundaries; pipe
   //    tables use Pandoc's :--- / ---: / :---: alignment markers.
-  const delimiterSource = markdown.slice(delimitingRow.from, delimitingRow.to);
+  const delimiterSource = markdown.substring(delimitingRow.from, delimitingRow.to);
   if (astNode.tableType === "grid") {
     const alignmentByNode: Record<string, "left" | "center" | "right" | null> = {
       GridTableColumnDefault: null,
@@ -182,7 +183,7 @@ export function parseTableNode(node: SyntaxNode, markdown: string): Table | Text
             to: physicalLine.to,
             children: [],
             padding: { from: physicalLine.from, to: physicalLine.to },
-            textContent: markdown.slice(physicalLine.from, physicalLine.to),
+            textContent: markdown.substring(physicalLine.from, physicalLine.to),
           };
           parseChildren(lineNode, physicalLine, markdown);
           cellNode.children.push(...lineNode.children);
@@ -256,7 +257,7 @@ export function parseTableNode(node: SyntaxNode, markdown: string): Table | Text
     let child = row.firstChild;
     if (child === null) {
       console.warn("Could not parse Table: A row node had zero children.");
-      return genericTextNode(node.from, node.to, markdown.slice(node.from, node.to));
+      return genericTextNode(node.from, node.to, markdown.substring(node.from, node.to));
     }
 
     let hasHiddenFirstCell = false;
@@ -328,7 +329,7 @@ export function parseTableNode(node: SyntaxNode, markdown: string): Table | Text
             from: child.prevSibling !== null ? child.prevSibling.to : row.from,
             to: child.nextSibling !== null ? child.nextSibling.from : row.to,
           },
-          textContent: markdown.slice(child.from, child.to),
+          textContent: markdown.substring(child.from, child.to),
           attributes: {},
         };
         parseChildren(cellNode, child, markdown);

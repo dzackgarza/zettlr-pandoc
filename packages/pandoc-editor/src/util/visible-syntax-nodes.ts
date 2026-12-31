@@ -39,7 +39,7 @@ function rangesKey(view: EditorView): string {
   return view.visibleRanges.map(({ from, to }) => `${from}:${to}`).join("|");
 }
 
-export function visibleSyntaxNodes(view: EditorView): readonly SyntaxNodeRef[] {
+function visibleSyntaxNodes(view: EditorView): readonly SyntaxNodeRef[] {
   const tree = syntaxTree(view.state);
   const key = rangesKey(view);
   const cached = visibleSyntaxCache.get(view);

@@ -149,7 +149,7 @@ import {
 } from "./plugins/workspace-references-field";
 import { EMPTY_QUICKTEX, quickTexUpdate } from "./quicktex";
 import { syncCitationData } from "./renderers/render-citations";
-import { countDiagnostics, type DiagnosticCounts } from "./statusbar/diagnostics";
+import { type DiagnosticCounts, diagnosticCounts } from "./statusbar/diagnostics";
 import { TikzEditConnection } from "./tikz-edit-client";
 import { tikzEditSessionsField } from "./tikz-edit-sessions";
 import {
@@ -1419,7 +1419,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       cursor: { line: line.number, ch: mainOffset - line.from + 1 }, // Chars are still zero-based
       offset: mainOffset,
       readabilityMode: this.readabilityMode,
-      diagnostics: countDiagnostics(this.state),
+      diagnostics: diagnosticCounts(this.state),
       languageTool: this.languageToolStatus,
       project: project === null || project === undefined ? undefined : project,
       selections: this.state.selection.ranges

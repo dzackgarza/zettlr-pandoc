@@ -1,5 +1,5 @@
-import { foldedRanges, foldEffect } from "@codemirror/language";
 import { undo } from "@codemirror/commands";
+import { foldEffect, foldedRanges } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { createPinia } from "pinia";
 import type { EditorCommands } from "source/win-main/component-contracts";

@@ -83,8 +83,12 @@ const codeLanguages: LanguageDescription[] = [
   loadedLanguage(["go"], async () => (await import("@codemirror/lang-go")).go()),
   loadedLanguage(["html"], async () => (await import("@codemirror/lang-html")).html()),
   loadedLanguage(["java"], async () => (await import("@codemirror/lang-java")).java()),
-  loadedLanguage(["javascript", "js", "node"], async () => (await import("@codemirror/lang-javascript")).javascript()),
-  loadedLanguage(["typescript", "ts"], async () => (await import("@codemirror/lang-javascript")).javascript({ typescript: true })),
+  loadedLanguage(["javascript", "js", "node"], async () =>
+    (await import("@codemirror/lang-javascript")).javascript(),
+  ),
+  loadedLanguage(["typescript", "ts"], async () =>
+    (await import("@codemirror/lang-javascript")).javascript({ typescript: true }),
+  ),
   loadedLanguage(["jinja"], async () => (await import("@codemirror/lang-jinja")).jinja()),
   loadedLanguage(["json"], async () => (await import("@codemirror/lang-json")).json()),
   loadedLanguage(["less"], async () => (await import("@codemirror/lang-less")).less()),
@@ -95,50 +99,145 @@ const codeLanguages: LanguageDescription[] = [
   loadedLanguage(["php"], async () => (await import("@codemirror/lang-php")).php({ plain: true })),
   loadedLanguage(["python", "py"], async () => (await import("@codemirror/lang-python")).python()),
   loadedLanguage(["rust", "rs"], async () => (await import("@codemirror/lang-rust")).rust()),
-  loadedLanguage(["scss"], async () => (await import("@codemirror/lang-sass")).sass({ indented: false })),
+  loadedLanguage(["scss"], async () =>
+    (await import("@codemirror/lang-sass")).sass({ indented: false }),
+  ),
   loadedLanguage(["sql"], async () => (await import("@codemirror/lang-sql")).sql()),
   loadedLanguage(["vue"], async () => (await import("@codemirror/lang-vue")).vue()),
   loadedLanguage(["wast"], async () => (await import("@codemirror/lang-wast")).wast()),
   loadedLanguage(["xml"], async () => (await import("@codemirror/lang-xml")).xml()),
   loadedLanguage(["yaml", "yml"], async () => (await import("@codemirror/lang-yaml")).yaml()),
   loadedLanguage(["hcl", "terraform"], async () => (await import("codemirror-lang-hcl")).hcl()),
-  loadedLanguage(["elixir", "ex", "exs"], async () => new LanguageSupport((await import("codemirror-lang-elixir")).elixirLanguage)),
+  loadedLanguage(
+    ["elixir", "ex", "exs"],
+    async () => new LanguageSupport((await import("codemirror-lang-elixir")).elixirLanguage),
+  ),
   legacyLanguage(["c"], async () => (await import("@codemirror/legacy-modes/mode/clike")).c),
-  legacyLanguage(["clojure"], async () => (await import("@codemirror/legacy-modes/mode/clojure")).clojure),
-  legacyLanguage(["cobol"], async () => (await import("@codemirror/legacy-modes/mode/cobol")).cobol),
-  legacyLanguage(["clisp", "commonlisp"], async () => (await import("@codemirror/legacy-modes/mode/commonlisp")).commonLisp),
-  legacyLanguage(["c#", "csharp", "cs"], async () => (await import("@codemirror/legacy-modes/mode/clike")).csharp),
-  legacyLanguage(["dart", "dt"], async () => (await import("@codemirror/legacy-modes/mode/clike")).dart),
+  legacyLanguage(
+    ["clojure"],
+    async () => (await import("@codemirror/legacy-modes/mode/clojure")).clojure,
+  ),
+  legacyLanguage(
+    ["cobol"],
+    async () => (await import("@codemirror/legacy-modes/mode/cobol")).cobol,
+  ),
+  legacyLanguage(
+    ["clisp", "commonlisp"],
+    async () => (await import("@codemirror/legacy-modes/mode/commonlisp")).commonLisp,
+  ),
+  legacyLanguage(
+    ["c#", "csharp", "cs"],
+    async () => (await import("@codemirror/legacy-modes/mode/clike")).csharp,
+  ),
+  legacyLanguage(
+    ["dart", "dt"],
+    async () => (await import("@codemirror/legacy-modes/mode/clike")).dart,
+  ),
   legacyLanguage(["diff"], async () => (await import("@codemirror/legacy-modes/mode/diff")).diff),
-  legacyLanguage(["docker", "dockerfile"], async () => (await import("@codemirror/legacy-modes/mode/dockerfile")).dockerFile),
+  legacyLanguage(
+    ["docker", "dockerfile"],
+    async () => (await import("@codemirror/legacy-modes/mode/dockerfile")).dockerFile,
+  ),
   legacyLanguage(["elm"], async () => (await import("@codemirror/legacy-modes/mode/elm")).elm),
-  legacyLanguage(["fortran"], async () => (await import("@codemirror/legacy-modes/mode/fortran")).fortran),
-  legacyLanguage(["f#", "fsharp"], async () => (await import("@codemirror/legacy-modes/mode/mllike")).fSharp),
-  legacyLanguage(["haskell", "hs"], async () => (await import("@codemirror/legacy-modes/mode/haskell")).haskell),
-  legacyLanguage(["julia", "jl"], async () => (await import("@codemirror/legacy-modes/mode/julia")).julia),
-  legacyLanguage(["kotlin", "kt"], async () => (await import("@codemirror/legacy-modes/mode/clike")).kotlin),
+  legacyLanguage(
+    ["fortran"],
+    async () => (await import("@codemirror/legacy-modes/mode/fortran")).fortran,
+  ),
+  legacyLanguage(
+    ["f#", "fsharp"],
+    async () => (await import("@codemirror/legacy-modes/mode/mllike")).fSharp,
+  ),
+  legacyLanguage(
+    ["haskell", "hs"],
+    async () => (await import("@codemirror/legacy-modes/mode/haskell")).haskell,
+  ),
+  legacyLanguage(
+    ["julia", "jl"],
+    async () => (await import("@codemirror/legacy-modes/mode/julia")).julia,
+  ),
+  legacyLanguage(
+    ["kotlin", "kt"],
+    async () => (await import("@codemirror/legacy-modes/mode/clike")).kotlin,
+  ),
   legacyLanguage(["lua"], async () => (await import("@codemirror/legacy-modes/mode/lua")).lua),
-  legacyLanguage(["objective-c", "objectivec", "objc"], async () => (await import("@codemirror/legacy-modes/mode/clike")).objectiveC),
-  legacyLanguage(["octave"], async () => (await import("@codemirror/legacy-modes/mode/octave")).octave),
-  legacyLanguage(["pascal"], async () => (await import("@codemirror/legacy-modes/mode/pascal")).pascal),
-  legacyLanguage(["perl", "pl"], async () => (await import("@codemirror/legacy-modes/mode/perl")).perl),
-  legacyLanguage(["powershell"], async () => (await import("@codemirror/legacy-modes/mode/powershell")).powerShell),
+  legacyLanguage(
+    ["objective-c", "objectivec", "objc"],
+    async () => (await import("@codemirror/legacy-modes/mode/clike")).objectiveC,
+  ),
+  legacyLanguage(
+    ["octave"],
+    async () => (await import("@codemirror/legacy-modes/mode/octave")).octave,
+  ),
+  legacyLanguage(
+    ["pascal"],
+    async () => (await import("@codemirror/legacy-modes/mode/pascal")).pascal,
+  ),
+  legacyLanguage(
+    ["perl", "pl"],
+    async () => (await import("@codemirror/legacy-modes/mode/perl")).perl,
+  ),
+  legacyLanguage(
+    ["powershell"],
+    async () => (await import("@codemirror/legacy-modes/mode/powershell")).powerShell,
+  ),
   legacyLanguage(["r"], async () => (await import("@codemirror/legacy-modes/mode/r")).r),
-  legacyLanguage(["ruby", "rb"], async () => (await import("@codemirror/legacy-modes/mode/ruby")).ruby),
-  legacyLanguage(["scala"], async () => (await import("@codemirror/legacy-modes/mode/clike")).scala),
-  legacyLanguage(["scheme"], async () => (await import("@codemirror/legacy-modes/mode/scheme")).scheme),
-  legacyLanguage(["shell", "sh", "bash"], async () => (await import("@codemirror/legacy-modes/mode/shell")).shell),
-  legacyLanguage(["smalltalk", "st"], async () => (await import("@codemirror/legacy-modes/mode/smalltalk")).smalltalk),
-  legacyLanguage(["sparql"], async () => (await import("@codemirror/legacy-modes/mode/sparql")).sparql),
-  legacyLanguage(["latex", "tex"], async () => (await import("@codemirror/legacy-modes/mode/stex")).stex),
-  legacyLanguage(["math"], async () => (await import("@codemirror/legacy-modes/mode/stex")).stexMath),
-  legacyLanguage(["swift"], async () => (await import("@codemirror/legacy-modes/mode/swift")).swift),
+  legacyLanguage(
+    ["ruby", "rb"],
+    async () => (await import("@codemirror/legacy-modes/mode/ruby")).ruby,
+  ),
+  legacyLanguage(
+    ["scala"],
+    async () => (await import("@codemirror/legacy-modes/mode/clike")).scala,
+  ),
+  legacyLanguage(
+    ["scheme"],
+    async () => (await import("@codemirror/legacy-modes/mode/scheme")).scheme,
+  ),
+  legacyLanguage(
+    ["shell", "sh", "bash"],
+    async () => (await import("@codemirror/legacy-modes/mode/shell")).shell,
+  ),
+  legacyLanguage(
+    ["smalltalk", "st"],
+    async () => (await import("@codemirror/legacy-modes/mode/smalltalk")).smalltalk,
+  ),
+  legacyLanguage(
+    ["sparql"],
+    async () => (await import("@codemirror/legacy-modes/mode/sparql")).sparql,
+  ),
+  legacyLanguage(
+    ["latex", "tex"],
+    async () => (await import("@codemirror/legacy-modes/mode/stex")).stex,
+  ),
+  legacyLanguage(
+    ["math"],
+    async () => (await import("@codemirror/legacy-modes/mode/stex")).stexMath,
+  ),
+  legacyLanguage(
+    ["swift"],
+    async () => (await import("@codemirror/legacy-modes/mode/swift")).swift,
+  ),
   legacyLanguage(["tcl"], async () => (await import("@codemirror/legacy-modes/mode/tcl")).tcl),
-  legacyLanguage(["toml", "ini"], async () => (await import("@codemirror/legacy-modes/mode/toml")).toml),
-  legacyLanguage(["turtle", "ttl"], async () => (await import("@codemirror/legacy-modes/mode/turtle")).turtle),
-  legacyLanguage(["vb.net", "vb", "visualbasic"], async () => (await import("@codemirror/legacy-modes/mode/vb")).vb),
-  legacyLanguage(["verilog", "v", "systemverilog"], async () => (await import("@codemirror/legacy-modes/mode/verilog")).verilog),
-  legacyLanguage(["vhdl", "vhd"], async () => (await import("@codemirror/legacy-modes/mode/vhdl")).vhdl),
+  legacyLanguage(
+    ["toml", "ini"],
+    async () => (await import("@codemirror/legacy-modes/mode/toml")).toml,
+  ),
+  legacyLanguage(
+    ["turtle", "ttl"],
+    async () => (await import("@codemirror/legacy-modes/mode/turtle")).turtle,
+  ),
+  legacyLanguage(
+    ["vb.net", "vb", "visualbasic"],
+    async () => (await import("@codemirror/legacy-modes/mode/vb")).vb,
+  ),
+  legacyLanguage(
+    ["verilog", "v", "systemverilog"],
+    async () => (await import("@codemirror/legacy-modes/mode/verilog")).verilog,
+  ),
+  legacyLanguage(
+    ["vhdl", "vhd"],
+    async () => (await import("@codemirror/legacy-modes/mode/vhdl")).vhdl,
+  ),
 ];
 
 // Add code folding to custom nodes

@@ -65,9 +65,10 @@ export function citationTooltip(view: EditorView, pos: number, side: 1 | -1): To
     return null;
   }
 
-  const citation = nodeToCiteItem(nodeAt, view.state.sliceDoc());
+  const source = view.state.sliceDoc(nodeAt.from, nodeAt.to);
+  const citation = nodeToCiteItem(nodeAt, source, nodeAt.from);
   if (
-    semanticTerm(view.state.sliceDoc(nodeAt.from, nodeAt.to)) ||
+    semanticTerm(source) ||
     citation.items.some((item) => semanticTerm(item.id) || referenceFamilyOf(item.id) !== undefined)
   ) {
     return null;

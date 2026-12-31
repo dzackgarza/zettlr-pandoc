@@ -12,8 +12,13 @@
  * END HEADER
  */
 
-import { closeLintPanel, forEachDiagnostic, openLintPanel } from "@codemirror/lint";
-import { type EditorState } from "@codemirror/state";
+import {
+  closeLintPanel,
+  type Diagnostic,
+  openLintPanel,
+  setDiagnosticsEffect,
+} from "@codemirror/lint";
+import { type EditorState, StateField } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { type StatusbarItem } from ".";
@@ -25,19 +30,35 @@ export interface DiagnosticCounts {
   error: number;
 }
 
-/** Counts the diagnostics of a state by severity. */
-export function countDiagnostics(state: EditorState): DiagnosticCounts {
-  const counts: DiagnosticCounts = { info: 0, warning: 0, error: 0 };
-  forEachDiagnostic(state, (diagnostic, _from, _to) => {
-    if (diagnostic.severity === "info") {
-      counts.info++;
-    } else if (diagnostic.severity === "warning") {
-      counts.warning++;
+const NO_DIAGNOSTICS: DiagnosticCounts = { info: 0, warning: 0, error: 0 };
+
+function countBySeverity(diagnostics: readonly Diagnostic[]): DiagnosticCounts {
+  const counts: DiagnosticCounts = { ...NO_DIAGNOSTICS };
+  for (const { severity } of diagnostics) {
+    if (severity === "info" || severity === "warning") {
+      counts[severity]++;
     } else {
       counts.error++;
     }
-  });
+  }
   return counts;
+}
+
+/** The counts of the diagnostics that the linters of a document last set. */
+export const diagnosticCountsField = StateField.define<DiagnosticCounts>({
+  create: () => NO_DIAGNOSTICS,
+  update(counts, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setDiagnosticsEffect)) {
+        counts = countBySeverity(effect.value);
+      }
+    }
+    return counts;
+  },
+});
+
+export function diagnosticCounts(state: EditorState): DiagnosticCounts {
+  return state.field(diagnosticCountsField, false) ?? NO_DIAGNOSTICS;
 }
 
 /**
@@ -67,7 +88,7 @@ function statusIcon(shape: string): HTMLElement {
  * @return  {StatusbarItem}         Returns the element
  */
 export function diagnosticsStatus(state: EditorState, view: EditorView): StatusbarItem | null {
-  const { info, warning, error } = countDiagnostics(state);
+  const { info, warning, error } = diagnosticCounts(state);
 
   return {
     content: [

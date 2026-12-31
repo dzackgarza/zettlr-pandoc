@@ -15,6 +15,7 @@
  * END HEADER
  */
 
+import { SearchCursor } from "@codemirror/search";
 import { type Extension } from "@codemirror/state";
 import { type BlockInfo, EditorView, GutterMarker, gutter } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
@@ -69,13 +70,13 @@ export const footnoteGutter: Extension[] = [
 
         // We have a footnote ref body. Now we need to find the corresponding
         // footnote reference's from and to positions.
-        const fnRefStart = view.state.sliceDoc().indexOf(match[1]);
-        if (fnRefStart < 0) {
+        const reference = new SearchCursor(view.state.doc, match[1]).next();
+        if (reference.done) {
           return false; // Corresponding ref not found
         }
 
         view.dispatch({
-          selection: { anchor: fnRefStart, head: fnRefStart + match[1].length },
+          selection: { anchor: reference.value.from, head: reference.value.to },
           scrollIntoView: true,
         });
         return true;

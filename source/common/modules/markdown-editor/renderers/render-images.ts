@@ -130,19 +130,17 @@ class ImageWidget extends WidgetType {
         figure.appendChild(openExternally);
       }
 
-      const { width, height } = figure.getBoundingClientRect();
-
-      if (width >= 256 && height >= 128) {
-        size.style.display = "";
-        caption.style.display = "";
-        openExternally.style.display = "";
-      } else {
-        size.style.display = "none";
-        caption.style.display = "none";
-        openExternally.style.display = "none";
-      }
-
-      IMAGE_HEIGHT_CACHE.set(this.resolvedImageUrl, height);
+      view.requestMeasure({
+        key: figure,
+        read: () => figure.getBoundingClientRect(),
+        write: ({ width, height }) => {
+          const display = width >= 256 && height >= 128 ? "" : "none";
+          size.style.display = display;
+          caption.style.display = display;
+          openExternally.style.display = display;
+          IMAGE_HEIGHT_CACHE.set(this.resolvedImageUrl, height);
+        },
+      });
     };
 
     const caption = document.createElement("figcaption");

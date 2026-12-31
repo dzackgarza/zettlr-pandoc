@@ -46,6 +46,7 @@ import type {
   ReferenceOccurrence,
   Resolution,
 } from "@dzack/pandoc-editor/references/types";
+import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
 
 /**
  * The complete typed reference view one editor needs to present references:
@@ -80,7 +81,7 @@ export type CitationReading = Pick<Citation, "composite" | "items">;
 /**
  * The values that the reference renderers draw. Each part keeps its object
  * between two workspace reference views that give it the same content, so a
- * renderer renders again only when the part it reads is a new object.
+ * renderer looks for changed entries only in a part that is a new object.
  */
 export interface ReferencePresentation {
   termDisplays: ReadonlyMap<string, string>;
@@ -96,24 +97,7 @@ export interface ReferencePresentation {
   citationError: string | undefined;
 }
 
-function sameEntries<Value>(
-  a: ReadonlyMap<string, Value>,
-  b: ReadonlyMap<string, Value>,
-  sameValue: (x: Value, y: Value) => boolean,
-): boolean {
-  if (a.size !== b.size) {
-    return false;
-  }
-  for (const [key, value] of a) {
-    const other = b.get(key);
-    if (other === undefined || !sameValue(value, other)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function sameReading(a: CitationReading, b: CitationReading): boolean {
+export function sameReading(a: CitationReading, b: CitationReading): boolean {
   return a.composite === b.composite && JSON.stringify(a.items) === JSON.stringify(b.items);
 }
 
@@ -131,14 +115,16 @@ function nextPresentation(
       }
     }
   }
-  const termDisplays = sameEntries(terms, previous.termDisplays, (a, b) => a === b)
-    ? previous.termDisplays
-    : terms;
+  const sameText = (a: string, b: string): boolean => a === b;
+  const termDisplays =
+    changedKeys(previous.termDisplays, terms, sameText).length === 0
+      ? previous.termDisplays
+      : terms;
   let displayNumbers: ReadonlyMap<string, string> = referenceDisplayNumbers(
     references.resolutions,
     references.projectRoots,
   );
-  if (sameEntries(displayNumbers, previous.displayNumbers, (x, y) => x === y)) {
+  if (changedKeys(previous.displayNumbers, displayNumbers, sameText).length === 0) {
     displayNumbers = previous.displayNumbers;
   }
 
@@ -152,7 +138,7 @@ function nextPresentation(
     const readings = new Map<string, CitationReading>(
       extracted.map((citation) => [citation.source, citation]),
     );
-    if (citations === null || !sameEntries(readings, citations, sameReading)) {
+    if (citations === null || changedKeys(citations, readings, sameReading).length > 0) {
       citations = readings;
     }
     citationError = undefined;

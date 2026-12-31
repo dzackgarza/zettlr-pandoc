@@ -18,6 +18,7 @@ import { parsePandocAttributes } from "../../util/parse-pandoc-attributes";
 import { genericTextNode } from "./generic-text-node";
 import { getWhitespaceBeforeNode } from "./get-whitespace-before-node";
 import { type ASTNode, type MDNode, parseNode } from "./index";
+import type { MarkdownSource } from "./markdown-source";
 
 /**
  * This list contains all Node names that do not themselves have any content.
@@ -65,14 +66,14 @@ const EMPTY_NODES = new Set([
  *
  * @param   {Record<string, string|string[]>}  oldAttributes  Attribute nodes are merged.
  * @param   {SyntaxNode}              node           The SyntaxNode
- * @param   {string}                  markdown       The original markdown
+ * @param   {MarkdownSource}          markdown       The original markdown
  *
  * @return  {Record<string, string|string[]>}                 A map of the attributes
  */
 function parseAttributeNode(
   oldAttributes: Record<string, string | string[]> = {},
   node: SyntaxNode,
-  markdown: string,
+  markdown: MarkdownSource,
 ): Record<string, string | string[]> {
   if (node.name !== "PandocAttribute") {
     return oldAttributes;
@@ -99,14 +100,14 @@ function parseAttributeNode(
  *
  * @param   {T}           astNode   The AST node that must support children
  * @param   {SyntaxNode}  node      The original Lezer SyntaxNode
- * @param   {string}      markdown  The Markdown source
+ * @param   {MarkdownSource}  markdown  The Markdown source
  *
  * @return  {T}                     Returns the same astNode with children.
  */
 export function parseChildren<T extends { children: ASTNode[] } & MDNode>(
   astNode: T,
   node: SyntaxNode,
-  markdown: string,
+  markdown: MarkdownSource,
 ): T {
   if (node.firstChild === null) {
     if (!EMPTY_NODES.has(node.name)) {

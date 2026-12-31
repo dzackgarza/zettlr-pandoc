@@ -25,17 +25,22 @@ import type {
   TableCell,
   TableRow,
 } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+import { sourceOf } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/markdown-source";
 import { parseTableNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/parse-table-node";
 import { nodeToHTML } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { WIDGET_LINE_STYLE_RESET_CLASS } from "@dzack/pandoc-editor/renderers/base-renderer";
-import { incrementalNodeDecorations } from "@dzack/pandoc-editor/util/incremental-node-decorations";
+import {
+  incrementalNodeDecorations,
+  NO_CHANGED_VALUES,
+  type NodeDrawing,
+  ShownValues,
+} from "@dzack/pandoc-editor/util/incremental-node-decorations";
 import { previewSuppressionChangedRanges } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { SyntaxNode } from "@lezer/common";
 import { reviewSuggestionsInRange } from "../plugins/review-chunks";
 import { configField } from "../util/configuration";
-import { documentText } from "../util/document-text";
 import openMarkdownLink from "../util/open-markdown-link";
 import { getCoordinatesForRange } from "./commands/util";
 import { displayTableContextMenu } from "./context-menu";
@@ -169,6 +174,17 @@ export class TableWidget extends WidgetType {
     return `${this.decoratedFrom}`;
   }
 
+  /** Reads the height of the table in the editor's next measure phase. */
+  private measureHeight(table: HTMLTableElement, view: EditorView): void {
+    const key = this.cacheKey;
+    view.requestMeasure({
+      read() {
+        TABLE_HEIGHT_CACHE.set(key, table.getBoundingClientRect().height);
+      },
+      key,
+    });
+  }
+
   toDOM(view: EditorView): HTMLElement {
     try {
       const { wrapper, table } = generateEmptyTableWidgetElement();
@@ -176,7 +192,7 @@ export class TableWidget extends WidgetType {
       // the shared line-style reset itself (see WIDGET_LINE_STYLE_RESET_CLASS).
       wrapper.classList.add(WIDGET_LINE_STYLE_RESET_CLASS);
       const node = tableNodeOf(view.state, this);
-      const tableAST = parseTableNode(node, documentText(view.state));
+      const tableAST = parseTableNode(node, sourceOf(view.state));
       if (tableAST.type !== "Table") {
         throw new Error("Cannot render table: Likely malformed");
       }
@@ -184,14 +200,7 @@ export class TableWidget extends WidgetType {
       updateTable(table, tableAST, view);
       updateTableReviewIndicator(wrapper, view, node.from, node.to);
 
-      const cacheKey = this.cacheKey;
-      view.requestMeasure({
-        read() {
-          const height = table.getBoundingClientRect().height;
-          TABLE_HEIGHT_CACHE.set(cacheKey, height);
-        },
-        key: cacheKey,
-      });
+      this.measureHeight(table, view);
 
       interceptAnchorClicks(wrapper, (href) => openMarkdownLink(href, view));
 
@@ -215,25 +224,13 @@ export class TableWidget extends WidgetType {
     }
 
     const node = tableNodeOf(view.state, this);
-    const tableAST = parseTableNode(node, documentText(view.state));
+    const tableAST = parseTableNode(node, sourceOf(view.state));
     if (tableAST.type === "Table") {
-      // An unmeasured table differs from every height, so it is measured.
-      const prevHeight = TABLE_HEIGHT_CACHE.get(this.cacheKey);
       updateTable(table, tableAST, view);
       updateTableReviewIndicator(dom, view, node.from, node.to);
       // Instruct the editor to remeasure its height; see
       // https://discuss.codemirror.net/t/5604
-      const height = table.getBoundingClientRect().height;
-      if (prevHeight !== height) {
-        const cacheKey = this.cacheKey;
-        view.requestMeasure({
-          read() {
-            const height = table.getBoundingClientRect().height;
-            TABLE_HEIGHT_CACHE.set(cacheKey, height);
-          },
-          key: cacheKey,
-        });
-      }
+      this.measureHeight(table, view);
       return true;
     }
 
@@ -312,14 +309,11 @@ export class TableWidget extends WidgetType {
  * @param   {number}       from   The start of the range
  * @param   {number}       to     The end of the range
  *
- * @return  {Range<Decoration>[]}  The decorations
+ * @return  {NodeDrawing}  The decorations
  */
-function tableDecorationsBetween(
-  state: EditorState,
-  from: number,
-  to: number,
-): Array<Range<Decoration>> {
+function tableDecorationsBetween(state: EditorState, from: number, to: number): NodeDrawing {
   const newDecos: Array<Range<Decoration>> = [];
+  const shownValues: Array<Range<ShownValues>> = [];
   syntaxTree(state).iterate({
     from,
     to,
@@ -327,7 +321,7 @@ function tableDecorationsBetween(
       if (node.name !== "Table") {
         return;
       }
-      const ast = parseTableNode(node.node, documentText(state));
+      const ast = parseTableNode(node.node, sourceOf(state));
       // The TableEditor cannot support grid tables, since they can have
       // (a) colspans and rowspans, and (b) multiple lines, which is just
       // too difficult to represent using our approach here. (Also, grids
@@ -345,11 +339,25 @@ function tableDecorationsBetween(
             block: true,
           }).range(node.from, node.to),
         );
+        shownValues.push(new ShownValues([CELL_SETTINGS]).range(node.from, node.to));
       }
       return false;
     },
   });
-  return newDecos;
+  return { decorations: newDecos, shownValues };
+}
+
+/** The settings that a cell reads to render a wikilink and a citation. */
+const CELL_SETTINGS = "cell-settings";
+const CHANGED_CELL_SETTINGS: ReadonlySet<string> = new Set([CELL_SETTINGS]);
+
+function cellSettingsChanged(before: EditorState, after: EditorState): boolean {
+  const previous = before.field(configField);
+  const config = after.field(configField);
+  return (
+    previous.zknLinkFormat !== config.zknLinkFormat ||
+    JSON.stringify(previous.metadata.library) !== JSON.stringify(config.metadata.library)
+  );
 }
 
 /**
@@ -358,8 +366,8 @@ function tableDecorationsBetween(
  */
 export const tableDecorations = incrementalNodeDecorations({
   decorate: tableDecorationsBetween,
-  // A cell renders links and citations as the configuration says.
-  inputsChanged: (before, after) => before.field(configField) !== after.field(configField),
+  changedValues: (before, after) =>
+    cellSettingsChanged(before, after) ? CHANGED_CELL_SETTINGS : NO_CHANGED_VALUES,
   // The selection (the cell that holds it is an editor) and the review
   // suggestions (a table shows how many touch it) decide more of a table
   // than its own source; the review field names the extents of the

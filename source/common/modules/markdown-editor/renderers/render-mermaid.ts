@@ -159,9 +159,8 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): MermaidWidget | 
   return new MermaidWidget(graph, state.field(configField).darkMode);
 }
 
-export const renderMermaid = renderBlockWidgets(
-  ["FencedCode"],
-  shouldHandleNode,
-  createWidget,
-  (before, after) => before.field(configField).darkMode !== after.field(configField).darkMode,
-);
+export const renderMermaid = renderBlockWidgets(["FencedCode"], shouldHandleNode, createWidget, {
+  shownBy: () => ["dark-mode"],
+  changed: (before, after) =>
+    before.field(configField).darkMode !== after.field(configField).darkMode ? ["dark-mode"] : [],
+});

@@ -15,6 +15,7 @@
  */
 
 import { type SyntaxNode } from "@lezer/common";
+import type { MarkdownSource } from "./markdown-source";
 
 /**
  * Extracts any amount of whitespace (`\t\s\n\r\f\v`, etc.) that occurs before
@@ -24,11 +25,11 @@ import { type SyntaxNode } from "@lezer/common";
  * HTML converter).
  *
  * @param   {SyntaxNode}  node      The node to extract whitespace for
- * @param   {string}      markdown  The Markdown source to extract the whitespace
+ * @param   {MarkdownSource}  markdown  The Markdown source to extract the whitespace
  *
  * @return  {string}                The whitespace string
  */
-export function getWhitespaceBeforeNode(node: SyntaxNode, markdown: string): string {
+export function getWhitespaceBeforeNode(node: SyntaxNode, markdown: MarkdownSource): string {
   if (node.prevSibling !== null) {
     const sliceBefore = markdown.substring(node.prevSibling.to, node.from);
     const onlyWhitespace = /(\s*)$/m.exec(sliceBefore); // NOTE the "m" flag

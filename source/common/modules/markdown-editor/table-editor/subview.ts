@@ -290,7 +290,7 @@ export function createSubviewForCell(
     // me: "You knew there was going to be this guy who now keeps peskering me
     // because he can't edit his ten-million line JSON files without waiting
     // three seconds for the changes to be applied to his overweight text file."
-    doc: mainView.state.sliceDoc(),
+    doc: mainView.state.doc,
     selection: mainView.state.selection,
     extensions: [
       // A minimal set of extensions

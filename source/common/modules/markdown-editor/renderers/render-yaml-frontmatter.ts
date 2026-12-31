@@ -18,7 +18,11 @@ import { syntaxTree } from "@codemirror/language";
 import { EditorState, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { codeSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
-import { incrementalNodeDecorations } from "@dzack/pandoc-editor/util/incremental-node-decorations";
+import {
+  incrementalNodeDecorations,
+  NO_CHANGED_VALUES,
+  type NodeDrawing,
+} from "@dzack/pandoc-editor/util/incremental-node-decorations";
 import {
   previewSuppressionChangedRanges,
   rangeInPreviewSuppression,
@@ -343,11 +347,7 @@ class YamlFrontmatterWidget extends WidgetType {
   }
 }
 
-function frontmatterDecorations(
-  state: EditorState,
-  from: number,
-  to: number,
-): Array<Range<Decoration>> {
+function frontmatterDecorations(state: EditorState, from: number, to: number): NodeDrawing {
   const ranges: Array<Range<Decoration>> = [];
   const includeAdjacent = state.field(configField).previewModeShowSyntaxWhenCursorIsAdjacent;
 
@@ -374,17 +374,12 @@ function frontmatterDecorations(
     },
   });
 
-  return ranges;
+  return { decorations: ranges, shownValues: [] };
 }
 
 const frontmatterField = incrementalNodeDecorations({
   decorate: frontmatterDecorations,
-  inputsChanged: (before, after) => {
-    return (
-      before.field(configField).previewModeShowSyntaxWhenCursorIsAdjacent !==
-      after.field(configField).previewModeShowSyntaxWhenCursorIsAdjacent
-    );
-  },
+  changedValues: () => NO_CHANGED_VALUES,
   changedReach: previewSuppressionChangedRanges,
 });
 

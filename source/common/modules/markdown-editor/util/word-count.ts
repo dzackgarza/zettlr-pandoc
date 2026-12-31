@@ -20,8 +20,11 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { countAll } from "@common/util/counter";
 import { parseNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+import {
+  type MarkdownSource,
+  sourceOf,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/markdown-source";
 import type { SyntaxNode, Tree } from "@lezer/common";
-import { documentText } from "./document-text";
 
 export interface TextCounts {
   words: number;
@@ -34,7 +37,7 @@ interface BlockCounts extends TextCounts {
 
 const blockCounts = new WeakMap<Tree, BlockCounts>();
 
-function countBlock(block: SyntaxNode, text: string, locale: string): TextCounts {
+function countBlock(block: SyntaxNode, text: MarkdownSource, locale: string): TextCounts {
   const tree = block.tree;
   const known = tree === null ? undefined : blockCounts.get(tree);
   if (known !== undefined && known.locale === locale) {
@@ -49,7 +52,7 @@ function countBlock(block: SyntaxNode, text: string, locale: string): TextCounts
 
 /** Counts the words and characters of the part of the document that is parsed. */
 export function countDocument(state: EditorState, locale: string): TextCounts {
-  const text = documentText(state);
+  const text = sourceOf(state);
   const counts = { words: 0, chars: 0 };
   for (
     let block = syntaxTree(state).topNode.firstChild;
@@ -70,7 +73,7 @@ export function countRange(
   from: number,
   to: number,
 ): TextCounts {
-  const text = documentText(state);
+  const text = sourceOf(state);
   const top = syntaxTree(state).topNode;
   if (top.name !== "Document") {
     // Only the blocks of a Markdown document hold all text of the document.

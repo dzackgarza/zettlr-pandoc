@@ -1,5 +1,12 @@
 import { syntaxTree } from "@codemirror/language";
-import { type EditorState, type Range, StateField, type Transaction } from "@codemirror/state";
+import {
+  type EditorState,
+  type Range,
+  RangeSet,
+  RangeValue,
+  StateField,
+  type Transaction,
+} from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { Tree, type TreeBuffer } from "@lezer/common";
 
@@ -8,11 +15,45 @@ export interface SourceRange {
   to: number;
 }
 
-export interface NodeDecorationSource {
-  decorate: (state: EditorState, from: number, to: number) => Array<Range<Decoration>>;
-  inputsChanged: (before: EditorState, after: EditorState) => boolean;
-  changedReach: (transaction: Transaction) => readonly SourceRange[];
+/**
+ * The outside values that one construct shows: values that do not follow from
+ * its own source or the selection, such as the number of a reference. The
+ * value lies on the range of the construct. A construct that has no
+ * decoration, because it waits for its value, names the value too.
+ */
+export class ShownValues extends RangeValue {
+  constructor(readonly keys: readonly string[]) {
+    super();
+  }
+
+  eq(other: ShownValues): boolean {
+    return (
+      other.keys.length === this.keys.length &&
+      other.keys.every((key, index) => key === this.keys[index])
+    );
+  }
 }
+
+/** What the constructs of a range show. */
+export interface NodeDrawing {
+  decorations: Array<Range<Decoration>>;
+  shownValues: Array<Range<ShownValues>>;
+}
+
+export interface NodeDecorationSource {
+  /** Draws the constructs that touch a range. */
+  decorate: (state: EditorState, from: number, to: number) => NodeDrawing;
+  /**
+   * The keys of the outside values that differ between two states. Only the
+   * constructs that show one of them are drawn again.
+   */
+  changedValues: (before: EditorState, after: EditorState) => ReadonlySet<string>;
+  changedReach: (transaction: Transaction) => readonly SourceRange[];
+  /** Whether the author turned a kind of construct on or off. */
+  constructsChanged?: (before: EditorState, after: EditorState) => boolean;
+}
+
+export const NO_CHANGED_VALUES: ReadonlySet<string> = new Set();
 
 interface TopLevelBlocks {
   nodes: Array<Tree | TreeBuffer>;
@@ -22,6 +63,7 @@ interface TopLevelBlocks {
 
 interface NodeDecorations {
   decorations: DecorationSet;
+  shownValues: RangeSet<ShownValues>;
   tree: Tree;
   blocks: TopLevelBlocks;
 }
@@ -133,10 +175,28 @@ function inRegion(from: number, to: number, region: SourceRange): boolean {
   return !before && !after;
 }
 
-function build(source: NodeDecorationSource, state: EditorState): NodeDecorations {
+/** The ranges of the constructs that show one of the changed values. */
+function rangesShowing(
+  shownValues: RangeSet<ShownValues>,
+  changed: ReadonlySet<string>,
+): SourceRange[] {
+  const ranges: SourceRange[] = [];
+  const cursor = shownValues.iter();
+  while (cursor.value !== null) {
+    if (cursor.value.keys.some((key) => changed.has(key))) {
+      ranges.push({ from: cursor.from, to: cursor.to });
+    }
+    cursor.next();
+  }
+  return ranges;
+}
+
+function drawDocument(source: NodeDecorationSource, state: EditorState): NodeDecorations {
   const tree = syntaxTree(state);
+  const drawing = source.decorate(state, 0, state.doc.length);
   return {
-    decorations: Decoration.set(source.decorate(state, 0, state.doc.length), true),
+    decorations: Decoration.set(drawing.decorations, true),
+    shownValues: RangeSet.of(drawing.shownValues, true),
     tree,
     blocks: topLevelBlocks(tree),
   };
@@ -146,16 +206,22 @@ export function incrementalNodeDecorations(
   source: NodeDecorationSource,
 ): StateField<NodeDecorations> {
   return StateField.define<NodeDecorations>({
-    create: (state) => build(source, state),
+    create: (state) => drawDocument(source, state),
     update(value, transaction) {
       const state = transaction.state;
-      if (source.inputsChanged(transaction.startState, state)) {
-        return build(source, state);
+      if (source.constructsChanged?.(transaction.startState, state) === true) {
+        return drawDocument(source, state);
       }
 
       const tree = syntaxTree(state);
       const reach = source.changedReach(transaction);
-      if (tree === value.tree && reach.length === 0 && !transaction.docChanged) {
+      const changedValues = source.changedValues(transaction.startState, state);
+      if (
+        tree === value.tree &&
+        reach.length === 0 &&
+        changedValues.size === 0 &&
+        !transaction.docChanged
+      ) {
         return value;
       }
 
@@ -177,14 +243,20 @@ export function incrementalNodeDecorations(
         });
       }
 
-      let decorations = transaction.docChanged
-        ? value.decorations.map(transaction.changes)
-        : value.decorations;
+      let { decorations, shownValues } = value;
+      if (transaction.docChanged) {
+        decorations = decorations.map(transaction.changes);
+        shownValues = shownValues.map(transaction.changes);
+      }
+      if (changedValues.size > 0) {
+        dirty.push(...rangesShowing(shownValues, changedValues));
+      }
       const regions = mergeTouching(dirty);
       if (tree.length < state.doc.length) {
         blocks = blocksAfterShortTree(tree, value.blocks, transaction, regions);
       }
       const add: Array<Range<Decoration>> = [];
+      const addShown: Array<Range<ShownValues>> = [];
       let previous: SourceRange | undefined;
       for (const region of regions) {
         const replaced = new Map<string, Decoration>();
@@ -199,11 +271,17 @@ export function incrementalNodeDecorations(
             return false;
           },
         });
-        for (const range of source.decorate(state, region.from, region.to)) {
-          const added = previous !== undefined && inRegion(range.from, range.to, previous);
-          if (!inRegion(range.from, range.to, region) || added) {
-            continue;
-          }
+        shownValues = shownValues.update({
+          filterFrom: region.from,
+          filterTo: region.to,
+          filter: (from, to) => !inRegion(from, to, region),
+        });
+        const isNew = (range: SourceRange): boolean =>
+          inRegion(range.from, range.to, region) &&
+          (previous === undefined || !inRegion(range.from, range.to, previous));
+        const drawing = source.decorate(state, region.from, region.to);
+        addShown.push(...drawing.shownValues.filter(isNew));
+        for (const range of drawing.decorations.filter(isNew)) {
           const old = replaced.get(`${range.from}-${range.to}`);
           add.push(old?.eq(range.value) === true ? old.range(range.from, range.to) : range);
         }
@@ -212,7 +290,10 @@ export function incrementalNodeDecorations(
       if (add.length > 0) {
         decorations = decorations.update({ add, sort: true });
       }
-      return { decorations, tree, blocks };
+      if (addShown.length > 0) {
+        shownValues = shownValues.update({ add: addShown, sort: true });
+      }
+      return { decorations, shownValues, tree, blocks };
     },
     provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
   });
