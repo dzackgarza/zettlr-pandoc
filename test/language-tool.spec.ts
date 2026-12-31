@@ -290,7 +290,27 @@ describe("The LanguageTool check", function () {
         markClass: "cm-ltDisableAction",
         payload: { id: "VERY", description: "Rule VERY", category: "Category" },
       });
-      assert.deepEqual(reading, { detectedLanguage: "fr", supportedLanguages: ["fr", "en-US"] });
+      assert.deepEqual(reading, {
+        language: "auto",
+        detectedLanguage: "fr",
+        supportedLanguages: ["fr", "en-US"],
+      });
+    });
+
+    it("checks in the language of the front matter until the author chooses one", async function () {
+      const document = open("---\nlang: de-DE\n---\n\nEin Text.\n");
+      const languages: Array<string | undefined> = [];
+      for (const chosen of [undefined, "auto", "fr"]) {
+        const answer = await document.languageDocument?.languageTool(chosen);
+        languages.push(answer?.reading?.language);
+      }
+      document.dispatch({ changes: { from: 0, to: document.state.doc.line(4).from } });
+      languages.push((await document.languageDocument?.languageTool())?.reading?.language);
+      assert.deepEqual(languages, ["de-DE", "auto", "fr", "auto"]);
+      assert.deepEqual(
+        server.checks.map((parameters) => parameters.get("language")),
+        languages,
+      );
     });
 
     it("sends the preferences, and the account only to the server of languagetool.org", async function () {
@@ -373,7 +393,7 @@ describe("The LanguageTool check", function () {
       server.answer = answer;
       assert.deepEqual((await check(document, "xx")).diagnostics, []);
       await server.close();
-      await assert.rejects(check(document, "en-US"), /No connection to LanguageTool/u);
+      await assert.rejects(check(document), /No connection to LanguageTool/u);
       configure((languageTool) => {
         languageTool.customServer = " ";
       });

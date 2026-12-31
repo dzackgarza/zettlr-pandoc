@@ -354,7 +354,7 @@ export class LanguageServer {
 
   /** What one source of diagnostics finds in a document. */
   private async diagnostics(
-    { identifier, language = "auto", previousResultId }: SourceDiagnosticParams,
+    { identifier, language, previousResultId }: SourceDiagnosticParams,
     document: TextDocument,
     request: { token: CancellationToken; gone: AbortSignal },
   ): Promise<{ items: Diagnostic[]; languageTool?: LanguageToolReading }> {
@@ -363,10 +363,11 @@ export class LanguageServer {
       case DiagnosticSource.spelling:
         return { items: this.spelling(document) };
       case DiagnosticSource.languageTool: {
+        const checked = language ?? document.language(this.linkFormat) ?? "auto";
         const { diagnostics, reading } = await cancellable(
           request,
           async (signal) =>
-            await this.sources.languageTool.check(documentPath, document.text, language, signal),
+            await this.sources.languageTool.check(documentPath, document.text, checked, signal),
         );
         return { items: diagnostics, languageTool: reading };
       }

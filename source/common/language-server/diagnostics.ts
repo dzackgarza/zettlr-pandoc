@@ -40,14 +40,19 @@ export interface DiagnosticData {
   actions?: ExternalDiagnosticAction[];
 }
 
-/** A request for the diagnostics of LanguageTool says also in which language to read the text. */
+/** A request for the diagnostics of LanguageTool can also say in which language to read the text. */
 export interface SourceDiagnosticParams extends DocumentDiagnosticParams {
-  /** A language code, or "auto" to detect the language. */
+  /**
+   * The language that the author chose in the editor: a language code, or
+   * "auto" to detect the language. Without one the front matter decides.
+   */
   language?: string;
 }
 
 /** What LanguageTool says of a text beside its findings. */
 export interface LanguageToolReading {
+  /** The language of the check: a language code, or "auto" for a detected language. */
+  language: string;
   detectedLanguage: string;
   /** The codes of the languages that the server checks. */
   supportedLanguages: string[];

@@ -18,7 +18,6 @@ import type {
 } from "@common/diagnostics/providers/language-tool";
 import { reportError } from "@common/util/error-reporting";
 import type { LanguageToolIgnoredRuleEntry } from "@providers/config/get-config-template";
-import extractYamlFrontmatter from "source/common/util/extract-yaml-frontmatter";
 import type { EditorDocument } from "../plugins/editor-document";
 import { languageDocument } from "../plugins/language-document";
 import { configField } from "../util/configuration";
@@ -41,38 +40,33 @@ export function isLanguageToolMisspelling(diag: Diagnostic): boolean {
 
 export interface LanguageToolStateField {
   running: boolean;
+  /** The language of the last check, or "auto" if LanguageTool detected it. */
+  lastLanguage: string;
   lastDetectedLanguage: string;
   supportedLanguages: string[];
-  overrideLanguage: "auto" | string;
+  /** The author's choice in the status bar. Without one the front matter decides, at the server. */
+  overrideLanguage: string | undefined;
   lastError: string | undefined;
 }
 
 export const updateLTState = StateEffect.define<Partial<LanguageToolStateField>>();
 
 export const languageToolState = StateField.define<LanguageToolStateField>({
-  create: (state) => {
-    let overrideLanguage = "auto";
-    const { frontmatter } = extractYamlFrontmatter(state.sliceDoc());
-    if (
-      typeof frontmatter?.lang === "string" &&
-      /^[a-z]{2,3}(-[A-Z]{2,})?/.test(frontmatter.lang)
-    ) {
-      overrideLanguage = frontmatter.lang;
-    }
-    return {
-      running: false,
-      lastDetectedLanguage: "auto",
-      lastError: undefined,
-      overrideLanguage,
-      supportedLanguages: [],
-    };
-  },
+  create: () => ({
+    running: false,
+    lastLanguage: "auto",
+    lastDetectedLanguage: "auto",
+    lastError: undefined,
+    overrideLanguage: undefined,
+    supportedLanguages: [],
+  }),
   update(value, transaction) {
     for (const effect of transaction.effects) {
       if (!effect.is(updateLTState)) {
         continue;
       }
       value.running = effect.value.running ?? value.running;
+      value.lastLanguage = effect.value.lastLanguage ?? value.lastLanguage;
       value.lastDetectedLanguage = effect.value.lastDetectedLanguage ?? value.lastDetectedLanguage;
       value.lastError = effect.value.lastError;
       value.supportedLanguages = effect.value.supportedLanguages ?? value.supportedLanguages;
@@ -114,6 +108,7 @@ export function languageToolRunFinished(
     effects: updateLTState.of({
       running: false,
       lastError: metadata?.lastError,
+      lastLanguage: metadata?.lastLanguage,
       lastDetectedLanguage: metadata?.lastDetectedLanguage,
       supportedLanguages: metadata?.supportedLanguages,
     }),

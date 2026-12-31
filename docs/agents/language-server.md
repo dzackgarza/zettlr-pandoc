@@ -124,9 +124,10 @@
     is one finding on the document with its cause.
   - *LanguageTool.* The server checks the text with a server of LanguageTool
     ([Debugging entry points](debugging-entry-points.md)). The request has one more field, the
-    `language` that the author chose for the document, and the report has
-    `languageTool`, with the detected language and the languages to choose
-    from: the standard has neither. A failed check is a failed request.
+    `language` that the author chose for the document in the status bar;
+    without one the `lang` of the front matter decides. The report has
+    `languageTool`, with the language of the check, the detected language and
+    the languages to choose from: the standard has neither. A failed check is a failed request.
   - *The end of a request.* An edit or a closed document makes the answer
     useless: the client cancels the request (`$/cancelRequest`), and a run
     that nobody else waits for ends, in Flowmark, Pandoc and LanguageTool too.

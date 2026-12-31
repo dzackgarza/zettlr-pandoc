@@ -19,11 +19,12 @@ import type { EditorRequests } from "@common/modules/markdown-editor/plugins/lan
 
 export interface LanguageToolDiagnosticContext {
   document: Pick<EditorRequests, "languageTool"> | null;
-  /** A language code, or "auto" to detect the language. */
-  language: string;
+  /** The language that the author chose in the editor, or "auto" to detect it. */
+  language: string | undefined;
 }
 
 export interface LanguageToolDiagnosticMetadata {
+  lastLanguage?: string;
   lastDetectedLanguage?: string;
   supportedLanguages?: string[];
   lastError?: string;
@@ -40,6 +41,7 @@ export const languageToolDiagnosticProvider: ExternalLinter<
       return {
         diagnostics: found?.diagnostics ?? [],
         metadata: {
+          lastLanguage: found?.reading?.language,
           lastDetectedLanguage: found?.reading?.detectedLanguage,
           supportedLanguages: found?.reading?.supportedLanguages,
         },

@@ -8,8 +8,7 @@
  * License:         GNU GPL v3
  *
  * Description:     The descriptor of a file (`documentFrontmatter`) and the
- *                  hover preview, the link preview and the LanguageTool
- *                  language (`extractYamlFrontmatter`) read the metadata
+ *                  link preview (`extractYamlFrontmatter`) read the metadata
  *                  block of a document as Pandoc reads it (#203). Pandoc's
  *                  `yamlMetaBlock` takes an opener and a closer with
  *                  trailing spaces,

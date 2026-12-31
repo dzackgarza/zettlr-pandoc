@@ -167,6 +167,12 @@ export class TextDocument {
       : metadataMapping(this.text.sliceString(block.bodyFrom, block.bodyTo));
   }
 
+  /** The language code in the front matter, if it has one. */
+  language(linkFormat: WikilinkFormat): string | undefined {
+    const lang = this.frontmatter(linkFormat)?.lang;
+    return typeof lang === "string" && /^[a-z]{2,3}(-[A-Z]{2,})?/u.test(lang) ? lang : undefined;
+  }
+
   /** The text of each citation, once for citations with the same text. */
   citationSources(linkFormat: WikilinkFormat): ReadonlySet<string> {
     const reading = this.read(linkFormat);

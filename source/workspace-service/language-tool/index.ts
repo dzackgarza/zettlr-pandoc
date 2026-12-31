@@ -161,7 +161,11 @@ export class LanguageTool implements ServiceProvider {
       diagnostics: languageToolFindings(text, annotated, answer.matches, (word) =>
         this.sources.dictionaries.isUserWord(word),
       ),
-      reading: { detectedLanguage: answer.language.detectedLanguage.code, supportedLanguages },
+      reading: {
+        language,
+        detectedLanguage: answer.language.detectedLanguage.code,
+        supportedLanguages,
+      },
     };
   }
 

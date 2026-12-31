@@ -1498,13 +1498,11 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     if (ltState.lastError !== undefined) {
       return { state: "error", message: ltState.lastError };
     }
+    const checked = ltState.overrideLanguage ?? ltState.lastLanguage;
     return {
       state: "idle",
-      language:
-        ltState.overrideLanguage === "auto"
-          ? ltState.lastDetectedLanguage
-          : ltState.overrideLanguage,
-      overrideLanguage: ltState.overrideLanguage,
+      language: checked === "auto" ? ltState.lastDetectedLanguage : checked,
+      overrideLanguage: checked,
       supportedLanguages: ltState.supportedLanguages,
     };
   }

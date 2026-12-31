@@ -320,9 +320,10 @@ export class LanguageDocument {
   /**
    * What LanguageTool finds wrong in the text.
    *
-   * @param  {string}  language  A language code, or "auto" to detect the language
+   * @param  {string}  language  The language that the author chose in the editor, or "auto" to
+   *                             detect it; without one the front matter decides
    */
-  async languageTool(language: string): Promise<SourceDiagnostics | undefined> {
+  async languageTool(language?: string): Promise<SourceDiagnostics | undefined> {
     return await this.readDiagnostics(DiagnosticSource.languageTool, language);
   }
 
