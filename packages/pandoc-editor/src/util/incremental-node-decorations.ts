@@ -7,8 +7,9 @@ import {
   type Transaction,
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
-import { Tree, type TreeBuffer } from "@lezer/common";
+import { type ChangedRange, type Tree, TreeFragment } from "@lezer/common";
 import { syntaxTree } from "../language";
+import { changedBlockRanges } from "./syntax-tree-reuse";
 
 export interface SourceRange {
   from: number;
@@ -55,16 +56,16 @@ export interface NodeDecorationSource {
 
 export const NO_CHANGED_VALUES: ReadonlySet<string> = new Set();
 
-interface TopLevelBlocks {
-  nodes: Array<Tree | TreeBuffer>;
-  from: number[];
-  index: Map<Tree | TreeBuffer, number>;
-}
-
 /** The blocks that a field knows, to name those that a transaction changed. */
 export interface KnownBlocks {
   tree: Tree;
-  blocks: TopLevelBlocks;
+  /**
+   * The parts of the trees that the field read, at their positions in the
+   * document. While the parser has not reached the end of the document, the
+   * parts after its tree are those of earlier trees, whose ranges are still
+   * shown.
+   */
+  drawn: readonly TreeFragment[];
 }
 
 interface NodeDecorations extends KnownBlocks {
@@ -72,111 +73,32 @@ interface NodeDecorations extends KnownBlocks {
   shownValues: RangeSet<ShownValues>;
 }
 
-function collectBlocks(tree: Tree, offset: number, blocks: TopLevelBlocks): void {
-  for (let i = 0; i < tree.children.length; i++) {
-    const child = tree.children[i];
-    const from = offset + tree.positions[i];
-    if (child instanceof Tree && child.type.isAnonymous) {
-      collectBlocks(child, from, blocks);
-    } else {
-      blocks.index.set(child, blocks.nodes.length);
-      blocks.nodes.push(child);
-      blocks.from.push(from);
-    }
-  }
+function parserChanges(transaction: Transaction): ChangedRange[] {
+  const changes: ChangedRange[] = [];
+  transaction.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    changes.push({ fromA, toA, fromB, toB });
+  });
+  return changes;
 }
 
-const blocksOfTree = new WeakMap<Tree, TopLevelBlocks>();
-
-function topLevelBlocks(tree: Tree): TopLevelBlocks {
-  const known = blocksOfTree.get(tree);
-  if (known !== undefined) {
-    return known;
-  }
-  const blocks: TopLevelBlocks = { nodes: [], from: [], index: new Map() };
-  collectBlocks(tree, 0, blocks);
-  blocksOfTree.set(tree, blocks);
-  return blocks;
-}
-
-function blocksAfterShortTree(
+/**
+ * The drawn parts after a transaction. A tree that does not reach the end of
+ * the document has no block for a region after its end, so nothing was drawn
+ * there, and the region is no longer a part that was drawn.
+ */
+function drawnAfter(
   tree: Tree,
-  known: TopLevelBlocks,
-  transaction: Transaction,
+  docLength: number,
+  drawn: readonly TreeFragment[],
   regions: readonly SourceRange[],
-): TopLevelBlocks {
-  const parsed = topLevelBlocks(tree);
-  const blocks: TopLevelBlocks = {
-    nodes: [...parsed.nodes],
-    from: [...parsed.from],
-    index: new Map(parsed.index),
-  };
-  for (let i = 0; i < known.nodes.length; i++) {
-    const node = known.nodes[i];
-    const from = known.from[i];
-    const to = from + node.length;
-    if (transaction.docChanged && transaction.changes.touchesRange(from, to) !== false) {
-      continue;
-    }
-    const mapped = transaction.changes.mapPos(from);
-    const end = mapped + node.length;
-    const redrawn = regions.some((region) => mapped <= region.to && end >= region.from);
-    if (mapped < tree.length || redrawn || blocks.index.has(node)) {
-      continue;
-    }
-    blocks.index.set(node, blocks.nodes.length);
-    blocks.nodes.push(node);
-    blocks.from.push(mapped);
+): readonly TreeFragment[] {
+  if (tree.length >= docLength) {
+    return TreeFragment.addTree(tree);
   }
-  return blocks;
-}
-
-// Every field of a state asks for the same two block lists.
-const rangesAfter = new WeakMap<
-  TopLevelBlocks,
-  { before: TopLevelBlocks; docLength: number; ranges: SourceRange[] }
->();
-
-function changedRanges(
-  before: TopLevelBlocks,
-  after: TopLevelBlocks,
-  docLength: number,
-): SourceRange[] {
-  const known = rangesAfter.get(after);
-  if (known?.before === before && known.docLength === docLength) {
-    return known.ranges;
-  }
-  const ranges = compareBlocks(before, after, docLength);
-  rangesAfter.set(after, { before, docLength, ranges });
-  return ranges;
-}
-
-function compareBlocks(
-  before: TopLevelBlocks,
-  after: TopLevelBlocks,
-  docLength: number,
-): SourceRange[] {
-  const ranges: SourceRange[] = [];
-  let lastKept = -1;
-  let keptEnd = 0;
-  let newBlockSinceKept = false;
-  for (let i = 0; i < after.nodes.length; i++) {
-    const old = before.index.get(after.nodes[i]);
-    if (old === undefined || old <= lastKept) {
-      newBlockSinceKept = true;
-      continue;
-    }
-    if (newBlockSinceKept || old !== lastKept + 1) {
-      ranges.push({ from: keptEnd, to: after.from[i] });
-    }
-    lastKept = old;
-    keptEnd = after.from[i] + after.nodes[i].length;
-    newBlockSinceKept = false;
-  }
-  if (newBlockSinceKept || lastKept !== before.nodes.length - 1) {
-    ranges.push({ from: keptEnd, to: docLength });
-  }
-  return ranges;
+  const cleared = regions
+    .filter(({ to }) => to > tree.length)
+    .map(({ from, to }) => ({ fromA: from, toA: to, fromB: from, toB: to }));
+  return TreeFragment.addTree(tree, TreeFragment.applyChanges(drawn, cleared, 1), true);
 }
 
 function mergeTouching(ranges: SourceRange[]): SourceRange[] {
@@ -195,7 +117,7 @@ function mergeTouching(ranges: SourceRange[]): SourceRange[] {
 
 export function knownBlocks(state: EditorState): KnownBlocks {
   const tree = syntaxTree(state);
-  return { tree, blocks: topLevelBlocks(tree) };
+  return { tree, drawn: TreeFragment.addTree(tree) };
 }
 
 /**
@@ -211,21 +133,19 @@ export function changedRegions(
   const state = transaction.state;
   const tree = syntaxTree(state);
   const dirty: SourceRange[] = [...named];
-  let blocks = known.blocks;
+  let drawn = known.drawn;
+  if (transaction.docChanged) {
+    drawn = TreeFragment.applyChanges(drawn, parserChanges(transaction), 1);
+  }
   if (tree !== known.tree) {
-    blocks = topLevelBlocks(tree);
-    const parsedTo = Math.min(tree.length, state.doc.length);
-    for (const range of changedRanges(known.blocks, blocks, parsedTo)) {
+    for (const range of changedBlockRanges(tree, drawn)) {
       if (range.from < range.to) {
         dirty.push(range);
       }
     }
   }
   const regions = mergeTouching(dirty);
-  if (tree.length < state.doc.length) {
-    blocks = blocksAfterShortTree(tree, known.blocks, transaction, regions);
-  }
-  return { regions, known: { tree, blocks } };
+  return { regions, known: { tree, drawn: drawnAfter(tree, state.doc.length, drawn, regions) } };
 }
 
 /** Whether a range belongs to a region, and not to the block beside it. */

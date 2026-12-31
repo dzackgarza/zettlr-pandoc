@@ -1,0 +1,54 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 5f8c71a9f93c976e94bd044d27722c80274bfd69..bb9b3e234745e67a4bca0144807e7faae0c44f14 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -328,7 +328,9 @@ The end of the range.
+ */
+ to = tree.length) {
+     let builder = new HighlightBuilder(from, Array.isArray(highlighter) ? highlighter : [highlighter], putStyle);
+-    builder.highlightRange(tree.cursor(), from, to, "", builder.highlighters);
++    // Balanced groups of nodes are visited as nodes, so that the nodes before
++    // and after the range are skipped a group at a time.
++    builder.highlightRange(tree.cursor(common.IterMode.IncludeAnonymous), from, to, "", builder.highlighters);
+     builder.flush(to);
+ }
+ /**
+@@ -419,7 +421,7 @@ class HighlightBuilder {
+                     break;
+                 pos = next.to + start;
+                 if (pos > from) {
+-                    this.highlightRange(inner.cursor(), Math.max(from, next.from + start), Math.min(to, pos), "", innerHighlighters);
++                    this.highlightRange(inner.cursor(common.IterMode.IncludeAnonymous), Math.max(from, next.from + start), Math.min(to, pos), "", innerHighlighters);
+                     this.startSpan(Math.min(to, pos), cls);
+                 }
+             }
+diff --git a/dist/index.js b/dist/index.js
+index c571c614630ca08872fb05bc8947faa14fe49b12..52df6a5a31abba49e132e8a7e621bd3329624f50 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1,4 +1,4 @@
+-import { NodeProp } from '@lezer/common';
++import { NodeProp, IterMode } from '@lezer/common';
+ 
+ let nextTagID = 0;
+ /**
+@@ -326,7 +326,9 @@ The end of the range.
+ */
+ to = tree.length) {
+     let builder = new HighlightBuilder(from, Array.isArray(highlighter) ? highlighter : [highlighter], putStyle);
+-    builder.highlightRange(tree.cursor(), from, to, "", builder.highlighters);
++    // Balanced groups of nodes are visited as nodes, so that the nodes before
++    // and after the range are skipped a group at a time.
++    builder.highlightRange(tree.cursor(IterMode.IncludeAnonymous), from, to, "", builder.highlighters);
+     builder.flush(to);
+ }
+ /**
+@@ -417,7 +419,7 @@ class HighlightBuilder {
+                     break;
+                 pos = next.to + start;
+                 if (pos > from) {
+-                    this.highlightRange(inner.cursor(), Math.max(from, next.from + start), Math.min(to, pos), "", innerHighlighters);
++                    this.highlightRange(inner.cursor(IterMode.IncludeAnonymous), Math.max(from, next.from + start), Math.min(to, pos), "", innerHighlighters);
+                     this.startSpan(Math.min(to, pos), cls);
+                 }
+             }

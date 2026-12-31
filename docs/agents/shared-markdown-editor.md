@@ -271,3 +271,10 @@ transaction. Without the patch the `origin` of each unconfirmed update keeps
 one transaction and two editor states alive for each typed character. A
 version update of the package must keep the patch until the package has the
 change.
+
+**`@lezer/highlight` is patched** (`patches/@lezer%2Fhighlight@1.2.5.patch`):
+the highlighter goes into the groups of blocks that the tree keeps
+(`IterMode.IncludeAnonymous`) and passes over a group outside of its range.
+Without the patch each call walks every top-level block before the visible
+ones. A version update of the package must keep the patch until the package
+has the change.

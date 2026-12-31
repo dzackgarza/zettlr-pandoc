@@ -160,7 +160,6 @@ declare class BlockContext implements PartialParse {
     private line;
     private atEnd;
     private fragments;
-    private to;
     stoppedAt: number | null;
     private opaqueBlockDepth;
     /**

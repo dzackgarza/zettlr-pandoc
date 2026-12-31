@@ -362,7 +362,25 @@ export async function configuredMathMacros(): Promise<ReadonlyMap<string, MathJa
   return new Map((await userMathJaxCommands()).map((macro) => [macro.label, macro.definition]));
 }
 
-async function commandOptions(inTikz: boolean, inTikzCd: boolean): Promise<Completion[]> {
+/** The kinds of source that have a list of commands of their own. */
+type CommandContext = "math" | "tikz" | "tikzcd";
+
+/**
+ * The commands of each kind of source. None of their catalogues depends on the
+ * document or on the typed letters, so each list is made once.
+ */
+const commandLists = new Map<CommandContext, Promise<Completion[]>>();
+
+async function commandOptions(context: CommandContext): Promise<Completion[]> {
+  let list = commandLists.get(context);
+  if (list === undefined) {
+    list = buildCommandOptions(context);
+    commandLists.set(context, list);
+  }
+  return await list;
+}
+
+async function buildCommandOptions(context: CommandContext): Promise<Completion[]> {
   const options = [...STANDARD_LATEX_OPTIONS];
   // Keep a set only for commands which would otherwise be inserted as plain
   // text. LaTeX Workshop intentionally carries several useful snippet variants
@@ -383,43 +401,37 @@ async function commandOptions(inTikz: boolean, inTikzCd: boolean): Promise<Compl
     // Keep it visible even when its name overlaps a stock LaTeX command: the
     // [Macro] row documents the actual local expansion/arity and is boosted
     // above the generic catalogue row.
-    if (
-      !options.some(
-        (option) =>
-          option.label === macro.label && option.detail?.startsWith("user macro") === true,
-      )
-    ) {
-      const invocation = macroInvocationTemplate(macro);
-      options.push(
-        withCompletionSource(
-          {
-            label: macro.label,
-            type: "keyword",
-            detail: macroDetail(macro),
-            info: () =>
-              completionInfoPanel({
-                title: macro.label,
-                source: "Macro",
-                description: macroDescription(macro),
-                syntax: "Canonical ~/.pandoc MathJax macro",
-                expansion: macroExpansion(macro),
-                insertion: invocation,
-              }),
-            // User-authored semantics outrank the stock catalogue. A family of
-            // locally defined `\\frac...` macros is useful signal, not noise to be
-            // pushed below the generic `\\frac` command.
-            boost: 25,
-            apply(view, completion, from, to) {
-              codeMirrorSnippet(invocation)(view, completion, from, to);
-            },
+    const invocation = macroInvocationTemplate(macro);
+    options.push(
+      withCompletionSource(
+        {
+          label: macro.label,
+          type: "keyword",
+          detail: macroDetail(macro),
+          info: () =>
+            completionInfoPanel({
+              title: macro.label,
+              source: "Macro",
+              description: macroDescription(macro),
+              syntax: "Canonical ~/.pandoc MathJax macro",
+              expansion: macroExpansion(macro),
+              insertion: invocation,
+            }),
+          // User-authored semantics outrank the stock catalogue. A family of
+          // locally defined `\\frac...` macros is useful signal, not noise to be
+          // pushed below the generic `\\frac` command.
+          boost: 25,
+          apply(view, completion, from, to) {
+            codeMirrorSnippet(invocation)(view, completion, from, to);
           },
-          "Macro",
-        ),
-      );
-    }
+        },
+        "Macro",
+      ),
+    );
   }
+  const listed = new Set(options.map((option) => option.label));
   for (const label of await compilerTexCommands()) {
-    if (!options.some((option) => option.label === label)) {
+    if (!listed.has(label)) {
       const sourced = withCompletionSource(
         {
           label,
@@ -432,7 +444,7 @@ async function commandOptions(inTikz: boolean, inTikzCd: boolean): Promise<Compl
       options.push(withDefaultCompletionInfo(sourced, "Macro", label));
     }
   }
-  if (inTikz) {
+  if (context !== "math") {
     for (const label of TIKZ_CONTROL_WORDS) {
       if (!standardLabels.has(label)) {
         const sourced = withCompletionSource(
@@ -478,7 +490,7 @@ async function commandOptions(inTikz: boolean, inTikzCd: boolean): Promise<Compl
       );
     }
   }
-  if (inTikzCd) {
+  if (context === "tikzcd") {
     for (const label of TIKZCD_CONTROL_WORDS) {
       const sourced = withCompletionSource(
         { label, type: "keyword", detail: "tikz-cd command", boost: 8 },
@@ -489,6 +501,10 @@ async function commandOptions(inTikz: boolean, inTikzCd: boolean): Promise<Compl
   }
   return options;
 }
+
+/** The typed texts for which a list of commands stays the same list. */
+const COMMAND = /^\\[A-Za-z@]*$/u;
+const ENVIRONMENT = /^[A-Za-z@*]*$/u;
 
 /** Standard control words in every parsed math/TikZ source region. */
 export const texCommandSource: CompletionSource = async (ctx): Promise<CompletionResult | null> => {
@@ -520,6 +536,7 @@ export const texCommandSource: CompletionSource = async (ctx): Promise<Completio
             );
           }),
       ],
+      validFor: ENVIRONMENT,
     };
   }
 
@@ -530,7 +547,8 @@ export const texCommandSource: CompletionSource = async (ctx): Promise<Completio
 
   return {
     from: command.from,
-    options: await commandOptions(tikz !== null, tikz?.language === "tikzcd"),
+    options: await commandOptions(tikz === null ? "math" : tikz.language),
+    validFor: COMMAND,
   };
 };
 
@@ -541,4 +559,5 @@ export function __resetTikzTemplateCompletionCacheForTests(): void {
   authoredCommandPromise = null;
   compilerTexCommandPromise = null;
   knownTexControlWordPromise = null;
+  commandLists.clear();
 }

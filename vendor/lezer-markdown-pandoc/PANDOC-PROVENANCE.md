@@ -72,3 +72,22 @@ rest of the document as a string. The block context keeps how far the rules
 looked in `NodeProp.lookAhead`, and an incremental parse uses a node again only
 when the text up to there did not change. Without this, an edit that closes a
 block after a blank line would leave the old nodes in the tree.
+
+## Reuse of groups of blocks
+
+A tree with many blocks keeps them in balanced groups, which are anonymous
+nodes. `FragmentCursor.takeNodes` takes a group that an edit did not touch as
+one node, as `@lezer/markdown` does since 1.8.1 ("Improve incremental parsing
+performance by reusing entire groups of nodes from tree fragments"). Before,
+every edit took the whole list of blocks apart and balanced it again, so its
+cost grew with the length of the document and no group was the same object in
+the next tree (#270).
+
+- A group has the context hash of its blocks and the farthest
+  `NodeProp.lookAhead` among them, so the rules of a single block hold for it.
+- Upstream limits the size of a group that it takes. This fork does not:
+  `Tree.balance` divides a group again that is too large for its place, as it
+  does for `@lezer/lr`.
+- *Proof.* `test/incremental-block-reuse.spec.ts`: after each of a series of
+  edits the tree is the tree of a full parse, and the blocks away from the edit
+  are the same objects.

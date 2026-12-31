@@ -1,4 +1,4 @@
-import { NodeType, NodeProp, NodeSet, Tree, Parser, parseMixed } from '@lezer/common';
+import { NodeType, NodeProp, NodeSet, Tree, Parser, IterMode, parseMixed } from '@lezer/common';
 import { styleTags, tags, Tag } from '@lezer/highlight';
 import { decodeHTMLStrict } from 'entities';
 
@@ -144,7 +144,17 @@ class CompositeBlock {
         if (last >= 0)
             end = Math.max(end, this.positions[last] + this.children[last].length + this.from);
         return new Tree(nodeSet.types[this.type], this.children, this.positions, end - this.from).balance({
-            makeTree: (children, positions, length) => new Tree(NodeType.none, children, positions, length, this.hashProp)
+            makeTree: (children, positions, length) => {
+                // A group looked as far as the farthest of its blocks, so that it
+                // can be reused without looking into it
+                let lookAhead = 0;
+                for (let i = 0; i < children.length; i++) {
+                    let child = children[i], childLookAhead = child instanceof Tree && child.prop(NodeProp.lookAhead);
+                    if (childLookAhead)
+                        lookAhead = Math.max(lookAhead, positions[i] + child.length + childLookAhead - length);
+                }
+                return new Tree(NodeType.none, children, positions, length, lookAhead ? [...this.hashProp, [NodeProp.lookAhead, lookAhead]] : this.hashProp);
+            }
         });
     }
 }
@@ -2313,7 +2323,7 @@ class FragmentCursor {
         }
         let c = this.cursor;
         if (!c) {
-            c = this.cursor = this.fragment.tree.cursor();
+            c = this.cursor = this.fragment.tree.cursor(IterMode.IncludeAnonymous | IterMode.IgnoreMounts);
             c.firstChild();
         }
         let rPos = pos + this.fragment.offset;
@@ -2331,22 +2341,33 @@ class FragmentCursor {
     }
     matches(hash) {
         let tree = this.cursor.tree;
+        while (tree && tree.type.isAnonymous && tree.children[0] instanceof Tree)
+            tree = tree.children[0];
         return tree && tree.prop(NodeProp.contextHash) == hash;
     }
+    // Take the nodes of the old tree that are still valid. A long run of
+    // blocks is stored as balanced groups, which are anonymous nodes. A group
+    // whose blocks are all valid is taken as it is, so that the number of
+    // nodes an edit touches depends on the depth of the tree and not on the
+    // number of blocks, and so that everything that compares trees by
+    // identity (nested parses, decorations) can skip what did not change.
     takeNodes(cx) {
         var _a;
-        let cur = this.cursor, off = this.fragment.offset, fragEnd = this.fragmentEnd - (this.fragment.openEnd ? 1 : 0);
+        let cur = this.cursor, off = this.fragment.offset;
+        let fragEnd = Math.min(this.fragmentEnd - (this.fragment.openEnd ? 1 : 0), cx.to);
         let start = cx.absoluteLineStart;
-        // The blocks that were taken, with the child count after each
+        // The last block of each node that was taken, with the child count after it
         let taken = [];
         let blockI = cx.block.children.length, end = start;
         // A node that looked past its end depends on the text up to there. At
         // the end of the document it can have looked at the end itself.
         let lookEnd = this.fragment.to + (this.fragment.openEnd ? 0 : 1);
-        for (;;) {
-            let lookAhead = ((_a = cur.tree) === null || _a === void 0 ? void 0 : _a.prop(NodeProp.lookAhead)) || 0;
-            if (cur.to - off > fragEnd || cur.to - off + lookAhead > lookEnd) {
-                if (cur.type.isAnonymous && cur.firstChild())
+        scan: for (;;) {
+            let lookAhead = ((_a = cur.tree) === null || _a === void 0 ? void 0 : _a.prop(NodeProp.lookAhead)) || 0, group = cur.type.isAnonymous;
+            let last = lastBlock(cur, off);
+            if (cur.to - off > fragEnd || cur.to - off + lookAhead > lookEnd ||
+                group && !(last && NotLast.indexOf(last.type.id) < 0 && this.resumeAfter(cx, last.from, last.to) > -1)) {
+                if (group && cur.firstChild())
                     continue;
                 break;
             }
@@ -2360,10 +2381,14 @@ class FragmentCursor {
                 cx.addNode(dummy, pos);
                 cx.block.lookedTo = Math.max(cx.block.lookedTo, cur.to - off + lookAhead);
             }
-            if (cur.type.is("Block"))
-                taken.push({ type: cur.type, from: cur.from - off, to: cur.to - off, count: cx.block.children.length });
-            if (!cur.nextSibling())
-                break;
+            if (last)
+                taken.push(Object.assign(Object.assign({}, last), { count: cx.block.children.length }));
+            for (;;) {
+                if (cur.nextSibling())
+                    continue scan;
+                if (!cur.parent() || !cur.type.isAnonymous)
+                    break scan;
+            }
         }
         // Taken content must always end in a block, because incremental
         // parsing happens on block boundaries. Never stop directly
@@ -2403,6 +2428,21 @@ class FragmentCursor {
         let inItem = cx.stack.some(block => block.type == Type.ListItem);
         return inItem && /\n[ \t\r>]*(\n|$)/.test(this.input.read(from, end)) ? -1 : end;
     }
+}
+// The block that a node of the old tree is, or ends in when the node is a
+// group of blocks. Null when the last node of the group is no block.
+function lastBlock(node, off) {
+    let { type, tree, from, to } = node;
+    while (type.isAnonymous) {
+        let i = tree ? tree.children.length - 1 : -1, child = i < 0 ? null : tree.children[i];
+        if (!(child instanceof Tree))
+            return null;
+        from += tree.positions[i];
+        to = from + child.length;
+        type = child.type;
+        tree = child;
+    }
+    return type.is("Block") ? { type, from: from - off, to: to - off } : null;
 }
 // Convert an input-stream-relative position to a
 // Markdown-doc-relative position by subtracting the size of all input
