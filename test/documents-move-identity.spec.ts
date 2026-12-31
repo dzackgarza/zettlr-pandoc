@@ -24,15 +24,7 @@ import "./headless-electron-harness.cjs";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { createPatch } from "diff";
-import {
-  chmodSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  symlinkSync,
-  writeFileSync,
-} from "fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
@@ -41,8 +33,10 @@ import { DocumentTree } from "source/app/service-providers/documents/document-tr
 import { ReviewStateNotMovedError } from "source/app/service-providers/documents/review-state-not-moved-error";
 import { canonicalPath } from "source/app/util/real-path";
 import { stringify as stringifyYAML } from "yaml";
+import { allowWrites, refuseWrites } from "./database-lock";
 import { bootDocumentManager, emitWatchdogEvent } from "./documents-provider-seam";
 import { appListeners, appQuitRequests, userData } from "./headless-electron-harness.cjs";
+import { removeStoredState, STATE_DATABASE } from "./stored-collaboration-state";
 
 const SOURCE = "An even unimodular lattice has a rank that 8 divides.\n";
 const ANNOTATED = "even unimodular";
@@ -74,7 +68,7 @@ describe("Documents-provider identity of a moved document", function () {
     root = realpathSync(await mkdtemp(path.join(tmpdir(), "zettlr-move-identity-")));
     mkdirSync(path.join(userData, "logs"), { recursive: true });
     await rm(path.join(userData, "documents.yaml"), { force: true });
-    await rm(path.join(userData, "review-sidecars"), { recursive: true, force: true });
+    removeStoredState();
     appListeners.delete("before-quit");
     appQuitRequests.length = 0;
 
@@ -252,17 +246,15 @@ describe("Documents-provider identity of a moved document", function () {
     );
   });
 
-  it("moves each document of a renamed folder when no sidecar can be written", async function () {
+  it("moves each document of a renamed folder when no state can be written", async function () {
     const first = write("drafts", "genus.md");
     const second = write("drafts", "lattices.md");
     const firstState = await openAndAnnotate(first);
     const secondState = await openAndAnnotate(second);
     const movedDirectory = path.join(root, "papers");
 
-    // The directory of the sidecars takes no new file: no state can go to
-    // the key of a new path.
-    const sidecars = path.join(userData, "review-sidecars");
-    chmodSync(sidecars, 0o500);
+    // The database takes no write: no state can go to a new path.
+    refuseWrites(STATE_DATABASE);
     renameSync(path.dirname(first), movedDirectory);
     await assert
       .rejects(
@@ -276,7 +268,7 @@ describe("Documents-provider identity of a moved document", function () {
             ].join(),
         "one error names the two documents whose state stayed",
       )
-      .finally(() => chmodSync(sidecars, 0o700));
+      .finally(() => allowWrites(STATE_DATABASE));
 
     assert.deepEqual(
       [provider.getDocumentPath(firstState.id), provider.getDocumentPath(secondState.id)],

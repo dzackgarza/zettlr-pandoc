@@ -30,6 +30,7 @@ import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { createPatch } from "diff";
 import { type Browser, type Page } from "playwright";
 import type { DocumentCollaborationSession } from "../source/types/common/document-collaboration";
+import { storedCollaborationState } from "./support/collaboration-state";
 import {
   type AgentClient,
   agentClient,
@@ -66,24 +67,19 @@ function collaborationSession(
   );
 }
 
-/** What each sidecar of the profile holds: the annotation ids and the review id, by document path. */
-async function sidecarStates(
+/** What the profile stores: the annotation ids and the review id, by document path. */
+function storedStates(
   configDirectory: string,
-): Promise<Map<string, { annotations: string[]; review: string | null }>> {
-  const directory = path.join(configDirectory, "review-sidecars");
-  const states = new Map<string, { annotations: string[]; review: string | null }>();
-  for (const name of await readdir(directory)) {
-    const sidecar = JSON.parse(await readFile(path.join(directory, name), "utf8")) as {
-      documentPath: string;
-      review: { reviewId: string } | null;
-      annotations: { items: Array<{ annotationId: string }> };
-    };
-    states.set(sidecar.documentPath, {
-      annotations: sidecar.annotations.items.map((item) => item.annotationId),
-      review: sidecar.review === null ? null : sidecar.review.reviewId,
-    });
-  }
-  return states;
+): Map<string, { annotations: string[]; review: string | null }> {
+  return new Map(
+    storedCollaborationState(configDirectory).map((state) => [
+      state.documentPath,
+      {
+        annotations: state.annotations.items.map((item) => item.annotationId),
+        review: state.review === null ? null : state.review.reviewId,
+      },
+    ]),
+  );
 }
 
 function rename(
@@ -248,7 +244,7 @@ describe("a document that carries collaboration state, after a rename", function
     );
   });
 
-  it("quits with a reviewed document that no pane shows, in a renamed folder, in the sidecar of its new path", async function () {
+  it("quits with a reviewed document that no pane shows, in a renamed folder, and stores its state at the new path", async function () {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
     const running = requireInitialized(appProcess, "The app process must be running");
     const activeApi = requireInitialized(api, "The Agent API client must be initialized");
@@ -298,12 +294,12 @@ describe("a document that carries collaboration state, after a rename", function
     assert.deepEqual(outcome, [0, null], "the quit request ends the app");
 
     assert.deepEqual(
-      await sidecarStates(configDirectory),
+      storedStates(configDirectory),
       new Map([
         [renamedPath, { annotations: [annotationId], review: null }],
         [movedParkedPath, { annotations: [], review: reviewId }],
       ]),
-      "each document has its state in the sidecar of its new path",
+      "the state of each document is stored at its new path",
     );
   });
 });

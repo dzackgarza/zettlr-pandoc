@@ -2,22 +2,23 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        Unreadable collaboration sidecar specs
+ * Contains:        Unreadable collaboration state specs
  * CVM-Role:        TESTING
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     The annotations and the review of a closed document are in
- *                  one file of the application data. A file that this version
- *                  of the application cannot read (written by a later
- *                  version, or damaged) must not hide the state of the other
- *                  documents, and the author must be able to act on it. This
- *                  spec drives the real documents provider: the workspace
- *                  listing names the unreadable file and still lists the
- *                  other documents, the author can move the file aside, the
- *                  window is told when such a document opens, no new state of
- *                  that document replaces the file, and a move of a directory
- *                  still carries the state of its documents (#178).
+ * Description:     Earlier versions of the application kept the annotations
+ *                  and the review of each document in a file of its own, and
+ *                  the application imports these files. One that this version
+ *                  cannot read (written by a later version, or damaged) must
+ *                  not hide the state of the other documents, and the author
+ *                  must be able to act on it. This spec drives the real
+ *                  documents provider: the workspace listing names the
+ *                  unreadable file and still lists the other documents, the
+ *                  author can move the file aside, the window is told when
+ *                  such a document opens, no new state of that document hides
+ *                  the file, and a move of a directory still carries the
+ *                  state of its documents (#178).
  *
  * END HEADER
  */
@@ -31,7 +32,6 @@ import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import type DocumentManager from "source/app/service-providers/documents";
-import { collaborationSidecarFilePath } from "source/app/service-providers/documents/collaboration-sidecar-store";
 import {
   COLLABORATION_FILE_UNREADABLE_CHANNEL,
   type CollaborationFileUnreadableBroadcast,
@@ -40,14 +40,18 @@ import {
 import { bootDocumentManager } from "./documents-provider-seam";
 import { messageBoxes, sentMessagesFor, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
+import {
+  LEGACY_STATE_DIRECTORY,
+  removeStoredState,
+  writeUnreadableStateFile,
+} from "./stored-collaboration-state";
 
 const GENUS = "A genus holds finitely many isometry classes.\n";
 const LATTICE = "An even unimodular lattice has a rank that 8 divides.\n";
-const SIDECARS = path.join(userData, "review-sidecars");
 // The second button of the close prompt: do not save the unsaved text.
 const DISCARD = 1;
 
-describe("A collaboration sidecar that the application cannot read", function () {
+describe("A collaboration state file that the application cannot read", function () {
   let root: string;
   let genusPath: string;
   let latticePath: string;
@@ -66,8 +70,9 @@ describe("A collaboration sidecar that the application cannot read", function ()
     writeFileSync(latticePath, LATTICE, "utf-8");
     mkdirSync(path.join(userData, "logs"), { recursive: true });
     await rm(path.join(userData, "documents.yaml"), { force: true });
-    await rm(SIDECARS, { recursive: true, force: true });
-    mkdirSync(SIDECARS);
+    removeStoredState();
+    // The state of genus.md is in a file for which this version has no reader.
+    ({ file: unreadableFile, bytes: unreadableBytes } = writeUnreadableStateFile(genusPath));
     messageBoxes.shown.length = 0;
     messageBoxes.answer = undefined;
 
@@ -75,24 +80,16 @@ describe("A collaboration sidecar that the application cannot read", function ()
     windowId = provider.windowKeys()[0];
     window = new BrowserWindow();
 
-    await annotateAndClose(genusPath, "genus");
     await annotateAndClose(latticePath, "lattice");
-
-    // The sidecar of genus.md as a later version of the application writes
-    // it: this version has no reader for that schema.
-    unreadableFile = collaborationSidecarFilePath(SIDECARS, genusPath);
-    const written: { version: number } = JSON.parse(readFileSync(unreadableFile, "utf-8"));
-    unreadableBytes = JSON.stringify({ ...written, version: written.version + 1 });
-    writeFileSync(unreadableFile, unreadableBytes, "utf-8");
   });
 
   afterEach(async function () {
     window.close();
     await provider.shutdown();
     await rm(root, { recursive: true, force: true });
-    // The sidecar directory belongs to the process: an unreadable file left
-    // in it refuses the workspace listings of the next spec file.
-    await rm(SIDECARS, { recursive: true, force: true });
+    // The state belongs to the process: an unreadable file left in it
+    // refuses the workspace listings of the next spec file.
+    removeStoredState();
   });
 
   function pane(): string {
@@ -101,7 +98,7 @@ describe("A collaboration sidecar that the application cannot read", function ()
     return leaves[0];
   }
 
-  /** Gives the document one annotation on `word` and closes it: its state is in a sidecar. */
+  /** Gives the document one annotation on `word` and closes it: its state is only in the database. */
   async function annotateAndClose(filePath: string, word: string): Promise<void> {
     await provider.getDocument(filePath);
     assert.equal(await provider.openFile(windowId, pane(), filePath), true);
@@ -136,7 +133,7 @@ describe("A collaboration sidecar that the application cannot read", function ()
     assert.deepEqual(
       listing.sessions.map((session) => [session.documentPath, session.annotations.items.length]),
       [[latticePath, 1]],
-      "the document with a readable sidecar is listed with its annotation",
+      "the document with readable state is listed with its annotation",
     );
     assert.deepEqual(
       listing.unreadable.map((entry) => [entry.file, entry.documentPath]),
@@ -148,7 +145,7 @@ describe("A collaboration sidecar that the application cannot read", function ()
 
   it("moves the file aside when the author asks, and keeps its bytes", async function () {
     await invokeMain("documents-provider", {
-      command: "set-aside-collaboration-sidecar",
+      command: "set-aside-collaboration-file",
       payload: { file: unreadableFile },
     });
 
@@ -158,10 +155,10 @@ describe("A collaboration sidecar that the application cannot read", function ()
       listing.sessions.map((session) => session.documentPath),
       [latticePath],
     );
-    const kept = readdirSync(SIDECARS)
+    const kept = readdirSync(LEGACY_STATE_DIRECTORY)
       .filter((name) => !name.endsWith(".json"))
-      .map((name) => readFileSync(path.join(SIDECARS, name), "utf-8"));
-    assert.deepEqual(kept, [unreadableBytes], "the bytes of the file are kept beside the sidecars");
+      .map((name) => readFileSync(path.join(LEGACY_STATE_DIRECTORY, name), "utf-8"));
+    assert.deepEqual(kept, [unreadableBytes], "the bytes of the file are kept");
 
     // The document takes new annotations, and they are listed.
     await annotateAndClose(genusPath, "isometry");

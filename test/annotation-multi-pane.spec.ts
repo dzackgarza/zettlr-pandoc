@@ -52,6 +52,7 @@ import { collaborationSessionFor } from "source/app/service-providers/documents/
 import { useDocumentCollaborationStore } from "source/pinia/document-collaboration-store";
 import { computed } from "vue";
 import {
+  collaborationDatabase,
   DocumentAuthority as SharedDocumentAuthority,
   temporarySidecarDirectory,
 } from "./collaboration-test-authority";
@@ -78,10 +79,12 @@ function committed<T extends object>(result: T | AnnotationFailure): T {
 }
 
 function harness(): { authority: DocumentAuthority; service: CollaborationApplicationService } {
+  const directory = temporarySidecarDirectory("zettlr-multi-pane-");
   const authority = new DocumentAuthority();
   const service = new CollaborationApplicationService({
     authority,
-    sidecarDirectory: temporarySidecarDirectory("zettlr-multi-pane-"),
+    databaseFile: collaborationDatabase(directory),
+    legacySidecarDirectory: directory,
     emit: () => undefined,
     warn: () => undefined,
   });

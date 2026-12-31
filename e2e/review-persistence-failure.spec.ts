@@ -7,12 +7,12 @@
  * Maintainer: D. Zack Garza
  * License: GNU GPL v3
  *
- * Description: Every review mutation is written through its sidecar before it
- *              becomes state, so an acknowledged mutation is one already on
- *              disk. This spec breaks that write for real — the sidecar
- *              directory loses its write permission, so the running app meets
- *              exactly the EACCES a full or read-only disk would give it —
- *              and drives each of the five writers through it: a proposal, a
+ * Description: Every review mutation is stored before it becomes state, so
+ *              an acknowledged mutation is one already on disk. This spec
+ *              breaks that write for real: another connection holds the
+ *              write lock of the database, so SQLite refuses each write of
+ *              the running app, as it does for a full or read-only disk. It
+ *              drives each of the five writers through it: a proposal, a
  *              chunk decision, an outstanding-review save, ordinary editor
  *              typing, and the detach a close performs.
  *
@@ -21,13 +21,13 @@
  *              which closes the document; the refusal of a load from disk
  *              offers "Load from disk anyway", which loads the disk version;
  *              and the refusal of a quit offers "Quit anyway", which ends
- *              the quit. Each leaves the sidecar as it was last
- *              written (#178). The message of a refused quit says what its
+ *              the quit. Each leaves the stored state as it was
+ *              last written (#178). The message of a refused quit says what its
  *              action does to the review (#210).
  *
  *              What each one owes is the same: report the failure, claim
- *              nothing, destroy nothing, leave the previous sidecar valid, and
- *              work on the retry once the disk does. None of that is
+ *              nothing, destroy nothing, leave the stored state valid, and
+ *              work on the retry once the database does. None of that is
  *              observable below the assembled app, because the failure has to
  *              travel from a filesystem in main to a control or a toast in the
  *              renderer.
@@ -38,12 +38,14 @@
 import { strict as assert } from "node:assert";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { createPatch } from "diff";
 import type { Browser, Page } from "playwright";
+import { allowWrites, refuseWrites } from "../test/database-lock";
+import { collaborationDatabase, storedCollaborationState } from "./support/collaboration-state";
 import {
   type AgentClient,
   agentClient,
@@ -81,42 +83,6 @@ const PARKED = "# Genus\n\nTwo lattices in one genus are isometric over each loc
 const PARKED_REVISED = PARKED.replace("localization", "completion");
 const CLOSE_ACTION = "Close anyway";
 const QUIT_ACTION = "Quit anyway";
-
-/**
- * The real injection: the sidecar directory keeps its contents readable and
- * loses write permission, so `write-file-atomic`'s temporary file fails with
- * EACCES inside the running application. Nothing is stubbed, patched or
- * simulated — this is the same error a read-only or exhausted disk produces,
- * reaching the same code by the same route.
- *
- * Every scenario below asserts that the operation it broke actually failed,
- * so an environment that ignores directory permissions (running as root) is
- * reported as a failure rather than passing silently.
- */
-async function breakSidecarWrites(directory: string): Promise<void> {
-  await mkdir(directory, { recursive: true });
-  await chmod(directory, 0o500);
-}
-
-async function allowSidecarWrites(directory: string): Promise<void> {
-  await mkdir(directory, { recursive: true });
-  await chmod(directory, 0o700);
-}
-
-/**
- * Every persisted sidecar, as bytes. "The previous sidecar remains valid" is
- * a claim about the file, so it is compared as the file — a field at a time
- * is what lets an unasserted field move unnoticed.
- */
-async function sidecarBytes(directory: string): Promise<Record<string, string>> {
-  const names = await readdir(directory);
-  const entries = await Promise.all(
-    names
-      .filter((name) => name.endsWith(".json"))
-      .map(async (name) => [name, await readFile(path.join(directory, name), "utf8")] as const),
-  );
-  return Object.fromEntries(entries);
-}
 
 function patch(filePath: string, from: string, to: string): string {
   return createPatch(filePath, from, to, "", "", { context: 0 });
@@ -262,7 +228,7 @@ async function waitForWorkingText(
 
 describe("a review that cannot be persisted", function () {
   let fixtureRoot: string | undefined;
-  let sidecarDirectory: string | undefined;
+  let configDirectory: string | undefined;
   let documentPath: string | undefined;
   let parkedPath: string | undefined;
   let browser: Browser | undefined;
@@ -289,7 +255,7 @@ describe("a review that cannot be persisted", function () {
     documentPath = fixture.documentPath;
     parkedPath = path.join(path.dirname(fixture.documentPath), "parked.md");
     await writeFile(parkedPath, PARKED, "utf8");
-    sidecarDirectory = path.join(fixture.configDirectory, "review-sidecars");
+    configDirectory = fixture.configDirectory;
     const running = await attach(fixture.configDirectory, rendererEvents);
     appProcess = running.appProcess;
     browser = running.browser;
@@ -301,8 +267,8 @@ describe("a review that cannot be persisted", function () {
 
   after(async function () {
     // The window has to be closable whatever the last scenario left behind.
-    if (sidecarDirectory !== undefined) {
-      await allowSidecarWrites(sidecarDirectory);
+    if (configDirectory !== undefined) {
+      allowWrites(collaborationDatabase(configDirectory));
     }
     await shutdown(browser, appProcess);
     await preserveArtifacts(
@@ -322,7 +288,8 @@ describe("a review that cannot be persisted", function () {
     const activeApi = requireInitialized(api, "the Agent API client must be initialized");
     const activePage = requireInitialized(page, "the editor page must be initialized");
     const activePath = requireInitialized(documentPath, "the document path must be initialized");
-    const directory = requireInitialized(sidecarDirectory, "the sidecar directory must be known");
+    const profile = requireInitialized(configDirectory, "the profile must be known");
+    const database = collaborationDatabase(profile);
 
     const documentId = await openDocumentId(activeApi);
     const claims = [
@@ -332,7 +299,7 @@ describe("a review that cannot be persisted", function () {
       },
     ];
 
-    await breakSidecarWrites(directory);
+    refuseWrites(database);
     const refused = await activeApi.postExpectingFailure(`/v1/documents/${documentId}/proposals`, {
       ...(await proposalPreconditions(activeApi, documentId)),
       clientRequestId: "persistence-proposal-refused",
@@ -346,7 +313,7 @@ describe("a review that cannot be persisted", function () {
     const reviews = await activeApi.get("/v1/reviews");
     assert.ok(isRecord(reviews) && Array.isArray(reviews.reviews));
     assert.deepEqual(reviews.reviews, [], "a refused proposal must open no review");
-    assert.deepEqual(await sidecarBytes(directory), {});
+    assert.deepEqual(storedCollaborationState(profile), []);
     assert.equal(
       await activePage.locator(`${EDITOR} .cm-collaborationControl`).count(),
       0,
@@ -354,7 +321,7 @@ describe("a review that cannot be persisted", function () {
     );
     assert.equal(await workingText(activeApi), BASELINE);
 
-    await allowSidecarWrites(directory);
+    allowWrites(database);
     reviewId = stringField(
       await activeApi.post(`/v1/documents/${documentId}/proposals`, {
         ...(await proposalPreconditions(activeApi, documentId)),
@@ -368,27 +335,28 @@ describe("a review that cannot be persisted", function () {
       .first()
       .waitFor({ state: "visible", timeout: 30_000 });
     assert.deepEqual(
-      Object.keys(await sidecarBytes(directory)).length,
+      storedCollaborationState(profile).length,
       1,
-      "the retried proposal must leave exactly one sidecar",
+      "the retried proposal must store the state of exactly one document",
     );
   });
 
   it("refuses a chunk decision it cannot persist, and hands the controls back", async function () {
     const activeApi = requireInitialized(api, "the Agent API client must be initialized");
     const activePage = requireInitialized(page, "the editor page must be initialized");
-    const directory = requireInitialized(sidecarDirectory, "the sidecar directory must be known");
+    const profile = requireInitialized(configDirectory, "the profile must be known");
+    const database = collaborationDatabase(profile);
     const activeReviewId = requireInitialized(reviewId, "the review must be open");
 
     const before = await reviewSummary(activeApi, activeReviewId);
-    const beforeSidecars = await sidecarBytes(directory);
+    const beforeStored = storedCollaborationState(profile);
     // The controls name their chunk by the claim description.
     const card = activePage
       .locator(`${EDITOR} .suggestion-chunk`)
       .filter({ hasText: "Revise alpha" });
     const accept = card.locator(".suggestion-decision.accept");
 
-    await breakSidecarWrites(directory);
+    refuseWrites(database);
     await accept.click();
 
     const toast = activePage.locator("#zettlr-toast-container .zettlr-toast.error");
@@ -410,17 +378,17 @@ describe("a review that cannot be persisted", function () {
       "a refused decision must hand the controls back so it can be retried",
     );
     assert.equal(await reviewSummary(activeApi, activeReviewId), before);
-    assert.deepEqual(await sidecarBytes(directory), beforeSidecars);
+    assert.deepEqual(storedCollaborationState(profile), beforeStored);
 
     await toast.first().locator('button[aria-label="Dismiss"]').click();
-    await allowSidecarWrites(directory);
+    allowWrites(database);
     await accept.click();
     await card.waitFor({ state: "detached", timeout: 30_000 });
     assert.deepEqual(await toastMessages(activePage), []);
     assert.notDeepEqual(
-      await sidecarBytes(directory),
-      beforeSidecars,
-      "the retried decision must reach the sidecar",
+      storedCollaborationState(profile),
+      beforeStored,
+      "the retried decision must be stored",
     );
   });
 
@@ -428,7 +396,8 @@ describe("a review that cannot be persisted", function () {
     const activeApi = requireInitialized(api, "the Agent API client must be initialized");
     const activePage = requireInitialized(page, "the editor page must be initialized");
     const activePath = requireInitialized(documentPath, "the document path must be initialized");
-    const directory = requireInitialized(sidecarDirectory, "the sidecar directory must be known");
+    const profile = requireInitialized(configDirectory, "the profile must be known");
+    const database = collaborationDatabase(profile);
     const activeReviewId = requireInitialized(reviewId, "the review must be open");
 
     // A second claim, annotated and left outstanding: an outstanding review
@@ -450,7 +419,7 @@ describe("a review that cannot be persisted", function () {
       .locator(`${EDITOR} .suggestion-chunk`)
       .filter({ hasText: "Revise bravo" });
     // The note is committed with Enter, and the provider answering with it is
-    // the acknowledgment — the sidecar is only broken AFTER this write has
+    // the acknowledgment — the store is only broken AFTER this write has
     // landed, so what the later scenarios refuse is never this one.
     await noted.locator("input.suggestion-chunk-comment").fill("needs a second look");
     await noted.locator("input.suggestion-chunk-comment").press("Enter");
@@ -466,9 +435,9 @@ describe("a review that cannot be persisted", function () {
 
     const beforeDisk = await readFile(activePath, "utf8");
     const beforeReview = await reviewSummary(activeApi, activeReviewId);
-    const beforeSidecars = await sidecarBytes(directory);
+    const beforeStored = storedCollaborationState(profile);
 
-    await breakSidecarWrites(directory);
+    refuseWrites(database);
     const refused = await saveDocument(activePage, activePath);
     assert.ok(
       isRecord(refused) && !refused.ok && isRecord(refused.refusal),
@@ -481,18 +450,18 @@ describe("a review that cannot be persisted", function () {
       "a refused save must not touch the file",
     );
     assert.equal(await reviewSummary(activeApi, activeReviewId), beforeReview);
-    assert.deepEqual(await sidecarBytes(directory), beforeSidecars);
+    assert.deepEqual(storedCollaborationState(profile), beforeStored);
     assert.deepEqual(
       await toastMessages(activePage),
       [],
       "the refusal is the save's own answer; nothing may claim success",
     );
 
-    await allowSidecarWrites(directory);
+    allowWrites(database);
     assert.deepEqual(
       await saveDocument(activePage, activePath),
       { ok: true },
-      "the same save must succeed once the sidecar can be written",
+      "the same save must succeed once the state can be stored",
     );
     assert.equal(await readFile(activePath, "utf8"), await workingText(activeApi));
     assert.equal(
@@ -506,14 +475,15 @@ describe("a review that cannot be persisted", function () {
     const activeApi = requireInitialized(api, "the Agent API client must be initialized");
     const activePage = requireInitialized(page, "the editor page must be initialized");
     const activePath = requireInitialized(documentPath, "the document path must be initialized");
-    const directory = requireInitialized(sidecarDirectory, "the sidecar directory must be known");
+    const profile = requireInitialized(configDirectory, "the profile must be known");
+    const database = collaborationDatabase(profile);
     const activeReviewId = requireInitialized(reviewId, "the review must be open");
 
     const beforeText = await workingText(activeApi);
     const beforeReview = await reviewSummary(activeApi, activeReviewId);
-    const beforeSidecars = await sidecarBytes(directory);
+    const beforeStored = storedCollaborationState(profile);
 
-    await breakSidecarWrites(directory);
+    refuseWrites(database);
     await activePage.locator(".cm-line").first().click();
     await activePage.keyboard.press("Control+End");
     await activePage.keyboard.type("refused-edit");
@@ -524,9 +494,9 @@ describe("a review that cannot be persisted", function () {
     assert.equal(
       await workingText(activeApi),
       beforeText,
-      "an update whose sidecar failed must never become the authority text",
+      "an update that could not be stored must never become the authority text",
     );
-    assert.deepEqual(await sidecarBytes(directory), beforeSidecars);
+    assert.deepEqual(storedCollaborationState(profile), beforeStored);
     assert.equal(await reviewSummary(activeApi, activeReviewId), beforeReview);
     const buffer = await activePage.locator(".cm-content").innerText();
     assert.ok(
@@ -552,10 +522,10 @@ describe("a review that cannot be persisted", function () {
       "the annotated chunk must still be rendered",
     );
 
-    // The editor sends the rejected update again. When the sidecar can be
+    // The editor sends the rejected update again. When the state can be
     // written, the authority takes the text that the author typed during the
     // failure, and the save of that text succeeds.
-    await allowSidecarWrites(directory);
+    allowWrites(database);
     await waitForWorkingText(activeApi, (text) => text.includes("refused-edit"), 30_000);
     assert.deepEqual(
       await saveDocument(activePage, activePath),
@@ -569,7 +539,7 @@ describe("a review that cannot be persisted", function () {
     assert.deepEqual(await toastMessages(activePage), [], "the accepted update shows no error");
 
     // A close and a new editor prove that the review comes back from the
-    // sidecar that was written after the failure.
+    // state that was stored after the failure.
     await activePage.evaluate(
       async (pathInPage: string) =>
         await window.ipc.invoke("documents-provider", {
@@ -603,9 +573,9 @@ describe("a review that cannot be persisted", function () {
     await activePage.keyboard.type("accepted-edit");
     await waitForWorkingText(activeApi, (text) => text.includes("accepted-edit"), 30_000);
     assert.notDeepEqual(
-      await sidecarBytes(directory),
-      beforeSidecars,
-      "the acknowledged update must already be in the sidecar",
+      storedCollaborationState(profile),
+      beforeStored,
+      "the acknowledged update must already be stored",
     );
 
     // The acknowledged edit is the reviewer's own text, not a claim anyone
@@ -646,14 +616,15 @@ describe("a review that cannot be persisted", function () {
     const activeApi = requireInitialized(api, "the Agent API client must be initialized");
     const activePage = requireInitialized(page, "the editor page must be initialized");
     const activePath = requireInitialized(documentPath, "the document path must be initialized");
-    const directory = requireInitialized(sidecarDirectory, "the sidecar directory must be known");
+    const profile = requireInitialized(configDirectory, "the profile must be known");
+    const database = collaborationDatabase(profile);
     const activeReviewId = requireInitialized(reviewId, "the review must be open");
 
     const documentId = await openDocumentId(activeApi);
     const beforeReview = await reviewSummary(activeApi, activeReviewId);
-    const beforeSidecars = await sidecarBytes(directory);
+    const beforeStored = storedCollaborationState(profile);
 
-    await breakSidecarWrites(directory);
+    refuseWrites(database);
     assert.equal(
       await closeFileInPane(activePage, activePath),
       false,
@@ -673,17 +644,17 @@ describe("a review that cannot be persisted", function () {
       "the document stays open when its review could not be detached",
     );
     assert.equal(await reviewSummary(activeApi, activeReviewId), beforeReview);
-    assert.deepEqual(await sidecarBytes(directory), beforeSidecars);
+    assert.deepEqual(storedCollaborationState(profile), beforeStored);
     await activePage
       .locator("input.suggestion-chunk-comment")
       .waitFor({ state: "visible", timeout: 5_000 });
 
     await toast.first().locator('button[aria-label="Dismiss"]').click();
-    await allowSidecarWrites(directory);
+    allowWrites(database);
     assert.equal(
       await closeFileInPane(activePage, activePath),
       true,
-      "the retried close must go through once the sidecar can be written",
+      "the retried close must go through once the state can be stored",
     );
     await activePage
       .locator("input.suggestion-chunk-comment")
@@ -696,9 +667,9 @@ describe("a review that cannot be persisted", function () {
     // Detached, not destroyed: the review is still on disk, which is what
     // reattaches it the next time the file is opened.
     assert.equal(
-      Object.keys(await sidecarBytes(directory)).length,
+      storedCollaborationState(profile).length,
       1,
-      "the detached review must survive as its sidecar",
+      "the detached review must stay stored",
     );
   });
 
@@ -706,7 +677,8 @@ describe("a review that cannot be persisted", function () {
     const activeApi = requireInitialized(api, "the Agent API client must be initialized");
     const activePage = requireInitialized(page, "the editor page must be initialized");
     const activePath = requireInitialized(documentPath, "the document path must be initialized");
-    const directory = requireInitialized(sidecarDirectory, "the sidecar directory must be known");
+    const profile = requireInitialized(configDirectory, "the profile must be known");
+    const database = collaborationDatabase(profile);
     const openInNewTab = async (): Promise<void> => {
       await activePage.evaluate(
         async (pathInPage: string) =>
@@ -720,11 +692,11 @@ describe("a review that cannot be persisted", function () {
     const note = activePage.locator("input.suggestion-chunk-comment");
     const tab = activePage.locator(`[role="tab"][data-path="${activePath}"]`);
 
-    // The last scenario left the document closed, with its review in the sidecar.
+    // The last scenario left the document closed, with its review stored.
     await openInNewTab();
     await note.waitFor({ state: "visible", timeout: 30_000 });
 
-    await breakSidecarWrites(directory);
+    refuseWrites(database);
     assert.equal(await closeFileInPane(activePage, activePath), false, "the close is refused");
     const toast = activePage.locator("#zettlr-toast-container .zettlr-toast.error");
     const action = toast.first().locator("[data-toast-action]");
@@ -742,8 +714,8 @@ describe("a review that cannot be persisted", function () {
     );
     screenshots.set("closed-without-review.png", await activePage.screenshot());
 
-    // The sidecar is as the last write left it: the next load attaches the review.
-    await allowSidecarWrites(directory);
+    // The stored state is as the last write left it: the next load attaches the review.
+    allowWrites(database);
     await openInNewTab();
     await note.waitFor({ state: "visible", timeout: 30_000 });
     assert.equal(await note.inputValue(), "needs a second look");
@@ -755,11 +727,12 @@ describe("a review that cannot be persisted", function () {
     const activeApi = requireInitialized(api, "the Agent API client must be initialized");
     const activePage = requireInitialized(page, "the editor page must be initialized");
     const activePath = requireInitialized(documentPath, "the document path must be initialized");
-    const directory = requireInitialized(sidecarDirectory, "the sidecar directory must be known");
+    const profile = requireInitialized(configDirectory, "the profile must be known");
+    const database = collaborationDatabase(profile);
     const note = activePage.locator("input.suggestion-chunk-comment");
     const tab = activePage.locator(`[role="tab"][data-path="${activePath}"]`);
 
-    // The last scenario left the document closed, with its review in the sidecar.
+    // The last scenario left the document closed, with its review stored.
     await activePage.evaluate(
       async (pathInPage: string) =>
         await window.ipc.invoke("documents-provider", {
@@ -774,7 +747,7 @@ describe("a review that cannot be persisted", function () {
     // Another program changes the file. The setting `alwaysReloadFiles` of
     // the configuration template loads the disk version of a document
     // without unsaved text, and that load cannot save the review.
-    await breakSidecarWrites(directory);
+    refuseWrites(database);
     const external = `${BASELINE}\nA line that another program wrote.\n`;
     await writeFile(activePath, external, "utf8");
     const refusal = activePage.locator("#zettlr-toast-container .zettlr-toast.error");
@@ -804,8 +777,8 @@ describe("a review that cannot be persisted", function () {
       .filter({ hasText: "A line that another program wrote." })
       .waitFor({ state: "visible", timeout: 30_000 });
     assert.equal(await workingText(activeApi), external, "the action loads the disk version");
-    // The load attaches the sidecar to the new text of the file, and that
-    // attach writes the sidecar; the directory still refuses each write.
+    // The load attaches the stored state to the new text of the file, and that
+    // attach writes it; the database still refuses each write.
     const unwritable = activePage
       .locator("#zettlr-toast-container .zettlr-toast.error")
       .filter({ hasText: "opened without its annotations and its review" });
@@ -828,7 +801,7 @@ describe("a review that cannot be persisted", function () {
     );
     await unwritable.locator('[aria-label="Dismiss"]').click();
 
-    await allowSidecarWrites(directory);
+    allowWrites(database);
     assert.equal(await closeFileInPane(activePage, activePath), true);
     await tab.waitFor({ state: "detached", timeout: 30_000 });
   });
@@ -837,10 +810,11 @@ describe("a review that cannot be persisted", function () {
     const activeApi = requireInitialized(api, "the Agent API client must be initialized");
     const activePage = requireInitialized(page, "the editor page must be initialized");
     const running = requireInitialized(appProcess, "the app process must be running");
-    const directory = requireInitialized(sidecarDirectory, "the sidecar directory must be known");
+    const profile = requireInitialized(configDirectory, "the profile must be known");
+    const database = collaborationDatabase(profile);
     const parked = requireInitialized(parkedPath, "the second document must be written");
 
-    await allowSidecarWrites(directory);
+    allowWrites(database);
     stringField(
       await activeApi.post("/v1/review-submissions", {
         document: { uri: parked },
@@ -858,7 +832,7 @@ describe("a review that cannot be persisted", function () {
       "the proposal opens no tab: no pane shows the reviewed document",
     );
 
-    await breakSidecarWrites(directory);
+    refuseWrites(database);
     const exited = once(running, "exit");
     await requestQuit(activePage);
     const toast = activePage.locator("#zettlr-toast-container .zettlr-toast.error");

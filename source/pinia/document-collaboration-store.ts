@@ -46,7 +46,6 @@
 import { reportError } from "@common/util/error-reporting";
 import type {
   DocumentCollaborationSession,
-  OwnerlessCollaborationFile,
   UnreadableCollaborationFile,
   WorkspaceCollaborationListing,
 } from "@dts/common/document-collaboration";
@@ -114,7 +113,7 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
   /** The files of collaboration state that the application could not read. */
   const unreadableFiles = ref<UnreadableCollaborationFile[]>([]);
   /** The files of collaboration state whose document has no file. */
-  const ownerlessFiles = ref<OwnerlessCollaborationFile[]>([]);
+  const ownerlessState = ref<string[]>([]);
   /**
    * The closed documents whose working text is in no file: text that the
    * author accepted from a review and did not save.
@@ -367,8 +366,8 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     if (!_.isEqual(unreadableFiles.value, unreadable)) {
       unreadableFiles.value = unreadable;
     }
-    if (!_.isEqual(ownerlessFiles.value, ownerless)) {
-      ownerlessFiles.value = ownerless;
+    if (!_.isEqual(ownerlessState.value, ownerless)) {
+      ownerlessState.value = ownerless;
     }
     if (!_.isEqual(unsavedDocuments.value, new Set(unsaved))) {
       unsavedDocuments.value = new Set(unsaved);
@@ -394,17 +393,28 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
   }
 
   /**
-   * Move a file of collaboration state out of the way of its document, then
-   * read the workspace again. The file is one that could not be read or one
-   * whose document has no file. Answers where the file is.
+   * Move a file of collaboration state that could not be read out of the way
+   * of its document, then read the workspace again. Answers where the file is.
    */
   async function setAsideCollaborationFile(file: string): Promise<string> {
     const aside = (await ipcRenderer.invoke("documents-provider", {
-      command: "set-aside-collaboration-sidecar",
+      command: "set-aside-collaboration-file",
       payload: { file },
     })) as string;
     await refreshWorkspaceSessions(workspaceDocumentPaths.value);
     return aside;
+  }
+
+  /**
+   * Take the stored state away from a path where no document is, so that a
+   * new document there starts without it, then read the workspace again.
+   */
+  async function setAsideCollaborationState(documentPath: string): Promise<void> {
+    await ipcRenderer.invoke("documents-provider", {
+      command: "set-aside-collaboration-state",
+      payload: { documentPath },
+    });
+    await refreshWorkspaceSessions(workspaceDocumentPaths.value);
   }
 
   function getSession(documentPath: string): DocumentCollaborationSession | undefined {
@@ -830,9 +840,10 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     workspaceSessions,
     workspaceUnresolvedCount,
     unreadableFiles,
-    ownerlessFiles,
+    ownerlessState,
     unsavedDocuments,
     setAsideCollaborationFile,
+    setAsideCollaborationState,
     selectedAnnotationId,
     showResolved,
     ensureSession,

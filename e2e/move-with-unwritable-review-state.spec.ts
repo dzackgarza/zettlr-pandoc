@@ -8,9 +8,9 @@
  * License:         GNU GPL v3
  *
  * Description:     Each of three documents carries an annotation, and a
- *                  fourth document links to all three. The directory of the
- *                  sidecars then takes no new file, so the state of a
- *                  document cannot go to the key of a new path. A rename, a
+ *                  fourth document links to all three. The database of the
+ *                  annotations then refuses each write, so the state of a
+ *                  document cannot go to a new path. A rename, a
  *                  move and a rename of a folder each reach the disk. The
  *                  links to the document follow it when the author applies
  *                  the preview of the link update, and the author gets the
@@ -25,11 +25,13 @@
 
 import { strict as assert } from "node:assert";
 import type { ChildProcess } from "node:child_process";
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Browser, Page } from "playwright";
 import type { DocumentCollaborationSession } from "../source/types/common/document-collaboration";
+import { allowWrites, refuseWrites } from "../test/database-lock";
+import { collaborationDatabase } from "./support/collaboration-state";
 import {
   assertCleanExit,
   attach,
@@ -154,7 +156,7 @@ describe("a move whose review state cannot follow the document", function () {
   let browser: Browser | undefined;
   let page: Page | undefined;
   let fixtureRoot: string | undefined;
-  let sidecarDirectory = "";
+  let database = "";
   let workspace = "";
   let notePath = "";
   let indexPath = "";
@@ -171,7 +173,7 @@ describe("a move whose review state cannot follow the document", function () {
       config: { darkMode: false, editor: { autoSave: "off" } },
     });
     fixtureRoot = fixture.root;
-    sidecarDirectory = path.join(fixture.configDirectory, "review-sidecars");
+    database = collaborationDatabase(fixture.configDirectory);
     notePath = fixture.documentPath;
     workspace = path.dirname(notePath);
     indexPath = path.join(workspace, "index.md");
@@ -194,14 +196,12 @@ describe("a move whose review state cannot follow the document", function () {
     await openAndAnnotate(page, notePath, "even unimodular");
     await openAndAnnotate(page, genusPath, "finitely many");
     await openAndAnnotate(page, rankPath, "rank 24");
-    // From here the directory of the sidecars takes no new file.
-    await chmod(sidecarDirectory, 0o500);
+    // From here the database takes no write.
+    refuseWrites(database);
   });
 
   after(async function () {
-    if (sidecarDirectory !== "") {
-      await chmod(sidecarDirectory, 0o700);
-    }
+    allowWrites(database);
     await shutdown(browser, appProcess);
     await preserveArtifacts(
       ARTIFACT_DIRECTORY,

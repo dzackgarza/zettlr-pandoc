@@ -28,14 +28,18 @@
  * END HEADER
  */
 
-import { Text } from "@codemirror/state";
 import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { createPatch } from "diff";
-import { chmodSync } from "fs";
 import type { CollaborationApplicationService } from "source/app/service-providers/documents/document-collaboration-application-service";
-import { committed, type Harness, harness as sharedHarness } from "./collaboration-test-authority";
+import {
+  collaborationDatabase,
+  committed,
+  type Harness,
+  harness as sharedHarness,
+} from "./collaboration-test-authority";
+import { allowWrites, refuseWrites } from "./database-lock";
 
 const DOCUMENT_ID = "doc-linked";
 const DOCUMENT_PATH = "/tmp/annotation-linkage-note.md";
@@ -209,9 +213,9 @@ describe("cross-section proposal linkage", function () {
     const annotation = await annotated(service);
     const before = await service.readSidecar(DOCUMENT_PATH);
 
-    chmodSync(sidecarDirectory, 0o500);
+    refuseWrites(collaborationDatabase(sidecarDirectory));
     const refused = await submit(service, [annotation.annotationId]);
-    chmodSync(sidecarDirectory, 0o700);
+    allowWrites(collaborationDatabase(sidecarDirectory));
 
     assert.equal(refused.ok ? undefined : refused.code, "PERSISTENCE_FAILED");
     assert.equal(service.getReview(DOCUMENT_ID), undefined);
@@ -424,12 +428,7 @@ describe("cross-section proposal linkage", function () {
         to: working.length,
         insert: "\nAn ordinary sentence of the owner.",
       });
-      await service.applyWorkingTextEdit(
-        DOCUMENT_ID,
-        Text.of(edit.nextText.split("\n")),
-        edit.changes,
-        edit.commit,
-      );
+      await service.applyWorkingTextEdit(DOCUMENT_ID, [edit.changes], edit.commit);
 
       assert.equal(authority.readWorkingText(DOCUMENT_ID), edit.nextText);
       assert.deepEqual(

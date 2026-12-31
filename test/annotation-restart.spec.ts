@@ -34,7 +34,6 @@
  * END HEADER
  */
 
-import { Text } from "@codemirror/state";
 import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { strict as assert } from "assert";
 import type { CollaborationApplicationService } from "source/app/service-providers/documents/document-collaboration-application-service";
@@ -158,12 +157,7 @@ describe("Journey 2 — anchor mapping through owner typing (plan section 9)", f
     // The owner types before the selection: the anchor must shift by
     // exactly the inserted length and land on the identical text.
     const before = authority.ownerEdit({ from: 0, to: 0, insert: "Once upon a time. " });
-    await service.applyWorkingTextEdit(
-      DOCUMENT_ID,
-      Text.of(before.nextText.split("\n")),
-      before.changes,
-      before.commit,
-    );
+    await service.applyWorkingTextEdit(DOCUMENT_ID, [before.changes], before.commit);
     const shifted = service.getAnnotations(DOCUMENT_ID).items[0];
     assert.equal(shifted.annotationId, created.annotationId);
     assert.equal(shifted.anchor.state, "range");
@@ -180,12 +174,7 @@ describe("Journey 2 — anchor mapping through owner typing (plan section 9)", f
       to: insertionPoint,
       insert: "red ",
     });
-    await service.applyWorkingTextEdit(
-      DOCUMENT_ID,
-      Text.of(inside.nextText.split("\n")),
-      inside.changes,
-      inside.commit,
-    );
+    await service.applyWorkingTextEdit(DOCUMENT_ID, [inside.changes], inside.commit);
     const expanded = service.getAnnotations(DOCUMENT_ID).items[0];
     assert.equal(expanded.anchor.state, "range");
     const expandedFrom = (expanded.anchor as { from: number }).from;

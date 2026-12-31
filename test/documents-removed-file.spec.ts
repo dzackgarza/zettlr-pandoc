@@ -49,14 +49,15 @@ import {
   SAVE_REFUSED_CHANNEL,
   type SaveRefusedBroadcast,
 } from "source/types/common/documents";
+import { allowWrites, refuseWrites } from "./database-lock";
 import { bootDocumentManager, emitWatchdogEvent } from "./documents-provider-seam";
 import { messageBoxes, sentMessagesFor, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
+import { removeStoredState, STATE_DATABASE } from "./stored-collaboration-state";
 
 const SOURCE = "A lattice is a free abelian group with a bilinear form.\n";
 const TARGET = SOURCE.replace("bilinear", "symmetric bilinear");
 const PREFIX = "Definition. ";
-const SIDECARS = path.join(userData, "review-sidecars");
 // The second button of the close prompt: discard the unsaved text.
 const DISCARD = 1;
 
@@ -95,7 +96,7 @@ describe("Documents-provider removed file", function () {
     writeFileSync(filePath, SOURCE, "utf-8");
     mkdirSync(path.join(userData, "logs"), { recursive: true });
     await rm(path.join(userData, "documents.yaml"), { force: true });
-    await rm(SIDECARS, { recursive: true, force: true });
+    removeStoredState();
     messageBoxes.shown.length = 0;
     messageBoxes.answer = undefined;
     provider = await bootDocumentManager([root]);
@@ -111,9 +112,7 @@ describe("Documents-provider removed file", function () {
   });
 
   afterEach(async function () {
-    if (existsSync(SIDECARS)) {
-      chmodSync(SIDECARS, 0o700);
-    }
+    allowWrites(STATE_DATABASE);
     window.close();
     await provider.shutdown();
     await rm(root, { recursive: true, force: true });
@@ -318,7 +317,7 @@ describe("Documents-provider removed file", function () {
     if ("ok" in created) {
       assert.fail(`the annotation is refused: ${created.message}`);
     }
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
 
     await removeOnDisk();
 

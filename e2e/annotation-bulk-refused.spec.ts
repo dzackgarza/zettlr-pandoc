@@ -10,9 +10,8 @@
  * Description:     The author annotates a selection through the dialog of
  *                  the editor, and closes the document. The Annotations view
  *                  lists the closed document with its open
- *                  annotation. Its sidecar then becomes a file that the
- *                  application cannot read. "Resolve all" of the document is
- *                  refused, and the window shows the author the cause of the
+ *                  annotation. The database of the annotations then refuses each
+ *                  write. "Resolve all" of the document is refused, and the window shows the author the cause of the
  *                  refusal (#210).
  *
  * END HEADER
@@ -20,10 +19,12 @@
 
 import { strict as assert } from "node:assert";
 import { type ChildProcess } from "node:child_process";
-import { chmod, readdir, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Browser, type Page } from "playwright";
+import { allowWrites, refuseWrites } from "../test/database-lock";
+import { collaborationDatabase } from "./support/collaboration-state";
 import {
   assertCleanExit,
   attach,
@@ -75,8 +76,7 @@ describe("assembled app: a refused bulk action of the Annotations view", functio
   let page: Page | undefined;
   let fixtureRoot: string | undefined;
   let documentPath = "";
-  let sidecarDirectory = "";
-  let refusedSidecars: string[] = [];
+  let database = "";
   let getOutput: () => string = () => "";
   const rendererEvents: string[] = [];
   const screenshots = new Map<string, Buffer>();
@@ -89,7 +89,7 @@ describe("assembled app: a refused bulk action of the Annotations view", functio
     });
     fixtureRoot = fixture.root;
     documentPath = fixture.documentPath;
-    sidecarDirectory = path.join(fixture.configDirectory, "review-sidecars");
+    database = collaborationDatabase(fixture.configDirectory);
     const app = await attach(fixture.configDirectory, rendererEvents);
     appProcess = app.appProcess;
     browser = app.browser;
@@ -101,9 +101,7 @@ describe("assembled app: a refused bulk action of the Annotations view", functio
   });
 
   after(async function () {
-    for (const sidecar of refusedSidecars) {
-      await chmod(sidecar, 0o600);
-    }
+    allowWrites(database);
     await shutdown(browser, appProcess);
     await preserveArtifacts(
       ARTIFACT_DIRECTORY,
@@ -146,12 +144,7 @@ describe("assembled app: a refused bulk action of the Annotations view", functio
     );
     await resolveAll.waitFor({ state: "visible", timeout: 30_000 });
 
-    refusedSidecars = (await readdir(sidecarDirectory)).map((name) =>
-      path.join(sidecarDirectory, name),
-    );
-    assert.equal(refusedSidecars.length, 1, "the closed document has one sidecar");
-    await chmod(refusedSidecars[0], 0o000);
-
+    refuseWrites(database);
     assert.deepEqual(await errorToasts(shown), [], "no message is on screen before the click");
     await resolveAll.click();
     const deadline = Date.now() + 15_000;
@@ -162,8 +155,8 @@ describe("assembled app: a refused bulk action of the Annotations view", functio
     const messages = await errorToasts(shown);
     assert.equal(messages.length, 1, "the window shows the refusal one time");
     assert.ok(
-      messages[0].includes(refusedSidecars[0]),
-      `the message names the file that cannot be read: ${messages[0]}`,
+      messages[0].includes("database is locked"),
+      `the message gives the cause: ${messages[0]}`,
     );
   });
 });

@@ -58,38 +58,37 @@
     </div>
 
     <!--
-      A file of collaboration state whose document has no file belongs to no
-      document of the workspace. It is named here until the author moves it
-      aside.
+      Stored state of a path where no file is belongs to no document of the
+      workspace. It is named here until the author sets it aside.
     -->
     <div
-      v-for="entry in collaborationStore.ownerlessFiles"
-      v-bind:key="entry.file"
-      class="annotation-notice annotation-ownerless-file"
-      v-bind:data-ownerless-file="entry.file"
+      v-for="documentPath in collaborationStore.ownerlessState"
+      v-bind:key="documentPath"
+      class="annotation-notice annotation-ownerless-state"
+      v-bind:data-ownerless-state="documentPath"
     >
       <p class="annotation-notice-reason">
         {{
           trans(
             'The annotations and the review of %s belong to no document: no file is at that path.',
-            pathBasename(entry.documentPath),
+            pathBasename(documentPath),
           )
         }}
       </p>
-      <p class="annotation-notice-cause annotation-muted">{{ entry.documentPath }}</p>
+      <p class="annotation-notice-cause annotation-muted">{{ documentPath }}</p>
       <div class="annotation-frozen-actions">
         <button
           type="button"
           class="annotation-button annotation-ownerless-set-aside"
-          v-bind:title="trans('Rename the file, so that a new document at that path starts without this state. The file is kept.')"
-          v-bind:disabled="settingAside.has(entry.file)"
-          v-on:click="setAside(entry.file)"
-        >{{ trans('Move the file aside') }}</button>
+          v-bind:title="trans('A new document at that path then starts without this state. The state is kept in the application data.')"
+          v-bind:disabled="settingAside.has(documentPath)"
+          v-on:click="setAsideState(documentPath)"
+        >{{ trans('Set the state aside') }}</button>
       </div>
     </div>
 
     <p
-      v-if="groups.length === 0 && loadFailure === undefined && collaborationStore.unreadableFiles.length === 0 && collaborationStore.ownerlessFiles.length === 0"
+      v-if="groups.length === 0 && loadFailure === undefined && collaborationStore.unreadableFiles.length === 0 && collaborationStore.ownerlessState.length === 0"
       class="annotation-workspace-empty annotation-muted"
     >
       {{ trans('No pending annotations or proposed changes in this workspace.') }}
@@ -529,6 +528,20 @@ async function setAside(file: string): Promise<void> {
         showToast(trans("Could not move the file aside: %s", err.message), "error", 12000),
     )
     .finally(() => settingAside.delete(file));
+}
+
+/** Takes the stored state away from a path where no document is. */
+async function setAsideState(documentPath: string): Promise<void> {
+  if (settingAside.has(documentPath)) {
+    return;
+  }
+  settingAside.add(documentPath);
+  await collaborationStore
+    .setAsideCollaborationState(documentPath)
+    .catch((err: Error) =>
+      showToast(trans("Could not set the state aside: %s", err.message), "error", 12000),
+    )
+    .finally(() => settingAside.delete(documentPath));
 }
 
 /** Shows which documents an Accept all could not accept, and why. */

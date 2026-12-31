@@ -32,6 +32,7 @@ import { tmpdir } from "os";
 import path from "path";
 import type DocumentManager from "source/app/service-providers/documents";
 import { SAVE_REFUSED_CHANNEL, type SaveRefusedBroadcast } from "source/types/common/documents";
+import { allowWrites, refuseWrites } from "./database-lock";
 import {
   bootDocumentManager,
   emitWatchdogEvent,
@@ -46,11 +47,11 @@ import {
   userData,
 } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
+import { removeStoredState, STATE_DATABASE } from "./stored-collaboration-state";
 
 const SOURCE = "An even unimodular lattice has a rank that 8 divides.\n";
 const ANNOTATED = "even unimodular";
 const REVISED = SOURCE.replace("rank", "signature");
-const SIDECARS = path.join(userData, "review-sidecars");
 const DRAFT = "Draft: ";
 // The second button of each close prompt: discard the unsaved text.
 const DISCARD = 1;
@@ -72,8 +73,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
     writeFileSync(filePath, SOURCE, "utf-8");
     mkdirSync(path.join(userData, "logs"), { recursive: true });
     await rm(path.join(userData, "documents.yaml"), { force: true });
-    await rm(SIDECARS, { recursive: true, force: true });
-    mkdirSync(SIDECARS);
+    removeStoredState();
     appListeners.delete("before-quit");
     appQuitRequests.length = 0;
     messageBoxes.shown.length = 0;
@@ -86,7 +86,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
   });
 
   afterEach(async function () {
-    chmodSync(SIDECARS, 0o700);
+    allowWrites(STATE_DATABASE);
     window.close();
     for (const mainWindow of mainWindows) {
       mainWindow.close();
@@ -212,7 +212,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
   it("closes a document in a pane without the state that it could not write", async function () {
     const { id, annotation } = await openAndAnnotate();
 
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     assert.equal(
       await provider.closeFile(windowId, pane(), filePath),
       false,
@@ -226,7 +226,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
     assert.deepEqual(annotationsInMemory(id), [], "its state is not in memory");
     assert.deepEqual(refusedCloses(), [id], "the repeated close is not refused again");
 
-    chmodSync(SIDECARS, 0o700);
+    allowWrites(STATE_DATABASE);
     await provider.getDocument(filePath);
     assert.deepEqual(
       annotationsInMemory(id),
@@ -251,7 +251,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
     );
     assert.ok(submitted.ok, "the proposal opens a review");
 
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     assert.equal(requestQuit(), true);
     await untilRefused();
     assert.deepEqual(refusedCloses(), [id], "the refused quit names the document to the window");
@@ -264,7 +264,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
     assert.deepEqual(provider.loadedDocuments, []);
     assert.equal(readFileSync(filePath, "utf-8"), SOURCE, "the proposal is not on disk");
 
-    chmodSync(SIDECARS, 0o700);
+    allowWrites(STATE_DATABASE);
     const sidecars = await provider.annotationQueries.listCollaborationSidecars();
     assert.deepEqual(
       sidecars.map((sidecar) => [sidecar.documentPath, sidecar.review?.reviewId]),
@@ -275,9 +275,9 @@ describe("Documents-provider close that cannot write the collaboration state", f
 
   it("does nothing for a document whose close went through after the refusal", async function () {
     const { id, annotation } = await openAndAnnotate();
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     assert.equal(await provider.closeFile(windowId, pane(), filePath), false);
-    chmodSync(SIDECARS, 0o700);
+    allowWrites(STATE_DATABASE);
     assert.equal(await provider.closeFile(windowId, pane(), filePath), true, "the retry closes");
     await provider.getDocument(filePath);
     assert.equal(await provider.openFile(windowId, pane(), filePath), true);
@@ -302,7 +302,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
       repeated.push(second);
     };
 
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     assert.equal(await provider.closeWindow(second, closeAgain), false, "the window must stay");
     assert.deepEqual(provider.windowKeys(), [windowId, second], "the provider keeps the window");
     assert.deepEqual(refusedCloses(), [id], "the refusal names the document to the window");
@@ -320,7 +320,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
     const { second, ofFirst, ofSecond } = twoMainWindows();
     await openAndAnnotate(second);
 
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     assert.equal(await provider.closeWindow(second, async () => {}), false, "the window stays");
     assert.equal(refusalsIn(ofSecond), 1, "the window of the close names the cause");
     assert.equal(refusalsIn(ofFirst), 0, "the other window shows no message");
@@ -330,7 +330,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
     const { second, ofFirst, ofSecond } = twoMainWindows();
     await openAndAnnotate(second);
 
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     assert.equal(await provider.closeFileEverywhere(filePath), false, "the document stays");
     assert.equal(refusalsIn(ofSecond), 1, "the window that shows the document names the cause");
     assert.equal(refusalsIn(ofFirst), 0, "a window without the document shows no message");
@@ -367,7 +367,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
   it("keeps the tab of a document that it could not close in every pane", async function () {
     const { id, annotation } = await openAndAnnotate();
 
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     const closed = await provider.closeFileEverywhere(filePath);
     assert.equal(provider.getActiveFile(pane()), filePath, "the pane still shows the document");
     assert.equal(closed, false, "the close is refused");
@@ -382,7 +382,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
   it("keeps a document whose file another program removed, and names the cause", async function () {
     const { id, annotation } = await openAndAnnotate();
 
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     unlinkSync(filePath);
     emitWatchdogEvent("unlink", filePath);
     await untilRefused();
@@ -399,7 +399,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
     const { id, annotation } = await openAndAnnotate();
     const command = fileDeleteCommand(provider);
 
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     messageBoxes.answer = DELETE;
     const outcome = await command.run("file-delete", { path: filePath }).then(
       () => "deleted",
@@ -411,7 +411,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
     assert.equal(provider.getActiveFile(pane()), filePath, "the pane still shows the document");
     assert.deepEqual(annotationsInMemory(id), [annotation], "a refused close keeps the state");
 
-    chmodSync(SIDECARS, 0o700);
+    allowWrites(STATE_DATABASE);
     assert.equal(await command.run("file-delete", { path: filePath }), true, "the retry deletes");
     assert.equal(existsSync(filePath), false, "the file is gone");
     assert.deepEqual(provider.loadedDocuments, [], "the document is closed");
@@ -421,7 +421,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
     const { id, annotation } = await openAndAnnotate();
     await typeDraft();
 
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     messageBoxes.answer = DISCARD;
     assert.equal(
       await provider.closeFile(windowId, pane(), filePath),
@@ -442,7 +442,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
     assert.equal(provider.getActiveFile(pane()), undefined, "the pane shows no document");
     assert.equal(readFileSync(filePath, "utf-8"), SOURCE, "the discarded text is not on disk");
 
-    chmodSync(SIDECARS, 0o700);
+    allowWrites(STATE_DATABASE);
     await provider.getDocument(filePath);
     assert.equal(provider.readWorkingText(id), SOURCE, "the next load has the text of the file");
     assert.deepEqual(annotationsInMemory(id), [annotation], "and the sidecar as last written");
@@ -450,13 +450,13 @@ describe("Documents-provider close that cannot write the collaboration state", f
 
   it("keeps the sidecar of a document whose later text the author discards after the action of a refusal", async function () {
     const { id, annotation } = await openAndAnnotate();
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     assert.equal(
       await provider.closeFile(windowId, pane(), filePath),
       false,
       "the close is refused",
     );
-    chmodSync(SIDECARS, 0o700);
+    allowWrites(STATE_DATABASE);
     // The author goes on with the document, and takes the action of the
     // refusal afterwards: the close then asks about the unsaved text.
     await typeDraft();
@@ -478,7 +478,7 @@ describe("Documents-provider close that cannot write the collaboration state", f
     const { id } = await openAndAnnotate();
     await typeDraft();
 
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     messageBoxes.answer = DISCARD;
     assert.equal(requestQuit(), true);
     await untilRefused();

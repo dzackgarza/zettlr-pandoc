@@ -2,47 +2,39 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        Collaboration sidecar of no document specs
+ * Contains:        Collaboration state of no document specs
  * CVM-Role:        TESTING
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
  * Description:     The annotations and the review of a closed document are in
- *                  one file of the application data, keyed by the path of the
- *                  document. A delete of the document or of its folder in
- *                  the application moves that file aside: a new file at the
- *                  path does not get the state of the deleted one. The file
- *                  can outlive its document: another program removes the
- *                  document, or a move cannot write the file at the key of
- *                  the new path. This spec drives the real documents
- *                  provider: the workspace listing names each such file
- *                  with the path that it belongs to, the author can move
- *                  the file aside, and a file whose document is only left
- *                  out of the listing, or is outside every open workspace,
- *                  is not named (#210).
+ *                  the application data, keyed by the path of the document. A
+ *                  delete of the document or of its folder in the application
+ *                  sets that state aside: a new file at the path does not get
+ *                  the state of the deleted one. The state can outlive its
+ *                  document: another program removes the document, or a move
+ *                  cannot write the new path. This spec drives the real
+ *                  documents provider: the workspace listing names each
+ *                  document path whose state has no file, the author can set
+ *                  that state aside, and state whose document is only left
+ *                  out of the listing, or is outside every open workspace, is
+ *                  not named (#210).
  *
  * END HEADER
  */
 
 // The harness must load before provider modules, which import Electron.
 import "./headless-electron-harness.cjs";
+import { DatabaseSync } from "node:sqlite";
 import { strict as assert } from "assert";
 import { BrowserWindow } from "electron";
-import {
-  chmodSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "fs";
+import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import type DocumentManager from "source/app/service-providers/documents";
-import { collaborationSidecarFilePath } from "source/app/service-providers/documents/collaboration-sidecar-store";
 import type { WorkspaceCollaborationListing } from "source/types/common/document-collaboration";
+import { allowWrites, refuseWrites } from "./database-lock";
 import {
   bootDocumentManager,
   dirDeleteCommand,
@@ -50,13 +42,14 @@ import {
 } from "./documents-provider-seam";
 import { messageBoxes, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
+import { removeStoredState, STATE_DATABASE } from "./stored-collaboration-state";
 
 const SOURCE = "An even unimodular lattice has a rank that 8 divides.\n";
-const SIDECARS = path.join(userData, "review-sidecars");
+const INSTRUCTION = "State the signature.";
 // The first button of the delete prompt: delete the file.
 const DELETE = 0;
 
-describe("A collaboration sidecar whose document has no file", function () {
+describe("Collaboration state whose document has no file", function () {
   let root: string;
   let outside: string;
   let filePath: string;
@@ -71,8 +64,7 @@ describe("A collaboration sidecar whose document has no file", function () {
     writeFileSync(filePath, SOURCE, "utf-8");
     mkdirSync(path.join(userData, "logs"), { recursive: true });
     await rm(path.join(userData, "documents.yaml"), { force: true });
-    await rm(SIDECARS, { recursive: true, force: true });
-    mkdirSync(SIDECARS);
+    removeStoredState();
     messageBoxes.shown.length = 0;
     messageBoxes.answer = undefined;
 
@@ -83,7 +75,7 @@ describe("A collaboration sidecar whose document has no file", function () {
   });
 
   afterEach(async function () {
-    chmodSync(SIDECARS, 0o700);
+    allowWrites(STATE_DATABASE);
     window.close();
     await provider.shutdown();
     await rm(root, { recursive: true, force: true });
@@ -96,7 +88,7 @@ describe("A collaboration sidecar whose document has no file", function () {
     return leaves[0];
   }
 
-  /** Gives the document one annotation and closes it: its state is in a sidecar. */
+  /** Gives the document one annotation and closes it: its state is only in the database. */
   async function annotateAndClose(documentPath: string): Promise<void> {
     await provider.getDocument(documentPath);
     assert.equal(await provider.openFile(windowId, pane(), documentPath), true);
@@ -108,7 +100,7 @@ describe("A collaboration sidecar whose document has no file", function () {
       "owner",
       from,
       from + "rank".length,
-      "State the signature.",
+      INSTRUCTION,
       provider.annotationQueries.getAnnotations(id).generation,
     );
     if ("ok" in created) {
@@ -125,12 +117,9 @@ describe("A collaboration sidecar whose document has no file", function () {
     });
   }
 
-  /** The file and the document path of each sidecar that the listing names as of no document. */
-  async function sidecarsOfNoDocument(paths: string[]): Promise<Array<[string, string]>> {
-    return (await workspaceListing(paths)).ownerless.map((entry) => [
-      entry.file,
-      entry.documentPath,
-    ]);
+  /** Each document path that the listing names as state of no document. */
+  async function stateOfNoDocument(paths: string[]): Promise<string[]> {
+    return (await workspaceListing(paths)).ownerless;
   }
 
   /** The annotations that the document at `documentPath` has when the author opens it. */
@@ -142,14 +131,21 @@ describe("A collaboration sidecar whose document has no file", function () {
     return provider.annotationQueries.getAnnotations(id).items.map((item) => item.messages[0].text);
   }
 
-  /** The text of each file in the directory of the sidecars. */
-  function sidecarDirectoryBytes(): string[] {
-    return readdirSync(SIDECARS).map((name) => readFileSync(path.join(SIDECARS, name), "utf-8"));
+  /** The former path and the instruction of each annotation that was set aside. */
+  function annotationsSetAside(): Array<[string, string]> {
+    const database = new DatabaseSync(STATE_DATABASE, { readOnly: true });
+    const rows = database
+      .prepare(
+        `SELECT former_path, record FROM annotation JOIN document USING (document_key)
+         WHERE path IS NULL`,
+      )
+      .all() as unknown as Array<{ former_path: string; record: string }>;
+    database.close();
+    return rows.map((row) => [row.former_path, JSON.parse(row.record).messages[0].text]);
   }
 
   it("gives the state of a deleted document to no new file at its path", async function () {
     await annotateAndClose(filePath);
-    const bytes = readFileSync(collaborationSidecarFilePath(SIDECARS, filePath), "utf-8");
 
     messageBoxes.answer = DELETE;
     assert.equal(await fileDeleteCommand(provider).run("file-delete", { path: filePath }), true);
@@ -157,8 +153,8 @@ describe("A collaboration sidecar whose document has no file", function () {
     writeFileSync(filePath, SOURCE, "utf-8");
 
     assert.deepEqual(await annotationsWhenOpened(filePath), [], "the new note has no annotation");
-    assert.deepEqual(sidecarDirectoryBytes(), [bytes], "the bytes of the state are kept");
-    assert.deepEqual(await sidecarsOfNoDocument([]), [], "no state waits for a document");
+    assert.deepEqual(annotationsSetAside(), [[filePath, INSTRUCTION]], "the state is kept");
+    assert.deepEqual(await stateOfNoDocument([]), [], "no state waits for a document");
   });
 
   it("gives the state of the documents of a deleted folder to no new file", async function () {
@@ -167,7 +163,6 @@ describe("A collaboration sidecar whose document has no file", function () {
     mkdirSync(folder);
     writeFileSync(notePath, SOURCE, "utf-8");
     await annotateAndClose(notePath);
-    const bytes = readFileSync(collaborationSidecarFilePath(SIDECARS, notePath), "utf-8");
 
     messageBoxes.answer = DELETE;
     assert.equal(await dirDeleteCommand(provider).run("dir-delete", { path: folder }), true);
@@ -175,61 +170,56 @@ describe("A collaboration sidecar whose document has no file", function () {
     writeFileSync(notePath, SOURCE, "utf-8");
 
     assert.deepEqual(await annotationsWhenOpened(notePath), [], "the new note has no annotation");
-    assert.deepEqual(sidecarDirectoryBytes(), [bytes], "the bytes of the state are kept");
+    assert.deepEqual(annotationsSetAside(), [[notePath, INSTRUCTION]], "the state is kept");
   });
 
-  it("names the sidecar of a document removed outside the application, and moves it aside when the author asks", async function () {
+  it("names a document removed outside the application, and sets its state aside when the author asks", async function () {
     await annotateAndClose(filePath);
-    const sidecarFile = collaborationSidecarFilePath(SIDECARS, filePath);
-    const bytes = readFileSync(sidecarFile, "utf-8");
 
     // A shell or another program removes the file.
     unlinkSync(filePath);
 
     // The workspace has no file now.
-    assert.deepEqual(await sidecarsOfNoDocument([]), [[sidecarFile, filePath]]);
+    assert.deepEqual(await stateOfNoDocument([]), [filePath]);
 
     await invokeMain("documents-provider", {
-      command: "set-aside-collaboration-sidecar",
-      payload: { file: sidecarFile },
+      command: "set-aside-collaboration-state",
+      payload: { documentPath: filePath },
     });
 
-    assert.deepEqual(await sidecarsOfNoDocument([]), [], "the listing names no file");
-    assert.deepEqual(sidecarDirectoryBytes(), [bytes], "the bytes of the file are kept");
+    assert.deepEqual(await stateOfNoDocument([]), [], "the listing names no document");
+    assert.deepEqual(annotationsSetAside(), [[filePath, INSTRUCTION]], "the state is kept");
     // A new document at the path does not get the state of the removed one.
     writeFileSync(filePath, SOURCE, "utf-8");
     assert.deepEqual(await annotationsWhenOpened(filePath), []);
   });
 
-  it("names the sidecar that a move of its document could not carry", async function () {
+  it("names the old path of a document whose move could not carry the state", async function () {
     await annotateAndClose(filePath);
-    const sidecarFile = collaborationSidecarFilePath(SIDECARS, filePath);
     const movedPath = path.join(root, "lattices.md");
 
-    // The directory of the sidecars takes no new file: the state cannot go
-    // to the key of the new path.
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
     renameSync(filePath, movedPath);
     await assert.rejects(provider.hasMovedFile(filePath, movedPath));
-    chmodSync(SIDECARS, 0o700);
+    allowWrites(STATE_DATABASE);
 
     const listing = await workspaceListing([movedPath]);
     assert.deepEqual(
-      listing.ownerless.map((entry) => [entry.file, entry.documentPath]),
-      [[sidecarFile, filePath]],
-      "the state is still at the key of the old path, where no file is",
+      listing.ownerless,
+      [filePath],
+      "the state is still of the old path, where no file is",
     );
     assert.deepEqual(listing.sessions, [], "the moved document has no state");
   });
 
-  it("does not name the sidecar of a document that has its file", async function () {
+  it("does not name the state of a document that has its file", async function () {
     await annotateAndClose(filePath);
 
     // The window leaves the document out of its paths: a file filter hides it.
-    assert.deepEqual(await sidecarsOfNoDocument([]), []);
+    assert.deepEqual(await stateOfNoDocument([]), []);
   });
 
-  it("does not name the sidecar of a document outside the open workspaces", async function () {
+  it("does not name the state of a document outside the open workspaces", async function () {
     // A file on a volume that is not mounted has no file at its path, and it
     // is not a deleted document.
     const outsidePath = path.join(outside, "note.md");
@@ -237,6 +227,6 @@ describe("A collaboration sidecar whose document has no file", function () {
     await annotateAndClose(outsidePath);
     await rm(outside, { recursive: true, force: true });
 
-    assert.deepEqual(await sidecarsOfNoDocument([filePath]), []);
+    assert.deepEqual(await stateOfNoDocument([filePath]), []);
   });
 });

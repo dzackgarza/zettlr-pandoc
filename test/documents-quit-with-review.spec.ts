@@ -48,6 +48,7 @@ import {
   userData,
 } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
+import { removeStoredState } from "./stored-collaboration-state";
 
 const REVIEWED_SOURCE = "A lattice is a free abelian group with a bilinear form.\n";
 const REVIEWED_TARGET = REVIEWED_SOURCE.replace("bilinear", "symmetric bilinear");
@@ -55,7 +56,6 @@ const AUTHOR_PREFIX = "Definition. ";
 const DRAFT_SOURCE = "The author is typing here.\n";
 const CHANGED_ON_DISK = `${REVIEWED_SOURCE}Another program wrote this line.\n`;
 const DRAFT_EDIT = "Draft: ";
-const SIDECARS = path.join(userData, "review-sidecars");
 // The quit dialog's buttons: Save, Discard, Cancel.
 const SAVE = 0;
 const DISCARD = 1;
@@ -183,7 +183,7 @@ describe("Documents-provider quit with an open review", function () {
     writeFileSync(draftPath, DRAFT_SOURCE, "utf-8");
     mkdirSync(path.join(userData, "logs"), { recursive: true });
     await rm(path.join(userData, "documents.yaml"), { force: true });
-    await rm(SIDECARS, { recursive: true, force: true });
+    removeStoredState();
     appListeners.delete("before-quit");
     appQuitRequests.length = 0;
     messageBoxes.shown.length = 0;

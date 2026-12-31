@@ -17,7 +17,7 @@
   document of the Agent API are named with each symbolic link resolved
   (`canonicalPath`, `app/util/real-path.ts`). The FSAL lists no symbolic
   link, so its paths are real too. A file that two names reach is one
-  document with one sidecar: an annotation or a review made under one name
+  document with one stored state: an annotation or a review made under one name
   is there under the other (#57). Code that takes a path from outside (a
   dialog, the command line, IPC from a window, an HTTP request) resolves it
   through one of these entries; it does not key a document by the path as

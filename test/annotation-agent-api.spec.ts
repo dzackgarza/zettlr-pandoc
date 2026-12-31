@@ -45,13 +45,13 @@ import {
 import AgentHTTPProvider from "source/app/service-providers/agent-api/http-server";
 import DocumentLintProvider from "source/app/service-providers/document-lint";
 import DocumentManager from "source/app/service-providers/documents";
-import { collaborationSidecarFilePath } from "source/app/service-providers/documents/collaboration-sidecar-store";
 import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
 import LogProvider from "source/app/service-providers/log";
 import { SearchProvider } from "source/app/service-providers/search";
 import { assertDeclaredResponse, parseAs } from "./agent-api-contract";
 import { userData } from "./headless-electron-harness.cjs";
+import { removeStoredState, writeUnreadableStateFile } from "./stored-collaboration-state";
 
 /** The token that the provider of this spec is started with. */
 const API_TOKEN = randomUUID();
@@ -290,23 +290,14 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     });
   }
 
-  /** The sidecar files that a case made unreadable; afterEach removes them. */
-  let unreadableSidecars: string[] = [];
-
   /**
-   * Gives the document one annotation and closes it, then writes its sidecar
-   * as a later version of the application writes it: this version has no
-   * reader for that schema. Answers the document id.
+   * Opens and closes a document whose state is in a file that this version
+   * cannot read. Answers the document id.
    */
-  async function closeWithUnreadableSidecar(filePath: string, content: string): Promise<string> {
+  async function closedWithUnreadableState(filePath: string, content: string): Promise<string> {
+    writeUnreadableStateFile(filePath);
     const documentId = await openFile(filePath, content);
-    const created = await provider.createAnnotation(documentId, "owner", 0, 4, "Later.", 0);
-    assert.ok("annotationId" in created);
     await provider.closeFileEverywhere(filePath);
-    const file = collaborationSidecarFilePath(path.join(userData, "review-sidecars"), filePath);
-    const written: { version: number } = JSON.parse(readFileSync(file, "utf8"));
-    writeFileSync(file, JSON.stringify({ ...written, version: written.version + 1 }), "utf8");
-    unreadableSidecars.push(file);
     return documentId;
   }
 
@@ -314,7 +305,7 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     scratch = mkdtempSync(path.join(os.tmpdir(), "zettlr-annotation-api-"));
     mkdirSync(path.join(scratch, ".pandoc", "styles"), { recursive: true });
     writeFileSync(path.join(scratch, ".pandoc", "styles", "shortcuts.json"), "{}");
-    unreadableSidecars = [];
+    removeStoredState();
     openWorkspaces = [scratch];
 
     provider = await createProvider();
@@ -360,9 +351,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
   afterEach(async function () {
     await httpProvider.shutdown();
     await provider.shutdown();
-    for (const file of unreadableSidecars) {
-      rmSync(file, { force: true });
-    }
     rmSync(scratch, { recursive: true, force: true });
   });
 
@@ -467,7 +455,7 @@ describe("Annotation Agent API (/v1/annotations)", function () {
   });
 
   it("answers an annotation of an open document while the sidecar of another document cannot be read", async function () {
-    await closeWithUnreadableSidecar(
+    await closedWithUnreadableState(
       path.join(scratch, "later.md"),
       "Written by a later version.\n",
     );
@@ -493,8 +481,8 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     );
   });
 
-  it("refuses the annotation listing while a sidecar cannot be read", async function () {
-    await closeWithUnreadableSidecar(
+  it("refuses the annotation listing while a state file cannot be read", async function () {
+    await closedWithUnreadableState(
       path.join(scratch, "later.md"),
       "Written by a later version.\n",
     );
@@ -509,8 +497,8 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     );
   });
 
-  it("refuses the text of a closed document whose sidecar cannot be read", async function () {
-    const documentId = await closeWithUnreadableSidecar(
+  it("refuses the text of a closed document whose state cannot be read", async function () {
+    const documentId = await closedWithUnreadableState(
       path.join(scratch, "later.md"),
       "Written by a later version.\n",
     );

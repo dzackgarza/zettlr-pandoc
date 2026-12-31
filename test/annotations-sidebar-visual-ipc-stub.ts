@@ -15,7 +15,6 @@
 
 import type {
   DocumentCollaborationSession,
-  OwnerlessCollaborationFile,
   UnreadableCollaborationFile,
 } from "@dts/common/document-collaboration";
 import type { LeafNodeJSON } from "@dts/common/documents";
@@ -35,7 +34,7 @@ export interface RecordedRequest {
 
 let sceneSession: DocumentCollaborationSession | undefined;
 let sceneUnreadableFiles: UnreadableCollaborationFile[] = [];
-let sceneOwnerlessFiles: OwnerlessCollaborationFile[] = [];
+let sceneOwnerlessState: string[] = [];
 const recorded: RecordedRequest[] = [];
 
 // The capture page carries a window_id search param (see
@@ -58,15 +57,19 @@ documentCollaborationIpcDouble.setInvokeResponder(async (message) => {
       return {
         sessions: sceneSession === undefined ? [] : [sceneSession],
         unreadable: sceneUnreadableFiles,
-        ownerless: sceneOwnerlessFiles,
+        ownerless: sceneOwnerlessState,
         unsaved: [],
       };
-    case "set-aside-collaboration-sidecar": {
+    case "set-aside-collaboration-file": {
       // The provider renames the file: it is in no later listing.
       const { file } = message.payload as { file: string };
       sceneUnreadableFiles = sceneUnreadableFiles.filter((entry) => entry.file !== file);
-      sceneOwnerlessFiles = sceneOwnerlessFiles.filter((entry) => entry.file !== file);
       return `${file}.set-aside-${Date.now()}`;
+    }
+    case "set-aside-collaboration-state": {
+      const { documentPath } = message.payload as { documentPath: string };
+      sceneOwnerlessState = sceneOwnerlessState.filter((entry) => entry !== documentPath);
+      return undefined;
     }
     case "get-file-modification-status":
       return [];
@@ -96,9 +99,9 @@ export function setAnnotationsSceneUnreadableFiles(files: UnreadableCollaboratio
   sceneUnreadableFiles = files;
 }
 
-/** The files of collaboration state that the provider reports as of no document. */
-export function setAnnotationsSceneOwnerlessFiles(files: OwnerlessCollaborationFile[]): void {
-  sceneOwnerlessFiles = files;
+/** The document paths whose state has no file, as the provider reports them. */
+export function setAnnotationsSceneOwnerlessState(documentPaths: string[]): void {
+  sceneOwnerlessState = documentPaths;
 }
 
 /** Every request the page raised, in order. */

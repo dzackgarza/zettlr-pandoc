@@ -28,12 +28,10 @@
  * END HEADER
  */
 
-import { Text } from "@codemirror/state";
 import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { createPatch } from "diff";
-import { chmodSync } from "fs";
 import {
   type AnnotationMutationPlan,
   type AnnotationTransitionError,
@@ -52,11 +50,13 @@ import type {
   CollaborationApplicationService,
 } from "source/app/service-providers/documents/document-collaboration-application-service";
 import {
+  collaborationDatabase,
   committed,
   type Harness,
   harness as sharedHarness,
   reopened as sharedReopened,
 } from "./collaboration-test-authority";
+import { allowWrites, refuseWrites } from "./database-lock";
 
 const DOCUMENT_ID = "doc-annotated";
 const DOCUMENT_PATH = "/tmp/annotation-transactions-note.md";
@@ -887,7 +887,7 @@ describe("the annotation transaction boundary", function () {
     const beforeMemory = structuredClone(service.getAnnotations(DOCUMENT_ID));
     const beforeDisk = await service.readSidecar(DOCUMENT_PATH);
 
-    chmodSync(sidecarDirectory, 0o500);
+    refuseWrites(collaborationDatabase(sidecarDirectory));
     const failure = refused(
       await service.createAnnotation({
         documentId: DOCUMENT_ID,
@@ -898,7 +898,7 @@ describe("the annotation transaction boundary", function () {
         expectedAnnotationGeneration: 1,
       }),
     );
-    chmodSync(sidecarDirectory, 0o700);
+    allowWrites(collaborationDatabase(sidecarDirectory));
 
     assert.equal(failure.code, "PERSISTENCE_FAILED");
     assert.deepEqual(service.getAnnotations(DOCUMENT_ID), beforeMemory);
@@ -1010,12 +1010,7 @@ describe("the annotation transaction boundary", function () {
     const { service, authority } = harness();
     const annotation = await createOne(service);
     const edit = authority.ownerEdit({ from: 0, to: 0, insert: "Once upon a time. " });
-    await service.applyWorkingTextEdit(
-      DOCUMENT_ID,
-      Text.of(edit.nextText.split("\n")),
-      edit.changes,
-      edit.commit,
-    );
+    await service.applyWorkingTextEdit(DOCUMENT_ID, [edit.changes], edit.commit);
 
     const moved = service.getAnnotations(DOCUMENT_ID).items[0];
     assert.equal(moved.annotationId, annotation.annotationId);
@@ -1038,12 +1033,7 @@ describe("the annotation transaction boundary", function () {
     const { service, authority, sidecarDirectory } = harness();
     await createOne(service);
     const edit = authority.ownerEdit({ from: 0, to: 0, insert: "Once upon a time. " });
-    await service.applyWorkingTextEdit(
-      DOCUMENT_ID,
-      Text.of(edit.nextText.split("\n")),
-      edit.changes,
-      edit.commit,
-    );
+    await service.applyWorkingTextEdit(DOCUMENT_ID, [edit.changes], edit.commit);
 
     const savedSha256 = sha256Text(edit.nextText);
     const preparation = await service.prepareSave(DOCUMENT_ID, savedSha256);
@@ -1185,12 +1175,7 @@ describe("the annotation transaction boundary", function () {
     const { service, authority } = harness();
     const annotation = await createOne(service);
     const edit = authority.ownerEdit({ from: 0, to: 0, insert: "An unsaved thought. " });
-    await service.applyWorkingTextEdit(
-      DOCUMENT_ID,
-      Text.of(edit.nextText.split("\n")),
-      edit.changes,
-      edit.commit,
-    );
+    await service.applyWorkingTextEdit(DOCUMENT_ID, [edit.changes], edit.commit);
 
     await service.discardCollaboration(DOCUMENT_ID, DOCUMENT_PATH, BASELINE);
 

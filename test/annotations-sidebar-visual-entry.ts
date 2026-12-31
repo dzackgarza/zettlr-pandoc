@@ -59,7 +59,7 @@ import {
 } from "./annotations-sidebar-scene-fixture";
 import {
   recordedRequests,
-  setAnnotationsSceneOwnerlessFiles,
+  setAnnotationsSceneOwnerlessState,
   setAnnotationsSceneSession,
   setAnnotationsSceneUnreadableFiles,
 } from "./annotations-sidebar-visual-ipc-stub";
@@ -93,7 +93,7 @@ declare global {
     annotationsSceneClickSetAside: () => Promise<RaisedRequest | undefined>;
     /** Makes the provider report one file of collaboration state whose
      *  document has no file. */
-    annotationsSceneSetOwnerlessFile: (active: boolean) => Promise<void>;
+    annotationsSceneSetOwnerlessState: (active: boolean) => Promise<void>;
     /** Clicks "Move the file aside" of that file and reports the request. */
     annotationsSceneClickSetAsideOwnerless: () => Promise<RaisedRequest | undefined>;
     /** Swap the cached session for the one scenes 04 and 06 need: the base
@@ -165,7 +165,7 @@ declare global {
       /** The notices of files of collaboration state that cannot be read. */
       unreadableFileNotices: Array<{ file: string; reason: string; action: string }>;
       /** The notices of files of collaboration state whose document has no file. */
-      ownerlessFileNotices: Array<{ file: string; reason: string; path: string; action: string }>;
+      ownerlessStateNotices: Array<{ reason: string; path: string; action: string }>;
       /** The text of each toast on the page. */
       toasts: string[];
       globalAcceptAllPresent: boolean;
@@ -219,18 +219,16 @@ const frozenSession = {
   review: { ...reviewedSession.review!, frozenText: reviewedSession.workingText },
 };
 const orphanSession = buildSceneSessionWithOrphan();
-/** A sidecar of the user data directory, as the provider names it. */
+/** A state file of an earlier version in the user data directory, as the provider names it. */
 const SCENE_UNREADABLE_FILE = `/home/author/.config/Zettlr-Pandoc/review-sidecars/${"82c4c2e2483dfc75".repeat(4)}.json`;
 const sceneUnreadableFile = {
   file: SCENE_UNREADABLE_FILE,
   cause: `Collaboration sidecar ${SCENE_UNREADABLE_FILE} is not a valid collaboration sidecar: /version must be equal to constant`,
   documentPath: "/tmp/even-unimodular-lattices.md",
 };
-/** The sidecar of a document that the author deleted. */
-const sceneOwnerlessFile = {
-  file: `/home/author/.config/Zettlr-Pandoc/review-sidecars/${"5d0c7be19a44e3f2".repeat(4)}.json`,
-  documentPath: "/home/author/notes/lattice-theory/definite/root-systems-and-their-weyl-groups.md",
-};
+/** A document that the author deleted outside the application. */
+const SCENE_OWNERLESS_PATH =
+  "/home/author/notes/lattice-theory/definite/root-systems-and-their-weyl-groups.md";
 const m10CapturesSession = buildSceneSessionForM10Captures();
 setAnnotationsSceneSession(sceneSession);
 
@@ -696,8 +694,8 @@ async function mount(): Promise<void> {
     await settle();
   };
 
-  window.annotationsSceneSetOwnerlessFile = async (active) => {
-    setAnnotationsSceneOwnerlessFiles(active ? [sceneOwnerlessFile] : []);
+  window.annotationsSceneSetOwnerlessState = async (active) => {
+    setAnnotationsSceneOwnerlessState(active ? [SCENE_OWNERLESS_PATH] : []);
     await collaborationStore.refreshWorkspaceSessions([SCENE_DOCUMENT_PATH]);
     await settle();
   };
@@ -892,10 +890,9 @@ async function mount(): Promise<void> {
         reason: trimmedText(requireElement(element, ".annotation-notice-reason")),
         action: trimmedText(requireElement(element, "button")),
       })),
-      ownerlessFileNotices: [
-        ...panelHost.querySelectorAll<HTMLElement>(".annotation-ownerless-file"),
+      ownerlessStateNotices: [
+        ...panelHost.querySelectorAll<HTMLElement>(".annotation-ownerless-state"),
       ].map((element) => ({
-        file: requireAttribute(element, "data-ownerless-file"),
         reason: trimmedText(requireElement(element, ".annotation-notice-reason")),
         path: trimmedText(requireElement(element, ".annotation-notice-cause")),
         action: trimmedText(requireElement(element, "button")),

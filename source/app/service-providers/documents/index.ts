@@ -22,7 +22,7 @@ import PersistentDataContainer from "@common/modules/persistent-data-container";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
 import { countAll } from "@common/util/counter";
 import errorToString from "@common/util/error-to-string";
-import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
+import { hasErrnoCode } from "@common/util/is-errno-exception";
 import isFile from "@common/util/is-file";
 import serializeChangeSet, {
   deserializeUpdate,
@@ -40,7 +40,6 @@ import {
   type CollaborationFileUnreadableBroadcast,
   type CollaborationFileUnwritableBroadcast,
   type DocumentCollaborationSession,
-  type OwnerlessCollaborationFile,
   type UnreadableCollaborationFile,
   type WorkspaceCollaborationListing,
 } from "@dts/common/document-collaboration";
@@ -102,6 +101,7 @@ import { canonicalPath } from "source/app/util/real-path";
 import { throwFailures } from "source/app/util/run-each-step";
 import { type RefusalTarget, showRefusalInWindow } from "source/app/util/show-refusal-in-window";
 import { showStoreWriteFailure } from "source/app/util/show-store-write-failure";
+import { isSqliteError } from "source/app/util/sqlite-database";
 import {
   getDocumentTypeForExtension,
   hasImageExt,
@@ -111,7 +111,7 @@ import {
 import isDir from "source/common/util/is-dir";
 import { v4 as uuid4 } from "uuid";
 import { type AppServiceContainer } from "../../app-service-container";
-import { CollaborationSidecarUnreadableError } from "./collaboration-sidecar-store";
+import { CollaborationStateUnreadableError } from "./collaboration-store";
 import {
   type AgentEventPayload,
   type AnnotationFailure,
@@ -515,9 +515,15 @@ export type DocumentManagerIPCContract = {
     request: { payload: { paths: string[] } };
     response: WorkspaceCollaborationListing;
   };
-  "set-aside-collaboration-sidecar": {
+  /** Moves a file of collaboration state that cannot be read aside; answers where it is. */
+  "set-aside-collaboration-file": {
     request: { payload: { file: string } };
     response: string;
+  };
+  /** Takes the collaboration state away from a path where no document is. */
+  "set-aside-collaboration-state": {
+    request: { payload: { documentPath: string } };
+    response: undefined;
   };
   "move-file": {
     request: {
@@ -884,7 +890,8 @@ export default class DocumentManager
     this._remoteChangeErrorShownFor = [];
     this._reviewApplication = new CollaborationApplicationService({
       authority: this,
-      sidecarDirectory: path.join(app.getPath("userData"), "review-sidecars"),
+      databaseFile: path.join(app.getPath("userData"), "collaboration.sqlite"),
+      legacySidecarDirectory: path.join(app.getPath("userData"), "review-sidecars"),
       emit: (event, payload) => {
         this.emitAgentEvent(event, payload);
       },
@@ -1222,8 +1229,12 @@ export default class DocumentManager
       },
       "get-workspace-collaboration-sessions": async (_event, { payload }) =>
         await this._workspaceCollaborationSessions(payload.paths),
-      "set-aside-collaboration-sidecar": async (_event, { payload }) =>
-        await this._reviewApplication.setAsideCollaborationSidecar(payload.file),
+      "set-aside-collaboration-file": async (_event, { payload }) =>
+        await this._reviewApplication.setAsideUnreadableFile(payload.file),
+      "set-aside-collaboration-state": async (_event, { payload }) => {
+        await this._reviewApplication.setAsideDocuments([payload.documentPath]);
+        return undefined;
+      },
       "move-file": async (_event, { payload }) => {
         const { originWindow, originLeaf, targetWindow, targetLeaf, path } = payload;
         return await this.moveFile(originWindow, targetWindow, originLeaf, targetLeaf, path);
@@ -1746,6 +1757,7 @@ export default class DocumentManager
     // which will result in a crash report appearing on macOS.
     this._app.fsal.off("fsal-events", this._onFsalEvents);
     await this._watcher.shutdown();
+    this._reviewApplication.close();
     await this._config.shutdown();
   }
 
@@ -2138,7 +2150,7 @@ export default class DocumentManager
     // The candidate document: everything the updates produce, computed
     // without touching the authority's own state.
     let candidateText = doc.document;
-    let candidateChanges = ChangeSet.empty(doc.document.length);
+    const candidateChanges: ChangeSet[] = [];
     let updates: readonly Update[];
     try {
       updates = rebaseUpdates(
@@ -2147,7 +2159,7 @@ export default class DocumentManager
       );
       for (const { changes } of updates) {
         candidateText = changes.apply(candidateText);
-        candidateChanges = candidateChanges.compose(changes);
+        candidateChanges.push(changes);
       }
     } catch (err: unknown) {
       dialog.showErrorBox(
@@ -2212,13 +2224,12 @@ current contents from the editor somewhere else, and restart the application.`,
       }
     };
 
-    // The collaboration service commits the document. A document with a
-    // review or with annotations gets its sidecar first: the service maps
-    // the suggestions and the annotation anchors through the changes. A
-    // document with neither is committed at once.
-    await this._reviewApplication.applyWorkingTextEditLocked(
+    // The collaboration service commits the document. For a document with a
+    // review or with annotations it stores the changes first, and maps the
+    // suggestions and the annotation anchors through them. A document with
+    // neither is committed at once.
+    this._reviewApplication.applyWorkingTextEditLocked(
       documentId,
-      candidateText,
       candidateChanges,
       commitDocument,
     );
@@ -2808,7 +2819,7 @@ current contents from the editor somewhere else, and restart the application.`,
       return false;
     }
     if (documentId === undefined) {
-      await this._closeDocumentAt(filePath);
+      this._closeDocumentAt(filePath);
       return true;
     }
     // A rename can put another document at the path while the sidecar is
@@ -2818,15 +2829,18 @@ current contents from the editor somewhere else, and restart the application.`,
     // finished move closed this document already (#210).
     await this._reviewApplication.withDocumentLock(documentId, async () => {
       if (this.getDocumentId(filePath) === documentId) {
-        await this._closeDocumentAt(filePath);
+        this._closeDocumentAt(filePath);
       }
     });
     return true;
   }
 
-  /** Closes the tabs of a path and unloads its document. */
-  private async _closeDocumentAt(filePath: string): Promise<void> {
-    await this._closeTabsEverywhere(filePath);
+  /**
+   * Closes the tabs of a path and unloads its document, in one step: a move
+   * can put another document at the path between two steps.
+   */
+  private _closeDocumentAt(filePath: string): void {
+    this._closeTabsEverywhere(filePath);
     const document = this.documents.find((doc) => doc.filePath === filePath);
     if (document !== undefined) {
       this._unload(document);
@@ -2857,27 +2871,22 @@ current contents from the editor somewhere else, and restart the application.`,
    * Moves aside the collaboration state of each document at or inside
    * `deletedPath`, after the author deleted that path in the application. A
    * new file at the path of a deleted document does not get its annotations
-   * or its review; the bytes stay in the sidecar directory. A document that
-   * is loaded keeps its state. A sidecar that cannot be read is moved aside
-   * when it is the one of `deletedPath`; the name of the file of another
-   * document is a hash that names no path.
+   * or its review; the state stays in the collaboration database. A document
+   * that is loaded keeps its state. A file of state that cannot be read is
+   * moved aside when it is the one of `deletedPath`; the name of the file of
+   * another document is a hash that names no path.
    */
   public async setAsideStateOfDeleted(deletedPath: string): Promise<void> {
     const loaded = new Set(this.documents.map((document) => document.filePath));
-    const { sidecars, unreadable } = await this._reviewApplication.collaborationSidecarInventory();
-    const files = sidecars
-      .filter(
-        (sidecar) =>
-          isAtOrInsideRoot(sidecar.documentPath, deletedPath) && !loaded.has(sidecar.documentPath),
-      )
-      .map((sidecar) => this._reviewApplication.sidecarFileOf(sidecar.documentPath));
-    const ownFile = this._reviewApplication.sidecarFileOf(deletedPath);
+    const { unreadable } = await this._reviewApplication.collaborationInventory();
+    const ownFile = this._reviewApplication.legacySidecarFileOf(deletedPath);
     if (unreadable.some((entry) => entry.file === ownFile)) {
-      files.push(ownFile);
+      await this._reviewApplication.setAsideUnreadableFile(ownFile);
     }
-    for (const file of files) {
-      await this._reviewApplication.setAsideCollaborationSidecar(file);
-    }
+    const deleted = (await this._reviewApplication.documentsWithState()).filter(
+      (documentPath) => isAtOrInsideRoot(documentPath, deletedPath) && !loaded.has(documentPath),
+    );
+    await this._reviewApplication.setAsideDocuments(deleted);
   }
 
   /**
@@ -2948,29 +2957,24 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /** Closes the tab of a path in every pane, pinned or not. */
-  private async _closeTabsEverywhere(filePath: string): Promise<void> {
-    await this.forEachLeaf(async (tabMan, windowId, leafId) => {
-      if (tabMan.openFiles.map((x) => x.path).includes(filePath)) {
-        tabMan.setPinnedStatus(filePath, false);
-        const success = tabMan.closeFile(filePath);
+  private _closeTabsEverywhere(filePath: string): void {
+    for (const windowId in this._windows) {
+      for (const { id: leafId, tabMan } of this._windows[windowId].getAllLeafs()) {
+        if (tabMan.openFiles.some((x) => x.path === filePath)) {
+          tabMan.setPinnedStatus(filePath, false);
+          if (!tabMan.closeFile(filePath)) {
+            continue;
+          }
 
-        if (!success) {
-          return false;
-        }
+          this.broadcastEvent(DP_EVENTS.CLOSE_FILE, { windowId, leafId, filePath });
 
-        this.broadcastEvent(DP_EVENTS.CLOSE_FILE, {
-          windowId,
-          leafId,
-          filePath,
-        });
-
-        if (tabMan.openFiles.length === 0) {
-          this.closeLeaf(windowId, leafId);
+          if (tabMan.openFiles.length === 0) {
+            this.closeLeaf(windowId, leafId);
+          }
+          this.syncToConfig();
         }
       }
-
-      return true;
-    });
+    }
   }
 
   /**
@@ -3121,7 +3125,7 @@ current contents from the editor somewhere else, and restart the application.`,
    * memory go with no write. The move of the sidecar replaces its sidecar.
    */
   private async _dropReplacedDocument(filePath: string): Promise<void> {
-    await this._closeTabsEverywhere(filePath);
+    this._closeTabsEverywhere(filePath);
     const replacedId = this.getDocumentId(filePath);
     if (replacedId !== undefined) {
       await this._reviewApplication.withDocumentLock(replacedId, async () => {
@@ -3210,7 +3214,7 @@ current contents from the editor somewhere else, and restart the application.`,
   public async hasMovedDir(oldPath: string, newPath: string): Promise<void> {
     // Similar as hasMovedFile, but triggers the command for every affected
     // file: each loaded document, each path with an id and each tab below
-    // the folder, then each document that has only a sidecar.
+    // the folder, then each document that has only stored state.
     const known = new Set(
       [
         ...this.documents.map((doc) => doc.filePath),
@@ -3231,13 +3235,11 @@ current contents from the editor somewhere else, and restart the application.`,
       await move(filePath);
     }
 
-    // A file that cannot be read stays where it is. It stops no move. A
-    // document of the first loop whose sidecar stayed at the old path is
+    // A document of the first loop whose state stayed at the old path is
     // not moved a second time: that move would replace the document.
-    const { sidecars } = await this._reviewApplication.collaborationSidecarInventory();
-    for (const sidecar of sidecars) {
-      if (isInsideRoot(sidecar.documentPath, oldPath) && !known.has(sidecar.documentPath)) {
-        await move(sidecar.documentPath);
+    for (const documentPath of await this._reviewApplication.documentsWithState()) {
+      if (isInsideRoot(documentPath, oldPath) && !known.has(documentPath)) {
+        await move(documentPath);
       }
     }
 
@@ -4560,7 +4562,7 @@ current contents from the editor somewhere else, and restart the application.`,
         document.lastSavedVersion = document.currentVersion;
       }
       if (refused.textDiscarded) {
-        await this._closeTabsEverywhere(document.filePath);
+        this._closeTabsEverywhere(document.filePath);
       }
       if (this._pathsShownInPanes().has(document.filePath)) {
         this.broadcastCollaborationState(documentId);
@@ -4747,21 +4749,21 @@ current contents from the editor somewhere else, and restart the application.`,
     } catch (err) {
       // The document itself is fine — open it; the sidecar stays on disk as
       // it is and keeps failing loudly until it is dealt with.
-      if (err instanceof CollaborationSidecarUnreadableError) {
+      if (err instanceof CollaborationStateUnreadableError) {
         this._surfaceReviewSidecarError(doc.documentId, "read", err);
         // The window says so and offers to move the file aside.
         const payload: CollaborationFileUnreadableBroadcast = {
           filePath: doc.filePath,
-          file: this._reviewApplication.sidecarFileOf(doc.filePath),
+          file: err.files[0].file,
           cause: err.message,
         };
         this._tellAbout(doc.filePath, undefined, COLLABORATION_FILE_UNREADABLE_CHANNEL, payload);
         return;
       }
-      if (!isErrnoException(err)) {
+      if (!isSqliteError(err)) {
         throw err;
       }
-      // The file was read; the attach to the text of the file could not
+      // The state was read; the attach to the text of the file could not
       // write it. Nothing of it is in memory, and the next load attaches it
       // again. A move aside is a write too, so the window offers none.
       this._surfaceReviewSidecarError(doc.documentId, "write", err);
@@ -5150,7 +5152,7 @@ current contents from the editor somewhere else, and restart the application.`,
    * it prepares every ChangeSet before mutating any document, records one
    * serialized authority update per touched document, then broadcasts the
    * updates for every renderer pane to pull. The review and the annotations
-   * of a document follow the edit, and its sidecar holds the edited text.
+   * of a document follow the edit, and their stored state holds it.
    *
    * Resolving the returned promise is the application acknowledgement used
    * by ReferenceProvider. No rename success or undo record may be exposed
@@ -5201,8 +5203,8 @@ current contents from the editor somewhere else, and restart the application.`,
     }
 
     // Each document changes as it does for an update of an editor: under its
-    // lock and through the collaboration service, which writes the sidecar
-    // of a document with a review or annotations before the buffer changes.
+    // lock and through the collaboration service, which stores the change of
+    // a document with a review or annotations before the buffer changes.
     // A document that fails leaves the earlier ones changed and rejects; the
     // workspace-edit transaction then restores them.
     for (const { document, filePath, source, changes } of prepared) {
@@ -5213,28 +5215,23 @@ current contents from the editor somewhere else, and restart the application.`,
           `[DocumentManager] ${filePath} changed during the workspace edit`,
         );
         const nextText = changes.apply(source);
-        await this._reviewApplication.applyWorkingTextEditLocked(
-          documentId,
-          nextText,
-          changes,
-          () => {
-            document.document = nextText;
-            document.currentVersion += 1;
-            document.updates.push({
-              changes: serializeChangeSet(changes),
-              clientID: "reference-rename",
-            });
-            while (document.updates.length > MAX_VERSION_HISTORY) {
-              document.updates.shift();
-              document.minimumVersion += 1;
-            }
-            this.broadcastEvent(DP_EVENTS.CHANGE_FILE_STATUS, {
-              filePath,
-              status: "modification",
-            });
-            this._app.references.reportAuthorityBuffer(filePath);
-          },
-        );
+        this._reviewApplication.applyWorkingTextEditLocked(documentId, [changes], () => {
+          document.document = nextText;
+          document.currentVersion += 1;
+          document.updates.push({
+            changes: serializeChangeSet(changes),
+            clientID: "reference-rename",
+          });
+          while (document.updates.length > MAX_VERSION_HISTORY) {
+            document.updates.shift();
+            document.minimumVersion += 1;
+          }
+          this.broadcastEvent(DP_EVENTS.CHANGE_FILE_STATUS, {
+            filePath,
+            status: "modification",
+          });
+          this._app.references.reportAuthorityBuffer(filePath);
+        });
       });
     }
 
@@ -5279,7 +5276,7 @@ current contents from the editor somewhere else, and restart the application.`,
    *
    * A sidecar outside `paths` is the state of a document that the window
    * does not list. The listing names it when its document has no file
-   * (_sidecarsOfNoDocument).
+   * (_stateOfNoDocument).
    */
   private async _workspaceCollaborationSessions(
     paths: readonly string[],
@@ -5304,7 +5301,8 @@ current contents from the editor somewhere else, and restart the application.`,
 
     // Enumerate the small set of sidecars once, then intersect it with the
     // workspace. This avoids one failed filesystem lookup per ordinary file.
-    const { sidecars, unreadable } = await this._reviewApplication.collaborationSidecarInventory();
+    const { records: sidecars, unreadable } =
+      await this._reviewApplication.collaborationInventory();
     const unlisted: string[] = [];
     const unsaved: string[] = [];
     for (const sidecar of sidecars) {
@@ -5334,13 +5332,13 @@ current contents from the editor somewhere else, and restart the application.`,
     return {
       sessions,
       unreadable: this._documentsOfUnreadableFiles(unreadable, wanted),
-      ownerless: await this._sidecarsOfNoDocument(unlisted),
+      ownerless: await this._stateOfNoDocument(unlisted),
       unsaved,
     };
   }
 
   /**
-   * Of the given document paths, each of which has a sidecar, the ones
+   * Of the given document paths, each of which has stored state, the ones
    * where the application reaches no file: the author deleted the document,
    * or a move of the document could not carry the state to its new path.
    *
@@ -5349,13 +5347,11 @@ current contents from the editor somewhere else, and restart the application.`,
    * and the application knows nothing of a file outside every workspace. A
    * document that is loaded keeps its state for as long as it is loaded.
    */
-  private async _sidecarsOfNoDocument(
-    documentPaths: readonly string[],
-  ): Promise<OwnerlessCollaborationFile[]> {
+  private async _stateOfNoDocument(documentPaths: readonly string[]): Promise<string[]> {
     const { openWorkspaces } = this._app.config.get().app;
     const loaded = new Set(this.documents.map((document) => document.filePath));
     const rootIsThere = new Map<string, boolean>();
-    const ownerless: OwnerlessCollaborationFile[] = [];
+    const ownerless: string[] = [];
     for (const documentPath of documentPaths) {
       const root = innermostRoot(documentPath, openWorkspaces);
       if (root === undefined || loaded.has(documentPath)) {
@@ -5368,17 +5364,14 @@ current contents from the editor somewhere else, and restart the application.`,
         rootIsThere.get(root) === true &&
         !(await this._app.fsal.testAccess(documentPath, FSConstants.F_OK))
       ) {
-        ownerless.push({
-          file: this._reviewApplication.sidecarFileOf(documentPath),
-          documentPath,
-        });
+        ownerless.push(documentPath);
       }
     }
     return ownerless;
   }
 
   /**
-   * The name of a sidecar file is a hash of the path of its document, so the
+   * The name of a legacy file is a hash of the path of its document, so the
    * document of an unreadable file is known only among the given paths. The
    * hashes are computed only when a file is unreadable.
    */
@@ -5390,7 +5383,10 @@ current contents from the editor somewhere else, and restart the application.`,
       return [];
     }
     const documentOfFile = new Map(
-      [...paths].map((filePath) => [this._reviewApplication.sidecarFileOf(filePath), filePath]),
+      [...paths].map((filePath) => [
+        this._reviewApplication.legacySidecarFileOf(filePath),
+        filePath,
+      ]),
     );
     return unreadable.map((entry) => ({ ...entry, documentPath: documentOfFile.get(entry.file) }));
   }

@@ -587,7 +587,7 @@ await setLayout(WIDE);
 const setAsideRequest = await page.evaluate(() => window.annotationsSceneClickSetAside());
 assert.deepStrictEqual(
   setAsideRequest,
-  { channel: "set-aside-collaboration-sidecar", message: { file: SCENE_UNREADABLE_FILE } },
+  { channel: "set-aside-collaboration-file", message: { file: SCENE_UNREADABLE_FILE } },
   "set-aside: the click asks the provider to move exactly that file",
 );
 diag = await diagnostics();
@@ -603,45 +603,45 @@ await scene.capture("unreadable-review-file-dark");
 
 process.stderr.write("annotations-sidebar-visual-capture: unreadable review file verified\n");
 
-// A file of collaboration state whose document has no file: the panel names
-// the document and its path above the documents of the workspace, and offers
-// to move the file aside. The long path stays inside the panel.
-const OWNERLESS_BOXES = ["#annotations-panel", ".annotation-ownerless-file"];
-const OWNERLESS_FILE = `/home/author/.config/Zettlr-Pandoc/review-sidecars/${"5d0c7be19a44e3f2".repeat(4)}.json`;
+// Collaboration state whose document has no file: the panel names the
+// document and its path above the documents of the workspace, and offers to
+// set the state aside. The long path stays inside the panel.
+const OWNERLESS_BOXES = ["#annotations-panel", ".annotation-ownerless-state"];
+const OWNERLESS_PATH =
+  "/home/author/notes/lattice-theory/definite/root-systems-and-their-weyl-groups.md";
 await page.evaluate(() => window.annotationsSceneSetUnreadableFile(false));
 await openSceneDocument(false);
-await page.evaluate(() => window.annotationsSceneSetOwnerlessFile(true));
+await page.evaluate(() => window.annotationsSceneSetOwnerlessState(true));
 diag = await diagnostics();
 assert.deepStrictEqual(
-  diag.ownerlessFileNotices,
+  diag.ownerlessStateNotices,
   [
     {
-      file: OWNERLESS_FILE,
       reason:
         "The annotations and the review of root-systems-and-their-weyl-groups.md belong to no document: no file is at that path.",
-      path: "/home/author/notes/lattice-theory/definite/root-systems-and-their-weyl-groups.md",
-      action: "Move the file aside",
+      path: OWNERLESS_PATH,
+      action: "Set the state aside",
     },
   ],
   "ownerless: the panel names the document that has no file and offers the action",
 );
 assert.equal(diag.annotationRowCount, 2, "ownerless: the document of the workspace stays listed");
 assert.deepStrictEqual(await overflowing(OWNERLESS_BOXES), [], "ownerless: no overflow");
-await scene.capture("ownerless-review-file-light");
+await scene.capture("ownerless-review-state-light");
 await setLayout(NARROW);
 assert.deepStrictEqual(await overflowing(OWNERLESS_BOXES), [], "ownerless: no narrow overflow");
-await scene.capture("ownerless-review-file-narrow");
+await scene.capture("ownerless-review-state-narrow");
 await setLayout(WIDE);
 
 const ownerlessToasts = diag.toasts.length;
 const ownerlessRequest = await page.evaluate(() => window.annotationsSceneClickSetAsideOwnerless());
 assert.deepStrictEqual(
   ownerlessRequest,
-  { channel: "set-aside-collaboration-sidecar", message: { file: OWNERLESS_FILE } },
+  { channel: "set-aside-collaboration-state", message: { documentPath: OWNERLESS_PATH } },
   "ownerless: the click asks the provider to move exactly that file",
 );
 diag = await diagnostics();
-assert.deepStrictEqual(diag.ownerlessFileNotices, [], "ownerless: the notice goes away");
+assert.deepStrictEqual(diag.ownerlessStateNotices, [], "ownerless: the notice goes away");
 assert.equal(
   diag.toasts.length,
   ownerlessToasts + 1,
@@ -649,11 +649,11 @@ assert.equal(
 );
 
 await openSceneDocument(true);
-await page.evaluate(() => window.annotationsSceneSetOwnerlessFile(true));
+await page.evaluate(() => window.annotationsSceneSetOwnerlessState(true));
 assert.deepStrictEqual(await overflowing(OWNERLESS_BOXES), [], "ownerless: no dark overflow");
-await scene.capture("ownerless-review-file-dark");
+await scene.capture("ownerless-review-state-dark");
 
-process.stderr.write("annotations-sidebar-visual-capture: review file of no document verified\n");
+process.stderr.write("annotations-sidebar-visual-capture: review state of no document verified\n");
 
 console.log(
   JSON.stringify({

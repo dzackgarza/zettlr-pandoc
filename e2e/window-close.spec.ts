@@ -26,12 +26,14 @@
 
 import { strict as assert } from "node:assert";
 import type { ChildProcess } from "node:child_process";
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { createPatch } from "diff";
 import { type Browser, type Page } from "playwright";
+import { allowWrites, refuseWrites } from "../test/database-lock";
+import { collaborationDatabase } from "./support/collaboration-state";
 import {
   agentClient,
   assertCleanExit,
@@ -85,7 +87,7 @@ describe("assembled app: the close of a main window", function () {
   let firstPath = "";
   let draftPath = "";
   let reviewedPath = "";
-  let sidecarDirectory = "";
+  let database = "";
   let getOutput: () => string = () => "";
   const rendererEvents: string[] = [];
   const screenshots = new Map<string, Buffer>();
@@ -130,7 +132,7 @@ describe("assembled app: the close of a main window", function () {
     firstPath = fixture.documentPath;
     draftPath = path.join(path.dirname(firstPath), "draft.md");
     reviewedPath = path.join(path.dirname(firstPath), "genus.md");
-    sidecarDirectory = path.join(configDirectory, "review-sidecars");
+    database = collaborationDatabase(configDirectory);
     await writeFile(draftPath, DRAFT, "utf8");
     await writeFile(reviewedPath, REVIEWED, "utf8");
     const app = await attach(configDirectory, rendererEvents);
@@ -143,8 +145,7 @@ describe("assembled app: the close of a main window", function () {
   });
 
   after(async function () {
-    await mkdir(sidecarDirectory, { recursive: true });
-    await chmod(sidecarDirectory, 0o700);
+    allowWrites(database);
     screenshots.set("display-at-end.png", await captureWindow("root"));
     await shutdown(browser, appProcess);
     await preserveArtifacts(
@@ -213,9 +214,9 @@ describe("assembled app: the close of a main window", function () {
     });
     await second.locator(NOTE).waitFor({ state: "visible", timeout: 30_000 });
 
-    // The sidecar directory loses write permission: the real error of a
-    // disk that is read-only or full.
-    await chmod(sidecarDirectory, 0o500);
+    // Another connection holds the write lock: SQLite refuses each write of
+    // the application, as it does for a disk that is read-only or full.
+    refuseWrites(database);
     await requestWindowClose(second);
     const toast = second.locator(ERROR_TOAST);
     await toast.first().waitFor({ state: "visible", timeout: 30_000 });
@@ -248,10 +249,10 @@ describe("assembled app: the close of a main window", function () {
     );
     assert.deepEqual(await modifiedDocuments(first), [], "no loaded document holds the proposal");
 
-    // The sidecar is as the last write left it: the next open has the review.
-    // The quit of the run does not ask about a document with an undecided
-    // proposal, and writes its review to the sidecar.
-    await chmod(sidecarDirectory, 0o700);
+    // The stored state is as the last write left it: the next open has the
+    // review. The quit of the run does not ask about a document with an
+    // undecided proposal, and stores its review.
+    allowWrites(database);
     const [leaf] = await leafIds(first);
     await openInLeaf(first, leaf, reviewedPath);
     await first.locator(NOTE).waitFor({ state: "visible", timeout: 30_000 });

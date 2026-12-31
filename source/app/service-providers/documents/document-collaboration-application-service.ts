@@ -79,11 +79,7 @@ import {
   settleProposalActions,
 } from "./annotation-transitions";
 import type { CollaborationSidecarData } from "./collaboration-sidecar-schema";
-import {
-  type CollaborationSidecarInventory,
-  CollaborationSidecarStore,
-  collaborationSidecarFilePath,
-} from "./collaboration-sidecar-store";
+import { type CollaborationInventory, CollaborationStore } from "./collaboration-store";
 import {
   collaborationSidecar,
   normalizeText,
@@ -97,6 +93,7 @@ import {
 import {
   type AcceptAllChunksResponse,
   type AddReviewCommentResponse,
+  type AgentEventDraft,
   type ChunkCommentResponse,
   type ChunkDecision,
   type ChunkDecisionResponse,
@@ -116,11 +113,11 @@ import {
   prepareReapply,
   prepareRetraction,
   prepareReviewComment,
-  prepareWorkingTextEdit,
   RETURNED_REVIEW_COMMENT,
   type ReapplyReviewResponse,
   type RetractProposalResponse,
   type ReviewMutationPlan,
+  reviewAfterOwnerEdit,
 } from "./review-transitions";
 
 // ============================================================================
@@ -222,7 +219,10 @@ export interface ReviewMutationPrecondition {
 
 interface CollaborationApplicationDependencies {
   authority: CollaborationDocumentAuthority;
-  sidecarDirectory: string;
+  /** The collaboration database (collaboration-store.ts). */
+  databaseFile: string;
+  /** Where earlier versions kept a JSON file for each document. */
+  legacySidecarDirectory: string;
   emit: (event: AgentEventType, payload: AgentEventPayload) => void;
   warn: (message: string) => void;
 }
@@ -372,6 +372,13 @@ function holdsReview(sidecar: CollaborationSidecarData): sidecar is ReviewBearin
   return sidecar.review !== null;
 }
 
+/**
+ * How long after an edit of the author the backup runs: the delay with which
+ * Visual Studio Code backs up unsaved text
+ * (src/vs/workbench/services/workingCopy/common/workingCopyBackupTracker.ts).
+ */
+const BACKUP_DELAY_MS = 1000;
+
 export class CollaborationApplicationService {
   /**
    * One lock per document, shared by every writer: the agent's mutations, the
@@ -386,10 +393,36 @@ export class CollaborationApplicationService {
    * set replaces the entry here only after the sidecar holding it is on disk.
    */
   private readonly annotationStates = new Map<string, AnnotationDocumentState>();
-  private readonly sidecars: CollaborationSidecarStore;
+  private readonly store: CollaborationStore;
+  /**
+   * The scheduled backup of each document whose edits are stored behind its
+   * working text: see `applyWorkingTextEditLocked`.
+   */
+  private readonly backups = new Map<string, ReturnType<typeof setTimeout>>();
+  /**
+   * The documents whose state in memory is not the stored one: a move could
+   * not carry the rows to the new path. Their next edit stores the state
+   * whole.
+   */
+  private readonly unstored = new Set<string>();
 
   constructor(private readonly deps: CollaborationApplicationDependencies) {
-    this.sidecars = new CollaborationSidecarStore(deps.sidecarDirectory);
+    this.store = new CollaborationStore(deps.databaseFile, deps.legacySidecarDirectory);
+  }
+
+  /**
+   * Store the state of a document whole. The rows of its later edits are
+   * covered by it, so a scheduled backup has nothing left to do.
+   */
+  private writeState(documentId: string, record: CollaborationSidecarData): void {
+    this.store.write(record);
+    this.cancelBackup(documentId);
+    this.unstored.delete(documentId);
+  }
+
+  private cancelBackup(documentId: string): void {
+    clearTimeout(this.backups.get(documentId));
+    this.backups.delete(documentId);
   }
 
   /** Read projections and persistence are owned by this service. */
@@ -529,7 +562,7 @@ export class CollaborationApplicationService {
   }
 
   private async detachedReviewQueries(): Promise<DetachedReviewQuery[]> {
-    const sidecars = await this.sidecars.list();
+    const sidecars = this.store.list();
     return sidecars
       .filter(holdsReview)
       .filter((sidecar) => !this.deps.authority.isDocumentOpen(sidecar.documentPath))
@@ -547,7 +580,7 @@ export class CollaborationApplicationService {
     }
     // The review of an open document is active, so a sidecar of an open
     // document holds no review that a caller can ask for.
-    const sidecar = await this.sidecars.findReview(reviewId);
+    const sidecar = this.store.findReview(reviewId);
     if (
       sidecar === undefined ||
       !holdsReview(sidecar) ||
@@ -572,18 +605,17 @@ export class CollaborationApplicationService {
   }
 
   /**
-   * Commit an editor text update, its suggestion mapping, and its annotation
-   * mapping as one transaction. The callback updates the document authority
-   * only after the sidecar write succeeds.
+   * Commit edits of the author's text and the mapping of the suggestions and
+   * the annotations through them as one transaction. The callback updates
+   * the document authority only after the edits are stored.
    */
   public async applyWorkingTextEdit(
     documentId: string,
-    workingText: Text,
-    changes: ChangeSet,
+    edits: readonly ChangeSet[],
     commitDocument: () => void,
   ): Promise<void> {
     await this.withDocumentLock(documentId, async () => {
-      await this.applyWorkingTextEditLocked(documentId, workingText, changes, commitDocument);
+      this.applyWorkingTextEditLocked(documentId, edits, commitDocument);
     });
   }
 
@@ -591,68 +623,120 @@ export class CollaborationApplicationService {
    * The same operation for a caller that already holds this document lock.
    *
    * The owner's typing is the one mutation that reaches both halves at once,
-   * and it reaches them through the SAME change set, so the persisted
-   * anchors and the persisted working text are always the same moment of the
-   * document. A document with neither a review nor an annotation has nothing
-   * to map, and the edit is simply committed.
+   * and it reaches them through the SAME change sets, in memory and in the
+   * store. The store takes the change sets alone, so the cost follows the
+   * size of the edit. The working text and the anchors are stored whole
+   * later: by a backup that is scheduled after the edit and replaced by the
+   * next one, and by each save, close and decision on the review.
+   *
+   * A document with neither a review nor an annotation has nothing to map,
+   * and the edit is simply committed.
    */
-  public async applyWorkingTextEditLocked(
+  public applyWorkingTextEditLocked(
     documentId: string,
-    workingText: Text,
-    changes: ChangeSet,
+    edits: readonly ChangeSet[],
     commitDocument: () => void,
-  ): Promise<void> {
+  ): void {
     const review = this.reviews.getReview(documentId);
     const annotationState = this.annotationStates.get(documentId);
-    if (review === undefined && annotationState === undefined) {
+    if (review === undefined && !((annotationState?.annotations.items.length ?? 0) > 0)) {
       commitDocument();
       return;
     }
 
     // A review without its document is not a state to map anchors in.
-    if (this.deps.authority.readWorkingText(documentId) === undefined) {
+    const documentPath = this.deps.authority.resolveDocumentPath(documentId);
+    if (documentPath === undefined || !this.deps.authority.isDocumentOpen(documentPath)) {
       throw new Error(`Document ${documentId} has collaboration state but is not open`);
     }
 
-    const nextWorkingText = normalizeText(workingText.toString());
-    const reviewPlan =
-      review === undefined
-        ? undefined
-        : prepareWorkingTextEdit({ review, workingText: nextWorkingText, changes });
-    const annotationPlan =
-      annotationState === undefined
-        ? undefined
-        : prepareAnnotationMappingThroughOwnerEdit(annotationState.annotations, changes);
+    let nextReview = review;
+    let nextAnnotations = annotationState?.annotations;
+    const events: AgentEventDraft[] = [];
+    for (const changes of edits) {
+      nextReview = nextReview === undefined ? undefined : reviewAfterOwnerEdit(nextReview, changes);
+      const annotationPlan =
+        nextAnnotations === undefined
+          ? undefined
+          : prepareAnnotationMappingThroughOwnerEdit(nextAnnotations, changes);
+      if (annotationPlan !== undefined) {
+        nextAnnotations = annotationPlan.nextAnnotations;
+        events.push(...annotationPlan.events);
+      }
+    }
 
-    const documentPath = review?.documentPath ?? annotationState!.documentPath;
-    await this.sidecars.write(
-      this.sidecarFor(documentId, {
-        documentPath,
-        workingText: nextWorkingText,
-        review: reviewPlan === undefined ? review : reviewPlan.nextReview,
-        annotations: annotationPlan?.nextAnnotations,
-      }),
-    );
+    if (this.unstored.has(documentId)) {
+      this.writeState(documentId, this.currentRecord(documentId));
+    }
+    this.store.appendEdits(review?.documentPath ?? annotationState!.documentPath, edits);
 
     commitDocument();
-    if (reviewPlan !== undefined) {
-      this.reviews.replaceReview(documentId, reviewPlan.nextReview);
+    if (nextReview !== undefined && nextReview !== review) {
+      this.reviews.replaceReview(documentId, nextReview);
     }
-    if (annotationPlan !== undefined) {
-      this.commitAnnotations(documentId, {
-        ...annotationState!,
-        annotations: annotationPlan.nextAnnotations,
-      });
+    if (nextAnnotations !== undefined && nextAnnotations !== annotationState?.annotations) {
+      this.commitAnnotations(documentId, { ...annotationState!, annotations: nextAnnotations });
     }
-    for (const plan of [reviewPlan, annotationPlan]) {
-      if (plan === undefined) {
-        continue;
-      }
-      for (const draft of plan.events) {
-        this.deps.emit(draft.event, draft.payload);
-      }
+    for (const draft of events) {
+      this.deps.emit(draft.event, draft.payload);
     }
+    this.scheduleBackup(documentId);
     this.deps.authority.broadcastCollaborationState(documentId);
+  }
+
+  /** The state in memory of an open document, as `writeState` takes it. */
+  private currentRecord(documentId: string): CollaborationSidecarData {
+    const review = this.reviews.getReview(documentId);
+    const annotationState = this.annotationStates.get(documentId);
+    const workingText = this.deps.authority.readWorkingText(documentId);
+    if (workingText === undefined) {
+      throw new Error(`Document ${documentId} has collaboration state but is not open`);
+    }
+    return this.sidecarFor(documentId, {
+      documentPath: review?.documentPath ?? annotationState!.documentPath,
+      workingText,
+      review,
+    });
+  }
+
+  private scheduleBackup(documentId: string): void {
+    this.cancelBackup(documentId);
+    this.backups.set(
+      documentId,
+      setTimeout(() => {
+        void this.withDocumentLock(documentId, async () => {
+          this.backUp(documentId);
+        });
+      }, BACKUP_DELAY_MS),
+    );
+  }
+
+  /**
+   * Store the state of the document whole when edits are stored behind it.
+   * A failure loses nothing: the edits stay stored, and the next edit
+   * schedules the backup again.
+   */
+  private backUp(documentId: string): void {
+    if (!this.backups.has(documentId)) {
+      return;
+    }
+    try {
+      this.writeState(documentId, this.currentRecord(documentId));
+    } catch (error) {
+      this.cancelBackup(documentId);
+      this.deps.warn(
+        `[Collaboration] The backup of the review state of document ${documentId} failed: ` +
+          (error instanceof Error ? error.message : String(error)),
+      );
+    }
+  }
+
+  /** Runs each scheduled backup now and closes the database. For the end of the application. */
+  public close(): void {
+    for (const documentId of [...this.backups.keys()]) {
+      this.backUp(documentId);
+    }
+    this.store.close();
   }
 
   /**
@@ -671,7 +755,7 @@ export class CollaborationApplicationService {
       if (this.deps.authority.readWorkingText(documentId) !== undefined) {
         throw new Error(`Document ${documentPath} is loaded: its sidecar is not the stored state`);
       }
-      const sidecar = await this.sidecars.read(documentPath);
+      const sidecar = this.store.read(documentPath);
       if (sidecar === undefined) {
         return false;
       }
@@ -679,31 +763,23 @@ export class CollaborationApplicationService {
       if (changes.empty) {
         return false;
       }
-      const workingText = normalizeText(
-        changes.apply(Text.of(sidecar.workingText.split("\n"))).toString(),
-      );
+      const workingText = changes.apply(Text.of(sidecar.workingText.split("\n"))).toString();
       const review = sidecar.review === null ? undefined : reviewFromSidecar(documentId, sidecar);
-      const reviewPlan =
-        review === undefined ? undefined : prepareWorkingTextEdit({ review, workingText, changes });
       const annotationPlan = prepareAnnotationMappingThroughOwnerEdit(sidecar.annotations, changes);
-      await this.sidecars.write(
+      this.writeState(
+        documentId,
         collaborationSidecar({
           documentPath,
           workingText,
           diskFenceSha256: sidecar.diskFenceSha256,
-          review: reviewPlan === undefined ? review : reviewPlan.nextReview,
+          review: review === undefined ? undefined : reviewAfterOwnerEdit(review, changes),
           endedReview: undefined,
           annotations: annotationPlan?.nextAnnotations ?? sidecar.annotations,
           pendingSave: sidecar.pendingSave,
         }),
       );
-      for (const plan of [reviewPlan, annotationPlan]) {
-        if (plan === undefined) {
-          continue;
-        }
-        for (const draft of plan.events) {
-          this.deps.emit(draft.event, draft.payload);
-        }
+      for (const draft of annotationPlan?.events ?? []) {
+        this.deps.emit(draft.event, draft.payload);
       }
       return true;
     });
@@ -740,7 +816,8 @@ export class CollaborationApplicationService {
     const keepsAnnotations = (annotationState?.annotations.items.length ?? 0) > 0;
     const survivesSave = unresolvedChunks > 0 || keepsAnnotations;
     if (survivesSave) {
-      await this.sidecars.write(
+      this.writeState(
+        documentId,
         this.sidecarFor(documentId, {
           documentPath,
           workingText,
@@ -788,7 +865,8 @@ export class CollaborationApplicationService {
         ? undefined
         : { ...review, diskFenceSha256: savedSha256 };
 
-    await this.sidecars.write(
+    this.writeState(
+      preparation.documentId,
       this.sidecarFor(preparation.documentId, {
         documentPath: preparation.documentPath,
         workingText: preparation.workingText,
@@ -834,7 +912,8 @@ export class CollaborationApplicationService {
     if (workingText === undefined) {
       throw new Error(`Document ${documentId} has collaboration state but is not open`);
     }
-    await this.sidecars.write(
+    this.writeState(
+      documentId,
       this.sidecarFor(documentId, {
         documentPath,
         workingText,
@@ -872,7 +951,9 @@ export class CollaborationApplicationService {
     if (review !== undefined) {
       this.reviews.replaceReview(documentId, { ...review, documentPath: newPath });
     }
-    await this.sidecars.rename(oldPath, newPath);
+    this.unstored.add(documentId);
+    this.store.rename(oldPath, newPath);
+    this.unstored.delete(documentId);
   }
 
   /**
@@ -911,7 +992,7 @@ export class CollaborationApplicationService {
     if (review === undefined && !this.annotationStates.has(documentId)) {
       return;
     }
-    const persisted = review === undefined ? undefined : await this.sidecars.read(documentPath);
+    const persisted = review === undefined ? undefined : this.store.read(documentPath);
     const normalizedDisk = normalizeText(diskText);
     const preserveSavedReview =
       review !== undefined &&
@@ -929,47 +1010,35 @@ export class CollaborationApplicationService {
       // anchors then index the text that the buffer is about to hold. The
       // annotations are orphaned, as for each discard.
       const revert = this.deps.authority.prepareWorkingTextReplacement(documentId, normalizedDisk);
-      const reviewPlan =
-        revert.change === undefined
-          ? undefined
-          : prepareWorkingTextEdit({
-              review,
-              workingText: normalizedDisk,
-              changes: revert.change.changes,
-            });
+      const nextReview =
+        revert.change === undefined ? review : reviewAfterOwnerEdit(review, revert.change.changes);
       const annotationPlan = prepareAnnotationOrphaning(
         this.getAnnotations(documentId),
         "unmapped-document-change",
       );
-      if (reviewPlan === undefined && annotationPlan === undefined) {
+      if (revert.change === undefined && annotationPlan === undefined) {
         return;
       }
-      await this.sidecars.write(
+      this.writeState(
+        documentId,
         this.sidecarFor(documentId, {
           documentPath,
           workingText: normalizedDisk,
-          review: reviewPlan === undefined ? review : reviewPlan.nextReview,
+          review: nextReview,
           annotations: annotationPlan?.nextAnnotations,
           diskFenceSha256: persisted.diskFenceSha256,
           pendingSave: persisted.pendingSave,
         }),
       );
-      if (reviewPlan !== undefined) {
-        this.reviews.replaceReview(documentId, reviewPlan.nextReview);
-      }
+      this.reviews.replaceReview(documentId, nextReview);
       if (annotationPlan !== undefined) {
         this.commitAnnotations(documentId, {
           ...this.annotationStates.get(documentId)!,
           annotations: annotationPlan.nextAnnotations,
         });
       }
-      for (const plan of [reviewPlan, annotationPlan]) {
-        if (plan === undefined) {
-          continue;
-        }
-        for (const draft of plan.events) {
-          this.deps.emit(draft.event, draft.payload);
-        }
+      for (const draft of annotationPlan?.events ?? []) {
+        this.deps.emit(draft.event, draft.payload);
       }
       return;
     }
@@ -1012,7 +1081,8 @@ export class CollaborationApplicationService {
     const next =
       endedReview === undefined ? orphaned : settleProposalActions(orphaned, endedReview, true);
     const diskFenceSha256 = sha256Text(diskText);
-    await this.sidecars.write(
+    this.writeState(
+      documentId,
       collaborationSidecar({
         documentPath,
         workingText: diskText,
@@ -1048,7 +1118,7 @@ export class CollaborationApplicationService {
     documentPath: string,
     diskText: string,
   ): Promise<ReattachedCollaboration | undefined> {
-    let sidecar = await this.sidecars.read(documentPath);
+    let sidecar = this.store.read(documentPath);
     if (sidecar === undefined) {
       return undefined;
     }
@@ -1067,7 +1137,7 @@ export class CollaborationApplicationService {
       }
       sidecar = { ...sidecar, diskFenceSha256: fence };
       delete sidecar.pendingSave;
-      await this.sidecars.write(sidecar);
+      this.writeState(documentId, sidecar);
     } else if (diskSha256 !== sidecar.diskFenceSha256) {
       return await this.driftedCollaboration(documentId, documentPath, sidecar, normalizedDisk);
     }
@@ -1100,11 +1170,17 @@ export class CollaborationApplicationService {
     const review = restoresReview ? stored : undefined;
     const workingText = restoresReview ? sidecar.workingText : normalizedDisk;
 
-    // A file that already says exactly this is left alone; the orphaning
-    // above and a review that did not survive are the two things that make
-    // it stale. The store deletes it when neither half is left.
-    if (annotations !== sidecar.annotations || (sidecar.review !== null && review === undefined)) {
-      await this.sidecars.write(
+    // State that already says exactly this is left alone. The orphaning
+    // above, a review that did not survive and a buffer that opens on the
+    // text of the file make it stale. The store deletes it when neither
+    // half is left.
+    if (
+      annotations !== sidecar.annotations ||
+      workingText !== sidecar.workingText ||
+      (sidecar.review !== null && review === undefined)
+    ) {
+      this.writeState(
+        documentId,
         collaborationSidecar({
           documentPath,
           workingText,
@@ -1179,7 +1255,8 @@ export class CollaborationApplicationService {
         : undefined;
     const annotations =
       endedReview === undefined ? mapped : settleProposalActions(mapped, endedReview, true);
-    await this.sidecars.write(
+    this.writeState(
+      documentId,
       collaborationSidecar({
         documentPath,
         workingText: keptOverDisk ? sidecar.workingText : diskText,
@@ -1213,49 +1290,63 @@ export class CollaborationApplicationService {
     };
   }
 
-  public readSidecar(documentPath: string): Promise<CollaborationSidecarData | undefined> {
-    return this.sidecars.read(documentPath);
+  public async readSidecar(documentPath: string): Promise<CollaborationSidecarData | undefined> {
+    return this.store.read(documentPath);
   }
 
   /**
-   * Validated persisted collaboration state, for workspace-level projections.
-   * One directory enumeration is intentionally cheaper than probing a
-   * possible sidecar for every file in a large workspace.
+   * The persisted collaboration state of every document. Rejects when a file
+   * of such state cannot be read.
    */
-  public listCollaborationSidecars(): Promise<CollaborationSidecarData[]> {
-    return this.sidecars.list();
+  public async listCollaborationSidecars(): Promise<CollaborationSidecarData[]> {
+    return this.store.list();
   }
 
   /**
    * The persisted collaboration state that can be read, and each file that
    * cannot. For a caller that shows such a file to the author; a caller that
-   * needs the complete set reads listCollaborationSidecars, which rejects.
+   * needs the complete set reads listCollaborationSidecars.
    */
-  public collaborationSidecarInventory(): Promise<CollaborationSidecarInventory> {
-    return this.sidecars.inventory();
+  public async collaborationInventory(): Promise<CollaborationInventory> {
+    return this.store.inventory();
   }
 
-  /** The file that holds the collaboration state of a document. */
-  public sidecarFileOf(documentPath: string): string {
-    return collaborationSidecarFilePath(this.deps.sidecarDirectory, documentPath);
+  /** The path of each document that has persisted collaboration state. */
+  public async documentsWithState(): Promise<string[]> {
+    return this.store.documentPaths();
   }
 
   /**
-   * Move a sidecar file that cannot be read out of the way of its document,
+   * The file in which an earlier version of the application kept the state
+   * of a document; it is there only when it could not be imported.
+   */
+  public legacySidecarFileOf(documentPath: string): string {
+    return this.store.legacyFileOf(documentPath);
+  }
+
+  /**
+   * Move a file of collaboration state that cannot be read out of the way,
    * at the author's request. Answers the new path of the file.
    */
-  public setAsideCollaborationSidecar(file: string): Promise<string> {
-    return this.sidecars.setAside(file);
+  public async setAsideUnreadableFile(file: string): Promise<string> {
+    return this.store.setAsideFile(file);
+  }
+
+  /**
+   * Take the persisted state away from each of the given documents, which
+   * are not open. The state stays in the database.
+   */
+  public async setAsideDocuments(documentPaths: readonly string[]): Promise<void> {
+    this.store.setAsideDocuments(documentPaths);
   }
 
   private lockFor(documentId: string): Mutex {
-    const existing = this.locks.get(documentId);
-    if (existing !== undefined) {
-      return existing;
+    let lock = this.locks.get(documentId);
+    if (lock === undefined) {
+      lock = new Mutex();
+      this.locks.set(documentId, lock);
     }
-    const created = new Mutex();
-    this.locks.set(documentId, created);
-    return created;
+    return lock;
   }
 
   /**
@@ -1310,7 +1401,8 @@ export class CollaborationApplicationService {
           );
 
     try {
-      await this.sidecars.write(
+      this.writeState(
+        context.documentId,
         this.sidecarFor(context.documentId, {
           documentPath: context.documentPath,
           workingText: plan.nextWorkingText,
@@ -1446,7 +1538,8 @@ export class CollaborationApplicationService {
     // always did; what moved is the file the review was fenced against.
     // Orphaning waits for the reload that actually replaces the bytes.
     try {
-      await this.sidecars.write(
+      this.writeState(
+        context.documentId,
         this.sidecarFor(context.documentId, {
           documentPath: context.documentPath,
           workingText: context.workingText,
@@ -1653,7 +1746,8 @@ export class CollaborationApplicationService {
     const nextAnnotations = linkage?.nextAnnotations ?? mapped?.nextAnnotations;
 
     try {
-      await this.sidecars.write(
+      this.writeState(
+        input.documentId,
         this.sidecarFor(input.documentId, {
           documentPath,
           workingText: plan.nextWorkingText,
@@ -1812,7 +1906,7 @@ export class CollaborationApplicationService {
     }
 
     return await this.withDocumentLock(input.documentId, async () => {
-      const sidecar = await this.sidecars.read(input.documentPath);
+      const sidecar = this.store.read(input.documentPath);
       if (
         sidecar?.review === null ||
         sidecar === undefined ||
@@ -1843,7 +1937,8 @@ export class CollaborationApplicationService {
       }
       if (sha256Text(normalizeText(diskText)) !== review.diskFenceSha256) {
         try {
-          await this.sidecars.write(
+          this.writeState(
+            input.documentId,
             collaborationSidecar({
               documentPath: sidecar.documentPath,
               workingText: sidecar.workingText,
@@ -1874,7 +1969,8 @@ export class CollaborationApplicationService {
       }
 
       try {
-        await this.sidecars.write(
+        this.writeState(
+          input.documentId,
           collaborationSidecar({
             documentPath: sidecar.documentPath,
             workingText: plan.nextWorkingText,
@@ -1920,7 +2016,8 @@ export class CollaborationApplicationService {
       if (attached) {
         const annotationState = this.annotationStates.get(input.documentId);
         try {
-          await this.sidecars.write(
+          this.writeState(
+            input.documentId,
             this.sidecarFor(input.documentId, {
               documentPath: input.documentPath,
               workingText: currentText,
@@ -1954,7 +2051,8 @@ export class CollaborationApplicationService {
           ? undefined
           : prepareAnnotationOrphaning(sidecar.annotations, "external-drift");
       try {
-        await this.sidecars.write(
+        this.writeState(
+          input.documentId,
           collaborationSidecar({
             documentPath: input.documentPath,
             workingText: diskText,
@@ -1995,7 +2093,8 @@ export class CollaborationApplicationService {
         };
       }
       try {
-        await this.sidecars.write(
+        this.writeState(
+          input.documentId,
           located.attached
             ? this.sidecarFor(input.documentId, {
                 documentPath: input.documentPath,
@@ -2056,7 +2155,8 @@ export class CollaborationApplicationService {
       });
       const nextReview = plan.nextReview;
       try {
-        await this.sidecars.write(
+        this.writeState(
+          input.documentId,
           located.attached
             ? this.sidecarFor(input.documentId, {
                 documentPath: input.documentPath,
@@ -2102,7 +2202,7 @@ export class CollaborationApplicationService {
       message: "Review not found.",
     };
     const active = this.reviews.findReviewByReviewId(input.reviewId);
-    const sidecar = active === undefined ? await this.sidecars.read(input.documentPath) : undefined;
+    const sidecar = active === undefined ? this.store.read(input.documentPath) : undefined;
     const review =
       active ??
       (sidecar?.review?.reviewId === input.reviewId
@@ -2245,7 +2345,7 @@ export class CollaborationApplicationService {
   private async refuseRetractionWithoutLiveReview(
     packetId: string,
   ): Promise<(ReviewFailure & { reviewId: string }) | ProposalNotFound> {
-    const sidecar = await this.sidecars.findReviewOfPacket(packetId);
+    const sidecar = this.store.findReviewOfPacket(packetId);
     if (
       sidecar === undefined ||
       !holdsReview(sidecar) ||
@@ -2323,7 +2423,7 @@ export class CollaborationApplicationService {
       }
       const workingText = this.deps.authority.readWorkingText(documentId);
       if (workingText === undefined) {
-        return await this.commitClosedDocumentAnnotationMutation(documentPath, prepare);
+        return await this.commitClosedDocumentAnnotationMutation(documentId, documentPath, prepare);
       }
       return await this.commitOpenDocumentAnnotationMutation(
         documentId,
@@ -2365,7 +2465,8 @@ export class CollaborationApplicationService {
     }
 
     try {
-      await this.sidecars.write(
+      this.writeState(
+        documentId,
         this.sidecarFor(documentId, {
           documentPath,
           workingText: normalized,
@@ -2396,10 +2497,11 @@ export class CollaborationApplicationService {
 
   /** Runs under the document lock of its caller. */
   private async commitClosedDocumentAnnotationMutation<Response>(
+    documentId: string,
     documentPath: string,
     prepare: AnnotationMutationPrepare<Response>,
   ): Promise<Response | AnnotationFailure> {
-    const sidecar = await this.sidecars.read(documentPath);
+    const sidecar = this.store.read(documentPath);
     if (sidecar === undefined) {
       return {
         ok: false as const,
@@ -2416,7 +2518,7 @@ export class CollaborationApplicationService {
       return { ok: false as const, code: plan.code, message: plan.message };
     }
     try {
-      await this.sidecars.write({ ...sidecar, annotations: plan.nextAnnotations });
+      this.writeState(documentId, { ...sidecar, annotations: plan.nextAnnotations });
     } catch (error) {
       return persistenceFailure("the annotation change", error);
     }

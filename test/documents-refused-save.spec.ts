@@ -35,6 +35,7 @@ import { tmpdir } from "os";
 import path from "path";
 import type DocumentManager from "source/app/service-providers/documents";
 import { SAVE_REFUSED_CHANNEL, type SaveRefusedBroadcast } from "source/types/common/documents";
+import { allowWrites, refuseWrites } from "./database-lock";
 import { bootDocumentManager } from "./documents-provider-seam";
 import {
   appListeners,
@@ -45,12 +46,12 @@ import {
   userData,
 } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
+import { removeStoredState, STATE_DATABASE } from "./stored-collaboration-state";
 
 const SOURCE = "An even unimodular lattice has a rank that 8 divides.\n";
 const REVISED = SOURCE.replace("rank", "signature");
 // The file as another program wrote it while the document was open.
 const EXTERNAL = `${SOURCE}The Leech lattice has rank 24.\n`;
-const SIDECARS = path.join(userData, "review-sidecars");
 // The first button of the quit prompt: save the unsaved text.
 const SAVE = 0;
 
@@ -67,8 +68,7 @@ describe("Documents-provider save that it must refuse", function () {
     writeFileSync(filePath, SOURCE, "utf-8");
     mkdirSync(path.join(userData, "logs"), { recursive: true });
     await rm(path.join(userData, "documents.yaml"), { force: true });
-    await rm(SIDECARS, { recursive: true, force: true });
-    mkdirSync(SIDECARS);
+    removeStoredState();
     appListeners.delete("before-quit");
     appQuitRequests.length = 0;
     messageBoxes.shown.length = 0;
@@ -82,7 +82,7 @@ describe("Documents-provider save that it must refuse", function () {
   });
 
   afterEach(async function () {
-    chmodSync(SIDECARS, 0o700);
+    allowWrites(STATE_DATABASE);
     chmodSync(filePath, 0o600);
     window.close();
     await provider.shutdown();
@@ -281,7 +281,7 @@ describe("Documents-provider save that it must refuse", function () {
   it("says that a reload was refused when the review of a reloaded document cannot be written", async function () {
     const id = await openWithReview();
     writeFileSync(filePath, EXTERNAL, "utf-8");
-    chmodSync(SIDECARS, 0o500);
+    refuseWrites(STATE_DATABASE);
 
     await invokeMain("documents-provider", {
       command: "load-from-disk",

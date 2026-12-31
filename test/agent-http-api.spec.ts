@@ -65,7 +65,6 @@ import AgentHTTPProvider, {
 import CiteprocProvider from "source/app/service-providers/citeproc";
 import DocumentLintProvider from "source/app/service-providers/document-lint";
 import DocumentManager from "source/app/service-providers/documents";
-import { collaborationSidecarFilePath } from "source/app/service-providers/documents/collaboration-sidecar-store";
 import type FSAL from "source/app/service-providers/fsal";
 import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
@@ -87,8 +86,15 @@ import {
   parseAs,
 } from "./agent-api-contract";
 import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
+import { allowWrites, refuseWrites } from "./database-lock";
 import { bootFsal } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
+import { invokeMain } from "./main-ipc";
+import {
+  removeStoredState,
+  STATE_DATABASE,
+  writeUnreadableStateFile,
+} from "./stored-collaboration-state";
 
 /** The token that each provider of this spec is started with. */
 const API_TOKEN = randomUUID();
@@ -223,8 +229,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   let configuredSkillsDirectory: string | null;
   let saveDialogResponse = 2;
   let peerServers: http.Server[] = [];
-  /** The sidecar files that a case wrote itself; afterEach removes them. */
-  let caseSidecars: string[] = [];
   // The configured workspace set, read live by the config seam so a test can
   // exercise the no-workspace-open profile the app ships with.
   let openWorkspaces: string[] = [];
@@ -549,6 +553,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       path.join(skillsRoot, "proofs", "outside.md"),
     );
 
+    removeStoredState();
     provider = await createProvider();
     const config = {
       get: () => ({
@@ -642,10 +647,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     }
     peerServers = [];
     saveDialogResponse = 2;
-    for (const file of caseSidecars) {
-      rmSync(file, { force: true });
-    }
-    caseSidecars = [];
     await fsal?.shutdown();
     fsal = undefined;
     walk = walkWorkspace;
@@ -2692,7 +2693,9 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(provider.reviewQueries.getReview(documentId)?.reviewId, submitted.reviewId);
   });
 
-  it("reads the review of a closed document while the sidecar of another document cannot be read", async function () {
+  it("reads the review of a closed document while the state of another document cannot be read", async function () {
+    // The state of another document, as a later version of the app writes it.
+    writeUnreadableStateFile(path.join(scratch, "later.md"));
     const windowId = provider.windowKeys()[0];
     const leafId = provider.leafIds(windowId)[0];
     assert.ok(leafId !== undefined);
@@ -2717,27 +2720,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     saveDialogResponse = 0;
     assert.equal(await provider.closeFile(windowId, leafId, reviewedPath), true);
 
-    // Another document's sidecar, as a later version of the app writes it.
-    const laterPath = path.join(scratch, "later.md");
-    const laterId = await openInPane(laterPath, "Written by a later version.\n");
-    const annotated = await provider.createAnnotation(laterId, "owner", 0, 7, "Later.", 0);
-    assert.ok("annotationId" in annotated);
-    assert.equal(
-      await provider.closeFile(windowId, provider.leafIds(windowId)[0], laterPath),
-      true,
-    );
-    const laterSidecar = collaborationSidecarFilePath(
-      path.join(userData, "review-sidecars"),
-      laterPath,
-    );
-    const written: { version: number } = JSON.parse(readFileSync(laterSidecar, "utf8"));
-    writeFileSync(
-      laterSidecar,
-      JSON.stringify({ ...written, version: written.version + 1 }),
-      "utf8",
-    );
-    caseSidecars.push(laterSidecar);
-
     // The review lives in its own file; a file of another document does not
     // decide whether it can be read.
     const chunks = await httpRequest("GET", `/v1/reviews/${submitted.reviewId}?view=chunks`);
@@ -2750,53 +2732,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     assert.equal(
       parseAs(unknown.body, "AgentErrorResponse").error.code,
       "COLLABORATION_STATE_UNREADABLE",
-    );
-  });
-
-  it("answers a lookup of an unknown review without a read of each sidecar", async function () {
-    const windowId = provider.windowKeys()[0];
-    const annotatedPath = path.join(scratch, "annotated.md");
-    const annotatedId = await openInPane(annotatedPath, "An annotated note.\n");
-    const annotated = await provider.createAnnotation(annotatedId, "owner", 0, 2, "Note.", 0);
-    assert.ok("annotationId" in annotated);
-    assert.equal(
-      await provider.closeFile(windowId, provider.leafIds(windowId)[0], annotatedPath),
-      true,
-    );
-
-    // The sidecars of 3000 closed documents, as an earlier session left them.
-    const sidecarDirectory = path.join(userData, "review-sidecars");
-    const template: { documentPath: string } = JSON.parse(
-      readFileSync(collaborationSidecarFilePath(sidecarDirectory, annotatedPath), "utf8"),
-    );
-    for (let index = 0; index < 3000; index++) {
-      const documentPath = path.join(scratch, `closed-${index}.md`);
-      const file = collaborationSidecarFilePath(sidecarDirectory, documentPath);
-      writeFileSync(file, JSON.stringify({ ...template, documentPath }), "utf8");
-      caseSidecars.push(file);
-    }
-
-    async function unknownLookupMs(): Promise<number> {
-      const started = performance.now();
-      const answer = await httpRequest("GET", `/v1/reviews/${randomUUID()}`);
-      const elapsed = performance.now() - started;
-      assert.equal(answer.status, 404, answer.body);
-      assert.equal(parseAs(answer.body, "AgentErrorResponse").error.code, "REVIEW_NOT_FOUND");
-      return elapsed;
-    }
-
-    // The first lookup of the session reads the directory. A later lookup
-    // costs the request, not the number of sidecars.
-    const first = await unknownLookupMs();
-    const later: number[] = [];
-    for (let index = 0; index < 5; index++) {
-      later.push(await unknownLookupMs());
-    }
-    later.sort((a, b) => a - b);
-    const median = later[2];
-    assert.ok(
-      median * 10 < first,
-      `A later lookup took ${median.toFixed(1)} ms; the first, which read 3000 sidecars, took ${first.toFixed(1)} ms`,
     );
   });
 
@@ -3037,6 +2972,8 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("answers a retraction of an unknown proposal with 404, and of a closed review with its review (#57)", async function () {
+    // The state of another document, as a later version of the app writes it.
+    const later = writeUnreadableStateFile(path.join(scratch, "later-retraction.md"));
     const windowId = provider.windowKeys()[0];
     const reviewedPath = path.join(scratch, "closed-retraction.md");
     const documentId = await openInPane(reviewedPath, "before\n");
@@ -3060,27 +2997,6 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       await provider.closeFile(windowId, provider.leafIds(windowId)[0], reviewedPath),
       true,
     );
-
-    // Another document's sidecar, as a later version of the app writes it.
-    const laterPath = path.join(scratch, "later-retraction.md");
-    const laterId = await openInPane(laterPath, "Written by a later version.\n");
-    const annotated = await provider.createAnnotation(laterId, "owner", 0, 7, "Later.", 0);
-    assert.ok("annotationId" in annotated);
-    assert.equal(
-      await provider.closeFile(windowId, provider.leafIds(windowId)[0], laterPath),
-      true,
-    );
-    const laterSidecar = collaborationSidecarFilePath(
-      path.join(userData, "review-sidecars"),
-      laterPath,
-    );
-    const written: { version: number } = JSON.parse(readFileSync(laterSidecar, "utf8"));
-    writeFileSync(
-      laterSidecar,
-      JSON.stringify({ ...written, version: written.version + 1 }),
-      "utf8",
-    );
-    caseSidecars.push(laterSidecar);
 
     const expectedReviewGeneration = submitted.reviewGeneration;
     async function retract(packetId: string): Promise<{ status: number; body: string }> {
@@ -3109,8 +3025,12 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       "COLLABORATION_STATE_UNREADABLE",
     );
 
-    // When each file can be read, no review holds it, and the refusal names none.
-    writeFileSync(laterSidecar, JSON.stringify(written), "utf8");
+    // When the author has set that file aside, no review holds the packet, and
+    // the refusal names none.
+    await invokeMain("documents-provider", {
+      command: "set-aside-collaboration-file",
+      payload: { file: later.file },
+    });
     const unknown = await retract(unknownPacket);
     assert.equal(unknown.status, 404, unknown.body);
     const unknownError = parseAs(unknown.body, "AgentErrorResponse").error;
@@ -3192,11 +3112,10 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     if (!submitted.ok) {
       assert.fail(`The proposal was refused: ${submitted.code}`);
     }
-    const sidecars = path.join(userData, "review-sidecars");
     const reviewPath = `/v1/reviews/${encodeURIComponent(submitted.reviewId)}`;
     const before = parseAs((await httpRequest("GET", reviewPath)).body, "ReviewDetailResponse");
 
-    chmodSync(sidecars, 0o555);
+    refuseWrites(STATE_DATABASE);
     const [retraction, comment] = [
       await httpRequest(
         "POST",
@@ -3217,7 +3136,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         }),
       }),
     ];
-    chmodSync(sidecars, 0o755);
+    allowWrites(STATE_DATABASE);
 
     for (const response of [retraction, comment]) {
       assert.equal(response.status, 500, response.body);

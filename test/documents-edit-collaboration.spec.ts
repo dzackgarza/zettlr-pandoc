@@ -33,19 +33,23 @@ import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import type DocumentManager from "source/app/service-providers/documents";
-import { collaborationSidecarFilePath } from "source/app/service-providers/documents/collaboration-sidecar-store";
+import { CollaborationStore } from "source/app/service-providers/documents/collaboration-store";
 import LogProvider from "source/app/service-providers/log";
 import ReferenceProvider from "source/app/service-providers/references";
 import { runWorkspaceEditTransaction } from "source/app/service-providers/references/workspace-edit-transaction";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { appListeners, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
+import {
+  LEGACY_STATE_DIRECTORY,
+  removeStoredState,
+  STATE_DATABASE,
+} from "./stored-collaboration-state";
 
 const SOURCE = "A lattice is a free abelian group with a bilinear form.\n";
 const TARGET_TEXT = "bilinear form";
 const PREFIX = "Definition. ";
 const PROPOSED = SOURCE.replace("bilinear", "symmetric bilinear");
-const SIDECARS = path.join(userData, "review-sidecars");
 
 describe("Documents-provider edits of a document with annotations", function () {
   let root: string;
@@ -79,7 +83,7 @@ describe("Documents-provider edits of a document with annotations", function () 
     writeFileSync(filePath, SOURCE, "utf-8");
     mkdirSync(path.join(userData, "logs"), { recursive: true });
     await rm(path.join(userData, "documents.yaml"), { force: true });
-    await rm(SIDECARS, { recursive: true, force: true });
+    removeStoredState();
     appListeners.delete("before-quit");
 
     provider = await bootDocumentManager([root]);
@@ -168,7 +172,7 @@ describe("Documents-provider edits of a document with annotations", function () 
     assert.equal(provider.reviewStatus(documentId)?.unresolvedChunks, 1);
   });
 
-  it("has each editor update that it took after a review decision in the sidecar file (#57)", async function () {
+  it("has each editor update that it took after a review decision in the database (#57)", async function () {
     const submitted = await provider.submitProposal(
       documentId,
       sha256Text(SOURCE),
@@ -189,8 +193,9 @@ describe("Documents-provider edits of a document with annotations", function () 
       expectedWorkingSha256: sha256Text(PROPOSED),
     });
     assert.ok(decided.ok, "the author accepts the proposal");
-    const sidecarFile = collaborationSidecarFilePath(SIDECARS, filePath);
-    const onDisk = (): string => JSON.parse(readFileSync(sidecarFile, "utf-8")).workingText;
+    // A second reader of the database, as a start after a crash is.
+    const reader = new CollaborationStore(STATE_DATABASE, LEGACY_STATE_DIRECTORY);
+    const stored = (): string | undefined => reader.read(filePath)?.workingText;
 
     let { startVersion: version } = await provider.getDocument(filePath);
     let text = PROPOSED;
@@ -211,9 +216,9 @@ describe("Documents-provider edits of a document with annotations", function () 
       assert.equal(accepted, true, "the provider takes the update of the editor");
       text = `${insert}${text}`;
       version += 1;
-      // The file is what a start after a crash reads: no quit wrote it.
-      assert.equal(onDisk(), text, "the sidecar file has the update when the provider takes it");
+      assert.equal(stored(), text, "the database has the update when the provider takes it");
     }
+    reader.close();
   });
 
   it("restores the sidecar of a reviewed document when the app stopped during a workspace edit (#210)", async function () {

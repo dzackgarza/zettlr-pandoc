@@ -218,7 +218,12 @@ after(function () {
   }
 });
 
-/** A fresh sidecar directory that the run removes when it ends. */
+/** The database of the collaboration state that a harness over `directory` uses. */
+export function collaborationDatabase(directory: string): string {
+  return join(directory, "collaboration.sqlite");
+}
+
+/** A fresh state directory that the run removes when it ends. */
 export function temporarySidecarDirectory(prefix: string): string {
   const directory = mkdtempSync(join(tmpdir(), prefix));
   temporaryDirectories.push(directory);
@@ -263,7 +268,8 @@ export function harness(options: HarnessOptions): Harness {
     warnings,
     service: new CollaborationApplicationService({
       authority,
-      sidecarDirectory: directory,
+      databaseFile: collaborationDatabase(directory),
+      legacySidecarDirectory: directory,
       emit: (event, payload) => emitted.push({ event, payload }),
       warn: (message) => warnings.push(message),
     }),

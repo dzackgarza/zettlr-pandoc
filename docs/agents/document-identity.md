@@ -14,28 +14,44 @@
   (`syncWatchedFilePaths`), and when its workspace closes
   (`closeDocumentsInside`). The maps of ids follow the files that exist.
   Proof: `test/document-id-lifetime.spec.ts`.
-- **The sidecar follows the file.** The sidecar of a closed document moves
-  with the file too: `hasMovedDir` reads `listCollaborationSidecars()` for the
-  documents that are not loaded. A document whose file a move replaced is
-  dropped with its tabs, its state in memory and its sidecar
-  (`_dropReplacedDocument`).
+- **The review state of a document is in rows of one database.**
+  `CollaborationStore` (`documents/collaboration-store.ts`) keeps the review,
+  the proposals, the annotations and the working text of each document in
+  `userData/collaboration.sqlite`. The main process is its one writer. The
+  path, the review id and the proposal id are keys, so a lookup by id is a
+  query. A text edit of the author appends its change sets
+  (`appendEdits`); a read maps the last written text and anchors through
+  them. Every other change of the state stores the records that changed
+  (`write`). A new operation adds or changes rows; it does not write the
+  state of a document, or a list of all documents, again. "Stored state"
+  below is these rows. Proof: `test/collaboration-store.spec.ts`.
+- **The files of earlier versions are imported one time.** Earlier versions
+  kept a JSON file for each document in `userData/review-sidecars`. The first
+  operation of the store imports each file in one transaction, reads it back
+  and compares it, and removes the file only after the commit is on the
+  disk (`importLegacyFiles`).
+- **The stored state follows the file.** The stored state of a closed
+  document moves with the file too: `hasMovedDir` reads the paths in the
+  store for the documents that are not loaded. A document whose file a move
+  replaced is dropped with its tabs, its state in memory and its stored
+  state (`_dropReplacedDocument`).
 - **Collaboration state in memory belongs to a loaded document.** A document
   that a refused proposal loaded and released has no state in memory.
 - **No close and no reload is refused without an action.** A close of a
   tab, a window close, a quit and a reload from disk (`notifyRemoteChange`)
-  detach the collaboration state through `_detachForClose`. When the sidecar
+  detach the collaboration state through `_detachForClose`. When the stored state
   cannot be written, it records how to repeat that action and sends
   `save-refused` with `refused: { documentId, action }`. The window shows
   the cause with the action "Close anyway", "Load from disk anyway" or
   "Quit anyway" (`win-main/util/refused-action-text.ts`), which sends
   `close-without-review`. `closeWithoutReview` drops the state in memory,
-  leaves the sidecar as it was last written, and repeats the action. A new
+  leaves the stored state as it was last written, and repeats the action. A new
   path that closes or reloads a document detaches through
   `_detachForClose`.
 - **A message about a document goes to the window that it concerns.**
   `_tellAbout` sends each message of the provider about one document (a
   refused close or save, a removed file that stays open, a change on disk
-  that the editor did not take, an unreadable sidecar). The window that
+  that the editor did not take, unreadable state). The window that
   started the action gets it. When no window started it (a quit, an
   autosave, a watcher event), each main window whose panes show the
   document gets it. When no pane shows the document, the main window that
@@ -45,7 +61,7 @@
   that each window keeps (`documents-update`).
 - **The message of a refused quit says what its action does.** The quit
   stops at one document, and "Quit anyway" changes that document: its
-  review stays as the sidecar last held it, or the document closes without
+  review stays as the stored state last held it, or the document closes without
   its unsaved text. The provider writes that sentence after the cause
   (`REVIEW_NOT_SAVED`, `CHANGES_NOT_DISCARDED`).
 - **A refused save has a reason and names its cause.** `SaveFileResult` is
@@ -60,7 +76,7 @@
   text of the document to a file that the author chooses, and the document
   stays unsaved.
 - **The answer "discard" at a close prompt goes through `_discardForClose`.**
-  A discard that fails (the sidecar cannot be written, the file cannot be
+  A discard that fails (the stored state cannot be written, the file cannot be
   read) is a refused close with the same action. `closeWithoutReview` then
   closes the tabs of the document and unloads it: its buffer is the text
   that the author threw away.
@@ -69,27 +85,26 @@
   and the close goes on. Proof: `test/documents-removed-file.spec.ts`.
 - **A discard changes only the state in memory.** `discardCollaboration`
   does nothing for a document with no review and no annotations in memory.
-  The sidecar of such a document is the state of another time (the author
+  The stored state of such a document is of another time (the author
   closed the document without it, or this version cannot read the file),
   and the discard leaves the file as it is.
 - **A delete in the application moves the review state aside.**
   `file-delete` and `dir-delete` close each document at or inside the path
   (`closeDocumentsForDelete`; a refused close keeps the file), remove the
-  path, and then move the sidecar of each such document aside
+  path, and then set the stored state of each such document aside
   (`setAsideStateOfDeleted`): a new file at the path of a deleted document
-  opens without its annotations and its review, and the bytes stay in the
-  sidecar directory. A new command that deletes authored files does the
-  same. Proof: `test/collaboration-sidecar-of-no-document.spec.ts`.
-- **A sidecar whose document has no file is named.** A document that
-  another program removed keeps its sidecar: a file that comes back at the
+  opens without its annotations and its review, and the rows stay in the
+  database with no path (`document.former_path` names the document). A new command that deletes authored files does the
+  same. Proof: `test/collaboration-state-of-no-document.spec.ts`.
+- **State whose document has no file is named.** A document that another
+  program removed keeps its stored state: a file that comes back at the
   path can be the same document (a checkout). A move that cannot write the
-  sidecar at the new key leaves it at the old one. `_sidecarsOfNoDocument`
-  gives each such
-  file in `WorkspaceCollaborationListing.ownerless`: a readable sidecar of a
-  path inside an open workspace that is there, where the application
-  reaches no file and no loaded document has the path. The Annotations
-  view shows it with the action "Move the file aside". A sidecar of a path
-  outside every open workspace is not named.
+  state at the new path leaves it at the old one.
+  `WorkspaceCollaborationListing.ownerless` names each such document: its
+  path is inside an open workspace that is there, the application reaches no
+  file at it and no loaded document has it. The Annotations view shows it
+  with the action "Set the state aside" (`set-aside-collaboration-state`).
+  State of a path outside every open workspace is not named.
 - **`closeWindow` answers whether the window may close.** The window
   provider closes the `BrowserWindow` only for `true`, and gives the
   documents provider the function that repeats the close. The window
@@ -116,29 +131,29 @@
   roots sends them in one `root-close`. Proof:
   `e2e/close-workspace.spec.ts`, `e2e/close-roots.spec.ts`,
   `test/documents-close-workspace.spec.ts`.
-- **A sidecar that cannot be read is kept.** `CollaborationSidecarStore`
-  replaces or removes a file only after its last read of that file gave a
-  sidecar or no file (`examined`). A file that this version cannot read (a
-  later schema, damaged bytes) refuses each write of its document, so a new
-  annotation is refused with `PERSISTENCE_FAILED` and the bytes stay.
-  `inventory()` gives the readable sidecars and names each unreadable file
-  with its cause; the Annotations view and a message at the open of the
-  document show the file with the action "Move the file aside"
-  (`set-aside-collaboration-sidecar`), which renames the file in the sidecar
-  directory and keeps its bytes. `list()` is the complete set or an error.
-  A read of such a file and `list()` reject with
-  `CollaborationSidecarUnreadableError`, which the Agent API answers with
-  409 `COLLABORATION_STATE_UNREADABLE` and that action. The Agent API
-  listings reject while an unreadable file exists; the lookup of an
-  annotation of a loaded document and the read of another closed document
-  do not read that file (`test/annotation-agent-api.spec.ts`).
-- **A sidecar that a load cannot write is not an unreadable sidecar.** A
-  load attaches the sidecar to the text of the file, and that attach can
+- **State that cannot be read is kept.** Two files can hold it: a file of
+  an earlier version that the import refuses (a later schema, damaged bytes,
+  an id that the database has), and the database itself. A file that the
+  import refuses stays where it is, and each read and write of its document
+  is refused, so a new annotation is refused with `PERSISTENCE_FAILED` and
+  the bytes stay. `inventory()` gives the readable state and names each
+  unreadable file with its cause; the Annotations view and a message at the
+  open of the document show the file with the action "Move the file aside"
+  (`set-aside-collaboration-file`), which renames the file in its directory
+  and keeps its bytes. `list()` is the complete set or an error. A read of
+  such state and `list()` reject with `CollaborationStateUnreadableError`,
+  which the Agent API answers with 409 `COLLABORATION_STATE_UNREADABLE` and
+  that action. The Agent API listings reject while an unreadable file
+  exists; the lookup of an annotation of a loaded document and the read of
+  another closed document do not need that file
+  (`test/annotation-agent-api.spec.ts`).
+- **State that a load cannot write is not unreadable state.** A
+  load attaches the stored state to the text of the file, and that attach can
   write it (a new fence, orphaned annotations). When the write fails, the
-  document opens without the sidecar and its window gets
+  document opens without the stored state and its window gets
   `COLLABORATION_FILE_UNWRITABLE_CHANNEL`: a message that names the write,
   with no "Move the file aside" (the move is a write too). The next load
-  attaches the sidecar again. Only `CollaborationSidecarUnreadableError`
+  attaches the stored state again. Only `CollaborationStateUnreadableError`
   is an unreadable file (`_reattachCollaborationSidecar`); any other
   rejection propagates. Proof: `e2e/review-persistence-failure.spec.ts`
   (#218).
@@ -147,7 +162,7 @@
   `_documentsToAskAbout`. A document whose review has an undecided proposal
   (`_holdsUndecidedProposal`) is not one of them: its working text holds the
   proposal, so a save would write the proposal to the file and a discard
-  would destroy the review. Its text and its review are in the sidecar, and
+  would destroy the review. Its text and its review are in the stored state, and
   the next load of the document attaches them. The quit prompt names such a
   document after the ones it asks about (`_quitPromptDetail`). Text that the
   author accepted from a review is text of the author: the quit asks about
@@ -156,13 +171,13 @@
 - **Each edit of a loaded document goes through the collaboration service.**
   The update of an editor (`pushUpdatesLocked`) and a workspace edit
   (`applyWorkspaceTextEdits`) commit through `applyWorkingTextEditLocked`,
-  which maps the annotations and the review through the change and writes
-  the sidecar before the buffer takes the text. A new path that changes the
+  which maps the annotations and the review through the change and stores
+  the change before the buffer takes the text. A new path that changes the
   text of a loaded document commits through it. The rollback of a workspace
   edit transaction applies the inverse of its edits (`inverseEdits`), so an
   annotation and a review return to their places; it does not replace the
   buffer with the old text.
-- **A stopped workspace edit is undone in the sidecars too.** A workspace
+- **A stopped workspace edit is undone in the stored state too.** A workspace
   edit writes a journal before it changes a file or a buffer
   (`workspace-edit-transaction.ts`). The removal of the journal is the
   commit: an edit that cannot remove its journal is rolled back and
@@ -171,21 +186,21 @@
   the journal that holds the text of the edit; a file with other text is
   text of the author and stays. It gives the document authority the inverse
   of the edits of each open document (`restoreStoredWorkingText`). The
-  authority applies it to the working text of the sidecar and maps the
+  authority applies it to the working text of the stored state and maps the
   review and the annotations through it, so the document loads with the
   text, the proposals and the anchors that it had before the edit. Proof:
   `test/documents-edit-collaboration.spec.ts`,
   `test/reference-rename-atomicity.spec.ts`.
 - **A restored session goes out after the buffer has its text.**
   `reattachCollaboration` broadcasts nothing. `_reattachCollaborationSidecar`
-  applies the working text of the sidecar and then broadcasts the state. The
+  applies the working text of the stored state and then broadcasts the state. The
   window keeps the session that it gets for a document, and an editor shows a
   review only while its text is the working text of that session.
 - **A late removal closes no other document.** A rename over a file moves
   that file to the trash and then renames; when more than 100 ms pass
   between the two, the watcher reports `unlink` for the replaced path
   before the rename, and `hasMovedFile` can put the renamed document at the
-  path while the close of the replaced one writes its sidecar.
+  path while the close of the replaced one writes its stored state.
   `closeFileEverywhere` closes the tabs and the buffer under the lock of the
   document that it closes, and only while the path still names that
   document. Proof: `test/documents-removed-file.spec.ts`.
@@ -199,7 +214,7 @@
   file that is written again arrives as `add`, which the provider handles
   as a change (the `add` of its own save is not a change).
 - **Accepted text of a closed document stays when its file changes.** The
-  sidecar of a closed document holds the text that the author accepted from
+  stored state of a closed document holds the text that the author accepted from
   a review and did not save. When another program changed the file before
   the next load (`driftedCollaboration`), the document loads with that text,
   as an open document keeps its text (`REMOTE_CHANGE_KEPT_CHANNEL`):
@@ -209,8 +224,8 @@
   review with a proposal opens on the file. A kept change of a document with
   a review (`RemoteChangeKeptBroadcast.frozenReview`) offers "Load from
   disk", "Show the review" and "Save a copy…". While the document is closed,
-  the Annotations view names it (`WorkspaceCollaborationListing.unsaved`: a
-  sidecar with a review whose working text is not the text of its fence) and
+  the Annotations view names it (`WorkspaceCollaborationListing.unsaved`: state
+  with a review whose working text is not the text of its fence) and
   offers to open it. Proof: `test/documents-quit-with-review.spec.ts`,
   `e2e/accepted-text-of-closed-document.spec.ts`.
 - **The provider watches the file of each loaded document.** The watcher of
@@ -234,15 +249,15 @@
   `test/text-changes.spec.ts`.
 - **"Close anyway" at a window close offers no proposal for a save.** The
   buffer of a document with an undecided proposal takes the text of the
-  file; the review and its working text stay in the sidecar. `pullUpdates`
+  file; the review and its working text stay in the stored state. `pullUpdates`
   tells only an editor whose pane shows the path to load its document
   again, so the editor of a closing window does not load the document a
   second time. `closeWindow` removes a window only when none of its
   documents is loaded.
 - **A move finishes when its review state cannot follow.** A rename, a move
   and a folder rename move each document id and offer the link update when
-  the sidecar cannot be written at the new key. The author gets one message
-  that names the file and the cause; the sidecar stays at the old key, where
+  the stored state cannot be written at the new path. The author gets one message
+  that names the file and the cause; the state stays at the old path, where
   the Annotations view names it.
 - **A save whose file cannot be read again is refused.** The reason is
   `saved-not-refreshed`: the text is on disk, the document keeps the
@@ -290,9 +305,9 @@
   `e2e/quit-with-open-review.spec.ts`,
   `test/documents-refused-close.spec.ts`,
   `test/documents-refused-save.spec.ts`, `test/save-refusal-toast.spec.ts`,
-  `test/unreadable-collaboration-sidecar.spec.ts`,
-  `test/collaboration-sidecar-of-no-document.spec.ts`,
-  `test/collaboration-sidecar.spec.ts`,
+  `test/unreadable-collaboration-state.spec.ts`,
+  `test/collaboration-state-of-no-document.spec.ts`,
+  `test/collaboration-store.spec.ts`,
   `e2e/rename-annotated-document.spec.ts`,
   `e2e/review-persistence-failure.spec.ts`, `e2e/refused-save.spec.ts`,
   `e2e/refused-save-changed-on-disk.spec.ts`, `e2e/window-close.spec.ts`,

@@ -1417,30 +1417,18 @@ export function prepareRetraction(input: {
 }
 
 /**
- * Reconcile a review against a working text that changed outside it —
- * ordinary editor typing. No decision was made, so the generation does not
- * advance and the document is not rewritten. Returns undefined when no
- * suggestion coordinate or state changed.
+ * `review` after ordinary editor typing: its suggestions map through the
+ * change. No decision was made, so the generation does not advance. Answers
+ * the same object when no suggestion coordinate or state changed.
  */
-export function prepareWorkingTextEdit(input: {
-  review: ActiveReviewState;
-  workingText: string;
-  changes: ChangeDesc;
-}): ReviewMutationPlan<void> | undefined {
+export function reviewAfterOwnerEdit(
+  review: ActiveReviewState,
+  changes: ChangeDesc,
+): ActiveReviewState {
   // A frozen review's anchors index its frozen text, not the buffer.
-  if (input.review.invalidated) {
-    return undefined;
+  if (review.invalidated) {
+    return review;
   }
-  const workingText = normalizeText(input.workingText);
-  const next = cloneReview(input.review);
-  const anchorsChanged = mapSuggestionAnchors(next.suggestions, input.changes);
-  if (!anchorsChanged) {
-    return undefined;
-  }
-  return {
-    nextReview: next,
-    nextWorkingText: workingText,
-    response: undefined,
-    events: [],
-  };
+  const next = cloneReview(review);
+  return mapSuggestionAnchors(next.suggestions, changes) ? next : review;
 }

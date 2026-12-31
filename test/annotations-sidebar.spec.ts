@@ -243,9 +243,11 @@ describe("annotation-panel-model", function () {
         super(baseline, documentId, documentPath);
       }
     })();
+    const directory = mkdtempSync(join(tmpdir(), "zettlr-annotations-panel-model-"));
     const service = new CollaborationApplicationService({
       authority,
-      sidecarDirectory: mkdtempSync(join(tmpdir(), "zettlr-annotations-panel-model-")),
+      databaseFile: join(directory, "collaboration.sqlite"),
+      legacySidecarDirectory: directory,
       emit: () => undefined,
       warn: () => undefined,
     });

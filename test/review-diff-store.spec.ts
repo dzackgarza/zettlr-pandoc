@@ -31,8 +31,8 @@ import {
   prepareClear,
   prepareProposalSubmission,
   prepareRetraction,
-  prepareWorkingTextEdit,
   type ReviewTransitionError,
+  reviewAfterOwnerEdit,
 } from "source/app/service-providers/documents/review-transitions";
 
 const DOCUMENT_ID = "doc-test";
@@ -328,15 +328,11 @@ describe("suggestions through owner edits and later claims", function () {
     });
     assert.ok(!isTransitionError(noted));
     const before = structuredClone(noted.nextReview);
-    const edit = prepareWorkingTextEdit({
-      review: noted.nextReview,
-      workingText: baseline,
-      changes: ChangeSet.of(
-        { from: 0, to: workingText.length, insert: baseline },
-        workingText.length,
-      ),
-    });
-    assert.ok(edit !== undefined);
+    const edit = reviewAfterOwnerEdit(
+      noted.nextReview,
+      ChangeSet.of({ from: 0, to: workingText.length, insert: baseline }, workingText.length),
+    );
+    assert.notEqual(edit, noted.nextReview);
     assert.deepEqual(noted.nextReview, before);
   });
 
@@ -351,15 +347,13 @@ describe("suggestions through owner edits and later claims", function () {
     const insertionAt = workingText.indexOf("middle");
     const ownerText = "OWNER ";
     const edited = workingText.slice(0, insertionAt) + ownerText + workingText.slice(insertionAt);
-    const edit = prepareWorkingTextEdit({
+    const edit = reviewAfterOwnerEdit(
       review,
-      workingText: edited,
-      changes: ChangeSet.of({ from: insertionAt, insert: ownerText }, workingText.length),
-    });
-    assert.ok(edit !== undefined);
+      ChangeSet.of({ from: insertionAt, insert: ownerText }, workingText.length),
+    );
 
     const rejected = prepareClear({
-      review: edit.nextReview,
+      review: edit,
       workingText: edited,
     });
     assert.ok(!isTransitionError(rejected));
@@ -370,23 +364,17 @@ describe("suggestions through owner edits and later claims", function () {
     const { review, workingText } = withReview("alpha beta\n", "alpha GAMMA\n");
     const from = workingText.indexOf("GAMMA");
     const edited = workingText.replace("GAMMA", "OWNER");
-    const edit = prepareWorkingTextEdit({
+    const edit = reviewAfterOwnerEdit(
       review,
-      workingText: edited,
-      changes: ChangeSet.of(
-        { from, to: from + "GAMMA".length, insert: "OWNER" },
-        workingText.length,
-      ),
-    });
-    // No plan means the edit left the review as it was.
-    const reviewAfterEdit = edit?.nextReview ?? review;
+      ChangeSet.of({ from, to: from + "GAMMA".length, insert: "OWNER" }, workingText.length),
+    );
     assert.equal(
-      reviewAfterEdit.suggestions[0].state,
+      edit.suggestions[0].state,
       "proposed",
       "the suggestion keeps its identity while it has text to restore",
     );
 
-    const rejected = prepareClear({ review: reviewAfterEdit, workingText: edited });
+    const rejected = prepareClear({ review: edit, workingText: edited });
     assert.ok(!isTransitionError(rejected));
     assert.equal(rejected.nextWorkingText, "alpha betaOWNER\n");
   });
@@ -565,15 +553,13 @@ describe("suggestions through owner edits and later claims", function () {
     const { review, workingText } = withReview(baseline, proposed);
     const anchor = review.suggestions[0].anchors[0];
     const edited = workingText.slice(0, anchor.from) + workingText.slice(anchor.to);
-    const edit = prepareWorkingTextEdit({
+    const edit = reviewAfterOwnerEdit(
       review,
-      workingText: edited,
-      changes: ChangeSet.of({ from: anchor.from, to: anchor.to }, workingText.length),
-    });
-    assert.ok(edit !== undefined);
-    assert.equal(edit.nextReview?.suggestions[0].state, "withdrawn");
+      ChangeSet.of({ from: anchor.from, to: anchor.to }, workingText.length),
+    );
+    assert.equal(edit.suggestions[0].state, "withdrawn");
     const store = new ReviewDiffStore();
-    store.replaceReview(DOCUMENT_ID, edit.nextReview);
+    store.replaceReview(DOCUMENT_ID, edit);
     assert.deepEqual(store.getOutstandingChunks(DOCUMENT_ID, edited), []);
   });
 

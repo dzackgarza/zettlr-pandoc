@@ -112,7 +112,7 @@ import {
   MacroSourcesUnavailableError,
 } from "../../util/load-mathjax-macros";
 import { canonicalPath } from "../../util/real-path";
-import { CollaborationSidecarUnreadableError } from "../documents/collaboration-sidecar-store";
+import { CollaborationStateUnreadableError } from "../documents/collaboration-store";
 import { AGENT_API_DISCOVERY_FILE, formatAgentApiDiscovery } from "./discovery-file";
 import AgentDocumentQueries, {
   DocumentUnreadableError,
@@ -800,7 +800,7 @@ export default class AgentHTTPProvider extends ProviderContract {
         );
         return;
       }
-      if (err instanceof CollaborationSidecarUnreadableError) {
+      if (err instanceof CollaborationStateUnreadableError) {
         // A sidecar of the author that this version cannot read. The author
         // decides what happens to its bytes, so the answer names the action.
         this._log.warning(`[AgentHTTPProvider] ${method} ${pathname}: ${err.message}`);
