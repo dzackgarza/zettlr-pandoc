@@ -56,6 +56,7 @@ import {
 import { revealingSelection } from "@dzack/pandoc-editor/util/revealing-selection";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { SyntaxNode } from "@lezer/common";
+import { followLinkAtClick } from "../plugins/click-listeners";
 import { reviewSuggestionsInRange } from "../plugins/review-chunks";
 import { configField } from "../util/configuration";
 import openMarkdownLink from "../util/open-markdown-link";
@@ -849,7 +850,9 @@ function updateRow(
         event.preventDefault();
         event.stopPropagation();
 
-        setSelectionToCell(td, view, event);
+        if (!followLinkAtClick(event, view, clickedPosition(td, view, event))) {
+          setSelectionToCell(td, view, event);
+        }
       });
 
       td.addEventListener("contextmenu", (event) => {
@@ -1050,8 +1053,12 @@ function cellRangeOf(td: HTMLTableCellElement, view: EditorView): { from: number
 function setSelectionToCell(td: HTMLTableCellElement, view: EditorView, event: MouseEvent): void {
   // The author points at the document, so the keyboard goes there too.
   view.focus();
-  const anchor = positionInCell(td, cellRangeOf(td, view), view, event.clientX, event.clientY);
-  view.dispatch({ selection: { anchor } });
+  view.dispatch({ selection: { anchor: clickedPosition(td, view, event) } });
+}
+
+/** The position in the document of a click on a drawn cell. */
+function clickedPosition(td: HTMLTableCellElement, view: EditorView, event: MouseEvent): number {
+  return positionInCell(td, cellRangeOf(td, view), view, event.clientX, event.clientY);
 }
 
 /**

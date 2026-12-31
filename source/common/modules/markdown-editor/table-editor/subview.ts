@@ -324,7 +324,7 @@ export function createSubviewForCell(
         };
       }),
       ensureBoundariesFilter,
-      EditorView.domEventHandlers(clickListeners()),
+      EditorView.domEventHandlers(clickListeners(mainView)),
     ],
   });
 

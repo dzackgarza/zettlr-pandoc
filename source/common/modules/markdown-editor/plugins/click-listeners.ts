@@ -43,8 +43,7 @@ function openAddress(view: EditorView, url: string): void {
 
 /**
  * Follows the link at a position. An editor without an opener for wikilinks
- * or tags (a table cell) follows no such link, and the link still takes the
- * action.
+ * or tags follows no such link, and the link still takes the action.
  *
  * @param   view  The editor
  * @param   pos   The position in the document
@@ -115,20 +114,33 @@ export function followLinkAtCursor(view: EditorView): boolean {
 }
 
 /**
- * The DOM event listeners that follow the link under the pointer at a
- * Mod-click. An ordinary click reaches no link: it edits.
+ * Follows the link under the pointer at a Mod-click. An ordinary click reaches
+ * no link: it edits.
+ *
+ * @param   event  The press of the mouse
+ * @param   view   The editor of the document
+ * @param   pos    The position in the document that the pointer shows
+ *
+ * @return         Whether the press followed a link
  */
-export function clickListeners<T = unknown>(): DOMEventHandlers<T> {
+export function followLinkAtClick(event: MouseEvent, view: EditorView, pos: number): boolean {
+  const mod = process.platform === "darwin" ? event.metaKey : event.ctrlKey;
+  return mod && followLinkAt(view, pos, 0);
+}
+
+/**
+ * The DOM event listeners that follow the link under the pointer at a
+ * Mod-click.
+ *
+ * @param   documentView  The editor of the document, for the editor of a table
+ *                        cell, which holds the same text. Else the editor that
+ *                        gets the event is that editor.
+ */
+export function clickListeners<T = unknown>(documentView?: EditorView): DOMEventHandlers<T> {
   return {
     mousedown(event, view) {
-      const cmd = event.metaKey && process.platform === "darwin";
-      const ctrl = event.ctrlKey && process.platform !== "darwin";
-      if (!cmd && !ctrl) {
-        return false;
-      }
-
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-      if (pos === null || !followLinkAt(view, pos, 0)) {
+      if (pos === null || !followLinkAtClick(event, documentView ?? view, pos)) {
         return false;
       }
       event.preventDefault();

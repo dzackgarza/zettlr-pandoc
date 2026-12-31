@@ -34,6 +34,10 @@ Step: [[chain#Second step|the step]]
 Forms: see @sec:forms for the details.
 
 A line with no link.
+
+| Topic | Step                  |
+| ----- | --------------------- |
+| Chain | [[chain#Second step]] |
 `;
 
 const CHAIN = `# First step
@@ -219,5 +223,22 @@ describe("assembled app: a key follows the link at the caret", function () {
     await chip.click({ modifiers: ["Control"] });
 
     await waitForPlace(page, FORMS, lineOf(FORMS, "{#sec:forms}"));
+  });
+
+  it("opens the document of a wikilink on a Mod-click in a table cell", async function () {
+    assert.ok(page !== undefined, "The editor window must be open");
+    const [leaf] = await leafIds(page);
+    await openInLeaf(page, leaf, indexPath);
+    await placeCaret(page, INDEX, 0);
+    const cell = page.locator(".cm-content td").last();
+    await cell.getByText("chain").click({ modifiers: ["Control"] });
+    await waitForPlace(page, CHAIN, lineOf(CHAIN, "# Second step"));
+
+    // The same in a cell that the author edits, which has an editor.
+    await openInLeaf(page, leaf, indexPath);
+    await cell.getByText("chain").click();
+    await cell.locator(".cm-content").waitFor();
+    await cell.getByText("chain").click({ modifiers: ["Control"] });
+    await waitForPlace(page, CHAIN, lineOf(CHAIN, "# Second step"));
   });
 });
