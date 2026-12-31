@@ -38,11 +38,11 @@ import { markdownEditor } from "@dzack/pandoc-editor";
 import {
   bracketMatching,
   codeFolding,
-  foldGutter,
   indentOnInput,
   indentUnit,
   StreamLanguage,
 } from "@dzack/pandoc-editor/language";
+import { foldGutter } from "@dzack/pandoc-editor/plugins/fold-gutter";
 import { themed, useDarkModeEditor } from "@dzack/pandoc-editor/theme/index";
 import { codeSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
 import { emacs } from "@replit/codemirror-emacs";
@@ -179,7 +179,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     zettlrKeymap(options.initialConfig.shortcuts, options.initialConfig),
     // CODE FOLDING
     codeFolding(),
-    Prec.low(foldGutter()), // The fold gutter should appear next to the text content
+    Prec.low(foldGutter), // The fold gutter should appear next to the text content
     // HISTORY
     undoHistory(),
     // SELECTIONS

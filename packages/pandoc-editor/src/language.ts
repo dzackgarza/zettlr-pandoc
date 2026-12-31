@@ -12,10 +12,10 @@ export {
   codeFolding,
   defaultHighlightStyle,
   foldAll,
+  foldable,
   foldCode,
-  foldedRanges,
   foldEffect,
-  foldGutter,
+  foldedRanges,
   foldNodeProp,
   foldService,
   foldState,
@@ -34,4 +34,5 @@ export {
   syntaxTreeAvailable,
   unfoldAll,
   unfoldCode,
+  unfoldEffect,
 } from "@codemirror/language";

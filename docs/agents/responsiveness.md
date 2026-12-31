@@ -165,6 +165,12 @@ each block costs little.
     display and look at each picture.
   - A line is painted by itself (`isolation`), so that a letter does not paint
     the formulas of the whole page again.
+  - The marks in the margin of a line (the fold arrow, the level of a heading,
+    the way back from a footnote) move with the line and are looked for after
+    the text is painted (`plugins/margin-marks.ts`). A `lineMarker` of a gutter
+    asks for the mark of each visible line before each letter; so does
+    `foldGutter` of `@codemirror/language`. *Proof.*
+    `test/editor-margin-marks.spec.ts`.
   - What takes longer than text is drawn after the text. An equation shows
     its source, with the height that it had or is likely to have, until the
     browser has an idle period (`util/draw-after-text.ts`,

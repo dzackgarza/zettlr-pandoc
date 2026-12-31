@@ -30,7 +30,6 @@ import { yaml } from "@codemirror/lang-yaml";
 import {
   bracketMatching,
   codeFolding,
-  foldGutter,
   indentOnInput,
   indentUnit,
   StreamLanguage,
@@ -49,6 +48,7 @@ import { documentSearch } from "@common/modules/markdown-editor/search-panel";
 import { showStatusbarEffect, statusbar } from "@common/modules/markdown-editor/statusbar";
 import { undoHistory } from "@common/modules/markdown-editor/util/undo-history";
 import { plainLinkHighlighter } from "@common/modules/markdown-utils/plain-link-highlighter";
+import { foldGutter } from "@dzack/pandoc-editor/plugins/fold-gutter";
 import { darkMode, darkModeEffect } from "@dzack/pandoc-editor/theme/dark-mode";
 import { defaultDark, defaultLight } from "@dzack/pandoc-editor/theme/editor";
 import { codeSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
@@ -106,7 +106,7 @@ function getExtensions(mode: SupportedLanguage): Extension[] {
     readOnly.of(readOnlyExtensions(props.readonly === true)),
     documentSearch(),
     codeFolding(),
-    foldGutter(),
+    foldGutter,
     undoHistory(),
     pressBesideText,
     highlightWhitespace(editor.showWhitespace),

@@ -18,15 +18,16 @@
 
 import { type Extension, type Range, type RangeSet } from "@codemirror/state";
 import {
+  type BlockInfo,
   Decoration,
   type DecorationSet,
   EditorView,
   GutterMarker,
-  gutter,
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
 import { syntaxTree } from "../language";
+import { marginMarks } from "../plugins/margin-marks";
 import { markdownHeadingLevel } from "../util/heading-level";
 import {
   previewSuppressionChanged,
@@ -153,30 +154,21 @@ class HeadingMarkGutter extends GutterMarker {
   }
 }
 
+function headingMark(view: EditorView, line: BlockInfo): GutterMarker | null {
+  const node = syntaxTree(view.state).resolve(line.from, 1);
+  if (node.name !== "HeaderMark" || node.parent?.name !== "ATXHeading") {
+    return null;
+  }
+  const level = markdownHeadingLevel(node.parent);
+  return level === null ? null : new HeadingMarkGutter(level);
+}
+
 export const headingGutter: Extension[] = [
   headingLevelPresentation,
-  gutter({
+  marginMarks(headingMark, {
     class: "cm-heading-gutter",
     renderEmptyElements: false,
     initialSpacer: () => new HeadingMarkGutter(1),
-    lineMarker(view, line, _otherMarkers) {
-      const node = syntaxTree(view.state).resolve(line.from, 1);
-      if (node.name !== "HeaderMark") {
-        return null;
-      }
-
-      const parent = node.parent;
-      if (parent === null || parent.name !== "ATXHeading") {
-        return null;
-      }
-
-      const level = markdownHeadingLevel(parent);
-      if (level === null) {
-        return null;
-      }
-
-      return new HeadingMarkGutter(level);
-    },
   }),
   EditorView.baseTheme({
     ".cm-heading-gutter .cm-gutterElement": {

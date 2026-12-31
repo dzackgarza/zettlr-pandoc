@@ -17,8 +17,9 @@
 
 import { SearchCursor } from "@codemirror/search";
 import { type Extension } from "@codemirror/state";
-import { type BlockInfo, EditorView, GutterMarker, gutter } from "@codemirror/view";
+import { type BlockInfo, EditorView, GutterMarker } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import { marginMarks } from "@dzack/pandoc-editor/plugins/margin-marks";
 
 /**
  * A footnote gutter marker: Basically only a large circle arrow CDS icon
@@ -46,22 +47,18 @@ class FootnoteGutterMarker extends GutterMarker {
  */
 const fnBodyRE = /^(\[\^.+?\]):/;
 
+/** The mark of a line that begins the body of a footnote. */
+function footnoteMark(view: EditorView, line: BlockInfo): GutterMarker | null {
+  return fnBodyRE.test(view.state.sliceDoc(line.from, line.to)) ? new FootnoteGutterMarker() : null;
+}
+
 // Export the footnote gutter extension
 export const footnoteGutter: Extension[] = [
-  gutter({
+  marginMarks(footnoteMark, {
     class: "cm-footnote-gutter",
     // A document without a footnote body has no marker: the gutter then takes
     // no width, which a narrow pane gives to the text.
     renderEmptyElements: false,
-    // For each line that contains a footnote reference body, add an icon to the gutter
-    lineMarker(
-      view: EditorView,
-      line: BlockInfo,
-      _otherMarkers: readonly GutterMarker[],
-    ): GutterMarker | null {
-      const lineText = view.state.sliceDoc(line.from, line.to);
-      return fnBodyRE.test(lineText) ? new FootnoteGutterMarker() : null;
-    },
     // When the user clicks on the gutter (specifically, on one of the icons),
     // go to the corresponding footnote reference (if applicable)
     domEventHandlers: {
