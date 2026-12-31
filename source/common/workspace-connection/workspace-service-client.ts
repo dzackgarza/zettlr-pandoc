@@ -23,6 +23,7 @@ import type {
   ServiceEvent,
   ServiceEventListener,
   ServiceMessage,
+  ServiceProgress,
   ServiceResponse,
 } from "@dts/workspace-service/contract";
 import {
@@ -33,6 +34,7 @@ import {
   type MessageConnection,
   ParameterStructures,
   ResponseError,
+  ProgressType,
 } from "vscode-jsonrpc";
 import { createPortConnection } from "./port-connection";
 import type { PortEnd } from "./port-end";
@@ -59,6 +61,8 @@ export class WorkspaceServiceClient {
     "workspace-indexed": new Set(),
   };
   private readonly reconnectListeners = new Set<() => void>();
+  /** The token of the last request that listens to its progress. */
+  private lastProgressToken = 0;
 
   private readonly endListeners = new Set<() => void>();
 
@@ -78,11 +82,13 @@ export class WorkspaceServiceClient {
   /**
    * Sends one command and gives its answer. An aborted `signal` cancels the
    * work of the service, and the call rejects with the reason of the signal.
+   * `onProgress` gets what the service sends before the answer.
    */
   async invoke<C extends ServiceChannel, K extends ServiceCommand<C>>(
     channel: C,
     message: ServiceMessage<C, K>,
     signal?: AbortSignal,
+    onProgress?: (value: ServiceProgress<C, K>) => void,
   ): Promise<ServiceResponse<C, K>> {
     const connection = await this.connect();
     signal?.throwIfAborted();
@@ -91,12 +97,26 @@ export class WorkspaceServiceClient {
       cancellation.cancel();
     };
     signal?.addEventListener("abort", cancel, { once: true });
+    const progress = onProgress === undefined ? null : ++this.lastProgressToken;
+    const progressListener =
+      progress === null
+        ? undefined
+        : connection.onProgress(
+            new ProgressType<ServiceProgress<C, K>>(),
+            progress,
+            (value: ServiceProgress<C, K>) => {
+              if (signal?.aborted !== true) {
+                onProgress?.(value);
+              }
+            },
+          );
     try {
       // JSON-RPC has no answer `undefined`, so an answer is an array of one.
       const [answer] = await connection.sendRequest<[ServiceResponse<C, K>]>(
         channel,
         ParameterStructures.byPosition,
         message,
+        progress,
         cancellation.token,
       );
       signal?.throwIfAborted(); // The service answered before it saw the cancellation.
@@ -106,6 +126,7 @@ export class WorkspaceServiceClient {
       throw failure;
     } finally {
       signal?.removeEventListener("abort", cancel);
+      progressListener?.dispose();
       cancellation.dispose();
     }
   }

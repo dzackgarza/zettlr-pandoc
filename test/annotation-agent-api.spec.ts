@@ -50,7 +50,7 @@ import { readDocumentFile } from "source/app/service-providers/fsal/util/documen
 import LogProvider from "source/app/service-providers/log";
 import { SearchProvider } from "source/app/service-providers/search";
 import { assertDeclaredResponse, parseAs } from "./agent-api-contract";
-import { fileOperations } from "./fsal-seam";
+import { searchOnDisk } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
 import { authorTikzFigures } from "./lint-tikz-figures";
 import { removeStoredState, writeUnreadableStateFile } from "./stored-collaboration-state";
@@ -158,15 +158,12 @@ describe("Annotation Agent API (/v1/annotations)", function () {
     return manager;
   }
 
-  // The Search view's provider over the scratch workspace. The FSAL seam walks
-  // and reads the real files, and open documents are read through the real
-  // document manager, so the search sees what the editor shows.
+  // The search of the agent API over the scratch workspace. The search of the
+  // workspace service reads the real files, and open documents are read
+  // through the real document manager, so it sees what the editor shows.
   function createSearch(): SearchProvider {
     return new SearchProvider(
-      new LogProvider(),
-      fileOperations(),
-      workspaceServiceDouble({ "list-directory": listDirectoryFromDisk }),
-      { get: () => ({ app: { openWorkspaces, openFiles: [] } }) },
+      searchOnDisk(() => openWorkspaces),
       provider,
       userData,
     );

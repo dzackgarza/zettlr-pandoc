@@ -25,6 +25,7 @@ import type {
   DictionaryProviderBroadcast,
   DictionaryProviderIPCContract,
 } from "source/workspace-service/dictionary/ipc-contract";
+import type { SearchIPCContract } from "source/workspace-service/search/ipc-contract";
 import type { Stats, StatsProviderIPCContract } from "source/workspace-service/stats/ipc-contract";
 import type { TikzFiguresIPCContract } from "source/workspace-service/tikz/ipc-contract";
 import type { WorkspaceIndexIPCContract } from "source/workspace-service/workspace-index/ipc-contract";
@@ -32,6 +33,7 @@ import type { WorkspaceIndexIPCContract } from "source/workspace-service/workspa
 /** The channels of the requests, with the commands of each one. */
 export interface ServiceInvokeContracts {
   "dictionary-provider": DictionaryProviderIPCContract;
+  search: SearchIPCContract;
   "stats-provider": StatsProviderIPCContract;
   "tikz-figures": TikzFiguresIPCContract;
   "workspace-index": WorkspaceIndexIPCContract;
@@ -63,6 +65,15 @@ export type ServiceMessage<C extends ServiceChannel, K extends ServiceCommand<C>
 export type ServiceResponse<C extends ServiceChannel, K extends ServiceCommand<C>> = IpcResponseOf<
   ServiceInvokeContracts[C][K]
 >;
+
+/**
+ * What the service sends to the one who asked, before the answer. Only a
+ * command whose contract has `progress` sends any.
+ */
+export type ServiceProgress<
+  C extends ServiceChannel,
+  K extends ServiceCommand<C>,
+> = ServiceInvokeContracts[C][K] extends { progress: infer P } ? P : never;
 
 export type ServiceEvent = keyof ServiceEventContracts;
 

@@ -37,6 +37,7 @@ import { Dictionaries } from "./dictionary";
 import { LanguageServer } from "./language-server";
 import { MainProcess } from "./main-process";
 import { createProcessQueue } from "./process-queue";
+import { WorkspaceSearch } from "./search";
 import { ServiceConfig } from "./service-config";
 import type { ServiceProvider } from "./service-provider";
 import { ServiceRegistry } from "./service-registry";
@@ -73,8 +74,10 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
   await loadData(config.get("appLang"), translationDirectories);
 
   const processes = createProcessQueue();
+  const index = new WorkspaceIndex(main, config, registry, userData, clearDerivedState);
   const providers: ServiceProvider[] = [
-    new WorkspaceIndex(main, config, registry, userData, clearDerivedState),
+    index,
+    new WorkspaceSearch(main, config, registry, index),
     new Statistics(main, registry, userData),
     new Dictionaries(main, config, registry, userData, home, [
       path.join(userData, "dict"),

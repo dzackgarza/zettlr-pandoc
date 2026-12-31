@@ -116,7 +116,6 @@ import { CollaborationStateUnreadableError } from "../documents/collaboration-st
 import { AGENT_API_DISCOVERY_FILE, formatAgentApiDiscovery } from "./discovery-file";
 import AgentDocumentQueries, {
   DocumentUnreadableError,
-  SEARCH_DEADLINE_MS,
   SearchPatternError,
   SearchTimeoutError,
 } from "./document-queries";
@@ -1443,8 +1442,14 @@ export default class AgentHTTPProvider extends ProviderContract {
         exclude: query.exclude,
       },
       query.maxMatches,
-      SEARCH_DEADLINE_MS,
     );
+    if (outcome.status === "empty-query") {
+      this.sendError(res, 400, "INVALID_PARAMS", "The search text is empty");
+      return;
+    }
+    if (outcome.status === "stopped") {
+      throw new Error(`The search stopped at ${outcome.documentPath}: ${outcome.message}`);
+    }
     if (outcome.status === "invalid-query") {
       this.sendError(res, 400, "INVALID_PARAMS", outcome.message);
       return;

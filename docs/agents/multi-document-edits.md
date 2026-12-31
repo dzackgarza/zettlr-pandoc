@@ -30,10 +30,11 @@
   cloned"). A window keeps an IPC payload in a `shallowRef` or sends
   `toRaw` of it.
 - **Replace All of the Search view uses the same dialog.** The command
-  `preview-replace` of the search provider gives the changed lines, and
-  `replace-in-files` applies; both make their edits in `replacePlan`, from
-  the spans of the search and the hash of the text that the search read, so
-  a document that changed after the search is refused. The replace of one
+  `plan-replace` of the workspace service gives the edits and the changed
+  lines, from the spans of the search and the hash of the text that the search
+  read. `replace-in-files` of the main process applies the edits that the
+  dialog showed. A document that changed after the search is refused by both.
+  The replace of one
   file or one match from its row has no dialog: the row shows its
   replacement before the click. A replace keeps one Undo in the view.
 - **Fix All shows its plan in its own dialog**, by rule and by document

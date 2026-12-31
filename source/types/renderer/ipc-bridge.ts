@@ -50,10 +50,7 @@ import type {
   MenuProviderSendMessage,
 } from "source/app/service-providers/menu/ipc-contract";
 import type { ReferenceProviderIPCContract } from "source/app/service-providers/references";
-import type {
-  SearchProviderBroadcast,
-  SearchProviderIPCContract,
-} from "source/app/service-providers/search";
+import type { SearchProviderIPCContract } from "source/app/service-providers/search";
 import type {
   TagProviderBroadcast,
   TagProviderIPCContract,
@@ -182,7 +179,6 @@ export interface IpcBroadcastContracts {
   "tag-provider": TagProviderBroadcast;
   "update-provider": UpdateProviderBroadcast;
   "lrt-provider": [message: LRTBroadcast];
-  "search-provider": [message: SearchProviderBroadcast];
   "menu-provider": [message: MenuProviderMessage];
   "tikz-edit": [event: TikzEditEvent];
   references: [];

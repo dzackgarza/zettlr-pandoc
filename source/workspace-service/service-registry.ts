@@ -23,6 +23,7 @@ import type {
   ServiceEvent,
   ServiceEventContracts,
   ServiceMessage,
+  ServiceProgress,
   ServiceResponse,
 } from "@dts/workspace-service/contract";
 import type { Answer } from "source/app/util/handle-ipc-channel";
@@ -30,12 +31,16 @@ import {
   type CancellationToken,
   type MessageConnection,
   ParameterStructures,
+  type ProgressToken,
+  ProgressType,
 } from "vscode-jsonrpc";
 
 /** What a handler gets beside the message. */
-export interface RequestContext {
+export interface RequestContext<P = never> {
   /** Aborted when the sender cancels the request, and when its connection closes. */
   signal: AbortSignal;
+  /** Sends a part of the work to the sender, before the answer. */
+  sendProgress: (value: P) => void;
 }
 
 /**
@@ -46,7 +51,7 @@ export interface RequestContext {
 export type ServiceHandlers<C extends ServiceChannel> = {
   [K in ServiceCommand<C>]: (
     message: ServiceMessage<C, K>,
-    context: RequestContext,
+    context: RequestContext<ServiceProgress<C, K>>,
   ) => Answer<ServiceResponse<C, K>> | Promise<Answer<ServiceResponse<C, K>>>;
 };
 
@@ -54,7 +59,7 @@ function answer<C extends ServiceChannel, K extends ServiceCommand<C>>(
   channel: C,
   handlers: ServiceHandlers<C>,
   message: ServiceMessage<C, K>,
-  context: RequestContext,
+  context: RequestContext<ServiceProgress<C, K>>,
 ): Answer<ServiceResponse<C, K>> | Promise<Answer<ServiceResponse<C, K>>> {
   const command: K = message.command;
   if (!Object.hasOwn(handlers, command)) {
@@ -72,15 +77,27 @@ export class ServiceRegistry {
     const register = (connection: MessageConnection): void => {
       connection.onRequest(
         channel,
-        async (message: ServiceMessage<C, ServiceCommand<C>>, token: CancellationToken) => {
+        async (
+          message: ServiceMessage<C, ServiceCommand<C>>,
+          progress: ProgressToken | null,
+          token: CancellationToken,
+        ) => {
           const request = new AbortController();
           const abort = (): void => {
             request.abort();
           };
           token.onCancellationRequested(abort);
           const closing = connection.onClose(abort);
+          const sendProgress = (value: ServiceProgress<C, ServiceCommand<C>>): void => {
+            if (progress !== null) {
+              connection.sendProgress(new ProgressType(), progress, value).catch((failure) => {
+                reportError(`[Workspace service] Could not send progress on ${channel}`, failure);
+              });
+            }
+          };
           try {
-            return [await answer(channel, handlers, message, { signal: request.signal })];
+            const context = { signal: request.signal, sendProgress };
+            return [await answer(channel, handlers, message, context)];
           } catch (failure) {
             throw responseErrorOf(failure);
           } finally {

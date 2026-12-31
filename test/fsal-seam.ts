@@ -8,8 +8,9 @@
  * License:         GNU GPL v3
  *
  * Description:     Boots the REAL file operations of the main process and the
- *                  REAL workspace index over one workspace directory, with
- *                  its watcher on the real files. The two talk over a real
+ *                  REAL workspace index and search over one workspace
+ *                  directory, with its watcher on the real files. They talk
+ *                  over a real
  *                  message channel, as they do across their processes. A
  *                  spec must import the headless Electron harness before
  *                  this.
@@ -31,6 +32,7 @@ import LogProvider from "source/app/service-providers/log";
 import type { AnyDescriptor, DirectoryListing, FSALEventPayload } from "source/types/common/fsal";
 import { LogNotification, TaskNotification } from "source/types/workspace-service/host";
 import { MainProcess } from "source/workspace-service/main-process";
+import { WorkspaceSearch } from "source/workspace-service/search";
 import { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
 import { WorkspaceIndex } from "source/workspace-service/workspace-index";
@@ -95,6 +97,29 @@ export async function bootFilteredFsal(
   return await boot(root, false, configure);
 }
 
+/**
+ * The search of the workspace service, over the files as they are on disk at
+ * each search: the index of the workspaces boots for one request, because a
+ * spec writes a file and searches it before a watcher reports it.
+ */
+export function searchOnDisk(
+  openWorkspaces: () => string[],
+): Pick<WorkspaceServiceClient, "invoke"> {
+  return {
+    invoke: async (...request) => {
+      const roots = openWorkspaces();
+      const workspace = await boot(roots[0], true, (config) => {
+        config.set("app.openWorkspaces", roots);
+      });
+      try {
+        return await workspace.service.invoke(...request);
+      } finally {
+        await workspace.shutdown();
+      }
+    },
+  };
+}
+
 /** The file operations of the main process for a spec without an index. */
 export function fileOperations(): FSAL {
   const log = new LogProvider();
@@ -130,13 +155,10 @@ async function boot(
     serviceConfig.replace(structuredClone(config.get()), option ?? null);
   });
   const userData = await mkdtemp(path.join(tmpdir(), "zettlr-index-user-data-"));
-  const index = new WorkspaceIndex(
-    new MainProcess(connection),
-    serviceConfig,
-    registry,
-    userData,
-    false,
-  );
+  const main = new MainProcess(connection);
+  const index = new WorkspaceIndex(main, serviceConfig, registry, userData, false);
+  // It answers on its channel of the registry.
+  new WorkspaceSearch(main, serviceConfig, registry, index);
 
   const service = new WorkspaceServiceClient(
     async () => pagePortEnd(port2),

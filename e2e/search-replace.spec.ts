@@ -90,6 +90,26 @@ async function search(page: Page, text: string, expected: RegExp): Promise<void>
   );
 }
 
+/**
+ * Searches again until the view shows what a search of the changed folder
+ * finds: the watcher reports the change to the index of the workspaces, and a
+ * search reads that index when it starts. Enter starts a search at once, and
+ * the view shows no message while it runs.
+ */
+async function searchAgainUntil(
+  page: Page,
+  text: string,
+  shown: () => Promise<boolean>,
+  what: string,
+): Promise<void> {
+  await page.locator(QUERY).fill(text);
+  await waitUntil(async () => {
+    await page.locator(QUERY).press("Enter");
+    await page.locator(MESSAGE, { hasText: /^\d+ results? in \d+ files?/ }).waitFor();
+    return await shown();
+  }, what);
+}
+
 function fileRow(page: Page, name: string): Locator {
   return page.locator(`${VIEW} .file-match[data-path$="/${name}"]`);
 }
@@ -472,12 +492,17 @@ describe("the Search view", function () {
         readFile(closedFile(), "utf-8"),
         "the fixture folder must really refuse its content for this to prove anything",
       );
-      await activePage.locator(QUERY).fill("");
-      await activePage.locator(QUERY).fill(IN_BOTH_FILES);
-      await waitUntil(
-        async () =>
-          (await activePage.locator(MESSAGE, { hasText: /^1 result in 1 file/ }).count()) > 0,
-        "the search to end with its count",
+      const unlisted = activePage.locator(NOT_SEARCHED, { hasText: /1 folder was not searched/ });
+      await searchAgainUntil(
+        activePage,
+        IN_BOTH_FILES,
+        async () => (await unlisted.count()) > 0,
+        "the search to name the folder that it cannot list",
+      );
+      assert.match(
+        await activePage.locator(MESSAGE).innerText(),
+        /^1 result in 1 file/,
+        "the count is that of the files that were searched",
       );
       screenshots.set("search-unlistable-folder.png", await activePage.screenshot());
       assert.deepEqual(
@@ -495,8 +520,12 @@ describe("the Search view", function () {
     } finally {
       await chmod(folder, 0o755);
     }
-    await activePage.locator(QUERY).fill("");
-    await search(activePage, IN_BOTH_FILES, /2 results in 2 files/);
+    await searchAgainUntil(
+      activePage,
+      IN_BOTH_FILES,
+      async () => /2 results in 2 files/.test(await activePage.locator(MESSAGE).innerText()),
+      "the search to find the files of the folder again",
+    );
     assert.equal(await activePage.locator(NOT_SEARCHED).count(), 0, "each file was searched");
   });
 });

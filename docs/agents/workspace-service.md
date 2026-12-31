@@ -28,7 +28,10 @@
 - **The messages are JSON-RPC** (`vscode-jsonrpc`) over the port, as
   objects. A request can be cancelled: abort its `signal`, and the handler
   sees `context.signal` aborted. An answer that supersedes an earlier one
-  aborts the earlier request; it needs no generation number of its own. The
+  aborts the earlier request; it needs no generation number of its own. A
+  command with `progress` in its contract sends parts of its work before the
+  answer (`context.sendProgress`), and `invoke` gives them to `onProgress` of
+  that one request. The
   language server protocol uses the same port with messages that are strings
   ([§32](language-server.md)).
 - **A failure keeps its message.** The error of a handler reaches the caller
@@ -52,6 +55,15 @@
   and the watchers of the roots. No other code parses a file of a workspace
   to know what it holds. A window reads through `workspace-index` and hears
   `fsal-events` over its own port.
+- **The search is in the service.** `WorkspaceSearch`
+  (`source/workspace-service/search`) takes its files from the index, and it
+  reads and matches each one there. The window that asked gets the results as
+  the progress of its request, and it aborts the request when the author
+  changes the query or leaves the view. A search of an open document is a
+  search of what its editor shows: the request has the texts of the open
+  documents (`openTexts`). The main process applies a replace
+  ([§28](multi-document-edits.md)) and runs the search of the agent API
+  through the same command.
 - **The main process keeps the file operations.** `FSAL`
   (`service-providers/fsal`) reads the text of a document, writes, moves and
   removes, because a dialog, a save or an edit transaction decides about
@@ -71,4 +83,5 @@
 - **Proof:** `test/workspace-service-connection.spec.ts`,
   `test/fsal-reindex.spec.ts`, `test/fsal-watcher-events.spec.ts`,
   `e2e/user-dictionary-write-refused.spec.ts`,
+  `e2e/global-search-dispatch-failure.spec.ts`, `e2e/search-replace.spec.ts`,
   `e2e/autocomplete-language-sources.spec.ts`.

@@ -34,13 +34,12 @@
   that could not load its document has the action "Try again"
   (`surface-document-load-error.ts`, `loadAgain` in `MainEditor.vue`).
 - **A search reads the other files.** The workspace search
-  (`service-providers/search`) does not stop at a file that it cannot read
-  or at a folder that it cannot list. It names each such file and folder
-  (`kind`) with the cause: the broadcast `search-unread` for the Search
-  view, which lists them above the results, and the list `notSearched` of
-  `GET /v1/workspace/search`. The preview of Replace All
+  (`source/workspace-service/search`) does not stop at a file that it cannot
+  read or at a folder that the index could not list. It names each such file
+  and folder (`kind`) with the cause in `notSearched`: the Search view lists
+  them above the results, and `GET /v1/workspace/search` has the same list. The preview of Replace All
   says that those files keep their text. An error that is no filesystem
-  error ends the search with the failure `stopped`, which names the file.
+  error ends the search with the outcome `stopped`, which names the file.
 - **A walk names the folders that it could not read.**
   The command `list-directory` of the index gives a `DirectoryListing`: the paths,
   and in `notListed` each folder whose content the filesystem refused, with

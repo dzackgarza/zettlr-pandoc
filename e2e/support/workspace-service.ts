@@ -62,7 +62,9 @@ export async function invokeWorkspaceService<C extends ServiceChannel, K extends
               resolve(event.data);
             }
           };
-          port.postMessage({ jsonrpc: "2.0", id: 1, method, params: [param] });
+          // A request without a progress token, as `invoke` sends one that
+          // reports no progress.
+          port.postMessage({ jsonrpc: "2.0", id: 1, method, params: [param, null] });
         });
       } finally {
         port.close();

@@ -2,8 +2,8 @@
 // the pane which folder it did not search.
 //
 // Starting a search puts the pane into its running presentation — progress bar
-// up, previous results cleared — and then dispatches over IPC. Only the search
-// provider ends that state. A workspace that goes away while the app is
+// up, previous results cleared — and then asks the workspace service. Only its
+// answer ends that state. A workspace that goes away while the app is
 // running stays in `app.openWorkspaces`: the dead-path sweep runs once, when
 // the config is read at boot, and FSAL keeps such roots afterwards. A user
 // whose workspace lives on a drive that unmounts, or a synced folder that
@@ -31,10 +31,8 @@ import { waitForProjectState } from "./support/workspace-service";
 
 declare global {
   interface Window {
-    /** "<generation> <type>" of each search broadcast, in the order of arrival. */
-    searchBroadcasts: string[];
-    /** The broadcasts up to the first result of the first query; undefined before it. */
-    searchBroadcastsBeforeEdit: string[] | undefined;
+    /** What the pane showed when the query was edited; undefined before that. */
+    searchPaneAtEdit: { running: boolean } | undefined;
   }
 }
 
@@ -266,38 +264,53 @@ describe("global-search and project-properties failure recovery", function () {
     // The first query matches each corpus file. The author replaces it at
     // its first result, while the first search still reads the corpus. The
     // page itself writes the new query and presses Enter when that result
-    // arrives: the step from this process to the window takes a time that
-    // the machine decides, and the first search can end in it.
-    await page.evaluate((querySelector) => {
-      window.searchBroadcasts = [];
-      window.searchBroadcastsBeforeEdit = undefined;
-      window.ipc.on("search-provider", (_event, message) => {
-        window.searchBroadcasts.push(`${message.generation} ${message.type}`);
-        if (message.type !== "search-result" || window.searchBroadcastsBeforeEdit !== undefined) {
-          return;
+    // shows: the step from this process to the window takes a time that the
+    // machine decides, and the first search can end in it.
+    await page.evaluate(
+      ({ pane, querySelector, resultSelector, runningSelector }) => {
+        window.searchPaneAtEdit = undefined;
+        const container = document.querySelector(pane);
+        if (container === null) {
+          throw new Error("The search pane is not open");
         }
-        window.searchBroadcastsBeforeEdit = [...window.searchBroadcasts];
-        const input = document.querySelector<HTMLInputElement>(querySelector);
-        if (input === null) {
-          throw new Error("The search pane has no query field");
-        }
-        input.value = "replacementtoken";
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        input.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
-        );
-      });
-    }, QUERY_INPUT);
+        const observer = new MutationObserver(() => {
+          if (document.querySelector(resultSelector) === null) {
+            return;
+          }
+          observer.disconnect();
+          window.searchPaneAtEdit = { running: document.querySelector(runningSelector) !== null };
+          const input = document.querySelector<HTMLInputElement>(querySelector);
+          if (input === null) {
+            throw new Error("The search pane has no query field");
+          }
+          input.value = "replacementtoken";
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+          );
+        });
+        observer.observe(container, { childList: true, subtree: true });
+      },
+      {
+        pane: PANE,
+        querySelector: QUERY_INPUT,
+        resultSelector: REPLACEMENT_RESULT,
+        runningSelector: RUNNING_INDICATOR,
+      },
+    );
 
     const queryInput = page.locator(QUERY_INPUT);
     await queryInput.fill("ordinary");
     await queryInput.press("Enter");
-    await page.waitForFunction(() => window.searchBroadcastsBeforeEdit !== undefined, undefined, {
+    await page.waitForFunction(() => window.searchPaneAtEdit !== undefined, undefined, {
       polling: "raf",
       timeout: 60_000,
     });
-    const beforeEdit = await page.evaluate(() => window.searchBroadcastsBeforeEdit);
-    assert.ok(beforeEdit !== undefined, "the first query sent a result");
+    assert.deepEqual(
+      await page.evaluate(() => window.searchPaneAtEdit),
+      { running: true },
+      "the first query was still running when the edited query started",
+    );
     assert.equal(await queryInput.inputValue(), "replacementtoken", "the field has the new query");
     // The pane labels a result with the name of its file.
     await page
@@ -308,7 +321,6 @@ describe("global-search and project-properties failure recovery", function () {
       .waitFor({ state: "visible", timeout: 60_000 });
     await page.locator(RUNNING_INDICATOR).waitFor({ state: "hidden", timeout: 60_000 });
     screenshots.set("search-edited-query.png", await page.screenshot());
-    const broadcasts = await page.evaluate(() => window.searchBroadcasts);
     // A corpus result here is a result of the first query that the edited
     // query did not cancel. The list keeps rows that it does not show.
     assert.deepEqual(
@@ -316,33 +328,6 @@ describe("global-search and project-properties failure recovery", function () {
       ["replacement-hit.md"],
       "the pane shows only the result of the edited query",
     );
-
-    // The query field starts a search 200 ms after a change of its text, and
-    // the Enter key starts one at once. A change and its Enter that are more
-    // than 200 ms apart are therefore two searches of one query, so the
-    // number of searches is not a property of the two queries.
-    const generationOf = (entry: string): string => entry.split(" ")[0];
-    const messagesOf = (generation: string | undefined): string[] =>
-      broadcasts
-        .filter((entry) => generationOf(entry) === generation)
-        .map((entry) => entry.split(" ")[1]);
-    const first = [...new Set(beforeEdit.map(generationOf))].flatMap(messagesOf);
-    const edited = messagesOf(broadcasts.map(generationOf).at(-1));
-    // The edited query replaced a search that still ran: the searches of the
-    // first query sent results and never an end.
-    assert.ok(first.includes("search-result"), "the first query sent results");
-    assert.ok(
-      !first.includes("search-end"),
-      "a search of the first query was still running when the edited query started",
-    );
-    // The edited search ends one time, after each of its other messages: an
-    // end before them hides the running presentation while it still reads.
-    assert.equal(
-      edited.filter((type) => type === "search-end").length,
-      1,
-      "the edited search ends one time",
-    );
-    assert.equal(edited.at(-1), "search-end", "the end of the edited search is its last message");
   });
 
   it("retries a project edit after descriptor validation recovers", async function () {
@@ -434,7 +419,7 @@ describe("global-search and project-properties failure recovery", function () {
     await openSearchPane(page, 30_000);
 
     // The drive goes away with the app already up, so the vanished root is
-    // still an open workspace when the search provider reads it.
+    // still an open workspace when the search reads it.
     await rm(vanishingWorkspace, { recursive: true, force: true });
 
     await page.locator(QUERY_INPUT).fill("haystack");

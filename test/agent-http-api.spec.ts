@@ -84,7 +84,7 @@ import {
 } from "./agent-api-contract";
 import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
 import { allowWrites, refuseWrites } from "./database-lock";
-import { type BootedWorkspace, bootFsal, fileOperations } from "./fsal-seam";
+import { type BootedWorkspace, bootFsal, searchOnDisk } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
 import { authorTikzFigures } from "./lint-tikz-figures";
 import { invokeMain } from "./main-ipc";
@@ -341,15 +341,12 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     return manager;
   }
 
-  // The Search view's provider over the scratch workspace. The FSAL seam walks
-  // and reads the real files, and open documents are read through the real
-  // document manager, so the search sees what the editor shows.
+  // The search of the agent API over the scratch workspace. The search of the
+  // workspace service reads the real files, and open documents are read
+  // through the real document manager, so it sees what the editor shows.
   function createSearch(): SearchProvider {
     return new SearchProvider(
-      new LogProvider(),
-      fileOperations(),
-      workspaceServiceDouble({ "list-directory": async ({ payload }) => await walk(payload) }),
-      { get: () => ({ app: { openWorkspaces, openFiles: [] } }) },
+      searchOnDisk(() => openWorkspaces),
       provider,
       userData,
     );

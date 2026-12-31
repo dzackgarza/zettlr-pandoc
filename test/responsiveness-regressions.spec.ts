@@ -6,7 +6,7 @@
 import { mergeSortedByDocumentPath } from "@common/util/merge-sorted-by-document-path";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
-import type { FileSearchResult } from "source/app/service-providers/search";
+import type { FileSearchResult } from "source/workspace-service/search/ipc-contract";
 
 function result(documentPath: string, marker: number): FileSearchResult {
   return {

@@ -16,13 +16,13 @@
  */
 
 import { strict as assert } from "assert";
-import { compilePathFilter } from "../source/app/service-providers/search/util/search-globs";
+import { compilePathFilter } from "../source/workspace-service/search/search-globs";
 import {
   compileQuery,
   expandReplacement,
   matchDocument,
   type SearchQuery,
-} from "../source/app/service-providers/search/util/search-query";
+} from "../source/workspace-service/search/search-query";
 
 function query(overrides: Partial<SearchQuery> = {}): SearchQuery {
   return {

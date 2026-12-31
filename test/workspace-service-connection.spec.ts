@@ -77,6 +77,59 @@ describe("The connection to the workspace service", function () {
     );
   });
 
+  it("gives the progress of a request to its sender, before the answer", async function () {
+    const client = new WorkspaceServiceClient(async () => {
+      const end = start(() => STATS);
+      registry.handle("search", {
+        "full-text-search": ({ payload }, { sendProgress }) => {
+          for (const documentPath of Object.keys(payload.openTexts)) {
+            sendProgress({
+              results: [],
+              notSearched: [{ documentPath, kind: "file", cause: "EACCES" }],
+              progress: 0.5,
+            });
+          }
+          return { status: "ok" as const, matchCount: 0, truncated: false };
+        },
+        "plan-replace": () => {
+          throw new Error("This spec replaces nothing");
+        },
+      });
+      return end;
+    });
+    const search = async (documentPaths: string[]): Promise<string[]> => {
+      const received: string[] = [];
+      const answer = await client.invoke(
+        "search",
+        {
+          command: "full-text-search",
+          payload: {
+            query: {
+              text: "a",
+              regex: false,
+              matchCase: false,
+              wholeWord: false,
+              include: "",
+              exclude: "",
+            },
+            openTexts: Object.fromEntries(documentPaths.map((documentPath) => [documentPath, ""])),
+          },
+        },
+        undefined,
+        (found) => {
+          received.push(...found.notSearched.map(({ documentPath }) => documentPath));
+        },
+      );
+      assert.equal(answer.status, "ok");
+      return received;
+    };
+    // Two requests at once: each gets its own.
+    assert.deepEqual(await Promise.all([search(["/a.md", "/b.md"]), search(["/c.md"])]), [
+      ["/a.md", "/b.md"],
+      ["/c.md"],
+    ]);
+  });
+
   it("cancels the work of a request that its sender aborts", async function () {
     const cancelled = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();

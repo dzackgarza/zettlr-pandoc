@@ -171,10 +171,7 @@ export class AppServiceContainer {
     // The search provider reads open buffers through the document authority
     // and replaces through it, so it is constructed after it.
     this._searchProvider = new SearchProvider(
-      this._logProvider,
-      this._fsal,
       this._workspaceService,
-      this._configProvider,
       this._documentManager,
       app.getPath("userData"),
     );

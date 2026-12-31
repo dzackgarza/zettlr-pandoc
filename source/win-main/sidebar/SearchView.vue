@@ -331,34 +331,37 @@
  *                  cause in its title, and the preview says that such a
  *                  file keeps its text.
  *
- *                  The provider owns matching and replacing. This decides
- *                  what to ask for and how to draw what comes back, and
- *                  holds one piece of state of its own: which rows the
- *                  owner dismissed, which are then left out of a replace.
+ *                  The workspace service finds the matches and makes the
+ *                  edits of a replace, and the main process applies them.
+ *                  This decides what to ask for and how to draw what comes
+ *                  back, and holds one piece of state of its own: which
+ *                  rows the owner dismissed, which are then left out of a
+ *                  replace.
  *
  * END HEADER
  */
 
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { showUnsavedDocuments } from "@common/util/save-refusal-action";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { pathBasename, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import type { SearchProviderIPCAPI } from "source/app/service-providers/search";
+import { useWindowStateStore } from "source/pinia";
 import type {
   FileSearchResult,
+  OpenDocumentTexts,
+  ReplaceEdits,
+  ReplacePlan,
   ReplaceTarget,
-  SearchFailure,
   SearchMatch,
-  SearchProviderIPCAPI,
+  SearchOutcome,
   SearchQuery,
   UnsearchedFile,
-} from "source/app/service-providers/search";
-import {
-  compileQuery,
-  expandReplacement,
-} from "source/app/service-providers/search/util/search-query";
-import { useWindowStateStore } from "source/pinia";
+} from "source/workspace-service/search/ipc-contract";
+import { compileQuery, expandReplacement } from "source/workspace-service/search/search-query";
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from "vue";
 import { RecycleScroller } from "vue-virtual-scroller";
 
@@ -548,9 +551,10 @@ function fileDirectory(documentPath: string): string {
 }
 
 /**
- * What this match would become. The provider expands the same way when it
- * applies the replace, so a query with capture groups or a preserved case
- * previews what it will actually do rather than the text as typed.
+ * What this match would become. The service expands the same way when it
+ * makes the edits of the replace, so a query with capture groups or a
+ * preserved case previews what it will actually do rather than the text as
+ * typed.
  */
 function replacementFor(match: SearchMatch): string {
   const compiled = compileQuery({ ...query });
@@ -589,11 +593,25 @@ function dismissMatch(documentPath: string, match: SearchMatch): void {
 
 let debounce: ReturnType<typeof setTimeout> | undefined;
 
+/** The search that runs; a newer one, or the end of the view, aborts it. */
+let running: AbortController | undefined;
+/** The query that found the results on show. A replace expands against it. */
+let resultsQuery: SearchQuery = { ...query };
+
+/** The texts of the open documents, which the editors show and the files may not have. */
+async function openTexts(): Promise<OpenDocumentTexts> {
+  return await ipcRenderer.invoke("search-provider", {
+    command: "get-open-texts",
+  } satisfies SearchProviderIPCAPI);
+}
+
 /** Runs the query as it stands, dropping what the last one found. */
 function runSearch(): void {
   // A search from Enter or an action is this gesture's search: the one the
   // typing was about to start is not also wanted.
   clearTimeout(debounce);
+  running?.abort();
+  running = undefined;
   windowStateStore.clearSearchResults();
   dismissedFiles.clear();
   dismissedMatches.clear();
@@ -610,14 +628,40 @@ function runSearch(): void {
 
   searched.value = true;
   searching.value = true;
-  ipcRenderer
-    .invoke("search-provider", {
-      command: "start-full-text-search",
-      payload: { query: { ...query } },
-    } satisfies SearchProviderIPCAPI)
+  resultsQuery = { ...query };
+  const search = new AbortController();
+  running = search;
+  searchFor(resultsQuery, search.signal)
+    .then((outcome) => {
+      windowStateStore.flushSearchResults();
+      searching.value = false;
+      progress.value = 1;
+      searchError.value = failureMessage(outcome);
+    })
     .catch((err) => {
-      reportFailure("search", err);
+      if (!search.signal.aborted) {
+        reportFailure("search", err);
+      }
     });
+}
+
+/** Runs one search, and lists what it finds as it arrives. */
+async function searchFor(searchQuery: SearchQuery, signal: AbortSignal): Promise<SearchOutcome> {
+  const texts = await openTexts();
+  return await workspaceService.invoke(
+    "search",
+    { command: "full-text-search", payload: { query: searchQuery, openTexts: texts } },
+    signal,
+    (found) => {
+      progress.value = found.progress;
+      for (const result of found.results) {
+        windowStateStore.addSearchResult(result);
+      }
+      if (found.notSearched.length > 0) {
+        notSearched.value = [...notSearched.value, ...found.notSearched];
+      }
+    },
+  );
 }
 
 function clearSearch(): void {
@@ -634,7 +678,7 @@ watch(query, () => {
 
 onUnmounted(() => {
   clearTimeout(debounce);
-  stopListening();
+  running?.abort();
 });
 
 // The view opens because someone means to search: the query takes the
@@ -643,55 +687,26 @@ onMounted(() => {
   focusQueryInput();
 });
 
-/**
- * The newest search this view has heard from. A query typed one character
- * at a time starts a search per character, and a result from the one before
- * last must not join the list the newest is filling.
- */
-let seenGeneration = 0;
-
-// The drawer creates this view every time the owner comes back to it, so
-// the listener has to go when the view does: a second copy would add every
-// result to the list twice.
-const stopListening = ipcRenderer.on("search-provider", (event, message) => {
-  if (message.generation < seenGeneration) {
-    return;
-  }
-  if (message.generation > seenGeneration) {
-    seenGeneration = message.generation;
-    windowStateStore.clearSearchResults();
-    notSearched.value = [];
-  }
-  switch (message.type) {
-    case "search-result":
-      progress.value = message.progress;
-      windowStateStore.addSearchResult(message.result);
-      return;
-    case "search-progress":
-      progress.value = message.progress;
-      return;
-    case "search-unread":
-      progress.value = message.progress;
-      notSearched.value = [...notSearched.value, message.file];
-      return;
-    case "search-failed":
-      windowStateStore.flushSearchResults();
-      searching.value = false;
-      progress.value = 1;
-      searchError.value = failureMessage(message.failure);
-      return;
-    case "search-end":
-      windowStateStore.flushSearchResults();
-      searching.value = false;
-      progress.value = 1;
-  }
-});
-
 /** What the view reads out in place of a count it cannot honestly give. */
-function failureMessage(failure: SearchFailure): string {
-  return failure.kind === "invalid-query"
-    ? trans("Not a regular expression: %s", failure.message)
-    : trans("The search stopped at %s: %s", pathBasename(failure.documentPath), failure.message);
+function failureMessage(outcome: SearchOutcome): string | undefined {
+  switch (outcome.status) {
+    case "invalid-query":
+      return trans("Not a regular expression: %s", outcome.message);
+    case "stopped":
+      return trans(
+        "The search stopped at %s: %s",
+        pathBasename(outcome.documentPath),
+        outcome.message,
+      );
+    case "timeout":
+      return trans(
+        "The search stopped at %s: the regular expression takes too long there",
+        pathBasename(outcome.documentPath),
+      );
+    case "ok":
+    case "empty-query":
+      return undefined;
+  }
 }
 
 /** One file's replace target, or one match's. */
@@ -704,27 +719,51 @@ function targetFor(file: FileSearchResult, matches: SearchMatch[]): ReplaceTarge
   };
 }
 
-function runReplace(targets: ReplaceTarget[]): void {
-  if (targets.length === 0) {
+/** Asks what a replace of the targets changes; nothing changes yet. */
+async function planReplace(targets: ReplaceTarget[]): Promise<ReplacePlan> {
+  return await workspaceService.invoke("search", {
+    command: "plan-replace",
+    payload: {
+      query: resultsQuery,
+      targets,
+      replacement: replacement.value,
+      preserveCase: preserveCase.value,
+      openTexts: await openTexts(),
+    },
+  });
+}
+
+function showConflict(documentPath: string): void {
+  searchError.value = trans(
+    "%s changed since the search; nothing was replaced. Search again.",
+    pathBasename(documentPath),
+  );
+}
+
+/** Applies the edits of a replace; a document that changed since they were made is refused. */
+async function applyReplace(replace: ReplaceEdits): Promise<void> {
+  const outcome = await ipcRenderer.invoke("search-provider", {
+    command: "replace-in-files",
+    payload: replace,
+  } satisfies SearchProviderIPCAPI);
+  if (outcome.status === "conflict") {
+    showConflict(outcome.documentPath);
     return;
   }
+  undoAvailable.value = true;
+  showUnsavedDocuments(outcome.unsaved);
+  runSearch();
+}
+
+function runReplace(targets: ReplaceTarget[]): void {
   searchError.value = undefined;
-  ipcRenderer
-    .invoke("search-provider", {
-      command: "replace-in-files",
-      payload: { targets, replacement: replacement.value, preserveCase: preserveCase.value },
-    } satisfies SearchProviderIPCAPI)
-    .then((outcome) => {
-      if (outcome.status === "conflict") {
-        searchError.value = trans(
-          "%s changed since the search; nothing was replaced. Search again.",
-          pathBasename(outcome.documentPath),
-        );
+  planReplace(targets)
+    .then(async (plan) => {
+      if (plan.status === "conflict") {
+        showConflict(plan.documentPath);
         return;
       }
-      undoAvailable.value = true;
-      showUnsavedDocuments(outcome.unsaved);
-      runSearch();
+      await applyReplace(plan.replace);
     })
     .catch((err) => {
       reportFailure("replace", err);
@@ -732,47 +771,42 @@ function runReplace(targets: ReplaceTarget[]): void {
 }
 
 /**
- * The preview of Replace All: the targets that the author sees and each
- * document that they change. A `shallowRef`, so the targets cross IPC as
- * the plain objects that `targetFor` made.
+ * The preview of Replace All: the edits, and each document that they change.
+ * A `shallowRef`, so the edits cross IPC as the plain objects that arrived.
  */
 const replacePreview = shallowRef<
-  { targets: ReplaceTarget[]; documents: WorkspaceEditDocumentPreview[] } | undefined
+  { replace: ReplaceEdits; documents: WorkspaceEditDocumentPreview[] } | undefined
 >(undefined);
 
-/** Asks the provider what Replace All changes, and shows it; nothing changes yet. */
+/** Shows what Replace All changes; nothing changes yet. */
 function askToReplaceAll(): void {
   const targets = replaceableFiles.value.map((file) => targetFor(file, file.matches));
   if (targets.length === 0) {
     return;
   }
   searchError.value = undefined;
-  ipcRenderer
-    .invoke("search-provider", {
-      command: "preview-replace",
-      payload: { targets, replacement: replacement.value, preserveCase: preserveCase.value },
-    } satisfies SearchProviderIPCAPI)
-    .then((preview) => {
-      if (preview.status === "conflict") {
-        searchError.value = trans(
-          "%s changed since the search; nothing was replaced. Search again.",
-          pathBasename(preview.documentPath),
-        );
+  planReplace(targets)
+    .then((plan) => {
+      if (plan.status === "conflict") {
+        showConflict(plan.documentPath);
         return;
       }
-      replacePreview.value = { targets, documents: preview.documents };
+      replacePreview.value = plan;
     })
     .catch((err) => {
       reportFailure("replace", err);
     });
 }
 
-/** Replaces what the preview showed; the provider refuses a document that changed since. */
+/** Replaces what the preview showed. */
 function applyReplacePreview(): void {
   const preview = replacePreview.value;
   replacePreview.value = undefined;
   if (preview !== undefined) {
-    runReplace(preview.targets);
+    searchError.value = undefined;
+    applyReplace(preview.replace).catch((err) => {
+      reportFailure("replace", err);
+    });
   }
 }
 
@@ -812,9 +846,9 @@ function undoReplace(): void {
 }
 
 /**
- * A request that never reached the provider ends the operation here, and
+ * A request that never reached its receiver ends the operation here, and
  * this view is where the owner is watching it, so this is where it says so
- * — naming the operation that failed and carrying the provider's own
+ * — naming the operation that failed and carrying its own
  * reason, not a generic one.
  */
 function reportFailure(operation: "search" | "replace", err: unknown): void {
@@ -824,7 +858,7 @@ function reportFailure(operation: "search" | "replace", err: unknown): void {
     operation === "search"
       ? trans("Search failed: %s", reason)
       : trans("Replace failed: %s", reason);
-  reportError("[SearchView] The search provider could not be reached", err);
+  reportError("[SearchView] A request of the search failed", err);
 }
 
 /**
