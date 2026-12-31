@@ -27,6 +27,10 @@ const FILES = {
   "talks/k3-moduli/notes.md": "# Remarks on the domain of periods\n",
   "talks/curves/main.md": "# Curves\n",
   "maintenance/lists.md": "# A list\n",
+  "letters/a.md": "# First letter\n",
+  "letters/tabs.md": "# Tabs\n",
+  "letters/our plan.md": "# Work\n",
+  "letters/our second plan.md": "# More work\n",
   "algebra/verma.md": "---\ntitle: Highest weight modules\n---\n\n# Definitions\n",
 };
 
@@ -82,6 +86,19 @@ describe('What "Go to file" offers', function () {
     assert.deepEqual(all.slice(0, 3), recent);
     assert.deepEqual([...all].sort(), Object.keys(FILES).sort());
     assert.equal((await offered("main", { recent }))[0], "talks/curves/main.md");
+  });
+
+  it("puts the file whose name is typed in full above each file opened before", async function () {
+    const recent = ["letters/tabs.md", "algebra/verma.md", "letters/our second plan.md"];
+    for (const query of ["a.md", "a", "A.md"]) {
+      assert.deepEqual(
+        (await offered(query, { recent })).slice(0, 2),
+        ["letters/a.md", "letters/tabs.md"],
+        query,
+      );
+    }
+    assert.equal((await offered("our plan", { recent }))[0], "letters/our plan.md");
+    assert.equal((await offered("letters a", { recent }))[0], "letters/a.md");
   });
 
   it("says how many files match when it gives only the best of them", async function () {

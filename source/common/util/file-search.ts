@@ -13,7 +13,10 @@
  *                  the path, a match in the file name ranks above one in the
  *                  path, and the files opened last come first. A word also
  *                  matches the title of a document, which ranks like the
- *                  path. fzf matches and scores each word.
+ *                  path. fzf matches and scores each word. A file whose
+ *                  name was typed in full comes before each other file, as
+ *                  in Kate: no recent file can take the place of the one
+ *                  that the author named.
  *
  * END HEADER
  */
@@ -40,7 +43,15 @@ export interface FileSearchQuery {
 interface Match {
   /** The number of words that the file name matches. */
   inName: number;
+  /** The number of words that are a file name, with or without its extension. */
+  exact: number;
   score: number;
+}
+
+/** A file name as an author types it: with or without its extension. */
+function isNameOf(typed: string, { name }: SearchedFile): boolean {
+  const [text, whole] = [typed.toLowerCase(), name.toLowerCase()];
+  return text === whole || text === whole.replace(/(?<=.)\.[^.]*$/u, "");
 }
 
 export class FileSearch {
@@ -77,6 +88,9 @@ export class FileSearch {
       if (others.every((other) => other !== undefined)) {
         matches.set(file, {
           inName: others.reduce((sum, other) => sum + other.inName, match.inName),
+          exact: isNameOf(query.trim(), file)
+            ? words.length
+            : others.reduce((sum, other) => sum + other.exact, match.exact),
           score: others.reduce((sum, other) => sum + other.score, match.score),
         });
       }
@@ -87,6 +101,7 @@ export class FileSearch {
       .sort(
         ([a, matchA], [b, matchB]) =>
           matchB.inName - matchA.inName ||
+          matchB.exact - matchA.exact ||
           ageOf(a) - ageOf(b) ||
           matchB.score - matchA.score ||
           a.shownPath.length - b.shownPath.length,
@@ -99,11 +114,15 @@ export class FileSearch {
     const found = new Map<SearchedFile, Match>();
     for (const search of this.otherTexts) {
       for (const { item, score } of search.find(word)) {
-        found.set(item, { inName: 0, score: Math.max(score, found.get(item)?.score ?? 0) });
+        found.set(item, {
+          inName: 0,
+          exact: 0,
+          score: Math.max(score, found.get(item)?.score ?? 0),
+        });
       }
     }
     for (const { item, score } of this.names.find(word)) {
-      found.set(item, { inName: 1, score });
+      found.set(item, { inName: 1, exact: isNameOf(word, item) ? 1 : 0, score });
     }
     return found;
   }
