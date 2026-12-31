@@ -309,37 +309,36 @@ describe("opening a Markdown document", function () {
     screenshots.set("reference-badge-citing-location.png", await page.screenshot());
     await locations.first().click();
     await referenceSearch.waitFor({ state: "hidden", timeout: 20_000 });
-    const caret = await page.locator(".cm-content").evaluate((content) => {
-      const tile = (
-        content as HTMLElement & {
-          cmTile?: {
-            root?: {
-              view?: {
-                state?: {
-                  doc?: { sliceString(from: number): string };
-                  selection?: { main?: { from: number; to: number } };
+    // The overlay closes first, then the caret stands before the citation. A jump
+    // selects no text, so the next letter replaces none (#298).
+    await page.waitForFunction(
+      (expected) => {
+        const content = document.querySelector(".cm-content");
+        const state = (
+          content as
+            | (HTMLElement & {
+                cmTile?: {
+                  root?: {
+                    view?: {
+                      state?: {
+                        doc: { sliceString(from: number, to: number): string };
+                        selection: { main: { from: number; to: number } };
+                      };
+                    };
+                  };
                 };
-              };
-            };
-          };
-        }
-      ).cmTile;
-      const state = tile?.root?.view?.state;
-      const selection = state?.selection?.main;
-      if (state?.doc === undefined || selection === undefined) {
-        throw new Error("Could not read the active CodeMirror selection");
-      }
-      return {
-        selected: selection.to - selection.from,
-        source: state.doc.sliceString(selection.from),
-      };
-    });
-    // The caret is before the occurrence and nothing is selected, so that the
-    // next letter replaces nothing (#298).
-    assert.equal(caret.selected, 0);
-    assert.ok(
-      caret.source.startsWith("@sec:terminology"),
-      "Selecting the citing location must navigate to the exact authored occurrence.",
+              })
+            | null
+        )?.cmTile?.root?.view?.state;
+        const selection = state?.selection.main;
+        return (
+          selection !== undefined &&
+          selection.from === selection.to &&
+          state?.doc.sliceString(selection.from, selection.from + expected.length) === expected
+        );
+      },
+      "@sec:terminology",
+      { timeout: 20_000 },
     );
   });
 

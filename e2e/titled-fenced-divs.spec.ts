@@ -418,9 +418,15 @@ describe("assembled app: fenced divs with a title", function () {
     );
     assert.equal(await badges.count(), 0, "the last definition starts outside the viewport");
 
-    await editorPage
-      .locator(".cm-scroller")
-      .evaluate((scroller) => scroller.scrollTo(0, scroller.scrollHeight));
+    // A part that was never drawn has an estimated height, so the first pull of
+    // the scroll bar to its end can stop before the end of the text.
+    await editorPage.waitForFunction(() => {
+      const scroller = document.querySelector(".cm-scroller");
+      scroller?.scrollTo(0, scroller.scrollHeight);
+      return [...document.querySelectorAll(".pandoc-div-header")].some((header) =>
+        header.textContent?.includes("Free actions"),
+      );
+    });
     const header = editorPage.locator(".pandoc-div-header", { hasText: "Free actions" });
     await header.waitFor({ state: "visible", timeout: 30_000 });
     // The badges take their places in the measure cycle after a scroll.
@@ -489,6 +495,20 @@ describe("assembled app: fenced divs with a title", function () {
       assert.ok(below > 0, "a heading of the series has its badges on a row of their own");
     });
   }
+
+  it("shows no badge of a definition that is folded away", async function () {
+    const editorPage = requireInitialized(page, "The editor window must be open");
+    const placed = editorPage.locator(".reference-badge-group.positioned");
+    await editorPage.locator(".cm-content").focus();
+    // Every definition of the document is in the section of its first heading.
+    await editorPage.keyboard.press("Control+Alt+[");
+    await editorPage.locator(".cm-foldPlaceholder").first().waitFor({ timeout: 10_000 });
+    await placed.first().waitFor({ state: "hidden", timeout: 10_000 });
+    screenshots.set("folded-definitions.png", await editorPage.screenshot());
+
+    await editorPage.keyboard.press("Control+Alt+]");
+    await placed.first().waitFor({ state: "visible", timeout: 10_000 });
+  });
 });
 
 // The document of the report of #177 and a main library with one of its

@@ -613,15 +613,13 @@ describe("the Ctrl+P command launcher", function () {
 
     // The command acts on the selection the author left, and the editor has the
     // keyboard again: the undo key takes the change back.
-    const word = /[a-z]{4,}/.exec(before.slice(before.indexOf("\n")));
-    assert.ok(word !== null, "the fixture document must have a word");
-    const start = before.indexOf("\n") + word.index;
+    const words = "and [@Mac98]";
+    const titled = "And [@Mac98]";
+    const start = before.indexOf(words);
+    assert.ok(start > 0, "the fixture document must have the words");
     await placeCursor(activePage, start);
-    for (const _ of word[0]) {
-      await activePage.keyboard.press("Shift+ArrowRight");
-    }
+    await activePage.keyboard.press("Shift+End");
     await run("title case", "To title case");
-    const titled = `${word[0][0].toUpperCase()}${word[0].slice(1)}`;
     await waitUntil(
       async () =>
         (await readEditorDocument(activePage)).slice(start, start + titled.length) === titled,

@@ -76,6 +76,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
+import { foldedRanges } from "@dzack/pandoc-editor/language";
 import { type SourceRange } from "@dzack/pandoc-editor/references/types";
 import { documentReferencesField } from "../plugins/document-references-field";
 import { openReferenceSearchEffect } from "../plugins/reference-search-effect";
@@ -460,6 +461,12 @@ class ReferenceDefinitionBadges {
         return { group, position };
       }
 
+      if (this.isFolded(group)) {
+        // The end of the line has the place of the fold, on the line of another
+        // definition or of none.
+        return { group, position: null };
+      }
+
       const coords = this.view.coordsAtPos(line.to, -1);
       if (coords === null) {
         return { group, position: null };
@@ -481,6 +488,17 @@ class ReferenceDefinitionBadges {
       }
     }
     return { placements, rooms };
+  }
+
+  private isFolded({ range }: BadgeGroup): boolean {
+    let folded = false;
+    foldedRanges(this.view.state).between(range.from, range.to, (from, to) => {
+      if (from <= range.from && range.to <= to) {
+        folded = true;
+        return false;
+      }
+    });
+    return folded;
   }
 
   /**

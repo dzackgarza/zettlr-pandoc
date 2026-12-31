@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type DocumentManager from "source/app/service-providers/documents";
 import { bootDocumentManager } from "./documents-provider-seam";
+import { removeStoredState } from "./stored-collaboration-state";
 
 async function openTabs(provider: DocumentManager): Promise<string[]> {
   const tabs: string[] = [];
@@ -38,6 +39,8 @@ describe("Documents-provider session restore", () => {
 
   beforeEach(async () => {
     root = await mkdtemp(path.join(tmpdir(), "zettlr-session-restore-"));
+    // A start restores each document whose unsaved text an earlier spec left.
+    removeStoredState();
   });
 
   afterEach(async () => {

@@ -33,6 +33,7 @@ import {
   messageBoxes,
   userData,
 } from "./headless-electron-harness.cjs";
+import { removeStoredState } from "./stored-collaboration-state";
 
 const SHOWN_SOURCE = "The author is typing here.\n";
 const PROPOSED_SOURCE = "alpha\nbeta\n";
@@ -100,6 +101,8 @@ describe("Documents-provider quit prompt", function () {
     writeFileSync(proposedPath, PROPOSED_SOURCE, "utf-8");
     mkdirSync(path.join(userData, "logs"), { recursive: true });
     await rm(path.join(userData, "documents.yaml"), { force: true });
+    // A start restores each document whose unsaved text an earlier spec left.
+    removeStoredState();
     appListeners.delete("before-quit");
     appQuitRequests.length = 0;
     messageBoxes.shown.length = 0;
