@@ -17,7 +17,7 @@
  *                  application left with a later schema, is therefore
  *                  removed and made again.
  *
- *                  One process writes the file: the one that computes the
+ *                  One process writes each table: the one that computes its
  *                  values.
  *
  * END HEADER

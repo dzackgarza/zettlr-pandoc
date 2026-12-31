@@ -9,8 +9,8 @@
  * License:         GNU GPL v3
  *
  * Description:     The one way in which a process of this application opens
- *                  a SQLite file (`node:sqlite`). Each database file has one
- *                  writer, the process that owns its records:
+ *                  a SQLite file (`node:sqlite`). Each table has one writer,
+ *                  the process that owns its records:
  *
  *                  - the collaboration database: the document authority in
  *                    the main process;
@@ -28,6 +28,13 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
+/**
+ * How long a statement waits, in milliseconds, for another process that
+ * holds the write lock of the file. The binding does not wait by default: a
+ * write that meets one of another process fails at once.
+ */
+const LOCK_WAIT_MS = 2000;
 
 /** The file has a schema that only a later version of the application knows. */
 export class SchemaVersionError extends Error {}
@@ -50,11 +57,11 @@ export class SchemaVersionError extends Error {}
  */
 export function openDatabase(file: string, migrations: readonly string[]): DatabaseSync {
   mkdirSync(path.dirname(file), { recursive: true });
-  const database = new DatabaseSync(file);
+  const database = new DatabaseSync(file, { timeout: LOCK_WAIT_MS });
+  const readVersion = (): number =>
+    (database.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
   try {
-    const { user_version: version } = database.prepare("PRAGMA user_version").get() as {
-      user_version: number;
-    };
+    const version = readVersion();
     if (version > migrations.length) {
       throw new SchemaVersionError(
         `The database ${file} has schema version ${version}; this version of the ` +
@@ -62,9 +69,12 @@ export function openDatabase(file: string, migrations: readonly string[]): Datab
       );
     }
     database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL");
-    for (let next = version; next < migrations.length; next += 1) {
+    if (version < migrations.length) {
       inTransaction(database, () => {
-        database.exec(`${migrations[next]}; PRAGMA user_version = ${next + 1}`);
+        // Another process can have taken the schema on before the lock was free.
+        for (let next = readVersion(); next < migrations.length; next += 1) {
+          database.exec(`${migrations[next]}; PRAGMA user_version = ${next + 1}`);
+        }
       });
     }
     return database;
