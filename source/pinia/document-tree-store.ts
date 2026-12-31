@@ -175,7 +175,8 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
 
   /**
    * Gives the keyboard to a pane, as VS Code does for the group whose tab or
-   * tab bar the author clicks, or into which the author drops a tab.
+   * tab bar the author clicks, into which the author drops a tab, or in which
+   * the author opens a document.
    */
   function focusPane(leafId: string): void {
     focusRequest.value = { leafId, from: document.activeElement };
@@ -239,6 +240,9 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
       if (event === DP_EVENTS.ACTIVE_FILE) {
         captureRangeNavigation(context);
         followActivePane(leaf, filePath);
+        if (context.takesKeyboard === true) {
+          focusPane(leaf.id);
+        }
       }
     }
   }

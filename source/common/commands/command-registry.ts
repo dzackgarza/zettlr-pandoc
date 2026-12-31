@@ -253,6 +253,8 @@ const registrations = [
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Alt-g" },
     palette: false,
+    menuItems: ["menu.go_to_line"],
+    shortcut: "go-to-line",
   }),
   registerCommand({
     id: "search-select-next",

@@ -309,6 +309,13 @@
       },
       {
         "type": "normal",
+        "id": "menu.go_to_line",
+        "label": "Go to line…",
+        "enabled": true,
+        "accelerator": "CmdOrCtrl+Alt+G"
+      },
+      {
+        "type": "normal",
         "id": "menu.find_dir",
         "label": "Search all files",
         "enabled": true,

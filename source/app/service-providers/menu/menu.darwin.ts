@@ -377,6 +377,13 @@ export default function getMenu(
           },
         },
         {
+          id: "menu.go_to_line",
+          label: trans("Go to line…"),
+          click: function (_menuitem, focusedWindow) {
+            sendShortcut(focusedWindow, "go-to-line");
+          },
+        },
+        {
           id: "menu.find_dir",
           label: trans("Search all files"),
           click: function (_menuitem, focusedWindow) {

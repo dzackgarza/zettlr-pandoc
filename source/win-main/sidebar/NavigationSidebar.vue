@@ -1,6 +1,7 @@
 <template>
   <div
     id="navigation-sidebar"
+    ref="sidebar"
     :data-view="view.id"
   >
     <ViewContainer
@@ -101,7 +102,7 @@ import {
   useWindowStateStore,
   useWorkspaceStore,
 } from "source/pinia";
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import FileManager from "../file-manager/FileManager.vue";
 import QuartoBookOutline from "../file-manager/QuartoBookOutline.vue";
 import ProblemsView from "./ProblemsView.vue";
@@ -143,7 +144,20 @@ const explorerContainer = ref<ViewContainerHandle | null>(null);
 const referencesContainer = ref<ViewContainerHandle | null>(null);
 const problemsContainer = ref<ViewContainerHandle | null>(null);
 
+const sidebar = useTemplateRef<HTMLElement>("sidebar");
 const view = computed(() => sidebarView(configStore.config.ui.sidebarView));
+
+// A view that goes away with the keyboard in it gives it to the document, as
+// the whole side bar does. A reveal of the search then takes it from there.
+watch(
+  () => view.value.id,
+  () => {
+    const leafId = documentTreeStore.lastLeafId;
+    if (leafId !== undefined && sidebar.value?.contains(document.activeElement) === true) {
+      documentTreeStore.focusPane(leafId);
+    }
+  },
+);
 
 const activeFilePath = computed(() => documentTreeStore.lastLeafActiveFile?.path);
 

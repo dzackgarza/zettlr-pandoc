@@ -1021,6 +1021,25 @@ const paneConfiguration = computed(() => documentTreeStore.paneStructure);
 const lastLeafId = computed(() => documentTreeStore.lastLeafId);
 
 /**
+ * Escape in a side bar gives the keyboard to the document, as Escape in a tool
+ * window of the IDEs of JetBrains does. A field or a menu that has its own use
+ * for the key, such as a name field, takes it first (`preventDefault`).
+ */
+function leaveSideBar(event: KeyboardEvent): void {
+  const pane = document.activeElement?.closest<HTMLElement>("[data-pane]")?.dataset.pane;
+  if (
+    event.key === "Escape" &&
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    (pane === "navigation-sidebar" || pane === "annotation-panel") &&
+    lastLeafId.value !== undefined
+  ) {
+    event.preventDefault();
+    documentTreeStore.focusPane(lastLeafId.value);
+  }
+}
+
+/**
  * Moves the pane that the author used last one step through its session
  * history, with the place of the caret in the editor of the pane, if
  * the active tab has text. Without such a pane there is no history to move in.
@@ -1342,6 +1361,7 @@ onMounted(() => {
   };
 
   listenForWindowKeys(() => configStore.config.shortcuts);
+  window.addEventListener("keydown", leaveSideBar);
 
   onWindowShortcut((shortcut) => {
     if (isEditorCommandName(shortcut)) {

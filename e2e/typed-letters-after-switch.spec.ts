@@ -12,7 +12,8 @@
  *                  the new document or to the field of the panel, in its order,
  *                  as in Vim; none goes to the document left behind (#297).
  *                  After a followed link they go to the document that it opens,
- *                  not to the search that the link starts (#306).
+ *                  not to the search that the link starts, and from the
+ *                  search field to the document that the author turns to (#306).
  *
  * END HEADER
  */
@@ -197,6 +198,54 @@ describe("letters typed right after a switch (#297)", function () {
     assert.equal(await firstLineBecomes(editorPage, "aa0cc2ee4gg6"), "aa0cc2ee4gg6");
     assert.equal(await query.inputValue(), "first");
     // Both documents are saved, so that the application asks nothing at the end.
+    await pressKey(xWindow, "ctrl+s");
+    await pressKey(xWindow, "ctrl+Tab");
+    await pressKey(xWindow, "ctrl+s");
+    await editorPage.locator('[role="tab"].modified').first().waitFor({ state: "detached" });
+  });
+
+  it("leads from the search field to the document that the author turns to", async function () {
+    const editorPage = requireInitialized(page, "The editor page must be initialized");
+    const xWindow = await windowOfPage(editorPage);
+    const query = editorPage.locator("#navigation-sidebar input").first();
+    const lineGets = async (text: string): Promise<boolean> => {
+      for (let turn = 0; turn < 100; turn++) {
+        if ((await firstLine(editorPage)).includes(text)) {
+          return true;
+        }
+        await delay(100);
+      }
+      return false;
+    };
+    const search = async (): Promise<void> => {
+      await pressKey(xWindow, "ctrl+shift+f");
+      await pressAndType(xWindow, "ctrl+a", "query");
+    };
+    // Each act begins in the search field. The caret of both documents is on
+    // their first line, where the letters after the act must be.
+    const acts: Array<[key: string, typed: string]> = [
+      ["ctrl+Tab", "hh1"],
+      ["ctrl+Tab", "hh2"],
+      ["Escape", "hh3"],
+      ["ctrl+alt+minus", "hh4"],
+    ];
+    for (const [key, typed] of acts) {
+      await search();
+      await pressAndType(xWindow, key, typed);
+      assert.ok(await lineGets(typed), `${key}: ${typed} is in the document`);
+      assert.equal(await query.inputValue(), "query", key);
+    }
+    await search();
+    await pressAndType(xWindow, "ctrl+shift+p", "first.md");
+    await delay(1000);
+    await pressAndType(xWindow, "Return", "hh5");
+    assert.ok(await lineGets("hh5"), "Go to file: hh5 is in the document");
+    assert.equal(await query.inputValue(), "query", "Go to file");
+    await search();
+    await pressAndType(xWindow, "ctrl+alt+g", "1");
+    await pressAndType(xWindow, "Return", "hh6");
+    assert.ok(await lineGets("hh6"), "Go to line: hh6 is in the document");
+    assert.equal(await query.inputValue(), "query", "Go to line");
     await pressKey(xWindow, "ctrl+s");
     await pressKey(xWindow, "ctrl+Tab");
     await pressKey(xWindow, "ctrl+s");

@@ -273,6 +273,13 @@ export type DocumentsUpdateContext = {
    */
   targetRange?: SourceRange;
   /**
+   * The author opened the document or went to it, so its pane takes the
+   * keyboard, as the group in which VS Code opens an editor. A document that
+   * becomes the active one because another one closed or lost its file has
+   * not this (`preserveFocus` of VS Code). Only on ACTIVE_FILE events.
+   */
+  takesKeyboard?: true;
+  /**
    * A document's whole collaboration state — its annotations, and its
    * review if one is active — as one snapshot. Broadcast on every
    * annotation and review mutation (DP_EVENTS.DOCUMENT_COLLABORATION); the
@@ -2656,6 +2663,7 @@ current contents from the editor somewhere else, and restart the application.`,
         leafId,
         filePath,
         targetRange: navigation?.targetRange,
+        takesKeyboard: true,
       });
       this.syncToConfig();
       return true;
@@ -2693,6 +2701,7 @@ current contents from the editor somewhere else, and restart the application.`,
       leafId,
       filePath: leaf.tabMan.activeFile?.path,
       targetRange: navigation?.targetRange,
+      takesKeyboard: true,
     });
     this.startDatabaseSynchronization();
     this.syncToConfig();
@@ -3927,6 +3936,7 @@ current contents from the editor somewhere else, and restart the application.`,
       leafId,
       filePath: entry?.path,
       location: entry?.location,
+      takesKeyboard: true,
     });
   }
 
@@ -3948,6 +3958,7 @@ current contents from the editor somewhere else, and restart the application.`,
       leafId,
       filePath: entry?.path,
       location: entry?.location,
+      takesKeyboard: true,
     });
   }
 

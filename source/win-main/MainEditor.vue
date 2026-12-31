@@ -110,6 +110,7 @@
  * END HEADER
  */
 
+import { gotoLine } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { isCommandId, runRegisteredEditorCommand } from "@common/commands/command-registry";
@@ -494,11 +495,11 @@ const stopCiteprocUpdates = onCitationDataChange(() => {
 });
 
 /**
- * Whether a save or a find is for the document of this editor. The editor that
+ * Whether a save, a find or a jump to a line is for the document of this editor. The editor that
  * holds the focus takes it. When no editor of the window holds it (the focus is
  * on a message, in the file manager or in a sidebar), it is for the active
  * document of the pane that the author used last, as in Visual Studio Code: a
- * save or a find never does nothing while a document is open.
+ * save, a find or a jump never does nothing while a document is open.
  */
 function isForThisDocument(document: PaneDocument): boolean {
   if (document.editor.hasFocusWithin()) {
@@ -558,12 +559,14 @@ const stopShortcuts = onWindowShortcut((command) => {
     return;
   }
 
-  if (command === "search" || command === "search-replace") {
+  if (command === "search" || command === "search-replace" || command === "go-to-line") {
     if (isForThisDocument(document)) {
       if (command === "search") {
         editor.openSearchPanel();
-      } else {
+      } else if (command === "search-replace") {
         openReplacePanel(editor.instance);
+      } else {
+        gotoLine(editor.instance);
       }
     }
     return;

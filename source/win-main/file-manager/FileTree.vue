@@ -792,6 +792,9 @@ function commitMetadataKey(): void {
 function navigate(event: KeyboardEvent): void {
   // The user requested to navigate into the file tree with the keyboard
   // Only capture arrow movements
+  if (event.key === "Escape" && activeKey.value === undefined) {
+    return; // Nothing to leave here: the window gives the keyboard to the document
+  }
   if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter", "Escape"].includes(event.key)) {
     return;
   }

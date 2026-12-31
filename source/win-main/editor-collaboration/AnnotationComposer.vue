@@ -97,7 +97,7 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
     submit();
-  } else if (event.key === "Escape") {
+  } else if (event.key === "Escape" && draft.value !== "") {
     event.preventDefault();
     draft.value = "";
   }

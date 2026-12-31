@@ -66,6 +66,7 @@ export const WINDOW_SHORTCUT_NAMES = [
   "fix-all-open",
   "fix-all-workspace",
   "global-search",
+  "go-to-line",
   "insert-id",
   "insert-pandoc-div",
   "insert-pandoc-span",

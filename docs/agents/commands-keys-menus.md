@@ -37,6 +37,19 @@
   the same, with `keyboardIn` for the field that takes it. The author ends a
   wait for a field or an answer with Escape or a press of the mouse. Proof:
   `e2e/typed-letters-after-switch.spec.ts`.
+- **The document that the author opened has the keyboard.** The message about
+  the active document says whether the author opened it or went to it
+  (`takesKeyboard` of ACTIVE_FILE: `openFile`, `navigateBack`,
+  `navigateForward`), and then its pane takes the keyboard (`focusPane`),
+  whatever field had it. This is `preserveFocus` of Visual Studio Code from
+  the other side. A document that comes to the front because another one
+  closed or lost its file leaves a field alone that the author types in.
+  Escape in a side bar gives the keyboard to the document (`leaveSideBar`), as
+  in the IDEs of JetBrains, unless a field or a menu has its own use for the
+  key. A side bar, or a view of it, that goes away with the keyboard in it does
+  the same. Find, Replace, Go to line and Save act on the active document when no
+  editor has the keyboard (`isForThisDocument`). Proof:
+  `e2e/typed-letters-after-switch.spec.ts`.
 - **One action, one handler, from each entry point.**
   - The Insert, Format and Edit items of the context menus of the editor
     and of a table cell are the items of the application menu
