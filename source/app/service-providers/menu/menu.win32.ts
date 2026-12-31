@@ -14,6 +14,7 @@
  * END HEADER
  */
 
+import { homedir } from "node:os";
 import { editMenuItems } from "@common/commands/editing-menu-items";
 import { trans } from "@common/i18n-main";
 import { sendIPCMessage } from "@common/util/broadcast-ipc-message";
@@ -87,6 +88,13 @@ export default function getMenu(
     ],
   };
 
+  // As in Visual Studio Code, an item names the path: files of one name (each
+  // folder has a README) are told apart by their folders.
+  const pathFromHome = (file: string): string => {
+    const relative = path.relative(homedir(), file);
+    return relative.startsWith("..") || path.isAbsolute(relative) ? file : path.join("~", relative);
+  };
+
   // The launcher lists the whole history; the menu shows the newest ten.
   const docs = recentDocs.get().slice(0, 10);
   recentDocsItem = {
@@ -104,7 +112,7 @@ export default function getMenu(
       ...docs.map((item) => {
         const ret: MenuItemConstructorOptions = {
           id: "menu.recent_docs." + item,
-          label: path.basename(item),
+          label: pathFromHome(item),
           click: function (_menuitem, _focusedWindow) {
             documents
               .openFile(undefined, undefined, item, true)

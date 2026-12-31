@@ -85,6 +85,15 @@ export interface FileRow {
 }
 
 /**
+ * The directory of a file for a list that shows many documents, as the
+ * description of a resource in Visual Studio Code: files of one name are told
+ * apart by it. Empty for a file in a root.
+ */
+export function fileDirectory(filePath: string, rootPaths: readonly string[]): string {
+  return fileBreadcrumb(filePath, rootPaths).join("/");
+}
+
+/**
  * The directory of a file as breadcrumb segments: relative to the innermost
  * workspace root that holds the file, absolute outside every root.
  */

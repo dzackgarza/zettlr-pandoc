@@ -47,6 +47,8 @@ export type ProblemListRow = { key: string } & (
       title: string;
       detail: string;
       open: boolean;
+      /** The document whose findings the group has. */
+      document?: ProblemDocument;
     }
   | {
       kind: "finding";
@@ -76,6 +78,22 @@ interface FindingGroup {
   title: string;
   detail: string;
   findings: FindingEntry[];
+  document?: ProblemDocument;
+}
+
+/** The counts of a document, without those that are zero. */
+function countsOf({ counts, state }: ProblemDocument, hintsShown: boolean): string {
+  const counted: Array<[number, string]> = [
+    [counts.error, "error"],
+    [counts.warning, "warning"],
+    [counts.info, "info"],
+    [hintsShown ? counts.hint : 0, "suggestion"],
+  ];
+  return counted
+    .filter(([count]) => count > 0)
+    .map(([count, noun]) => `${count} ${noun}${count === 1 ? "" : "s"}`)
+    .concat(state === "stale" ? ["Stale"] : [])
+    .join(" · ");
 }
 
 function byDocument(
@@ -87,13 +105,11 @@ function byDocument(
     (a, b) => Number(b.counts.error > 0) - Number(a.counts.error > 0),
   );
   return withErrorsFirst.map((document) => {
-    const { error, warning, info, hint } = document.counts;
-    const suggestions = hintsShown ? ` · ${hint} suggestions` : "";
-    const stale = document.state === "stale" ? " · Stale" : "";
     return {
       key: `document:${document.path}`,
       title: document.name,
-      detail: `${error} errors · ${warning} warnings · ${info} info${suggestions}${stale}`,
+      detail: countsOf(document, hintsShown),
+      document,
       findings: document.diagnostics
         .filter(isShown)
         .map((finding) => ({ document, finding }))
@@ -137,9 +153,9 @@ export function problemList(source: ProblemListSource): ProblemListRow[] {
   const openAtFirst = grouping === "rule" || groups.length <= OPEN_DOCUMENTS;
 
   const list: ProblemListRow[] = [];
-  for (const { key, title, detail, findings } of groups) {
+  for (const { key, title, detail, document, findings } of groups) {
     const open = openAtFirst !== toggled.has(key);
-    list.push({ key, kind: "group", group: "findings", title, detail, open });
+    list.push({ key, kind: "group", group: "findings", title, detail, open, document });
     if (open) {
       for (const [index, entry] of findings.entries()) {
         list.push({

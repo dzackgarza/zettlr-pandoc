@@ -130,7 +130,13 @@
                 shape="angle"
                 :direction="row.open ? 'down' : 'right'"
               />
-              {{ row.title }} <span>{{ row.detail }}</span>
+              <span class="problems-title">{{ row.title }}</span>
+              <span
+                v-if="row.document !== undefined"
+                class="problems-directory"
+                :title="row.document.path"
+              >{{ directoryOf(row.document.path) }}</span>
+              <span class="problems-detail">{{ row.detail }}</span>
             </button>
             <div
               v-else-if="row.kind === 'finding'"
@@ -141,11 +147,12 @@
               <button
                 type="button"
                 class="problems-jump"
+                :title="row.document.path"
                 @click="emit('navigate', { path: row.document.path, from: row.finding.from, to: row.finding.to })"
               >
                 <strong>{{ row.finding.severity }}</strong> {{ row.finding.message }}
                 <small v-if="grouping === 'document'">{{ row.finding.rule }} · {{ row.finding.line }}:{{ row.finding.column }}</small>
-                <small v-else>{{ row.document.name }} · {{ row.finding.line }}:{{ row.finding.column }}<span v-if="row.document.state === 'stale'"> · Stale</span></small>
+                <small v-else>{{ row.document.name }} · {{ row.finding.line }}:{{ row.finding.column }}<span v-if="row.document.state === 'stale'"> · Stale</span> {{ directoryOf(row.document.path) }}</small>
               </button>
               <button
                 v-if="row.finding.fix !== null && row.document.state === 'current'"
@@ -180,6 +187,7 @@
                 @click="emit('navigate', { path: row.document.path, from: 0, to: 0 })"
               >
                 {{ row.document.name }}
+                <small>{{ directoryOf(row.document.path) }}</small>
                 <small>{{ row.document.cause }}</small>
               </button>
             </div>
@@ -188,7 +196,7 @@
               class="problems-state"
               :title="row.document.path"
             >
-              {{ row.document.name }}
+              {{ row.document.name }} <small>{{ directoryOf(row.document.path) }}</small>
             </div>
           </div>
         </div>
@@ -228,6 +236,7 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
+import { fileDirectory } from "../launcher/launcher-rows";
 import { problemList } from "./problem-list";
 
 /** The height of a row before it is drawn: one line and its padding. */
@@ -239,6 +248,7 @@ const emit = defineEmits<{
 }>();
 const ipcRenderer = window.ipc;
 const workspaceStore = useWorkspaceStore();
+
 const documentTreeStore = useDocumentTreeStore();
 const scope = ref<ProblemScope>("workspace");
 const minimumSeverity = ref<ProblemSeverity>("info");
@@ -265,6 +275,13 @@ const workspacePath = computed(() => {
     .map((descriptor) => descriptor.path);
   return (activePath === undefined ? undefined : innermostRoot(activePath, roots)) ?? roots[0];
 });
+
+function directoryOf(documentPath: string): string {
+  return fileDirectory(
+    documentPath,
+    workspaceStore.rootDescriptors.map(({ path }) => path),
+  );
+}
 
 const rowsInScope = computed(() => {
   const root = workspacePath.value;
@@ -468,8 +485,11 @@ onUnmounted(() => {
 .problems-not-run { padding: 8px; }
 .problems-not-run p { margin: 4px 0 8px; color: var(--chrome-text-muted); overflow-wrap: anywhere; }
 .problems-not-run button { font: inherit; }
-.problems-group { display: block; width: 100%; padding: 7px 8px; text-align: left; font: inherit; border: 0; border-top: 1px solid var(--chrome-border); background: none; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
-.problems-group span { color: var(--chrome-text-muted); }
+.problems-group { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; width: 100%; padding: 7px 8px; text-align: left; font: inherit; border: 0; border-top: 1px solid var(--chrome-border); background: none; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.problems-title { min-width: 0; }
+.problems-directory { flex: 1 1 0; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.problems-directory, .problems-detail { color: var(--chrome-text-muted); }
+.problems-directory + .problems-detail { flex: 1 0 100%; padding-left: 17px; }
 .problems-finding { display: flex; align-items: start; gap: 4px; padding: 3px 8px 3px 16px; }
 .problems-jump { flex: 1; min-width: 0; text-align: left; border: 0; background: none; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
 .problems-jump small { display: block; color: var(--chrome-text-muted); }

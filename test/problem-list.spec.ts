@@ -106,6 +106,18 @@ describe("The list of the Problems view", () => {
     ]);
   });
 
+  it("counts what a document has, without the severities that it does not have", () => {
+    const [group] = problemList({
+      documents: [LATTICE],
+      failed: [],
+      pending: [],
+      grouping: "document",
+      minimumSeverity: "info",
+      toggled: new Set(),
+    });
+    equal(group.kind === "group" ? group.detail : undefined, "1 error · 1 info");
+  });
+
   it("has the findings of each rule after its name, the rules with errors first", () => {
     deepEqual(listed({ grouping: "rule" }), [
       "v math/bare-operator",

@@ -196,7 +196,7 @@
           v-bind:title="file.cause"
         >
           <span class="not-searched-name">{{ fileName(file.documentPath) }}</span>
-          <span class="not-searched-directory">{{ fileDirectory(file.documentPath) }}</span>
+          <span class="not-searched-directory">{{ directoryOf(file.documentPath) }}</span>
         </li>
       </ul>
     </div>
@@ -211,6 +211,7 @@
       <div
         v-if="row.kind === 'file'"
         class="file-match"
+        v-bind:title="row.file.documentPath"
         v-bind:data-path="row.file.documentPath"
         v-on:click="toggleCollapsed(row.file.documentPath)"
       >
@@ -221,7 +222,7 @@
           role="presentation"
         ></cds-icon>
         <span class="file-match-name">{{ fileName(row.file.documentPath) }}</span>
-        <span class="file-match-path">{{ fileDirectory(row.file.documentPath) }}</span>
+        <span class="file-match-path">{{ directoryOf(row.file.documentPath) }}</span>
         <span class="row-actions">
           <button
             v-if="replaceShown && row.file.replaceable"
@@ -348,9 +349,9 @@ import { showUnsavedDocuments } from "@common/util/save-refusal-action";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
 import type { UnsavedTexts } from "@dts/common/documents";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
-import { pathBasename, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { SearchProviderIPCAPI } from "source/app/service-providers/search";
-import { useWindowStateStore } from "source/pinia";
+import { useWindowStateStore, useWorkspaceStore } from "source/pinia";
 import type {
   FileSearchResult,
   ReplaceEdits,
@@ -364,6 +365,7 @@ import type {
 import { compileQuery, expandReplacement } from "source/workspace-service/search/search-query";
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from "vue";
 import { RecycleScroller } from "vue-virtual-scroller";
+import { fileDirectory } from "../launcher/launcher-rows";
 
 const ipcRenderer = window.ipc;
 
@@ -386,6 +388,7 @@ const emit =
   defineEmits<(e: "open-match", target: { path: string; from: number; to: number }) => void>();
 
 const windowStateStore = useWindowStateStore();
+const workspaceStore = useWorkspaceStore();
 
 const query = reactive<SearchQuery>({
   text: "",
@@ -546,8 +549,11 @@ function fileName(documentPath: string): string {
   return pathBasename(documentPath);
 }
 
-function fileDirectory(documentPath: string): string {
-  return pathBasename(pathDirname(documentPath));
+function directoryOf(documentPath: string): string {
+  return fileDirectory(
+    documentPath,
+    workspaceStore.rootDescriptors.map(({ path }) => path),
+  );
 }
 
 /**
