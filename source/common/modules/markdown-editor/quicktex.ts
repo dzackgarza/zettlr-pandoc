@@ -1,3 +1,4 @@
+import { RegExpCursor } from "@codemirror/search";
 import { type EditorState, StateEffect, StateField } from "@codemirror/state";
 import type { Command } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
@@ -59,9 +60,20 @@ function quickTexWord(
   return word === "" ? null : { word, from: pos - word.length };
 }
 
-/** Direct port of quicktex#mathmode#InMathMode from the configured fork. */
+/**
+ * Port of quicktex#mathmode#InMathMode from the configured fork. It reads from
+ * the last blank line: neither Pandoc nor TeX lets math hold one.
+ */
 function inQuickTexMathMode(state: EditorState, pos: number): boolean {
-  let before = state.sliceDoc(0, pos).replaceAll("\\\\", "");
+  let start = state.doc.lineAt(pos);
+  while (start.number > 1) {
+    const above = state.doc.line(start.number - 1);
+    if (above.text.trim() === "") {
+      break;
+    }
+    start = above;
+  }
+  let before = state.sliceDoc(start.from, pos).replaceAll("\\\\", "");
   const asymmetric: Array<[string, string]> = [
     ["\\(", "\\)"],
     ["\\[", "\\]"],
@@ -130,15 +142,13 @@ function jumpToNextMarker(
   state: EditorState,
   from: number,
 ): { changes: { from: number; to: number; insert: string }; anchor: number } | null {
-  const after = state.sliceDoc(from);
-  const marker = /<\+[^\n]*?\+>/.exec(after);
-  if (marker === null) {
+  const marker = new RegExpCursor(state.doc, "<\\+.*?\\+>", {}, from).next();
+  if (marker.done) {
     return null;
   }
-  const markerFrom = from + marker.index;
   return {
-    changes: { from: markerFrom, to: markerFrom + marker[0].length, insert: "" },
-    anchor: markerFrom,
+    changes: { from: marker.value.from, to: marker.value.to, insert: "" },
+    anchor: marker.value.from,
   };
 }
 
@@ -158,9 +168,12 @@ export const expandQuickTexOnSpace: Command = (view) => {
     return false;
   }
 
-  const dictionary = inQuickTexMathMode(view.state, view.state.selection.main.head)
-    ? catalogue.math
-    : catalogue.prose;
+  // Most words are in neither dictionary, and need no look at the text around them.
+  const known = Boolean(catalogue.math[match.word]) || Boolean(catalogue.prose[match.word]);
+  const dictionary =
+    known && inQuickTexMathMode(view.state, view.state.selection.main.head)
+      ? catalogue.math
+      : catalogue.prose;
   const sequence = dictionary[match.word];
   if (sequence === undefined || sequence === "") {
     // Reference QuickTeX returns the original trigger key here. Returning false

@@ -363,6 +363,15 @@ describe("QuickTeX is a separate aggressive Space mechanism", function () {
     assert.equal(view.state.doc.toString(), "ordinary");
   });
 
+  it("expands math in display math of several lines, and prose after a paragraph with a price", function () {
+    const math = editor("$$\nx +\nga", [], { quickTex: catalogue });
+    assert.equal(expandQuickTexOnSpace(math), true);
+    assert.equal(math.state.doc.toString(), "$$\nx +\n\\alpha");
+    const prose = editor("It costs $5.\n\ncts", [], { quickTex: catalogue });
+    assert.equal(expandQuickTexOnSpace(prose), true);
+    assert.equal(prose.state.doc.toString(), "It costs $5.\n\ncontinuous ");
+  });
+
   it("preserves QuickTeX jump markers and places the cursor at <+++>", function () {
     const view = editor("\\( frac \\)", [], { pos: 7, quickTex: catalogue });
     assert.equal(expandQuickTexOnSpace(view), true);
