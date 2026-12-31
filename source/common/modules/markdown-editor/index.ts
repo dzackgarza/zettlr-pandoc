@@ -61,7 +61,6 @@ import { editorThemes } from "@dzack/pandoc-editor/theme/index";
 import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
 import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
 import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
-import { type TagRecord } from "@providers/tags";
 // Keymaps/Input modes
 import { emacs } from "@replit/codemirror-emacs";
 /**
@@ -74,7 +73,6 @@ import {
   phraseCompletionsUpdate,
   referencesUpdate,
   snippetsUpdate,
-  tagsUpdate,
   texVocabularyUpdate,
 } from "./autocomplete";
 // Custom commands
@@ -298,7 +296,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * @var {any}
    */
   private readonly databaseCache: {
-    tags: TagRecord[];
     citations: Array<{ citekey: string; displayText: string }>;
     snippets: UserSnippet[];
     phrases: PhraseDictionaryEntry[];
@@ -369,7 +366,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     // cache the autocomplete databases so that we don't have to re-fetch them
     // everytime.
     this.databaseCache = {
-      tags: [],
       citations: [],
       snippets: [],
       phrases: [],
@@ -726,7 +722,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     // Provide the cached databases to the state (can be overridden by the
     // caller afterwards by calling setCompletionDatabase)
     const cachedDatabases: Array<StateEffect<unknown>> = [
-      tagsUpdate.of(this.databaseCache.tags),
       citekeyUpdate.of(this.databaseCache.citations),
       snippetsUpdate.of(this.databaseCache.snippets),
       phraseCompletionsUpdate.of(this.databaseCache.phrases),
@@ -1116,7 +1111,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * @param   {String}  type      The type of the database
    * @param   {Object}  database  The show-hint-addon compatible database
    */
-  setCompletionDatabase(type: "tags", database: TagRecord[]): void;
   setCompletionDatabase(
     type: "citations",
     database: Array<{ citekey: string; displayText: string }>,
@@ -1130,13 +1124,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     }
 
     switch (type) {
-      case "tags":
-        if (_.isEqual(database, this.databaseCache.tags)) return;
-        this.databaseCache.tags = database as TagRecord[];
-        this.dispatch({
-          effects: tagsUpdate.of(this.databaseCache.tags),
-        });
-        break;
       case "citations":
         if (_.isEqual(database, this.databaseCache.citations)) return;
         this.databaseCache.citations = database as Array<{ citekey: string; displayText: string }>;

@@ -20,7 +20,7 @@ import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { offsetAt } from "@common/language-server/positions";
 import { readSnippet } from "@common/language-server/snippet";
-import { type CompletionList, Range } from "vscode-languageserver-protocol";
+import { CompletionItemKind, type CompletionList, Range } from "vscode-languageserver-protocol";
 
 /**
  * Inserts the text of an item over the text that the author typed and over
@@ -50,9 +50,11 @@ export function completionsOf(
   }
   const range = list.itemDefaults?.editRange;
   const after = Range.is(range) ? offsetAt(text, range.end) - position : 0;
-  return list.items.map(({ label, detail, textEditText }) => ({
+  return list.items.map(({ label, detail, documentation, kind, textEditText }) => ({
     label,
     detail,
+    info: typeof documentation === "string" ? documentation : undefined,
+    type: kind === CompletionItemKind.Keyword ? "keyword" : undefined,
     apply: inserter(textEditText ?? label, after),
   }));
 }

@@ -216,5 +216,4 @@ export { referencesUpdate } from "./at-symbols";
 // requires in order to provide data for these fields.
 export { citekeyUpdate } from "./citations";
 export { snippetsUpdate } from "./snippets";
-export { tagsUpdate } from "./tags";
 export { phraseCompletionsUpdate, texVocabularyUpdate };

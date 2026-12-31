@@ -38,12 +38,19 @@
   when it names no document or several. The names come from `WorkspaceLinks`
   ([§8](wikilinks.md)).
 - **A completion is `textDocument/completion`.** The client asks only at a
-  place that the source of that completion knows (`wikilinkStart` for a link),
+  place that the source of that completion knows (`wikilinkStart` for a link,
+  `tagStart` for a tag; `source/common/language-server/completion-start.ts`),
   and one time for that place: the answer holds every entry, and CodeMirror
   filters it as the author types (`validFor`). An extension reaches the
   document through the facet `languageDocument`. The answer has the default
   range and format of the list (`itemDefaults`), which
   `language-client/completions.ts` reads; no other client reads it.
+- **The tags have one owner**, `WorkspaceTags`
+  (`source/workspace-service/tags`), which also has the colours and the
+  descriptions of `tags.json`. A document that changes replaces its own tags.
+  The tag manager, the related files and the rename of a tag ask for what
+  they show on the channel `workspace-tags`, and `workspace-tags-changed`
+  tells them, without the tags, that an answer can be another one.
 - **An answer that the workspace makes wrong.** The server keeps the last
   answer for each open document of a client. When the names of the workspace
   change, it compares, and it tells only a client whose answer changed
@@ -51,4 +58,5 @@
   server sends no result by itself, and it does not wait for the first index:
   it answers from what it knows and tells the client later. A feature with
   answers that depend on other files does the same.
-- **Proof:** `test/language-server.spec.ts`.
+- **Proof:** `test/language-server.spec.ts`, `test/workspace-tags.spec.ts`,
+  `e2e/reference-completion.spec.ts`.

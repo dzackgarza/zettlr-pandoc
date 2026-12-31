@@ -205,7 +205,6 @@ import RingProgress from "@common/vue/window/toolbar-controls/RingProgress.vue";
 import type { AnyDescriptor } from "@dts/common/fsal";
 import { hasExt } from "@dzack/pandoc-editor/util/file-extension";
 import { isAtOrInsideRoot, pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
-import type { WritingTarget } from "source/app/service-providers/targets";
 import {
   hasDataExt,
   hasImageExt,
@@ -218,6 +217,7 @@ import {
   useIgnoreRulesStore,
   useWindowStateStore,
   useWorkspaceStore,
+  useWritingTargetsStore,
 } from "source/pinia";
 import { computed, nextTick, onMounted, onUnmounted, ref, toRef, watch } from "vue";
 import getDocumentTitle from "../util/get-document-title";
@@ -264,6 +264,7 @@ const children = useItemChildren(() => props.item);
 
 const configStore = useConfigStore();
 const windowStateStore = useWindowStateStore();
+const writingTargetsStore = useWritingTargetsStore();
 const workspaceStore = useWorkspaceStore();
 const ignoreRulesStore = useIgnoreRulesStore();
 
@@ -377,7 +378,7 @@ const writingTarget = computed<
   if (props.item.type !== "file") {
     return undefined;
   } else {
-    return windowStateStore.writingTargets.find((x: WritingTarget) => x.path === props.item.path);
+    return writingTargetsStore.targets.find((x) => x.path === props.item.path);
   }
 });
 

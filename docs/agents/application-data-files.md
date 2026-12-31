@@ -12,7 +12,7 @@
   so the change holds until the application closes. A new container gets the
   same handler; a spec gives `unexpectedStoreWriteFailure`
   (`test/store-write-failure.ts`), which stops the spec.
-- **The workspace service writes `stats.json` and `user.dic`.** That process
+- **The workspace service writes `stats.json`, `tags.json` and `user.dic`.** That process
   has no window, so it reports a failed write to the main process
   (`storeWriteFailed`, `workspace-service/main-process.ts`), which calls the
   same `showStoreWriteFailure`.

@@ -86,6 +86,8 @@ export class WorkspaceServiceClient {
     "fsal-ignore-rules": new Set(),
     "workspace-indexed": new Set(),
     "workspace-links-changed": new Set(),
+    "workspace-tags-changed": new Set(),
+    "colored-tags-updated": new Set(),
   };
   private readonly reconnectListeners = new Set<() => void>();
   /** The token of the last request that listens to its progress. */

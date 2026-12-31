@@ -17,7 +17,6 @@
 
 import { trans } from "@common/i18n-main";
 import replaceTags from "@common/util/replace-tags";
-import type { MDFileDescriptor } from "@dts/common/fsal";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import { proposalOf } from "source/app/util/workspace-edit-proposal";
 import ZettlrCommand from "./zettlr-command";
@@ -42,17 +41,18 @@ export default class RenameTag extends ZettlrCommand {
       throw new Error(trans('The tag "%s" needs a new name.', oldName));
     }
 
-    const relevantFiles = (
-      await this._app.workspaceService.invoke("workspace-index", { command: "get-all-descriptors" })
-    ).filter((d): d is MDFileDescriptor => d.type === "file" && d.tags.includes(oldName));
+    const documentPaths = await this._app.workspaceService.invoke("workspace-tags", {
+      command: "documents",
+      payload: { name: oldName },
+    });
 
     const documents = [];
-    for (const file of relevantFiles) {
+    for (const documentPath of documentPaths) {
       const source =
-        this._app.documents.readMarkdownBufferContent(file.path) ??
-        (await this._app.fsal.readTextFile(file.path));
+        this._app.documents.readMarkdownBufferContent(documentPath) ??
+        (await this._app.fsal.readTextFile(documentPath));
       documents.push({
-        documentPath: file.path,
+        documentPath,
         source,
         target: replaceTags(source, oldName, newName),
       });

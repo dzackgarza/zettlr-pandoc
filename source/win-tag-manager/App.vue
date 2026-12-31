@@ -84,7 +84,7 @@
             </td>
   
             <td style="text-align: right;">
-              <span style="flex-shrink: 1;">{{ tag.files.length ?? 0 }}&times;</span>
+              <span style="flex-shrink: 1;">{{ tag.count }}&times;</span>
             </td>
   
             <!-- IDF shall be displayed rounded to two floating point numbers -->
@@ -134,6 +134,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import ButtonControl from "@common/vue/form/elements/ButtonControl.vue";
 import ColorControl from "@common/vue/form/elements/ColorControl.vue";
@@ -141,8 +142,9 @@ import TextControl from "@common/vue/form/elements/TextControl.vue";
 import WorkspaceEditProposals from "@common/vue/WorkspaceEditProposals.vue";
 import WindowChrome from "@common/vue/window/WindowChrome.vue";
 import { type StatusbarControl } from "@common/vue/window/WindowStatusbar.vue";
-import { useConfigStore, useTagsStore } from "source/pinia";
-import { computed, ref, unref } from "vue";
+import { useConfigStore } from "source/pinia";
+import type { TagUse } from "source/workspace-service/tags/ipc-contract";
+import { computed, onBeforeUnmount, ref } from "vue";
 
 const ipcRenderer = window.ipc;
 
@@ -162,9 +164,14 @@ const renameTagLabel = trans("Rename");
 const renameTagDefaultLabel = trans("Rename tag…");
 
 const configStore = useConfigStore();
-const tagStore = useTagsStore();
 
-// TODO const tags: [] as TagRecord[],
+/** A tag, with a colour and a description when the author gave it any. */
+interface ManagedTag extends TagUse {
+  color?: string;
+  desc?: string;
+}
+
+const tags = ref<ManagedTag[]>([]);
 const hasUnsavedChanges = ref(false);
 const renameActiveFor = ref("");
 const sortBy = ref<"name" | "idf" | "count" | "color">("name");
@@ -174,7 +181,7 @@ const newTag = ref("");
 
 const filteredTags = computed(() => {
   const q = query.value.toLowerCase();
-  const copy = tagStore.tags.map((x) => x).filter((x) => x.name.toLowerCase().includes(q));
+  const copy = tags.value.map((x) => x).filter((x) => x.name.toLowerCase().includes(q));
 
   const languagePreferences = [configStore.config.appLang, "en"];
   const coll = new Intl.Collator(languagePreferences, { numeric: true });
@@ -192,7 +199,7 @@ const filteredTags = computed(() => {
         return 0;
       }
     } else if (sortBy.value === "count") {
-      return a.files.length - b.files.length;
+      return a.count - b.count;
     } else {
       return a.idf - b.idf;
     }
@@ -225,13 +232,36 @@ const statusbarControls = computed<StatusbarControl[]>(() => {
   ];
 });
 
+/** Reads the tags. A tag that the window shows already keeps what the author typed. */
+async function readTags(): Promise<void> {
+  const [uses, coloredTags] = await Promise.all([
+    workspaceService.invoke("workspace-tags", { command: "tags" }),
+    workspaceService.invoke("workspace-tags", { command: "get-colored-tags" }),
+  ]);
+  tags.value = uses.map((use) => {
+    const shown = hasUnsavedChanges.value
+      ? tags.value.find(({ name }) => name === use.name)
+      : undefined;
+    const { color, desc } = shown ?? coloredTags.find(({ name }) => name === use.name) ?? {};
+    return { ...use, color, desc };
+  });
+}
+
+function updateTags(): void {
+  readTags().catch((err) => reportError("Could not read the tags", err));
+}
+
+updateTags();
+onBeforeUnmount(workspaceService.on("workspace-tags-changed", updateTags));
+
 function handleStatusbar(controlID: string): void {
   if (controlID === "save") {
-    ipcRenderer
-      .invoke("tag-provider", {
+    workspaceService
+      .invoke("workspace-tags", {
         command: "set-colored-tags",
-        // De-proxy the tags so they can be sent over IPC
-        payload: JSON.parse(JSON.stringify(unref(tagStore.tags))),
+        payload: tags.value.flatMap(({ name, color, desc }) =>
+          color === undefined || desc === undefined ? [] : [{ name, color, desc }],
+        ),
       })
       .then(() => {
         ipcRenderer.send("window-controls", { command: "win-close" });
@@ -243,7 +273,7 @@ function handleStatusbar(controlID: string): void {
 }
 
 function removeColor(tagName: string): void {
-  const found = tagStore.tags.find((tag) => tag.name === tagName);
+  const found = tags.value.find((tag) => tag.name === tagName);
   if (found !== undefined) {
     found.color = undefined;
     found.desc = undefined;
@@ -254,7 +284,7 @@ function removeColor(tagName: string): void {
 }
 
 function assignColor(tagName: string): void {
-  const found = tagStore.tags.find((tag) => tag.name === tagName);
+  const found = tags.value.find((tag) => tag.name === tagName);
   if (found !== undefined) {
     found.color = "#1cb27e";
     found.desc = "";

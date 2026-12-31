@@ -21,7 +21,6 @@
  * END HEADER
  */
 
-import type { TagRecord } from "source/app/service-providers/tags";
 import type tellMainWindows from "source/app/service-providers/windows/tell-main-windows";
 import type broadcastIPCMessage from "source/common/util/broadcast-ipc-message";
 import type {
@@ -45,16 +44,6 @@ export function listensForNavigation(): void {
   on("preferences-navigate", (_event, received) => {
     const group: PreferenceNavigationTarget["group"] = received.group;
     return void group;
-  });
-}
-
-/** The command of a channel with two shapes selects the payload. */
-export function listensForTags(): void {
-  on("tag-provider", (_event, ...message) => {
-    if (message[0] === "tags-updated") {
-      const tags: TagRecord[] = message[1];
-      return void tags;
-    }
   });
 }
 

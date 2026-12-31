@@ -7,44 +7,30 @@
  * Maintainer:      Hendrik Erz
  * License:         GNU GPL v3
  *
- * Description:     This model manages tags
+ * Description:     The colours and descriptions that the author gave to tags.
  *
  * END HEADER
  */
 
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { defineStore } from "pinia";
-import type { ColoredTag, TagRecord } from "source/app/service-providers/tags";
+import type { ColoredTag } from "source/workspace-service/tags/ipc-contract";
 import { ref } from "vue";
-
-const ipcRenderer = window.ipc;
 
 export const useTagsStore = defineStore("tags", () => {
   const coloredTags = ref<ColoredTag[]>([]);
-  const tags = ref<TagRecord[]>([]);
 
-  // Listen to subsequent changes
-  ipcRenderer.on("tag-provider", (event, ...message) => {
-    if (message[0] === "colored-tags-updated") {
-      coloredTags.value = message[1];
-    } else {
-      tags.value = message[1];
-    }
+  workspaceService.on("colored-tags-updated", (tags) => {
+    coloredTags.value = tags;
   });
 
-  ipcRenderer
-    .invoke("tag-provider", { command: "get-colored-tags" })
-    .then((t: ColoredTag[]) => {
-      coloredTags.value = t;
+  workspaceService
+    .invoke("workspace-tags", { command: "get-colored-tags" })
+    .then((tags) => {
+      coloredTags.value = tags;
     })
     .catch((err) => reportError(err));
 
-  ipcRenderer
-    .invoke("tag-provider", { command: "get-all-tags" })
-    .then((t: TagRecord[]) => {
-      tags.value = t;
-    })
-    .catch((err) => reportError(err));
-
-  return { coloredTags, tags };
+  return { coloredTags };
 });

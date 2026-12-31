@@ -13,7 +13,7 @@
  * END HEADER
  */
 
-import { wikilinkStart } from "@common/language-server/link-start";
+import { wikilinkStart } from "@common/language-server/completion-start";
 import { offsetAt, positionAt } from "@common/language-server/positions";
 import { snippetOf } from "@common/language-server/snippet";
 import type { ConfigOptions } from "@providers/config/get-config-template";
@@ -23,7 +23,7 @@ import {
   InsertTextFormat,
   type Position,
 } from "vscode-languageserver";
-import type { LinkTarget } from "../links";
+import type { LinkTarget, WorkspaceLinks } from "../links";
 import type { TextDocument } from "./text-document";
 
 function linkSnippet(
@@ -46,7 +46,7 @@ function linkSnippet(
 export function linkCompletion(
   { text }: TextDocument,
   position: Position,
-  targets: LinkTarget[],
+  links: Pick<WorkspaceLinks, "linkTargets">,
   zkn: ConfigOptions["zkn"],
 ): CompletionList | null {
   const offset = offsetAt(text, position);
@@ -66,7 +66,7 @@ export function linkCompletion(
       },
       insertTextFormat: InsertTextFormat.Snippet,
     },
-    items: targets.map((linkTarget) => ({
+    items: links.linkTargets().map((linkTarget) => ({
       label: linkTarget.name,
       detail: linkTarget.id === "" ? undefined : linkTarget.id,
       kind: CompletionItemKind.File,

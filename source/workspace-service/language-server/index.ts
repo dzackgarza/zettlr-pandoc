@@ -29,13 +29,15 @@ import {
 } from "vscode-languageserver";
 import type { WorkspaceLinks } from "../links";
 import type { ServiceConfig } from "../service-config";
+import type { WorkspaceTags } from "../tags";
 import { DocumentLinks } from "./document-links";
 import { DocumentTexts } from "./document-texts";
 import { linkCompletion } from "./link-completion";
+import { tagCompletion } from "./tag-completion";
 
 const CAPABILITIES: InitializeResult = {
   capabilities: {
-    completionProvider: { triggerCharacters: ["["] },
+    completionProvider: { triggerCharacters: ["[", "#"] },
     textDocumentSync: { openClose: true, change: TextDocumentSyncKind.Incremental },
     documentLinkProvider: {},
     documentSymbolProvider: true,
@@ -50,6 +52,7 @@ export class LanguageServer {
   constructor(
     private readonly config: Pick<ServiceConfig, "get" | "on">,
     private readonly links: Pick<WorkspaceLinks, "resolve" | "onNamesChanged" | "linkTargets">,
+    private readonly tags: Pick<WorkspaceTags, "tags" | "coloredTag">,
   ) {
     const refreshLinks = (): void => {
       for (const documentLinks of this.documentLinks) {
@@ -100,7 +103,10 @@ export class LanguageServer {
         return null;
       }
       const document = await documents.get(filePath);
-      return linkCompletion(document, position, this.links.linkTargets(), this.config.get("zkn"));
+      return (
+        linkCompletion(document, position, this.links, this.config.get("zkn")) ??
+        tagCompletion(document, position, this.tags)
+      );
     });
     connection.listen();
   }

@@ -46,10 +46,6 @@ import type {
 import type { ReferenceProviderIPCContract } from "source/app/service-providers/references";
 import type { SearchProviderIPCContract } from "source/app/service-providers/search";
 import type {
-  TagProviderBroadcast,
-  TagProviderIPCContract,
-} from "source/app/service-providers/tags/ipc-contract";
-import type {
   TargetProviderBroadcast,
   TargetProviderIPCContract,
 } from "source/app/service-providers/targets/ipc-contract";
@@ -108,7 +104,6 @@ export interface IpcInvokeContracts {
   onboarding: OnboardingIPCContract;
   "update-provider": UpdateProviderIPCContract;
   "targets-provider": TargetProviderIPCContract;
-  "tag-provider": TagProviderIPCContract;
   "css-provider": CSSProviderIPCContract;
   "menu-provider": MenuProviderIPCContract;
   "appearance-provider": AppearanceProviderIPCContract;
@@ -166,7 +161,6 @@ export interface IpcBroadcastContracts {
   "css-provider": [message: CSSProviderBroadcast];
   "assets-provider": [what: AssetsProviderBroadcast];
   "targets-provider": [what: TargetProviderBroadcast];
-  "tag-provider": TagProviderBroadcast;
   "update-provider": UpdateProviderBroadcast;
   "lrt-provider": [message: LRTBroadcast];
   "menu-provider": [message: MenuProviderMessage];

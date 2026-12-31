@@ -199,8 +199,8 @@ import {
   useConfigStore,
   useIgnoreRulesStore,
   useTagsStore,
-  useWindowStateStore,
   useWorkspaceStore,
+  useWritingTargetsStore,
 } from "source/pinia";
 import { computed, ref, toRef, watch } from "vue";
 import getDocumentTitle from "../util/get-document-title";
@@ -228,7 +228,7 @@ const emit = defineEmits<(e: "begin-dragging") => void>();
 
 const configStore = useConfigStore();
 const tagStore = useTagsStore();
-const windowStateStore = useWindowStateStore();
+const writingTargetsStore = useWritingTargetsStore();
 const workspaceStore = useWorkspaceStore();
 const ignoreRulesStore = useIgnoreRulesStore();
 
@@ -253,7 +253,7 @@ const readErrorTitle = computed(() => {
 });
 
 const shouldCountChars = computed(() => configStore.config.editor.countChars);
-const writingTargets = computed(() => windowStateStore.writingTargets);
+const writingTargets = computed(() => writingTargetsStore.targets);
 
 const displayText = ref<HTMLDivElement | null>(null);
 const nameEditingInput = ref<HTMLInputElement | null>(null);

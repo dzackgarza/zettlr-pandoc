@@ -45,6 +45,7 @@ import { ServiceConfig } from "./service-config";
 import type { ServiceProvider } from "./service-provider";
 import { ServiceRegistry } from "./service-registry";
 import { Statistics } from "./stats";
+import { WorkspaceTags } from "./tags";
 import { TikzFigureService } from "./tikz";
 import { WorkspaceIndex } from "./workspace-index";
 
@@ -79,7 +80,8 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
   const processes = createProcessQueue();
   const index = new WorkspaceIndex(main, config, registry, userData, clearDerivedState);
   const links = new WorkspaceLinks(index, config, registry);
-  const languageServer = new LanguageServer(config, links);
+  const tags = new WorkspaceTags(main, index, registry, userData);
+  const languageServer = new LanguageServer(config, links, tags);
   const figures = new TikzFigureService(
     main,
     config,
@@ -113,6 +115,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     // Before the owner of the figures at the shutdown: a run that an author
     // waits for can wait for a figure.
     lint,
+    tags,
     index,
     new WorkspaceSearch(main, config, registry, index),
     new Statistics(main, registry, userData),

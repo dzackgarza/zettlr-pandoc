@@ -31,6 +31,10 @@ import type { DocumentLintIPCContract } from "source/workspace-service/document-
 import type { WorkspaceLinksIPCContract } from "source/workspace-service/links/ipc-contract";
 import type { SearchIPCContract } from "source/workspace-service/search/ipc-contract";
 import type { Stats, StatsProviderIPCContract } from "source/workspace-service/stats/ipc-contract";
+import type {
+  ColoredTag,
+  WorkspaceTagsIPCContract,
+} from "source/workspace-service/tags/ipc-contract";
 import type { TikzFiguresIPCContract } from "source/workspace-service/tikz/ipc-contract";
 import type { WorkspaceIndexIPCContract } from "source/workspace-service/workspace-index/ipc-contract";
 
@@ -44,6 +48,7 @@ export interface ServiceInvokeContracts {
   "tikz-figures": TikzFiguresIPCContract;
   "workspace-index": WorkspaceIndexIPCContract;
   "workspace-links": WorkspaceLinksIPCContract;
+  "workspace-tags": WorkspaceTagsIPCContract;
 }
 
 /** The channels of the events, with the arguments of each one. */
@@ -67,6 +72,10 @@ export interface ServiceEventContracts {
   "workspace-indexed": [];
   /** A document has other links, or its links can name other documents. */
   "workspace-links-changed": [];
+  /** A document has other tags. */
+  "workspace-tags-changed": [];
+  /** The author gave tags other colours or descriptions. */
+  "colored-tags-updated": [tags: ColoredTag[]];
   /** The ignore rules changed. */
   "fsal-ignore-rules": [sources: IgnoreRuleSources];
 }

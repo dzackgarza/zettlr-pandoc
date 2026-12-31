@@ -18,7 +18,6 @@ import { reportError } from "@common/util/error-reporting";
 import { mergeSortedByDocumentPath } from "@common/util/merge-sorted-by-document-path";
 import type { QuickTexCatalogue } from "@dts/common/quicktex";
 import type { SnippetCatalogue, SnippetFileDiagnostic, UserSnippet } from "@dts/common/snippets";
-import { type WritingTarget } from "@providers/targets";
 import { defineStore } from "pinia";
 import type { DocumentInfo } from "source/common/modules/markdown-editor";
 import type { ToCEntry } from "source/common/modules/markdown-editor/plugins/toc-field";
@@ -93,7 +92,6 @@ export const useWindowStateStore = defineStore("window-state", () => {
     problem: undefined,
   });
   const phraseCompletions = ref<PhraseDictionaryEntry[]>([]);
-  const writingTargets = ref<WritingTarget[]>([]);
 
   // Expanded Explorer rows are view state, but unlike transient search text
   // they are part of how the user arranged the workspace and should survive a
@@ -167,23 +165,6 @@ export const useWindowStateStore = defineStore("window-state", () => {
   updateQuickTex(quickTex).catch((e) => reportError(e));
   updatePhraseCompletions(phraseCompletions).catch((e) => reportError(e));
 
-  // Writing targets
-  ipcRenderer.on("targets-provider", () => {
-    ipcRenderer
-      .invoke("targets-provider", { command: "get-targets" })
-      .then((targets: WritingTarget[]) => {
-        writingTargets.value = targets;
-      })
-      .catch((e) => reportError(e));
-  });
-
-  ipcRenderer
-    .invoke("targets-provider", { command: "get-targets" })
-    .then((targets: WritingTarget[]) => {
-      writingTargets.value = targets;
-    })
-    .catch((e) => reportError(e));
-
   ipcRenderer.on("window-controls", (event, { command, payload }) => {
     if (command === "fullscreen") {
       isFullscreen.value = payload;
@@ -207,7 +188,6 @@ export const useWindowStateStore = defineStore("window-state", () => {
     snippetDiagnostics,
     quickTex,
     phraseCompletions,
-    writingTargets,
     isFullscreen,
   };
 });

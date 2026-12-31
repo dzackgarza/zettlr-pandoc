@@ -32,7 +32,6 @@ import MenuProvider from "@providers/menu";
 import type ProviderContract from "@providers/provider-contract";
 import RecentDocumentsProvider from "@providers/recent-docs";
 import ReferenceProvider from "@providers/references";
-import TagProvider from "@providers/tags";
 import TargetProvider from "@providers/targets";
 import TrayProvider from "@providers/tray";
 import UpdateProvider, { releaseLocations } from "@providers/updates";
@@ -88,7 +87,6 @@ export class AppServiceContainer {
   private readonly _menuProvider: MenuProvider;
   private readonly _recentDocsProvider: RecentDocumentsProvider;
   private readonly _referenceProvider: ReferenceProvider;
-  private readonly _tagProvider: TagProvider;
   private readonly _targetProvider: TargetProvider;
   private readonly _trayProvider: TrayProvider;
   private readonly _updateProvider: UpdateProvider;
@@ -170,11 +168,6 @@ export class AppServiceContainer {
       this._documentManager,
       () => this._configProvider.get().references.authorityReportDebounceMs,
       app.getPath("userData"),
-    );
-    this._tagProvider = new TagProvider(
-      this._logProvider,
-      this._workspaceService,
-      onStoreWriteFailure,
     );
     this._windowProvider = new WindowProvider(
       this._logProvider,
@@ -259,7 +252,6 @@ export class AppServiceContainer {
     await this._informativeBoot(this._commandProvider, "CommandProvider");
     await this._informativeBoot(this._windowProvider, "WindowManager");
 
-    await this._informativeBoot(this._tagProvider, "TagProvider");
     await this._informativeBoot(this._trayProvider, "TrayProvider");
 
     await this._informativeBoot(this._documentManager, "DocumentManager");
@@ -322,9 +314,6 @@ export class AppServiceContainer {
   public get search(): SearchProvider {
     return this._searchProvider;
   }
-  public get tags(): TagProvider {
-    return this._tagProvider;
-  }
   public get targets(): TargetProvider {
     return this._targetProvider;
   }
@@ -385,7 +374,6 @@ export class AppServiceContainer {
     await this._safeShutdown(this._cssProvider, "CSSProvider");
     await this._safeShutdown(this._targetProvider, "TargetProvider");
     await this._safeShutdown(this._referenceProvider, "ReferenceProvider");
-    await this._safeShutdown(this._tagProvider, "TagProvider");
     await this._safeShutdown(this._searchProvider, "SearchProvider");
     await this._safeShutdown(this._menuProvider, "MenuProvider");
     await this._safeShutdown(this._recentDocsProvider, "RecentDocsProvider");

@@ -202,7 +202,6 @@ import {
   useConfigStore,
   useDocumentCollaborationStore,
   useDocumentTreeStore,
-  useTagsStore,
   useWindowStateStore,
   useWorkspaceStore,
 } from "source/pinia";
@@ -246,7 +245,6 @@ const windowStateStore = useWindowStateStore();
 const documentTreeStore = useDocumentTreeStore();
 const workspaceStore = useWorkspaceStore();
 const configStore = useConfigStore();
-const tagStore = useTagsStore();
 const collaborationStore = useDocumentCollaborationStore();
 
 /** The path of the document of the active tab, if the tab holds text. */
@@ -787,7 +785,6 @@ const globalSearchResults = computed(() => windowStateStore.searchResults);
 const snippets = computed(() => windowStateStore.snippets);
 const quickTex = computed(() => windowStateStore.quickTex);
 const phraseCompletions = computed(() => windowStateStore.phraseCompletions);
-const tags = computed(() => tagStore.tags);
 const isMarkdown = computed(() => activePath.value !== null && hasMarkdownExt(activePath.value));
 const tikzPreviewEditable = computed(
   () => activeTikzSource.value !== null && tikzBlockHasContiguousSource(activeTikzSource.value),
@@ -1060,7 +1057,7 @@ watch(storeToRefs(workspaceStore).descriptorMap, () => {
   }
 });
 
-watch([editorConfiguration, snippets, quickTex, phraseCompletions, tags], () => {
+watch([editorConfiguration, snippets, quickTex, phraseCompletions], () => {
   if (shownDocument.value !== null) {
     giveWindowValues(shownDocument.value);
   }
@@ -1127,7 +1124,6 @@ function giveWindowValues(document: PaneDocument): void {
     document.configuration = editorConfiguration.value;
     editor.setWindowConfiguration(editorConfiguration.value);
   }
-  editor.setCompletionDatabase("tags", tags.value);
   editor.setCompletionDatabase("snippets", snippets.value);
   editor.setCompletionDatabase("phrases", phraseCompletions.value);
   editor.setQuickTexCatalogue(quickTex.value);

@@ -55,7 +55,6 @@ import {
 import { codeBlocks } from "source/common/modules/markdown-editor/autocomplete/code-blocks";
 import { headings } from "source/common/modules/markdown-editor/autocomplete/headings";
 import { snippets } from "source/common/modules/markdown-editor/autocomplete/snippets";
-import { tags } from "source/common/modules/markdown-editor/autocomplete/tags";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 
 /** A representative bibliography database, as MainEditor.vue would push it. */
@@ -69,9 +68,9 @@ const CITATION_DB = [
 ];
 
 /** Today's production first-match provider order (autocomplete/index.ts). */
-const CURRENT_DISPATCH: AutocompletePlugin[] = [codeBlocks, citations, headings, tags, snippets];
+const CURRENT_DISPATCH: AutocompletePlugin[] = [codeBlocks, citations, headings, snippets];
 /** The Phase-3 dispatch: atSymbols replaces citations in the same slot. */
-const COMBINED_DISPATCH: AutocompletePlugin[] = [codeBlocks, atSymbols, headings, tags, snippets];
+const COMBINED_DISPATCH: AutocompletePlugin[] = [codeBlocks, atSymbols, headings, snippets];
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const WORKSPACE_FILES = [

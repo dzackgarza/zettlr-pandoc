@@ -36,6 +36,7 @@ import { MainProcess } from "source/workspace-service/main-process";
 import { WorkspaceSearch } from "source/workspace-service/search";
 import { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
+import { WorkspaceTags } from "source/workspace-service/tags";
 import { WorkspaceIndex } from "source/workspace-service/workspace-index";
 import type { NotificationType } from "vscode-jsonrpc";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
@@ -163,6 +164,7 @@ async function boot(
   // Each answers on its channel of the registry.
   new WorkspaceSearch(main, serviceConfig, registry, index);
   new WorkspaceLinks(index, serviceConfig, registry);
+  const tags = new WorkspaceTags(main, index, registry, userData);
 
   const service = new WorkspaceServiceClient(
     async () => pagePortEnd(port2),
@@ -184,11 +186,13 @@ async function boot(
       // A running index sends its progress on the port.
       await index.whenIndexed();
       await index.shutdown();
+      await tags.shutdown();
       serviceEnd.close();
       await rm(userData, { recursive: true });
     },
   );
   await service.connect();
+  await tags.boot();
   await index.boot();
   connection.listen();
   return workspace;

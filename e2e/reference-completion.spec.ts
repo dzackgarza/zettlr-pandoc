@@ -57,6 +57,8 @@ const NOTE = [
   "",
   "Define:",
   "",
+  "Tag:",
+  "",
 ].join("\n");
 /** A file of the Project. */
 const LISTED = [
@@ -65,6 +67,8 @@ const LISTED = [
   '::: {.theorem #thm:in-project title="Unimodular lattices"}',
   "An even unimodular lattice has a rank that 8 divides.",
   ":::",
+  "",
+  "See #quadratic-forms.",
   "",
 ].join("\n");
 /** A file of the folder that the Project does not list. */
@@ -234,6 +238,18 @@ describe("assembled app: completions and Project status of references (#47)", fu
 
     // A citation is inserted in its brackets; a label is inserted bare.
     await waitForText(activePage, "Cite: [@Nik80]");
+  });
+
+  it("completes a tag of another document", async function () {
+    const activePage = requireInitialized(page, "The editor page must be initialized");
+
+    const popup = await typeAtEndOfLine(activePage, "Tag:", "#quad");
+    const entry = popup.locator("li", { hasText: "quadratic-forms" });
+    await entry.waitFor({ state: "visible", timeout: 20_000 });
+    screenshots.set("completion-tag.png", await activePage.screenshot());
+    await entry.click();
+
+    await waitForText(activePage, "Tag: #quadratic-forms");
   });
 
   it("completes a label of a file of the Project, and changes no setting of the Project", async function () {

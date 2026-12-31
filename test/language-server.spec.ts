@@ -36,6 +36,7 @@ import { tmpdir } from "os";
 import path from "path";
 import { autocompleteSourceFor } from "source/common/modules/markdown-editor/autocomplete";
 import { files } from "source/common/modules/markdown-editor/autocomplete/files";
+import { tags } from "source/common/modules/markdown-editor/autocomplete/tags";
 import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
 import { languageDocument } from "source/common/modules/markdown-editor/plugins/language-document";
 import type { FSALEventPayload, MDFileDescriptor } from "source/types/common/fsal";
@@ -43,7 +44,9 @@ import { LanguageServer } from "source/workspace-service/language-server";
 import { WorkspaceLinks } from "source/workspace-service/links";
 import { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
+import { WorkspaceTags } from "source/workspace-service/tags";
 import type { DocumentSymbol } from "vscode-languageserver-protocol";
+import { unexpectedStoreWriteFailure } from "./store-write-failure";
 
 const LONG_TEXT = "A line of the text.\n".repeat(100);
 
@@ -92,11 +95,17 @@ function indexedFile(filePath: string): MDFileDescriptor {
 /** The files that the index of the workspace lists. */
 class IndexedFiles {
   private readonly files = new Map<string, MDFileDescriptor>();
-  private tell: (events: FSALEventPayload[]) => void = () => {};
+  private readonly listeners: Array<(events: FSALEventPayload[]) => void> = [];
   indexed: () => void = () => {};
 
   onEvents(listener: (events: FSALEventPayload[]) => void): void {
-    this.tell = listener;
+    this.listeners.push(listener);
+  }
+
+  private tell(events: FSALEventPayload[]): void {
+    for (const listener of this.listeners) {
+      listener(events);
+    }
   }
 
   onIndexed(listener: () => void): void {
@@ -145,7 +154,18 @@ describe("The language server", function () {
   }
 
   function startServer(): void {
-    server = new LanguageServer(config, new WorkspaceLinks(indexed, config, new ServiceRegistry()));
+    const registry = new ServiceRegistry();
+    const workspaceTags = new WorkspaceTags(
+      { storeWriteFailed: unexpectedStoreWriteFailure },
+      indexed,
+      registry,
+      directory,
+    );
+    server = new LanguageServer(
+      config,
+      new WorkspaceLinks(indexed, config, registry),
+      workspaceTags,
+    );
   }
 
   /** The port of a client to the server that runs now. */
@@ -360,6 +380,7 @@ describe("The language server", function () {
     client: LanguageClient,
     written: string,
     label: string,
+    plugin = files,
   ): Promise<string | null> {
     const cursor = written.indexOf("¦");
     const document = open(client, "typing.md", written.replace("¦", ""));
@@ -370,7 +391,7 @@ describe("The language server", function () {
     });
     try {
       const context = new CompletionContext(view.state, cursor, false);
-      const result = await autocompleteSourceFor(files)(context);
+      const result = await autocompleteSourceFor(plugin)(context);
       const option = result?.options.find((candidate) => candidate.label === label);
       if (result === null || typeof option?.apply !== "function") {
         return null;
@@ -407,6 +428,18 @@ describe("The language server", function () {
     });
     assert.equal(await complete(client, "[[¦]]", "genus.md"), "[[2026]]¦¦");
     assert.equal(await complete(client, "[[¦]]", named), "[[x/genus]]¦¦");
+  });
+
+  it("completes a tag with a tag of the workspace", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    indexed.write(path.join(directory, "a.md"), { tags: ["lattice", "two words"] });
+    assert.equal(await complete(client, "a #la¦ b", "lattice", tags), "a #lattice¦¦ b");
+    assert.equal(await complete(client, "(#¦)", "lattice", tags), "(#lattice¦¦)");
+    assert.equal(await complete(client, "(#¦)", "two words", tags), null);
+    assert.equal(await complete(client, "[[b #¦", "lattice", tags), null);
+    assert.equal(await complete(client, "a#¦", "lattice", tags), null);
+    indexed.write(path.join(directory, "a.md"));
+    assert.equal(await complete(client, "#¦", "lattice", tags), null);
   });
 
   it("opens the documents again at the next service process", async function () {

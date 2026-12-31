@@ -66,7 +66,7 @@ import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { mainWindowId } from "@common/util/main-window-id";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
-import { useDocumentTreeStore, useTagsStore, useWorkspaceStore } from "source/pinia";
+import { useDocumentTreeStore } from "source/pinia";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { RecycleScroller } from "vue-virtual-scroller";
 import getDocumentTitle from "../util/get-document-title";
@@ -80,8 +80,6 @@ export interface RelatedFile {
 
 const ipcRenderer = window.ipc;
 
-const workspaceStore = useWorkspaceStore();
-const tagStore = useTagsStore();
 const documentTreeStore = useDocumentTreeStore();
 
 const windowId = mainWindowId();
@@ -109,151 +107,81 @@ const scrollerRelatedFiles = computed(() => {
 });
 
 const lastActiveFile = computed(() => documentTreeStore.lastLeafActiveFile);
-const roots = computed(() => workspaceStore.rootDescriptors);
 const lastLeafId = computed(() => documentTreeStore.lastLeafId);
 
-watch(lastActiveFile, () => {
+function update(): void {
   recomputeRelatedFiles().catch((err) => reportError("Could not recompute related files:", err));
+}
+
+watch(() => lastActiveFile.value?.path, update);
+
+const stopUpdates = [
+  workspaceService.on("workspace-links-changed", update),
+  workspaceService.on("workspace-tags-changed", update),
+];
+onBeforeUnmount(() => {
+  for (const stop of stopUpdates) {
+    stop();
+  }
 });
 
-watch(roots, () => {
-  recomputeRelatedFiles().catch((err) => reportError("Could not recompute related files:", err));
-});
-
-const stopLinkUpdates = workspaceService.on("workspace-links-changed", () => {
-  recomputeRelatedFiles().catch((err) => reportError("Could not recompute related files:", err));
-});
-onBeforeUnmount(stopLinkUpdates);
-
+/**
+ * Lists the linked documents that also share tags first, the ones with most
+ * shared tags on top, then the other linked documents, then the documents
+ * that share tags only, in the order of the weight of the shared tags.
+ */
 async function recomputeRelatedFiles(): Promise<void> {
-  if (lastActiveFile.value === undefined) {
+  const filePath = lastActiveFile.value?.path;
+  if (filePath === undefined) {
     relatedFiles.value = [];
     return;
   }
 
-  const descriptor = await workspaceService.invoke("workspace-index", {
-    command: "get-descriptor",
-    payload: lastActiveFile.value.path,
-  });
-
-  if (descriptor.type !== "file" && descriptor.type !== "other") {
-    relatedFiles.value = [];
+  const [{ inbound, outbound }, sharing] = await Promise.all([
+    workspaceService.invoke("workspace-links", {
+      command: "related-documents",
+      payload: { filePath },
+    }),
+    workspaceService.invoke("workspace-tags", {
+      command: "related-documents",
+      payload: { filePath },
+    }),
+  ]);
+  // An answer about a document that the author left is no answer any longer.
+  if (lastActiveFile.value?.path !== filePath) {
     return;
   }
 
-  const unreactiveList: RelatedFile[] = [];
-
-  // Then retrieve the inbound links first, since that is the most important
-  // relation, so they should be on top of the list.
-  const { inbound, outbound } = await workspaceService.invoke("workspace-links", {
-    command: "related-documents",
-    payload: { filePath: lastActiveFile.value.path },
-  });
-
-  for (const absPath of [...inbound, ...outbound]) {
-    const found = unreactiveList.find((elem) => elem.path === absPath);
-    if (found !== undefined) {
-      continue;
-    }
-
-    const related: RelatedFile = {
-      file: pathBasename(absPath),
-      path: absPath,
-      tags: [],
-      link: "none",
-    };
-
-    if (inbound.includes(absPath) && outbound.includes(absPath)) {
-      related.link = "bidirectional";
-    } else if (inbound.includes(absPath)) {
-      related.link = "inbound";
-    } else {
-      related.link = "outbound";
-    }
-
-    unreactiveList.push(related);
-  }
-
-  // The second way files can be related to each other is via shared tags.
-  // This relation is not as important as explicit links, so they should
-  // be below the inbound linked files.
-
-  const recommendations = tagStore.tags.filter((tag) => {
-    if (descriptor.type === "other") {
-      return false;
-    }
-
-    return descriptor.tags.includes(tag.name);
-  });
-
-  for (const tagRecord of recommendations) {
-    for (const filePath of tagRecord.files) {
-      if (filePath === descriptor.path) {
-        continue;
-      }
-      const existingFile = unreactiveList.find((elem) => elem.path === filePath);
-      if (existingFile !== undefined) {
-        // This file already links here
-        existingFile.tags.push(tagRecord.name);
-      } else {
-        // This file doesn't explicitly link here but it shares tags
-        unreactiveList.push({
-          file: pathBasename(filePath),
-          path: filePath,
-          tags: [tagRecord.name],
-          link: "none",
-        });
-      }
-    }
-  }
-
-  // Now we have all relations based on either tags or backlinks. We must
-  // now order them in such a way that the hierarchy is like that:
-  // 1. Backlinks that also share common tags
-  // 2. Backlinks that do not share common tags
-  // 3. Files that only share common tags
-  const backlinksAndTags = unreactiveList.filter((e) => e.link !== "none" && e.tags.length > 0);
-  backlinksAndTags.sort((a, b) => {
-    return b.tags.length - a.tags.length;
-  });
-
-  const backlinksOnly = unreactiveList.filter((e) => e.link !== "none" && e.tags.length === 0);
-  // No sorting necessary
-
-  const tagsOnly = unreactiveList.filter((e) => e.link === "none");
-  const idf: Record<string, number> = {};
-  for (const tagRecord of tagStore.tags) {
-    idf[tagRecord.name] = tagRecord.idf;
-  }
-
-  // We sort based on the IDF frequency of shared tags, which "weighs" the tags
-  // by importance. Files with less shared tags hence can get higher counts and
-  // are listed higher than files with more shared tags, if those few tags have
-  // high IDF scores.
-  tagsOnly.sort(
-    (a, b) =>
-      b.tags.map((tag) => idf[tag]).reduce((p, c) => p + c, 0) -
-      a.tags.map((tag) => idf[tag]).reduce((p, c) => p + c, 0),
+  const sharedTags = new Map(sharing.map(({ path, tags }) => [path, tags]));
+  const linked = [...new Set([...inbound, ...outbound])].map(
+    (path): RelatedFile => ({
+      file: pathBasename(path),
+      path,
+      tags: sharedTags.get(path) ?? [],
+      link: !outbound.includes(path)
+        ? "inbound"
+        : inbound.includes(path)
+          ? "bidirectional"
+          : "outbound",
+    }),
   );
+  linked.sort((a, b) => b.tags.length - a.tags.length);
 
-  relatedFiles.value = [...backlinksAndTags, ...backlinksOnly, ...tagsOnly];
+  const linkedPaths = new Set(linked.map(({ path }) => path));
+  relatedFiles.value = [
+    ...linked,
+    ...sharing
+      .filter(({ path }) => !linkedPaths.has(path))
+      .map(
+        ({ path, tags }): RelatedFile => ({ file: pathBasename(path), path, tags, link: "none" }),
+      ),
+  ];
 }
 
 function beginDragRelatedFile(event: DragEvent, filePath: string): void {
-  const descriptor = workspaceStore.descriptorMap.get(filePath);
-
-  if (descriptor === undefined) {
-    reportError("Cannot begin dragging related file: Descriptor not found");
-    return;
-  }
-
   event.dataTransfer?.setData(
     "text/x-zettlr-file",
-    JSON.stringify({
-      type: descriptor.type, // Can be file, code, or directory
-      path: descriptor.path,
-      id: descriptor.type === "file" ? descriptor.id : "", // Convenience
-    }),
+    JSON.stringify({ type: "file", path: filePath }),
   );
 }
 
