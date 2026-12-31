@@ -137,13 +137,17 @@ describe("Pandoc fenced-div clicks preserve CodeMirror source positions", functi
     );
   });
 
-  it("lets replacement widgets inside a rendered div reveal their exact authored source range", function () {
+  it("puts the caret of a click on a rendered formula inside a div between the marks of the formula", function () {
     const result = results.find(
       (candidate) => candidate.kind === "widget" && candidate.text === "\\(x+y\\)",
     );
     assert.ok(result !== undefined, "missing Chromium result for rendered math inside the div");
-    assert.equal(result.actual, result.expectedFrom);
-    assert.equal(result.actualHead, result.expectedTo);
+    assert.equal(result.actualHead, result.actual, "nothing is selected");
+    const mark = "\\(".length;
+    assert.ok(
+      result.actual >= result.expectedFrom + mark && result.actual <= result.expectedTo - mark,
+      `the caret is at ${result.actual}`,
+    );
   });
 
   const contentLines = [
