@@ -5,6 +5,10 @@
   `homepage` of `package.json`; the service container gives the
   `UpdateProvider` those locations. A spec gives it a release server on
   loopback.
+- The feed also contains releases of the standalone TikZ renderer. The
+  updater excludes valid `tikz-render-v<VERSION>` package tags before
+  comparing desktop versions. A malformed tag still fails the check.
+  See `test/updater-newest-release.spec.ts`.
 - **A step that fails sets the error of the state.** A check that does not
   run (no network: `EOFFLINE`; a build without updates: `EDISABLED`) keeps
   the result of the last check and says why. A download, a verify and the

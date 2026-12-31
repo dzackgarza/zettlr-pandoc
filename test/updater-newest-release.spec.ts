@@ -36,6 +36,18 @@ describe("Updater release choice", function () {
     assert.equal(newestRelease([release("v4.9.0-beta.1", true)], false), undefined);
   });
 
+  it("selects desktop builds from the fork's shared package feed", function () {
+    const packages = [release("tikz-render-v0.3.0", false), release("tikz-render-v99.0.0", true)];
+    assert.equal(newestRelease(packages, true), undefined);
+    const desktop = release("v4.7.3", false);
+    assert.equal(newestRelease([...packages, desktop], false), desktop);
+    assert.equal(newestRelease([desktop, ...packages], true), desktop);
+    assert.throws(
+      () => newestRelease([desktop, release("tikz-render-vbad", false)], false),
+      /not a semantic version/,
+    );
+  });
+
   it("refuses a tag that is not a version", function () {
     assert.throws(
       () => newestRelease([release("milestone-pandoc-export-usable", false)], false),
