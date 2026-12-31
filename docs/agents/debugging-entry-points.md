@@ -10,12 +10,18 @@
   `test/editor-math-widget.spec.ts` drive the parser and a real `EditorView`
   headlessly. Check the canonical source under `~/.pandoc/styles/macros/` and the
   generated `~/.pandoc/templates/css/mathjax-macros.json`; the desktop launcher
-  regenerates that central projection before launch.
+  regenerates that central projection before launch. It also writes
+  `packages/pandoc-editor/src/references/generated/authoring.ts` from
+  `~/.pandoc/filters/authoring.py`: the theorem families, aliases, proof
+  classes and term syntax of the editor. Change them there, not in the file.
 - **Logs:** launcher `~/.cache/zettlr-pandoc-dev.log`; app `~/.config/Zettlr-Pandoc/logs/`.
 - **In-editor Markdown linter** is the standalone Flowmark linter
   (`flowmark-lint`). Flowmark is a system tool like pandoc, not a vendored copy:
-  at every start the app runs `uv tool install --upgrade` for the main branch of
-  `dzackgarza/pandoc-flowmark` in the background
+  startup reads the uv tool's PEP 610 metadata through the same interpreter
+  that supplies the lint cache identity. An editable installation stays on its
+  selected checkout. A missing or managed tool gets `uv tool install --upgrade`
+  for the main branch of `dzackgarza/pandoc-flowmark` in the background.
+  A metadata error stops the update before installation
   (`source/app/util/flowmark-update.ts`). A failed update (no network, a broken
   main) keeps the installed Flowmark and stays in the task list as a failed task; it never
   stops the app. `just install-flowmark` installs the same source for CI and
@@ -72,10 +78,11 @@
   document text hash and a digest of every other input Flowmark reads: the
   fixed vocabulary that the app sends (`FLOWMARK_HOST_VOCABULARY`), the
   Flowmark install (PEP 610 `commit_id`, `flowmarkInstallIdentity`),
-  the content hashes of the macro tree, `mathjax-macros.json`, `shortcuts.json`, the TikZ
+  the content hashes of Pandoc's `authoring.py`, `authoring.json` and
+  `citation-forms.json`, the macro tree, `mathjax-macros.json`, `shortcuts.json`, the TikZ
   template graph, the bibliographies and the Flowmark config files,
   `TEXINPUTS`, and the
-  reference resolutions that Flowmark receives for the document
+  reference resolutions and declared terms that Flowmark receives for the document
   (`flowmarkReferenceContext`: the resolution of each key that the document
   defines or uses, and all defined workspace keys when one of its references
   is missing). A new label in one document therefore makes stale only the

@@ -698,6 +698,7 @@ export default class DocumentLintProvider extends ProviderContract {
     pass: LintPass,
   ): Promise<string> {
     const wikilinks = this.wikilinkReading();
+    const filters = path.join(this.deps.homeDirectory, ".pandoc", "filters");
     const macroRoot = path.join(this.deps.homeDirectory, ".pandoc", "styles", "macros");
     const mathJaxMacros = path.join(
       this.deps.homeDirectory,
@@ -708,6 +709,11 @@ export default class DocumentLintProvider extends ProviderContract {
     );
     return digest({
       vocabulary: FLOWMARK_HOST_VOCABULARY,
+      authoring: await Promise.all(
+        ["authoring.py", "authoring.json", "citation-forms.json"].map((name) =>
+          pass.stamp(path.join(filters, name)),
+        ),
+      ),
       flowmark: this.flowmarkIdentity,
       macros: [...(await pass.tree(macroRoot)), await pass.stamp(mathJaxMacros)],
       macroAliases: await pass.macroAliasStamp(macroAliasPath(this.deps.homeDirectory)),
@@ -715,6 +721,7 @@ export default class DocumentLintProvider extends ProviderContract {
       texinputs: this.deps.env.TEXINPUTS ?? null,
       // The revision covers the document's own definitions and references.
       references: document.references === undefined ? null : document.references.resolutions,
+      terms: document.references?.terms ?? null,
       wikilinks:
         wikilinks === undefined ? null : digest(wikilinkResolutions(text, documentPath, wikilinks)),
       bibliographies:

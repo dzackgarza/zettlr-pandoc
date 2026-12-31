@@ -9,8 +9,8 @@
  *
  * Description:     The single main-process execution seam for Flowmark.
  *                  Formatting and linting run the `flowmark` and
- *                  `flowmark-lint` commands of the uv tool that the app
- *                  upgrades from Flowmark's main branch at every start
+ *                  `flowmark-lint` commands of the uv tool selected
+ *                  by the startup installation check
  *                  (flowmark-update.ts).  Nothing in Zettlr owns a Markdown
  *                  grammar.
  *
@@ -20,6 +20,7 @@
 import { describeOutcome, runProcess } from "@dzack/external-process/run-process";
 import { existsSync } from "fs";
 import path from "path";
+import { z } from "zod";
 
 export type FlowmarkProcessFailureKind = "flowmark-absent" | "flowmark-error" | "flowmark-timeout";
 
@@ -74,26 +75,55 @@ async function locateToolPython(): Promise<string> {
 // PEP 610 records the source of a direct install, for a Git install the
 // resolved commit, in the distribution's direct_url.json.
 const INSTALL_IDENTITY_SCRIPT = [
-  "import importlib.metadata as m",
-  'd = m.distribution("flowmark")',
-  'print(d.version, d.read_text("direct_url.json") or "")',
+  "import importlib.metadata as m, json",
+  "try:",
+  '    d = m.distribution("flowmark")',
+  "except m.PackageNotFoundError:",
+  '    print("null")',
+  "else:",
+  '    raw = d.read_text("direct_url.json")',
+  '    print(json.dumps({"version": d.version, "source": None if raw is None else json.loads(raw)}, sort_keys=True))',
 ].join("\n");
 
-/**
- * The exact installed Flowmark: its version and, for the Git install the app
- * maintains, the commit uv resolved. Lint results computed by one install do
- * not carry over to another.
- */
-export async function flowmarkInstallIdentity(): Promise<string> {
-  const outcome = await runFlowmarkProcess({
-    command: await flowmarkToolPython(),
+const installation = z.object({
+  version: z.string().min(1),
+  source: z.union([
+    z.null(),
+    z.object({ url: z.string(), dir_info: z.object({ editable: z.boolean().optional() }) }),
+    z.object({ url: z.string(), vcs_info: z.object({ commit_id: z.string() }) }),
+    z.object({ url: z.string(), archive_info: z.object({}) }),
+  ]),
+});
+
+export async function readFlowmarkInstallation(
+  python: string,
+  run = runFlowmarkProcess,
+): Promise<{ identity: string; editable: boolean } | undefined> {
+  const outcome = await run({
+    command: python,
     argv: ["-c", INSTALL_IDENTITY_SCRIPT],
     timeoutMs: 30_000,
   });
   if (!outcome.ok) {
-    throw new Error(`Cannot identify the installed Flowmark: ${outcome.message}`);
+    if (outcome.kind === "flowmark-absent") return undefined;
+    throw new Error(`Cannot identify Flowmark at ${python}: ${outcome.message}`);
   }
-  return outcome.stdout.trim();
+  const identity = outcome.stdout.trim();
+  const record = installation.nullable().parse(JSON.parse(identity));
+  if (record === null) return undefined;
+  const source = record.source;
+  return {
+    identity,
+    editable: source !== null && "dir_info" in source && source.dir_info.editable === true,
+  };
+}
+
+/** Retain the complete source metadata, including the resolved Git commit, in the lint key. */
+export async function flowmarkInstallIdentity(): Promise<string> {
+  const python = await flowmarkToolPython();
+  const installed = await readFlowmarkInstallation(python);
+  if (!installed) throw new Error(`Flowmark is not installed at ${python}`);
+  return installed.identity;
 }
 
 export interface FlowmarkProcessOptions {

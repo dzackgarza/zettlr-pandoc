@@ -192,6 +192,29 @@ describe("document lint cache", function () {
     );
   });
 
+  it("invalidates saved results when Pandoc changes the language or citation mapping", async function () {
+    const filters = path.join(home, ".pandoc", "filters");
+    await mkdir(filters, { recursive: true });
+    const provider = createProvider();
+    await provider.boot();
+    await provider.lint(documentPath, text);
+    for (const [name, content] of [
+      ["authoring.py", "# installed\n"],
+      ["authoring.json", '{"theorems":[]}'],
+      ["citation-forms.json", '[{"key":"AW71"}]'],
+      ["citation-forms.json", '[{"key":"AW72"}]'],
+    ]) {
+      const file = path.join(filters, name);
+      await writeFile(file, content);
+      const [changed] = await provider.lookup([{ path: documentPath, text }]);
+      assert.equal(changed.current, false, name);
+      await currentLookup(provider, text);
+      await writeFile(file, content);
+      const [same] = await provider.lookup([{ path: documentPath, text }]);
+      assert.equal(same.current, true, name);
+    }
+  });
+
   it("reports a result as outdated when a macro source or the Flowmark config changes", async function () {
     const provider = createProvider();
     await provider.boot();

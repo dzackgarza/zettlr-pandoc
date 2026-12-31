@@ -45,18 +45,22 @@ export async function bootApplication(): Promise<AppServiceContainer> {
 
   const flowmarkTask = appServiceContainer.lrt.registerTask(
     trans("Updating Flowmark"),
-    "pandoc-flowmark main",
+    "Flowmark",
     undefined,
     false,
   );
   void updateFlowmark().then((outcome) => {
     if (outcome.ok) {
       appServiceContainer.lrt.settleTask(flowmarkTask);
-      log.info("[Flowmark] Up to date with pandoc-flowmark main.");
+      log.info(
+        outcome.source === "editable"
+          ? "[Flowmark] Keeping the editable installation."
+          : "[Flowmark] Up to date with pandoc-flowmark main.",
+      );
       void appServiceContainer.documentLint.flowmarkUpdated();
       return;
     }
-    log.warning(`[Flowmark] Could not update from pandoc-flowmark main: ${outcome.message}`);
+    log.warning(`[Flowmark] Startup check failed: ${outcome.message}`);
     const reason = outcome.message.trim().split("\n").pop() ?? outcome.message;
     appServiceContainer.lrt.settleTask(flowmarkTask, new Error(reason));
   });

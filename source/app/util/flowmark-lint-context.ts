@@ -10,6 +10,7 @@ import {
   THEOREM_FAMILY_METADATA,
 } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
 import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
+import { semanticTerm } from "@dzack/pandoc-editor/references/semantic-term";
 import {
   type DocumentReferenceSnapshot,
   REFERENCE_FAMILIES,
@@ -50,6 +51,7 @@ export interface FlowmarkReferenceContext {
     occurrences: ReferenceOccurrence[];
   };
   resolutions: Record<string, FlowmarkResolution>;
+  terms?: Record<string, string[]>;
 }
 
 export interface WorkspaceDefinitions {
@@ -127,7 +129,27 @@ export function flowmarkReferenceContext(
   const resolutions = Object.fromEntries(
     [...resolved].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   );
-  return { snapshot: { documentPath, sourceHash, definitions, occurrences }, resolutions };
+  const terms = new Map<string, string[]>();
+  const requested = new Set(
+    occurrences.flatMap((occurrence) =>
+      semanticTerm(occurrence.clusterRaw) ? [occurrence.key] : [],
+    ),
+  );
+  for (const file of new Set([...requested].flatMap((key) => workspace.sites.get(key) ?? []))) {
+    const snapshot = workspace.snapshots.get(file);
+    if (!snapshot || file === documentPath) continue;
+    for (const definition of snapshot.definitions) {
+      if (!requested.has(definition.key) || definition.terms === undefined) continue;
+      const keys = terms.get(definition.key) ?? [];
+      keys.push(...definition.terms.map((form) => form.selector));
+      terms.set(definition.key, keys);
+    }
+  }
+  return {
+    snapshot: { documentPath, sourceHash, definitions, occurrences },
+    resolutions,
+    terms: Object.fromEntries(terms),
+  };
 }
 
 export type FlowmarkWikilinkResolution =
