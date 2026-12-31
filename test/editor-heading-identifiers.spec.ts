@@ -20,8 +20,8 @@
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { documentHeadings } from "@dzack/pandoc-editor/util/document-headings";
 import { strict as assert } from "assert";
-import { tocField } from "source/common/modules/markdown-editor/plugins/toc-field";
 import { execPandocReference } from "./pandoc-reference";
 
 const PANDOC_READER = "markdown+raw_tex+tex_math_dollars+tex_math_single_backslash";
@@ -43,9 +43,10 @@ function pandocHeaderIdentifiers(source: string): string[] {
 }
 
 function editorHeaderIdentifiers(source: string): string[] {
-  const state = EditorState.create({ doc: source, extensions: [markdownParser(), tocField] });
-  assert.notEqual(ensureSyntaxTree(state, state.doc.length, 5000), null);
-  return state.field(tocField).map((entry) => entry.id);
+  const state = EditorState.create({ doc: source, extensions: [markdownParser()] });
+  const tree = ensureSyntaxTree(state, state.doc.length, 5000);
+  assert(tree !== null);
+  return documentHeadings(state.doc, tree).map((entry) => entry.id);
 }
 
 describe("heading identifiers", function () {

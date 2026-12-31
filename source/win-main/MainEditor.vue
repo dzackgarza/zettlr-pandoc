@@ -965,7 +965,9 @@ function commandTarget(): MarkdownEditor | null {
 watch(toRef(props.editorCommands, "moveSection"), () => {
   const data = props.editorCommands.data;
   if (typeof data === "object" && data !== undefined && "from" in data) {
-    commandTarget()?.moveSection(data.from, data.to);
+    commandTarget()
+      ?.moveSection(data.from, data.to)
+      .catch((failure: Error) => reportError(failure));
   }
 });
 
@@ -1201,8 +1203,13 @@ function listenToEditor(document: PaneDocument): void {
 
   editor.on("change", () => {
     if (ownsWindowActiveState(document)) {
-      windowStateStore.tableOfContents = editor.tableOfContents;
       updateActiveTikzSource(document);
+    }
+  });
+
+  editor.on("outline", () => {
+    if (ownsWindowActiveState(document)) {
+      windowStateStore.tableOfContents = editor.tableOfContents;
     }
   });
 

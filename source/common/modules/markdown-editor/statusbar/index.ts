@@ -8,7 +8,7 @@
  * License:         GNU GPL v3
  *
  * Description:     The status panel of the code editors (the assets and
- *                  defaults windows): cursor, counts, input mode and
+ *                  defaults windows): cursor, input mode and
  *                  diagnostics. The main window renders its own status bar
  *                  from the editor's published document info.
  *
@@ -18,7 +18,7 @@
 import { type EditorState, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, type Panel, showPanel } from "@codemirror/view";
 import { diagnosticCountsField, diagnosticsStatus } from "./diagnostics";
-import { charcountStatus, cursorStatus, inputModeStatus, wordcountStatus } from "./info-fields";
+import { cursorStatus, inputModeStatus } from "./info-fields";
 
 /**
  * The interface each item on the statusbar must conform to.
@@ -62,13 +62,7 @@ function createStatusbar(_view: EditorView): Panel {
     update(update) {
       const elements: StatusbarItem[] = [];
       // NOTE: Order here determines the order in the statusbar
-      const items = [
-        cursorStatus,
-        wordcountStatus,
-        charcountStatus,
-        inputModeStatus,
-        diagnosticsStatus,
-      ];
+      const items = [cursorStatus, inputModeStatus, diagnosticsStatus];
 
       for (const construct of items) {
         const item = construct(update.state, update.view);

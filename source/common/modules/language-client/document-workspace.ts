@@ -22,22 +22,33 @@ import type { Completion } from "@codemirror/autocomplete";
 import { type LSPClient, LSPPlugin, Workspace, type WorkspaceFile } from "@codemirror/lsp-client";
 import { ChangeSet, type Text, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import type { ExternalDiagnostic } from "@common/diagnostics/external-linter";
 import { pathOfFileUri } from "@common/language-server/file-uri";
 import { symbolHeadings } from "@common/language-server/heading-symbols";
 import { offsetAt, positionAt } from "@common/language-server/positions";
+import {
+  type TextStatistics,
+  TextStatisticsRequest,
+} from "@common/language-server/text-statistics";
 import { boundedChangesBetween } from "@common/util/text-changes";
 import type { DocumentHeading } from "@dzack/pandoc-editor/util/document-headings";
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
-import type {
-  CompletionList,
-  CompletionParams,
-  DocumentLink,
-  DocumentLinkParams,
-  DocumentSymbol,
-  DocumentSymbolParams,
+import {
+  type CompletionList,
+  type CompletionParams,
+  DiagnosticSeverity,
+  DocumentDiagnosticRequest,
+  type DocumentLink,
+  type DocumentLinkParams,
+  type DocumentSymbol,
+  DocumentSymbolRequest,
+  type FullDocumentDiagnosticReport,
+  type TextDocumentIdentifier,
 } from "vscode-languageserver-protocol";
 import type { EditorDocument } from "../markdown-editor/plugins/editor-document";
+import { type ToCEntry, tocOf } from "../markdown-editor/util/table-of-contents";
 import { completionsOf } from "./completions";
+import { LanguageServerEnded } from "./language-server-ended";
 
 /** The time without a change after which the server gets the changes, as in the library. */
 const SYNC_DELAY = 500;
@@ -120,6 +131,14 @@ class OpenFile implements WorkspaceFile {
   }
 }
 
+/** The severities of the protocol, as the editor names them. */
+const SEVERITIES: Record<DiagnosticSeverity, ExternalDiagnostic["severity"]> = {
+  [DiagnosticSeverity.Error]: "error",
+  [DiagnosticSeverity.Warning]: "warning",
+  [DiagnosticSeverity.Information]: "info",
+  [DiagnosticSeverity.Hint]: "hint",
+};
+
 /** One document of an editor at the language server. */
 export class LanguageDocument {
   /**
@@ -127,6 +146,7 @@ export class LanguageDocument {
    * change: the workspace changed, or another server answers from now on.
    */
   onLinksChanged: () => void = () => {};
+  private closed = false;
 
   constructor(
     private readonly workspace: DocumentWorkspace,
@@ -160,15 +180,57 @@ export class LanguageDocument {
     this.workspace.client.sync();
   }
 
-  /** The headings of the text that the document has now. */
-  async headings(): Promise<DocumentHeading[]> {
-    this.sync();
-    const { text } = this;
-    const symbols = await this.workspace.client.request<DocumentSymbolParams, DocumentSymbol[]>(
-      "textDocument/documentSymbol",
-      { textDocument: { uri: this.uri } },
-    );
-    return symbolHeadings(text, symbols);
+  /**
+   * Asks the server about the text that the document has now. The result is
+   * undefined when the document closed or has another text by then: the
+   * positions of the answer are places in a text that is gone.
+   */
+  private async ask<Result>(method: string): Promise<Result | undefined> {
+    while (!this.closed) {
+      this.sync();
+      const { text } = this;
+      try {
+        const result = await this.workspace.client.request<
+          { textDocument: TextDocumentIdentifier },
+          Result
+        >(method, { textDocument: { uri: this.uri } });
+        return this.closed || this.text !== text ? undefined : result;
+      } catch (failure) {
+        // The next process answers. Nobody asks about a closed document any more,
+        // and its file can be gone.
+        if (!this.closed && !(failure instanceof LanguageServerEnded)) {
+          throw failure;
+        }
+      }
+    }
+    return undefined;
+  }
+
+  async headings(): Promise<DocumentHeading[] | undefined> {
+    const symbols = await this.ask<DocumentSymbol[]>(DocumentSymbolRequest.method);
+    return symbols === undefined ? undefined : symbolHeadings(this.text, symbols);
+  }
+
+  async tableOfContents(): Promise<ToCEntry[] | undefined> {
+    const headings = await this.headings();
+    return headings === undefined ? undefined : tocOf(this.text, headings);
+  }
+
+  /** The word and character counts of the text. */
+  async statistics(): Promise<TextStatistics | undefined> {
+    return await this.ask<TextStatistics>(TextStatisticsRequest.method);
+  }
+
+  /** What the server finds wrong in the text. */
+  async diagnostics(): Promise<ExternalDiagnostic[] | undefined> {
+    const report = await this.ask<FullDocumentDiagnosticReport>(DocumentDiagnosticRequest.method);
+    return report?.items.map(({ range, message, severity, source }) => ({
+      from: offsetAt(this.text, range.start),
+      to: offsetAt(this.text, range.end),
+      message: typeof message === "string" ? message : message.value,
+      severity: SEVERITIES[severity ?? DiagnosticSeverity.Error],
+      source,
+    }));
   }
 
   /**
@@ -206,6 +268,7 @@ export class LanguageDocument {
   }
 
   close(): void {
+    this.closed = true;
     this.workspace.closeDocument(this);
   }
 }

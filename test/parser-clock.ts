@@ -1,8 +1,9 @@
-function withClockStep<T>(step: number, run: () => T): T {
+/** Runs with a clock on which the time of the parser is over at each look. */
+export function withParserTimePassed<T>(run: () => T): T {
   const realNow = Date.now;
   let now = realNow.call(Date);
   Date.now = () => {
-    now += step;
+    now += 1000;
     return now;
   };
   try {
@@ -10,12 +11,4 @@ function withClockStep<T>(step: number, run: () => T): T {
   } finally {
     Date.now = realNow;
   }
-}
-
-export function withParserTimePassed<T>(run: () => T): T {
-  return withClockStep(1000, run);
-}
-
-export function withParserTimeStopped<T>(run: () => T): T {
-  return withClockStep(0, run);
 }

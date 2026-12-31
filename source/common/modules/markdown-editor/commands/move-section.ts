@@ -13,7 +13,7 @@
  */
 
 import type { StateCommand } from "@codemirror/state";
-import type { ToCEntry } from "../plugins/toc-field";
+import type { ToCEntry } from "../util/table-of-contents";
 
 /**
  * This function returns a StateCommand which can be used to

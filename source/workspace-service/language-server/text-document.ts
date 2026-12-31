@@ -22,11 +22,8 @@ import { pathOfFileUri } from "@common/language-server/file-uri";
 import { offsetAt } from "@common/language-server/positions";
 import { firstMetadataBlock, metadataMapping } from "@common/util/document-frontmatter";
 import type { YamlMapping } from "@dts/common/fsal";
-import {
-  markdownToAST,
-  parserFor,
-  type WikilinkFormat,
-} from "@dzack/pandoc-editor/markdown-utils/index";
+import { parserFor, type WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
+import { type ASTNode, parseNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { extractReferencesFromAST } from "@dzack/pandoc-editor/references/extract-references";
 import type { DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
 import {
@@ -50,6 +47,7 @@ interface ReusableTree {
 interface Reading {
   linkFormat: WikilinkFormat;
   tree: Tree;
+  ast?: ASTNode;
   headings?: DocumentHeading[];
   wikilinks?: DocumentWikilink[];
   references?: DocumentReferenceSnapshot;
@@ -115,6 +113,15 @@ export class TextDocument {
     return this.reading;
   }
 
+  /** The Markdown AST of the text. The readers share it and must not change it. */
+  ast(linkFormat: WikilinkFormat): ASTNode {
+    const reading = this.read(linkFormat);
+    reading.ast ??= parseNode(reading.tree.topNode, {
+      substring: (from, to) => this.text.sliceString(from, to),
+    });
+    return reading.ast;
+  }
+
   headings(linkFormat: WikilinkFormat): readonly DocumentHeading[] {
     const reading = this.read(linkFormat);
     reading.headings ??= documentHeadings(this.text, reading.tree);
@@ -130,11 +137,11 @@ export class TextDocument {
   /** What the text defines and refers to. */
   references(linkFormat: WikilinkFormat): DocumentReferenceSnapshot {
     const reading = this.read(linkFormat);
-    if (reading.references === undefined) {
-      const markdown = this.text.toString();
-      const ast = markdownToAST(markdown, reading.tree);
-      reading.references = extractReferencesFromAST(pathOfFileUri(this.uri), markdown, ast);
-    }
+    reading.references ??= extractReferencesFromAST(
+      pathOfFileUri(this.uri),
+      this.text.toString(),
+      this.ast(linkFormat),
+    );
     return reading.references;
   }
 

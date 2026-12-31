@@ -61,7 +61,7 @@ import {
 } from "@dzack/pandoc-editor/references/citation-database";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 import { useConfigStore, useDocumentTreeStore, useWindowStateStore } from "source/pinia";
-import { computed, onMounted, ref, shallowRef, toRef, watch } from "vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 
 const windowStateStore = useWindowStateStore();
 const documentTreeStore = useDocumentTreeStore();
@@ -79,7 +79,8 @@ const library = shallowRef<CitationDatabase>(CITEPROC_MAIN_DB);
 const tableOfContents = computed(() => windowStateStore.tableOfContents);
 const tocEntryHTML = ref<string[]>([]);
 
-watch(toRef(tableOfContents), updateToCHTML);
+// An edit of the text between the headings changes only their lines.
+watch(() => JSON.stringify(tableOfContents.value?.map(({ text }) => text)), updateToCHTML);
 onMounted(updateToCHTML);
 
 const activeFile = computed(() => documentTreeStore.lastLeafActiveFile);

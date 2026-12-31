@@ -58,5 +58,23 @@
   server sends no result by itself, and it does not wait for the first index:
   it answers from what it knows and tells the client later. A feature with
   answers that depend on other files does the same.
+- **The counts are `zettlr/textStatistics`**, a request of this repository
+  (`source/common/language-server/text-statistics.ts`), because the standard
+  has none. The index of the workspace counts with the same function
+  (`countAll`).
+- **The spelling is `textDocument/diagnostic`** (pull diagnostics). The server
+  finds the words in the text of the document
+  (`source/workspace-service/language-server/spelling.ts`) and looks them up
+  in the dictionaries of its own process (`Dictionaries.check`, which keeps
+  the result of each word until a dictionary changes). In the editor it is one
+  linter as the others are (`common/diagnostics/providers/spellcheck.ts`):
+  CodeMirror runs it when the document shows and after each pause.
+- **An editor asks when it shows a document and after a pause in the edits**
+  (`plugins/server-value.ts`), and holds the last answer in its state, so a
+  tab that comes back shows its outline and counts at once. An answer about a
+  text that the document does not have any more is `undefined`
+  (`LanguageDocument.ask`); the next request follows the change that made it
+  old. A command that needs exact positions (move a section, jump to a
+  heading) asks at that time.
 - **Proof:** `test/language-server.spec.ts`, `test/workspace-tags.spec.ts`,
   `e2e/reference-completion.spec.ts`.

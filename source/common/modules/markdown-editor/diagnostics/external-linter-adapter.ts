@@ -205,9 +205,13 @@ export function externalLinterExtension<Context, Metadata = undefined>(
       const document = documentOf(view);
       adapter.onStart?.(document);
       const signal = signalOf(view);
+      const { doc } = view.state;
       const run = async (): Promise<ExternalLintResult<Metadata>> =>
         await adapter.provider.run({
-          text: view.state.doc.toString(),
+          // A linter in a process that has the document does not read this.
+          get text() {
+            return doc.toString();
+          },
           context: adapter.context(view),
           signal,
         });

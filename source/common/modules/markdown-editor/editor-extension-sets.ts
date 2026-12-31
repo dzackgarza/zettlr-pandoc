@@ -73,10 +73,10 @@ import referenceKeyEditPrompt, {
   type ReferenceKeyEditPromptIntent,
 } from "./plugins/reference-key-edit-prompt";
 import { documentAuthority } from "./plugins/remote-doc";
-import { countField, countPlugin } from "./plugins/statistics-fields";
+import { textStatistics } from "./plugins/statistics-fields";
 import { tagClasses } from "./plugins/tag-classes";
 import { textAnnotationsExtension } from "./plugins/text-annotations";
-import { tocField } from "./plugins/toc-field";
+import { tableOfContents } from "./plugins/toc-field";
 import { typewriter } from "./plugins/typewriter";
 import { vimPlugin } from "./plugins/vim-mode";
 import { wikilinkOpener, wikilinkResolutionsField } from "./plugins/wikilink-resolutions-field";
@@ -301,11 +301,10 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
     texKnowledgeExtensions("markdown"),
     markdownDiagnosticExtensions(),
     // Some statistics we need for Markdown documents
-    countPlugin,
-    countField,
+    textStatistics.extension,
     typewriter(options.initialConfig.typewriterMode),
     distractionFree,
-    tocField,
+    tableOfContents.extension,
     activeTikzField,
     projectInfoField,
     // The resolved workspace reference view (issue #1 Phase 4): the single

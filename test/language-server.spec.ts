@@ -20,11 +20,10 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { fileUriOf, pathOfFileUri } from "@common/language-server/file-uri";
-import {
-  LanguageClient,
-  LanguageServerEnded,
-} from "@common/modules/language-client/language-client";
+import { LanguageClient } from "@common/modules/language-client/language-client";
+import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
 import type { PortEnd } from "@common/workspace-connection/port-end";
+import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { documentHeadings } from "@dzack/pandoc-editor/util/document-headings";
 import { type ConfigOptions, getConfigTemplate } from "@providers/config/get-config-template";
@@ -36,6 +35,7 @@ import { autocompleteSourceFor } from "source/common/modules/markdown-editor/aut
 import { files } from "source/common/modules/markdown-editor/autocomplete/files";
 import { tags } from "source/common/modules/markdown-editor/autocomplete/tags";
 import { languageDocument } from "source/common/modules/markdown-editor/plugins/language-document";
+import { countAll } from "source/common/util/counter";
 import { ServiceConfig } from "source/workspace-service/service-config";
 import type { DocumentSymbol } from "vscode-languageserver-protocol";
 import {
@@ -91,7 +91,7 @@ describe("The language server", function () {
     config = new ServiceConfig(getConfigTemplate("en-US"));
     configure("link|title");
     indexed = new IndexedFiles();
-    service = new LanguageService(indexed, config, directory);
+    service = new LanguageService(indexed, config, directory, ["wrod", "don’tt", "héllo"]);
   });
 
   afterEach(function () {
@@ -321,6 +321,55 @@ describe("The language server", function () {
     assert.equal(await complete(client, "#¦", "lattice", tags), null);
   });
 
+  it("counts the words and characters of the text", async function () {
+    const source =
+      '---\ntitle: "A title"\n---\n\n# One\n\nA line with *emphasis*, a [link](https://example.com) and `code`.\n\n* an item\n\n| A | B |\n|---|---|\n| c | d |\n';
+    const client = new LanguageClient((take) => take(connect()));
+    const document = open(client, "a.md", source);
+    const counts = async (): Promise<unknown> => await document.languageDocument?.statistics();
+    assert.deepEqual(await counts(), countAll(markdownToAST(source), "en-US"));
+    document.dispatch({ changes: { from: source.length, insert: "\nThree more words.\n" } });
+    assert.deepEqual(
+      await counts(),
+      countAll(markdownToAST(document.state.doc.toString()), "en-US"),
+    );
+  });
+
+  it("finds the misspelled words of the text and none in its code, math and addresses", async function () {
+    const source =
+      "A wrod and ‘wrod’, don’tt, *héllo*.\n\n`wrod` $wrod$ [a link](https://wrod.org)\n\n```\nwrod\n```\n";
+    const client = new LanguageClient((take) => take(connect()));
+    const document = open(client, "a.md", source);
+    const diagnostics = await document.languageDocument?.diagnostics();
+    assert.deepEqual(
+      diagnostics?.map(({ from, to }) => [from, source.slice(from, to)]),
+      [
+        [2, "wrod"],
+        [12, "wrod"],
+        [19, "don’tt"],
+        [28, "héllo"],
+      ],
+    );
+    assert.deepEqual(diagnostics?.[0], {
+      from: 2,
+      to: 6,
+      message: "Spelling mistake",
+      severity: "error",
+      source: "spellcheck",
+    });
+  });
+
+  it("gives no answer about a text that the document does not have any more", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    const document = open(client, "a.md", "# A wrod\n");
+    const answer = document.languageDocument?.diagnostics();
+    document.dispatch({ changes: { from: 2, insert: "B " } });
+    assert.equal(await answer, undefined);
+    const last = document.languageDocument?.diagnostics();
+    document.languageDocument?.close();
+    assert.equal(await last, undefined);
+  });
+
   it("opens the documents again at the next service process", async function () {
     let next = Promise.withResolvers<PortEnd>();
     const client = new LanguageClient((take) => {
@@ -343,7 +392,7 @@ describe("The language server", function () {
     });
     service.ends[0].close();
     await assert.rejects(pending, LanguageServerEnded);
-    service = new LanguageService(indexed, config, directory);
+    service = new LanguageService(indexed, config, directory, ["wrod", "don’tt", "héllo"]);
     document.dispatch({ changes: { from: 3, insert: "gain" } });
     const answer = headingsOf(document);
     next.resolve(connect());

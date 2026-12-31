@@ -86,7 +86,11 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
   const tags = new WorkspaceTags(main, index, registry, userData);
   const texts = new DocumentTexts();
   const references = new WorkspaceReferences(index, texts, config);
-  const languageServer = new LanguageServer(texts, config, links, tags);
+  const dictionaries = new Dictionaries(main, config, registry, userData, home, [
+    path.join(userData, "dict"),
+    path.join(__dirname, "dict"),
+  ]);
+  const languageServer = new LanguageServer(texts, config, links, tags, dictionaries);
   const figures = new TikzFigureService(
     main,
     config,
@@ -133,10 +137,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     new Statistics(main, registry, userData),
     citations,
     new DocumentBibliographies(main, config, registry, index, texts, citations),
-    new Dictionaries(main, config, registry, userData, home, [
-      path.join(userData, "dict"),
-      path.join(__dirname, "dict"),
-    ]),
+    dictionaries,
     figures,
   ];
   connection.onRequest(ShutdownRequest, async () => {

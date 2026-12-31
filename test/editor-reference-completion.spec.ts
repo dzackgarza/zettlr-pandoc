@@ -40,7 +40,7 @@ import { readFileSync } from "fs";
 import path from "path";
 import {
   AUTOCOMPLETE_PROVIDERS,
-  type AutocompletePlugin,
+  type AutocompleteProvider,
   autocomplete,
   autocompleteSourceFor,
 } from "source/common/modules/markdown-editor/autocomplete";
@@ -68,9 +68,9 @@ const CITATION_DB = [
 ];
 
 /** Today's production first-match provider order (autocomplete/index.ts). */
-const CURRENT_DISPATCH: AutocompletePlugin[] = [codeBlocks, citations, headings, snippets];
+const CURRENT_DISPATCH: AutocompleteProvider[] = [codeBlocks, citations, headings, snippets];
 /** The Phase-3 dispatch: atSymbols replaces citations in the same slot. */
-const COMBINED_DISPATCH: AutocompletePlugin[] = [codeBlocks, atSymbols, headings, snippets];
+const COMBINED_DISPATCH: AutocompleteProvider[] = [codeBlocks, atSymbols, headings, snippets];
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const WORKSPACE_FILES = [
@@ -119,7 +119,11 @@ describe("Combined @-symbol completion surface (issue #1 Phase 3)", function () 
     document.body.replaceChildren();
   });
 
-  function createEditor(providers: AutocompletePlugin[], doc: string, anchor: number): EditorView {
+  function createEditor(
+    providers: AutocompleteProvider[],
+    doc: string,
+    anchor: number,
+  ): EditorView {
     const state = EditorState.create({
       doc,
       selection: { anchor },
@@ -145,7 +149,7 @@ describe("Combined @-symbol completion surface (issue #1 Phase 3)", function () 
    * Runs the citation/combined provider through the production source adapter.
    */
   function completionSurface(
-    providers: readonly unknown[],
+    providers: AutocompleteProvider[],
     view: EditorView,
   ): CompletionSurface | null {
     const pos = view.state.selection.main.head;

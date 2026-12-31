@@ -135,7 +135,13 @@ export class LanguageService {
   readonly ends: PortEnd[] = [];
   private readonly server: LanguageServer;
 
-  constructor(indexed: IndexedFiles, config: ServiceConfig, userData: string) {
+  /** @param  {string[]}  unknownWords  The words that no dictionary has */
+  constructor(
+    indexed: IndexedFiles,
+    config: ServiceConfig,
+    userData: string,
+    unknownWords: readonly string[] = [],
+  ) {
     const registry = new ServiceRegistry();
     this.references = new WorkspaceReferences(indexed, this.texts, config);
     this.server = new LanguageServer(
@@ -148,6 +154,7 @@ export class LanguageService {
         registry,
         userData,
       ),
+      { check: (word) => !unknownWords.includes(word) },
     );
   }
 

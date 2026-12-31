@@ -3,8 +3,8 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { documentHeadings } from "@dzack/pandoc-editor/util/document-headings";
 import { divModelFromNode } from "@dzack/pandoc-editor/util/pandoc-div-model";
-import { tocField } from "source/common/modules/markdown-editor/plugins/toc-field";
 
 describe("Quarto semantic authoring", function () {
   it("preserves Unicode identifiers and rejects invalid identifier tokens", function () {
@@ -54,8 +54,10 @@ describe("Quarto semantic authoring", function () {
 
   it("uses the authored heading ID when attributes contain quoted hashes and whitespace", function () {
     const source = '## Linear maps {title="a #quoted value"\t#sec-linear.maps:extension}';
-    const state = EditorState.create({ doc: source, extensions: [markdownParser(), tocField] });
-    assert.equal(state.field(tocField)[0].id, "sec-linear.maps:extension");
+    const state = EditorState.create({ doc: source, extensions: [markdownParser()] });
+    const tree = ensureSyntaxTree(state, source.length, 5000);
+    assert(tree !== null);
+    assert.equal(documentHeadings(state.doc, tree)[0].id, "sec-linear.maps:extension");
     assert.deepEqual(
       extractReferences("/workspace/linear.qmd", source).definitions.map((d) => d.key),
       ["sec-linear.maps:extension"],

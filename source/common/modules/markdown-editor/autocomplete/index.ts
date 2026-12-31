@@ -86,6 +86,9 @@ export interface AutocompletePlugin<E extends Entries = Completion[]> {
   fields: Extension[];
 }
 
+/** A provider that has its entries at once, or one that asks for them. */
+export type AutocompleteProvider = AutocompletePlugin | AutocompletePlugin<Promise<Completion[]>>;
+
 /**
  * A completion's rank after a source-level adjustment. CodeMirror reads an
  * absent `Completion.boost` as no rank adjustment of the option's own, so the
@@ -109,7 +112,7 @@ const forbiddenTokens = ["YAMLFrontmatter", "YAMLFrontmatterStart", "YAMLFrontma
  * @return  {CompletionSource}                 The dispatching source
  */
 export function autocompleteSourceFor(
-  plugin: AutocompletePlugin<Entries>,
+  plugin: AutocompleteProvider,
   boost: number = 0,
 ): CompletionSource {
   return function (ctx): CompletionResult | null | Promise<CompletionResult> {
@@ -154,7 +157,7 @@ export const bufferWordSource: CompletionSource = (ctx) => {
 };
 
 // NOTE: Headings has to be checked before tags
-export const AUTOCOMPLETE_PROVIDERS: Array<AutocompletePlugin<Entries>> = [
+export const AUTOCOMPLETE_PROVIDERS: AutocompleteProvider[] = [
   codeBlocks,
   atSymbols,
   files,

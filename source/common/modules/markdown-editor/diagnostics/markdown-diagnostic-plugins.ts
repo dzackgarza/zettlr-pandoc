@@ -1,8 +1,8 @@
-import { ensureSyntaxTree } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
 import { flowmarkDiagnosticProvider } from "@common/diagnostics/providers/flowmark";
 import { languageToolDiagnosticProvider } from "@common/diagnostics/providers/language-tool";
 import { spellcheckDiagnosticProvider } from "@common/diagnostics/providers/spellcheck";
+import { languageDocument } from "../plugins/language-document";
 import { configField } from "../util/configuration";
 import {
   type ExternalLinterPlugin,
@@ -45,13 +45,7 @@ registerMarkdownDiagnosticPlugin({
 
 registerMarkdownDiagnosticPlugin({
   provider: spellcheckDiagnosticProvider,
-  context: (view) => ({
-    autocorrectValues: view.state
-      .field(configField)
-      .autocorrect.replacements.map((item) => item.value),
-    // The editor has parsed the document already.
-    tree: ensureSyntaxTree(view.state, view.state.doc.length),
-  }),
+  context: (view) => ({ document: view.state.facet(languageDocument)() }),
 });
 
 registerMarkdownDiagnosticPlugin({

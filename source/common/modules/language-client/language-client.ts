@@ -24,6 +24,7 @@ import { portTransport } from "@common/workspace-connection/port-text-connection
 import type { TextDocumentIdentifier } from "vscode-languageserver-protocol";
 import type { EditorDocument } from "../markdown-editor/plugins/editor-document";
 import { DocumentWorkspace, type LanguageDocument } from "./document-workspace";
+import { LanguageServerEnded } from "./language-server-ended";
 
 /**
  * The library rejects a request after a time. The protocol has no such limit:
@@ -31,13 +32,6 @@ import { DocumentWorkspace, type LanguageDocument } from "./document-workspace";
  * the longest time that a timer takes, some 24 days.
  */
 const NO_TIMEOUT = 2 ** 31 - 1;
-
-/** The rejection of a request that the server did not answer before its end. */
-export class LanguageServerEnded extends Error {
-  constructor() {
-    super("The language server ended before it answered");
-  }
-}
 
 export class LanguageClient extends LSPClient {
   private readonly documents: DocumentWorkspace;

@@ -13,34 +13,35 @@
  * END HEADER
  */
 
-import { type EditorState, type Line } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
 import { mainWindowId } from "@common/util/main-window-id";
 import makeValidUri from "@common/util/make-valid-uri";
 import { isAbsolutePath, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
-import { tocField } from "../plugins/toc-field";
+import { documentOf } from "../plugins/editor-document";
+import { languageDocument } from "../plugins/language-document";
 import { configField } from "./configuration";
 
 const ipcRenderer = window.ipc;
 
 /**
- * Uses the ToC field within the editor state to determine the line descriptor
- * for the given heading ID (if applicable)
+ * Selects the heading that has this identifier, if the document has one.
  *
- * @param   {string}       headingId  The heading ID to search for
- * @param   {EditorState}  state      The state
- *
- * @return  {Line|undefined}          The line, or undefined
+ * @param   {string}      headingId  The heading ID to search for
+ * @param   {EditorView}  view       The view that shows the document
  */
-function findMatchingHeading(headingId: string, state: EditorState): Line | undefined {
-  headingId = headingId.toLowerCase();
-
-  for (const entry of state.field(tocField)) {
-    if (entry.id.toLowerCase() === headingId) {
-      return state.doc.line(entry.line);
-    }
+async function jumpToHeading(headingId: string, view: EditorView): Promise<void> {
+  const document = documentOf(view);
+  const headings = await document.state.facet(languageDocument)()?.tableOfContents();
+  const heading = headings?.find(({ id }) => id.toLowerCase() === headingId.toLowerCase());
+  if (heading === undefined || documentOf(view) !== document) {
+    return;
   }
+  const { from, to } = view.state.doc.line(heading.line);
+  view.dispatch({
+    selection: { anchor: from, head: to },
+    effects: EditorView.scrollIntoView(from, { y: "center" }),
+  });
 }
 
 /**
@@ -52,13 +53,7 @@ function findMatchingHeading(headingId: string, state: EditorState): Line | unde
 export default function (url: string, view: EditorView): void {
   if (url.startsWith("#")) {
     // We should open an internal link, i.e. "jump to line".
-    const targetLine = findMatchingHeading(url.substring(1), view.state);
-    if (targetLine !== undefined) {
-      view.dispatch({
-        selection: { anchor: targetLine.from, head: targetLine.to },
-        effects: EditorView.scrollIntoView(targetLine.from, { y: "center" }),
-      });
-    }
+    jumpToHeading(url.substring(1), view).catch((failure: Error) => reportError(failure));
   } else {
     const windowId = mainWindowId();
     const base = pathDirname(view.state.field(configField).metadata.path);

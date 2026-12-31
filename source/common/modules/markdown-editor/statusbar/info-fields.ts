@@ -14,9 +14,7 @@
 
 import { type EditorState } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
-import { trans } from "@common/i18n-renderer";
 import localiseNumber from "@common/util/localise-number";
-import { countField } from "../plugins/statistics-fields";
 import { configField } from "../util/configuration";
 import { type StatusbarItem } from ".";
 
@@ -34,44 +32,6 @@ export function cursorStatus(state: EditorState, _view: EditorView): StatusbarIt
   return {
     content: `${line.number}:${mainOffset - line.from + 1} (${localiseNumber(mainOffset)})`,
   };
-}
-
-/**
- * Displays the word count, if applicable
- *
- * @param   {EditorState}    state  The EditorState
- * @param   {EditorView}     view   The EditorView
- *
- * @return  {StatusbarItem}         Returns the element or null
- */
-export function wordcountStatus(state: EditorState, _view: EditorView): StatusbarItem | null {
-  const counter = state.field(countField, false);
-  if (counter === undefined) {
-    return null;
-  } else {
-    return {
-      content: trans("%s words", localiseNumber(counter.words)),
-    };
-  }
-}
-
-/**
- * Displays the character count, if applicable
- *
- * @param   {EditorState}    state  The EditorState
- * @param   {EditorView}     view   The EditorView
- *
- * @return  {StatusbarItem}         Returns the element or null
- */
-export function charcountStatus(state: EditorState, _view: EditorView): StatusbarItem | null {
-  const counter = state.field(countField, false);
-  if (counter === undefined) {
-    return null;
-  } else {
-    return {
-      content: trans("%s characters", localiseNumber(counter.chars)),
-    };
-  }
 }
 
 /**

@@ -304,10 +304,10 @@ const cursorLabel = computed(() =>
   info.value === undefined ? "" : `Ln ${info.value.cursor.line}, Col ${info.value.cursor.ch}`,
 );
 const wordsLabel = computed(() =>
-  info.value === undefined ? "" : trans("%s words", localiseNumber(info.value.words)),
+  info.value?.words === undefined ? "" : trans("%s words", localiseNumber(info.value.words)),
 );
 const charsLabel = computed(() =>
-  info.value === undefined ? "" : trans("%s characters", localiseNumber(info.value.chars)),
+  info.value?.chars === undefined ? "" : trans("%s characters", localiseNumber(info.value.chars)),
 );
 const inputModeLabel = computed(() => "Mode: " + (inputMode.value === "vim" ? "Vim" : "Emacs"));
 const languageToolLanguage = computed(() => {

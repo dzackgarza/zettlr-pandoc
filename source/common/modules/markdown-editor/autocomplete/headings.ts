@@ -12,10 +12,11 @@
  * END HEADER
  */
 
-import { tocField } from "../plugins/toc-field";
+import type { Completion } from "@codemirror/autocomplete";
+import { languageDocument } from "../plugins/language-document";
 import { type AutocompletePlugin } from ".";
 
-export const headings: AutocompletePlugin = {
+export const headings: AutocompletePlugin<Promise<Completion[]>> = {
   source: "Heading",
   applies(ctx) {
     // A valid citekey position is: Beginning of the line (citekey without square
@@ -28,17 +29,12 @@ export const headings: AutocompletePlugin = {
 
     return ctx.pos;
   },
-  entries(ctx, query) {
+  async entries(ctx, query) {
     query = query.toLowerCase();
-    const entries = ctx.state.field(tocField).map((entry) => {
-      return {
-        label: entry.text,
-        apply: entry.id,
-      };
-    });
-    return entries.filter((entry) => {
-      return entry.label.toLowerCase().includes(query);
-    });
+    const headings = (await ctx.state.facet(languageDocument)()?.headings()) ?? [];
+    return headings
+      .filter(({ text }) => text.toLowerCase().includes(query))
+      .map(({ text, id }) => ({ label: text, apply: id }));
   },
   fields: [],
 };

@@ -125,7 +125,7 @@ import {
   reviewChunksExtension,
 } from "./plugins/review-chunks";
 import { placedRecordsField, recordsPlacedEffect } from "./plugins/shown-documents";
-import { countField, updateWordCountEffect } from "./plugins/statistics-fields";
+import { textStatistics } from "./plugins/statistics-fields";
 import {
   annotationChipClickedEffect,
   clearAnnotationDraftEffect,
@@ -134,7 +134,7 @@ import {
   setAnnotationSessionEffect,
   showResolvedAnnotationsEffect,
 } from "./plugins/text-annotations";
-import { type ToCEntry, tocField } from "./plugins/toc-field";
+import { tableOfContents } from "./plugins/toc-field";
 import { vimPlugin } from "./plugins/vim-mode";
 import { WikilinkCheck, wikilinkResolutionsField } from "./plugins/wikilink-resolutions-field";
 import {
@@ -156,7 +156,7 @@ import {
 } from "./util/configuration";
 // Utilities
 import { copyAsHTML, pasteAsPlain } from "./util/copy-paste-cut";
-import { countRange } from "./util/word-count";
+import type { ToCEntry } from "./util/table-of-contents";
 
 /** The names that the language server protocol has for the document types. */
 const LANGUAGE_IDS: Record<DocumentType, string> = {
@@ -189,16 +189,15 @@ export type LanguageToolStatus =
  * once here from the editor state on every document update.
  */
 export interface DocumentInfo {
-  words: number;
-  chars: number;
+  /** The counts of the document, once the language server counted it */
+  words: number | undefined;
+  chars: number | undefined;
   cursor: UserReadablePosition;
   /** The cursor's offset in the document */
   offset: number;
   selections: Array<{
     anchor: UserReadablePosition;
     head: UserReadablePosition;
-    words: number;
-    chars: number;
   }>;
   readabilityMode: boolean;
   diagnostics: DiagnosticCounts;
@@ -535,9 +534,12 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
 
         for (const transaction of update.transactions) {
           for (const effect of transaction.effects) {
-            // Listen for word count updates
-            if (effect.is(updateWordCountEffect)) {
+            if (effect.is(textStatistics.received)) {
               this.emit("docUpdate");
+            }
+
+            if (effect.is(tableOfContents.received)) {
+              this.emit("outline");
             }
 
             // A lint set its diagnostics, so the counts of the document
@@ -667,6 +669,9 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     }
     const isReload = this._documentLoaded;
     const place = isReload ? this.placeIn(content) : null;
+    const serverValues = [tableOfContents, textStatistics].flatMap((value) =>
+      value.carriedFrom(this.state),
+    );
 
     // The documents contents have changed, so we must recreate the state
     const state = EditorState.create({
@@ -706,7 +711,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     if (place !== null) {
       this.dispatch({
         selection: place.selection,
-        effects: place.folds.map((fold) => foldEffect.of(fold)),
+        effects: [...place.folds.map((fold) => foldEffect.of(fold)), ...serverValues],
       });
       if (this.shown) {
         this.dispatch({ effects: place.scroll });
@@ -902,10 +907,20 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * @param   {number}  from  The starting line (including the section heading)
    * @param   {number}  to    The target line for the section (is -1 if it should be moved to the end)
    */
-  moveSection(from: number, to: number): void {
-    const toc = this.state.field(tocField);
+  async moveSection(from: number, to: number): Promise<void> {
+    const toc = await this.languageDocument?.tableOfContents();
+    if (toc === undefined) {
+      return;
+    }
     const toLineNumber = to !== -1 ? to : this.state.doc.lines;
-    moveSection(toc, from, toLineNumber)(this.instance);
+    moveSection(
+      toc,
+      from,
+      toLineNumber,
+    )({
+      state: this.state,
+      dispatch: (transaction) => this.dispatch([transaction]),
+    });
   }
 
   /**
@@ -1367,12 +1382,13 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * * * * * * * * * * * */
 
   /**
-   * This function builds a table of contents based on the editor contents
+   * The table of contents that the language server gave last. The editor emits
+   * `outline` when it gets a new one.
    *
    * @return {Array} An array containing objects with all headings
    */
   get tableOfContents(): ToCEntry[] | undefined {
-    return this.state.field(tocField, false);
+    return this.state.field(tableOfContents.field, false);
   }
 
   /**
@@ -1386,11 +1402,11 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     // a cursor position.
     const mainOffset = this.state.selection.main.head;
     const line = this.state.doc.lineAt(mainOffset);
-    const locale = this.state.field(configField).appLang;
     const project = this.state.field(projectInfoField, false);
+    const counts = this.state.field(textStatistics.field, false);
     return {
-      words: this.wordCount ?? 0,
-      chars: this.charCount ?? 0,
+      words: counts?.words,
+      chars: counts?.chars,
       cursor: { line: line.number, ch: mainOffset - line.from + 1 }, // Chars are still zero-based
       offset: mainOffset,
       readabilityMode: this.readabilityMode,
@@ -1406,15 +1422,12 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
           // each selection present.
           const anchorLine = this.state.doc.lineAt(sel.anchor);
           const headLine = this.state.doc.lineAt(sel.head);
-          const { words, chars } = countRange(this.state, locale, sel.from, sel.to);
           return {
             anchor: {
               line: anchorLine.number,
               ch: sel.from - anchorLine.from + 1,
             },
             head: { line: headLine.number, ch: sel.to - headLine.from + 1 },
-            words,
-            chars,
           };
         }),
     };
@@ -1555,24 +1568,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    */
   async runFormatter(formatter: MarkdownFormatter): Promise<FormatResult> {
     return formatDocument(this.instance, formatter);
-  }
-
-  /**
-   * Returns the word count of the editor contents
-   *
-   * @return  {Number}  The word count
-   */
-  get wordCount(): number | undefined {
-    return this.state.field(countField, false)?.words;
-  }
-
-  /**
-   * Returns the char count of the editor contents
-   *
-   * @return  {Number}  The number of characters
-   */
-  get charCount(): number | undefined {
-    return this.state.field(countField, false)?.chars;
   }
 
   /**

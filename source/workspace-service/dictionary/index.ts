@@ -50,6 +50,8 @@ export class Dictionaries implements ServiceProvider {
   private _fileLock: boolean;
   private _unwrittenChanges: boolean;
   private _cachedAutocorrect: string[];
+  /** The results of the checks since the dictionaries changed last. */
+  private readonly _checkedTerms = new Map<string, boolean>();
   private _reloadWanted: boolean;
   private _reloadLock: boolean;
   /** Base words obtained from the currently selected Hunspell dictionaries. */
@@ -121,7 +123,6 @@ export class Dictionaries implements ServiceProvider {
         }
         this.setUserDictionary(dict);
       },
-      check: ({ terms }) => terms.map((t) => this.check(t)),
       suggest: ({ terms }) => terms.map((t) => this.suggest(t)),
       add: ({ terms }) => terms.map((t) => this.add(t)),
       "open-dictionary-folder": () => this._main.openPath(path.join(userData, "dict")),
@@ -313,7 +314,7 @@ export class Dictionaries implements ServiceProvider {
     });
 
     // Send an invalidation message to the renderer
-    this._service.broadcast("dictionary-provider", { command: "invalidate-dict" });
+    this.dictionariesChanged();
 
     return true;
   }
@@ -325,6 +326,13 @@ export class Dictionaries implements ServiceProvider {
   _cacheAutoCorrectValues(): void {
     const table = this._config.get().editor.autoCorrect.replacements;
     this._cachedAutocorrect = table.map((x) => x.value);
+    this._checkedTerms.clear();
+  }
+
+  /** The check of a term can have another result now. */
+  private dictionariesChanged(): void {
+    this._checkedTerms.clear();
+    this._service.broadcast("dictionary-provider", { command: "invalidate-dict" });
   }
 
   /**
@@ -432,7 +440,7 @@ export class Dictionaries implements ServiceProvider {
       this._main.info(`[Dictionary Provider] Loaded dictionaries: ${this._loadedDicts.join(", ")}`);
 
       // Send an invalidation message to the renderer
-      this._service.broadcast("dictionary-provider", { command: "invalidate-dict" });
+      this.dictionariesChanged();
     }
 
     this._reloadLock = false;
@@ -464,7 +472,7 @@ export class Dictionaries implements ServiceProvider {
 
     // If the user dictionary is empty, the split will not create an array
     // Send an invalidation message to the renderer so that it reloads all words
-    this._service.broadcast("dictionary-provider", { command: "invalidate-dict" });
+    this.dictionariesChanged();
   }
 
   /**
@@ -516,22 +524,17 @@ export class Dictionaries implements ServiceProvider {
       return true;
     }
 
+    const known = this._checkedTerms.get(term);
+    if (known !== undefined) {
+      return known;
+    }
     // First, check the small tables: user dictionary and replacement table
-    if (this._cachedAutocorrect.includes(term)) {
-      return true;
-    }
-
-    if (this._userDictionary.includes(term)) {
-      return true;
-    }
-
-    for (const dictionary of this.hunspell) {
-      if (dictionary.spellSync(term)) {
-        return true;
-      }
-    }
-
-    return false;
+    const correct =
+      this._cachedAutocorrect.includes(term) ||
+      this._userDictionary.includes(term) ||
+      this.hunspell.some((dictionary) => dictionary.spellSync(term));
+    this._checkedTerms.set(term, correct);
+    return correct;
   }
 
   /**
@@ -579,7 +582,7 @@ export class Dictionaries implements ServiceProvider {
         this._main.storeWriteFailed(this._userDictionaryPath, failure);
       });
       // Send an invalidation message to the renderer so that it reloads all words
-      this._service.broadcast("dictionary-provider", { command: "invalidate-dict" });
+      this.dictionariesChanged();
 
       return true;
     }

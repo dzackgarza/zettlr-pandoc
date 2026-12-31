@@ -20,7 +20,7 @@ import type { QuickTexCatalogue } from "@dts/common/quicktex";
 import type { SnippetCatalogue, SnippetFileDiagnostic, UserSnippet } from "@dts/common/snippets";
 import { defineStore } from "pinia";
 import type { DocumentInfo } from "source/common/modules/markdown-editor";
-import type { ToCEntry } from "source/common/modules/markdown-editor/plugins/toc-field";
+import type { ToCEntry } from "source/common/modules/markdown-editor/util/table-of-contents";
 import type { PhraseDictionaryEntry } from "source/common/util/phrase-dictionary";
 import type { FileSearchResult } from "source/workspace-service/search/ipc-contract";
 import { computed, type Ref, ref, shallowRef, watch } from "vue";

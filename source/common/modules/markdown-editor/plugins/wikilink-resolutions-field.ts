@@ -18,7 +18,7 @@
 
 import { Facet, StateEffect, StateField } from "@codemirror/state";
 import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
-import { LanguageServerEnded } from "@common/modules/language-client/language-client";
+import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
 import { reportError } from "@common/util/error-reporting";
 import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
 import _ from "underscore";

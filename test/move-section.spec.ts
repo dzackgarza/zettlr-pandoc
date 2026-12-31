@@ -12,11 +12,13 @@
  * END HEADER
  */
 
+import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState, Transaction } from "@codemirror/state";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
-import { strictEqual } from "assert";
+import { documentHeadings } from "@dzack/pandoc-editor/util/document-headings";
+import { ok, strictEqual } from "assert";
 import { moveSection } from "source/common/modules/markdown-editor/commands/move-section";
-import { tocField } from "source/common/modules/markdown-editor/plugins/toc-field";
+import { tocOf } from "source/common/modules/markdown-editor/util/table-of-contents";
 
 const baseDocument = `\
 # Section 1
@@ -167,10 +169,12 @@ describe("MarkdownEditor#moveSection()", function () {
     it(`Move Sections: Test ${idx + 1}`, function () {
       const state = EditorState.create({
         doc: baseDocument,
-        extensions: [tocField, markdownParser()],
+        extensions: [markdownParser()],
       });
 
-      const toc = state.field(tocField);
+      const tree = ensureSyntaxTree(state, baseDocument.length, 5000);
+      ok(tree !== null);
+      const toc = tocOf(state.doc, documentHeadings(state.doc, tree));
 
       const { from, to, expected } = test;
 

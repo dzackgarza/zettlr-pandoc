@@ -159,6 +159,10 @@ of an isolated instance are in the first comment of #132.
   (`sourceOf(state)`), and each node reads its own range. No widget turns the
   document into a string, and a widget measures only in
   `view.requestMeasure`.
+- **No part of the editor reads the whole document for the outline, the counts
+  or the spelling.** The language server reads them
+  ([§32](language-server.md)). The status bar and the sidebar show the last
+  answer, which the state of the editor holds.
 - **The status bar reads facts that the editor holds.** The counts of the
   diagnostics change when a linter sets its diagnostics
   (`diagnosticCountsField`), not when the caret moves.
@@ -201,7 +205,7 @@ of an isolated instance are in the first comment of #132.
   (`markdown-utils/index.ts`) keeps the ASTs of the texts it parsed last. The
   AST is shared: a reader must not change it. The cache key holds the link
   format. Editor code passes the tree that the editor has
-  (`markdownToAST(text, tree)`), as the spellcheck context does.
+  (`markdownToAST(text, tree)`).
 - **Pandoc reads one citation candidate once.**
   `references/pandoc-citations.ts` keeps the reading of each candidate source;
   an edit that changes no citation starts no Pandoc process.

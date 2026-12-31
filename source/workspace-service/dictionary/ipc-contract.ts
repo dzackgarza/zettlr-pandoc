@@ -30,10 +30,6 @@ export interface DictionaryProviderBroadcast {
  * the service.
  */
 export type DictionaryProviderIPCContract = {
-  check: {
-    request: { terms: string[] };
-    response: boolean[];
-  };
   suggest: {
     request: { terms: string[] };
     response: string[][];

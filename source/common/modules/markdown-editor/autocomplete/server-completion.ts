@@ -15,7 +15,7 @@
  */
 
 import type { Completion } from "@codemirror/autocomplete";
-import { LanguageServerEnded } from "@common/modules/language-client/language-client";
+import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
 import { reportError } from "@common/util/error-reporting";
 import { languageDocument } from "../plugins/language-document";
 import type { AutocompletePlugin } from ".";

@@ -189,10 +189,7 @@ function commandContextIsActive(command: CommandRegistration): boolean {
   if (documentInfo === undefined) {
     return false;
   }
-  return (
-    command.when === "editorFocus" ||
-    documentInfo.selections.some((selection) => selection.chars > 0)
-  );
+  return command.when === "editorFocus" || documentInfo.selections.length > 0;
 }
 
 const registeredCommandRows = computed<LauncherRow[]>(() =>

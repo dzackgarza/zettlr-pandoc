@@ -1,13 +1,13 @@
 /** Pandoc ATX headings are not capped at HTML's h1-h6 range. */
 
-import { foldable, syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, foldable, syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import { nodeToHTML } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { documentHeadings } from "@dzack/pandoc-editor/util/document-headings";
 import { strict as assert } from "assert";
 import { markdownFolding } from "source/common/modules/markdown-editor/code-folding/markdown";
-import { tocField } from "source/common/modules/markdown-editor/plugins/toc-field";
 import { mathJaxToHTML } from "source/common/util/mathtex-to-html";
 
 describe("Pandoc deep ATX headings", function () {
@@ -45,9 +45,11 @@ describe("Pandoc deep ATX headings", function () {
 ## Back to level two`;
     const state = EditorState.create({
       doc: source,
-      extensions: [markdownParser(), tocField],
+      extensions: [markdownParser()],
     });
-    const toc = state.field(tocField);
+    const tree = ensureSyntaxTree(state, source.length, 5000);
+    assert(tree !== null);
+    const toc = documentHeadings(state.doc, tree);
     assert.deepStrictEqual(
       toc.map((entry) => entry.level),
       [1, 7, 8, 2],
@@ -66,9 +68,11 @@ Subtitle
 --------`;
     const state = EditorState.create({
       doc: source,
-      extensions: [markdownParser(), tocField],
+      extensions: [markdownParser()],
     });
-    const toc = state.field(tocField);
+    const tree = ensureSyntaxTree(state, source.length, 5000);
+    assert(tree !== null);
+    const toc = documentHeadings(state.doc, tree);
     assert.deepStrictEqual(
       toc.map((entry) => entry.level),
       [1, 2],

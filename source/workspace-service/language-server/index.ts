@@ -16,24 +16,36 @@
  * END HEADER
  */
 
+import { trans } from "@common/i18n-main";
 import { pathOfFileUri } from "@common/language-server/file-uri";
 import { headingSymbols } from "@common/language-server/heading-symbols";
+import { rangeAt } from "@common/language-server/positions";
+import { TextStatisticsRequest } from "@common/language-server/text-statistics";
+import { countAll } from "@common/util/counter";
 import type { PortEnd } from "@common/workspace-connection/port-end";
 import { PortTextReader, PortTextWriter } from "@common/workspace-connection/port-text-connection";
+import type { WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import {
   createConnection,
   createProtocolConnection,
+  type Diagnostic,
+  DiagnosticSeverity,
+  DocumentDiagnosticReportKind,
   type InitializeResult,
+  type TextDocumentIdentifier,
   TextDocumentSyncKind,
 } from "vscode-languageserver";
+import type { Dictionaries } from "../dictionary";
 import type { WorkspaceLinks } from "../links";
 import type { ServiceConfig } from "../service-config";
 import type { WorkspaceTags } from "../tags";
 import { DocumentLinks } from "./document-links";
 import type { DocumentTexts } from "./document-texts";
 import { linkCompletion } from "./link-completion";
+import { misspellings } from "./spelling";
 import { tagCompletion } from "./tag-completion";
+import type { TextDocument } from "./text-document";
 
 const CAPABILITIES: InitializeResult = {
   capabilities: {
@@ -41,6 +53,7 @@ const CAPABILITIES: InitializeResult = {
     textDocumentSync: { openClose: true, change: TextDocumentSyncKind.Incremental },
     documentLinkProvider: {},
     documentSymbolProvider: true,
+    diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false },
   },
 };
 
@@ -52,6 +65,7 @@ export class LanguageServer {
     private readonly config: Pick<ServiceConfig, "get" | "on">,
     private readonly links: Pick<WorkspaceLinks, "resolve" | "onNamesChanged" | "linkTargets">,
     private readonly tags: Pick<WorkspaceTags, "tags" | "coloredTag">,
+    private readonly dictionaries: Pick<Dictionaries, "check">,
   ) {
     const refreshLinks = (): void => {
       for (const documentLinks of this.documentLinks) {
@@ -84,13 +98,29 @@ export class LanguageServer {
     });
 
     connection.onInitialize(() => CAPABILITIES);
+    /** The document of a request, if it is a Markdown document. */
+    const markdown = async ({ uri }: TextDocumentIdentifier): Promise<TextDocument | null> => {
+      const filePath = pathOfFileUri(uri);
+      return hasMarkdownExt(filePath) ? await documents.get(filePath) : null;
+    };
     connection.onDocumentSymbol(async ({ textDocument }) => {
-      const filePath = pathOfFileUri(textDocument.uri);
-      if (!hasMarkdownExt(filePath)) {
-        return [];
-      }
-      const document = await documents.get(filePath);
-      return headingSymbols(document.text, document.headings(this.config.get("zkn.linkFormat")));
+      const document = await markdown(textDocument);
+      return document === null
+        ? []
+        : headingSymbols(document.text, document.headings(this.linkFormat));
+    });
+    connection.onRequest(TextStatisticsRequest, async ({ textDocument }) => {
+      const document = await markdown(textDocument);
+      return document === null
+        ? { words: 0, chars: 0 }
+        : countAll(document.ast(this.linkFormat), this.config.get("appLang"));
+    });
+    connection.languages.diagnostics.on(async ({ textDocument }) => {
+      const document = await markdown(textDocument);
+      return {
+        kind: DocumentDiagnosticReportKind.Full,
+        items: document === null ? [] : this.spelling(document),
+      };
     });
     connection.onDocumentLinks(async ({ textDocument }) => {
       const filePath = pathOfFileUri(textDocument.uri);
@@ -108,5 +138,20 @@ export class LanguageServer {
       );
     });
     connection.listen();
+  }
+
+  private get linkFormat(): WikilinkFormat {
+    return this.config.get("zkn.linkFormat");
+  }
+
+  private spelling(document: TextDocument): Diagnostic[] {
+    return misspellings(document.ast(this.linkFormat), (word) => this.dictionaries.check(word)).map(
+      ({ from, to }) => ({
+        range: rangeAt(document.text, from, to),
+        message: trans("Spelling mistake"),
+        severity: DiagnosticSeverity.Error,
+        source: "spellcheck",
+      }),
+    );
   }
 }
