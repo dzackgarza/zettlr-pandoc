@@ -177,6 +177,19 @@ describe("The keys of a table cell", function () {
     caretIsIn("red", 0);
   });
 
+  it("types into the next cell after an undo took a row away", async function () {
+    await open("ash", 3);
+    await press("Tab", 9);
+    assert.match(text(), /\| sky \| ash \|\n\| +\| +\|\n/, "the last cell makes a new row");
+    await press("z", 90, { ctrlKey: true });
+    assert.equal(text(), DOC);
+
+    view.focus();
+    view.dispatch({ selection: { anchor: DOC.indexOf("red") } });
+    await nextFrame();
+    assert.equal(cellEditor()?.hasFocus, true, "the cell with the caret has the keyboard");
+  });
+
   it("goes to the start and the end of the document", async function () {
     await open("red", 0);
     await press("End", 35, { ctrlKey: true });

@@ -257,18 +257,7 @@ export class TableWidget extends WidgetType {
   }
 
   destroy(dom: HTMLElement): void {
-    // Here we ensure that we completely detach any active subview from the rest
-    // of the document so that the garbage collector can remove the subview.
-    // NOTE that all content, including the subviews, are mounted into a content
-    // wrapper DIV element within the table cell elements.
-    const cells = [...dom.querySelectorAll<HTMLDivElement>("div.content")];
-
-    for (const cell of cells) {
-      const subview = EditorView.findFromDOM(cell);
-      if (subview !== null) {
-        closeSubview(subview);
-      }
-    }
+    closeSubviewsIn(dom);
   }
 
   // This is the second secret to preventing scroll jumping-issues: Give
@@ -782,7 +771,8 @@ function updateTable(table: HTMLTableElement, tableAST: Table, view: EditorView)
   // Remove now-superfluous TRs. The for-loop below accounts for too few.
   while (trs.length > tableAST.rows.length) {
     const tr = trs.pop()!;
-    tr.parentElement?.removeChild(tr);
+    closeSubviewsIn(tr);
+    tr.remove();
   }
 
   const coords = getCoordinatesForRange(view.state.selection.main, tableAST);
@@ -824,10 +814,11 @@ function updateRow(
 ): void {
   const tds = [...tr.querySelectorAll(astRow.isHeaderOrFooter ? "th" : "td")];
   const columnsChanged = tds.length !== astRow.cells.length;
-  // Remove now-superfluous TRs. The for-loop below accounts for too few.
+  // Remove now-superfluous TDs. The for-loop below accounts for too few.
   while (tds.length > astRow.cells.length) {
     const td = tds.pop()!;
-    td.parentElement?.removeChild(td);
+    closeSubviewsIn(td);
+    td.remove();
   }
 
   const { row, col } = selectionCoords !== undefined ? selectionCoords : { row: -1, col: -1 };
@@ -957,6 +948,11 @@ function updateRow(
         // cell and the selection are read now.
         const cellRange = cellRangeOf(tds[i], view);
         const sel = view.state.selection.main;
+        const tableNow = drawnTable(view.state, cellRange.from);
+        const caret = tableNow && getCoordinatesForRange(sel, tableNow);
+        if (caret?.row !== tr.rowIndex || caret.col !== tds[i].cellIndex) {
+          return; // The caret went on to another place
+        }
         const newFrom = Math.min(Math.max(sel.from, cellRange.from), cellRange.to);
         const newTo = Math.min(Math.max(sel.to, cellRange.from), cellRange.to);
         if (newFrom !== sel.from || newTo !== sel.to) {
@@ -988,6 +984,22 @@ function updateRow(
       closeSubview(subview);
       createSubviewForCell(view, contentWrapper, { from: cell.from, to: cell.to });
     } // Else: The cell has a subview and the selection is still in there.
+  }
+}
+
+/**
+ * Closes the cell editors in a part of a table that is about to leave the page.
+ * One that stays open would take the focus that belongs to the next cell.
+ *
+ * @param  {HTMLElement}  dom  The table, or a row or a cell of it
+ */
+function closeSubviewsIn(dom: HTMLElement): void {
+  // Every cell editor is in the content wrapper of its cell.
+  for (const cell of dom.querySelectorAll<HTMLDivElement>("div.content")) {
+    const subview = EditorView.findFromDOM(cell);
+    if (subview !== null) {
+      closeSubview(subview);
+    }
   }
 }
 
