@@ -147,6 +147,7 @@ import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
 import { workspaceService } from "@common/modules/workspace-service";
+import { changeDocuments } from "@common/util/change-documents";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { isTextFile } from "@common/util/file-extention-checks";
@@ -154,6 +155,8 @@ import makeValidUri from "@common/util/make-valid-uri";
 import { onCitationDataChange } from "@common/util/rendered-citations";
 import { runRecoverably } from "@common/util/run-recoverably";
 import showToast from "@common/util/show-toast";
+import { holdKeys, isTypeAheadField } from "@common/util/type-ahead";
+import { onWindowShortcut } from "@common/util/window-shortcuts";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
 import { DP_EVENTS, type OpenDocument } from "@dts/common/documents";
 import type { CodeFileDescriptor, MDFileDescriptor } from "@dts/common/fsal";
@@ -232,7 +235,7 @@ const activePath = computed(() =>
 interface PaneDocument {
   readonly path: string;
   readonly editor: MarkdownEditor;
-  /** The first load of the document with everything that the editor shows of it. */
+  /** The first load of the text of the document. */
   loading: Promise<void> | null;
   descriptor: MDFileDescriptor | CodeFileDescriptor | undefined;
   /** The configuration of the window that the editor has. */
@@ -397,12 +400,12 @@ function loadAgain(path: string): void {
   } else if (editorView !== null && path === activePath.value) {
     showActiveDocument();
   } else {
-    ipcRenderer
-      .invoke("documents-provider", {
+    changeDocuments(() =>
+      ipcRenderer.invoke("documents-provider", {
         command: "open-file",
         payload: { path, windowId: props.windowId },
-      })
-      .catch((error: unknown) => reportError(error));
+      }),
+    ).catch((error: unknown) => reportError(error));
   }
 }
 
@@ -499,7 +502,7 @@ function isForThisDocument(document: PaneDocument): boolean {
   return !focusInAnEditor && ownsWindowActiveState(document);
 }
 
-const stopShortcuts = ipcRenderer.on("shortcut", (event, command) => {
+const stopShortcuts = onWindowShortcut((command) => {
   const document = shownDocument.value;
   if (document === null) {
     return;
@@ -644,7 +647,7 @@ const stopReloads = ipcRenderer.on("reload-editors", (_e) => {
 onMounted(() => {
   mainEditorWrapper.value?.addEventListener(ANNOTATE_SELECTION_EVENT, requestAnnotationComposer);
   editorView = new EditorView({ parent: editorHost.value ?? undefined });
-  showActiveDocument();
+  showWithKeyboard(showActiveDocument);
 });
 
 onBeforeUnmount(() => {
@@ -676,8 +679,26 @@ watch(activePath, () => {
   activeTikzSource.value = null;
   annotationComposerRequest.value = null;
   shownDocument.value?.editor.hide();
-  void nextTick().then(showActiveDocument);
+  showWithKeyboard(async () => {
+    await nextTick();
+    showActiveDocument();
+  });
 });
+
+/**
+ * Shows a document in this pane. When the author is in this pane, or turned to
+ * it, the keys that the author presses until the document has its text wait for
+ * that document.
+ */
+function showWithKeyboard(show: () => Promise<void> | void): void {
+  const untilShown = async (): Promise<void> => {
+    await show();
+    await shownDocument.value?.loading;
+  };
+  const { focusRequest, lastLeafId } = documentTreeStore;
+  const turnedTo = focusRequest?.leafId ?? lastLeafId;
+  void (turnedTo === props.leafId ? holdKeys(untilShown) : untilShown());
+}
 
 // A document whose tab closed leaves the pane.
 watch(
@@ -1101,8 +1122,8 @@ function listenToEditor(document: PaneDocument): void {
   });
 
   editor.on("zettelkasten-link", (linkContents: string) => {
-    ipcRenderer
-      .invoke("application", {
+    changeDocuments(() =>
+      ipcRenderer.invoke("application", {
         command: "force-open",
         payload: {
           linkContents,
@@ -1111,8 +1132,8 @@ function listenToEditor(document: PaneDocument): void {
           leafId: props.leafId,
           windowId: props.windowId,
         },
-      })
-      .catch((err) => reportError(err));
+      }),
+    ).catch((err) => reportError(err));
 
     if (configStore.config.zkn.autoSearch) {
       emit("globalSearch", linkContents);
@@ -1184,7 +1205,8 @@ function listenToEditor(document: PaneDocument): void {
 }
 
 /**
- * Loads a document, and everything that the editor shows of it.
+ * Loads the text of a document. What the editor shows of the workspace comes
+ * after it: the author does not wait for a bibliography to type.
  */
 async function loadDocument(document: PaneDocument): Promise<void> {
   const { editor, path } = document;
@@ -1207,7 +1229,7 @@ async function loadDocument(document: PaneDocument): Promise<void> {
 
   giveWindowValues(document);
   highlightSearchResults(document);
-  await updateDescriptor(document);
+  updateDescriptor(document).catch((error) => reportDocumentLoadError(path, error));
   updateProjectInfo(document);
 
   // Pull this document's collaboration session: a no-op if another pane
@@ -1277,7 +1299,7 @@ function refreshShownDocument(document: PaneDocument): void {
  */
 function isTypingOutsideLeaf(): boolean {
   const active = window.document.activeElement;
-  if (!(active instanceof HTMLElement)) {
+  if (!(active instanceof HTMLElement) || isTypeAheadField(active)) {
     return false;
   }
   const isTextEntry =
@@ -1364,19 +1386,23 @@ function takesKeyboard(): boolean {
 // The author turned to a pane, which can show its document already.
 watch(
   () => documentTreeStore.focusRequest,
-  async (request) => {
-    await nextTick();
-    const document = shownDocument.value;
-    if (
-      request?.leafId === props.leafId &&
-      request === documentTreeStore.focusRequest &&
-      document !== null &&
-      isActive(document) &&
-      document.loading === null &&
-      takesKeyboard()
-    ) {
-      document.editor.focus();
+  (request) => {
+    if (request?.leafId !== props.leafId) {
+      return;
     }
+    showWithKeyboard(async () => {
+      await nextTick();
+      const document = shownDocument.value;
+      if (
+        request === documentTreeStore.focusRequest &&
+        document !== null &&
+        isActive(document) &&
+        document.loading === null &&
+        takesKeyboard()
+      ) {
+        document.editor.focus();
+      }
+    });
   },
   { immediate: true },
 );

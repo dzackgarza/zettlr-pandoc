@@ -24,11 +24,12 @@ import {
   editorCommandMenuItems,
   tableMenu,
 } from "@common/commands/editing-menu-items";
+import { NEW_FILE_TYPES, type NewFileShortcutName } from "@common/commands/new-file-types";
 import { trans } from "@common/i18n-main";
 import { sendIPCMessage } from "@common/util/broadcast-ipc-message";
-import type { ShortcutBroadcast } from "@dts/common/shortcut-names";
+import type { ShortcutBroadcast, WindowShortcutName } from "@dts/common/shortcut-names";
 import type { BaseWindow, BrowserWindow, MenuItemConstructorOptions, WebContents } from "electron";
-import type { MenuCommands, MenuConfig } from "./menu-dependencies";
+import type { MenuCommands, MenuConfig, MenuLogger, MenuWindows } from "./menu-dependencies";
 
 /** Electron types the focused window as possibly undefined; at runtime the provider also passes null. */
 type FocusedWindow = BrowserWindow | BaseWindow | undefined | null;
@@ -54,6 +55,53 @@ function itemWindowContents(window: FocusedWindow, item: string): WebContents {
 /** Sends the focused window the typed shortcut name of a menu item. */
 export function sendShortcut(window: FocusedWindow, ...message: ShortcutBroadcast): void {
   sendIPCMessage(itemWindowContents(window, `the ${message[0]} shortcut`), "shortcut", ...message);
+}
+
+/**
+ * Sends the main window that the author used last the name of an item that
+ * opens documents there, so that the window knows of the document that is to
+ * come (`changeDocuments`). `withoutWindow` runs while no main window is open.
+ */
+export function sendToMainWindow(
+  windows: Pick<MenuWindows, "getFirstMainWindow">,
+  shortcut: WindowShortcutName,
+  withoutWindow: () => void,
+): void {
+  const mainWindow = windows.getFirstMainWindow();
+  if (mainWindow === undefined) {
+    withoutWindow();
+  } else {
+    sendIPCMessage(mainWindow.webContents, "shortcut", shortcut);
+  }
+}
+
+/** The items of File → New file…, one for each type of document. */
+export function newFileItems(
+  windows: Pick<MenuWindows, "getFirstMainWindow">,
+  commands: MenuCommands,
+  logger: MenuLogger,
+): MenuItemConstructorOptions[] {
+  const item = (
+    id: string,
+    label: string,
+    shortcut: NewFileShortcutName,
+  ): MenuItemConstructorOptions => ({
+    id,
+    label,
+    click: () => {
+      sendToMainWindow(windows, shortcut, () => {
+        commands
+          .run("file-new", { type: NEW_FILE_TYPES[shortcut] })
+          .catch((e: Error) => logger.error(e.message, e));
+      });
+    },
+  });
+  return [
+    item("menu.new_file", "Markdown", "new-file"),
+    item("menu.new_tex_file", "TeX", "new-tex-file"),
+    item("menu.new_yaml_file", "YAML", "new-yaml-file"),
+    item("menu.new_json_file", "JSON", "new-json-file"),
+  ];
 }
 
 /**

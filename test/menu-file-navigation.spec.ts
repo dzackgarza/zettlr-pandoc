@@ -17,7 +17,7 @@
 
 // Installs process-wide test doubles; it must load before the modules that read them.
 import "./headless-electron-harness.cjs";
-import { createShortcutConfig } from "@common/commands/command-registry";
+import { commandRegistry, createShortcutConfig } from "@common/commands/command-registry";
 import { strict as assert } from "assert";
 import {
   BrowserWindow,
@@ -84,6 +84,16 @@ class TestMenuConfig implements MenuConfig {
   ): void {}
 }
 
+const NO_WINDOWS: MenuWindows = {
+  getFirstMainWindow: () => undefined,
+  showAboutWindow: () => {},
+  showDefaultsWindow: () => {},
+  showErrorMessage: () => {},
+  showLogWindow: () => {},
+  showPreferences: () => {},
+  showTagManager: () => {},
+};
+
 function findItem(
   items: MenuItemConstructorOptions[],
   id: string,
@@ -100,6 +110,27 @@ function findItem(
     }
   }
   return undefined;
+}
+
+/** The ids of all items of a menu. */
+function menuItemIds(getMenu: MenuBuilder): string[] {
+  const idsOf = (items: MenuItemConstructorOptions[]): string[] =>
+    items.flatMap(({ id, submenu }) => [
+      ...(id === undefined ? [] : [id]),
+      ...(Array.isArray(submenu) ? idsOf(submenu) : []),
+    ]);
+  return idsOf(
+    getMenu(
+      { error: () => {} },
+      new TestMenuConfig(),
+      { get: () => [], clear: () => {} },
+      { run: async () => undefined },
+      NO_WINDOWS,
+      { newWindow: () => {}, openFile: async () => false },
+      () => false,
+      () => {},
+    ),
+  );
 }
 
 function clickMenuItem(
@@ -209,6 +240,32 @@ describe("File ▸ Previous/Next file menu navigation", function () {
         loggedErrors: [],
         accelerator: "CmdOrCtrl+Shift+-",
       });
+    });
+  }
+});
+
+describe("The menu item of a command that the window runs on its key", function () {
+  const platforms: Array<[string, MenuBuilder]> = [
+    ["win32/linux", getWin32Menu],
+    ["darwin", getDarwinMenu],
+  ];
+
+  for (const [platform, getMenu] of platforms) {
+    it(`${platform}: sends the name that the key runs`, function () {
+      const shown = new Set(menuItemIds(getMenu));
+      const sent: Array<[string, unknown]> = [];
+      const expected: Array<[string, unknown]> = [];
+      for (const command of commandRegistry.all()) {
+        for (const id of command.menuItems ?? []) {
+          if (command.shortcut !== undefined && shown.has(id)) {
+            const result = clickMenuItem(getMenu, id);
+            sent.push([id, [...result.sent, ...result.sentToLastMainWindow]]);
+            expected.push([id, [["shortcut", command.shortcut]]]);
+          }
+        }
+      }
+      assert.deepEqual(sent, expected);
+      assert.ok(sent.length > 0);
     });
   }
 });

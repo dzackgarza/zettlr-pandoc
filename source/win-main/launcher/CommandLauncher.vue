@@ -96,12 +96,14 @@ import type { ListedDefinition } from "@common/language-server/document-referenc
 import { languageClient } from "@common/modules/language-client";
 import { workspaceService } from "@common/modules/workspace-service";
 import { SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
+import { changeDocuments, clickMenuItem } from "@common/util/change-documents";
 import { authoredTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
 import type { SearchedFile } from "@common/util/file-search";
 import { runRecoverably } from "@common/util/run-recoverably";
 import { cmShortcutToElectron } from "@common/util/shortcuts";
 import showToast from "@common/util/show-toast";
+import { holdKeys, keyboardIn } from "@common/util/type-ahead";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
 import type { SerializedMenuItem } from "@dts/common/serialized-menu";
 import type { ReferenceOccurrence } from "@dzack/pandoc-editor/references/types";
@@ -127,7 +129,7 @@ import {
 } from "source/pinia";
 import { buildPreferenceIndex } from "source/win-preferences/schema";
 import type { FileMatches } from "source/workspace-service/workspace-index/ipc-contract";
-import { computed, onBeforeMount, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeMount, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import type { ReferenceJumpIntent } from "../component-contracts";
 import JustRecipeArgumentsView from "./JustRecipeArgumentsView.vue";
 import {
@@ -720,6 +722,9 @@ function loaderOf(view: LauncherView): (() => Promise<boolean>) | undefined {
  */
 async function show(next: LauncherState): Promise<void> {
   state.value = next;
+  holdKeys(() => keyboardIn(() => document.querySelector("[data-command-launcher] input"))).catch(
+    (err) => reportError(err),
+  );
   const view = next.open ? next.view : undefined;
   const load = view === undefined ? undefined : loaderOf(view);
   if (load === undefined) {
@@ -741,6 +746,12 @@ async function show(next: LauncherState): Promise<void> {
 
 function close(): void {
   state.value = closeLauncher();
+  // reka-ui gives the keyboard back in a task after the dialog is gone
+  // (FocusScope): the keys until then are for the place that gets it.
+  holdKeys(async () => {
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }).catch((err) => reportError(err));
 }
 
 function back(): void {
@@ -771,10 +782,7 @@ async function run(row: LauncherRow): Promise<void> {
       return;
     case "menu-leaf":
       close();
-      ipcRenderer.send("menu-provider", {
-        command: "click-menu-item",
-        payload: row.id,
-      });
+      await clickMenuItem(row.id);
       return;
     case "registered-command":
       close();
@@ -807,14 +815,16 @@ async function run(row: LauncherRow): Promise<void> {
       return;
     case "preference":
       close();
-      await ipcRenderer.invoke("application", {
-        command: "open-preferences",
-        payload: {
-          group: row.group,
-          fieldsetTitle: row.fieldsetTitle,
-          model: row.model,
-        },
-      });
+      await changeDocuments(() =>
+        ipcRenderer.invoke("application", {
+          command: "open-preferences",
+          payload: {
+            group: row.group,
+            fieldsetTitle: row.fieldsetTitle,
+            model: row.model,
+          },
+        }),
+      );
       return;
   }
 }

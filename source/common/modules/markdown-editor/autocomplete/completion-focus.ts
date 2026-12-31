@@ -38,15 +38,20 @@ export function wordSource(source: CompletionSource): CompletionSource {
   const mark = (
     ctx: CompletionContext,
     result: CompletionResult | null,
-  ): CompletionResult | null =>
-    result === null || !/^[\p{L}\p{N}]/u.test(ctx.state.sliceDoc(result.from, ctx.pos))
-      ? result
-      : {
-          ...result,
-          options: result.options.map(
-            (option): PresentedCompletion => ({ ...option, completesWord: true }),
-          ),
-        };
+  ): CompletionResult | null => {
+    if (result === null || !/^[\p{L}\p{N}]/u.test(ctx.state.sliceDoc(result.from, ctx.pos))) {
+      return result;
+    }
+    const { update } = result;
+    return {
+      ...result,
+      options: result.options.map(
+        (option): PresentedCompletion => ({ ...option, completesWord: true }),
+      ),
+      // The next letter can make the list anew.
+      update: update && ((current, from, to, next) => mark(next, update(current, from, to, next))),
+    };
+  };
   return (ctx) => {
     const result = source(ctx);
     return result instanceof Promise ? result.then((found) => mark(ctx, found)) : mark(ctx, result);

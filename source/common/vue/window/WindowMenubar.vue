@@ -30,6 +30,7 @@
 import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
+import { clickMenuItem } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import type { SerializedSubmenu } from "@dts/common/serialized-menu";
 import { onBeforeMount, onBeforeUnmount, ref, shallowRef } from "vue";
@@ -112,10 +113,7 @@ function showSubmenu(items: AnyMenuItem[], attachTo: string): void {
     items,
     (clickedID) => {
       // Trigger a click on the "real" menu item in the back
-      ipcRenderer.send("menu-provider", {
-        command: "click-menu-item",
-        payload: clickedID,
-      });
+      clickMenuItem(clickedID).catch((err) => reportError(err));
     },
     () => {
       openMenu.value = null;

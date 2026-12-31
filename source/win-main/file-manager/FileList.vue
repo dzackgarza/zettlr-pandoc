@@ -78,6 +78,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import matchQuery from "@common/util/match-query";
 import { isInWorkspaces } from "@common/util/workspace-membership";
@@ -247,15 +248,15 @@ function navigate(evt: KeyboardEvent): void {
       configStore.setConfigValue("openDirectory", active.path);
     } else {
       // Select the active file (if there is one)
-      ipcRenderer
-        .invoke("documents-provider", {
+      changeDocuments(() =>
+        ipcRenderer.invoke("documents-provider", {
           command: "open-file",
           payload: {
             path: active.path,
             newTab: false,
           },
-        })
-        .catch((e) => reportError(e));
+        }),
+      ).catch((e) => reportError(e));
     }
     return; // Stop handling
   }

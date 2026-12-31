@@ -15,6 +15,7 @@
 
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import formatDate from "@common/util/format-date";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
@@ -166,16 +167,16 @@ function getPreviewElement(
   actions.classList.add("actions");
 
   const openFunc = function (): void {
-    ipcRenderer
-      .invoke("application", {
+    changeDocuments(() =>
+      ipcRenderer.invoke("application", {
         command: "force-open",
         payload: {
           linkContents,
           sourcePath,
           newTab: undefined, // let open-file command decide based on preferences
         } satisfies ForceOpenAPI,
-      })
-      .catch((err) => reportError(err));
+      }),
+    ).catch((err) => reportError(err));
   };
 
   const openButton = document.createElement("button");
@@ -189,16 +190,16 @@ function getPreviewElement(
   // to open the file in a new tab
   if (window.config.get("system.avoidNewTabs") === true) {
     const openFuncNewTab = function (): void {
-      ipcRenderer
-        .invoke("application", {
+      changeDocuments(() =>
+        ipcRenderer.invoke("application", {
           command: "force-open",
           payload: {
             linkContents,
             sourcePath,
             newTab: true,
           } satisfies ForceOpenAPI,
-        })
-        .catch((err) => reportError(err));
+        }),
+      ).catch((err) => reportError(err));
     };
 
     const openButtonNT = document.createElement("button");

@@ -18,7 +18,6 @@ import { homedir } from "node:os";
 import { editMenuItems } from "@common/commands/editing-menu-items";
 import { trans } from "@common/i18n-main";
 import { sendIPCMessage } from "@common/util/broadcast-ipc-message";
-import { DocumentType } from "@dts/common/documents";
 import { app, BrowserWindow, dialog, type MenuItemConstructorOptions, shell } from "electron";
 import path from "path";
 import { openPath } from "source/app/util/open-path";
@@ -39,7 +38,9 @@ import {
   formatMenu,
   ignoreRulesItem,
   insertMenu,
+  newFileItems,
   sendShortcut,
+  sendToMainWindow,
   statisticsItem,
 } from "./menu-editing";
 import openPandocQuickHelp from "./open-pandoc-quick-help";
@@ -114,6 +115,11 @@ export default function getMenu(
           id: "menu.recent_docs." + item,
           label: pathFromHome(item),
           click: function (_menuitem, _focusedWindow) {
+            const mainWindow = windows.getFirstMainWindow();
+            if (mainWindow !== undefined) {
+              sendIPCMessage(mainWindow.webContents, "open-recent-file", item);
+              return;
+            }
             documents
               .openFile(undefined, undefined, item, true)
               .catch(showFailure(trans("Could not open the recent file")));
@@ -134,44 +140,7 @@ export default function getMenu(
       submenu: [
         {
           label: trans("New file…"),
-          submenu: [
-            {
-              id: "menu.new_file",
-              label: "Markdown",
-              click: function (_menuitem, _focusedWindow) {
-                commands
-                  .run("file-new", { type: DocumentType.Markdown })
-                  .catch((e: Error) => logger.error(e.message, e));
-              },
-            },
-            {
-              id: "menu.new_tex_file",
-              label: "TeX",
-              click: function (_menuitem, _focusedWindow) {
-                commands
-                  .run("file-new", { type: DocumentType.LaTeX })
-                  .catch((e: Error) => logger.error(e.message, e));
-              },
-            },
-            {
-              id: "menu.new_yaml_file",
-              label: "YAML",
-              click: function (_menuitem, _focusedWindow) {
-                commands
-                  .run("file-new", { type: DocumentType.YAML })
-                  .catch((e: Error) => logger.error(e.message, e));
-              },
-            },
-            {
-              id: "menu.new_json_file",
-              label: "JSON",
-              click: function (_menuitem, _focusedWindow) {
-                commands
-                  .run("file-new", { type: DocumentType.JSON })
-                  .catch((e: Error) => logger.error(e.message, e));
-              },
-            },
-          ],
+          submenu: newFileItems(windows, commands, logger),
         },
         {
           id: "menu.new_dir",
@@ -186,19 +155,23 @@ export default function getMenu(
         {
           id: "menu.open",
           label: trans("Open file…"),
-          click: function (_menuitem, _focusedWindow) {
-            commands
-              .run("root-open-files", undefined)
-              .catch((e: Error) => logger.error(e.message, e));
+          click: () => {
+            sendToMainWindow(windows, "open-file", () => {
+              commands
+                .run("root-open-files", undefined)
+                .catch((e: Error) => logger.error(e.message, e));
+            });
           },
         },
         {
           id: "menu.open_workspace",
           label: trans("Open workspace…"),
-          click: function (_menuitem, _focusedWindow) {
-            commands
-              .run("root-open-workspaces", undefined)
-              .catch((e: Error) => logger.error(e.message, e));
+          click: () => {
+            sendToMainWindow(windows, "open-workspace", () => {
+              commands
+                .run("root-open-workspaces", undefined)
+                .catch((e: Error) => logger.error(e.message, e));
+            });
           },
         },
         recentDocsItem,

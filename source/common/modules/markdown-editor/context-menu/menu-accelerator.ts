@@ -31,6 +31,8 @@ import {
 } from "@common/commands/editing-menu-items";
 import { trans } from "@common/i18n-renderer";
 import { type AnyMenuItem } from "@common/modules/window-register/application-menu-helper";
+import { clickMenuItem } from "@common/util/change-documents";
+import { reportError } from "@common/util/error-reporting";
 import { cmShortcutToElectron } from "source/common/util/shortcuts";
 import { runEditorCommand } from "../commands/editor-commands";
 import { type EditorShortcutName, getCustomShortcut } from "../keymaps/shortcuts";
@@ -103,7 +105,7 @@ export function roleItem(view: EditorView, item: EditMenuItem): AnyMenuItem {
     type: "normal",
     action() {
       view.focus();
-      window.ipc.send("menu-provider", { command: "click-menu-item", payload: item.id });
+      clickMenuItem(item.id).catch((error) => reportError(error));
     },
   };
 }

@@ -15,6 +15,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { followQuickTexProblem, quickTexProblemMessage } from "@common/util/quicktex-problem";
 import showToast from "@common/util/show-toast";
@@ -42,9 +43,9 @@ function showProblem(problem: QuickTexProblem): void {
   showToast(quickTexProblemMessage(problem), "error", 12000, {
     label: trans("Open Preferences"),
     onAction: () => {
-      window.ipc
-        .invoke("application", { command: "open-preferences", payload: target })
-        .catch((err) => reportError("Could not open the Preferences window", err));
+      changeDocuments(() =>
+        window.ipc.invoke("application", { command: "open-preferences", payload: target }),
+      ).catch((err) => reportError("Could not open the Preferences window", err));
     },
   });
 }

@@ -148,6 +148,7 @@
 <script setup lang="ts">
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
 import { sendPlaces } from "@common/modules/markdown-editor/util/place-sender";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { hasImageExt, hasPDFExt, isTextFile } from "@common/util/file-extention-checks";
 import { type LeafNodeJSON, type OpenDocument } from "@dts/common/documents";
@@ -244,8 +245,8 @@ function handleDrop(
     // Now actually perform the act
     sendPlaces();
     if (where === "editor") {
-      ipcRenderer
-        .invoke("documents-provider", {
+      changeDocuments(async () => {
+        await ipcRenderer.invoke("documents-provider", {
           command: "move-file",
           payload: {
             originWindow,
@@ -254,16 +255,14 @@ function handleDrop(
             targetLeaf: props.leafId,
             path: filePath.join(DELIM),
           },
-        })
-        .then(() => {
-          documentTreeStore.focusPane(props.leafId);
-        })
-        .catch((err) => reportError(err));
+        });
+        documentTreeStore.focusPane(props.leafId);
+      }).catch((err) => reportError(err));
     } else {
       const dir = ["left", "right"].includes(where) ? "horizontal" : "vertical";
       const ins = ["top", "left"].includes(where) ? "before" : "after";
-      ipcRenderer
-        .invoke("documents-provider", {
+      changeDocuments(async () => {
+        const leafId = await ipcRenderer.invoke("documents-provider", {
           command: "split-leaf",
           payload: {
             originWindow: props.windowId,
@@ -274,13 +273,11 @@ function handleDrop(
             fromWindow: originWindow,
             fromLeaf: originLeaf,
           },
-        })
-        .then((leafId) => {
-          if (leafId !== undefined) {
-            documentTreeStore.focusPane(leafId);
-          }
-        })
-        .catch((err) => reportError(err));
+        });
+        if (leafId !== undefined) {
+          documentTreeStore.focusPane(leafId);
+        }
+      }).catch((err) => reportError(err));
     }
   }
 }

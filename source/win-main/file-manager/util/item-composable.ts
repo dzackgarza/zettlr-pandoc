@@ -15,6 +15,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import generateFilename from "@common/util/generate-filename";
 import { hasImageExt, hasPDFExt } from "source/common/util/file-extention-checks";
@@ -30,6 +31,7 @@ import { computed, nextTick, onMounted, type Ref, ref, watch } from "vue";
 import { displayDirContext } from "./dir-item-context";
 import { displayFileContext } from "./file-item-context";
 import {
+  closeNameField,
   type FileManagerSurface,
   type NameField,
   type NameFieldKind,
@@ -52,12 +54,12 @@ export function closeRoots(paths: string[]): void {
     return;
   }
 
-  ipcRenderer
-    .invoke("application", {
+  changeDocuments(() =>
+    ipcRenderer.invoke("application", {
       command: "root-close",
       payload: roots,
-    })
-    .catch((err) => reportError(err));
+    }),
+  ).catch((err) => reportError(err));
 }
 
 /**
@@ -110,7 +112,7 @@ export function useItemComposable(
 
   function closeField(kind: NameFieldKind): void {
     if (field.value?.kind === kind) {
-      fields.delete(obj.value.path);
+      closeNameField(surface, obj.value.path);
     }
   }
 
@@ -169,6 +171,9 @@ export function useItemComposable(
         if (input === null || field.value !== current) {
           return;
         }
+        if (current.selectOnFocus) {
+          current.keyboardFrom = document.activeElement ?? undefined;
+        }
         input.focus();
         if (current.selectOnFocus) {
           current.selectOnFocus = false;
@@ -219,8 +224,8 @@ export function useItemComposable(
 
     if (["file", "code"].includes(type)) {
       // Request the clicked file
-      ipcRenderer
-        .invoke("documents-provider", {
+      changeDocuments(() =>
+        ipcRenderer.invoke("documents-provider", {
           command: "open-file",
           payload: {
             path: target.path,
@@ -228,7 +233,8 @@ export function useItemComposable(
             leafId: documentTreeStore.lastLeafId,
             newTab: middleClick || (alt && type === "file"), // Force a new tab in this case.
           },
-        })
+        }),
+      )
         .then(() => {
           configStore.setConfigValue("openDirectory", target.dir);
           // Finally, since it's a directory, uncollapse it.
@@ -244,12 +250,13 @@ export function useItemComposable(
         (hasImageExt(target.path) && files.images.openWith === "zettlr") ||
         (hasPDFExt(target.path) && files.pdf.openWith === "zettlr")
       ) {
-        ipcRenderer
-          .invoke("documents-provider", {
+        changeDocuments(() =>
+          ipcRenderer.invoke("documents-provider", {
             command: "open-file",
             // We leave leafId undefined
             payload: { path: target.path, windowId },
-          })
+          }),
+        )
           .then(() => {
             configStore.setConfigValue("openDirectory", target.dir);
             // Finally, since it's a directory, uncollapse it.
@@ -295,12 +302,12 @@ export function useItemComposable(
         } else if (clickedID === "menu.new_dir") {
           openNameField(surface, target, "createDir");
         } else if (clickedID === "menu.delete_dir") {
-          ipcRenderer
-            .invoke("application", {
+          changeDocuments(() =>
+            ipcRenderer.invoke("application", {
               command: "dir-delete",
               payload: { path: target.path },
-            })
-            .catch((err) => reportError(err));
+            }),
+          ).catch((err) => reportError(err));
         } else if (clickedID === "menu.close_workspace") {
           closeRoots([target.path]);
         } else if (clickedID === "menu.project_build") {
@@ -319,36 +326,36 @@ export function useItemComposable(
       displayFileContext(event, target, rootElement.value, (clickedID) => {
         if (clickedID === "new-tab") {
           // Request the clicked file, explicitly in a new tab
-          ipcRenderer
-            .invoke("documents-provider", {
+          changeDocuments(() =>
+            ipcRenderer.invoke("documents-provider", {
               command: "open-file",
               payload: {
                 path: target.path,
                 windowId,
                 newTab: true,
               },
-            })
-            .catch((e) => reportError(e));
+            }),
+          ).catch((e) => reportError(e));
         } else if (clickedID === "menu.rename_file") {
           openNameField(surface, target, "rename");
         } else if (clickedID === "menu.duplicate_file") {
-          ipcRenderer
-            .invoke("application", {
+          changeDocuments(() =>
+            ipcRenderer.invoke("application", {
               command: "file-duplicate",
               payload: {
                 path: target.path,
                 windowId,
                 leafId: documentTreeStore.lastLeafId,
               },
-            })
-            .catch((err) => reportError(err));
+            }),
+          ).catch((err) => reportError(err));
         } else if (clickedID === "menu.delete_file") {
-          ipcRenderer
-            .invoke("application", {
+          changeDocuments(() =>
+            ipcRenderer.invoke("application", {
               command: "file-delete",
               payload: { path: target.path },
-            })
-            .catch((err) => reportError(err));
+            }),
+          ).catch((err) => reportError(err));
         } else if (clickedID === "properties") {
           showPopover.value = obj.value.path === target.path;
         } else if (clickedID === "menu.close_file") {
@@ -426,17 +433,18 @@ export function useItemComposable(
     const command = obj.value.type === "directory" ? "dir-rename" : "file-rename";
     const path = obj.value.path;
 
-    ipcRenderer
-      .invoke("application", {
-        command,
-        payload: { path, name: newName },
-      })
-      .catch((e) => reportError(e))
-      .finally(() => {
+    changeDocuments(async () => {
+      try {
+        await ipcRenderer.invoke("application", {
+          command,
+          payload: { path, name: newName },
+        });
+      } finally {
         if (fields.get(path)?.kind === "rename") {
-          fields.delete(path);
+          closeNameField(surface, path);
         }
-      });
+      }
+    }).catch((e) => reportError(e));
   }
 
   // Enter in the name field of a new file or folder makes the object with
@@ -447,12 +455,12 @@ export function useItemComposable(
     if (operation === undefined || newName.trim() === "") {
       return;
     }
-    ipcRenderer
-      .invoke("application", {
+    changeDocuments(() =>
+      ipcRenderer.invoke("application", {
         command: operation === "createFile" ? "file-new" : "dir-new",
         payload: { path: obj.value.path, name: newName.trim() },
-      })
-      .catch((e) => reportError(e));
+      }),
+    ).catch((e) => reportError(e));
   }
 
   return {

@@ -22,6 +22,7 @@ import {
   getDefaultKeybinding,
   normalizeShortcut,
 } from "@common/util/shortcuts";
+import type { ShortcutName } from "@dts/common/shortcut-names";
 
 export const ANNOTATE_SELECTION_EVENT = "zettlr-annotate-selection";
 
@@ -57,6 +58,12 @@ export interface CommandRegistration<Id extends string = string> {
    * such item shows the key of the command (`commandAccelerator`).
    */
   menuItems?: readonly string[];
+  /**
+   * The name that runs this command in a main window (`onWindowShortcut`,
+   * `common/util/window-shortcuts.ts`): its menu item sends the name, and the
+   * window runs the name itself when the author presses the key.
+   */
+  shortcut?: ShortcutName;
   /**
    * The key is the key of the platform (copy, paste, undo): the author
    * cannot bind it, and the Preferences do not list it. A conflict with it
@@ -100,6 +107,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-k" },
     palette: false,
     menuItems: ["menu.insert_link"],
+    shortcut: "markdownLink",
   }),
   registerCommand({
     id: "md-insert-image",
@@ -110,6 +118,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-Alt-i", mac: "Mod-Shift-i" },
     palette: false,
     menuItems: ["menu.insert_image"],
+    shortcut: "markdownImage",
   }),
   registerCommand({
     id: "md-insert-footnote",
@@ -120,6 +129,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-Alt-f", mac: "Mod-Alt-r" },
     palette: false,
     menuItems: ["menu.insert_footnote"],
+    shortcut: "insertFootnote",
   }),
   registerCommand({
     id: "md-highlight",
@@ -148,6 +158,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-b" },
     palette: false,
     menuItems: ["menu.format_bold"],
+    shortcut: "markdownBold",
   }),
   registerCommand({
     id: "md-italic",
@@ -158,6 +169,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-i" },
     palette: false,
     menuItems: ["menu.format_italic"],
+    shortcut: "markdownItalic",
   }),
   registerCommand({
     id: "md-task-list",
@@ -168,6 +180,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-t" },
     palette: false,
     menuItems: ["menu.insert_task_list"],
+    shortcut: "markdownMakeTaskList",
   }),
   registerCommand({
     id: "md-comment",
@@ -178,6 +191,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-Shift-c" },
     palette: false,
     menuItems: ["menu.insert_comment"],
+    shortcut: "markdownComment",
   }),
   registerCommand({
     id: "annotate-selection",
@@ -258,6 +272,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-f" },
     palette: false,
     menuItems: ["menu.find_file"],
+    shortcut: "search",
   }),
   // The keys of VS Code's Replace. Ctrl-H deletes a character on macOS.
   registerCommand({
@@ -269,6 +284,7 @@ const registrations = [
     defaultKeybinding: { key: "Ctrl-h", mac: "Mod-Alt-f" },
     palette: false,
     menuItems: ["menu.replace_file"],
+    shortcut: "search-replace",
   }),
   // The keys of VS Code's Go Back and Go Forward. Alt-Arrow moves a table
   // row or column.
@@ -281,6 +297,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-Alt--", mac: "Ctrl--" },
     palette: false,
     menuItems: ["menu.previous_file"],
+    shortcut: "navigate-back",
   }),
   registerCommand({
     id: "nav-history-forward",
@@ -291,6 +308,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-Shift--", mac: "Ctrl-Shift--" },
     palette: false,
     menuItems: ["menu.next_file"],
+    shortcut: "navigate-forward",
   }),
   // The key of VS Code's Go to Definition.
   registerCommand({
@@ -302,6 +320,7 @@ const registrations = [
     defaultKeybinding: { key: "F12" },
     palette: false,
     menuItems: ["menu.follow_link"],
+    shortcut: "followLink",
   }),
   // The keys of VS Code's Next Problem and Previous Problem.
   registerCommand({
@@ -313,6 +332,7 @@ const registrations = [
     defaultKeybinding: { key: "F8" },
     palette: false,
     menuItems: ["menu.next_problem"],
+    shortcut: "nextProblem",
   }),
   registerCommand({
     id: "nav-previous-problem",
@@ -323,6 +343,7 @@ const registrations = [
     defaultKeybinding: { key: "Shift-F8" },
     palette: false,
     menuItems: ["menu.previous_problem"],
+    shortcut: "previousProblem",
   }),
   registerCommand({
     id: "folding-fold-at-cursor",
@@ -543,6 +564,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-Alt-c" },
     palette: false,
     menuItems: ["menu.copy_html"],
+    shortcut: "copy-as-html",
   }),
   registerCommand({
     id: "edit-paste-as-plain",
@@ -553,6 +575,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-Shift-v" },
     palette: false,
     menuItems: ["menu.paste_plain"],
+    shortcut: "paste-as-plain",
   }),
   registerCommand({
     id: "tr-zap-gremlins",
@@ -698,6 +721,7 @@ const registrations = [
     defaultKeybinding: { key: "Ctrl-Shift-Tab" },
     palette: false,
     menuItems: ["menu.tab_previous"],
+    shortcut: "previous-tab",
   }),
   registerCommand({
     id: "next-tab",
@@ -708,6 +732,7 @@ const registrations = [
     defaultKeybinding: { key: "Ctrl-Tab" },
     palette: false,
     menuItems: ["menu.tab_next"],
+    shortcut: "next-tab",
   }),
   registerCommand({
     id: "filter-files",
@@ -719,6 +744,7 @@ const registrations = [
     defaultKeybinding: { key: "Mod-Alt-p" },
     palette: false,
     menuItems: ["menu.filter_files"],
+    shortcut: "filter-files",
   }),
   ...windowCommands(),
 ] as const;
@@ -734,6 +760,7 @@ function windowCommands() {
     group: Group,
     defaultKeybinding: DefaultShortcut,
     menuItems: readonly string[],
+    shortcut?: ShortcutName,
   ) =>
     registerCommand({
       id,
@@ -744,6 +771,7 @@ function windowCommands() {
       defaultKeybinding,
       palette: false,
       menuItems,
+      shortcut,
     });
   const platformKey = <const Id extends string>(
     id: Id,
@@ -763,33 +791,81 @@ function windowCommands() {
       fixed: true,
     });
   return [
-    command("new-file", "New file", "File", { key: "Mod-n" }, ["menu.new_file"]),
-    command("open-file", "Open file…", "File", { key: "Mod-o" }, ["menu.open"]),
-    command("open-workspace", "Open workspace…", "File", { key: "Mod-Shift-o" }, [
-      "menu.open_workspace",
-    ]),
-    command("save-file", "Save", "File", { key: "Mod-s" }, ["menu.save"]),
-    command("export-file", "Export…", "File", { key: "Mod-e" }, ["menu.export"]),
+    command("new-file", "New file", "File", { key: "Mod-n" }, ["menu.new_file"], "new-file"),
+    command("open-file", "Open file…", "File", { key: "Mod-o" }, ["menu.open"], "open-file"),
+    command(
+      "open-workspace",
+      "Open workspace…",
+      "File",
+      { key: "Mod-Shift-o" },
+      ["menu.open_workspace"],
+      "open-workspace",
+    ),
+    command("save-file", "Save", "File", { key: "Mod-s" }, ["menu.save"], "save-file"),
+    command("export-file", "Export…", "File", { key: "Mod-e" }, ["menu.export"], "export"),
     command("open-preferences", "Preferences…", "File", { key: "Mod-," }, ["menu.preferences"]),
     command("open-assets-manager", "Assets manager", "File", { key: "Mod-Alt-," }, [
       "menu.assets_manager",
     ]),
-    command("rename-file", "Rename file…", "File", { key: "Mod-r" }, ["menu.rename_file"]),
+    command(
+      "rename-file",
+      "Rename file…",
+      "File",
+      { key: "Mod-r" },
+      ["menu.rename_file"],
+      "rename-file",
+    ),
     // Linux and Windows have no key: the file manager takes no key for a
     // removal.
-    command("delete-file", "Delete file", "File", { mac: "Mod-Backspace" }, ["menu.delete_file"]),
+    command(
+      "delete-file",
+      "Delete file",
+      "File",
+      { mac: "Mod-Backspace" },
+      ["menu.delete_file"],
+      "delete-file",
+    ),
     command("quit", "Quit", "File", { key: "Mod-q" }, ["menu-quit"]),
-    command("find-in-workspace", "Find in workspace", "Search", { key: "Mod-Shift-f" }, [
-      "menu.find_dir",
-    ]),
-    command("generate-id", "Generate new ID", "Editing", { key: "Mod-l" }, ["menu.generate_id"]),
-    command("copy-id", "Copy ID of the file", "Editing", { key: "Mod-Shift-l" }, ["menu.copy_id"]),
-    command("open-command-launcher", "Command launcher…", "View", { key: "Mod-p" }, [
-      "menu.command_launcher",
-    ]),
-    command("open-file-launcher", "Go to file…", "View", { key: "Mod-Shift-p" }, [
-      "menu.file_launcher",
-    ]),
+    command(
+      "find-in-workspace",
+      "Find in workspace",
+      "Search",
+      { key: "Mod-Shift-f" },
+      ["menu.find_dir"],
+      "global-search",
+    ),
+    command(
+      "generate-id",
+      "Generate new ID",
+      "Editing",
+      { key: "Mod-l" },
+      ["menu.generate_id"],
+      "insert-id",
+    ),
+    command(
+      "copy-id",
+      "Copy ID of the file",
+      "Editing",
+      { key: "Mod-Shift-l" },
+      ["menu.copy_id"],
+      "copy-current-id",
+    ),
+    command(
+      "open-command-launcher",
+      "Command launcher…",
+      "View",
+      { key: "Mod-p" },
+      ["menu.command_launcher"],
+      "open-command-launcher",
+    ),
+    command(
+      "open-file-launcher",
+      "Go to file…",
+      "View",
+      { key: "Mod-Shift-p" },
+      ["menu.file_launcher"],
+      "open-file-launcher",
+    ),
     // Mod-Alt-l is Format document.
     command("toggle-theme", "Toggle dark mode", "View", { key: "Mod-Alt-d" }, [
       "menu.toggle_theme",
@@ -798,23 +874,55 @@ function windowCommands() {
       "menu.toggle_file_meta",
     ]),
     // The keys of VS Code, whose split downwards is a chord.
-    command("split-right", "Split right", "View", { key: "Mod-\\" }, ["menu.split_right"]),
-    command("split-down", "Split down", "View", {}, ["menu.split_down"]),
-    command("toggle-distraction-free", "Distraction-free mode", "View", { key: "Mod-j" }, [
-      "menu.toggle_distraction_free",
-    ]),
-    command("toggle-typewriter-mode", "Typewriter mode", "View", { key: "Mod-Alt-t" }, [
-      "menu.toggle_typewriter_mode",
-    ]),
-    command("toggle-navigation-sidebar", "Toggle the sidebar", "View", { key: "Mod-!" }, [
-      "menu.toggle_navigation_sidebar",
-    ]),
-    command("show-problems", "Show problems", "View", { key: "Mod-Shift-m" }, [
-      "menu.problems_reveal",
-    ]),
-    command("toggle-annotation-panel", "Toggle annotations", "View", { key: "Mod-Shift-0" }, [
-      "menu.toggle_annotation_panel",
-    ]),
+    command(
+      "split-right",
+      "Split right",
+      "View",
+      { key: "Mod-\\" },
+      ["menu.split_right"],
+      "split-right",
+    ),
+    command("split-down", "Split down", "View", {}, ["menu.split_down"], "split-down"),
+    command(
+      "toggle-distraction-free",
+      "Distraction-free mode",
+      "View",
+      { key: "Mod-j" },
+      ["menu.toggle_distraction_free"],
+      "toggle-distraction-free",
+    ),
+    command(
+      "toggle-typewriter-mode",
+      "Typewriter mode",
+      "View",
+      { key: "Mod-Alt-t" },
+      ["menu.toggle_typewriter_mode"],
+      "toggle-typewriter-mode",
+    ),
+    command(
+      "toggle-navigation-sidebar",
+      "Toggle the sidebar",
+      "View",
+      { key: "Mod-!" },
+      ["menu.toggle_navigation_sidebar"],
+      "toggle-navigation-sidebar",
+    ),
+    command(
+      "show-problems",
+      "Show problems",
+      "View",
+      { key: "Mod-Shift-m" },
+      ["menu.problems_reveal"],
+      "problems-reveal",
+    ),
+    command(
+      "toggle-annotation-panel",
+      "Toggle annotations",
+      "View",
+      { key: "Mod-Shift-0" },
+      ["menu.toggle_annotation_panel"],
+      "toggle-annotation-panel",
+    ),
     command("reset-zoom", "Reset zoom", "View", { key: "Mod-0" }, ["menu.reset_zoom"]),
     command("zoom-in", "Zoom in", "View", { key: "Mod-+" }, ["menu.zoom_in"]),
     command("zoom-out", "Zoom out", "View", { key: "Mod--" }, ["menu.zoom_out"]),
@@ -836,10 +944,22 @@ function windowCommands() {
     command("close-window", "Close the window", "Window", { key: "Mod-Shift-w" }, [
       "menu.win_close",
     ]),
-    command("close-tab", "Close the tab", "Window", { key: "Mod-w" }, ["menu.tab_close"]),
-    command("reopen-closed-tab", "Reopen the closed tab", "Window", { key: "Mod-Shift-t" }, [
-      "menu.tab_reopen_closed",
-    ]),
+    command(
+      "close-tab",
+      "Close the tab",
+      "Window",
+      { key: "Mod-w" },
+      ["menu.tab_close"],
+      "close-window",
+    ),
+    command(
+      "reopen-closed-tab",
+      "Reopen the closed tab",
+      "Window",
+      { key: "Mod-Shift-t" },
+      ["menu.tab_reopen_closed"],
+      "reopen-closed-tab",
+    ),
     command("new-window", "New window", "Window", { key: "Mod-Shift-n" }, ["menu.new_window"]),
     command("open-docs", "Documentation", "Help", { key: "F1" }, ["menu.docs"]),
     platformKey("undo", "Undo", { key: "Mod-z" }, ["menu.undo"]),

@@ -102,6 +102,8 @@ import { getConfiguredShortcut } from "@common/commands/command-registry";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { explodeShortcut } from "@common/util/shortcuts";
+import { holdKeys } from "@common/util/type-ahead";
+import { onWindowShortcut } from "@common/util/window-shortcuts";
 import ShortcutDisplay from "@common/vue/ShortcutDisplay.vue";
 import { useConfigStore, useWindowStateStore } from "source/pinia";
 import { useWorkspaceStore } from "source/pinia/workspace-store";
@@ -109,8 +111,6 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import FileList from "./FileList.vue";
 import FileTree from "./FileTree.vue";
 import { requestNewDirectory } from "./util/new-directory-request";
-
-const ipcRenderer = window.ipc;
 
 const props = defineProps<{ windowId: string }>();
 const emit =
@@ -209,7 +209,7 @@ watch(fileManagerMode, () => {
 let stopShortcutListener: (() => void) | undefined;
 
 onMounted(() => {
-  stopShortcutListener = ipcRenderer.on("shortcut", (event, message) => {
+  stopShortcutListener = onWindowShortcut((message) => {
     if (message === "new-dir" && selectedDirectory.value !== null) {
       requestNewDirectory(selectedDirectory.value);
     } else if (message === "filter-files") {
@@ -217,11 +217,10 @@ onMounted(() => {
       // Focus the filter on the next tick. Why? Because it might be that
       // the file manager is hidden, or the global search is visible. In both
       // cases we need to wait for the app to display the file manager.
-      nextTick()
-        .then(() => {
-          fileFilterInput.value?.focus();
-        })
-        .catch((err) => reportError(err));
+      holdKeys(async () => {
+        await nextTick();
+        fileFilterInput.value?.focus();
+      }).catch((err) => reportError(err));
     }
   });
 });

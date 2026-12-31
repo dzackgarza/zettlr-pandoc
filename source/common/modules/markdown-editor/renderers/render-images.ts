@@ -1,6 +1,7 @@
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri, isDataUrl } from "@common/util/image-source-uri";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
@@ -183,9 +184,12 @@ class ImageWidget extends WidgetType {
         const unencoded = decodeURIComponent(url).substring(12);
         const leadingSlash = unencoded.startsWith("/") && process.platform === "win32";
         const realPath = leadingSlash ? unencoded.substring(1) : unencoded;
-        ipcRenderer
-          .invoke("documents-provider", { command: "open-file", payload: { path: realPath } })
-          .catch((e) => reportError(e));
+        changeDocuments(() =>
+          ipcRenderer.invoke("documents-provider", {
+            command: "open-file",
+            payload: { path: realPath },
+          }),
+        ).catch((e) => reportError(e));
       } else {
         window.location.assign(url);
       }

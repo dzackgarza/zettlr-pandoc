@@ -84,6 +84,30 @@ describe("The keys of a list of completions in a table", function () {
     assert.equal(view.state.selection.main.head, DOC.indexOf("x |"));
   });
 
+  it("leaves the text when the next letter made the list anew", async function () {
+    const again = wordSource((ctx) => {
+      const found = words(ctx);
+      return found === null || found instanceof Promise
+        ? found
+        : {
+            ...found,
+            update: (current) => ({
+              ...current,
+              options: [withCompletionSource({ label: "groupoid" }, "Pandoc")],
+            }),
+          };
+    });
+    await open(IN_CELL, again);
+    view.dispatch({
+      changes: { from: IN_CELL, insert: "o" },
+      selection: { anchor: IN_CELL + 1 },
+      userEvent: "input.type",
+    });
+    const typed = text();
+    assert.ok(press("Tab"));
+    assert.equal(text(), typed);
+  });
+
   it("accepts the completion that the author moved to", async function () {
     await open(IN_CELL);
     press("ArrowDown");

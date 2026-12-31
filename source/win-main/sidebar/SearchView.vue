@@ -350,6 +350,7 @@ import { trans } from "@common/i18n-renderer";
 import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { showUnsavedDocuments } from "@common/util/save-refusal-action";
+import { holdKeys } from "@common/util/type-ahead";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
 import type { UnsavedTexts } from "@dts/common/documents";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
@@ -870,13 +871,12 @@ function reportFailure(operation: "search" | "replace", err: unknown): void {
  * focus it in the same breath, so the input may not be in the document yet.
  */
 function focusQueryInput(): void {
-  nextTick()
-    .then(() => {
-      queryInput.value?.focus();
-    })
-    .catch((err) => {
-      reportError("[SearchView] Could not focus the query", err);
-    });
+  holdKeys(async () => {
+    await nextTick();
+    queryInput.value?.focus();
+  }).catch((err) => {
+    reportError("[SearchView] Could not focus the query", err);
+  });
 }
 
 /** The launcher's "Search all files" arrives here with its terms. */

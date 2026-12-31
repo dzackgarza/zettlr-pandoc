@@ -12,6 +12,31 @@
 - **No two commands share a key.** `getCommandConflicts` compares keys in
   the normal form of CodeMirror (`Mod-C` and `Mod-Shift-c` are one key)
   across the scopes.
+- **The window runs the command of a key at the key.** The main window gets a
+  key before the application menu does, so it runs the command itself
+  (`listenForWindowKeys`, `win-main/util/window-keys.ts`), as Visual Studio
+  Code does, whose menu only shows the keys (`registerAccelerator: false`). A
+  command whose menu item sends a name to the window has that name in the
+  registry (`shortcut`), and each listener takes the name from
+  `onWindowShortcut` (`common/util/window-shortcuts.ts`), whether a key, a menu
+  item or a gesture sent it. A key that went through the menu would come back
+  from the main process while the next letters are already in the old document
+  (#297). Other windows keep the keys of the menu. Proof:
+  `test/menu-file-navigation.spec.ts`.
+- **From the key on, no letter reaches the place that the author left.** A
+  change that gives the keyboard to another document, field or dialog runs in
+  `holdKeys` (`common/util/type-ahead.ts`): the keys pressed until it ended go,
+  in their order, to the place that then has the keyboard, as in the typeahead
+  of Vim. A request to the main process that can make another document the
+  active one goes through `changeDocuments`
+  (`common/util/change-documents.ts`), which also waits for the messages that
+  the main process sent before its answer and for a window that the request
+  opened. What must come before the first
+  letter (the focus of a pane, a jump to a line) belongs inside the change. A
+  new panel or dialog that takes the keyboard after an answer or a timer does
+  the same, with `keyboardIn` for the field that takes it. The author ends a
+  wait for a field or an answer with Escape or a press of the mouse. Proof:
+  `e2e/typed-letters-after-switch.spec.ts`.
 - **One action, one handler, from each entry point.**
   - The Insert, Format and Edit items of the context menus of the editor
     and of a table cell are the items of the application menu

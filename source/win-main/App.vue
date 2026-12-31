@@ -192,6 +192,7 @@
 
 import { EditorView } from "@codemirror/view";
 import type { CommandId } from "@common/commands/command-registry";
+import { NEW_FILE_TYPES, type NewFileShortcutName } from "@common/commands/new-file-types";
 import { trans } from "@common/i18n-renderer";
 import { languageClient } from "@common/modules/language-client";
 import type {
@@ -202,6 +203,7 @@ import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plu
 import { windowEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import { navigatePaneHistory } from "@common/modules/markdown-editor/util/reference-navigation";
 import { workspaceService } from "@common/modules/workspace-service";
+import { changeDocuments } from "@common/util/change-documents";
 import { compareWithDiskAction, loadFromDiskAction } from "@common/util/disk-version-actions";
 import { reportError } from "@common/util/error-reporting";
 import generateId from "@common/util/generate-id";
@@ -216,6 +218,8 @@ import {
   showSaveRefusal,
 } from "@common/util/save-refusal-action";
 import showToast from "@common/util/show-toast";
+import { holdKeys } from "@common/util/type-ahead";
+import { onWindowShortcut } from "@common/util/window-shortcuts";
 import WorkspaceEditProposals from "@common/vue/WorkspaceEditProposals.vue";
 import WindowChrome from "@common/vue/window/WindowChrome.vue";
 import {
@@ -250,7 +254,7 @@ import {
   useWorkspaceStore,
 } from "source/pinia";
 import type { PaneSetting } from "source/pinia/window-state-store";
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import chimeFile from "./assets/chime.mp3";
 import alarmFile from "./assets/digital_alarm.mp3";
 // Import the sound effects for the pomodoro timer
@@ -293,6 +297,7 @@ import { EDITOR_FILLS_ITS_PANE, type EditorSlide, paneSlide } from "./util/pane-
 import { showQuickTexProblem } from "./util/quicktex-problem-toast";
 import { REFUSED_ACTION_TEXT } from "./util/refused-action-text";
 import { surfaceDocumentLoadFailure } from "./util/surface-document-load-error";
+import { listenForWindowKeys } from "./util/window-keys";
 
 const ipcRenderer = window.ipc;
 
@@ -410,7 +415,7 @@ function setLanguageToolLanguage(language: string): void {
 }
 
 async function openUpdater(): Promise<void> {
-  await ipcRenderer.invoke("application", { command: "open-update-window" });
+  await changeDocuments(() => ipcRenderer.invoke("application", { command: "open-update-window" }));
 }
 
 /** The surface CommandLauncher.vue exposes to its template ref. */
@@ -478,10 +483,7 @@ async function runExport(request: ExportRequest): Promise<void> {
  * @param   {string}  path  The document's path
  */
 async function openWorkspaceFile(path: string): Promise<void> {
-  await ipcRenderer.invoke("documents-provider", {
-    command: "open-file",
-    payload: { path, windowId, leafId: lastLeafId.value, newTab: false },
-  });
+  await openDocument(path, false);
 }
 
 // Create-reference-label dialog (issue #1 Phase 6): the relayed request
@@ -501,25 +503,25 @@ const createLabelSeparator = ref<":" | "-">(":");
  * @param   {CreateReferenceLabelDialogPrompt}  prompt  The relayed request
  */
 function openCreateReferenceLabel(prompt: CreateReferenceLabelDialogPrompt): void {
-  Promise.all([
-    runRecoverably(
-      async () => await languageClient.referenceDefinitions(),
-      trans("Loading workspace references"),
-    ),
-    ipcRenderer.invoke("application", {
-      command: "get-cross-reference-system",
-      payload: prompt.documentPath,
-    }),
-  ])
-    .then(([outcome, system]) => {
-      if (outcome.status === "failed") {
-        return; // The boundary surfaced the closable toast; nothing to open.
-      }
-      createLabelExistingKeys.value = outcome.value.map(({ definition }) => definition.key);
-      createLabelSeparator.value = referenceLabelSeparator(prompt.family, system);
-      createLabelPrompt.value = prompt;
-    })
-    .catch((err) => reportError("Could not open the create-reference-label dialog", err));
+  // The dialog takes the keyboard when it is there.
+  holdKeys(async () => {
+    const [outcome, system] = await Promise.all([
+      runRecoverably(
+        async () => await languageClient.referenceDefinitions(),
+        trans("Loading workspace references"),
+      ),
+      ipcRenderer.invoke("application", {
+        command: "get-cross-reference-system",
+        payload: prompt.documentPath,
+      }),
+    ]);
+    if (outcome.status === "failed") {
+      return; // The boundary surfaced the closable toast; nothing to open.
+    }
+    createLabelExistingKeys.value = outcome.value.map(({ definition }) => definition.key);
+    createLabelSeparator.value = referenceLabelSeparator(prompt.family, system);
+    createLabelPrompt.value = prompt;
+  }).catch((err) => reportError("Could not open the create-reference-label dialog", err));
 }
 
 /**
@@ -594,8 +596,8 @@ async function handleCreateReferenceLabel(intent: CreateReferenceLabelIntent): P
  * @param   {ReferenceJumpIntent}  intent  The chosen jump intent
  */
 function handleReferenceJump(intent: ReferenceJumpIntent): void {
-  ipcRenderer
-    .invoke("documents-provider", {
+  changeDocuments(() =>
+    ipcRenderer.invoke("documents-provider", {
       command: "open-file",
       payload: {
         path: intent.documentPath,
@@ -604,8 +606,8 @@ function handleReferenceJump(intent: ReferenceJumpIntent): void {
         newTab: false,
         targetRange: intent.range,
       },
-    })
-    .catch((err) => reportError(err));
+    }),
+  ).catch((err) => reportError(err));
 }
 
 /**
@@ -628,8 +630,8 @@ function openRange(target: { path: string; from: number; to: number }): void {
       range: { from: target.from, to: target.to },
     };
   }
-  ipcRenderer
-    .invoke("documents-provider", {
+  changeDocuments(() =>
+    ipcRenderer.invoke("documents-provider", {
       command: "open-file",
       payload: {
         path: target.path,
@@ -638,13 +640,13 @@ function openRange(target: { path: string; from: number; to: number }): void {
         newTab: false,
         targetRange: { from: target.from, to: target.to },
       },
-    })
-    .catch((err) => {
-      if (documentTreeStore.pendingRangeNavigation?.filePath === target.path) {
-        documentTreeStore.pendingRangeNavigation = undefined;
-      }
-      reportError(err);
-    });
+    }),
+  ).catch((err) => {
+    if (documentTreeStore.pendingRangeNavigation?.filePath === target.path) {
+      documentTreeStore.pendingRangeNavigation = undefined;
+    }
+    reportError(err);
+  });
 }
 
 const pomodoro = ref<PomodoroConfig>({
@@ -1021,11 +1023,12 @@ onMounted(() => {
     showToast(message, "error", 12000, {
       label: text.label(),
       onAction: () => {
-        ipcRenderer
-          .invoke("documents-provider", {
+        changeDocuments(() =>
+          ipcRenderer.invoke("documents-provider", {
             command: "close-without-review",
             payload: { documentId: refused.documentId },
-          })
+          }),
+        )
           .then((repeated: boolean) => {
             if (!repeated) {
               showToast(text.notWaiting(name), "info", 12000);
@@ -1192,10 +1195,27 @@ onMounted(() => {
   // main process sends the same names from the application menu; names other
   // components own (save-file, search, …) have no entry here.
   const shortcutHandlers: Partial<Record<ShortcutName, () => void>> = {
+    "new-file": () => newFile("new-file"),
+    "new-tex-file": () => newFile("new-tex-file"),
+    "new-yaml-file": () => newFile("new-yaml-file"),
+    "new-json-file": () => newFile("new-json-file"),
+    "open-file": () => {
+      changeDocuments(() =>
+        ipcRenderer.invoke("application", { command: "root-open-files" }),
+      ).catch((err) => reportError(err));
+    },
+    "open-workspace": () => {
+      changeDocuments(() =>
+        ipcRenderer.invoke("application", { command: "root-open-workspaces" }),
+      ).catch((err) => reportError(err));
+    },
     "reopen-closed-tab": () => {
-      ipcRenderer
-        .invoke("documents-provider", { command: "reopen-closed-tab", payload: { windowId } })
-        .catch((error) => reportError(error));
+      changeDocuments(() =>
+        ipcRenderer.invoke("documents-provider", {
+          command: "reopen-closed-tab",
+          payload: { windowId },
+        }),
+      ).catch((error) => reportError(error));
     },
     "toggle-annotation-panel": () => {
       windowStateStore.setPaneVisible("window.sidebarVisible", !sidebarVisible.value);
@@ -1246,15 +1266,13 @@ onMounted(() => {
     },
     print: () => {
       if (activeFile.value !== undefined) {
-        ipcRenderer
-          .invoke("application", {
+        const { path } = activeFile.value;
+        changeDocuments(() =>
+          ipcRenderer.invoke("application", {
             command: "print",
-            payload: {
-              filePath: activeFile.value.path,
-              edits: windowEdits(activeFile.value.path),
-            },
-          })
-          .catch((err) => reportError(err));
+            payload: { filePath: path, edits: windowEdits(path) },
+          }),
+        ).catch((err) => reportError(err));
       }
     },
     "navigate-back": () => {
@@ -1278,12 +1296,18 @@ onMounted(() => {
     "open-terminal-here": openTerminalHere,
   };
 
-  ipcRenderer.on("shortcut", (event, shortcut) => {
+  listenForWindowKeys(() => configStore.config.shortcuts);
+
+  onWindowShortcut((shortcut) => {
     if (isEditorCommandName(shortcut)) {
       runEditorCommand(shortcut);
       return;
     }
     shortcutHandlers[shortcut]?.();
+  });
+
+  ipcRenderer.on("open-recent-file", (event, path) => {
+    openDocument(path, true).catch((err) => reportError(err));
   });
 
   ipcRenderer.on("insert-table", (event, size) => {
@@ -1326,8 +1350,8 @@ function navigateToWorkspaceCollaboration(target: {
   if (target.annotationId !== undefined) {
     collaborationStore.selectAnnotation(target.annotationId);
   }
-  ipcRenderer
-    .invoke("documents-provider", {
+  changeDocuments(() =>
+    ipcRenderer.invoke("documents-provider", {
       command: "open-file",
       payload: {
         path: target.documentPath,
@@ -1336,8 +1360,8 @@ function navigateToWorkspaceCollaboration(target: {
         newTab: false,
         targetRange: target.range,
       },
-    })
-    .catch((err) => reportError("[Annotations] Could not navigate to collaboration target", err));
+    }),
+  ).catch((err) => reportError("[Annotations] Could not navigate to collaboration target", err));
 }
 
 function genericJtl(lineNumber: number): void {
@@ -1367,45 +1391,41 @@ function jtl(filePath: string, lineNumber: number, newTab: boolean): void {
     return;
   }
 
-  const WAIT_TIME = 100; // How long to wait before re-executing the jtl()
+  // The file opens in the pane that has it, or in the pane that the author used
+  // last. Its editor keeps the line until it has its text.
+  const containingLeaf = documentTreeStore.paneData.find((pane: LeafNodeJSON) =>
+    pane.openFiles.some((doc) => doc.path === filePath),
+  );
+  holdKeys(async () => {
+    await openDocument(filePath, containingLeaf === undefined && newTab, containingLeaf?.id);
+    editorCommands.value.data = { filePath, lineNumber };
+    editorCommands.value.jumpToLine = !editorCommands.value.jumpToLine;
+    await nextTick();
+  }).catch((err) => reportError(err));
+}
 
-  // Next, let's see if the file is at least open somewhere
-  const containingLeaf = documentTreeStore.paneData.find((pane: LeafNodeJSON) => {
-    return pane.openFiles.find((doc) => doc.path === filePath) !== undefined;
-  });
-  if (containingLeaf !== undefined) {
-    // Let's first make it the active file and then execute the command
-    ipcRenderer
-      .invoke("documents-provider", {
-        command: "open-file",
-        payload: { path: filePath, windowId, leafId: containingLeaf.id },
-      })
-      .then(() => {
-        // Re-execute the jtl command
-        setTimeout(() => jtl(filePath, lineNumber, newTab), WAIT_TIME);
-      })
-      .catch((e) => reportError(e));
-    return;
-  }
-
-  // If we're here, the file was not open, so we have to do that first. At
-  // least this both makes it an open file AND an active file somewhere in
-  // the window.
-  ipcRenderer
-    .invoke("documents-provider", {
+/** Opens a document in a pane, and in the one that the author used last without a pane. */
+async function openDocument(
+  path: string,
+  newTab: boolean,
+  leafId = lastLeafId.value,
+): Promise<void> {
+  await changeDocuments(() =>
+    ipcRenderer.invoke("documents-provider", {
       command: "open-file",
-      payload: {
-        path: filePath,
-        windowId,
-        leafId: lastLeafId.value,
-        newTab,
-      },
-    })
-    .then(() => {
-      // Re-execute the jtl command
-      setTimeout(() => jtl(filePath, lineNumber, newTab), WAIT_TIME);
-    })
-    .catch((e) => reportError(e));
+      payload: { path, windowId, leafId, newTab },
+    }),
+  );
+}
+
+/** Asks for a new document, of the type of the item of File → New file…. */
+function newFile(shortcut: NewFileShortcutName): void {
+  changeDocuments(() =>
+    ipcRenderer.invoke("application", {
+      command: "file-new",
+      payload: { type: NEW_FILE_TYPES[shortcut], windowId, leafId: lastLeafId.value },
+    }),
+  ).catch((err) => reportError(err));
 }
 
 /**

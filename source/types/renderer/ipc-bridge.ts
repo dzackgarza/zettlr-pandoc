@@ -144,6 +144,10 @@ export interface IpcInvoke {
 export interface IpcBroadcastContracts {
   shortcut: ShortcutBroadcast;
   "insert-table": InsertTableBroadcast;
+  /** The window opens this file of File → Recent files. */
+  "open-recent-file": [filePath: string];
+  /** The answer to an `echo` message of the window (`mainProcessEcho`). */
+  echo: [token: number];
   "window-controls": [message: WindowControlsBroadcast];
   "jump-to-line": [target: JumpToLineBroadcast];
   "preferences-navigate": [target: PreferenceNavigationTarget];
@@ -193,6 +197,8 @@ export interface IpcSendContracts {
   "lrt-provider": [message: LRTIPCSyncMessage];
   onboarding: [message: OnboardingIPCCloseMessage];
   "paste-image-ready": [result: PasteModalResult];
+  /** Asks for the same token on the channel `echo` (`mainProcessEcho`). */
+  echo: [token: number];
   /** Asks for a port to the workspace service; the answer has the same nonce. */
   "workspace-service-port": [nonce: string];
 }

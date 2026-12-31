@@ -17,6 +17,7 @@
  */
 
 import type { Extension } from "@codemirror/state";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { type CodeMirror, type ExParams, Vim, vim } from "@replit/codemirror-vim";
 import { configField } from "../util/configuration";
@@ -68,8 +69,8 @@ async function quit(document: EditorDocument): Promise<void> {
   }
 
   // Request closing of the editor with main
-  await ipcRenderer
-    .invoke("documents-provider", {
+  await changeDocuments(() =>
+    ipcRenderer.invoke("documents-provider", {
       command: "close-file",
       payload: {
         path: filePath,
@@ -77,8 +78,8 @@ async function quit(document: EditorDocument): Promise<void> {
         leafId: leafId,
         edits: windowEdits(filePath),
       },
-    })
-    .catch((e) => reportError(e));
+    }),
+  ).catch((e) => reportError(e));
 }
 
 // replit's API seems a bit less elegant than the CodeMirror one, but I think

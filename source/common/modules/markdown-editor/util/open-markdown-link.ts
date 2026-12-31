@@ -14,6 +14,7 @@
  */
 
 import { EditorView } from "@codemirror/view";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { mainWindowId } from "@common/util/main-window-id";
 import makeValidUri from "@common/util/make-valid-uri";
@@ -77,12 +78,12 @@ export default function (url: string, view: EditorView): void {
     // It's a valid file we can open if it's an absolute path to a Markdown or
     // code file
     if (validURI.startsWith("safe-file://") && isAbsolutePath(localPath)) {
-      ipcRenderer
-        .invoke("documents-provider", {
+      changeDocuments(() =>
+        ipcRenderer.invoke("documents-provider", {
           command: "open-file",
           payload: { path: localPath, newTab: false, windowId },
-        })
-        .catch((e) => reportError(e));
+        }),
+      ).catch((e) => reportError(e));
     } else {
       // Handled by the event listener in the main process
       window.location.assign(validURI);

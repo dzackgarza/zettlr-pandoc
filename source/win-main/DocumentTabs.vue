@@ -92,8 +92,11 @@
 
 import { windowEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import { sendPlaces } from "@common/modules/markdown-editor/util/place-sender";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { revealInFileBrowser } from "@common/util/reveal-in-file-browser";
+import { holdKeys, keyboardIn } from "@common/util/type-ahead";
+import { onWindowShortcut } from "@common/util/window-shortcuts";
 import type { LeafNodeJSON, OpenDocument } from "@dts/common/documents";
 import { pathBasename, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { DocumentManagerIPCAPI } from "source/app/service-providers/documents";
@@ -148,7 +151,7 @@ watch(activeFile, () => {
 });
 
 // Listen for shortcuts so that we can switch tabs programmatically
-const stopShortcuts = ipcRenderer.on("shortcut", (event, shortcut) => {
+const stopShortcuts = onWindowShortcut((shortcut) => {
   if (documentTreeStore.lastLeafId !== props.leafId) {
     return; // Doesn't apply to this pane
   }
@@ -178,8 +181,8 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, shortcut) => {
     // this window as if the user had clicked on the close-button.
     if (currentIdx > -1) {
       // There's an active file, so request the closure
-      ipcRenderer
-        .invoke("documents-provider", {
+      changeDocuments(() =>
+        ipcRenderer.invoke("documents-provider", {
           command: "close-file",
           payload: {
             path: openFiles.value[currentIdx].path,
@@ -187,8 +190,8 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, shortcut) => {
             windowId: props.windowId,
             edits: windowEdits(openFiles.value[currentIdx].path),
           },
-        })
-        .catch((e) => reportError(e));
+        }),
+      ).catch((e) => reportError(e));
     } else {
       // No more open files, so request closing of the window
       // TODO: This must be managed centrally
@@ -199,12 +202,12 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, shortcut) => {
     shortcut === "save-all" ||
     shortcut === "save-all-and-close"
   ) {
-    ipcRenderer
-      .invoke("documents-provider", {
+    changeDocuments(() =>
+      ipcRenderer.invoke("documents-provider", {
         command: shortcut,
         payload: { windowId: props.windowId, edits: windowEdits() },
-      })
-      .catch((e) => reportError(e));
+      }),
+    ).catch((e) => reportError(e));
   } else if (shortcut === "split-right" || shortcut === "split-down") {
     if (activeFile.value !== null) {
       splitPane(activeFile.value.path, shortcut);
@@ -218,6 +221,10 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, shortcut) => {
     // file manager does not show asks in a popup under its tab.
     const renamed = openFiles.value[currentIdx].path;
     if (openRowRenameField(renamed, pathBasename(renamed))) {
+      // The list draws the row after it scrolled to it.
+      holdKeys(() =>
+        keyboardIn(() => document.querySelector("#file-manager [data-rename-field]")),
+      ).catch((e) => reportError(e));
       return;
     }
     scrollActiveFileIntoView();
@@ -238,6 +245,8 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, shortcut) => {
 
     wrapper.appendChild(input);
 
+    const keyboardFrom = document.activeElement;
+
     // Then do the magic
     const instance = tippy(containerElement, {
       content: wrapper,
@@ -246,8 +255,10 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, shortcut) => {
       placement: "bottom",
       showOnCreate: true, // Immediately show the tooltip
       arrow: true, // Arrow for these tooltips
-      onShown: function () {
-        input.focus();
+      // The field takes the keyboard at once: the letters after the key are the
+      // new name.
+      onMount: function () {
+        input.focus({ preventScroll: true });
         // Select from the beginning until the last dot
         input.setSelectionRange(0, input.value.lastIndexOf("."));
       },
@@ -258,16 +269,17 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, shortcut) => {
         return;
       }
 
+      event.preventDefault();
       if (event.key === "Enter" && input.value.trim() !== "") {
-        ipcRenderer
-          .invoke("application", {
+        changeDocuments(() =>
+          ipcRenderer.invoke("application", {
             command: "file-rename",
-            payload: {
-              path: openFiles.value[currentIdx].path,
-              name: input.value,
-            },
-          })
-          .catch((e) => reportError(e));
+            payload: { path: renamed, name: input.value },
+          }),
+        ).catch((e) => reportError(e));
+      }
+      if (keyboardFrom instanceof HTMLElement) {
+        keyboardFrom.focus({ preventScroll: true });
       }
       instance.hide();
     });
@@ -361,8 +373,8 @@ function handleClickClose(event: MouseEvent, file: OpenDocument): void {
     return; // We don't handle this event here.
   }
 
-  ipcRenderer
-    .invoke("documents-provider", {
+  changeDocuments(() =>
+    ipcRenderer.invoke("documents-provider", {
       command: "close-file",
       payload: {
         path: file.path,
@@ -370,8 +382,8 @@ function handleClickClose(event: MouseEvent, file: OpenDocument): void {
         leafId: props.leafId,
         edits: windowEdits(file.path),
       },
-    })
-    .catch((e) => reportError(e));
+    }),
+  ).catch((e) => reportError(e));
 }
 
 /**
@@ -411,27 +423,27 @@ function selectFile(file: OpenDocument): void {
   // NOTE: We're handling active file setting via the open-file command. As
   // long as a given file is already open, the document manager will simply
   // set it as active. That is why we don't provide the newTab property.
-  ipcRenderer
-    .invoke("documents-provider", {
+  changeDocuments(() =>
+    ipcRenderer.invoke("documents-provider", {
       command: "open-file",
       payload: { path: file.path, windowId: props.windowId, leafId: props.leafId },
-    })
-    .catch((e) => reportError(e));
+    }),
+  ).catch((e) => reportError(e));
 }
 
 function handleTabbarContext(event: MouseEvent): void {
   // If the person didn't click on a file, let them to close the whole leaf
   displayTabbarContext(event, (clickedID: string) => {
     if (clickedID === "close-leaf") {
-      ipcRenderer
-        .invoke("documents-provider", {
+      changeDocuments(() =>
+        ipcRenderer.invoke("documents-provider", {
           command: "close-leaf",
           payload: {
             leafId: props.leafId,
             windowId: props.windowId,
           },
-        })
-        .catch((e) => reportError(e));
+        }),
+      ).catch((e) => reportError(e));
     }
   });
 }
@@ -442,8 +454,8 @@ function handleTabbarContext(event: MouseEvent): void {
  */
 function splitPane(path: string, where: "split-right" | "split-down"): void {
   sendPlaces();
-  ipcRenderer
-    .invoke("documents-provider", {
+  changeDocuments(async () => {
+    const leafId = await ipcRenderer.invoke("documents-provider", {
       command: "split-leaf",
       payload: {
         originWindow: props.windowId,
@@ -453,13 +465,11 @@ function splitPane(path: string, where: "split-right" | "split-down"): void {
         path,
         copy: true,
       },
-    } satisfies DocumentManagerIPCAPI)
-    .then((leafId) => {
-      if (leafId !== undefined) {
-        documentTreeStore.focusPane(leafId);
-      }
-    })
-    .catch((e) => reportError(e));
+    } satisfies DocumentManagerIPCAPI);
+    if (leafId !== undefined) {
+      documentTreeStore.focusPane(leafId);
+    }
+  }).catch((e) => reportError(e));
 }
 
 function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
@@ -476,8 +486,8 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
       type: "normal",
       enabled: !doc.pinned,
       action() {
-        ipcRenderer
-          .invoke("documents-provider", {
+        changeDocuments(() =>
+          ipcRenderer.invoke("documents-provider", {
             command: "close-file",
             payload: {
               path: doc.path,
@@ -485,16 +495,16 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
               windowId: props.windowId,
               edits: windowEdits(doc.path),
             },
-          } satisfies DocumentManagerIPCAPI)
-          .catch((e) => reportError(e));
+          } satisfies DocumentManagerIPCAPI),
+        ).catch((e) => reportError(e));
       },
     },
     {
       label: trans("Close other tabs"),
       type: "normal",
       action() {
-        ipcRenderer
-          .invoke("documents-provider", {
+        changeDocuments(() =>
+          ipcRenderer.invoke("documents-provider", {
             command: "close-other-tabs",
             payload: {
               path: doc.path,
@@ -502,8 +512,8 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
               windowId: props.windowId,
               edits: windowEdits(),
             },
-          } satisfies DocumentManagerIPCAPI)
-          .catch((e) => reportError(e));
+          } satisfies DocumentManagerIPCAPI),
+        ).catch((e) => reportError(e));
       },
     },
     {
@@ -511,12 +521,12 @@ function handleContextMenu(event: MouseEvent, doc: OpenDocument): void {
       label: trans("Close all tabs"),
       type: "normal",
       action() {
-        ipcRenderer
-          .invoke("documents-provider", {
+        changeDocuments(() =>
+          ipcRenderer.invoke("documents-provider", {
             command: "close-all-tabs",
             payload: { leafId: props.leafId, windowId: props.windowId, edits: windowEdits() },
-          } satisfies DocumentManagerIPCAPI)
-          .catch((e) => reportError(e));
+          } satisfies DocumentManagerIPCAPI),
+        ).catch((e) => reportError(e));
       },
     },
     {
@@ -911,8 +921,8 @@ function handleExternalDrop(event: DragEvent): void {
   const [originWindow, originLeaf, ...filePath] = documentTab.split(DELIM);
   // Now actually perform the act
   sendPlaces();
-  ipcRenderer
-    .invoke("documents-provider", {
+  changeDocuments(async () => {
+    await ipcRenderer.invoke("documents-provider", {
       command: "move-file",
       payload: {
         originWindow,
@@ -921,11 +931,9 @@ function handleExternalDrop(event: DragEvent): void {
         targetLeaf: props.leafId,
         path: filePath.join(DELIM),
       },
-    })
-    .then(() => {
-      documentTreeStore.focusPane(props.leafId);
-    })
-    .catch((err) => reportError(err));
+    });
+    documentTreeStore.focusPane(props.leafId);
+  }).catch((err) => reportError(err));
 }
 
 /**

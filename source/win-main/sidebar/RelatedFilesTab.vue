@@ -64,6 +64,7 @@
 <script setup lang="ts">
 import { trans } from "@common/i18n-renderer";
 import { workspaceService } from "@common/modules/workspace-service";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { mainWindowId } from "@common/util/main-window-id";
 import DocumentName from "@common/vue/DocumentName.vue";
@@ -183,8 +184,8 @@ function beginDragRelatedFile(event: DragEvent, filePath: string): void {
 }
 
 function requestFile(event: MouseEvent, filePath: string): void {
-  ipcRenderer
-    .invoke("documents-provider", {
+  changeDocuments(() =>
+    ipcRenderer.invoke("documents-provider", {
       command: "open-file",
       payload: {
         path: filePath,
@@ -192,8 +193,8 @@ function requestFile(event: MouseEvent, filePath: string): void {
         leafId: lastLeafId.value,
         newTab: event.type === "mousedown" && event.button === 1,
       },
-    })
-    .catch((e) => reportError(e));
+    }),
+  ).catch((e) => reportError(e));
 }
 
 function getTagsLabel(tagList: string[]): string {

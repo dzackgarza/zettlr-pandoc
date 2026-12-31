@@ -16,6 +16,7 @@
 
 import { type DOMEventHandlers } from "@codemirror/view";
 import { workspaceService } from "@common/modules/workspace-service";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { hasImageExt, hasMdOrCodeExt } from "@common/util/file-extention-checks";
 import html2md from "@common/util/html-to-md";
@@ -193,15 +194,15 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
           // otherwise main will simply decide for us instead of us telling
           // which editor pane the user has dropped the file onto.
           // It's a Markdown or supported code file -> tell main to open them
-          ipcRenderer
-            .invoke("documents-provider", {
+          changeDocuments(() =>
+            ipcRenderer.invoke("documents-provider", {
               command: "open-file",
               payload: {
                 path: filePath,
                 newTab: true,
               },
-            })
-            .catch((e) => reportError(e));
+            }),
+          ).catch((e) => reportError(e));
         } else {
           // Unsupported file type -> ignore
         }

@@ -33,8 +33,10 @@
 import type { EditorState, StateEffect, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { runRecoverably } from "@common/util/run-recoverably";
+import { holdKeys } from "@common/util/type-ahead";
 import { foldEffect, foldedRanges, syntaxTree } from "@dzack/pandoc-editor/language";
 import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
 import type {
@@ -224,18 +226,20 @@ async function followLabel(view: EditorView, label: string): Promise<void> {
   // The documents provider owns the tabs and the history of each pane
   // (TabManager). It shows a refused open in this window.
   const { windowId, leafId } = view.state.facet(editorMetadataFacet);
-  await window.ipc.invoke("documents-provider", {
-    command: "open-file",
-    payload: {
-      path: definition.documentPath,
-      windowId,
-      leafId,
-      // A reference jump must keep the origin tab open for Back.
-      newTab: true,
-      targetRange: { from: definition.range.from, to: definition.range.to },
-      sourceLocation: captureDocumentLocation(view, documentPath),
-    },
-  });
+  await changeDocuments(() =>
+    window.ipc.invoke("documents-provider", {
+      command: "open-file",
+      payload: {
+        path: definition.documentPath,
+        windowId,
+        leafId,
+        // A reference jump must keep the origin tab open for Back.
+        newTab: true,
+        targetRange: { from: definition.range.from, to: definition.range.to },
+        sourceLocation: captureDocumentLocation(view, documentPath),
+      },
+    }),
+  );
 }
 
 /** The body ([^label]: ...) of a footnote reference in the same document. */
@@ -281,7 +285,8 @@ export function followReferenceAt(view: EditorView, pos: number, preferredKey?: 
     if (label === undefined) {
       return false;
     }
-    followLabel(view, label).catch((error: unknown) => {
+    // The keys that the author presses from here on are for the definition.
+    holdKeys(() => followLabel(view, label)).catch((error: unknown) => {
       reportError("Following the reference failed", error);
     });
     return true;
@@ -318,10 +323,12 @@ export function navigatePaneHistory(
       : captureDocumentLocation(view, documentPath);
   void runRecoverably(
     async () =>
-      await window.ipc.invoke("documents-provider", {
-        command,
-        payload: { windowId, leafId, location },
-      }),
+      await changeDocuments(() =>
+        window.ipc.invoke("documents-provider", {
+          command,
+          payload: { windowId, leafId, location },
+        }),
+      ),
     trans("History navigation"),
   );
 }

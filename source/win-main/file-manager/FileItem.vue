@@ -48,10 +48,12 @@
         <input
           v-if="nameEditing"
           ref="nameEditingInput"
+          data-rename-field
           type="text"
           v-model="fieldText"
-          v-on:keyup.enter="finishNameEditing(($event.target as HTMLInputElement).value)"
-          v-on:keyup.esc="nameEditing = false"
+          v-on:keydown.enter.prevent="finishNameEditing(($event.target as HTMLInputElement).value)"
+          v-on:keydown.esc.prevent="nameEditing = false"
+          v-on:keydown.stop=""
           v-on:blur="onNameFieldBlur($event, () => (nameEditing = false))"
           v-on:click.stop=""
         >
@@ -64,8 +66,8 @@
           type="text"
           v-model="fieldText"
           v-bind:placeholder="filenameInputPlaceholder"
-          v-on:keyup.enter="finishOperation(($event.target as HTMLInputElement).value)"
-          v-on:keyup.esc="operationType = undefined"
+          v-on:keydown.enter.prevent="finishOperation(($event.target as HTMLInputElement).value)"
+          v-on:keydown.esc.prevent="operationType = undefined"
           v-on:keydown.stop=""
           v-on:blur="onNameFieldBlur($event, () => (operationType = undefined))"
           v-on:click.stop=""

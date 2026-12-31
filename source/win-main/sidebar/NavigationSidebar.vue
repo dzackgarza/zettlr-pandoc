@@ -91,6 +91,7 @@
  * END HEADER
  */
 
+import { holdKeys } from "@common/util/type-ahead";
 import type { ProjectNavigationItem } from "@dts/common/fsal";
 import type { SidebarSectionId } from "@dts/common/sidebar-views";
 import { projectRootForPath } from "source/common/util/explorer-ordering";
@@ -177,6 +178,18 @@ const explorerCounts = computed<Partial<Record<SidebarSectionId, number>>>(() =>
 
 /** Opens the drawer on the target's view, expands its section, and puts the focus where asked. */
 async function reveal(target: RevealTarget): Promise<void> {
+  if (target.focus === "none") {
+    await show(target);
+    return;
+  }
+  // The keys after this one are for the field that the reveal ends in.
+  await holdKeys(async () => {
+    await show(target);
+    (await searchView()).focusQueryInput();
+  });
+}
+
+async function show(target: RevealTarget): Promise<void> {
   configStore.setConfigValue("ui.sidebarView", target.view);
   windowStateStore.setPaneVisible("window.fileManagerVisible", true);
   await nextTick();
@@ -195,9 +208,6 @@ async function reveal(target: RevealTarget): Promise<void> {
       );
     }
     container.setCollapsed(target.section, false);
-  }
-  if (target.focus === "search-query") {
-    (await searchView()).focusQueryInput();
   }
 }
 
@@ -226,9 +236,10 @@ async function searchView(): Promise<GlobalSearchHandle> {
 
 /** Reveals the Search view and runs a search for the given terms. */
 async function startSearch(terms: string): Promise<void> {
-  await reveal({ view: "search", focus: "none" });
-  const search = await searchView();
-  search.startSearch(terms);
+  await holdKeys(async () => {
+    await show({ view: "search", focus: "none" });
+    (await searchView()).startSearch(terms);
+  });
 }
 
 defineExpose({ reveal, startSearch });

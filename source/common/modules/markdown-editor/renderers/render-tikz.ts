@@ -1,6 +1,7 @@
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import showToast from "@common/util/show-toast";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
@@ -205,10 +206,12 @@ async function openInputFile(view: EditorView, input: string, docPath: string): 
     payload: { docPath, input },
   });
   const { windowId, leafId } = view.state.facet(editorMetadataFacet);
-  await window.ipc.invoke("documents-provider", {
-    command: "open-file",
-    payload: { path: file, windowId, leafId, newTab: true },
-  });
+  await changeDocuments(() =>
+    window.ipc.invoke("documents-provider", {
+      command: "open-file",
+      payload: { path: file, windowId, leafId, newTab: true },
+    }),
+  );
 }
 
 const closeFigure = new WeakMap<HTMLElement, () => void>();

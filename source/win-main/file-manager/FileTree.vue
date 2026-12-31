@@ -215,6 +215,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { isInWorkspaces } from "@common/util/workspace-membership";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -636,7 +637,9 @@ watch(
 function requestOpenRoot(event: MouseEvent): void {
   const command = event.shiftKey ? "root-open-files" : "root-open-workspaces";
 
-  ipcRenderer.invoke("application", { command }).catch((err) => reportError(err));
+  changeDocuments(() => ipcRenderer.invoke("application", { command })).catch((err) =>
+    reportError(err),
+  );
 }
 
 // Close all open root files, including open tabs
@@ -814,8 +817,8 @@ function navigate(event: KeyboardEvent): void {
       if (current?.item.type === "directory") {
         configStore.setConfigValue("openDirectory", current.item.path);
       } else if (current !== undefined) {
-        ipcRenderer
-          .invoke("documents-provider", {
+        changeDocuments(() =>
+          ipcRenderer.invoke("documents-provider", {
             command: "open-file",
             payload: {
               path: current.item.path,
@@ -823,8 +826,8 @@ function navigate(event: KeyboardEvent): void {
               leafId: lastLeafId.value,
               newTab: false,
             },
-          })
-          .catch((e) => reportError(e));
+          }),
+        ).catch((e) => reportError(e));
       }
       break;
     case "ArrowDown":

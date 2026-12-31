@@ -10,15 +10,19 @@
  * Description:     A view of the launcher takes keys before its rows are
  *                  there. Enter then runs the first row of the answer to the
  *                  typed text, and not a row of an earlier text, as Quick
- *                  Open in Visual Studio Code does.
+ *                  Open in Visual Studio Code does. The keys after Enter wait
+ *                  with it: they are for the document that the row opens.
  *
  * END HEADER
  */
 
+import { reportError } from "@common/util/error-reporting";
+import { holdKeys, waitForWindow } from "@common/util/type-ahead";
 import { watch } from "vue";
 
 /**
- * Holds Enter while the rows do not answer the typed text yet.
+ * Holds Enter while the rows do not answer the typed text yet. Escape gives the
+ * held Enter up.
  *
  * @param   {Function}  answering  Whether the answer is on its way
  * @param   {Function}  query      The typed text; a change of it drops a held Enter
@@ -31,21 +35,25 @@ export function useHeldEnter(
   query: () => string,
   runFirst: () => void,
 ): (event: KeyboardEvent) => void {
-  let held = false;
-  watch(query, () => {
-    held = false;
-  });
-  watch(answering, (now) => {
-    if (!now && held) {
-      held = false;
-      runFirst();
-    }
-  });
   return (event) => {
-    if (answering() && !event.isComposing) {
-      event.preventDefault();
-      event.stopPropagation();
-      held = true;
+    if (!answering() || event.isComposing) {
+      return;
     }
+    event.preventDefault();
+    event.stopPropagation();
+    const typed = query();
+    holdKeys(async () => {
+      await waitForWindow((done, signal) => {
+        const stop = watch(answering, (now) => {
+          if (!now) {
+            done();
+          }
+        });
+        signal.addEventListener("abort", stop);
+      });
+      if (!answering() && query() === typed) {
+        runFirst();
+      }
+    }).catch((err) => reportError(err));
   };
 }

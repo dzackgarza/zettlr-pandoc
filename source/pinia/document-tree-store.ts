@@ -12,7 +12,9 @@
  * END HEADER
  */
 
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
+import { onWindowShortcut } from "@common/util/window-shortcuts";
 import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import {
   innermostRoot,
@@ -277,7 +279,7 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
       updates.forEach(applyUpdate);
     });
 
-  ipcRenderer.on("shortcut", (event, command) => {
+  onWindowShortcut((command) => {
     if (command === "toggle-distraction-free") {
       if (windowStateStore.distractionFreeMode === undefined && lastLeafId.value !== undefined) {
         windowStateStore.distractionFreeMode = lastLeafId.value;
@@ -293,12 +295,13 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
         windowStateStore.distractionFreeMode = lastLeafId.value;
       }
     } else if (command === "delete-file" && lastLeafActiveFile.value !== undefined) {
-      ipcRenderer
-        .invoke("application", {
+      const { path } = lastLeafActiveFile.value;
+      changeDocuments(() =>
+        ipcRenderer.invoke("application", {
           command: "file-delete",
-          payload: { path: lastLeafActiveFile.value.path },
-        })
-        .catch((err) => reportError(err));
+          payload: { path },
+        }),
+      ).catch((err) => reportError(err));
     }
   });
 

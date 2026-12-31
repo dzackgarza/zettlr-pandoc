@@ -128,6 +128,8 @@ export default class WindowProvider extends ProviderContract {
   private readonly _stateContainer: PersistentDataContainer<Record<string, WindowPosition>>;
   private readonly _hasRTLLocale: boolean;
   private suppressWindowOpening: boolean;
+  /** The windows opened since the last question: each ends with the keyboard in it. */
+  private _windowsToFocus: Array<Promise<void>> = [];
   private readonly _launchedMinimized: boolean;
   private readonly _emitter: EventEmitter;
   private readonly _lastMainWindow: { windowId: string | undefined };
@@ -197,6 +199,24 @@ export default class WindowProvider extends ProviderContract {
     } else {
       this._hasRTLLocale = false;
     }
+
+    // The messages of the main process reach a window in the order in which it
+    // sent them, on whatever channel. A window that has the answer has each
+    // message before it. The answer also waits for the windows that a request
+    // before it opened: until they have the keyboard, the asking window has it.
+    onSendChannel("echo", (event, token) => {
+      const opened = this._windowsToFocus;
+      this._windowsToFocus = [];
+      Promise.all(opened)
+        .then(() => {
+          if (!event.sender.isDestroyed()) {
+            replyIPCMessage(event, "echo", token);
+          }
+        })
+        .catch((err: unknown) => {
+          this._logger.error("[Window Manager] Could not answer a window", err);
+        });
+    });
 
     // Listen to window control commands
     onSendChannel("window-controls", (event, message) => {
@@ -490,7 +510,24 @@ export default class WindowProvider extends ProviderContract {
    * @param  {BrowserWindow}  win  The window to make visible
    */
   private _makeVisible(win: BrowserWindow): void {
+    this._expectFocus(win);
     win.show();
+  }
+
+  /**
+   * Notes that a window is about to take the keyboard from the window that has
+   * it. That is over when a window gets the keyboard, or when this one closes.
+   */
+  private _expectFocus(win: BrowserWindow): void {
+    if (win.isFocused()) {
+      return;
+    }
+    this._windowsToFocus.push(
+      new Promise((resolve) => {
+        app.once("browser-window-focus", () => resolve());
+        win.once("closed", () => resolve());
+      }),
+    );
   }
 
   /**
@@ -704,6 +741,7 @@ export default class WindowProvider extends ProviderContract {
         this._documents,
         windowConfiguration,
       );
+      this._expectFocus(win);
       this._hookMainWindow(win);
       this._hookWindowResize(win, stateId);
       this._mainWindows[key] = win;
@@ -792,6 +830,7 @@ export default class WindowProvider extends ProviderContract {
     if (this._logWindow === null) {
       const conf = this._retrieveWindowPosition("log", null);
       this._logWindow = createLogWindow(this._logger, this._config, conf);
+      this._expectFocus(this._logWindow);
       this._hookWindowResize(this._logWindow, "log");
 
       // Dereference the window as soon as it is closed
@@ -813,6 +852,7 @@ export default class WindowProvider extends ProviderContract {
     if (this._assetsWindow === null) {
       const conf = this._retrieveWindowPosition("assets", null);
       this._assetsWindow = createAssetsWindow(this._logger, this._config, conf, preselectTab);
+      this._expectFocus(this._assetsWindow);
       this._hookWindowResize(this._assetsWindow, "assets");
 
       // Dereference the window as soon as it is closed
@@ -831,6 +871,7 @@ export default class WindowProvider extends ProviderContract {
     if (this._statsWindow === null) {
       const conf = this._retrieveWindowPosition("stats", null);
       this._statsWindow = createStatsWindow(this._logger, this._config, conf);
+      this._expectFocus(this._statsWindow);
       this._hookWindowResize(this._statsWindow, "stats");
 
       this._statsWindow.on("closed", () => {
@@ -859,6 +900,7 @@ export default class WindowProvider extends ProviderContract {
         y: (workArea.height - 800) / 2,
       });
       this._preferences = createPreferencesWindow(this._logger, this._config, conf, target);
+      this._expectFocus(this._preferences);
       this._hookWindowResize(this._preferences, "preferences");
 
       // Dereference the window as soon as it is closed
@@ -888,6 +930,7 @@ export default class WindowProvider extends ProviderContract {
         x: (workArea.width - 600) / 2,
       });
       this._aboutWindow = createAboutWindow(this._logger, this._config, conf);
+      this._expectFocus(this._aboutWindow);
       this._hookWindowResize(this._aboutWindow, "about");
 
       // Dereference the window as soon as it is closed
@@ -906,6 +949,7 @@ export default class WindowProvider extends ProviderContract {
     if (this._tagManager === null) {
       const conf = this._retrieveWindowPosition("tag-manager", null);
       this._tagManager = createTagManagerWindow(this._logger, this._config, conf);
+      this._expectFocus(this._tagManager);
       this._hookWindowResize(this._tagManager, "tag-manager");
 
       // Dereference the window as soon as it is closed
@@ -936,6 +980,7 @@ export default class WindowProvider extends ProviderContract {
         firstMainWin,
         startPath,
       );
+      this._expectFocus(this._pasteImageModal);
 
       let hasResolved = false;
       const forgetResult = onceSendChannel("paste-image-ready", (_event, data) => {
@@ -987,6 +1032,7 @@ export default class WindowProvider extends ProviderContract {
       message,
       contents,
     );
+    this._expectFocus(this._errorModal);
 
     // Dereference the window as soon as it is closed
     this._errorModal.on("closed", () => {
@@ -1025,6 +1071,7 @@ export default class WindowProvider extends ProviderContract {
     this._printWindow?.close();
     const conf = this._retrieveWindowPosition("print", null);
     const printWindow = createPrintWindow(this._logger, this._config, filePath, conf);
+    this._expectFocus(printWindow);
     this._hookWindowResize(printWindow, "print");
     this._printWindow = printWindow;
     this._printWindowFile = filePath;
@@ -1046,6 +1093,7 @@ export default class WindowProvider extends ProviderContract {
     if (existingWindow === undefined) {
       const conf = this._retrieveWindowPosition("project-properties", null);
       const newWindow = createProjectPropertiesWindow(this._logger, this._config, conf, dirPath);
+      this._expectFocus(newWindow);
       this._projectProperties.set(dirPath, newWindow);
       this._hookWindowResize(newWindow, "project-properties");
 
@@ -1071,6 +1119,7 @@ export default class WindowProvider extends ProviderContract {
         y: (workArea.width - 300) / 2,
       });
       this._updateWindow = createUpdateWindow(this._logger, this._config, conf);
+      this._expectFocus(this._updateWindow);
       this._hookWindowResize(this._updateWindow, "updater");
 
       this._updateWindow.on("closed", () => {

@@ -162,6 +162,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import formatDate from "@common/util/format-date";
 import localiseNumber from "@common/util/localise-number";
@@ -391,12 +392,12 @@ function showSavedSorting(): void {
 }
 
 function openProjectPreferences(): void {
-  ipcRenderer
-    .invoke("application", {
+  changeDocuments(() =>
+    ipcRenderer.invoke("application", {
       command: "open-project-preferences",
       payload: props.directory.path,
-    })
-    .catch((err) => reportError(err));
+    }),
+  ).catch((err) => reportError(err));
   emit("close");
 }
 

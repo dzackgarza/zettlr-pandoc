@@ -13,6 +13,7 @@
  */
 
 import windowRegister from "@common/modules/window-register";
+import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { FocusDirective } from "@common/vue/directives/v-focus";
 import { createPinia } from "pinia";
@@ -61,7 +62,7 @@ function afterRegister(): void {
       }
 
       // Retrieve all paths
-      const filesToOpen = [];
+      const filesToOpen: Array<string | undefined> = [];
       for (let i = 0; i < event.dataTransfer.files.length; i++) {
         const file = event.dataTransfer.files.item(i);
         if (file !== null) {
@@ -69,12 +70,12 @@ function afterRegister(): void {
         }
       }
 
-      ipcRenderer
-        .invoke("application", {
+      changeDocuments(() =>
+        ipcRenderer.invoke("application", {
           command: "roots-add",
           payload: filesToOpen.filter((x) => x !== undefined),
-        })
-        .catch((e) => reportError(e));
+        }),
+      ).catch((e) => reportError(e));
       return false;
     },
     false,

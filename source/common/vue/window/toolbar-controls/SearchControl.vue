@@ -32,9 +32,8 @@
  *
  * END HEADER
  */
+import { onWindowShortcut } from "@common/util/window-shortcuts";
 import { onBeforeUnmount, ref } from "vue";
-
-const ipcRenderer = window.ipc;
 
 export interface ToolbarSearchControl {
   type: "search";
@@ -49,7 +48,7 @@ const props = defineProps<{ control: ToolbarSearchControl }>();
 const emit = defineEmits<(e: "update:modelValue", value: string) => void>();
 const input = ref<HTMLInputElement | null>(null);
 
-const stopShortcuts = ipcRenderer.on("shortcut", (event, shortcut) => {
+const stopShortcuts = onWindowShortcut((shortcut) => {
   if (shortcut === "search") {
     input.value?.focus();
   }

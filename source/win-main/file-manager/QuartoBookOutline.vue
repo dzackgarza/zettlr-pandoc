@@ -41,7 +41,7 @@
           data-book-control="new-chapter-name"
           type="text"
           v-bind:placeholder="newChapterPlaceholder"
-          v-on:keyup.enter="createChapter"
+          v-on:keydown.enter.prevent="createChapter"
         >
         <select v-model="newChapterPlacement" data-book-control="new-chapter-placement">
           <option value="after-active" v-bind:disabled="activeRelativePath === undefined || !project?.files.includes(activeRelativePath)">
@@ -169,6 +169,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { changeDocuments } from "@common/util/change-documents";
 import { documentTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
 import { projectRelativePath } from "@common/util/explorer-ordering";
@@ -381,10 +382,12 @@ async function createChapter(): Promise<void> {
       ? pathDirname(active)
       : props.rootPath;
   try {
-    const created = await window.ipc.invoke("application", {
-      command: "file-new",
-      payload: { path: targetDirectory, name },
-    });
+    const created = await changeDocuments(() =>
+      window.ipc.invoke("application", {
+        command: "file-new",
+        payload: { path: targetDirectory, name },
+      }),
+    );
     if (created === undefined) return;
     await editBook({
       kind: "add-chapter",

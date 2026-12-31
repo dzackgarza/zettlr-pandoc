@@ -15,6 +15,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { changeDocuments } from "@common/util/change-documents";
 import {
   citationProblemMessage,
   citationProblemSetting,
@@ -48,9 +49,9 @@ function showProblem(problem: CitationResourceProblem): void {
   showToast(citationProblemMessage(problem), "error", 12000, {
     label: trans("Open Preferences"),
     onAction: () => {
-      window.ipc
-        .invoke("application", { command: "open-preferences", payload: target })
-        .catch((err) => reportError("Could not open the Preferences window", err));
+      changeDocuments(() =>
+        window.ipc.invoke("application", { command: "open-preferences", payload: target }),
+      ).catch((err) => reportError("Could not open the Preferences window", err));
     },
   });
 }
