@@ -527,10 +527,10 @@ Agent: standard
     evidence = {"pending": "The task is not started."}
     goals = []
     description = "Presentation of the checks in PE: marks, gutter, tooltip, panel, counts, state of LanguageTool. Zettlr composes it with its checks."
-    acceptance = "external-linter-adapter, external-linter-registry, markdown-diagnostic-plugin-registry, document-lint; e2e lint-failure, reference-diagnostics"
+    acceptance = "external-linter-adapter, language-tool, markdown-diagnostic-plugin-registry, document-lint; e2e lint-failure, reference-diagnostics"
 
 ### Unit U40: T045
-Paths: packages/pandoc-editor/**, source/app/util/**, source/app/service-providers/document-lint/**, test/**
+Paths: packages/pandoc-editor/**, source/app/util/**, source/workspace-service/document-lint/**, test/**
 Budget: 3h
 Agent: standard
 - [ ] T045 id = "T045"
@@ -540,7 +540,7 @@ Agent: standard
     evidence = {"pending": "The task is not started."}
     goals = []
     description = "Flowmark context, check of its output, positions and TikZ findings with a lookup in PE/checks/flowmark."
-    acceptance = "flowmark-lint-service, document-lint, tikz-compile-lint-raw-block"
+    acceptance = "flowmark-server, document-lint, tikz-compile-lint-raw-block"
 
 ### Unit U41: T048
 Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, test/**, docs/agents/**

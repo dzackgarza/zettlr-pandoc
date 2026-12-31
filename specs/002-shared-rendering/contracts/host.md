@@ -191,7 +191,7 @@ export interface MarkdownEditorOptions {
 | tags.open | ME/plugins/click-listeners.ts:31 |
 | frames.allowedHosts, allowHost | ME/renderers/render-iframes.ts:82, :106 |
 | tables.cellBindings | ME/keymaps/table-editor.ts:147: the bindings of the application inside a cell |
-| checks.active, run | Z/source/common/diagnostics/external-linter-registry.ts; SP/document-lint/index.ts:542-558 |
+| checks.active, run | Z/source/common/diagnostics/providers/; the answers of the language server to `textDocument/diagnostic` (Z/source/workspace-service/language-server/lint-diagnostics.ts) |
 | checks.onStale | ME/diagnostics/external-linter-adapter.ts:30 |
 | checks.documentLanguage | ME/diagnostics/language-tool-state.ts:53-72: `lang` of the front matter, in cards that of the deck |
 | checks.suggest, userDictionary | SP/dictionary/index.ts:512-570 |
@@ -232,6 +232,6 @@ Review suggestions, annotations and their controls enter through feed functions 
 | frames | setting `system.iframeWhitelist` | the same setting and the hosts of the view state |
 | completion | citations, status of the Project, the other sources | no citation, no other source |
 | tables | shortcuts of the application in a cell | save and undo keys of the card app |
-| checks | `document-lint` and `dictionary` providers | `check-host` |
+| checks | language server and `dictionary` provider | `check-host` |
 
 The file names of the two hosts are new.

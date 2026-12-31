@@ -865,7 +865,7 @@
       "paths": [
         "packages/pandoc-editor/**",
         "source/app/util/**",
-        "source/app/service-providers/document-lint/**",
+        "source/workspace-service/document-lint/**",
         "test/**"
       ],
       "budget_hours": 3,
@@ -1542,7 +1542,7 @@
         "FR-083",
         "FR-085"
       ],
-      "acceptance": "external-linter-adapter, external-linter-registry, markdown-diagnostic-plugin-registry, document-lint; e2e lint-failure, reference-diagnostics",
+      "acceptance": "external-linter-adapter, language-tool, markdown-diagnostic-plugin-registry, document-lint; e2e lint-failure, reference-diagnostics",
       "expected_evidence": "The task is not started."
     },
     {
@@ -1558,7 +1558,7 @@
         "FR-083",
         "FR-087"
       ],
-      "acceptance": "flowmark-lint-service, document-lint, tikz-compile-lint-raw-block",
+      "acceptance": "flowmark-server, document-lint, tikz-compile-lint-raw-block",
       "expected_evidence": "The task is not started."
     },
     {

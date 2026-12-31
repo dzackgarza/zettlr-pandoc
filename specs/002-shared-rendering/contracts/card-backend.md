@@ -154,6 +154,10 @@ class LanguageToolRun(BaseModel):
     text: str
     language: str
 
+class Cancel(BaseModel):
+    action: Literal["cancel"]
+    id: str
+
 class CheckDone(BaseModel):
     type: Literal["done"] = "done"
     id: str
@@ -167,6 +171,8 @@ class CheckFailed(BaseModel):
 ```
 
 - `words` and `suggest` use the dictionaries of `selectedDicts`, `user.dic` of the fork and the replacement words of the automatic correction.
-- `flowmark` starts `flowmark-lint` with the text and the context. `language-tool` starts Z/linter-plugins/language_tool.py.
-- Requests with an equal text and equal settings share one child process.
-- `kind` `timeout` comes only from the limits that the fork already has: `timeout_ms` from `editor.lint.flowmark.timeoutMs`, and the limit of its LanguageTool run.
+- `flowmark` asks the one `flowmark-server` of the host for `textDocument/diagnostic` on the text, and answers its `workspace/configuration` with the context. `output` is the JSON of the diagnostics.
+- `language-tool` sends the text, divided by the command `flowmark.annotatedText`, to the one server of LanguageTool.
+- `cancel` ends the wait of the request `id`. A run that no request waits for ends in the server too.
+- Requests with an equal text and equal settings share one run.
+- `kind` `timeout` comes only from the limits that the fork already has: `timeout_ms` from `editor.lint.flowmark.timeoutMs`, and the limit of its LanguageTool check.

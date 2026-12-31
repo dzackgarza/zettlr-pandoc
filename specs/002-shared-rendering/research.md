@@ -577,24 +577,25 @@ Risks: expected values must come from Z at `4080d325f` and not from the moved co
 | Adapter to CodeMirror, "This check did not run" | ME/diagnostics/external-linter-adapter.ts:97-139 | `trans`, `reportError` |
 | The three plugins | ME/diagnostics/markdown-diagnostic-plugins.ts:35-73 | configuration |
 | LanguageTool state, delay 2000 ms, switch-off of a rule | ME/diagnostics/language-tool-state.ts:53-72, :107, :143-168 | `window.ipc` :27 |
-| Providers in the window | Z/source/common/diagnostics/providers/ipc.ts, flowmark.ts, language-tool.ts, spellcheck.ts | `window.ipc` |
+| Providers in the window | Z/source/common/diagnostics/providers/language-server.ts (Flowmark and spelling), language-tool.ts: the answers of the application's language server to `textDocument/diagnostic` | the language client of the window |
 | Words of a text, finding "Spelling mistake" | providers/spellcheck.ts:69-111 | none, after :58 |
 | Gutter without spelling and LanguageTool | ME/editor-extension-sets.ts:322-332 | none |
 | Counts, open and close of the panel | ME/statusbar/diagnostics.ts:22-53 | none |
 | Suggestions, **Add to dictionary** | ME/context-menu/default-menu.ts:107-123, :153-247 | IPC |
-| Registry: Flowmark, LanguageTool | Z/source/app/util/external-linter-registry.ts:28-54, :71-117 | Node |
-| Flowmark command, wire format | Z/source/app/util/flowmark-lint.ts:42-120 (pure), :126-175 (process) | Node in the second part |
-| Flowmark tool Python, process | Z/source/app/util/flowmark-runtime.ts:47-72, :115-155 | Node |
-| Flowmark context | Z/source/app/util/flowmark-lint-context.ts:56-189 (pure), :191-219 (starts a compile) | tikz-render in the second part |
-| TikZ findings | Z/source/app/util/tikz-compiler-findings.ts:26-60 | none; `render` is an argument |
-| Line and column to offset, sort | Z/source/app/util/document-lint.ts:61-85, :115-153 | none |
-| Queue, cache of results | SP/document-lint/index.ts:187-189, :542-558, :675-707 | Node |
-| LanguageTool program | Z/linter-plugins/language_tool.py (514 lines) | Python of the Flowmark tool, :22-23 |
+| Diagnostics of the language server | Z/source/workspace-service/language-server/lint-diagnostics.ts; the identifiers in Z/source/common/language-server/diagnostics.ts | the workspace service |
+| Client of Flowmark's language server | Z/source/workspace-service/flowmark/index.ts, flowmark-process.ts | Node; `vscode-languageserver-protocol` |
+| Flowmark tool Python | Z/source/app/util/flowmark-runtime.ts | Node |
+| Flowmark context | Z/source/app/util/flowmark-lint-context.ts | none; the TikZ findings are an argument |
+| TikZ findings | Z/source/app/util/tikz-compiler-findings.ts | none; `render` is an argument |
+| Settings and result of one lint | Z/source/app/util/document-lint.ts | none |
+| Queue, cache of results | Z/source/workspace-service/document-lint/index.ts, lint-run.ts, lint-result-store.ts | Node |
+| Client of LanguageTool's HTTP server | Z/source/workspace-service/language-tool/index.ts, http-api.ts, findings.ts, local-server.ts | Node |
 | Dictionaries | SP/dictionary/index.ts:30, :409, :512-570 | Nodehun |
 
-- Flowmark gets the text on its standard input. Its arguments are `--format json --exit-zero --source-path PATH --context FILE -` (flowmark-lint.ts:126-175).
+- One `flowmark-server --stdio` serves all lints. The text goes to it with `textDocument/didOpen`, and the server asks for the lint context with `workspace/configuration` for the URI of the document. `flowmark-lint` is the command for a terminal, on the same engine.
+- One HTTP server of LanguageTool serves all checks of the grammar. It gets the text divided into prose and markup, as the command `flowmark.annotatedText` of Flowmark's server divides it.
 - `@codemirror/lint` 6.9.7 drops the results of a run when the document of the view changed after its start (node_modules/@codemirror/lint/dist/index.js:316-320). So an old result never shows on a new text.
-- Z does not end a run that a new text makes useless. It joins equal runs (SP/document-lint/index.ts:542-558).
+- Z joins equal runs (Z/source/workspace-service/shared-run.ts) and ends a run that no request waits for any more. `$/cancelRequest` ends the work in Flowmark's server and its Pandoc process.
 - Z updates the Flowmark tool at each start (Z/source/app/util/flowmark-update.ts:27-33).
 - One Flowmark run on the largest deck took 2.3 s (spec.md:301).
 
@@ -611,9 +612,9 @@ Risks: expected values must come from Z at `4080d325f` and not from the moved co
 | Work | Z | C |
 | --- | --- | --- |
 | Marks, gutter, tooltip, panel, counts, actions | PE/checks | PE/checks |
-| Flowmark context, wire check, positions | PE/checks/flowmark | PE/checks/flowmark, in the web view |
-| Start of Flowmark | main process, as now | new long-lived process `backend.py check-host` |
-| LanguageTool | registry, as now | `check-host` starts the same `language_tool.py` |
+| Flowmark context | PE/checks/flowmark | PE/checks/flowmark, in the web view |
+| Client of `flowmark-server` | workspace service, as now | new long-lived process `backend.py check-host`, with the `LanguageClient` of `pygls` |
+| Client of LanguageTool's server | workspace service, as now | `check-host`, with the same HTTP API |
 | Words of a text, spelling findings | PE/checks | PE/checks |
 | Correctness of words, suggestions | main process, Nodehun, as now | `check-host`, `chunspell` |
 
@@ -630,7 +631,7 @@ Risks: expected values must come from Z at `4080d325f` and not from the moved co
 
 **TikZ findings.** `collectTikzCompilerFindings` gets a lookup in place of the compile. The key is deck path, kind, language and source of a figure. A figure with no entry gives no finding, so a check never starts a compile. T132 must return the failed figures with source and compiler log; now `DiagramFailure` has only path and message (MF/backend.py:1180-1217). After a job ends, the Flowmark check becomes stale and runs again.
 
-**Command.** The installer gets `flowmark-lint` in its list of commands. The launcher `PATH` then has its directory, and an update of the tool keeps that directory (not checked). The browser build uses the `PATH` of the shell. LanguageTool uses the Python of the tool from `uv tool dir`, as Z does. C does not update the tool; Z does. An absent command gives the finding "This check did not run: CAUSE".
+**Command.** The installer gets `flowmark-server` in its list of commands. The launcher `PATH` then has its directory, and an update of the tool keeps that directory (not checked). The browser build uses the `PATH` of the shell. The command of LanguageTool's server on this computer is the one that Z finds (Z/source/workspace-service/language-tool/local-server.ts). C does not update the tool; Z does. An absent command gives the finding "This check did not run: CAUSE".
 
 Alternatives considered:
 
@@ -654,7 +655,7 @@ Alternatives considered:
 
 Limit: the two Hunspell versions differ. The comparison set (T055) has the word cases of contracts/checks.md, and both apps must agree on them. Agreement on every word of nine languages is not claimed.
 
-**Dictionary files.** `desktop/src-tauri/tauri.conf.json` packs Z/static/dict (23 MB) and Z/linter-plugins/language_tool.py as resources from the sibling checkout that the card app builds with. So the card app does not need an installed Zettlr. The search order is that of Z (Z/source/common/util/enum-dict-files.ts:35-65): first `dict` in the XDG configuration directory of the fork, then the packed directories; `TAG/TAG.aff`, then `TAG/index.aff`. `selectedDicts` holds directory names. When one selected dictionary is absent, each word is correct and the log has the cause, as in Z (SP/dictionary/index.ts:403-409, :512-516).
+**Dictionary files.** `desktop/src-tauri/tauri.conf.json` packs Z/static/dict (23 MB) as a resource from the sibling checkout that the card app builds with. So the card app does not need an installed Zettlr. The search order is that of Z (Z/source/common/util/enum-dict-files.ts:35-65): first `dict` in the XDG configuration directory of the fork, then the packed directories; `TAG/TAG.aff`, then `TAG/index.aff`. `selectedDicts` holds directory names. When one selected dictionary is absent, each word is correct and the log has the cause, as in Z (SP/dictionary/index.ts:403-409, :512-516).
 
 **User dictionary.** `user.dic` in the same configuration directory, one word on a line, read only. `check-host` reads it at its start (FR-043). No file means the one default word of Z (:82). A new word from Z holds from the next start of the card app.
 
@@ -674,20 +675,21 @@ Limit: the two Hunspell versions differ. The comparison set (T055) has the word 
 
 - A change in Front can change a finding in Back, for example a double label. So `onStale` fires for the other field. Its run joins the present run, because the deck text is equal.
 - The language of LanguageTool is `lang` of the front matter of the deck. `languageToolState` reads it from the editor text now (:53-72); a field has no front matter.
-- Offsets of `language_tool.py` count code points and CodeMirror counts UTF-16 units. If a character outside the basic plane moves a mark in Z is not checked. Both apps share the code, so a repair is one change.
+- Offsets of LanguageTool's HTTP API and positions of Flowmark's server (UTF-16, the default of the protocol) and offsets of CodeMirror count the same units.
 
 ### Decision 4: runs and exit
 
 `check-host` is a long-lived process of the form of `tikz-edit-host` (T137): one JSON line for each request, one JSON line for each result, in any order. Rust and Vite use the event path of T138. The checks then take no slot of `foreground` or `background`, so they cannot delay a save.
 
-- Requests with an equal text and an equal configuration share one run, as in Z (SP/document-lint/index.ts:542-558). This also serves the two fields of a card with one run.
-- A run on an older text ends by itself. CodeMirror drops its result, as in Z. There is no rule for replacement, so there is no protocol to model.
-- The time limits are those of the fork: the setting `editor.lint.flowmark.timeoutMs`, and the limit of its LanguageTool run (external-linter-registry.ts:71-117).
-- End of a process: SIGTERM to the group, then SIGKILL, as in Z (flowmark-runtime.ts:115-155).
+- `check-host` starts `flowmark-server` and LanguageTool's server with their first check and keeps them, as in Z.
+- Requests with an equal text and an equal configuration share one run, as in Z (Z/source/workspace-service/shared-run.ts). This also serves the two fields of a card with one run.
+- A request of the web view that a newer text replaces is cancelled with the message `cancel`. A run that no request waits for ends, as in Z: `$/cancelRequest` to Flowmark's server, the end of the HTTP request to LanguageTool.
+- The time limits are those of the fork: the setting `editor.lint.flowmark.timeoutMs`, and the limit of its LanguageTool check (`CHECK_LIMIT_MS` in Z/source/workspace-service/language-tool/http-api.ts).
+- End of a process: SIGTERM to the group, then SIGKILL, as in Z.
 - End of the app: Rust closes the input (`RunEvent::Exit`), Vite closes it with its server. The host ends its groups and exits.
 - Alternative: one normal action for each run. It needs a stop of a process in Rust and in Vite, and it starts the full backend for each pause in typing.
 
-LanguageTool: the host reads user name and API key from the settings file itself. They do not go to the web view. `check-host` removes the action that switches a rule off (language_tool.py:429-444, :492).
+LanguageTool: the host reads user name and API key from the settings file itself. They do not go to the web view, and they go only to languagetool.org, as in Z. `check-host` removes the action that switches a rule off.
 
 **Failure of LanguageTool.** The label line of the field shows its cause (FR-085).
 
@@ -720,8 +722,8 @@ export function spellingFindings(
 
 // PE/checks/flowmark
 export function flowmarkContext(source: FlowmarkContextSource): FlowmarkContext;
-export function parseWirePayload(output: string): FlowmarkLintDiagnostic[];
-export function flowmarkFindings(text: string, wire: readonly FlowmarkLintDiagnostic[]): ExternalDiagnostic[];
+/** The diagnostics of Flowmark's language server on the text. */
+export function flowmarkFindings(text: string, diagnostics: readonly Diagnostic[]): ExternalDiagnostic[];
 export function tikzCompilerFindings(
   text: string, outcome: (figure: TikzFigure) => TikzRenderResult | null,
 ): TikzCompilerFinding[];
@@ -734,7 +736,7 @@ export function fieldFindings(findings: readonly ExternalDiagnostic[], place: Fi
 ```
 
 - `null` for the last two members means that the action does not show (FR-086). Z gives both. C gives neither.
-- The members of `IgnoredRule` are those of the payload in language_tool.py:429-444.
+- The members of `IgnoredRule` are those of the action in Z/source/workspace-service/language-tool/findings.ts.
 - Study has no check extension, because `access` is `read` (T019).
 
 ```python
@@ -782,21 +784,21 @@ The label line shows one button for each severity with a finding, with the icons
 
 ### Files that change
 
-- Z: PE/checks/* (new), PE/host.ts, packages/pandoc-editor/package.json (`@codemirror/lint` is absent there); ME/diagnostics/*, ME/statusbar/diagnostics.ts, ME/editor-extension-sets.ts, ME/context-menu/default-menu.ts; Z/source/common/diagnostics/*; Z/source/app/util/flowmark-lint.ts, flowmark-lint-context.ts, tikz-compiler-findings.ts, document-lint.ts, external-linter-registry.ts; SP/document-lint/index.ts.
+- Z: PE/checks/* (new), PE/host.ts, packages/pandoc-editor/package.json (`@codemirror/lint` is absent there); ME/diagnostics/*, ME/statusbar/diagnostics.ts, ME/editor-extension-sets.ts, ME/context-menu/default-menu.ts; Z/source/common/diagnostics/*; Z/source/app/util/flowmark-lint-context.ts, tikz-compiler-findings.ts, document-lint.ts; Z/source/workspace-service/document-lint/index.ts, Z/source/workspace-service/language-server/lint-diagnostics.ts.
 - C: MF/check_host.py (new, with `resources` in tauri.conf.json), MF/backend.py, MF/src/checks/* (new), MF/src/bridge.ts, MF/src/editor-host.ts, MF/src/editor.tsx, MF/src/App.tsx, MF/src-tauri/src/lib.rs, tauri.conf.json (resources), MF/vite.config.ts, MF/linux/install.py, C/docs/desktop-dependency-survey.md (engine decision).
-- Consumers in Z: MainStatusbar.vue:90-129 (counts, LanguageTool state), MainEditor.vue (host group). The command `run-external-linter` keeps its name.
+- Consumers in Z: MainStatusbar.vue:90-129 (counts, LanguageTool state), MainEditor.vue (host group).
 
 ### Tests
 
 | Repository | Existing, must stay green |
 | --- | --- |
-| Z | external-linter-adapter ("marks the document with one error that carries the cause", "runs the check again on the same text when the author asks"), external-linter-registry, markdown-diagnostic-plugin-registry, flowmark-lint-service ("rejects malformed linter output instead of inventing clean diagnostics"), document-lint ("positions a diagnostic on a later line by offset and by line and column", "carries a Flowmark fix to the source range it replaces"), document-lint-cache, document-lint-failure, document-lint-idle-gate, tikz-compile-lint-raw-block, wikilink-reading; e2e lint-failure, reference-diagnostics, user-dictionary-write-refused |
+| Z | external-linter-adapter ("marks the document with one error that carries the cause", "runs the check again on the same text when the author asks"), language-tool, markdown-diagnostic-plugin-registry, flowmark-server, document-lint ("positions a diagnostic on a later line by offset and by line and column", "carries a Flowmark fix to the source range it replaces"), document-lint-cache, document-lint-failure, document-lint-idle-gate, tikz-compile-lint-raw-block, wikilink-reading; e2e lint-failure, reference-diagnostics, user-dictionary-write-refused |
 | C | installation.py, boundaries.py, native.py, the scenario `missing-pandoc` |
 
 | New test | Cases |
 | --- | --- |
 | Z packages/pandoc-editor/test/checks.spec.ts | A figure with no result gives no finding; `null` members give no action; a stale signal runs the check again |
-| C MF/tests/checks-host.py (`just test-host`) | With the real `flowmark-lint`: result, two equal requests with one run, a run beyond `timeout_ms` of its request, an absent command, end of input leaves no process. With the packed dictionaries: known, unknown and compound words, an absent dictionary, user and autocorrect words, suggestions. |
+| C MF/tests/checks-host.py (`just test-host`) | With the real `flowmark-server`: result, two equal requests with one run, a cancelled run leaves no Pandoc process, a run beyond `timeout_ms` of its request, an absent command, end of input leaves no process. With the packed dictionaries: known, unknown and compound words, an absent dictionary, user and autocorrect words, suggestions. |
 | C MF/tests/checks.test.ts | Positions in Front and Back, a finding across the end, a finding outside, a replacement that leaves the field |
 | C scenario `checks` | Unsaved finding; double label over both fields; counts open and close the panel; spelling with suggestions and no **Add to dictionary**; LanguageTool against a local server; failed figure before and after the job; no mark in Study; user dictionary has the same bytes after the run |
 | C MF/tests/native.py, one case | Spelling in the installed window; no check process after exit (`wait_for_app`, MF/tests/app_processes.py) |

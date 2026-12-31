@@ -362,10 +362,10 @@ native runner and its children also end when the invoking `just` is killed.
 - **A failure that depends on when a tool answers is reproduced by setting
   that time, in one run.** The app starts each tool Python from the folder
   that `uv tool dir` names, so a run with `UV_TOOL_DIR=<folder>` gets
-  `<folder>/flowmark/bin/python`. A script there that waits for a gate file
-  when its argument is `language_tool.py`, and then starts the real Python,
-  holds the late linter of a lint run until the journey opens the gate. This
-  gave the failure of #229 line for line on the build without its repair
+  `<folder>/flowmark/bin/python`. A script there that waits for a gate file and
+  then starts the real Python holds Flowmark until the journey opens the gate;
+  a `languagetool-server` earlier on the `PATH` does the same for LanguageTool.
+  Such a gate gave the failure of #229 line for line on the build without its repair
   (gate 150 ms after the hover: the tooltip showed at 343 ms and went away
   at 455 ms, between two looks of Playwright), and a pass on the build with
   it. The patch and both logs are on that issue. `just test-e2e-file` ends a
