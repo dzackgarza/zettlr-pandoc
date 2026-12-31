@@ -22,10 +22,19 @@ of an isolated instance are in the first comment of #132.
     ranges that changed (`changedReach`), not each such range, and the field
     computes them again, one position wider on each side, with the
     decorations that touch them.
-  - Another state value that the source reads changed. The source reports it
-    through `inputsChanged`, and the field computes each decoration again; a
-    value that it does not report leaves stale widgets. The document, the
-    tree and the selection are no such values.
+  - A value from outside the document changed: a reference number, a
+    citation reading, the resolution of a wikilink, a setting. The field
+    keeps, beside the decorations, the keys of the values that each construct
+    shows (`ShownValues`), also for a construct that has no widget because it
+    waits for its value. The source gives the keys that changed
+    (`changedValues`; a block renderer states both sides in
+    `RendererOutsideValues`), and the field computes again only the
+    constructs with such a key. The other decorations keep their objects. A
+    widget of a construct that stays takes the new value into its element
+    (`updateDOM`). A value without a key leaves stale widgets. The document,
+    the tree and the selection are no such values.
+  - The set of renderers changed, because the author switched one on or off.
+    Only this and the creation of a state decorate the whole document.
 
   `decorate(state, from, to)` gives the decorations of the nodes that touch
   the range; the field keeps those that belong to it. A decoration that only
@@ -76,8 +85,7 @@ of an isolated instance are in the first comment of #132.
   dispatch or reconfigure only
   for a changed value. A `Compartment.reconfigure` makes the view draw its
   content again. `configField` keeps its object for a configuration update
-  with equal values, so a renderer can compare the field by identity in
-  `inputsChanged`.
+  with equal values.
 - **A change of one collaboration session costs work for its document only.**
   The window store (`pinia/document-collaboration-store.ts`) holds each
   session as the object that the main process sent: the map of sessions is
@@ -117,7 +125,7 @@ of an isolated instance are in the first comment of #132.
   new consumer of the review state reads the delta; it does not walk
   `getReviewChunks` for each transaction. The provider still maps each
   suggestion for each pushed update. Proof:
-  `test/editor-review-chunk-cost.spec.ts`.
+  `test/editor-review-edits.spec.ts`, `test/editor-review-diff.spec.ts`.
 - **The editor takes one new width for one slide of a side pane.** A side
   pane of the main window slides for 180 ms. `paneSlide`
   (`win-main/util/pane-slide.ts`) gives the panes their final sizes in one
@@ -129,10 +137,34 @@ of an isolated instance are in the first comment of #132.
   clips its frame. A new pane that
   slides beside the editor goes through `paneSlide`; no CSS transition
   changes the width of the editor. Proof: `e2e/pane-slide.spec.ts`.
-- **An editor in a background tab receives no workspace transaction.** It
-  reads the workspace state, the citation data and the completion databases
-  when its tab becomes active (`refreshActiveEditorAuxiliaryState` in
-  `MainEditor.vue`).
+- **A pane has one editor view.** `EditorPane.vue` mounts one
+  `MainEditor.vue`, which registers its listeners once. A `MarkdownEditor`
+  (`markdown-editor/index.ts`) is one open document of the pane: its state
+  with the undo history, the selection, the folds, the review and the
+  annotations, and the scroll position. `show` puts that state into the view
+  of the pane (`EditorView.setState`), `hide` takes it out. This is the
+  structure of upstream Zettlr and of Visual Studio Code (one editor of a
+  group, one text model for each document). Code that works on a document
+  takes an `EditorDocument` (`plugins/editor-document.ts`), which has the
+  state and `dispatch` also while the document is hidden; only code that
+  needs the DOM takes the view.
+- **A hidden document takes the edits of others and no workspace
+  transaction.** `DocumentConnection` (`plugins/remote-doc.ts`) pulls the
+  updates of the document authority into the state, shown or hidden. The
+  workspace state, the citation data and the completion databases arrive
+  when the document is shown. Proof: `test/editor-tab-persistence.spec.ts`,
+  `e2e/fast-tab-switch.spec.ts`.
+- **Editor code reads the text of its own range.** The functions that make
+  AST nodes take a `MarkdownSource`; an editor gives its document
+  (`sourceOf(state)`), and each node reads its own range. No widget turns the
+  document into a string, and a widget measures only in
+  `view.requestMeasure`.
+- **The status bar reads facts that the editor holds.** The counts of the
+  diagnostics change when a linter sets its diagnostics
+  (`diagnosticCountsField`), not when the caret moves.
+- **A code language loads with its first code block.** The languages of
+  `parser/markdown-parser.ts` are `LanguageDescription`s with a `load`
+  function, except those that the parser of the document itself uses.
 - **Citations are drawn again when the citation database changed.**
   `render-citations.ts` counts those changes (`citationDatabaseChanged`); a
   citation widget carries the count it was drawn at, and `syncCitationData`

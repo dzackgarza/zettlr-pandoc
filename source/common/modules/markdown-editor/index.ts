@@ -425,10 +425,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   }
 
   /** What each change of the state causes outside of the state. */
-  private transactionsApplied(
-    startState: EditorState,
-    transactions: readonly Transaction[],
-  ): void {
+  private transactionsApplied(startState: EditorState, transactions: readonly Transaction[]): void {
     this.connection?.stateChanged(startState);
     if (this.recordsWait) {
       // The transactions can hold the version that the records are in. A view
@@ -1295,9 +1292,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       return [];
     }
     const changes =
-      documentVersion === null
-        ? undefined
-        : changesSinceVersion(this.state, documentVersion);
+      documentVersion === null ? undefined : changesSinceVersion(this.state, documentVersion);
     this.recordsWait ||= changes === undefined;
     return changes;
   }

@@ -110,9 +110,10 @@ Zettlr starts it on one diagram.
   `TMPDIR="$HOME/.cache" just test-e2e-file e2e/tikz-input-reload.spec.ts "External TikZ input recovers from a failed render"`.
   Select the nested save and deletion cases separately to keep each run
   within the process bound.
-- **End of a session:** the editor stops when its view state goes away (a
-  closed tab, a document loaded again: `tikz-edit-close`) and when the app
-  quits (`CommandProvider.shutdown` calls the `shutdown` of each command and
+- **End of a session:** the editor stops when the state of its document goes
+  away (a closed tab, a document loaded again: `tikz-edit-close`); it stays
+  when the pane shows another tab (`TikzEditConnection`). It also stops when
+  the app quits (`CommandProvider.shutdown` calls the `shutdown` of each command and
   waits until each editor is gone). The stop has a time limit: the process
   group of the editor gets SIGTERM, and an editor that still runs two seconds
   later gets SIGKILL. The session directory is removed when the editor exits.

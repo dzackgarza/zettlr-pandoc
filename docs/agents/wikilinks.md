@@ -21,9 +21,8 @@
   the graph leave that self link out.
 - **A line that arrives before the text waits for it.** The window gets the
   line of a `[[file#heading]]` link (`jump-to-line`) when the tab of the
-  file exists; the editor of the tab gets the text of the file later. A pane
-  whose editor has no document keeps the line (`pendingJumpLine`,
-  `MainEditor.vue`) and jumps when its load ended; a jump in an editor
+  file exists; the pane gets the text of the file later. It keeps the line for
+  the document that is not loaded (`pendingJumpLines`, `MainEditor.vue`) and jumps when its load ended; a jump in an editor
   without the text finds no such line and leaves the cursor on line 1.
   Proof: `e2e/jump-to-heading-while-loading.spec.ts` (a document of 15,000
   lines, by a Mod-click and by the key of "Follow link").
