@@ -198,6 +198,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       .map((rootPath) => rootsByPath.value.get(rootPath))
       .filter((root): root is AnyDescriptor => root !== undefined && root !== null),
   );
+  /** Whether it is known which of the open files and workspaces are on disk. */
+  const rootsAreRead = computed(() =>
+    openPaths.value.every((rootPath) => rootsByPath.value.get(rootPath) !== undefined),
+  );
 
   return {
     // The store would unwrap the values of an object that is not raw.
@@ -207,6 +211,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     pathMatches: markRaw(pathMatches),
     openPaths,
     rootDescriptors,
+    rootsAreRead,
     projectDirectories,
   };
 });

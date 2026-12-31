@@ -130,7 +130,7 @@
         </template>
       </template>
     </template>
-    <template v-else>
+    <template v-else-if="workspaceStore.rootsAreRead">
       <div
         class="empty-tree"
         @click="requestOpenRoot"

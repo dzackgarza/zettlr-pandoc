@@ -236,12 +236,16 @@ function searchPanel(view: EditorView): Panel {
     regexpField.checked = query.regexp;
     wordField.checked = query.wholeWord;
   };
-  const report = (state: EditorState, text = describeMatches(state)): void => {
+  const report = (state: EditorState, replaced?: string): void => {
+    const text = replaced ?? describeMatches(state);
     if (status.textContent !== text) {
       status.textContent = text;
     }
     const matches = state.field(matchesField);
-    const missed = searchField.value !== "" && (matches === null || matches.ranges.size === 0);
+    const missed =
+      replaced === undefined &&
+      searchField.value !== "" &&
+      (matches === null || matches.ranges.size === 0);
     status.classList.toggle("no-results", missed);
   };
   const commit = (): void => {
@@ -264,13 +268,14 @@ function searchPanel(view: EditorView): Panel {
     "div",
     { className: "cm-search", oninput: commit, onchange: commit },
     searchField,
-    status,
     button("next", trans("next"), () => findNext(view)),
     button("prev", trans("previous"), () => findPrevious(view)),
     button("select", trans("all"), () => selectMatches(view)),
     element("label", {}, caseField, trans("match case")),
     element("label", {}, regexpField, trans("regexp")),
     element("label", {}, wordField, trans("by word")),
+    // Its length changes with each search, so no control stands after it.
+    status,
     ...(view.state.readOnly
       ? []
       : [
@@ -309,10 +314,8 @@ function searchPanel(view: EditorView): Panel {
         show(query);
       }
       const replaced = replacementReport(update);
-      if (replaced !== undefined) {
+      if (replaced !== undefined || queryChanged || update.docChanged || update.selectionSet) {
         report(update.state, replaced);
-      } else if (queryChanged || update.docChanged || update.selectionSet) {
-        report(update.state);
       }
     },
   };

@@ -62,6 +62,36 @@ describe("external linter adapter diagnostic mapping", function () {
     assert.equal(diagnostic.actions?.length, 1);
     assert.equal(diagnostic.actions?.[0].name, "fixed");
   });
+
+  it("puts the caret behind a corrected text that was selected, so the next letter keeps it", function () {
+    const diagnostic = externalDiagnosticToCodeMirror(
+      {
+        from: 2,
+        to: 5,
+        severity: "error",
+        message: "replace this",
+        actions: [{ kind: "replace", name: "right", replacement: "right" }],
+      },
+      adapter,
+    );
+    for (const [selection, after] of [
+      [
+        { anchor: 2, head: 5 },
+        { from: 7, to: 7 },
+      ],
+      [
+        { anchor: 0, head: 1 },
+        { from: 0, to: 1 },
+      ],
+    ] as const) {
+      const view = new EditorView({ state: EditorState.create({ doc: "a bad word", selection }) });
+      diagnostic.actions?.[0].apply(view, 2, 5);
+      assert.equal(view.state.doc.toString(), "a right word");
+      const { from, to } = view.state.selection.main;
+      assert.deepEqual({ from, to }, after);
+      view.destroy();
+    }
+  });
 });
 
 describe("an external linter that rejects", function () {

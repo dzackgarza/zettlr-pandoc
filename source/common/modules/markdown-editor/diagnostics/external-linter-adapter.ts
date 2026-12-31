@@ -85,7 +85,14 @@ function actionToCodeMirror<Context, Metadata>(
       name: action.name,
       markClass: action.markClass,
       apply(view, from, to) {
-        view.dispatch({ changes: { from, to, insert: action.replacement } });
+        // "Next problem" selects the text of the finding. A correction that
+        // stayed selected would be overwritten by the next letter.
+        const selected = view.state.selection.main;
+        const corrected = selected.from < to && selected.to > from;
+        view.dispatch({
+          changes: { from, to, insert: action.replacement },
+          selection: corrected ? { anchor: from + action.replacement.length } : undefined,
+        });
         view.focus();
       },
     };
