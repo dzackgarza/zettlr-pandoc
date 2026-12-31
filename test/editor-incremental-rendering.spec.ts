@@ -256,17 +256,25 @@ describe("The production renderers", function () {
     return parsedView(view);
   }
 
-  function drawn(view: EditorView): Drawn[] {
+  /** What a view draws. Some renderers draw the page only: of theirs, the part in `page`. */
+  function drawn(view: EditorView, page: { from: number; to: number } = view.viewport): Drawn[] {
     const found: Drawn[] = [];
     for (const source of view.state.facet(EditorView.decorations)) {
-      const set = typeof source === "function" ? source(view) : source;
-      const cursor = set.iter();
+      const drawsPage = typeof source === "function";
+      const cursor = (drawsPage ? source(view) : source).iter();
       while (cursor.value !== null) {
-        found.push({ from: cursor.from, to: cursor.to, decoration: cursor.value });
+        const { from, to, value: decoration } = cursor;
+        if (!drawsPage || (from >= page.from && to <= page.to)) {
+          found.push({ from, to, decoration });
+        }
         cursor.next();
       }
     }
     return found;
+  }
+
+  function scrollTo(view: EditorView, position: number): void {
+    view.dispatch({ effects: EditorView.scrollIntoView(position) });
   }
 
   /** The decorations that a state field gives, without those of the viewport. */
@@ -301,8 +309,14 @@ describe("The production renderers", function () {
   }
 
   function assertSameDrawing(edited: EditorView, fresh: EditorView, step: string): void {
-    const a = drawn(edited);
-    const b = drawn(fresh);
+    // Two editors at the same place can have pages of a different length, since
+    // an editor that was at work knows the heights of more lines.
+    const page = {
+      from: Math.max(edited.viewport.from, fresh.viewport.from),
+      to: Math.min(edited.viewport.to, fresh.viewport.to),
+    };
+    const a = drawn(edited, page);
+    const b = drawn(fresh, page);
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
       const same =
         a[i] !== undefined &&
@@ -454,7 +468,14 @@ describe("The production renderers", function () {
       }
       parsedView(edited);
       const fresh = createEditor(edited.state.sliceDoc(), edited.state.selection);
-      assertSameDrawing(edited, fresh, step);
+      for (const [place, position] of [
+        ["the first page", 0],
+        ["the last page", edited.state.doc.length],
+      ] as const) {
+        scrollTo(edited, position);
+        scrollTo(fresh, position);
+        assertSameDrawing(edited, fresh, `${step}, ${place}`);
+      }
       fresh.destroy();
       views.pop();
     }
@@ -470,8 +491,10 @@ describe("The production renderers", function () {
 
   it("replace only the decorations that show a changed value from outside the document", function () {
     const view = createEditor(AGGREGATE_DOC, EditorSelection.single(AGGREGATE_DOC.length));
-    const chipText = (): string | undefined =>
-      view.dom.querySelector(".reference-chip")?.textContent ?? undefined;
+    const chipText = (): string | undefined => {
+      scrollTo(view, view.state.doc.length);
+      return view.dom.querySelector(".reference-chip")?.textContent ?? undefined;
+    };
     const before = storedDecorations(view);
     assert.equal(chipText(), "Theorem 1.1.1");
 

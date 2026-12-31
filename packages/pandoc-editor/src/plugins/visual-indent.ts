@@ -9,6 +9,7 @@ import {
 import { foldedRanges, syntaxTree } from "../language";
 import { SpaceWidget } from "../renderers/render-emphasis";
 import { rangeInPreviewSuppression } from "../util/range-in-preview-suppression";
+import { revealingSelectionField } from "../util/revealing-selection";
 
 export const VISUAL_INDENT_EXEMPT_CLASS = "visual-indent-exempt";
 
@@ -159,4 +160,8 @@ const softwrapVisualIndentPlugin = ViewPlugin.define(
   },
 );
 
-export const softwrapVisualIndent = [softwrapVisualIndentPlugin, visualIndentExemptTheme];
+export const softwrapVisualIndent = [
+  revealingSelectionField,
+  softwrapVisualIndentPlugin,
+  visualIndentExemptTheme,
+];

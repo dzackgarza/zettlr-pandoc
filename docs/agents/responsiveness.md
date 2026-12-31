@@ -273,7 +273,7 @@ when a key comes, and the programs have the rest of the time.
   - `source/workspace-service/process-queue.ts` (`ProcessQueue`, two queues of
     `p-queue`, `PROCESS_PRIORITY`). The author's tasks take at most half of the
     processors, and those of the workspace at most two and half of the workers
-    of `flowmark-server`. A figure in the view comes first (`inView`), before
+    of `flowmark-server`. A figure that an editor shows comes first (`shown`), before
     the figures that the lint of the same document asks for.
   - `OS_PRIORITY` of the same file and `osPriority` of
     `packages/external-process`. On Linux the package gives the priority to the

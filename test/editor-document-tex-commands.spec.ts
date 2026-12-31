@@ -8,6 +8,7 @@ import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import { idlePeriod } from "./idle-period";
 
 const PLAIN_TEXT = "\n\nThe caret rests here.\n";
 
@@ -41,8 +42,12 @@ describe("TeX commands that a document defines", function () {
     return view;
   }
 
-  const formulas = (view: EditorView): string[] =>
-    [...view.dom.querySelectorAll("mjx-container")].map((formula) => formula.textContent ?? "");
+  async function formulas(view: EditorView): Promise<string[]> {
+    await idlePeriod();
+    return [...view.dom.querySelectorAll("mjx-container")].map(
+      (formula) => formula.textContent ?? "",
+    );
+  }
 
   function replace(view: EditorView, old: string, text: string): void {
     const from = view.state.doc.toString().indexOf(old);
@@ -51,34 +56,34 @@ describe("TeX commands that a document defines", function () {
     assert.ok(forceParsing(view, view.state.doc.length, 5000));
   }
 
-  it("draws a formula with a command that the document defines through another one", function () {
+  it("draws a formula with a command that the document defines through another one", async function () {
     const view = editor(
       "\\newcommand*{\\ring}[1]{R_{#1}}\n\\newcommand{\\base}{\\ring{0}}\n\nOver $\\base$.",
     );
-    assert.deepEqual(formulas(view), ["𝑅0"]);
+    assert.deepEqual(await formulas(view), ["𝑅0"]);
   });
 
-  it("draws the formula again when the author changes the definition", function () {
+  it("draws the formula again when the author changes the definition", async function () {
     const view = editor("\\newcommand{\\base}{A}\n\nOver $\\base$ and $B$.");
-    assert.deepEqual(formulas(view), ["𝐴", "𝐵"]);
+    assert.deepEqual(await formulas(view), ["𝐴", "𝐵"]);
     replace(view, "{A}", "{C}");
-    assert.deepEqual(formulas(view), ["𝐶", "𝐵"]);
+    assert.deepEqual(await formulas(view), ["𝐶", "𝐵"]);
   });
 
-  it("gives a formula the definition that stands before it", function () {
+  it("gives a formula the definition that stands before it", async function () {
     const view = editor(
       "\\newcommand{\\base}{A}\n\n$\\base$\n\n\\renewcommand{\\base}{B}\n\n$\\base$",
     );
-    assert.deepEqual(formulas(view), ["𝐴", "𝐵"]);
+    assert.deepEqual(await formulas(view), ["𝐴", "𝐵"]);
   });
 
-  it("does not give the command of one document to another", function () {
+  it("does not give the command of one document to another", async function () {
     editor("\\newcommand{\\onlyhere}{A}\n\n$\\onlyhere$");
-    const [formula] = formulas(editor("$\\onlyhere$"));
+    const [formula] = await formulas(editor("$\\onlyhere$"));
     assert.ok(!formula.includes("𝐴"), formula);
   });
 
-  it("draws the usual ways to define a command", function () {
+  it("draws the usual ways to define a command", async function () {
     const view = editor(
       [
         "\\DeclareRobustCommand{\\one}{A}",
@@ -90,7 +95,7 @@ describe("TeX commands that a document defines", function () {
         "$\\one$ $\\two{1}$ $\\three{2}$ $\\four$ $\\five{1}$ $\\five[2]{1}$",
       ].join("\n"),
     );
-    assert.deepEqual(formulas(view), ["𝐴", "𝐵1", "𝐶2", "Ext", "𝐷01", "𝐷21"]);
+    assert.deepEqual(await formulas(view), ["𝐴", "𝐵1", "𝐶2", "Ext", "𝐷01", "𝐷21"]);
   });
 
   it("shows a block of definitions as one line that names the commands", function () {
