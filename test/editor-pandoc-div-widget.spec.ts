@@ -198,7 +198,7 @@ outside`;
 
     const title = view.dom.querySelector(".pandoc-div-header-title");
     assert.ok(title !== null, "the theorem opener must carry a rendered title");
-    const formulas = [...title.querySelectorAll(".pandoc-div-header-math")];
+    const formulas = [...title.querySelectorAll(".text-inline-math")];
     assert.equal(formulas.length, 2, "\\(...\\) and $...$ are the inline math of a title");
     assert.equal(
       title.textContent?.includes("$$x$$"),

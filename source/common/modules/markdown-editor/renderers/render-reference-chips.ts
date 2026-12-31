@@ -73,22 +73,36 @@ import {
 } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
 import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
+import {
+  changedTexCommands,
+  documentTexCommands,
+  texCommandKeys,
+  texCommandsAt,
+} from "@dzack/pandoc-editor/util/document-tex-commands";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { documentReferencesField } from "../plugins/document-references-field";
 import { linkModifier } from "../plugins/link-modifier";
 import { citedKeys } from "../util/cited-labels";
 import { followReferenceAt } from "../util/reference-navigation";
+import { appendTextWithMath } from "../util/text-with-math";
 
 /**
  * One chip of a cluster widget: the authored key, its family, and the
- * editor-local display text (`Type N.N.N`).
+ * editor-local display text (`Type N.N.N`, or a term with its math).
  */
 interface ChipSpec {
   key: string;
   family: ReferenceFamily;
   label: string;
+  /** The document's definitions of the commands in the label, as TeX. */
+  texDefinitions: string;
   /** The range of the authored token in the cluster */
   range: SourceRange;
+}
+
+/** A term can hold math, which the export prints as such. */
+function showLabel(chip: HTMLElement, { label, texDefinitions }: ChipSpec): void {
+  appendTextWithMath(chip, label, texDefinitions);
 }
 
 class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
@@ -113,8 +127,9 @@ class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
     if (from.rawCluster !== this.rawCluster || from.chips.length !== this.chips.length) {
       return false;
     }
-    for (const [index, chip] of dom.querySelectorAll(".reference-chip").entries()) {
-      chip.textContent = this.chips[index].label;
+    for (const [index, chip] of dom.querySelectorAll<HTMLElement>(".reference-chip").entries()) {
+      chip.replaceChildren();
+      showLabel(chip, this.chips[index]);
     }
     return true;
   }
@@ -140,7 +155,7 @@ class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
       chipElem.classList.add("reference-chip");
       chipElem.dataset.referenceKey = chip.key;
       chipElem.dataset.referenceFamily = chip.family;
-      chipElem.textContent = chip.label;
+      showLabel(chipElem, chip);
       // The pill stays on the row of the characters of the cluster that
       // touch it: a bracket, a separator, a locator.
       const joint = document.createElement("span");
@@ -172,7 +187,7 @@ class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
         return;
       }
       const chip =
-        event.target instanceof HTMLElement
+        event.target instanceof Element
           ? event.target.closest<HTMLElement>(".reference-chip")
           : null;
       if (followReferenceAt(view, view.posAtDOM(elem), chip?.dataset.referenceKey)) {
@@ -207,7 +222,13 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
     const label = references.terms.get(`${term.owner}/${term.selector}`);
     if (!family || !label) return undefined;
     return new ReferenceChipClusterWidget(rawCluster, [
-      { key: term.owner, family, label, range: { from: 0, to: rawCluster.length } },
+      {
+        key: term.owner,
+        family,
+        label,
+        texDefinitions: texCommandsAt(state, node.from).usedBy(label),
+        range: { from: 0, to: rawCluster.length },
+      },
     ]);
   }
 
@@ -230,6 +251,7 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
       key,
       family,
       label: `${referenceFamilyDisplayName(family)} ${displayNumber}`,
+      texDefinitions: "",
       range: { from: range.from - node.from, to: range.to - node.from },
     });
   }
@@ -245,17 +267,21 @@ const presentedReferences: RendererOutsideValues = {
     const rawCluster = state.sliceDoc(node.from, node.to);
     const term = semanticTerm(rawCluster);
     if (term) {
-      return [`term:${term.owner}/${term.selector}`];
+      const form = `${term.owner}/${term.selector}`;
+      const label = state.field(documentReferencesField, false)?.terms.get(form) ?? "";
+      return [`term:${form}`, ...texCommandKeys(label)];
     }
     return citedKeys(state, node.node).map(({ key }) => `number:${key}`);
   },
   changed(before, after) {
+    const commands = changedTexCommands(before, after);
     const previous = before.field(documentReferencesField, false);
     const references = after.field(documentReferencesField, false);
     if (previous === references || previous === undefined || references === undefined) {
-      return [];
+      return commands;
     }
     return [
+      ...commands,
       ...changedKeys(previous.terms, references.terms, sameText).map((key) => `term:${key}`),
       ...changedKeys(previous.numbers, references.numbers, sameText).map((key) => `number:${key}`),
     ];
@@ -297,6 +323,7 @@ const chipTheme = EditorView.baseTheme({
 });
 
 export const renderReferenceChips = [
+  documentTexCommands,
   renderBlockWidgets([NODES.CITATION], shouldHandleNode, createWidget, presentedReferences),
   chipTheme,
   linkModifier,

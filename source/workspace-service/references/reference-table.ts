@@ -257,7 +257,11 @@ export class ReferenceTable {
   }
 
   /** What an editor shows of the references of a text. */
-  shownBy({ definitions, occurrences }: DocumentReferenceSnapshot): ShownReferences {
+  shownBy({
+    definitions,
+    occurrences,
+    unknownPrefixes,
+  }: DocumentReferenceSnapshot): ShownReferences {
     const labels = new Set(occurrences.map(({ key }) => key));
     const terms = new Map<string, string>();
     for (const label of labels) {
@@ -277,6 +281,13 @@ export class ReferenceTable {
       })),
       numbers: this.numbersOf(labels),
       terms,
+      misnamed: new Map(
+        unknownPrefixes.flatMap((label) => {
+          const [site] = this.misnamed.get(label) ?? [];
+          const block = this.snapshots.get(site)?.misnamed.find(({ key }) => key === label);
+          return block === undefined ? [] : [[label, block.corrected] as const];
+        }),
+      ),
     };
   }
 }

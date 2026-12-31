@@ -91,8 +91,9 @@
   makes or sends the resolutions of a whole workspace.
 - **The references of a text are `zettlr/documentReferences`**: its
   definitions with their counts, the numbers and the terms of the labels that
-  it cites, and Pandoc's reading of its citations. The protocol has no request
-  for these. The definition of one label
+  it cites, the cited labels whose block has a wrong prefix (`misnamed`: the
+  editor must not look for them in the library), and Pandoc's reading of its
+  citations. The protocol has no request for these. The definition of one label
   (`zettlr/referenceDefinition`: hover, follow), each definition
   (`zettlr/referenceDefinitions`: the launcher) and each use of a label
   (`zettlr/referenceOccurrences`: the badge) are requests of this repository

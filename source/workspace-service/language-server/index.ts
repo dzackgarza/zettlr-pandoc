@@ -293,7 +293,7 @@ export class LanguageServer {
       const filePath = pathOfFileUri(textDocument.uri);
       return hasMarkdownExt(filePath)
         ? await documentReferences.of(filePath)
-        : { definitions: [], numbers: [], terms: [], citations: [] };
+        : { definitions: [], numbers: [], terms: [], misnamed: [], citations: [] };
     });
     connection.onRequest(ReferenceDefinitionRequest, ({ textDocument, label }) => {
       const definition = references.definitionOf(label);

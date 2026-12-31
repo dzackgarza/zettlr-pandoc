@@ -79,7 +79,7 @@ export class DocumentReferencesAnswers {
 
   private read(document: TextDocument): DocumentReferences {
     const linkFormat = this.config.get("zkn.linkFormat");
-    const { definitions, numbers, terms } = this.references.shownBy(
+    const { definitions, numbers, terms, misnamed } = this.references.shownBy(
       document.references(linkFormat),
     );
     const { citations, unread } = this.citations.known(document.citationSources(linkFormat));
@@ -91,6 +91,7 @@ export class DocumentReferencesAnswers {
       })),
       numbers: [...numbers],
       terms: [...terms],
+      misnamed: [...misnamed],
       ...(unread.length === 0 ? { citations } : { citationError: this.failures.get(document) }),
     };
   }

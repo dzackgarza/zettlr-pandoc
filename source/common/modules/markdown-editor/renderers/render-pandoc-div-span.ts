@@ -49,7 +49,6 @@ import {
   ShownValues,
   type SourceRange,
 } from "@dzack/pandoc-editor/util/incremental-node-decorations";
-import { MATH_DELIMITERS } from "@dzack/pandoc-editor/util/math-delimiters";
 import {
   divIsUnclosed,
   divModelFromNode,
@@ -65,8 +64,8 @@ import { rangeInSelection } from "@dzack/pandoc-editor/util/range-in-selection";
 import { revealingSelection } from "@dzack/pandoc-editor/util/revealing-selection";
 import { visitVisibleSyntaxNodes } from "@dzack/pandoc-editor/util/visible-syntax-nodes";
 import { reportError } from "source/common/util/error-reporting";
-import { mathJaxToElem } from "source/common/util/mathtex-to-html";
 import { configField } from "../util/configuration";
+import { appendTextWithMath, INLINE_MATH_CLASS } from "../util/text-with-math";
 import { referenceBadgeAnchor, referenceBadgeAnchorsRemoved } from "./render-reference-definitions";
 
 function createSpanDecorations(view: EditorView): RangeSet<Decoration> {
@@ -126,97 +125,6 @@ function createSpanDecorations(view: EditorView): RangeSet<Decoration> {
 
 type PandocDivState = "active" | "ancestor" | "inactive";
 
-interface InlineTitlePart {
-  kind: "text" | "math";
-  value: string;
-}
-
-function isEscapedAt(text: string, index: number): boolean {
-  let backslashes = 0;
-  for (let cursor = index - 1; cursor >= 0 && text[cursor] === "\\"; cursor--) {
-    backslashes++;
-  }
-  return backslashes % 2 === 1;
-}
-
-/**
- * The math delimiters of a div title. The amsthm filter puts the title into
- * the optional argument of the theorem environment, where TeX reads inline
- * math; a display delimiter there stays text.
- */
-const TITLE_MATH_DELIMITERS = MATH_DELIMITERS.filter((pair) => !pair.display);
-const DISPLAY_OPENERS = MATH_DELIMITERS.filter((pair) => pair.display).map((pair) => pair.open);
-
-/** Split a div title into its text and its inline math. */
-function inlineTitleParts(title: string): InlineTitlePart[] {
-  const parts: InlineTitlePart[] = [];
-  let textStart = 0;
-  let cursor = 0;
-
-  const pushText = (to: number): void => {
-    if (to > textStart) {
-      parts.push({ kind: "text", value: title.slice(textStart, to) });
-    }
-  };
-
-  while (cursor < title.length) {
-    if (isEscapedAt(title, cursor)) {
-      cursor++;
-      continue;
-    }
-    const displayOpen = DISPLAY_OPENERS.find((open) => title.startsWith(open, cursor));
-    if (displayOpen !== undefined) {
-      cursor += displayOpen.length;
-      continue;
-    }
-    const pair = TITLE_MATH_DELIMITERS.find((candidate) =>
-      title.startsWith(candidate.open, cursor),
-    );
-    if (pair === undefined) {
-      cursor++;
-      continue;
-    }
-    const { open, close } = pair;
-
-    let closing = cursor + open.length;
-    while (closing < title.length) {
-      const matchesClose = title.startsWith(close, closing) && !isEscapedAt(title, closing);
-      if (matchesClose && (close !== "$" || title[closing + 1] !== "$")) {
-        break;
-      }
-      closing++;
-    }
-    if (closing >= title.length) {
-      cursor += open.length;
-      continue;
-    }
-
-    pushText(cursor);
-    parts.push({
-      kind: "math",
-      value: title.slice(cursor + open.length, closing),
-    });
-    cursor = closing + close.length;
-    textStart = cursor;
-  }
-
-  pushText(title.length);
-  return parts;
-}
-
-function appendRenderedTitle(target: HTMLElement, title: string, texDefinitions: string): void {
-  for (const part of inlineTitleParts(title)) {
-    if (part.kind === "text") {
-      target.append(document.createTextNode(part.value));
-      continue;
-    }
-    const math = document.createElement("span");
-    math.classList.add("pandoc-div-header-math");
-    mathJaxToElem(part.value, math, "inline", texDefinitions);
-    target.append(math);
-  }
-}
-
 class PandocDivHeaderWidget extends WidgetType {
   constructor(
     readonly label: string,
@@ -249,7 +157,7 @@ class PandocDivHeaderWidget extends WidgetType {
     if (this.title !== undefined && this.title.trim() !== "") {
       const title = document.createElement("span");
       title.classList.add("pandoc-div-header-title");
-      appendRenderedTitle(title, this.title, this.texDefinitions);
+      appendTextWithMath(title, this.title, this.texDefinitions);
       header.append(title);
     }
 
@@ -770,7 +678,7 @@ export const renderPandoc = [
       textTransform: "none",
       verticalAlign: "middle",
     },
-    ".pandoc-div-header-math mjx-container": {
+    [`.pandoc-div-header .${INLINE_MATH_CLASS} mjx-container`]: {
       margin: "0 !important",
       fontSize: "1em !important",
     },

@@ -40,6 +40,7 @@ import isErrnoException from "@common/util/is-errno-exception";
 import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { ASTNode, CitationNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import { semanticTerm } from "@dzack/pandoc-editor/references/semantic-term";
 import { referenceFamilyOf } from "@dzack/pandoc-editor/references/types";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -139,7 +140,7 @@ function citedWorks(ast: ASTNode): Set<string> {
   return new Set(
     citations
       .flatMap((node) => node.parsedCitation.items.map((item) => item.id))
-      .filter((key) => referenceFamilyOf(key) === undefined),
+      .filter((key) => !semanticTerm(key) && referenceFamilyOf(key) === undefined),
   );
 }
 

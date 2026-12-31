@@ -34,7 +34,7 @@
   `defines` attribute, separated by `;`, each `selector|display` or plain
   text. `@{term:def:key/selector}` names one; it is an occurrence of
   `def:key`, so a rename of the key keeps the selector. The editor shows it as
-  a chip with the display text (`termDisplays`), not as a citation
+  a chip with the display text and its math, as the export prints it, not as a citation
   (`packages/pandoc-editor/src/references/semantic-term.ts`). See
   `test/editor-reference-chips.spec.ts`.
 

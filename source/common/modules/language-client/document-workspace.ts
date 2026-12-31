@@ -458,7 +458,7 @@ export class LanguageDocument {
       return undefined;
     }
     const { text } = this;
-    const { definitions, numbers, terms, citations, citationError } = answer;
+    const { definitions, numbers, terms, misnamed, citations, citationError } = answer;
     return {
       definitions: definitions.map(({ range, ...definition }) => ({
         ...definition,
@@ -466,6 +466,7 @@ export class LanguageDocument {
       })),
       numbers: new Map(numbers),
       terms: new Map(terms),
+      misnamed: new Map(misnamed),
       citations: citations && new Map(citations.map((reading) => [reading.source, reading])),
       citationError,
     };

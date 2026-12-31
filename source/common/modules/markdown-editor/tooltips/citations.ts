@@ -13,7 +13,8 @@
  *                  reference family (`@fig-x`, `@thm:x`) is no bibliography
  *                  citation, as for the citation renderer: the reference
  *                  tooltip shows a resolved reference, and a mixed cluster
- *                  has no tooltip.
+ *                  has no tooltip. Nor is the label of a block with a prefix
+ *                  that is no family (`@q:x`): the lint names the block.
  *
  * END HEADER
  */
@@ -30,6 +31,7 @@ import { referenceFamilyOf } from "@dzack/pandoc-editor/references/types";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { SyntaxNode } from "@lezer/common";
 import { trans } from "source/common/i18n-renderer";
+import { documentReferencesField } from "../plugins/document-references-field";
 import { configField } from "../util/configuration";
 
 /**
@@ -68,9 +70,13 @@ export function citationTooltip(view: EditorView, pos: number, side: 1 | -1): To
 
   const source = view.state.sliceDoc(nodeAt.from, nodeAt.to);
   const citation = nodeToCiteItem(nodeAt, source, nodeAt.from);
+  const misnamed = view.state.field(documentReferencesField, false)?.misnamed;
   if (
     semanticTerm(source) ||
-    citation.items.some((item) => semanticTerm(item.id) || referenceFamilyOf(item.id) !== undefined)
+    citation.items.some(
+      ({ id }) =>
+        semanticTerm(id) || referenceFamilyOf(id) !== undefined || misnamed?.has(id) === true,
+    )
   ) {
     return null;
   }

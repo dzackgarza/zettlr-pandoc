@@ -1,4 +1,5 @@
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import { language } from "@dzack/pandoc-editor/references/generated/authoring";
 import {
   QUARTO_FAMILY_ALIASES,
   REFERENCEABLE_DIV_CLASSES,
@@ -161,6 +162,7 @@ export const FLOWMARK_HOST_VOCABULARY = {
       .filter(([, family]) => family === "proof")
       .map(([name]) => name),
     theorem_class_to_prefix: { ...THEOREM_CLASS_TO_PREFIX },
+    term_prefix: language.terms.prefix,
   },
 };
 

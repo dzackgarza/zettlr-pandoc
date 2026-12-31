@@ -1151,10 +1151,18 @@ body div#search-view {
   }
 
   .file-match-chevron { flex: 0 0 auto; width: 12px; height: 12px; }
-  .file-match-name { flex: 0 0 auto; font-weight: 600; }
+
+  // The path gives way first, and the count stays visible.
+  .file-match-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 600;
+  }
 
   .file-match-path {
-    flex: 1 1 auto;
+    flex: 1 10000 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

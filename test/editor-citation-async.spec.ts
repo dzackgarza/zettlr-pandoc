@@ -8,11 +8,17 @@ import { EditorView } from "@codemirror/view";
 import { workspaceService } from "@common/modules/workspace-service";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import { strict as assert } from "assert";
+import {
+  documentReferencesField,
+  showDocumentReferences,
+} from "source/common/modules/markdown-editor/plugins/document-references-field";
 import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { citationTooltip } from "source/common/modules/markdown-editor/tooltips/citations";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { __resetCitationRenderMemoForTests } from "source/common/util/rendered-citations";
+import { AnsweredReferences } from "./document-references-seam";
 
 async function nextTurn(): Promise<void> {
   await Promise.resolve();
@@ -59,6 +65,23 @@ describe("async citation widget rendering", function () {
     const source = dom.querySelector("small")?.textContent ?? "";
     assert.ok(source.startsWith(`@Ols04 · ${selected}`) && source.endsWith(other), source);
     assert.equal(dom.querySelector("draft"), null);
+  });
+
+  it("leaves the label of a block with a wrong prefix to the lint", function () {
+    const text = "::: {.question #q:main}\nWhy?\n:::\n\nBy @q:main and @Ols04.\n";
+    view = new EditorView({
+      state: EditorState.create({
+        doc: text,
+        extensions: [markdownParser(), configField, documentReferencesField],
+      }),
+      parent: document.body,
+    });
+    showDocumentReferences(
+      view,
+      new AnsweredReferences([extractReferences("/a.md", text)]).of("/a.md"),
+    );
+    assert.equal(citationTooltip(view, text.indexOf("@q:main") + 2, 1), null);
+    assert.ok(citationTooltip(view, text.indexOf("@Ols04") + 2, 1));
   });
 
   afterEach(function () {

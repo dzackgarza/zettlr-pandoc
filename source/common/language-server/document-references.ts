@@ -40,6 +40,12 @@ export interface ShownReferences {
   numbers: ReadonlyMap<string, string>;
   /** The form of each term of those labels, by `label/selector`. */
   terms: ReadonlyMap<string, string>;
+  /**
+   * The cited labels that a block has with a prefix that no reference finds,
+   * such as `q:main`, each with the label that the block should have. They are
+   * no works of a bibliography.
+   */
+  misnamed: ReadonlyMap<string, string>;
 }
 
 /** `ShownReferences` in the answer of the server, with the citations. */
@@ -47,6 +53,7 @@ export interface DocumentReferences {
   definitions: Array<{ key: string; range: Range; citations: number }>;
   numbers: Array<[label: string, number: string]>;
   terms: Array<[term: string, form: string]>;
+  misnamed: Array<[label: string, corrected: string]>;
   /**
    * The citations of the document that are one to Pandoc. Absent while Pandoc
    * did not read one of them: a refresh of the answer follows.

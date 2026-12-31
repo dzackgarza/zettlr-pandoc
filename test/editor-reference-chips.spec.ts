@@ -37,6 +37,7 @@ import { strict as assert } from "assert";
 import CSL from "citeproc";
 import { readFileSync } from "fs";
 import path from "path";
+import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import {
   documentReferencesField,
   showDocumentReferences,
@@ -44,6 +45,7 @@ import {
 import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
+import { initializeMathJax } from "source/common/util/mathtex-to-html";
 import { __resetCitationRenderMemoForTests } from "source/common/util/rendered-citations";
 import {
   installCitationProvider,
@@ -217,6 +219,26 @@ describe("Reference chips (issue #1 Phase 4)", function () {
     showDocumentReferences(view, answer("Flocks"));
     assert.equal(chips(view)[0]?.textContent, "Flocks");
     assert.equal(view.state.selection.main.anchor, doc.length);
+  });
+
+  it("shows the math of a term as a formula", async () => {
+    await initializeMathJax(await loadMathJaxMacros("test/fixtures/mathjax-macros.json"));
+    const doc = "A @{term:def:ambient} here.";
+    const view = createEditor(
+      NEW_SET(),
+      doc,
+      new AnsweredReferences([
+        extractReferences(CRAFTED, doc),
+        extractReferences(
+          "terms.md",
+          '::: {.definition #def:ambient defines="ambient $n$-category"}\nBody\n:::\n',
+        ),
+      ]).of(CRAFTED),
+    );
+    const [chip] = chips(view);
+    assert.ok(chip.querySelector("mjx-container") !== null);
+    assert.ok(!(chip.textContent ?? "").includes("$"));
+    assert.ok((chip.textContent ?? "").startsWith("ambient "));
   });
 
   describe("resolved occurrences render as independent compact chips", function () {
