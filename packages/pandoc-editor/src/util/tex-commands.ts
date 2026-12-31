@@ -236,10 +236,15 @@ export class TexCommands {
 
   /** The names, and the names of the commands that use one of them. */
   dependentsOf(names: Iterable<string>): Set<string> {
-    const users = new Map<string, string[]>();
+    const users = new Map<string, Set<string>>();
     for (const [name, definitions] of this.byName) {
       for (const used of definitions.flatMap(({ text }) => texCommandNames(text))) {
-        users.set(used, [...(users.get(used) ?? []), name]);
+        const known = users.get(used);
+        if (known === undefined) {
+          users.set(used, new Set([name]));
+        } else {
+          known.add(name);
+        }
       }
     }
     const found = new Set(names);

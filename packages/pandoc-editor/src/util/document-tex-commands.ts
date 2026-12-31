@@ -41,9 +41,15 @@ interface DocumentCommands extends KnownBlocks {
   ranges: RangeSet<Definitions>;
   /** Stays the same object while no definition changes. */
   commands: TexCommands;
-  /** The names whose definitions differ from those of the object before. */
-  changedNames: ReadonlySet<string>;
+  /**
+   * The keys of the commands that differ from those of the object before. All
+   * that draws TeX asks for them, so they are found once, with the change.
+   */
+  changedKeys: readonly string[];
 }
+
+/** The key of a construct whose TeX is in another file (`\input`). */
+export const EVERY_TEX_COMMAND = "\\";
 
 function definitionsBetween(state: EditorState, from: number, to: number): Range<Definitions>[] {
   const found: Range<Definitions>[] = [];
@@ -114,7 +120,13 @@ function update(value: DocumentCommands, transaction: Transaction): DocumentComm
   if (changedNames.size === 0) {
     return { ...value, ranges, ...known };
   }
-  return { ranges, commands: new TexCommands(valuesOf(ranges)), changedNames, ...known };
+  const commands = new TexCommands(valuesOf(ranges));
+  const names = new Set([
+    ...value.commands.dependentsOf(changedNames),
+    ...commands.dependentsOf(changedNames),
+  ]);
+  const changedKeys = [EVERY_TEX_COMMAND, ...Array.from(names, (name) => `\\${name}`)];
+  return { ranges, commands, changedKeys, ...known };
 }
 
 /**
@@ -127,7 +139,7 @@ export const documentTexCommands = StateField.define<DocumentCommands>({
     return {
       ranges,
       commands: new TexCommands(valuesOf(ranges)),
-      changedNames: new Set(),
+      changedKeys: [],
       ...knownBlocks(state),
     };
   },
@@ -154,24 +166,13 @@ export function texCommandsAt(state: EditorState, position: number): TexCommands
   };
 }
 
-/** The key of a construct whose TeX is in another file (`\input`). */
-export const EVERY_TEX_COMMAND = "\\";
-
 /** The keys of the commands that a piece of TeX shows (`RendererOutsideValues`). */
 export function texCommandKeys(source: string): string[] {
   return Array.from(new Set(texCommandNames(source)), (name) => `\\${name}`);
 }
 
-/** The keys of the commands that differ between two states. */
-export function changedTexCommands(before: EditorState, after: EditorState): string[] {
-  const old = before.field(documentTexCommands).commands;
-  const { commands, changedNames } = after.field(documentTexCommands);
-  if (commands === old) {
-    return [];
-  }
-  const names = new Set([
-    ...old.dependentsOf(changedNames),
-    ...commands.dependentsOf(changedNames),
-  ]);
-  return [EVERY_TEX_COMMAND, ...Array.from(names, (name) => `\\${name}`)];
+/** The keys of the commands that a transaction changed, from its two states. */
+export function changedTexCommands(before: EditorState, after: EditorState): readonly string[] {
+  const { commands, changedKeys } = after.field(documentTexCommands);
+  return commands === before.field(documentTexCommands).commands ? [] : changedKeys;
 }
