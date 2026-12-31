@@ -34,10 +34,7 @@ import type { TikzEditOutcome } from "@dzack/pandoc-editor/tikz/types";
 import ProviderContract, { type IPCMessage } from "@providers/provider-contract";
 import { clipboard, ipcMain, nativeImage, type WebContents } from "electron";
 import { type AppServiceContainer } from "source/app/app-service-container";
-import {
-  documentBibliography,
-  documentCrossReferenceSystem,
-} from "source/app/util/document-bibliographies";
+import { documentCrossReferenceSystem } from "source/app/util/document-cross-references";
 import { filePathOfUri } from "source/app/util/file-uri-path";
 import { type Answer, type InvokeMessage } from "source/app/util/handle-ipc-channel";
 import { discoverJustfileCommands } from "source/app/util/justfile-commands";
@@ -569,11 +566,11 @@ export default class CommandProvider extends ProviderContract {
       "get-available-languages": () => enumLangFiles().map((elem) => elem.tag),
       "get-cross-reference-system": async (filePath) =>
         await documentCrossReferenceSystem(this._app.fsal, filePath),
-      "get-document-bibliography": async (filePath) => {
-        const text = await this._app.documents.readDocumentText(filePath);
-        const { database } = await documentBibliography(this._app.fsal, filePath, text);
-        return database;
-      },
+      "get-document-bibliography": async (filePath) =>
+        await this._app.workspaceService.invoke("document-bibliographies", {
+          command: "get-database",
+          payload: { documentPath: filePath, text: this._app.documents.unsavedText(filePath) },
+        }),
       "get-document-text": async (filePath) => await this._app.documents.readDocumentText(filePath),
       "import-files": async () => await importFiles.run("import-files", undefined),
       "import-lang-file": async () => await importLangFile.run("import-lang-file", undefined),

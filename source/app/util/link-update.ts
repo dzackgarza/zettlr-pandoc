@@ -18,12 +18,12 @@ import type { PathMove } from "@common/util/replace-links";
 import type CommandProvider from "@providers/commands";
 import type DocumentManager from "@providers/documents";
 import type WorkspaceServiceProvider from "@providers/workspace-service";
-import { openDocumentTexts } from "./open-document-texts";
+import { unsavedDocumentTexts } from "./unsaved-document-texts";
 import { proposalOf } from "./workspace-edit-proposal";
 
 export interface LinkUpdateServices {
   commands: Pick<CommandProvider, "propose">;
-  documents: Pick<DocumentManager, "loadedDocuments" | "readMarkdownBufferContent">;
+  documents: Pick<DocumentManager, "loadedDocuments" | "unsavedText">;
   workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
 }
 
@@ -40,7 +40,7 @@ export async function linkUpdateOf(
 ): Promise<() => Promise<void>> {
   const retargeted = workspaceService.invoke("workspace-links", {
     command: "retarget-links",
-    payload: { move, openTexts: openDocumentTexts(documents) },
+    payload: { move, unsavedTexts: unsavedDocumentTexts(documents) },
   });
   await Promise.allSettled([retargeted]);
   return async () => {

@@ -15,6 +15,7 @@
  */
 
 import type { PathMove } from "@common/util/replace-links";
+import type { UnsavedTexts } from "@dts/common/documents";
 import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import type { WikilinkResolution } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type { ExportInput, WikilinkExportMap } from "./export-map";
@@ -76,11 +77,11 @@ export type WorkspaceLinksIPCContract = {
   /**
    * The documents whose links would no longer name what they name now when
    * `move` is done, with the text that names it. The request comes before the
-   * move; each path of the answer is the path after it. `openTexts` has the
-   * text of each open document, which its file does not have before a save.
+   * move; each path of the answer is the path after it. `unsavedTexts` has
+   * the text of each open document that its file does not have.
    */
   "retarget-links": {
-    request: { payload: { move: PathMove; openTexts: Record<string, string> } };
+    request: { payload: { move: PathMove; unsavedTexts: UnsavedTexts } };
     response: ProposedDocument[];
   };
 };

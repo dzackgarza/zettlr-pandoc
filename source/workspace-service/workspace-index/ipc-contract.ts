@@ -65,14 +65,6 @@ export type WorkspaceIndexIPCContract = {
     request: { payload?: undefined };
     response: AnyDescriptor[];
   };
-  /**
-   * The bibliographies of the Quarto books among the folders that are indexed
-   * so far. The event `workspace-indexed` says when all of them are.
-   */
-  "quarto-bibliographies": {
-    request: { payload?: undefined };
-    response: string[];
-  };
   /** Loads a workspace that was missing; rejects while it still cannot be read. */
   "load-missing-workspace": {
     request: { payload: string };

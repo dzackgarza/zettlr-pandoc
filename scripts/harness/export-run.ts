@@ -23,6 +23,9 @@ import { WikilinkIndex } from '@dzack/pandoc-editor/util/wikilink-resolution'
 import { wikilinkExportMap } from '../../source/workspace-service/links/export-map'
 import { hasMarkdownExt } from '@dzack/pandoc-editor/util/file-extension'
 import { parse as parseDirectory } from '../../source/app/service-providers/fsal/fsal-directory'
+import { documentBibliography } from '../../source/workspace-service/citations/document-bibliographies'
+import { documentFrontmatter } from '../../source/common/util/document-frontmatter'
+import { markdownToAST } from '@dzack/pandoc-editor/markdown-utils/index'
 import { copyExportMathJax } from '../export-mathjax.js'
 import { copyExportRevealJs } from '../export-revealjs.js'
 
@@ -119,11 +122,16 @@ async function main (): Promise<void> {
     cwd: path.dirname(sourceFile)
   }
 
-  // The folders of the document are read from disk, as the FSAL reads them.
+  // The export asks the workspace service for the bibliography of the document.
+  // Here the function of the service answers, with the folders read from disk.
   const folders = { getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath) }
   const reading = { index: await workspaceIndex(sourceFile, appConfig), linkFormat: appConfig.zkn.linkFormat }
   const resolveWikilinks = async (inputs: any) => wikilinkExportMap(inputs, reading)
-  const out = await makeExport(options, log, config, assets, resolveWikilinks, folders)
+  const workspaceService: any = {
+    invoke: async (_channel: string, { payload }: { payload: { documentPath: string, text: string } }) =>
+      (await documentBibliography(folders, payload.documentPath, documentFrontmatter(markdownToAST(payload.text)))).database
+  }
+  const out = await makeExport(options, log, config, assets, resolveWikilinks, workspaceService)
   console.log('EXIT', out.code, 'TARGET', out.targetFile)
   console.log('STDERR TAIL:', out.stderr.slice(-2).join(' | '))
 }

@@ -15,6 +15,7 @@
  * END HEADER
  */
 
+import type { UnsavedTexts } from "@dts/common/documents";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import type { SearchMatch, SearchQuery } from "./search-query";
@@ -87,15 +88,9 @@ export type ReplacePlan =
   | { status: "plan"; replace: ReplaceEdits; documents: WorkspaceEditDocumentPreview[] }
   | { status: "conflict"; documentPath: string };
 
-/**
- * The text of each open Markdown document, by its path. A search matches what
- * the editor shows, which the file does not have before a save.
- */
-export type OpenDocumentTexts = Record<string, string>;
-
 export type SearchIPCContract = {
   "full-text-search": {
-    request: { payload: { query: SearchQuery; openTexts: OpenDocumentTexts; maxMatches?: number } };
+    request: { payload: { query: SearchQuery; unsavedTexts: UnsavedTexts; maxMatches?: number } };
     progress: SearchProgress;
     response: SearchOutcome;
   };
@@ -108,7 +103,7 @@ export type SearchIPCContract = {
         targets: ReplaceTarget[];
         replacement: string;
         preserveCase: boolean;
-        openTexts: OpenDocumentTexts;
+        unsavedTexts: UnsavedTexts;
       };
     };
     response: ReplacePlan;

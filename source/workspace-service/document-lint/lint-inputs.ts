@@ -26,18 +26,21 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { resolveProjectContextForDirectory } from "@common/util/get-bibliography-for-descriptor";
+import {
+  bibliographyFiles,
+  resolveProjectContextForDirectory,
+} from "@common/util/get-bibliography-for-descriptor";
 import isErrnoException from "@common/util/is-errno-exception";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { FSWatcher } from "chokidar";
-import { bibliographyFiles, documentBibliography } from "source/app/util/document-bibliographies";
 import { macroAliasPath, macroTreePath, mathJaxMacrosPath } from "source/app/util/document-lint";
 import {
   FLOWMARK_HOST_VOCABULARY,
   type FlowmarkLintDocumentOptions,
   flowmarkReferenceContext,
 } from "source/app/util/flowmark-lint-context";
+import { bibliographyOfText } from "../citations/document-bibliographies";
 import { digest } from "../digest";
 import type { WorkspaceLinks } from "../links";
 import type { WorkspaceReferences } from "../references";
@@ -77,7 +80,7 @@ export interface LintInputSources {
   >;
   /** The links of the workspace. */
   links: Pick<WorkspaceLinks, "flowmarkResolution" | "resolveText">;
-  directories: Parameters<typeof documentBibliography>[0];
+  directories: Parameters<typeof bibliographyOfText>[0];
   /** Hears the name of each input whose value changed. */
   changed: (name: string) => void;
   /** Hears of a value that could not be read again. */
@@ -194,7 +197,7 @@ export class LintInputs {
       const project = `project:${path.dirname(documentPath)}`;
       names.add(project);
       names.add(`flowmark-config:${path.dirname(documentPath)}`);
-      const { database, projectRoot } = await documentBibliography(
+      const { database, projectRoot } = await bibliographyOfText(
         this.sources.directories,
         documentPath,
         text,

@@ -19,13 +19,12 @@
  * END HEADER
  */
 
-import type { UnsavedDocument } from "@dts/common/documents";
+import type { UnsavedDocument, UnsavedTexts } from "@dts/common/documents";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
-import { openDocumentTexts } from "source/app/util/open-document-texts";
+import { unsavedDocumentTexts } from "source/app/util/unsaved-document-texts";
 import type {
   FileSearchResult,
-  OpenDocumentTexts,
   ReplaceEdits,
   SearchOutcome,
   SearchQuery,
@@ -63,10 +62,10 @@ export type ReplaceOutcome =
 export type UndoReplaceOutcome = ReplaceOutcome | { status: "nothing-to-undo" };
 
 export type SearchProviderIPCContract = {
-  /** The text of each open Markdown document, which a search reads in place of its file. */
-  "get-open-texts": {
+  /** The unsaved text of each Markdown document, which a search reads in place of its file. */
+  "get-unsaved-texts": {
     request: { payload?: undefined };
-    response: OpenDocumentTexts;
+    response: UnsavedTexts;
   };
   /** Applies the edits that the workspace service made for a replace. */
   "replace-in-files": {
@@ -94,12 +93,12 @@ export class SearchProvider implements ProviderContract {
     private readonly _service: Pick<WorkspaceServiceProvider, "invoke">,
     /** The document authority: open Markdown buffers are searched and replaced through it. */
     private readonly _documents: WorkspaceEditAuthority &
-      Pick<DocumentManager, "saveFile" | "loadedDocuments">,
+      Pick<DocumentManager, "saveFile" | "loadedDocuments" | "unsavedText">,
     /** Where the workspace-edit transaction keeps its journal. */
     private readonly _journalDirectory: string,
   ) {
     handleInvokeChannel("search-provider", {
-      "get-open-texts": () => openDocumentTexts(this._documents),
+      "get-unsaved-texts": () => unsavedDocumentTexts(this._documents),
       "replace-in-files": async (_event, { payload }) => await this.replaceInFiles(payload),
       "undo-last-replace": async () => await this.undoLastReplace(),
     });
@@ -124,7 +123,7 @@ export class SearchProvider implements ProviderContract {
       "search",
       {
         command: "full-text-search",
-        payload: { query, openTexts: openDocumentTexts(this._documents), maxMatches },
+        payload: { query, unsavedTexts: unsavedDocumentTexts(this._documents), maxMatches },
       },
       undefined,
       (found) => {

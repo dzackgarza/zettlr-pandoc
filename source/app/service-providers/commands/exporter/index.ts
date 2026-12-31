@@ -24,8 +24,8 @@ import isFile from "@common/util/is-file";
 import type AssetsProvider from "@providers/assets";
 import type ConfigProvider from "@providers/config";
 import type { ConfigOptions } from "@providers/config/get-config-template";
-import type FSAL from "@providers/fsal";
 import type LogProvider from "@providers/log";
+import type WorkspaceServiceProvider from "@providers/workspace-service";
 import { app } from "electron";
 import { promises as fs } from "fs";
 // Modules
@@ -115,8 +115,8 @@ type DefaultsWriterConfig = {
  *
  * @param   {ExporterOptions}  options    The options needed to facilitate the export.
  * @param   {ResolveWikilinks} resolveWikilinks  Gives where the wikilinks lead.
- * @param   fsal                          The folders of the documents, for the
- *                                        bibliography of a PDF export.
+ * @param   workspaceService              Knows the bibliography of each
+ *                                        document, for a PDF export.
  *
  * @return  {Promise<ExporterOutput>}              Resolves with an info object.
  */
@@ -126,7 +126,7 @@ export async function makeExport(
   config: ConfigProvider,
   assets: AssetsProvider,
   resolveWikilinks: ResolveWikilinks,
-  fsal: Pick<FSAL, "getAnyDirectoryDescriptor">,
+  workspaceService: Pick<WorkspaceServiceProvider, "invoke">,
 ): Promise<ExporterOutput> {
   // The text of each document. Pandoc resolves relative resources against
   // its working directory, not against the folder of an input.
@@ -200,7 +200,7 @@ export async function makeExport(
       return await runRecipeExport(options, {
         latexTemplate: ownTemplate !== undefined ? ownTemplate : config.get().export.latexTemplate,
         resolveWikilinks,
-        fsal,
+        workspaceService,
         mainLibrary: config.get().export.cslLibrary,
       });
     }

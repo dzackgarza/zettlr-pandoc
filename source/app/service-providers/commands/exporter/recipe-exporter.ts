@@ -19,13 +19,13 @@
  * END HEADER
  */
 
+import { bibliographyFiles } from "@common/util/get-bibliography-for-descriptor";
 import { requireExit, runProcess } from "@dzack/external-process/run-process";
-import type FSAL from "@providers/fsal";
+import type WorkspaceServiceProvider from "@providers/workspace-service";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 import sanitize from "sanitize-filename";
-import { bibliographyFiles, documentBibliography } from "../../../util/document-bibliographies";
 import { splitLines } from "./split-lines";
 import { texErrorsOfRecipeRun } from "./tex-errors";
 import type { ExporterOptions, ExporterOutput, MinimalFile } from "./types";
@@ -59,8 +59,8 @@ export interface RecipeContext {
   latexTemplate: string;
   /** Gives where the wikilinks of the inputs lead. */
   resolveWikilinks: ResolveWikilinks;
-  /** The folders of the documents, for their Projects. */
-  fsal: Pick<FSAL, "getAnyDirectoryDescriptor">;
+  /** Knows the bibliography of each document. */
+  workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
   /** The main library: the setting export.cslLibrary. */
   mainLibrary: string;
 }
@@ -73,11 +73,14 @@ export interface RecipeContext {
  */
 export async function recipeBibliography(
   inputs: Array<{ path: string; markdown: string }>,
-  context: Pick<RecipeContext, "fsal" | "mainLibrary">,
+  context: Pick<RecipeContext, "workspaceService" | "mainLibrary">,
 ): Promise<string> {
   const files: string[] = [];
   for (const input of inputs) {
-    const { database } = await documentBibliography(context.fsal, input.path, input.markdown);
+    const database = await context.workspaceService.invoke("document-bibliographies", {
+      command: "get-database",
+      payload: { documentPath: input.path, text: input.markdown },
+    });
     for (const file of bibliographyFiles(database, context.mainLibrary)) {
       if (!files.includes(file)) {
         files.push(file);

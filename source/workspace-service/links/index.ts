@@ -260,7 +260,7 @@ export class WorkspaceLinks {
 
   private async retarget({
     move,
-    openTexts,
+    unsavedTexts,
   }: WorkspaceLinksIPCContract["retarget-links"]["request"]["payload"]): Promise<
     ProposedDocument[]
   > {
@@ -271,7 +271,7 @@ export class WorkspaceLinks {
       this.documents,
       this.names,
       (filePath, descriptor) => wikilinkDocumentOf(filePath, descriptor, openWorkspacesAfter),
-      openTexts,
+      unsavedTexts,
       this.config.get("zkn.linkFormat"),
     );
   }

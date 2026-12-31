@@ -22,6 +22,7 @@ import type { IgnoreRuleSources } from "@common/util/ignore-rules";
 import type { FSALEventPayload } from "@dts/common/fsal";
 import type { IpcRequestOf, IpcResponseOf } from "@dts/renderer/ipc-bridge";
 import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
+import type { DocumentBibliographiesIPCContract } from "source/workspace-service/citations/document-bibliographies-ipc-contract";
 import type { CitationsIPCContract } from "source/workspace-service/citations/ipc-contract";
 import type {
   DictionaryProviderBroadcast,
@@ -43,6 +44,7 @@ export interface ServiceInvokeContracts {
   "citeproc-provider": CitationsIPCContract;
   "dictionary-provider": DictionaryProviderIPCContract;
   "document-lint": DocumentLintIPCContract;
+  "document-bibliographies": DocumentBibliographiesIPCContract;
   search: SearchIPCContract;
   "stats-provider": StatsProviderIPCContract;
   "tikz-figures": TikzFiguresIPCContract;

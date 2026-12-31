@@ -34,6 +34,7 @@ import {
 import type { MessageEvent, MessagePortMain } from "electron";
 import path from "path";
 import { BUNDLED_CITATION_RESOURCES, Citations } from "./citations";
+import { DocumentBibliographies } from "./citations/document-bibliographies";
 import { Dictionaries } from "./dictionary";
 import { DocumentLint } from "./document-lint";
 import { LanguageServer } from "./language-server";
@@ -117,6 +118,11 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
   index.onIndexed(() => {
     lint.workspaceIndexed();
   });
+  const citations = new Citations(main, config, registry, {
+    userData,
+    home,
+    ...BUNDLED_CITATION_RESOURCES,
+  });
   const providers: ServiceProvider[] = [
     // Before the owner of the figures at the shutdown: a run that an author
     // waits for can wait for a figure.
@@ -125,7 +131,8 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     index,
     new WorkspaceSearch(main, config, registry, index),
     new Statistics(main, registry, userData),
-    new Citations(main, config, registry, { userData, home, ...BUNDLED_CITATION_RESOURCES }),
+    citations,
+    new DocumentBibliographies(main, config, registry, index, texts, citations),
     new Dictionaries(main, config, registry, userData, home, [
       path.join(userData, "dict"),
       path.join(__dirname, "dict"),

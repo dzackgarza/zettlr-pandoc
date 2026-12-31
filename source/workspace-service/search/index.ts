@@ -18,6 +18,7 @@
  */
 
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
+import type { UnsavedTexts } from "@dts/common/documents";
 import type { AnyDescriptor } from "@dts/common/fsal";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/extract-references";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
@@ -39,7 +40,6 @@ import type { ServiceProvider } from "../service-provider";
 import type { RequestContext, ServiceRegistry } from "../service-registry";
 import type { WorkspaceIndex } from "../workspace-index";
 import type {
-  OpenDocumentTexts,
   ReplacePlan,
   ReplaceTarget,
   SearchOutcome,
@@ -99,11 +99,11 @@ function createMatcher(pattern: RegExp): (source: string) => SearchMatch[] | "ti
  */
 async function readSearchSource(
   absPath: string,
-  openTexts: OpenDocumentTexts,
+  unsavedTexts: UnsavedTexts,
 ): Promise<SearchSource> {
-  const openText = openTexts[absPath];
-  if (openText !== undefined) {
-    return { kind: "text", source: openText, replaceable: true };
+  const unsavedText = unsavedTexts[absPath];
+  if (unsavedText !== undefined) {
+    return { kind: "text", source: unsavedText, replaceable: true };
   }
   try {
     return {
@@ -133,7 +133,7 @@ export class WorkspaceSearch implements ServiceProvider {
       "full-text-search": async ({ payload }, context) =>
         await this.search(
           payload.query,
-          payload.openTexts,
+          payload.unsavedTexts,
           payload.maxMatches ?? Infinity,
           context,
         ),
@@ -143,7 +143,7 @@ export class WorkspaceSearch implements ServiceProvider {
           payload.targets,
           payload.replacement,
           payload.preserveCase,
-          payload.openTexts,
+          payload.unsavedTexts,
         ),
     });
   }
@@ -155,7 +155,7 @@ export class WorkspaceSearch implements ServiceProvider {
   /** Runs a query over each file that it admits, until `context` aborts it. */
   private async search(
     query: SearchQuery,
-    openTexts: OpenDocumentTexts,
+    unsavedTexts: UnsavedTexts,
     maxMatches: number,
     { signal, sendProgress }: RequestContext<SearchProgress>,
   ): Promise<SearchOutcome> {
@@ -181,7 +181,7 @@ export class WorkspaceSearch implements ServiceProvider {
       for (const [position, absPath] of files.entries()) {
         signal.throwIfAborted();
         try {
-          const read = await readSearchSource(absPath, openTexts);
+          const read = await readSearchSource(absPath, unsavedTexts);
           if (read.kind === "not-searched") {
             found.notSearched.push({ documentPath: absPath, kind: "file", cause: read.cause });
           } else if (read.kind === "text") {
@@ -270,7 +270,7 @@ export class WorkspaceSearch implements ServiceProvider {
     targets: ReplaceTarget[],
     replacement: string,
     preserveCase: boolean,
-    openTexts: OpenDocumentTexts,
+    unsavedTexts: UnsavedTexts,
   ): Promise<ReplacePlan> {
     const compiled = compileQuery(query);
     if (compiled.status !== "ready") {
@@ -287,7 +287,7 @@ export class WorkspaceSearch implements ServiceProvider {
           `[Search] Replace addresses ${documentPath}, which is not a Markdown document`,
         );
       }
-      const source = openTexts[documentPath] ?? (await readDocumentFile(documentPath)).text;
+      const source = unsavedTexts[documentPath] ?? (await readDocumentFile(documentPath)).text;
       if (hashDocumentSource(source) !== sourceHash) {
         return { status: "conflict", documentPath };
       }

@@ -241,3 +241,10 @@ export interface EditorEdits {
   /** Each update of the editor after that version. */
   updates: SerializedUpdate[];
 }
+
+/**
+ * The text of each Markdown document with unsaved text, by its path. The
+ * workspace service works on what the author has, which the file does not have
+ * before a save.
+ */
+export type UnsavedTexts = Record<string, string>;

@@ -29,13 +29,18 @@ import { parse as parseYAML, YAMLError } from "yaml";
  */
 export function documentFrontmatter(ast: ASTNode): YamlMapping | null {
   const blocks = extractASTNodes(ast, "YAMLFrontmatter") as YAMLFrontmatter[];
-  if (blocks.length === 0) {
-    return null;
-  }
+  return blocks.length === 0 ? null : metadataMapping(blocks[0].source);
+}
+
+/**
+ * The mapping of the YAML text of a metadata block: `null` for an empty text
+ * or invalid YAML, and an empty mapping for a scalar or a list.
+ */
+export function metadataMapping(yaml: string): YamlMapping | null {
   let frontmatter: YamlValue | undefined;
   try {
     // The core schema of `yaml` yields JSON-like values with string keys.
-    frontmatter = parseYAML(blocks[0].source);
+    frontmatter = parseYAML(yaml);
   } catch (err) {
     // Invalid YAML is a document without front matter; every other failure
     // is a defect.

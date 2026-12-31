@@ -2,7 +2,7 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        getBibliographyForDescriptor
+ * Contains:        getBibliographyForDescriptor, bibliographyFiles
  * CVM-Role:        Utility function
  * Maintainer:      Hendrik Erz
  * License:         GNU GPL v3
@@ -149,4 +149,14 @@ export function getBibliographyForDescriptor(
   }
 
   return CITEPROC_MAIN_DB;
+}
+
+/**
+ * The files of a citation database: `CITEPROC_MAIN_DB` is the main library
+ * (`export.cslLibrary`), and a main library of '' is no file.
+ */
+export function bibliographyFiles(database: CitationDatabase, mainLibrary: string): string[] {
+  return (Array.isArray(database) ? database : [database])
+    .map((entry) => (entry === CITEPROC_MAIN_DB ? mainLibrary : entry))
+    .filter((entry) => entry !== "");
 }

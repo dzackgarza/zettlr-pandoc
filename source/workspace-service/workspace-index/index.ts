@@ -218,7 +218,6 @@ export class WorkspaceIndex implements ServiceProvider {
         return descriptors;
       },
       "get-all-descriptors": async () => await this.getAllDescriptors(),
-      "quarto-bibliographies": () => this.quartoBibliographies(),
       "load-missing-workspace": async ({ payload }) => {
         await this.loadMissingWorkspace(payload);
       },
@@ -1084,8 +1083,12 @@ export class WorkspaceIndex implements ServiceProvider {
     return [...this.listed.values()];
   }
 
-  /** The bibliographies of the Quarto books of the listed folders, as absolute paths. */
-  private quartoBibliographies(): string[] {
+  /**
+   * The bibliographies of the Quarto books among the folders that are listed
+   * so far, as absolute paths. The event `workspace-indexed` says when all of
+   * them are.
+   */
+  quartoBibliographies(): string[] {
     const libraries = new Set<string>();
     for (const descriptor of this.listed.values()) {
       if (

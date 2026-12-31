@@ -82,7 +82,7 @@ describe("The connection to the workspace service", function () {
       const end = start(() => STATS);
       registry.handle("search", {
         "full-text-search": ({ payload }, { sendProgress }) => {
-          for (const documentPath of Object.keys(payload.openTexts)) {
+          for (const documentPath of Object.keys(payload.unsavedTexts)) {
             sendProgress({
               results: [],
               notSearched: [{ documentPath, kind: "file", cause: "EACCES" }],
@@ -112,7 +112,9 @@ describe("The connection to the workspace service", function () {
               include: "",
               exclude: "",
             },
-            openTexts: Object.fromEntries(documentPaths.map((documentPath) => [documentPath, ""])),
+            unsavedTexts: Object.fromEntries(
+              documentPaths.map((documentPath) => [documentPath, ""]),
+            ),
           },
         },
         undefined,

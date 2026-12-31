@@ -315,10 +315,6 @@ export class Citations implements ServiceProvider {
         await this.databasesAvailable(database);
         return this.namedAttachments(database, citekey);
       },
-      "synchronize-databases": async ({ payload }) => {
-        await this.synchronizeDatabases(payload);
-        return undefined;
-      },
       "list-databases": async () => {
         await this.loadsEnded();
         return { databases: this.listDatabases(), notLoaded: this.databasesNotLoaded() };

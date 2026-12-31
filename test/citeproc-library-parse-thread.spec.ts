@@ -29,6 +29,7 @@ import os from "os";
 import path from "path";
 import type DocumentManager from "source/app/service-providers/documents";
 import type { Citations } from "source/workspace-service/citations";
+import type { WorkspaceIndex } from "source/workspace-service/workspace-index";
 import { setTimeout as sleep } from "timers/promises";
 import {
   CHICAGO_STYLE,
@@ -99,9 +100,11 @@ describe("The parse of a large citation library (#138)", function () {
   let directory: string;
   const engines: CitationsUnderTest[] = [];
 
-  function engineWith(cslLibrary: string): CitationsUnderTest {
+  function engineWith(cslLibrary: string, index?: WorkspaceIndex): CitationsUnderTest {
     const made = new CitationsUnderTest(
       new CitationSettings({ cslLibrary, cslStyle: CHICAGO_STYLE }),
+      {},
+      index,
     );
     engines.push(made);
     return made;
@@ -290,8 +293,6 @@ describe("The parse of a large citation library (#138)", function () {
     let root: string;
     let libraryPath: string;
     let documents: DocumentManager;
-    let citeproc: Citations;
-    let service: CitationsUnderTest["service"];
 
     beforeEach(async function () {
       root = mkdtempSync(path.join(directory, "workspace-"));
@@ -299,8 +300,6 @@ describe("The parse of a large citation library (#138)", function () {
       rmSync(path.join(userData, "documents.yaml"), { force: true });
       libraryPath = path.join(root, "covers.bib");
       writeFileSync(libraryPath, library(ENTRY_COUNT));
-      ({ citations: citeproc, service } = engineWith(""));
-      await citeproc.boot();
     });
 
     afterEach(async function () {
@@ -315,6 +314,8 @@ describe("The parse of a large citation library (#138)", function () {
         `---\nbibliography: ${libraryPath}\n---\n\nThe covers [@${key(1)}] exist.\n`,
       );
       writeFileSync(other, "A second document.\n");
+      const { citations: citeproc, service } = engineWith("");
+      await citeproc.boot();
       documents = await bootDocumentManager([root], {
         workspaceService: serviceWithCitations(workspaceServiceDouble(), service),
       });
@@ -342,6 +343,8 @@ describe("The parse of a large citation library (#138)", function () {
         "project:\n  type: book\nbook:\n  title: Covers\n  chapters:\n    - index.md\nbibliography:\n  - covers.bib\n",
       );
       const booted = await bootFsal(root);
+      const { citations: citeproc, service } = engineWith("", booted.index);
+      await citeproc.boot();
 
       documents = await bootDocumentManager([root], {
         workspaceService: serviceWithCitations(booted.service, service),

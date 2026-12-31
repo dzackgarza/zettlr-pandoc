@@ -7,7 +7,8 @@
  * License:         GNU GPL v3
  *
  * Description:     The REAL citation engine of the workspace service, with the
- *                  locales that the app ships, over a real message channel: a
+ *                  locales that the app ships and the bibliographies of the
+ *                  documents, over a real message channel: a
  *                  spec asks as a window or the main process asks, and hears
  *                  the events that they hear. The parse of a library runs on
  *                  the thread that the app gives it; the thread of a spec
@@ -21,12 +22,17 @@ import path from "node:path";
 import { createPortConnection } from "@common/workspace-connection/port-connection";
 import { pagePortEnd } from "@common/workspace-connection/port-end";
 import { WorkspaceServiceClient } from "@common/workspace-connection/workspace-service-client";
+import { getConfigTemplate } from "source/app/service-providers/config/get-config-template";
+import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
 import LogProvider from "source/app/service-providers/log";
 import {
   Citations,
   type CitationsConfig,
   type CitationsEnvironment,
 } from "source/workspace-service/citations";
+import { DocumentBibliographies } from "source/workspace-service/citations/document-bibliographies";
+import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
+import { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
 import { userData } from "./headless-electron-harness.cjs";
 
@@ -67,13 +73,26 @@ export class CitationSettings implements CitationsConfig {
   }
 }
 
+/** What the bibliographies of the documents take from the index of the workspaces. */
+type FoldersAndBooks = ConstructorParameters<typeof DocumentBibliographies>[3];
+
+/** The folders as they are on disk, and no Quarto book: a spec without an index. */
+const FOLDERS_ON_DISK: FoldersAndBooks = {
+  getAnyDirectoryDescriptor: async (dirPath) => await parseDirectory(dirPath),
+  quartoBibliographies: () => [],
+};
+
 /** The engine, not booted, and a client that is connected to it. */
 export class CitationsUnderTest {
   readonly citations: Citations;
   readonly service: WorkspaceServiceClient;
   private readonly closePort: () => void;
 
-  constructor(settings: CitationSettings, environment: Partial<CitationsEnvironment> = {}) {
+  constructor(
+    settings: CitationSettings,
+    environment: Partial<CitationsEnvironment> = {},
+    index: FoldersAndBooks = FOLDERS_ON_DISK,
+  ) {
     const { port1, port2 } = new MessageChannel();
     const serviceEnd = pagePortEnd(port1);
     const connection = createPortConnection(serviceEnd);
@@ -86,6 +105,14 @@ export class CitationsUnderTest {
       loaderThread: DATABASE_LOADER_THREAD,
       ...environment,
     });
+    new DocumentBibliographies(
+      new LogProvider(),
+      new ServiceConfig(getConfigTemplate("en-US")),
+      registry,
+      index,
+      new DocumentTexts(),
+      this.citations,
+    );
     connection.listen();
     this.service = new WorkspaceServiceClient(async () => pagePortEnd(port2));
     this.closePort = () => {
@@ -106,7 +133,7 @@ export function serviceWithCitations(
 ): Pick<WorkspaceServiceClient, "invoke" | "on"> {
   return {
     invoke: async (...request) =>
-      await (request[0] === "citeproc-provider" ? citations : index).invoke(...request),
+      await (request[0] === "workspace-index" ? index : citations).invoke(...request),
     on: index.on.bind(index),
   };
 }

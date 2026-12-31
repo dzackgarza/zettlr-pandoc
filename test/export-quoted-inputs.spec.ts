@@ -34,14 +34,9 @@ import os from "os";
 import path from "path";
 import { runRecipeExport } from "source/app/service-providers/commands/exporter/recipe-exporter";
 import type { ExporterOptions } from "source/app/service-providers/commands/exporter/types";
-import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
 import { exportItem, NO_WIKILINKS } from "./export-item-fixtures";
 import { installRecordingJust, type RecordingJust } from "./recording-just";
-
-/** The folders of the inputs, read from disk as the FSAL reads them. */
-const FOLDERS = {
-  getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),
-};
+import { workspaceServiceDouble } from "./workspace-service-double";
 
 const JUSTFILE = path.join(os.homedir(), ".pandoc", "justfile");
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
@@ -100,7 +95,7 @@ describe("Quote-bearing export inputs (review B2/B11)", function () {
       {
         latexTemplate: "notes.latex",
         resolveWikilinks: NO_WIKILINKS,
-        fsal: FOLDERS,
+        workspaceService: workspaceServiceDouble(),
         mainLibrary: "",
       },
     );
@@ -139,7 +134,7 @@ describe("Quote-bearing export inputs (review B2/B11)", function () {
       {
         latexTemplate: "",
         resolveWikilinks: NO_WIKILINKS,
-        fsal: FOLDERS,
+        workspaceService: workspaceServiceDouble(),
         mainLibrary: "",
       },
     );
@@ -179,7 +174,7 @@ describe("Quote-bearing export inputs (review B2/B11)", function () {
       {
         latexTemplate: "",
         resolveWikilinks: NO_WIKILINKS,
-        fsal: FOLDERS,
+        workspaceService: workspaceServiceDouble(),
         mainLibrary: "",
       },
     );

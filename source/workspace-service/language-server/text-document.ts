@@ -20,6 +20,8 @@ import { DocInput } from "@codemirror/language";
 import { Text } from "@codemirror/state";
 import { pathOfFileUri } from "@common/language-server/file-uri";
 import { offsetAt } from "@common/language-server/positions";
+import { firstMetadataBlock, metadataMapping } from "@common/util/document-frontmatter";
+import type { YamlMapping } from "@dts/common/fsal";
 import {
   markdownToAST,
   parserFor,
@@ -134,5 +136,13 @@ export class TextDocument {
       reading.references = extractReferencesFromAST(pathOfFileUri(this.uri), markdown, ast);
     }
     return reading.references;
+  }
+
+  /** The mapping of the front matter, or `null` for a document without one. */
+  frontmatter(linkFormat: WikilinkFormat): YamlMapping | null {
+    const block = firstMetadataBlock(this.read(linkFormat).tree);
+    return block === null
+      ? null
+      : metadataMapping(this.text.sliceString(block.bodyFrom, block.bodyTo));
   }
 }

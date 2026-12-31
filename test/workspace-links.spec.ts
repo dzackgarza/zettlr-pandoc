@@ -39,15 +39,15 @@ describe("The links of the workspaces", function () {
   async function afterMove(
     from: string,
     to: string,
-    openTexts: Record<string, string> = {},
+    unsavedTexts: Record<string, string> = {},
   ): Promise<Record<string, string>> {
     const move: PathMove = { from: at(from), to: at(to) };
     const proposed = await booted.service.invoke("workspace-links", {
       command: "retarget-links",
       payload: {
         move,
-        openTexts: Object.fromEntries(
-          Object.entries(openTexts).map(([relativePath, text]) => [at(relativePath), text]),
+        unsavedTexts: Object.fromEntries(
+          Object.entries(unsavedTexts).map(([relativePath, text]) => [at(relativePath), text]),
         ),
       },
     });

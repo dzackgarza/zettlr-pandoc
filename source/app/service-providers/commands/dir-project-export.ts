@@ -333,7 +333,7 @@ async function exportUsingItem(
     app.config,
     app.assets,
     workspaceWikilinks(app.workspaceService),
-    app.fsal,
+    app.workspaceService,
   ).catch(stop);
   if (result.code !== 0) {
     stop(

@@ -238,7 +238,7 @@ describe("Bibliography of a PDF export", function () {
     const note = path.join(root, "notes", "forms.md");
     assert.equal(
       await recipeBibliography([{ path: note, markdown: NOTE }], {
-        fsal: booted.fsal,
+        workspaceService: booted.service,
         mainLibrary,
       }),
       path.join(root, "notes", "refs", "local.bib"),

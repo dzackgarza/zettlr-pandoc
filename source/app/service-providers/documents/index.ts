@@ -92,7 +92,6 @@ import EventEmitter from "events";
 import { existsSync, constants as FSConstants } from "fs";
 import { access, readFile } from "fs/promises";
 import path from "path";
-import { bibliographyFiles, documentBibliography } from "source/app/util/document-bibliographies";
 import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
 import { openPath } from "source/app/util/open-path";
 import { canonicalPath } from "source/app/util/real-path";
@@ -857,12 +856,6 @@ export default class DocumentManager
    * @var {Document[]}
    */
   private readonly documents: Document[];
-
-  /**
-   * Ends when the last call of synchronizeDatabases named its bibliographies
-   * to the citation provider. The next call collects after it.
-   */
-  private bibliographiesNamed: Promise<void> = Promise.resolve();
 
   private _shuttingDown: boolean;
 
@@ -2284,32 +2277,24 @@ current contents from the editor somewhere else, and restart the application.`,
   // END DOCUMENT AUTHORITY FUNCTIONS
 
   /**
-   * Names to the citation engine the bibliographies that it keeps: those
-   * of the loaded documents and those of the Quarto books of the loaded
-   * roots. Ends when the engine read each of them; a file that does not
-   * load is a problem of the engine and rejects nothing here.
+   * Names the loaded documents to the workspace service, which has the
+   * citation engine keep their bibliographies and those of the Quarto books
+   * of the loaded roots. Ends when the engine read each of them; a file that
+   * does not load is a problem of the engine and rejects nothing here. The
+   * last call decides what the engine keeps.
    *
-   * The calls name their bibliographies in the order of the calls, so the
-   * last call decides what the engine keeps. A root-management command
-   * waits for this after it changed the roots: the bibliographies of a new
-   * root are then available to the editors that are open.
+   * A root-management command waits for this after it changed the roots: the
+   * bibliographies of a new root are then available to the editors that are
+   * open.
    */
   public async synchronizeDatabases(): Promise<void> {
-    const named = this.bibliographiesNamed.then(async () => {
-      const libraries = await this.bibliographies();
-      return {
-        read: this._app.workspaceService.invoke("citeproc-provider", {
-          command: "synchronize-databases",
-          payload: libraries,
-        }),
-      };
+    await this._app.workspaceService.invoke("document-bibliographies", {
+      command: "synchronize-databases",
+      payload: this.documents.map(({ filePath }) => ({
+        documentPath: filePath,
+        text: this.unsavedText(filePath),
+      })),
     });
-    // The next call collects after this one, also when this one failed.
-    this.bibliographiesNamed = named.then(
-      () => {},
-      () => {},
-    );
-    await (await named).read;
   }
 
   /**
@@ -2320,40 +2305,10 @@ current contents from the editor somewhere else, and restart the application.`,
   private startDatabaseSynchronization(): void {
     this.synchronizeDatabases().catch((err: unknown) => {
       this._app.log.error(
-        `[Document Manager] Could not name the bibliographies to the citation engine: ${err instanceof Error ? err.message : String(err)}`,
+        `[Document Manager] Could not name the loaded documents to the citation engine: ${err instanceof Error ? err.message : String(err)}`,
         err,
       );
     });
-  }
-
-  /**
-   * The absolute paths of the bibliographies of the Quarto books of the
-   * loaded roots and of the loaded documents. The documents are read last and
-   * without a wait after them, so the list has the documents of the moment
-   * at which the citation provider gets it.
-   */
-  private async bibliographies(): Promise<string[]> {
-    const libraries = new Set(
-      await this._app.workspaceService.invoke("workspace-index", {
-        command: "quarto-bibliographies",
-      }),
-    );
-
-    // The main library is the provider's own; '' leaves it out of the list.
-    const ofDocuments = await Promise.all(
-      [...this.documents].map(
-        async (doc) =>
-          (await documentBibliography(this._app.fsal, doc.filePath, doc.document.toString()))
-            .database,
-      ),
-    );
-    for (const database of ofDocuments) {
-      for (const file of bibliographyFiles(database, "")) {
-        libraries.add(file);
-      }
-    }
-
-    return [...libraries];
   }
 
   /**
@@ -3575,6 +3530,16 @@ current contents from the editor somewhere else, and restart the application.`,
     } else {
       return false; // None existing files aren't modified
     }
+  }
+
+  /**
+   * The text of a document that its file does not have. The workspace service
+   * reads each other text itself; a request that is about an unsaved text
+   * brings it, because no window has to show the document.
+   */
+  public unsavedText(filePath: string): string | undefined {
+    const doc = this.documents.find((doc) => doc.filePath === filePath);
+    return doc !== undefined && this.isModified(filePath) ? doc.document.toString() : undefined;
   }
 
   /**

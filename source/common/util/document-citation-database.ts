@@ -1,7 +1,8 @@
 /**
- * The citation database of a document, for a window: the main process owns
- * the answer (`documentBibliography`, #198), from the buffer text of an open
- * document or the file of a closed one.
+ * The citation database of a document, for a window: the workspace
+ * service owns the answer (`documentBibliography`, #198), from the unsaved
+ * text of an open document or its file. The main process passes the question
+ * on, because it alone knows each unsaved text.
  */
 
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";

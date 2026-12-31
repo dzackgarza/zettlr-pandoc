@@ -24,6 +24,7 @@ import {
   retargetedLink,
   retargetLinks,
 } from "@common/util/replace-links";
+import type { UnsavedTexts } from "@dts/common/documents";
 import type { MDFileDescriptor } from "@dts/common/fsal";
 import type { WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
@@ -46,7 +47,7 @@ export async function retargetedDocuments(
   documents: ReadonlyMap<string, MDFileDescriptor>,
   names: WikilinkIndex,
   nameOf: (filePath: string, descriptor: MDFileDescriptor) => WikilinkDocument,
-  openTexts: Record<string, string>,
+  unsavedTexts: UnsavedTexts,
   linkFormat: WikilinkFormat,
 ): Promise<ProposedDocument[]> {
   // The move replaces a file that is at a destination.
@@ -62,10 +63,10 @@ export async function retargetedDocuments(
 
   const proposed: ProposedDocument[] = [];
   for (const [sourcePath, { links, fileLinks }] of kept) {
-    // The index has the links of the file on disk. An open document can have
+    // The index has the links of the file on disk. An unsaved document can have
     // other links.
     const isAffected =
-      openTexts[sourcePath] !== undefined ||
+      unsavedTexts[sourcePath] !== undefined ||
       links.some(
         (link) =>
           retargetedLink(splitWikilinkTarget(link).target, sourcePath, move, names, after) !==
@@ -75,7 +76,7 @@ export async function retargetedDocuments(
     if (!isAffected) {
       continue;
     }
-    const source = openTexts[sourcePath] ?? (await readDocumentFile(sourcePath)).text;
+    const source = unsavedTexts[sourcePath] ?? (await readDocumentFile(sourcePath)).text;
     let target = source;
     const replacements = retargetLinks(
       source,

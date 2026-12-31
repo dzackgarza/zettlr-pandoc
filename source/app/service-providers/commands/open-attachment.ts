@@ -18,19 +18,16 @@
 import { trans } from "@common/i18n-main";
 import { hasPDFExt } from "@common/util/file-extention-checks";
 import type DocumentManager from "@providers/documents";
-import type FSAL from "@providers/fsal";
 import type LogProvider from "@providers/log";
 import type WorkspaceServiceProvider from "@providers/workspace-service";
 import ky from "ky";
-import { documentBibliography } from "source/app/util/document-bibliographies";
 import { openPath } from "source/app/util/open-path";
 import ZettlrCommand from "./zettlr-command";
 
 /** The services that the command uses. */
 export interface OpenAttachmentServices {
   log: Pick<LogProvider, "warning">;
-  documents: Pick<DocumentManager, "readDocumentText">;
-  fsal: Pick<FSAL, "getAnyDirectoryDescriptor">;
+  documents: Pick<DocumentManager, "unsavedText">;
   workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
   /** The origin of the Zotero local server. */
   config: { get: () => { zotero: { localServer: string } } };
@@ -54,8 +51,10 @@ export default class OpenAttachment extends ZettlrCommand<OpenAttachmentServices
 
     // The libraries of the document, as the editor that shows the citation
     // has them (#198).
-    const text = await this._app.documents.readDocumentText(arg.filePath);
-    const { database } = await documentBibliography(this._app.fsal, arg.filePath, text);
+    const database = await this._app.workspaceService.invoke("document-bibliographies", {
+      command: "get-database",
+      payload: { documentPath: arg.filePath, text: this._app.documents.unsavedText(arg.filePath) },
+    });
 
     // A file that a BibTeX library names needs no question to Zotero.
     const attachments = await this._app.workspaceService.invoke("citeproc-provider", {

@@ -346,13 +346,13 @@ import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { showUnsavedDocuments } from "@common/util/save-refusal-action";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
+import type { UnsavedTexts } from "@dts/common/documents";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { pathBasename, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { SearchProviderIPCAPI } from "source/app/service-providers/search";
 import { useWindowStateStore } from "source/pinia";
 import type {
   FileSearchResult,
-  OpenDocumentTexts,
   ReplaceEdits,
   ReplacePlan,
   ReplaceTarget,
@@ -598,10 +598,10 @@ let running: AbortController | undefined;
 /** The query that found the results on show. A replace expands against it. */
 let resultsQuery: SearchQuery = { ...query };
 
-/** The texts of the open documents, which the editors show and the files may not have. */
-async function openTexts(): Promise<OpenDocumentTexts> {
+/** The unsaved texts of the documents, which their files do not have. */
+async function unsavedTexts(): Promise<UnsavedTexts> {
   return await ipcRenderer.invoke("search-provider", {
-    command: "get-open-texts",
+    command: "get-unsaved-texts",
   } satisfies SearchProviderIPCAPI);
 }
 
@@ -647,10 +647,10 @@ function runSearch(): void {
 
 /** Runs one search, and lists what it finds as it arrives. */
 async function searchFor(searchQuery: SearchQuery, signal: AbortSignal): Promise<SearchOutcome> {
-  const texts = await openTexts();
+  const texts = await unsavedTexts();
   return await workspaceService.invoke(
     "search",
-    { command: "full-text-search", payload: { query: searchQuery, openTexts: texts } },
+    { command: "full-text-search", payload: { query: searchQuery, unsavedTexts: texts } },
     signal,
     (found) => {
       progress.value = found.progress;
@@ -728,7 +728,7 @@ async function planReplace(targets: ReplaceTarget[]): Promise<ReplacePlan> {
       targets,
       replacement: replacement.value,
       preserveCase: preserveCase.value,
-      openTexts: await openTexts(),
+      unsavedTexts: await unsavedTexts(),
     },
   });
 }

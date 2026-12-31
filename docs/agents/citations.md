@@ -5,9 +5,11 @@
   libraries with their watchers and parse cache, and the citation forms
   ([§31](workspace-service.md)). A window and the main process ask the channel
   `citeproc-provider` (`citations/ipc-contract.ts`); no other code reads a
-  library. The main process names the libraries of the open documents
-  (`synchronize-databases`) and names them again to a service that started
-  again.
+  library. The main process names the open documents
+  (`synchronize-databases` of the channel `document-bibliographies`), with
+  the text of each one that is not saved, and names them again to a service
+  that started again. The service finds the libraries of these documents and of
+  the Quarto books and has the engine keep them.
 
 - **Authored citation forms.** Pandoc owns the rules in
   `~/.pandoc/filters/citation-forms.json`. Its Lua filter handles exports.
@@ -34,9 +36,10 @@
   `test/editor-reference-chips.spec.ts`.
 
 - **One owner gives the bibliography of a document.** `documentBibliography`
-  (`source/app/util/document-bibliographies.ts`) reads the front matter of
-  the text of the document (the buffer of an open document) and the Project
-  of its folder. A front matter bibliography takes precedence. Resolve
+  (`source/workspace-service/citations/document-bibliographies.ts`) takes the
+  front matter of the text of the document and the Project of its folder. The
+  text is the unsaved text that the request brings, else the text that a
+  window shows, else the file. A front matter bibliography takes precedence. Resolve
   its relative paths from the document's directory. Otherwise,
   Zettlr uses the Quarto book's bibliographies. If the book names a
   `live-library-snapshot`, Zettlr substitutes the main library at that
@@ -48,11 +51,10 @@
   `documentCitationDatabase` (`common/util/document-citation-database.ts`);
   the command waits until the libraries are loaded. The editor, the print
   window, the outline, the hover previews, the Annotations view, the
-  References view, the attachment command, the lint, the documents provider
-  and the PDF export ([§3](export.md)) use it. A new view that renders citations of a
+  References view, the attachment command, the lint, and the PDF export ([§3](export.md)) use it. A new view that renders citations of a
   document asks it; it does not read the front matter or the Project
-  itself (#198). Proof: `e2e/document-bibliography.spec.ts`,
-  `test/export-bibliography.spec.ts`.
+  itself (#198). Proof: `test/document-bibliographies.spec.ts`,
+  `e2e/document-bibliography.spec.ts`, `test/export-bibliography.spec.ts`.
 - **Locales.** `Citations` reads its CSL locales from the one directory
   that its owner gives: `BUNDLED_LOCALE_DIRECTORY` in the app, `static/csl-locales`
   in a spec. The working directory decides nothing. The `en-US` locale is

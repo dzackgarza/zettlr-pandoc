@@ -515,7 +515,10 @@ describe("Project export", function () {
       const filtered = await bootFilteredFsal(filteredRoot);
       messageBoxes.answer = 0;
 
-      const exported = await exportProject({ ...services, fsal: filtered.fsal }, book);
+      const exported = await exportProject(
+        { ...services, fsal: filtered.fsal, workspaceService: filtered.service },
+        book,
+      );
       await filtered.shutdown();
       await rm(filteredRoot, { recursive: true });
 

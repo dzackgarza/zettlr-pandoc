@@ -8,8 +8,8 @@
  * License:         GNU GPL v3
  *
  * Description:     Boots the REAL file operations of the main process and the
- *                  REAL workspace index and search over one workspace
- *                  directory, with its watcher on the real files. They talk
+ *                  REAL workspace index, search and document
+ *                  bibliographies over one workspace directory, with its watcher on the real files. They talk
  *                  over a real
  *                  message channel, as they do across their processes. A
  *                  spec must import the headless Electron harness before
@@ -31,6 +31,8 @@ import FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import type { AnyDescriptor, DirectoryListing, FSALEventPayload } from "source/types/common/fsal";
 import { LogNotification, TaskNotification } from "source/types/workspace-service/host";
+import { DocumentBibliographies } from "source/workspace-service/citations/document-bibliographies";
+import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
 import { WorkspaceLinks } from "source/workspace-service/links";
 import { MainProcess } from "source/workspace-service/main-process";
 import { WorkspaceSearch } from "source/workspace-service/search";
@@ -161,10 +163,14 @@ async function boot(
   const userData = await mkdtemp(path.join(tmpdir(), "zettlr-index-user-data-"));
   const main = new MainProcess(connection);
   const index = new WorkspaceIndex(main, serviceConfig, registry, userData, false);
-  // Each answers on its channel of the registry.
+  // They answer on their channels of the registry.
   new WorkspaceSearch(main, serviceConfig, registry, index);
   new WorkspaceLinks(index, serviceConfig, registry);
   const tags = new WorkspaceTags(main, index, registry, userData);
+  // No engine: this workspace answers which files a document cites from.
+  new DocumentBibliographies(main, serviceConfig, registry, index, new DocumentTexts(), {
+    synchronizeDatabases: async () => {},
+  });
 
   const service = new WorkspaceServiceClient(
     async () => pagePortEnd(port2),

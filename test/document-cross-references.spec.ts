@@ -24,11 +24,9 @@ import { strict as assert } from "assert";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import {
-  documentCrossReferenceSystem,
-  documentLintAuthority,
-} from "source/app/util/document-bibliographies";
+import { documentCrossReferenceSystem } from "source/app/util/document-cross-references";
 import type { FSALEventPayload } from "source/types/common/fsal";
+import { bibliographyOfText } from "source/workspace-service/citations/document-bibliographies";
 import { type BootedWorkspace, bootFsal, untilWatching } from "./fsal-seam";
 
 const MANIFEST = `project:
@@ -76,10 +74,9 @@ describe("The Project facts of a document whose file was removed", function () {
 
   it("keeps the Project root of its lint and the bibliography that its text names", async function () {
     const text = "---\nbibliography: surfaces.bib\n---\n\n# Enriques surfaces {#sec-enriques}\n";
-    const authority = await documentLintAuthority(booted.fsal, "", chapter, text);
-    assert.deepEqual(authority, {
-      bibliographies: [path.join(root, "surfaces.bib")],
-      projectRoots: [root],
+    assert.deepEqual(await bibliographyOfText(booted.fsal, chapter, text), {
+      database: path.join(root, "surfaces.bib"),
+      projectRoot: root,
     });
   });
 });

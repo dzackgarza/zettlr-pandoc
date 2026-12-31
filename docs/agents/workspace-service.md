@@ -60,8 +60,10 @@
   reads and matches each one there. The window that asked gets the results as
   the progress of its request, and it aborts the request when the author
   changes the query or leaves the view. A search of an open document is a
-  search of what its editor shows: the request has the texts of the open
-  documents (`openTexts`). The main process applies a replace
+  search of what its editor shows: the request has the texts that
+  differ from their files (`unsavedTexts`), and the service reads each other
+  file itself. The document authority alone knows these texts: a document
+  can be closed in every window before its save. The main process applies a replace
   ([§28](multi-document-edits.md)) and runs the search of the agent API
   through the same command.
 - **The main process keeps the file operations.** `FSAL`
@@ -81,7 +83,8 @@
   crash, after a change of the open paths, and after a change of `zkn.idRE` or
   `zkn.linkFormat`.
 - **The citation engine is in the service** with its libraries
-  ([§12](citations.md)). The agent API, the attachment command and Zotero ask
+  ([§12](citations.md)), and so is the answer to which libraries a document
+  cites from (`document-bibliographies`). The agent API, the attachment command and Zotero ask
   it through `app.workspaceService`.
 - **A provider of the service hears of the files from the index.**
   `WorkspaceIndex.onEvents` gives it an event for each path that an index

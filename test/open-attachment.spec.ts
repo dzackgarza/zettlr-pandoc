@@ -34,7 +34,6 @@ import OpenAttachment, {
   type OpenAttachmentServices,
 } from "source/app/service-providers/commands/open-attachment";
 import type DocumentManager from "source/app/service-providers/documents";
-import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
 import LogProvider from "source/app/service-providers/log";
 import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 import { bootDocumentManager } from "./documents-provider-seam";
@@ -107,9 +106,6 @@ describe("Open attachment of a citation", function () {
       log: new LogProvider(),
       workspaceService: citeproc.service,
       documents,
-      fsal: {
-        getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),
-      },
       // A loopback port that no server holds: Zotero does not answer.
       config: { get: () => ({ zotero: { localServer: "http://127.0.0.1:9" } }) },
     };

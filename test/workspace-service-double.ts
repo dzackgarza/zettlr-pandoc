@@ -19,6 +19,7 @@ import { EventEmitter } from "node:events";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import type { WorkspaceServiceClient } from "@common/workspace-connection/workspace-service-client";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import type { DirectoryListing } from "source/types/common/fsal";
 import type {
   ServiceChannel,
@@ -54,13 +55,12 @@ export function listDirectoryFromDisk({ payload }: { payload: string }): Directo
 }
 
 /**
- * A workspace service with an empty index. It takes each other message and
- * does nothing.
+ * A workspace service with an empty index, where each document cites from
+ * the main library. It takes each other message and does nothing.
  */
 export function workspaceServiceDouble(given: IndexAnswers = {}): WorkspaceServiceDouble {
   const answers: IndexAnswers = {
     "get-all-descriptors": () => [],
-    "quarto-bibliographies": () => [],
     "get-descriptor": ({ payload }) => {
       throw new Error(`The index of this spec has no ${payload}`);
     },
@@ -72,6 +72,9 @@ export function workspaceServiceDouble(given: IndexAnswers = {}): WorkspaceServi
       channel: C,
       message: ServiceMessage<C, K>,
     ) => {
+      if (channel === "document-bibliographies" && message.command === "get-database") {
+        return CITEPROC_MAIN_DB as ServiceResponse<C, K>;
+      }
       const answer = (answers as Record<string, ((message: unknown) => unknown) | undefined>)[
         message.command
       ];

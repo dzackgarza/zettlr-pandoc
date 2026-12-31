@@ -107,7 +107,7 @@ import {
   searchCentralFigures,
   writeCentralFigure,
 } from "../../util/central-figures-store";
-import { documentCrossReferenceSystem } from "../../util/document-bibliographies";
+import { documentCrossReferenceSystem } from "../../util/document-cross-references";
 import {
   loadCanonicalMacroInventory,
   MacroSourcesUnavailableError,

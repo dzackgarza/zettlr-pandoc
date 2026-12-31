@@ -8,9 +8,8 @@
  * License:         GNU GPL v3
  *
  * Description:     The contract of the citation engine. The windows ask for
- *                  what they draw. The main process names the databases of
- *                  the open documents, and asks for the agent API and for
- *                  the attachments of a citation.
+ *                  what they draw. The main process asks for the agent
+ *                  API and for the attachments of a citation.
  *
  * END HEADER
  */
@@ -93,14 +92,6 @@ export type CitationsIPCContract = {
   "get-attachments": {
     request: { payload: { database: CitationDatabase; citekey: string } };
     response: NamedAttachments;
-  };
-  /**
-   * Names the databases of the open documents and Projects. The service keeps
-   * these and the main library, and no other. Ends when it read them.
-   */
-  "synchronize-databases": {
-    request: { payload: string[] };
-    response: undefined;
   };
   // The requests of the agent API. Each one waits for the reads that run.
   "list-databases": {

@@ -88,7 +88,7 @@ export default class Export extends ZettlrCommand {
 /** The services of the application that the export of one document uses. */
 export interface DocumentExportServices {
   documents: Pick<DocumentManager, "isModified" | "getDocument">;
-  fsal: Pick<FSAL, "describeFile" | "loadAnySupportedFile" | "isDir" | "getAnyDirectoryDescriptor">;
+  fsal: Pick<FSAL, "describeFile" | "loadAnySupportedFile" | "isDir">;
   windows: Pick<WindowProvider, "askDir" | "showErrorMessage">;
   lrt: LongRunningTaskProvider;
   config: ConfigProvider;
@@ -243,7 +243,7 @@ async function runDocumentExport(
       app.config,
       app.assets,
       workspaceWikilinks(app.workspaceService),
-      app.fsal,
+      app.workspaceService,
     );
     if (output.code !== 0) {
       const title = trans("Export failed");
