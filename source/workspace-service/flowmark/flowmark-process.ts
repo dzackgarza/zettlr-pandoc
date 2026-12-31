@@ -173,6 +173,12 @@ export class FlowmarkProcess {
     try {
       return await answer;
     } catch (error) {
+      if (!this.server.stdin.writable) {
+        // The write failed because the server ended, or it reads no more. Its
+        // end says why, and can come after the failure of the write.
+        this.server.stop();
+        await this.ended;
+      }
       if (this.failure !== undefined) {
         throw this.failure;
       }
