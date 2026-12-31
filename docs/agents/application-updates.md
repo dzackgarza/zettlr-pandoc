@@ -28,9 +28,10 @@
   reads as a prerelease. The comparison treats `nightly` as a build
   identifier, so `semver.lt` never offers a nightly the release of the same
   number.
-- **The changelog is HTML that the update window sanitizes.** The provider
-  renders it through `md2html`, so the boot of the provider initializes
-  MathJax with the projections of `~/.pandoc` before it registers its IPC.
+- **The changelog is the Markdown of the release.** The provider sends the text
+  as the release has it. The update window renders it through `md2html` and
+  sanitizes the HTML (`source/win-update/App.vue`), so the main process
+  parses no Markdown and has no MathJax.
 - **The checksum file has one line for each asset:** the SHA256 sum, two
   spaces, the file name.
 - **The provider closes the write stream before it opens the download**:

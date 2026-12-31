@@ -94,9 +94,11 @@
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import formatSize from "@common/util/format-size";
+import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import ButtonControl from "@common/vue/form/elements/ButtonControl.vue";
 import ProgressControl from "@common/vue/form/elements/ProgressControl.vue";
 import WindowChrome from "@common/vue/window/WindowChrome.vue";
+import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
 import { sanitizeHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { DateTime } from "luxon";
 import { type UpdateState } from "source/app/service-providers/updates";
@@ -121,7 +123,7 @@ const checkForUpdateLabel = trans("Check for updates");
 const vibrancyEnabled = configStore.config.window.vibrancy;
 const currentVersion = PACKAGE_JSON.version;
 
-const sanitizedChangelog = computed(() => sanitizeHTML(updateState.value.changelog));
+const sanitizedChangelog = ref("");
 
 const startButtonLabel = ref(trans("Click to start update"));
 const lastCheckedMessage = computed(() => {
@@ -154,6 +156,24 @@ const updateState = ref<UpdateState>({
   start_time: 0,
   eta_seconds: 0,
 });
+
+// The provider sends the changelog as the Markdown of the release.
+watch(
+  () => updateState.value.changelog,
+  (changelog) => {
+    md2html(changelog, {
+      onCitation: () => undefined,
+      mathToHTML: mathJaxToHTML,
+      zknLinkFormat: "link|title",
+    })
+      .then((html) => {
+        if (updateState.value.changelog === changelog) {
+          sanitizedChangelog.value = sanitizeHTML(html);
+        }
+      })
+      .catch((e) => reportError(e));
+  },
+);
 
 const hasError = computed(() => {
   // Sometimes, "undefined" properties do not get transferred from main so

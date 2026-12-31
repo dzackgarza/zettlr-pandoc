@@ -1,7 +1,5 @@
 import { strict as assert } from "assert";
 import { execFileSync } from "child_process";
-import { readFileSync } from "fs";
-import { resolve } from "path";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import {
   __mathJaxRenderCacheSizeForTests,
@@ -23,6 +21,8 @@ it("requires initialization before conversion", function () {
         [
           "--import",
           "tsx",
+          "--import",
+          "./test/setup.js",
           "--input-type",
           "module",
           "--eval",
@@ -33,39 +33,6 @@ mathJaxToHTML('\\\\RR', 'inline')`,
       ),
     /MathJax must be initialized before rendering/,
   );
-});
-
-it("registers updater IPC only after its boot initialization", function () {
-  const source = readFileSync(resolve("source/app/service-providers/updates/index.ts"), "utf8");
-  const bootAt = source.search(/async boot\s*\(\): Promise<void>/);
-  assert.notEqual(bootAt, -1, "the updater provider must declare boot()");
-  const boot = source.slice(bootAt);
-
-  assert.ok(boot.indexOf("await initializeMathJax(") < boot.indexOf("this._registerIpcHandler()"));
-});
-
-it("renders updater Markdown with the lite adaptor without a global document", function () {
-  this.timeout(30000);
-
-  const html = execFileSync(
-    process.execPath,
-    [
-      "--import",
-      "tsx",
-      "--input-type",
-      "module",
-      "--eval",
-      `import { initializeMathJax, mathJaxToHTML } from './source/common/util/mathtex-to-html.ts'
-import { loadMathJaxMacros } from './source/app/util/load-mathjax-macros.ts'
-import { md2html } from './packages/pandoc-editor/src/markdown-utils/markdown-to-html.ts'
-await initializeMathJax(await loadMathJaxMacros('test/fixtures/mathjax-macros.json'))
-process.stdout.write(await md2html('$$\\\\RR$$', { onCitation: () => undefined, mathToHTML: mathJaxToHTML, zknLinkFormat: 'link|title' }))`,
-    ],
-    { encoding: "utf8" },
-  );
-
-  assert.match(html, /<mjx-container[^>]*display="true"/);
-  assert.match(html, /ℝ/);
 });
 
 it("renders each delimiter of ~/.pandoc grown to its content", function () {
@@ -82,6 +49,8 @@ it("renders each delimiter of ~/.pandoc grown to its content", function () {
     [
       "--import",
       "tsx",
+      "--import",
+      "./test/setup.js",
       "--input-type",
       "module",
       "--eval",

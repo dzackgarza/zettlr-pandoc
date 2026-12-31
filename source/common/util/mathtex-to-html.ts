@@ -1,5 +1,4 @@
 import { browserAdaptor } from "@mathjax/src/cjs/adaptors/browserAdaptor.js";
-import { liteAdaptor } from "@mathjax/src/cjs/adaptors/liteAdaptor.js";
 import { TeX } from "@mathjax/src/cjs/input/tex.js";
 import { mathjax } from "@mathjax/src/cjs/mathjax.js";
 import { CHTML } from "@mathjax/src/cjs/output/chtml.js";
@@ -10,15 +9,9 @@ import "@mathjax/src/cjs/input/tex/mathtools/MathtoolsConfiguration.js";
 import "@mathjax/src/cjs/input/tex/mhchem/MhchemConfiguration.js";
 import "@mathjax/src/cjs/input/tex/newcommand/NewcommandConfiguration.js";
 import "@mathjax/src/cjs/input/tex/noundefined/NoUndefinedConfiguration.js";
-import {
-  type MathJaxMacro,
-  mathJaxPackages,
-} from "@dzack/tikz-render/mathjax-config";
+import { type MathJaxMacro, mathJaxPackages } from "@dzack/tikz-render/mathjax-config";
 import { MathJaxMhchemFontExtension } from "@mathjax/mathjax-mhchem-font-extension/cjs/chtml.js";
 import { MathJaxNewcmFont } from "@mathjax/mathjax-newcm-font/cjs/chtml.js";
-import { type LiteDocument } from "@mathjax/src/cjs/adaptors/lite/Document.js";
-import { LiteElement, type LiteNode } from "@mathjax/src/cjs/adaptors/lite/Element.js";
-import { type LiteText } from "@mathjax/src/cjs/adaptors/lite/Text.js";
 import { type MathDocument } from "@mathjax/src/cjs/core/MathDocument.js";
 import { type MmlNode } from "@mathjax/src/cjs/core/MmlTree/MmlNode.js";
 import { HTMLDocument } from "@mathjax/src/cjs/handlers/html/HTMLDocument.js";
@@ -27,20 +20,14 @@ import { AbstractParseMap } from "@mathjax/src/cjs/input/tex/TokenMap.js";
 
 import "./mathjax-newcm-dynamic";
 
-const documentElement = globalThis.document;
-
 MathJaxNewcmFont.addExtension({
   ...MathJaxMhchemFontExtension,
-  fontURL: documentElement === undefined ? "" : new URL("../mathjax", documentElement.baseURI).href,
+  fontURL: new URL("../mathjax", document.baseURI).href,
 });
 
 type BrowserDocument = MathDocument<HTMLElement, Text, Document>;
-type MainDocument = MathDocument<LiteNode, LiteText, LiteDocument>;
 
 let browserRenderer: BrowserDocument | undefined;
-let mainRenderer: MainDocument | undefined;
-let browserChtml: CHTML<HTMLElement, Text, Document> | undefined;
-let mainChtml: CHTML<LiteElement, LiteText, LiteDocument> | undefined;
 let browserAdaptorInstance: ReturnType<typeof browserAdaptor> | undefined;
 
 type MathJaxDisplay = "inline" | "display";
@@ -70,7 +57,6 @@ export function __resetMathJaxRenderCacheForTests(): void {
 export function __mathJaxRenderCacheSizeForTests(): number {
   return browserRenderCache.size;
 }
-let mainAdaptorInstance: ReturnType<typeof liteAdaptor> | undefined;
 
 mathjax.asyncLoad = () => Promise.resolve();
 
@@ -137,9 +123,7 @@ function buildCompletionCatalogue<N, T, D>(tex: TeX<N, T, D>): MathJaxCompletion
   };
 }
 
-function texInput(
-  macros: Record<string, MathJaxMacro>,
-) {
+function texInput(macros: Record<string, MathJaxMacro>) {
   return new TeX({ packages: [...mathJaxPackages], macros });
 }
 
@@ -153,9 +137,7 @@ export function mathJaxCompletionCatalogue(): MathJaxCompletionCatalogue {
   return completionCatalogue;
 }
 
-export function initializeMathJax(
-  macros: Record<string, MathJaxMacro>,
-): Promise<void> {
+export function initializeMathJax(macros: Record<string, MathJaxMacro>): Promise<void> {
   if (initializing !== undefined) {
     return initializing;
   }
@@ -163,43 +145,27 @@ export function initializeMathJax(
   const tex = texInput(macros);
   completionCatalogue = buildCompletionCatalogue(tex);
 
-  if (documentElement === undefined) {
-    mainAdaptorInstance = liteAdaptor();
-    mainChtml = new CHTML<LiteElement, LiteText, LiteDocument>({
-      fontData: MathJaxNewcmFont,
-      dynamicPrefix: "",
-      adaptiveCSS: false,
-    });
-    mainRenderer = new HTMLDocument(mainAdaptorInstance.parse(""), mainAdaptorInstance, {
-      InputJax: tex,
-      OutputJax: mainChtml,
-    });
-    initializing = mainChtml.font.loadDynamicFiles().then(() => {
-      initialized = true;
-    });
-  } else {
-    browserAdaptorInstance = browserAdaptor();
-    browserChtml = new CHTML({
-      fontData: MathJaxNewcmFont,
-      fontURL: new URL("../mathjax", documentElement.baseURI).href,
-      dynamicPrefix: "",
-      adaptiveCSS: false,
-      displayOverflow: "scroll",
-    });
-    browserRenderer = new HTMLDocument(documentElement, browserAdaptorInstance, {
-      InputJax: tex,
-      OutputJax: browserChtml,
-    });
-    initializing = browserChtml.font.loadDynamicFiles().then(() => {
-      browserRenderer?.updateDocument();
-      initialized = true;
-    });
-  }
+  browserAdaptorInstance = browserAdaptor();
+  const chtml = new CHTML<HTMLElement, Text, Document>({
+    fontData: MathJaxNewcmFont,
+    fontURL: new URL("../mathjax", document.baseURI).href,
+    dynamicPrefix: "",
+    adaptiveCSS: false,
+    displayOverflow: "scroll",
+  });
+  browserRenderer = new HTMLDocument(document, browserAdaptorInstance, {
+    InputJax: tex,
+    OutputJax: chtml,
+  });
+  initializing = chtml.font.loadDynamicFiles().then(() => {
+    browserRenderer?.updateDocument();
+    initialized = true;
+  });
 
   return initializing;
 }
 
-function isMmlNode(node: LiteNode | HTMLElement | MmlNode): node is MmlNode {
+function isMmlNode(node: HTMLElement | MmlNode): node is MmlNode {
   return "isToken" in node;
 }
 
@@ -225,19 +191,6 @@ function mathJaxToBrowserNode(equation: string, display: MathJaxDisplay): HTMLEl
   return node;
 }
 
-function mathJaxToMainNode(equation: string, display: MathJaxDisplay): LiteElement {
-  if (mainRenderer === undefined) {
-    throw new Error("Main-process MathJax renderer is unavailable");
-  }
-
-  const node = mainRenderer.convert(equation, { display: display === "display" });
-  if (isMmlNode(node) || !(node instanceof LiteElement)) {
-    throw new Error("MathJax did not produce HTML");
-  }
-  mainRenderer.updateDocument();
-  return node;
-}
-
 export function mathJaxToElem(equation: string, element: HTMLElement, display: MathJaxDisplay) {
   if (!initialized) {
     throw new Error("MathJax must be initialized before rendering");
@@ -249,13 +202,6 @@ export function mathJaxToElem(equation: string, element: HTMLElement, display: M
 export function mathJaxToHTML(equation: string, display: MathJaxDisplay): string {
   if (!initialized) {
     throw new Error("MathJax must be initialized before rendering");
-  }
-
-  if (browserRenderer === undefined) {
-    if (mainAdaptorInstance === undefined) {
-      throw new Error("Main-process MathJax adaptor is unavailable");
-    }
-    return mainAdaptorInstance.outerHTML(mathJaxToMainNode(equation, display));
   }
 
   if (browserAdaptorInstance === undefined) {

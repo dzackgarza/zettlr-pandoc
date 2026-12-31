@@ -1,11 +1,9 @@
 import "./headless-electron-harness.cjs";
-import { copyFile, mkdir } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import path from "node:path";
 import ConfigProvider from "source/app/service-providers/config";
 import LogProvider from "source/app/service-providers/log";
 import UpdateProvider from "source/app/service-providers/updates";
-import { home } from "./headless-electron-harness.cjs";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
 
 export interface CheckTimeoutReport {
@@ -47,11 +45,6 @@ async function main(): Promise<void> {
     unexpectedStoreWriteFailure,
   );
   config.set("system.checkForUpdates", false);
-  const projection = path.join(home, ".pandoc", "templates", "css");
-  await mkdir(projection, { recursive: true });
-  for (const name of ["mathjax-macros.json"]) {
-    await copyFile(path.resolve("test", "fixtures", name), path.join(projection, name));
-  }
   const provider = new UpdateProvider(
     log,
     config,

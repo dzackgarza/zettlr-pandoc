@@ -1,14 +1,14 @@
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import ConfigProvider from "source/app/service-providers/config";
 import LogProvider from "source/app/service-providers/log";
 import UpdateProvider, { type UpdateState } from "source/app/service-providers/updates";
-import { downloads, home, net, notifications } from "./headless-electron-harness.cjs";
+import { downloads, net, notifications } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
 
@@ -48,7 +48,7 @@ describe("The failures of the update provider (#210)", function () {
               name: "v9.0.0",
               prerelease: false,
               html_url: `${origin}/owner/app/releases/tag/v9.0.0`,
-              body: "Changes of the release.",
+              body: "# Changes\n\nThe *changes* of the release.",
               published_at: "2026-11-13T00:00:00Z",
               assets: [
                 {
@@ -86,11 +86,6 @@ describe("The failures of the update provider (#210)", function () {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     config.set("system.checkForUpdates", false);
-    const projection = path.join(home, ".pandoc", "templates", "css");
-    await mkdir(projection, { recursive: true });
-    for (const name of ["mathjax-macros.json"]) {
-      await copyFile(path.resolve("test", "fixtures", name), path.join(projection, name));
-    }
   });
 
   beforeEach(async function () {
@@ -120,7 +115,6 @@ describe("The failures of the update provider (#210)", function () {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(path.join(downloads, ASSET_NAME), { force: true });
-    await rm(path.join(home, ".pandoc"), { recursive: true });
   });
 
   async function stateWhen(
@@ -159,6 +153,11 @@ describe("The failures of the update provider (#210)", function () {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }
+
+  it("gives the update window the text of the release as it is written", async function () {
+    await invokeMain("update-provider", { command: "check-for-update" });
+    assert.equal(provider.getUpdateState().changelog, "# Changes\n\nThe *changes* of the release.");
+  });
 
   it("says that a check without a network connection did not run", async function () {
     await invokeMain("update-provider", { command: "check-for-update" });

@@ -39,7 +39,8 @@
   `mathJaxPackages` are the TeX packages of each renderer.
 - **Render:** `source/common/util/mathtex-to-html.ts` (`initializeMathJax`, local
   CommonHTML), wired in `source/common/modules/window-register/index.ts` (each
-  window) and in the update provider (the changelog of the main process).
+  window). The module needs a document: no process without a window renders
+  mathematics.
   - The first call of `initializeMathJax` builds the renderer; a later call
     gets the same promise and its arguments do nothing. A change of the
     projection needs a restart.
