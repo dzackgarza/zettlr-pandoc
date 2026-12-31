@@ -135,10 +135,14 @@ describe("assembled editor: click into rendered math to edit it", function () {
 
   it("keeps the CodeMirror height map aligned with every rendered block", async function () {
     assert.ok(page !== undefined, "the assembled editor page must be available");
-    const misaligned = await page.evaluate(() => {
+    // An equation shows its source until it is typeset. The editor takes the new
+    // height in its next measure, so the positions are read in a measure.
+    await page.waitForFunction(() => document.querySelector(".preview-math-source") === null);
+    const misaligned = await page.evaluate(async () => {
       const content = document.querySelector<EditorContentElement>(".cm-content");
       const view = content?.cmTile?.root.view;
       if (content === null || view === undefined) throw new Error("No CodeMirror view is mounted");
+      await new Promise((resolve) => view.requestMeasure({ read: resolve }));
       const offsets: Array<{ text: string; offset: number }> = [];
       for (const element of Array.from(content.children)) {
         const block = view.lineBlockAt(view.posAtDOM(element, 0));
