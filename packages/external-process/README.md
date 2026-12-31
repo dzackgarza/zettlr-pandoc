@@ -7,12 +7,14 @@ package imports nothing from the application and runs in Node only.
 ```ts
 import { requireSuccess, runProcess } from "@dzack/external-process/run-process";
 import { describeProbe, probeTool } from "@dzack/external-process/probe-tool";
+import { startApplication } from "@dzack/external-process/start-application";
 ```
 
 | Module        | Content                                                                                                                                               |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `run-process` | `runProcess`: one run of a program and its outcome. `describeOutcome`, `requireExit` and `requireSuccess` turn an outcome into a cause or a value. `startProcess`: a program that runs until it is stopped. |
 | `probe-tool`  | `probeTool`: whether a tool answers `<tool> --version` on a PATH. `describeProbe` names why a tool was not found.                                    |
+| `start-application` | `startApplication`: a program that the author goes on to use, such as a viewer. |
 
 ## A run
 
@@ -48,6 +50,14 @@ later. The exit of the calling process sends SIGTERM, so that the server can
 stop the processes that it started outside of the group. A program that does
 not start names its cause as a run does.
 
+## An application
+
+`startApplication` starts a program that can run longer than the caller and
+returns the `ChildProcess` of Node. On Linux it gives the program the null
+device in place of each open file of the caller, as `LaunchProcess` of
+Chromium does by closing them. The main process of Electron has sockets
+without a close-on-exec mark, and `spawn` would pass them on.
+
 ## A probe
 
 `probeTool(tool, env)` runs `<tool> --version` with a limit of
@@ -59,6 +69,7 @@ ends answered.
 
 ## Proof
 
+`test/start-application.spec.ts`: a program gets no open file of the caller.
 `test/run-process.spec.ts`: the time limit stops the processes that the
 program started, an abort stops them too, a run that waits for its group ends
 after the last of them, the input and outputs of a run, a signal, the three causes of a failed start,

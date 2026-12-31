@@ -13,9 +13,9 @@
  * END HEADER
  */
 
-import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { trans } from "@common/i18n-main";
+import { startApplication } from "@dzack/external-process/start-application";
 import { shell } from "electron";
 import path from "path";
 import { AuthoredFileError } from "./authored-file-error";
@@ -58,10 +58,11 @@ async function xdgOpen(
   refusal: (cause: string) => Error,
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const opener = spawn("xdg-open", [target], {
+    const opener = startApplication({
+      command: "xdg-open",
+      args: [target],
       cwd,
       detached: true,
-      stdio: "ignore",
       env: { ...process.env, MM_NOTTTY: "1" },
     });
     opener.on("error", (failure) => {

@@ -13,7 +13,7 @@
  * END HEADER
  */
 
-import { spawn } from "child_process";
+import { startApplication } from "@dzack/external-process/start-application";
 
 export function kittyArguments(directory: string, command?: readonly string[]): string[] {
   const args = ["--detach", "--directory", directory];
@@ -25,9 +25,10 @@ export function kittyArguments(directory: string, command?: readonly string[]): 
 
 export async function launchKitty(directory: string, command?: readonly string[]): Promise<string> {
   return await new Promise((resolve) => {
-    const proc = spawn("kitty", kittyArguments(directory, command), {
-      shell: false,
-      stdio: "ignore",
+    const proc = startApplication({
+      command: "kitty",
+      args: kittyArguments(directory, command),
+      detached: false,
     });
     let resolved = false;
     const finish = (message: string): void => {

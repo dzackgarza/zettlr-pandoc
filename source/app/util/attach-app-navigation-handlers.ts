@@ -13,9 +13,9 @@
  * END HEADER
  */
 
-import { spawn } from "node:child_process";
 import { trans } from "@common/i18n-main";
 import { reportError } from "@common/util/error-reporting";
+import { startApplication } from "@dzack/external-process/start-application";
 import { app, type WebContents } from "electron";
 import type LogProvider from "../service-providers/log";
 import { filePathOfUri } from "./file-uri-path";
@@ -37,9 +37,10 @@ function openOutside(url: string, window: WebContents): void {
     const filePath = filePathOfUri(url);
     const page = new URL(url).hash.match(/^#page=([1-9]\d*)$/);
     if (page !== null) {
-      const viewer = spawn("okular", ["--page", page[1], filePath], {
+      const viewer = startApplication({
+        command: "okular",
+        args: ["--page", page[1], filePath],
         detached: true,
-        stdio: "ignore",
       });
       viewer.on("error", (err) => {
         const refusal = new Error(trans("Could not open %s: %s.", filePath, systemErrorCause(err)));

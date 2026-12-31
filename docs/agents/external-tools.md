@@ -30,8 +30,12 @@
   that a tool is installed goes through `probeTool`.
 - **A start of an application is not a run.** `openPath`, the kitty
   launcher, the PDF viewer of a link and the Visual TikZ Editor start a
-  program that goes on after the app has its answer; they keep their own
-  `spawn`.
+  program that goes on after the app has its answer. They use
+  `startApplication` (`src/start-application.ts`), which gives the program no
+  open file of the app. A plain `spawn` in the main process gives it the
+  sockets of Chromium, and the other processes of an app that has ended then
+  stay while that program runs.
 - **Proof:** `packages/external-process/test/run-process.spec.ts`,
+  `packages/external-process/test/start-application.spec.ts`,
   `test/start-tool-probes.spec.ts`, `test/preflight.spec.ts`,
   `test/run-shell-command.spec.ts`.

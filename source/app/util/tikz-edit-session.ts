@@ -17,11 +17,12 @@
  * END HEADER
  */
 
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { type FSWatcher, watch } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { startApplication } from "@dzack/external-process/start-application";
 import type { TikzEditOpenOutcome } from "@dzack/pandoc-editor/tikz/types";
 
 /** The editor saves with one write; this delay lets that write finish. */
@@ -129,11 +130,12 @@ export class TikzEditSessions {
       context.resourcesDirectory === "" ? [] : ["--resources", context.resourcesDirectory];
     // The editor is a process group of its own: its window process starts a
     // file host, and one signal to the group stops both.
-    const child = spawn(
-      context.editorCommand,
-      ["--macros", context.macrosPath, ...resources, file],
-      { detached: true, stdio: "ignore", env: { ...process.env, ...environment } },
-    );
+    const child = startApplication({
+      command: context.editorCommand,
+      args: ["--macros", context.macrosPath, ...resources, file],
+      env: { ...process.env, ...environment },
+      detached: true,
+    });
     const failure = await new Promise<NodeJS.ErrnoException | null>((resolve) => {
       child.once("spawn", () => {
         resolve(null);
