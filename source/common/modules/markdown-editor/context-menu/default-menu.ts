@@ -76,13 +76,8 @@ export function proseCompletionMenuItem(view: EditorView, pos: number): AnyMenuI
 
 // Listen for dictionary-provider messages. NOTE: The suggestionCache is shared,
 // meaning I'd have to implement it in a scope if I need custom
-workspaceService.on("dictionary-provider", (message) => {
-  const { command } = message;
-
-  if (command === "invalidate-dict") {
-    // Invalidate the buffered dictionary
-    suggestionCache.clear();
-  }
+workspaceService.onChange(["dictionary-provider"], () => {
+  suggestionCache.clear();
 });
 
 /**

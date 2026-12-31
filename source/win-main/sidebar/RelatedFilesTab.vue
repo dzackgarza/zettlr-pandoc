@@ -117,15 +117,9 @@ function update(): void {
 
 watch(() => lastActiveFile.value?.path, update);
 
-const stopUpdates = [
-  workspaceService.on("workspace-links-changed", update),
-  workspaceService.on("workspace-tags-changed", update),
-];
-onBeforeUnmount(() => {
-  for (const stop of stopUpdates) {
-    stop();
-  }
-});
+onBeforeUnmount(
+  workspaceService.onChange(["workspace-links-changed", "workspace-tags-changed"], update),
+);
 
 /**
  * Lists the linked documents that also share tags first, the ones with most

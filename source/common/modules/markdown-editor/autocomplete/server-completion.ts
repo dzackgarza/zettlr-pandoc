@@ -16,7 +16,6 @@
 
 import type { Completion, CompletionContext } from "@codemirror/autocomplete";
 import type { ServerCompletion } from "@common/modules/language-client/completions";
-import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
 import { reportError } from "@common/util/error-reporting";
 import { type EditorRequests, languageDocument } from "../plugins/language-document";
 import type { AutocompletePlugin } from ".";
@@ -39,7 +38,7 @@ export function serverCompletion(
     ctx: CompletionContext,
     document: EditorRequests,
   ) => Completion | null = (option) => (option.zettlrSource === "Cite" ? null : option),
-): AutocompletePlugin<Promise<Completion[]>> {
+): AutocompletePlugin<Promise<Completion[] | null>> {
   return {
     source,
     applies(ctx) {
@@ -50,15 +49,13 @@ export function serverCompletion(
     async entries(ctx) {
       try {
         const document = ctx.state.facet(languageDocument)();
-        const options = (await document?.completions(ctx.pos)) ?? [];
-        return document === null
-          ? []
-          : options.flatMap((option) => present(option, ctx, document) ?? []);
-      } catch (error) {
-        // The author's next letter asks the next server.
-        if (!(error instanceof LanguageServerEnded)) {
-          reportError(`Could not complete (${source})`, error);
+        if (document === null) {
+          return [];
         }
+        const options = await document.completions(ctx.pos);
+        return options?.flatMap((option) => present(option, ctx, document) ?? []) ?? null;
+      } catch (error) {
+        reportError(`Could not complete (${source})`, error);
         return [];
       }
     },

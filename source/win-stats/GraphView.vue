@@ -254,7 +254,7 @@ onMounted(() => {
   buildGraph().catch((err) => reportError(err));
 
   // Listen to any changes
-  stopLinkUpdates = workspaceService.on("workspace-links-changed", () => {
+  stopLinkUpdates = workspaceService.onChange(["workspace-links-changed"], () => {
     buildGraph().catch((err) => reportError(err));
   });
 });

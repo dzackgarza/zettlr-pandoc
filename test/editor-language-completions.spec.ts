@@ -333,6 +333,21 @@ describe("portable prose dictionary completion", function () {
     );
   });
 
+  it("offers a phrase that came while the window had no service process", async function () {
+    assert.equal(await proseDictionarySource(contextFor("as a r")), null);
+    documentCollaborationIpcDouble.setServiceResponder(async () => ({
+      authored: ["as a rule"],
+      language: [],
+    }));
+    // The next process told of the change before this window had its port.
+    documentCollaborationIpcDouble.endService();
+    const result = await proseDictionarySource(contextFor("as a r"));
+    assert.deepEqual(
+      result?.options.map(({ label }) => label),
+      ["as a rule"],
+    );
+  });
+
   it("completes a multi-word phrase from a partially typed phrase", async function () {
     const result = await proseDictionarySource(contextFor("on th"));
     assert.ok(result !== null);

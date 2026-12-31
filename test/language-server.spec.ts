@@ -676,6 +676,34 @@ describe("The language server", function () {
     assert.deepEqual(await answer, ["Again"]);
   });
 
+  it("gives a completion from the next service process when the first one ends before it answers", async function () {
+    const ports = [connect()];
+    const next = Promise.withResolvers<PortEnd>();
+    const client = new LanguageClient((take) => {
+      ports[0].onClose(() => {
+        void next.promise.then(take);
+      });
+      take(ports[0]);
+    });
+    const document = open(client, "typing.md", "#la");
+    await headingsOf(document);
+    const state = EditorState.create({
+      doc: document.state.doc,
+      extensions: [configField, languageDocument.of(() => document.languageDocument ?? null)],
+    });
+    const offered = autocompleteSourceFor(tags)(
+      new CompletionContext(state, state.doc.length, true),
+    );
+    service.ends[0].close();
+    service = new LanguageService(indexed, config, directory);
+    indexed.write(path.join(directory, "a.md"), { tags: ["lattice"] });
+    next.resolve(connect());
+    assert.deepEqual(
+      (await offered)?.options.map(({ label }) => label),
+      ["lattice"],
+    );
+  });
+
   it("rejects a request with the cause when no service process runs, until one does", async function () {
     const ports = Promise.withResolvers<{
       take: (end: PortEnd) => void;

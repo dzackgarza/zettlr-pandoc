@@ -25,12 +25,16 @@ export const useTagsStore = defineStore("tags", () => {
     coloredTags.value = tags;
   });
 
-  workspaceService
-    .invoke("workspace-tags", { command: "get-colored-tags" })
-    .then((tags) => {
-      coloredTags.value = tags;
-    })
-    .catch((err) => reportError(err));
+  function readTags(): void {
+    workspaceService
+      .invoke("workspace-tags", { command: "get-colored-tags" })
+      .then((tags) => {
+        coloredTags.value = tags;
+      })
+      .catch((err) => reportError(err));
+  }
+  readTags();
+  workspaceService.onReconnect(readTags);
 
   return { coloredTags };
 });

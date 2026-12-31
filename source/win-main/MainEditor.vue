@@ -622,11 +622,10 @@ function onWorkspaceChange(): void {
     updateProjectInfo(shownDocument.value);
   }
 }
-const stopWorkspaceUpdates = [
-  workspaceService.on("folders-changed", onWorkspaceChange),
-  workspaceService.on("projects-changed", onWorkspaceChange),
-  workspaceService.on("workspace-indexed", onWorkspaceChange),
-];
+const stopWorkspaceUpdates = workspaceService.onChange(
+  ["folders-changed", "projects-changed", "workspace-indexed"],
+  onWorkspaceChange,
+);
 
 const stopReloads = ipcRenderer.on("reload-editors", (_e) => {
   for (const document of documents.values()) {
@@ -647,7 +646,7 @@ onBeforeUnmount(() => {
     stopShortcuts,
     stopDocumentUpdates,
     stopReloads,
-    ...stopWorkspaceUpdates,
+    stopWorkspaceUpdates,
   ]) {
     stop();
   }

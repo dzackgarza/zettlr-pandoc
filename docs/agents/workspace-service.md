@@ -127,6 +127,13 @@
 - **A request whose answer is the same from each process** goes through
   `askWorkspaceService`: when the process ends before it answers, the next
   one gets the request.
+- **Whoever keeps an answer drops it with `onChange`**, which names the events
+  that change the answer and also tells the end of the process. A window gets
+  the port of the next process a moment after that process started, and an
+  event of that moment never arrives. A copy that only its event removes is out
+  of date from then on: the completion list stayed without the author's new
+  phrase until the window closed. A store that takes the state from the
+  arguments of an event reads it again with `onReconnect`.
 - **A request can carry a text.** The service has the text of a document that
   a window has open. The document authority alone can have an unsaved text that
   no window and no file has, so a request that depends on it brings it: a

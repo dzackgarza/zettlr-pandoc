@@ -500,14 +500,33 @@ export class LanguageDocument {
   }
 
   /** The completions at a place of the text that the document has now. */
-  async completions(position: number): Promise<ServerCompletion[]> {
-    this.sync();
+  /**
+   * The completions at a place of the text. The answer stands for the text that
+   * the author types on from there, so a change does not cancel the request.
+   * When the server ends before it answers, the next one gets the request. The
+   * result is undefined when the text changed before a server had it.
+   */
+  async completions(position: number): Promise<ServerCompletion[] | undefined> {
+    const { client } = this.workspace;
     const { text } = this;
-    const list = await this.workspace.client.request<CompletionParams, CompletionList | null>(
-      "textDocument/completion",
-      { textDocument: { uri: this.uri }, position: positionAt(text, position) },
-    );
-    return completionsOf(list, text, position);
+    for (;;) {
+      try {
+        await client.ready();
+        if (this.closed || this.text !== text) {
+          return undefined;
+        }
+        this.sync();
+        const list = await client.request<CompletionParams, CompletionList | null>(
+          "textDocument/completion",
+          { textDocument: { uri: this.uri }, position: positionAt(text, position) },
+        );
+        return completionsOf(list, text, position);
+      } catch (failure) {
+        if (!(failure instanceof LanguageServerEnded)) {
+          throw failure;
+        }
+      }
+    }
   }
 
   /** An item of a completion with what the server leaves out of the list. */

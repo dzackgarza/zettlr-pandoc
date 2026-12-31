@@ -207,15 +207,9 @@ function readStatistics(): void {
     .catch((err) => reportError("Could not read the statistics of the workspaces", err));
 }
 readStatistics();
-const stopReading = [
-  workspaceService.on("folders-changed", readStatistics),
-  workspaceService.on("workspace-indexed", readStatistics),
-];
-onBeforeUnmount(() => {
-  for (const stop of stopReading) {
-    stop();
-  }
-});
+onBeforeUnmount(
+  workspaceService.onChange(["folders-changed", "workspace-indexed"], readStatistics),
+);
 
 const boxPlotData = computed(() => {
   const statistics = stats.value;

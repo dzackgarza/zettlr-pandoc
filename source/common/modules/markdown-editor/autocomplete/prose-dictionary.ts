@@ -17,6 +17,8 @@ import type {
   CompletionSource,
 } from "@codemirror/autocomplete";
 import { workspaceService } from "@common/modules/workspace-service";
+import { askWorkspaceService } from "@common/workspace-connection/workspace-service-client";
+import _ from "underscore";
 import { withCompletionSource } from "./completion-presentation";
 import { phraseCompletionsField } from "./phrases";
 import { AUTOMATIC_LENGTH, isProsePosition, wordBefore, wordResult } from "./words";
@@ -27,34 +29,37 @@ interface ProseCatalogue {
   language: string[];
 }
 
-let cached: ProseCatalogue | null = null;
-let loading: Promise<ProseCatalogue> | null = null;
+/** The present catalogue, also while it loads. Undefined once it is out of date, or did not load. */
+let catalogue: Promise<ProseCatalogue> | undefined;
 
-async function loadCatalogue(): Promise<ProseCatalogue> {
-  if (cached !== null) return cached;
-  if (loading !== null) return await loading;
-  loading = workspaceService
-    .invoke("dictionary-provider", { command: "get-prose-completions" })
-    .then(({ authored, language }) => {
-      const next: ProseCatalogue = { words: [], phrases: [], language };
-      for (const entry of authored) {
-        if (/\s/u.test(entry)) next.phrases.push(entry);
-        else next.words.push(entry);
-      }
-      cached = next;
-      return next;
-    })
-    .finally(() => {
-      loading = null;
-    });
-  return await loading;
+async function readCatalogue(): Promise<ProseCatalogue> {
+  const { authored, language } = await askWorkspaceService(
+    workspaceService,
+    "dictionary-provider",
+    { command: "get-prose-completions" },
+  );
+  const [phrases, words] = _.partition(authored, (entry) => /\s/u.test(entry));
+  return { words, phrases, language };
 }
 
-workspaceService.on("dictionary-provider", (message) => {
-  if (message.command === "prose-completions-updated" || message.command === "invalidate-dict") {
-    cached = null;
+async function loadCatalogue(): Promise<ProseCatalogue> {
+  if (catalogue === undefined) {
+    const loading = readCatalogue();
+    catalogue = loading;
+    loading.catch(() => {
+      if (catalogue === loading) {
+        catalogue = undefined;
+      }
+    });
   }
-});
+  return await catalogue;
+}
+
+function forgetCatalogue(): void {
+  catalogue = undefined;
+}
+
+workspaceService.onChange(["dictionary-provider"], forgetCatalogue);
 
 const WORD_FRAGMENT = /[\p{L}\p{N}'’_-]+$/u;
 const PHRASE = /^[^\n]*$/u;
@@ -100,12 +105,12 @@ export const proseDictionarySource: CompletionSource = async (
     return null;
   }
 
-  const catalogue = await loadCatalogue();
+  const { words: ownWords, phrases: ownPhrases, language } = await loadCatalogue();
   // A catalogue can also be one of the phrase dictionaries, which offer its entries.
   const offered = new Set(
     ctx.state.field(phraseCompletionsField, false)?.map(({ text }) => text) ?? [],
   );
-  const phrases = catalogue.phrases.filter((entry) => !offered.has(entry));
+  const phrases = ownPhrases.filter((entry) => !offered.has(entry));
   const phrase = phraseMatch(ctx, phrases);
   if (phrase !== null) {
     return wordResult(
@@ -120,15 +125,14 @@ export const proseDictionarySource: CompletionSource = async (
   if (word === null) {
     return null;
   }
-  const words = catalogue.words.filter((entry) => !offered.has(entry));
-  const language = ctx.explicit ? catalogue.language : [];
+  const words = ownWords.filter((entry) => !offered.has(entry));
   return wordResult(
     word.from,
     word.text,
     [
       ...startingWith(phrases, word.text).map((entry) => proseEntry(entry, "prose phrase", 10)),
-      ...startingWith([...new Set([...words, ...language])], word.text).map((entry) =>
-        proseEntry(entry, "prose word", 0),
+      ...startingWith([...new Set([...words, ...(ctx.explicit ? language : [])])], word.text).map(
+        (entry) => proseEntry(entry, "prose word", 0),
       ),
     ],
     WORD,
@@ -136,7 +140,4 @@ export const proseDictionarySource: CompletionSource = async (
 };
 
 /** Test seam for catalogue invalidation without reaching into module internals. */
-export function __resetProseCompletionCacheForTests(): void {
-  cached = null;
-  loading = null;
-}
+export { forgetCatalogue as __resetProseCompletionCacheForTests };

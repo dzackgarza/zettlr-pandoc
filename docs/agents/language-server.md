@@ -47,6 +47,9 @@
   document through the facet `languageDocument`. The answer has the default
   range and format of the list (`itemDefaults`), which
   `language-client/completions.ts` reads; no other client reads it.
+  When the server ends before it answers, the next one gets the question. No
+  answer is `null` and never an empty list, because an empty list stands for
+  the further letters too, and the author would get no completion for the word.
   - After an `@` the answer holds the labels of the workspace and the works of
     the bibliographies of the document (`citation-completion.ts`, from
     `DocumentBibliographies`), because only the author knows which of the two

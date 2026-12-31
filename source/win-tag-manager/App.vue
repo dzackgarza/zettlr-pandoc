@@ -252,7 +252,7 @@ function updateTags(): void {
 }
 
 updateTags();
-onBeforeUnmount(workspaceService.on("workspace-tags-changed", updateTags));
+onBeforeUnmount(workspaceService.onChange(["workspace-tags-changed"], updateTags));
 
 function handleStatusbar(controlID: string): void {
   if (controlID === "save") {

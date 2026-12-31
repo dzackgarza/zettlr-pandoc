@@ -48,12 +48,7 @@ function citationCacheKey(library: CitationDatabase, citation: CitationRequest):
  * listener.
  */
 export function onCitationDataChange(listener: () => void): () => void {
-  const stopUpdates = workspaceService.on("citeproc-database-updated", listener);
-  const stopReconnects = workspaceService.onReconnect(listener);
-  return () => {
-    stopUpdates();
-    stopReconnects();
-  };
+  return workspaceService.onChange(["citeproc-database-updated"], listener);
 }
 
 function ensureCitationCacheInvalidation(): void {

@@ -52,8 +52,8 @@ export const texCommandCompletionSource: CompletionSource = (ctx) => {
   }
   return Promise.all([commands.entries(ctx, ""), authoredCommands()]).then(
     ([entries, authored]): CompletionResult | null =>
-      // No commands: this place is code or a comment.
-      entries.length === 0
+      // No answer, or no commands: this place is code or a comment.
+      entries === null || entries.length === 0
         ? null
         : {
             from,

@@ -297,12 +297,7 @@ onBeforeMount(() => {
   followQuickTexProblem((problem) => {
     quickTexProblem.value = problem;
   });
-  workspaceService.on("dictionary-provider", (message) => {
-    const { command } = message;
-    if (command === "invalidate-dict") {
-      populateDynamicValues();
-    }
-  });
+  workspaceService.onChange(["dictionary-provider"], populateDynamicValues);
   ipcRenderer.on("preferences-navigate", (_event, target) => {
     revealPreferenceTarget(target).catch((err) =>
       reportError("[Preferences] Could not reveal preference target", err),

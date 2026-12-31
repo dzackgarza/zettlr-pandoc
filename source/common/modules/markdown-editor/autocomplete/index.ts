@@ -45,8 +45,12 @@ import { texCommandSource } from "./tex-commands";
 import { texConstructionSource } from "./tex-constructions";
 import { documentWords } from "./words";
 
-/** What the entries of a plugin are: a list, or a promise of one from another process. */
-type Entries = Completion[] | Promise<Completion[]>;
+/**
+ * What the entries of a plugin are: a list, or a promise of one from another
+ * process. Null is no answer, and the next letter asks again; an empty list is
+ * an answer that stands for each further letter that `validFor` takes.
+ */
+type Entries = Completion[] | Promise<Completion[] | null>;
 
 export interface AutocompletePlugin<E extends Entries = Completion[]> {
   /** Source label shown in the aligned nvim-cmp-style rightmost column. */
@@ -88,7 +92,8 @@ export interface AutocompletePlugin<E extends Entries = Completion[]> {
 }
 
 /** A provider that has its entries at once, or one that asks for them. */
-export type AutocompleteProvider = AutocompletePlugin | AutocompletePlugin<Promise<Completion[]>>;
+export type AutocompleteProvider =
+  AutocompletePlugin | AutocompletePlugin<Promise<Completion[] | null>>;
 
 /**
  * A completion's rank after a source-level adjustment. CodeMirror reads an
@@ -116,7 +121,7 @@ export function autocompleteSourceFor(
   plugin: AutocompleteProvider,
   boost: number = 0,
 ): CompletionSource {
-  return function (ctx): CompletionResult | null | Promise<CompletionResult> {
+  return function (ctx): CompletionResult | null | Promise<CompletionResult | null> {
     if (ctx.tokenBefore(forbiddenTokens) !== null) {
       return null;
     }
@@ -138,7 +143,9 @@ export function autocompleteSourceFor(
       validFor: plugin.validFor,
     });
     const entries = plugin.entries(ctx, query);
-    return entries instanceof Promise ? entries.then(resultOf) : resultOf(entries);
+    return entries instanceof Promise
+      ? entries.then((list) => list && resultOf(list))
+      : resultOf(entries);
   };
 }
 

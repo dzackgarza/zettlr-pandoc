@@ -177,6 +177,10 @@ describe("The connection to the workspace service", function () {
     registry.broadcast("stats-updated", STATS);
     await next.promise;
 
+    let changes = 0;
+    client.onChange(["stats-updated"], () => {
+      changes += 1;
+    });
     const waiting = client.invoke("stats-provider", { command: "get-data" });
     // The end of a process closes its ports.
     serviceEnds[0].close();
@@ -185,8 +189,11 @@ describe("The connection to the workspace service", function () {
     next = Promise.withResolvers<void>();
     ends[1].resolve(start(() => STATS));
     await client.connect();
+    // An event of the time between is lost, so each copy of the state is out of date.
+    assert.equal(changes, 1);
     registry.broadcast("stats-updated", STATS);
     await next.promise;
     assert.deepEqual(received, [STATS, STATS]);
+    assert.equal(changes, 2);
   });
 });

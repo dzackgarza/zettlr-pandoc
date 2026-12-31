@@ -71,7 +71,7 @@ describe("Completion help link (review A2)", function () {
     views.push(view);
     // The editor gives the context its view.
     const ctx = new CompletionContext(view.state, doc.length, false, view);
-    return await citing.entries(ctx, "");
+    return (await citing.entries(ctx, "")) ?? [];
   }
 
   async function panelOf(label: Completion): Promise<HTMLElement> {

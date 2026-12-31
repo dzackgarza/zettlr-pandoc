@@ -164,7 +164,7 @@ describe("Project-status completion gating (issue #1 Phase 7)", function () {
     const ctx = new CompletionContext(view.state, pos, false, view);
     const from = citing.applies(ctx);
     assert.ok(from !== false, "the labels are offered after an @");
-    const options = await citing.entries(ctx, view.state.sliceDoc(from, pos));
+    const options = (await citing.entries(ctx, view.state.sliceDoc(from, pos))) ?? [];
     const matches = options.filter((option) => option.label === key);
     assert.strictEqual(matches.length, 1, `exactly one label option for ${key}`);
     return { surface: { from }, option: matches[0] };
@@ -195,7 +195,7 @@ describe("Project-status completion gating (issue #1 Phase 7)", function () {
   it("lists the labels of the document before those of its Project, and other Projects last", async function () {
     const view = createEditor("See @");
     const ctx = new CompletionContext(view.state, view.state.doc.length, false, view);
-    const inOrder = (await citing.entries(ctx, ""))
+    const inOrder = ((await citing.entries(ctx, "")) ?? [])
       .filter((option) => affordanceOf(option) !== undefined)
       .map(({ sortText = "", label }) => ({ sortText, label }))
       .sort((a, b) => (a.sortText < b.sortText ? -1 : 1))

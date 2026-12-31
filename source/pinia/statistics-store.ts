@@ -102,12 +102,16 @@ export const useStatisticsStore = defineStore("statistics", () => {
   });
 
   // Initial update
-  workspaceService
-    .invoke("stats-provider", { command: "get-data" })
-    .then((data) => {
-      stats.value = data;
-    })
-    .catch((err) => reportError(err));
+  function readStatistics(): void {
+    workspaceService
+      .invoke("stats-provider", { command: "get-data" })
+      .then((data) => {
+        stats.value = data;
+      })
+      .catch((err) => reportError(err));
+  }
+  readStatistics();
+  workspaceService.onReconnect(readStatistics);
 
   // Listen to subsequent updates
   workspaceService.on("stats-updated", (data) => {

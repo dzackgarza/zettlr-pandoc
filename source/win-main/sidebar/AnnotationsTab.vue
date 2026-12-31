@@ -411,15 +411,9 @@ function readWorkspaceState(): void {
   );
 }
 readWorkspaceState();
-const stopReading = [
-  workspaceService.on("listing-changed", readWorkspaceState),
-  workspaceService.on("workspace-indexed", readWorkspaceState),
-];
-onBeforeUnmount(() => {
-  for (const stop of stopReading) {
-    stop();
-  }
-});
+onBeforeUnmount(
+  workspaceService.onChange(["listing-changed", "workspace-indexed"], readWorkspaceState),
+);
 
 const normalizedFilter = computed(() => filterQuery.value.trim().toLowerCase());
 

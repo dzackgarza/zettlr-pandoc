@@ -174,6 +174,25 @@ export class WorkspaceServiceClient {
   }
 
   /**
+   * Calls the listener each time a copy of the service's state is out of date:
+   * at each of these events, and at the end of each service process, because an
+   * event that the next one sends before this client has its port never arrives.
+   * A request from the listener goes to the next process. Returns the removal
+   * of the listener.
+   */
+  onChange(events: readonly ServiceEvent[], listener: () => void): () => void {
+    const removals = [
+      ...events.map((event) => this.on(event, () => listener())),
+      this.onEnd(listener),
+    ];
+    return () => {
+      for (const remove of removals) {
+        remove();
+      }
+    };
+  }
+
+  /**
    * Calls the listener each time the service process ended. What the ended
    * process announced is void: the next one knows nothing of it.
    */
@@ -187,8 +206,8 @@ export class WorkspaceServiceClient {
   /**
    * Calls the listener each time the client is connected again after a service
    * process ended: the events of the time between never arrive, so whoever
-   * keeps a copy of the service's state reads it again. Returns the removal
-   * of the listener.
+   * takes the state from the arguments of an event reads it again. Returns the
+   * removal of the listener. A listener that reads no arguments uses `onChange`.
    */
   onReconnect(listener: () => void): () => void {
     this.reconnectListeners.add(listener);
