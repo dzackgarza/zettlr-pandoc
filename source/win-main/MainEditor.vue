@@ -1474,9 +1474,13 @@ function isTypingOutsideLeaf(): boolean {
   return leaf?.dataset.leafId !== props.leafId;
 }
 
-/** Empties the view: the active tab holds no text, or its load failed. */
+/**
+ * Takes the view out of the pane: the active tab holds no text, or its load
+ * failed. An empty editor would look like the text of that tab.
+ */
 function showNoDocument(): void {
   shownDocument.value = null;
+  editorView?.dom.remove();
   editorView?.setState(EditorState.create());
 }
 
@@ -1491,6 +1495,9 @@ function showActiveDocument(): void {
     return;
   }
 
+  if (!editorView.dom.isConnected) {
+    editorHost.value?.appendChild(editorView.dom);
+  }
   const document = documents.get(path) ?? openDocument(path, editorView);
   document.editor.show();
   shownDocument.value = document;

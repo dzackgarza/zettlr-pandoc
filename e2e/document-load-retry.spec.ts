@@ -42,7 +42,7 @@ const NOTE = "# Lattices\n\nAn even unimodular lattice has a rank that 8 divides
 const OTHER = "# Genera\n\nTwo forms of one genus are isometric over each completion.\n";
 const LATE = "# Orbits\n\nThe orbit of a point has the index of its stabilizer as its size.\n";
 const ERROR_TOAST = "#zettlr-toast-container .zettlr-toast.error";
-/** The editor of the tab that a pane shows; a pane keeps a hidden editor for each other tab. */
+/** The editor of the tab that a pane shows. */
 const EDITOR = ".cm-content:visible";
 
 describe("a document whose first load fails", function () {

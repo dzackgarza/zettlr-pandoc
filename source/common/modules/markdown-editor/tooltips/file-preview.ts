@@ -59,14 +59,14 @@ async function filePreviewTooltip(
   }
 
   const fileToDisplay = view.state.sliceDoc(contentNode.from, contentNode.to);
-  const sourcePath = view.state.field(configField).metadata.path;
+  const { metadata, zknLinkFormat } = view.state.field(configField);
+  const sourcePath = metadata.path;
 
   const res: FindFileAndReturnMetadataResult = await ipcRenderer.invoke("application", {
     command: "file-find-and-return-meta-data",
     payload: { linkContents: fileToDisplay, sourcePath },
   });
 
-  const { zknLinkFormat } = view.state.field(configField);
   const linkFrom = wrapperNode.from;
 
   // By annotating a range (providing `end`) the hover tooltip will stay as long
