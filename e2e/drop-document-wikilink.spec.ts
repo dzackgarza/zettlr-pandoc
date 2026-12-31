@@ -92,6 +92,11 @@ describe("assembled app: drop of a document on the editor", function () {
         }),
       );
     }, dropped);
+    // The workspace service names the document, and the link arrives after that.
+    await editorPage
+      .locator(".cm-content")
+      .getByText("a/intro")
+      .waitFor({ state: "visible", timeout: this.timeout() });
 
     await editorPage.evaluate(() => {
       window.ipc.send("menu-provider", { command: "click-menu-item", payload: "menu.save" });

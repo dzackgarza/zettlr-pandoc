@@ -90,6 +90,13 @@ async function search(page: Page, text: string, expected: RegExp): Promise<void>
   );
 }
 
+/** Undoes the last replace. The view searches again when the undo ends. */
+async function undoReplace(page: Page): Promise<void> {
+  const button = page.locator(`${VIEW} ${ACTION("undo-replace")}`);
+  await button.click();
+  await button.waitFor({ state: "detached" });
+}
+
 /**
  * Searches again until the view shows what a search of the changed folder
  * finds: the watcher reports the change to the index of the workspaces, and a
@@ -334,7 +341,7 @@ describe("the Search view", function () {
 
   it("undoes the last replace from the view", async function () {
     const activePage = requireInitialized(page, "The editor page must be initialized");
-    await activePage.locator(`${VIEW} ${ACTION("undo-replace")}`).click();
+    await undoReplace(activePage);
     await waitUntil(
       async () =>
         /subgroupoid/.test(await editorText(activePage)) &&
@@ -359,7 +366,7 @@ describe("the Search view", function () {
     assert.match(await editorText(activePage), /subgroupoid/, "the other file is untouched");
     await search(activePage, TERM, /1 result in 1 file/);
 
-    await activePage.locator(`${VIEW} ${ACTION("undo-replace")}`).click();
+    await undoReplace(activePage);
     await search(activePage, TERM, /3 results in 2 files/);
 
     await activePage.locator(REPLACEMENT).fill(REPLACES_WITH);
@@ -377,7 +384,7 @@ describe("the Search view", function () {
 
   it("leaves a dismissed row out of the replace", async function () {
     const activePage = requireInitialized(page, "The editor page must be initialized");
-    await activePage.locator(`${VIEW} ${ACTION("undo-replace")}`).click();
+    await undoReplace(activePage);
     await search(activePage, TERM, /3 results in 2 files/);
 
     await clickRowAction(fileRow(activePage, "sage.md"), "dismiss-file");
