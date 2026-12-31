@@ -26,11 +26,7 @@ import { loadData } from "@common/i18n-main";
 import { installErrorReporter } from "@common/util/error-reporting";
 import { createPortConnection } from "@common/workspace-connection/port-connection";
 import { mainPortEnd } from "@common/workspace-connection/port-end";
-import {
-  ConfigNotification,
-  type ServiceProcessMessage,
-  ShutdownRequest,
-} from "@dts/workspace-service/host";
+import { ConfigNotification, type ServiceProcessMessage } from "@dts/workspace-service/host";
 import type { MessageEvent, MessagePortMain } from "electron";
 import path from "path";
 import { BUNDLED_CITATION_RESOURCES, Citations } from "./citations";
@@ -49,7 +45,7 @@ import { CitationReadings } from "./references/pandoc-citations";
 import { ReferenceRename } from "./references/reference-rename";
 import { WorkspaceSearch } from "./search";
 import { ServiceConfig } from "./service-config";
-import type { ServiceProvider } from "./service-provider";
+import { answerShutdown, type ServiceProvider } from "./service-provider";
 import { ServiceRegistry } from "./service-registry";
 import { Statistics } from "./stats";
 import { WorkspaceTags } from "./tags";
@@ -176,12 +172,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     languageTool,
     flowmark,
   ];
-  connection.onRequest(ShutdownRequest, async () => {
-    for (const provider of providers) {
-      await provider.shutdown();
-    }
-    return null;
-  });
+  answerShutdown(connection, providers);
   for (const provider of providers) {
     await provider.boot();
   }

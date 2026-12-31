@@ -32,6 +32,7 @@ import {
   parsePortableProseCompletions,
   proseWordsFromHunspellDic,
 } from "source/app/util/prose-completion-files";
+import { runEachStep } from "source/app/util/run-each-step";
 import type { MainProcess } from "../main-process";
 import type { ServiceConfig } from "../service-config";
 import type { ServiceProvider } from "../service-provider";
@@ -47,7 +48,8 @@ export class Dictionaries implements ServiceProvider {
   private readonly _loadedDicts: string[];
   private readonly _userDictionaryPath: string;
   private _userDictionary: string[];
-  private _fileLock: boolean;
+  /** The write of the user dictionary that runs. */
+  private _write: Promise<void> | undefined;
   private _unwrittenChanges: boolean;
   private _cachedAutocorrect: string[];
   /** The results of the checks since the dictionaries changed last. */
@@ -110,8 +112,6 @@ export class Dictionaries implements ServiceProvider {
       });
     });
 
-    // Flags for writing the file
-    this._fileLock = false;
     this._unwrittenChanges = false;
 
     this._service.handle("dictionary-provider", {
@@ -171,8 +171,14 @@ export class Dictionaries implements ServiceProvider {
    */
   async shutdown(): Promise<void> {
     this._main.verbose("Dictionary provider shutting down ...");
-    await this._proseCompletionWatcher.close();
-    await this.persistUserDictionary();
+    await runEachStep([
+      async () => {
+        await this._proseCompletionWatcher.close();
+      },
+      async () => {
+        await this.persistUserDictionary();
+      },
+    ]);
   }
 
   private configuredProseCompletionFile(): string {
@@ -484,31 +490,25 @@ export class Dictionaries implements ServiceProvider {
   }
 
   /**
-   * Persists the user dictionary to disk
+   * Writes the user dictionary to disk. The promise settles when the words of
+   * this moment are written, also when a write already runs.
    */
   private async persistUserDictionary(): Promise<void> {
-    if (this._fileLock) {
-      // If there is a file lock, set the changes flag and abort
-      this._unwrittenChanges = true;
-      return;
-    }
+    this._unwrittenChanges = true;
+    this._write ??= this.writeUserDictionary();
+    await this._write;
+  }
 
-    // Initiate the filelock, write, release the lock
-    const data = this._userDictionary.join("\n");
-    this._fileLock = true;
-    this._unwrittenChanges = false; // NOTE that this has to come before the writing
+  /** Writes until no change arrived during the last write. */
+  private async writeUserDictionary(): Promise<void> {
     try {
-      await writeTextFile(this._userDictionaryPath, data);
+      while (this._unwrittenChanges) {
+        this._unwrittenChanges = false;
+        await writeTextFile(this._userDictionaryPath, this._userDictionary.join("\n"));
+      }
     } finally {
-      // A failed write releases the lock too, so the next change writes the
-      // whole dictionary again.
-      this._fileLock = false;
-    }
-
-    // After we're done, check if someone tried to call the function in the
-    // meantime. If so, the flag will be true by now: immediately call it again.
-    if (this._unwrittenChanges) {
-      return await this.persistUserDictionary();
+      // Also after a failure, so the next change writes the whole dictionary again.
+      this._write = undefined;
     }
   }
 

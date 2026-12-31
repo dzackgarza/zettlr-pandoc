@@ -47,6 +47,7 @@ import {
 } from "source/app/util/document-lint";
 import { flowmarkInstallIdentity } from "source/app/util/flowmark-runtime";
 import { readTexCommandVocabulary } from "source/app/util/flowmark-tex-vocabulary";
+import { runEachStep } from "source/app/util/run-each-step";
 import { collectTikzCompilerFindings } from "source/app/util/tikz-compiler-findings";
 import { trans } from "source/common/i18n-main";
 import type { FlowmarkServer } from "../flowmark";
@@ -272,13 +273,18 @@ export class DocumentLint implements ServiceProvider {
     }
     this.problemsChanged(null);
     await Promise.allSettled(this.explicit);
-    await this.inputs.close();
-    try {
-      this.store.writeUnwritten();
-    } finally {
-      this.closed = true;
-      this.store.close();
-    }
+    await runEachStep([
+      async () => {
+        await this.inputs.close();
+      },
+      async () => {
+        this.store.writeUnwritten();
+      },
+      async () => {
+        this.closed = true;
+        this.store.close();
+      },
+    ]);
   }
 
   // ----- The documents of the workspace ------------------------------------

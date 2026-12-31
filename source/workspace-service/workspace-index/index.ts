@@ -58,6 +58,7 @@ import type { EventName } from "chokidar/handler.js";
 import EventEmitter from "events";
 import { promises as fs, type Stats } from "fs";
 import path from "path";
+import { runEachStep } from "source/app/util/run-each-step";
 import _ from "underscore";
 import type { MainProcess, ServiceTask } from "../main-process";
 import type { ServiceConfig } from "../service-config";
@@ -1271,9 +1272,16 @@ export class WorkspaceIndex implements ServiceProvider {
     }
     this.changeRechecks.clear();
     // Each watcher holds the process open until it is closed.
-    await Promise.all([...this.watchers.values()].map((watcher) => watcher.shutdown()));
+    const watchers = [...this.watchers.values()];
     this.watchers.clear();
-    this._cache.shutdown();
+    await runEachStep([
+      ...watchers.map((watcher) => async () => {
+        await watcher.shutdown();
+      }),
+      async () => {
+        this._cache.shutdown();
+      },
+    ]);
   }
 
   /**

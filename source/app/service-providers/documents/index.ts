@@ -94,7 +94,7 @@ import path from "path";
 import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
 import { openPath } from "source/app/util/open-path";
 import { canonicalPath } from "source/app/util/real-path";
-import { throwFailures } from "source/app/util/run-each-step";
+import { runEachStep, throwFailures } from "source/app/util/run-each-step";
 import { type RefusalTarget, showRefusalInWindow } from "source/app/util/show-refusal-in-window";
 import { showStoreWriteFailure } from "source/app/util/show-store-write-failure";
 import { isSqliteError } from "source/app/util/sqlite-database";
@@ -1775,9 +1775,17 @@ export default class DocumentManager
     for (const remove of this._removeIndexListeners) {
       remove();
     }
-    await this._watcher.shutdown();
-    this._reviewApplication.close();
-    await this._config.shutdown();
+    await runEachStep([
+      async () => {
+        await this._watcher.shutdown();
+      },
+      async () => {
+        this._reviewApplication.close();
+      },
+      async () => {
+        await this._config.shutdown();
+      },
+    ]);
   }
 
   /**

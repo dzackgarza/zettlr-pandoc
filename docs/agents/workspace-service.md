@@ -57,6 +57,14 @@
   stay. After five ends within three minutes the service stays down and the
   author gets a message, the rule of `vscode-languageclient`. The log has
   what the process wrote to its error output.
+- **The shutdown reaches each provider.** The main process asks for it, and
+  the process ends after the answer. `answerShutdown`
+  (`source/workspace-service/service-provider.ts`) shuts the providers down
+  in their order, also after one failed, and the answer has the message of
+  each failure for the author. A `shutdown()` with several steps, one of
+  them a write, runs them with `runEachStep`, so a watcher that does not
+  close keeps no change from the disk; it settles after a write that
+  already ran.
 - **Move a provider with its state.** State that the main process keeps
   beside the service is a second copy that goes stale. A provider that moves
   takes its files, caches and watchers along, and its old code goes.
