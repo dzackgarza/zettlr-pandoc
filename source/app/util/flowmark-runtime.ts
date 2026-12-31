@@ -7,12 +7,12 @@
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     The single main-process execution seam for Flowmark.
- *                  Formatting and linting run the `flowmark` and
- *                  `flowmark-lint` commands of the uv tool selected
- *                  by the startup installation check
- *                  (flowmark-update.ts).  Nothing in Zettlr owns a Markdown
- *                  grammar.
+ * Description:     The uv tool of Flowmark that the startup installation
+ *                  check (flowmark-update.ts) selects: its Python, its
+ *                  identity, and one-time runs of the programs of the tool.
+ *                  Linting and formatting ask its language server
+ *                  (source/workspace-service/flowmark). Nothing in Zettlr
+ *                  owns a Markdown grammar.
  *
  * END HEADER
  */
@@ -43,7 +43,7 @@ export function externalLinterPluginPath(filename: string): string {
 /**
  * The Python interpreter of the installed `flowmark` uv tool. A process
  * plugin that imports Flowmark (LanguageTool's) runs under it, so it sees the
- * same Flowmark as the `flowmark` and `flowmark-lint` commands.
+ * same Flowmark as the `flowmark-server` command.
  */
 export async function flowmarkToolPython(): Promise<string> {
   toolPython ??= locateToolPython();
@@ -140,7 +140,7 @@ export interface FlowmarkProcessOptions {
  * Run one Flowmark process with bounded lifetime and captured stdio.
  *
  * The process is spawned without a shell through `runProcess`. On timeout the
- * process and the processes that it started (the Pandoc of `flowmark-lint`)
+ * process and the processes that it started
  * receive SIGTERM, then SIGKILL after a short grace, and the promise resolves
  * only after the child has actually closed.
  */

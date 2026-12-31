@@ -7,6 +7,7 @@ import {
 } from "source/app/util/document-lint";
 import { readTexCommandVocabulary } from "source/app/util/flowmark-tex-vocabulary";
 import type { TexCommandVocabulary } from "source/types/common/tex-vocabulary";
+import { FlowmarkServer } from "source/workspace-service/flowmark";
 
 /** A home whose central macro tree is one file, and the lint context of it. */
 export interface TexVocabularyHome {
@@ -35,5 +36,10 @@ export async function flowmarkTexVocabulary(
     env: process.env,
     flowmarkLintTimeoutMs: 60_000,
   });
-  return { home, context, vocabulary: await readTexCommandVocabulary(context) };
+  const flowmark = new FlowmarkServer(process.env);
+  try {
+    return { home, context, vocabulary: await readTexCommandVocabulary(flowmark, context) };
+  } finally {
+    await flowmark.shutdown();
+  }
 }

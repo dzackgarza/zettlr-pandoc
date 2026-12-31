@@ -4,13 +4,19 @@ import { mkdir, mkdtemp, rm, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 import { createDocumentLintContext, lintDocumentText } from "source/app/util/document-lint";
+import { FlowmarkServer } from "source/workspace-service/flowmark";
 import { workspaceServiceOnDisk } from "./fsal-seam";
 
 describe("the lint of one text", function () {
   this.timeout(30_000);
 
+  const flowmark = new FlowmarkServer(process.env);
   let root: string;
   let home: string;
+
+  after(async function () {
+    await flowmark.shutdown();
+  });
 
   beforeEach(async function () {
     root = await mkdtemp(path.join(os.tmpdir(), "zettlr-document-lint-"));
@@ -32,7 +38,7 @@ describe("the lint of one text", function () {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("keeps Pandoc multiline inline math intact through the real Flowmark lint subprocess", async function () {
+  it("keeps Pandoc multiline inline math intact through the installed Flowmark", async function () {
     const context = createDocumentLintContext({
       homeDirectory: home,
       env: process.env,
@@ -43,7 +49,12 @@ describe("the lint of one text", function () {
       "U\\oplus\\latI_{0,7}$ and $e^{\\perp}/e\\cong U\\oplus\\latI_{0,7}\\cong\\latI_{1,8}$,",
     ].join("\n");
 
-    const { diagnostics } = await lintDocumentText(markdown, path.join(root, "math.md"), context);
+    const { diagnostics } = await lintDocumentText(
+      flowmark,
+      markdown,
+      path.join(root, "math.md"),
+      context,
+    );
     const structuralFailures = diagnostics
       .map((diagnostic) => diagnostic.rule)
       .filter(
@@ -66,6 +77,7 @@ describe("the lint of one text", function () {
     const markdown = "Let $sin x = 0$.\n";
 
     const { diagnostics } = await lintDocumentText(
+      flowmark,
       markdown,
       path.join(root, "operator.md"),
       context,
@@ -84,7 +96,12 @@ describe("the lint of one text", function () {
     });
     const markdown = "# Title\n\nA first paragraph.\n\nThen let $x cos y = 0$ hold.\n";
 
-    const { diagnostics } = await lintDocumentText(markdown, path.join(root, "lines.md"), context);
+    const { diagnostics } = await lintDocumentText(
+      flowmark,
+      markdown,
+      path.join(root, "lines.md"),
+      context,
+    );
     const operator = diagnostics.find((diagnostic) => diagnostic.rule === "math/bare-operator");
     assert.ok(operator !== undefined);
     assert.equal(markdown.slice(operator.from, operator.to), "cos");
@@ -114,6 +131,7 @@ describe("the lint of one text", function () {
     const markdown = "Following @FS86 and @FS87.\n";
 
     const { diagnostics } = await lintDocumentText(
+      flowmark,
       markdown,
       path.join(root, "chapter.md"),
       context,
@@ -147,7 +165,7 @@ describe("the lint of one text", function () {
       "See [[../programs/cusp-chain.md#Main result|the chain]], [[moduli]], [[nowhere]] and [[cusp-chain]].\n";
 
     const documentPath = path.join(workspace, "chapters", "doc.md");
-    const { diagnostics } = await lintDocumentText(markdown, documentPath, context, {
+    const { diagnostics } = await lintDocumentText(flowmark, markdown, documentPath, context, {
       wikilinks: await workspaceServiceOnDisk(() => [workspace]).invoke("workspace-links", {
         command: "resolve-text",
         payload: { text: markdown, sourcePath: documentPath },

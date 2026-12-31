@@ -269,7 +269,7 @@ describe("assembled app: a format that does not finish in its time (#47)", funct
     // The log file of the app keeps the failure of the subprocess.
     assert.ok(
       (await readAppLog(requireInitialized(fixtureRoot, "the fixture exists"))).includes(
-        "flowmark did not end within 1 ms",
+        "flowmark-server did not answer within 1 ms",
       ),
       "the app log has the cause of the failed format",
     );

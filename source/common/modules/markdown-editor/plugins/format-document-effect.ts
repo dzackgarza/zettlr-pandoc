@@ -7,13 +7,11 @@
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     A pure CodeMirror effect + keymap command that REQUESTS a
- *                  document format, mirroring reference-search-effect. The
- *                  keymap lives in the shared editor core, which browser test
- *                  bundles reach, so it must stay free of any `electron` import.
+ * Description:     A pure CodeMirror effect and keymap command that REQUESTS a
+ *                  document format, mirroring reference-search-effect.
  *                  MarkdownEditor re-emits this effect as a 'format-document'
- *                  event; only the renderer (MainEditor.vue) — where electron is
- *                  available — runs the actual flowmark IPC format in response.
+ *                  event; the renderer (MainEditor.vue) runs the format in
+ *                  response.
  *
  * END HEADER
  */

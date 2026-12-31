@@ -1534,14 +1534,14 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * applying the result as a single, cursor-preserving undo step. A typed
    * failure leaves the buffer untouched and is returned to the caller — the
    * renderer surfaces it. The formatter is injected so this class (part of the
-   * shared editor core) never imports the electron-bound IPC formatter.
+   * shared editor core) shows no message of its own.
    *
    * @param   {MarkdownFormatter}      formatter  The formatter to run.
    *
    * @return  {Promise<FormatResult>}             The typed format result.
    */
   async runFormatter(formatter: MarkdownFormatter): Promise<FormatResult> {
-    return formatDocument(this.instance, formatter);
+    return formatDocument(this.instance, formatter, this.languageDocument);
   }
 
   /**

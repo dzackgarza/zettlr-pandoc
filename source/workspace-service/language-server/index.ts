@@ -45,6 +45,7 @@ import {
   TextDocumentSyncKind,
 } from "vscode-languageserver";
 import type { Dictionaries } from "../dictionary";
+import type { FlowmarkServer } from "../flowmark";
 import type { WorkspaceLinks } from "../links";
 import type { MainProcess } from "../main-process";
 import type { WorkspaceReferences } from "../references";
@@ -55,6 +56,7 @@ import type { WorkspaceTags } from "../tags";
 import { DocumentLinks } from "./document-links";
 import { DocumentReferencesAnswers } from "./document-references";
 import type { DocumentTexts } from "./document-texts";
+import { formatDocument } from "./formatting";
 import { linkCompletion } from "./link-completion";
 import { referenceCompletion, resolveReferenceCompletion } from "./reference-completion";
 import { misspellings } from "./spelling";
@@ -65,6 +67,7 @@ const CAPABILITIES: InitializeResult = {
   capabilities: {
     completionProvider: { triggerCharacters: ["[", "#", "@"], resolveProvider: true },
     textDocumentSync: { openClose: true, change: TextDocumentSyncKind.Incremental },
+    documentFormattingProvider: true,
     documentLinkProvider: {},
     documentSymbolProvider: true,
     diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false },
@@ -73,7 +76,7 @@ const CAPABILITIES: InitializeResult = {
 
 /** The owners that the server reads its answers from. */
 interface LanguageServerSources {
-  main: Pick<MainProcess, "error">;
+  main: Pick<MainProcess, "error" | "startTask">;
   texts: DocumentTexts;
   config: Pick<ServiceConfig, "get" | "on">;
   links: Pick<WorkspaceLinks, "resolve" | "onNamesChanged" | "linkTargets">;
@@ -92,6 +95,7 @@ interface LanguageServerSources {
   rename: Pick<ReferenceRename, "preview">;
   citations: Pick<CitationReadings, "known" | "read">;
   dictionaries: Pick<Dictionaries, "check">;
+  flowmark: Pick<FlowmarkServer, "format">;
 }
 
 export class LanguageServer {
@@ -170,6 +174,10 @@ export class LanguageServer {
         kind: DocumentDiagnosticReportKind.Full,
         items: document === null ? [] : this.spelling(document),
       };
+    });
+    connection.onDocumentFormatting(async ({ textDocument, options }, token) => {
+      const document = await documents.get(pathOfFileUri(textDocument.uri));
+      return await formatDocument(document, options, this.sources, token);
     });
     connection.onDocumentLinks(async ({ textDocument }) => {
       const filePath = pathOfFileUri(textDocument.uri);

@@ -19,8 +19,8 @@
  *                  asks only for the documents that read it; nothing goes
  *                  through the workspace to find out what is outdated.
  *
- *                  A run that gave no result (a Flowmark process that
- *                  failed, a run that stopped) is no result of the document.
+ *                  A run that gave no result (Flowmark failed, or
+ *                  the run stopped) is no result of the document.
  *                  Its cause is kept for the session: a reader gets it, and
  *                  the same text with the same inputs does not run again in
  *                  the background until the author asks for it.
@@ -51,6 +51,7 @@ import { flowmarkInstallIdentity } from "source/app/util/flowmark-runtime";
 import { readTexCommandVocabulary } from "source/app/util/flowmark-tex-vocabulary";
 import { collectTikzCompilerFindings } from "source/app/util/tikz-compiler-findings";
 import { trans } from "source/common/i18n-main";
+import type { FlowmarkServer } from "../flowmark";
 import type { WorkspaceLinks } from "../links";
 import type { MainProcess, ServiceTask } from "../main-process";
 import { PROCESS_PRIORITY } from "../process-queue";
@@ -77,6 +78,7 @@ export interface DocumentLintDependencies {
   config: Pick<ServiceConfig, "get" | "on">;
   service: Pick<ServiceRegistry, "handle" | "broadcast">;
   queue: PQueue;
+  flowmark: Pick<FlowmarkServer, "diagnostics" | "texVocabulary" | "restart">;
   /** The directory descriptors of the workspace, which name the project of a document. */
   directories: LintInputSources["directories"];
   /** The links of the workspace. */
@@ -796,7 +798,7 @@ export class DocumentLint implements ServiceProvider {
     const outcome = await run.inQueue(
       1,
       async (signal) =>
-        await lintDocumentText(text, documentPath, this.sharedContext(), {
+        await lintDocumentText(this.deps.flowmark, text, documentPath, this.sharedContext(), {
           ...options,
           tikzFindings,
           signal,
@@ -1065,7 +1067,7 @@ export class DocumentLint implements ServiceProvider {
    * the commands that `tex/unknown-command` accepts.
    */
   private async texCommandVocabulary(): Promise<TexCommandVocabulary> {
-    return await readTexCommandVocabulary(this.sharedContext());
+    return await readTexCommandVocabulary(this.deps.flowmark, this.sharedContext());
   }
 
   // ----- The Problems view ---------------------------------------------------
@@ -1218,6 +1220,7 @@ export class DocumentLint implements ServiceProvider {
   }
 
   private async flowmarkUpdated(): Promise<void> {
+    this.deps.flowmark.restart();
     await this.identifyFlowmark();
     // Another Flowmark can lint what the last one could not.
     this.failures.clear();
@@ -1226,6 +1229,7 @@ export class DocumentLint implements ServiceProvider {
   }
 
   private async retry(): Promise<void> {
+    this.deps.flowmark.restart(); // An editable install can have other code by now.
     this.failures.clear();
     this.storeFailure = undefined;
     if (this.flowmark === undefined) {

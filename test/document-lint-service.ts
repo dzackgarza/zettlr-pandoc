@@ -40,6 +40,7 @@ import type {
   DocumentLintLookup,
   DocumentLintRecord,
 } from "source/workspace-service/document-lint/ipc-contract";
+import { FlowmarkServer } from "source/workspace-service/flowmark";
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
 import { WorkspaceLinks } from "source/workspace-service/links";
 import { createProcessQueue, enqueueProcess } from "source/workspace-service/process-queue";
@@ -107,6 +108,7 @@ export class LintService {
   readonly refreshes: Array<string[] | null> = [];
   readonly lint: DocumentLint;
   readonly queue = createProcessQueue();
+  readonly flowmark = new FlowmarkServer(process.env);
   readonly config: ServiceConfig;
   /** The connection of a client, as a window or the main process has one. */
   readonly client: WorkspaceServiceClient;
@@ -168,6 +170,7 @@ export class LintService {
       config: this.config,
       service: registry,
       queue: this.queue,
+      flowmark: this.flowmark,
       links,
       references,
       directories: { getAnyDirectoryDescriptor: FSALDirectory.parse },
@@ -293,6 +296,7 @@ export class LintService {
     this.closed = true;
     try {
       await this.lint.shutdown();
+      await this.flowmark.shutdown();
     } finally {
       this.forgetEvents(); // Else the client asks for the next connection.
       for (const end of this.ends) {

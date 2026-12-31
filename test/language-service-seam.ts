@@ -22,6 +22,7 @@ import { type PortEnd, pagePortEnd } from "@common/workspace-connection/port-end
 import type { DirDescriptor, FSALEventPayload, MDFileDescriptor } from "@dts/common/fsal";
 import path from "path";
 import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
+import { FlowmarkServer } from "source/workspace-service/flowmark";
 import { LanguageServer } from "source/workspace-service/language-server";
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
 import { WorkspaceLinks } from "source/workspace-service/links";
@@ -178,6 +179,8 @@ export class IndexedFiles {
 /** One process of the workspace service, as far as its language server goes. */
 export class LanguageService {
   readonly texts = new DocumentTexts();
+  /** Its process starts with the first request that needs it. */
+  readonly flowmark = new FlowmarkServer(process.env);
   readonly references: WorkspaceReferences;
   /** The ends of the ports that the process holds, one for each client. */
   readonly ends: PortEnd[] = [];
@@ -197,10 +200,12 @@ export class LanguageService {
         error: (message, cause) => {
           throw new Error(message, { cause });
         },
+        startTask: () => ({ update: () => {}, settle: () => {} }),
       },
       texts: this.texts,
       config,
       links: new WorkspaceLinks(indexed, this.texts, config, registry),
+      flowmark: this.flowmark,
       tags: new WorkspaceTags(
         { storeWriteFailed: unexpectedStoreWriteFailure },
         indexed,

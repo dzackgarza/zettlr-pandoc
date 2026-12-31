@@ -15,11 +15,19 @@
   `~/.pandoc/filters/authoring.py`: the theorem families, aliases, proof
   classes and term syntax of the editor. Change them there, not in the file.
 - **Logs:** launcher `~/.cache/zettlr-pandoc-dev.log`; app `~/.config/Zettlr-Pandoc/logs/`.
-- **In-editor Markdown linter** is the standalone Flowmark linter
-  (`flowmark-lint`). Flowmark is a system tool like pandoc, not a vendored copy:
+- **In-editor Markdown linter** is the lint engine of Flowmark, through its
+  language server `flowmark-server` (`source/workspace-service/flowmark/`):
+  the workspace service starts it once, as an editor starts `ruff server`, and
+  asks it with the requests of the Language Server Protocol
+  (`textDocument/diagnostic`, `textDocument/formatting`). It gives the settings
+  and the lint context of each text as the answer to `workspace/configuration`.
+  An end of the server fails the requests that it has, with the end of its
+  standard error; the next request starts another one, and so do a Flowmark
+  update and Retry. Flowmark is a system tool like pandoc, not a vendored copy:
   startup reads the uv tool's PEP 610 metadata through the same interpreter
   that supplies the identity of the lint results. An editable installation stays on its
-  selected checkout. A missing or managed tool gets `uv tool install --upgrade`
+  selected checkout: startup runs `uv tool upgrade flowmark`, which gives the
+  tool the commands and dependencies that the checkout has now. A missing or managed tool gets `uv tool install --upgrade`
   for the main branch of `dzackgarza/pandoc-flowmark` in the background.
   A metadata error stops the update before installation
   (`source/app/util/flowmark-update.ts`). A failed update (no network, a broken
@@ -47,7 +55,8 @@
   compiler findings. Those rules live in the Flowmark package itself
   (`src/flowmark/lint_authoring.py` in pandoc-flowmark), not in this repository.
   Every Flowmark rule has a stable rule id and must be runnable from the
-  Flowmark CLI. Rule enablement/severity/options belong to Flowmark config.
+  Flowmark CLI (`flowmark-lint` runs the same engine). Rule
+  enablement/severity/options belong to Flowmark config.
   Zettlr supplies only context data (`source/app/util/flowmark-lint-context.ts`:
   macro source paths, the retired-name map `~/.pandoc/styles/shortcuts.json`
   (`tex.macro_aliases`), active packages, workspace reference resolutions,
@@ -156,8 +165,8 @@
   fixes; a fix that exposes another needs a second run.
 - **TeX command completion offers what `tex/unknown-command` accepts.** The
   command `tex-command-vocabulary` (`DocumentLint` in the workspace service,
-  `util/flowmark-tex-vocabulary.ts`) runs `flowmark-lint --tex-vocabulary`
-  with the `tex` context of the lint. It answers Flowmark's TeXstudio index
+  `util/flowmark-tex-vocabulary.ts`) asks the Flowmark server
+  (`flowmark.texVocabulary`) with the `tex` context of the lint. It answers Flowmark's TeXstudio index
   and the packages that the context loads (the host packages and the packages
   of the central macro tree). The completion (`autocomplete/tex.ts`) adds the
   packages that the TeX of the document loads, by Flowmark's rule

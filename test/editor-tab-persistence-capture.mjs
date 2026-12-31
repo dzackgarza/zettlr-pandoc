@@ -149,7 +149,6 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
       if (channel === 'fsal' && command === 'get-descriptor') return clone(getDescriptor(payload));
       if (channel === 'assets-provider' && command === 'list-snippets') return { snippets: [], diagnostics: [], sourceFile: '' };
       if (channel === 'assets-provider' && command === 'get-quicktex') return { prose: {}, math: {}, excludeChars: ['{','(','['], sourceFile: '', diagnostics: [] };
-      if (channel === 'flowmark-lint') return { ok: true, diagnostics: [] };
       return undefined;
     }
   };

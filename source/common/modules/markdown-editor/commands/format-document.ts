@@ -21,6 +21,8 @@
 
 import { EditorSelection } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
+import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
+import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
 import { documentOf } from "../plugins/editor-document";
 
 /**
@@ -28,11 +30,16 @@ import { documentOf } from "../plugins/editor-document";
  * (the external tool was missing, or reported an error) — never a silent no-op.
  */
 export type FormatResult =
-  | { ok: true; formatted: string }
-  | { ok: false; kind: "flowmark-absent" | "flowmark-error" | "flowmark-timeout"; message: string };
+  { ok: true; formatted: string } | { ok: false; kind: FlowmarkLintFailureKind; message: string };
 
-/** Formats markdown source text, returning a typed result. */
-export type MarkdownFormatter = (text: string) => Promise<FormatResult>;
+/**
+ * Formats the text of an editor, returning a typed result. The language server
+ * has the text as `document`.
+ */
+export type MarkdownFormatter = (
+  text: string,
+  document: LanguageDocument | null,
+) => Promise<FormatResult>;
 
 function isWhitespace(char: string): boolean {
   return (
@@ -106,17 +113,19 @@ export function mapCaretThroughReflow(original: string, formatted: string, caret
  *   a no-op format never pollutes the undo history.
  *
  * @param   view    The target EditorView.
- * @param   format  The formatter (production: the flowmark service over IPC).
+ * @param   format  The formatter (production: the language server).
+ * @param   languageDocument  The document of the editor at the language server.
  *
  * @return          The formatter's typed result.
  */
 export async function formatDocument(
   view: EditorView,
   format: MarkdownFormatter,
+  languageDocument: LanguageDocument | null = null,
 ): Promise<FormatResult> {
   const document = documentOf(view);
   const original = document.state.doc.toString();
-  const result = await format(original);
+  const result = await format(original, languageDocument);
 
   if (!result.ok) {
     return result;

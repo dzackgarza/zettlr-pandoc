@@ -5,7 +5,6 @@ import type {
   ExternalLinterRunResponse,
 } from "@common/diagnostics/external-linter";
 import { trans } from "@common/i18n-main";
-import type { FormatResult } from "@common/modules/markdown-editor/commands/format-document";
 import { sendIPCMessage } from "@common/util/broadcast-ipc-message";
 import enumDictFiles from "@common/util/enum-dict-files";
 import enumLangFiles from "@common/util/enum-lang-files";
@@ -68,7 +67,6 @@ import FileRename from "./file-rename";
 import FixAll from "./fix-all";
 import type { ForceOpenAPI } from "./force-open";
 import ForceOpen from "./force-open";
-import FormatDocument, { type FormatDocumentRequest } from "./format-document";
 import ImportFiles from "./import";
 import ImportLangFile from "./import-lang-file";
 import IncreasePomodoro from "./increase-pomodoro";
@@ -193,10 +191,6 @@ export type ApplicationIPCContract = {
   "force-open": {
     request: { payload: ForceOpenAPI };
     response: undefined;
-  };
-  "format-document": {
-    request: { payload: FormatDocumentRequest };
-    response: FormatResult;
   };
   "get-available-dictionaries": {
     request: { payload?: undefined };
@@ -424,7 +418,6 @@ export default class CommandProvider extends ProviderContract {
     const fileRename = new FileRename(_app);
     const fixAll = new FixAll(_app);
     const forceOpen = new ForceOpen(_app);
-    const formatDocument = new FormatDocument(_app);
     const importFiles = new ImportFiles(_app);
     const importLangFile = new ImportLangFile(_app);
     const increasePomodoro = new IncreasePomodoro(_app);
@@ -466,7 +459,6 @@ export default class CommandProvider extends ProviderContract {
       fileRename,
       fixAll,
       forceOpen,
-      formatDocument,
       importFiles,
       importLangFile,
       increasePomodoro,
@@ -552,7 +544,6 @@ export default class CommandProvider extends ProviderContract {
       "force-open": async (payload) => {
         await forceOpen.run("force-open", payload);
       },
-      "format-document": async (payload) => await formatDocument.run("format-document", payload),
       "get-available-dictionaries": () => enumDictFiles().map((elem) => elem.tag),
       "get-available-languages": () => enumLangFiles().map((elem) => elem.tag),
       "get-cross-reference-system": async (filePath) =>

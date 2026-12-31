@@ -184,7 +184,7 @@ _e2e-run +command:
     exec setpriv --pdeathsig KILL unshare --user --map-root-user --net --mount -- \
       bash -c "$setup" "$(id -u)" "$(id -g)" "$@"
 
-[doc("Install or upgrade the flowmark and flowmark-lint commands from Flowmark's main branch.")]
+[doc("Install or upgrade the Flowmark commands from Flowmark's main branch.")]
 [private]
 install-flowmark:
     uv tool install --upgrade 'flowmark @ git+https://github.com/dzackgarza/pandoc-flowmark@main'
@@ -211,10 +211,10 @@ test-annotations-animation:
 test-pandoc-config-integration:
     bash "{{justfile_directory()}}/scripts/test-pandoc-config-integration.sh"
 
-[doc("Run the format and lint services against the installed Flowmark commands.")]
+[doc("Run the client of Flowmark's language server against the installed Flowmark.")]
 test-flowmark-integration:
     python3 "{{justfile_directory()}}/scripts/assert-dev-server-stopped.py"
-    "{{justfile_directory()}}/scripts/run-unit-tests.sh" --no-config --node-option import=tsx --require ./test/setup.js --extension ts --timeout 180000 "test/flowmark-format-integration.ts"
+    "{{justfile_directory()}}/scripts/run-unit-tests.sh" --no-config --node-option import=tsx --require ./test/setup.js --extension ts --timeout 180000 "test/flowmark-server.spec.ts"
 
 [doc("Run the Zotero operations against the running Zotero, its local-write-api add-on and the Better BibTeX export.")]
 test-zotero-integration:

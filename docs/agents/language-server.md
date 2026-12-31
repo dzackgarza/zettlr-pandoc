@@ -75,6 +75,11 @@
   the edit from the service (`workspace-references`, `take-rename`), so
   only an edit that an author saw can be applied
   ([§28](multi-document-edits.md)).
+- **Formatting is `textDocument/formatting`.** The server passes the text and
+  the settings of the app on to the language server of Flowmark
+  (`source/workspace-service/flowmark`), which answers with one edit. A
+  failure is an error answer that carries its kind
+  (`source/common/language-server/formatting-failure.ts`).
 - **The tags have one owner**, `WorkspaceTags`
   (`source/workspace-service/tags`), which also has the colours and the
   descriptions of `tags.json`. A document that changes replaces its own tags.

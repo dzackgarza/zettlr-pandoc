@@ -37,6 +37,7 @@ import { BUNDLED_CITATION_RESOURCES, Citations } from "./citations";
 import { DocumentBibliographies } from "./citations/document-bibliographies";
 import { Dictionaries } from "./dictionary";
 import { DocumentLint } from "./document-lint";
+import { FlowmarkServer } from "./flowmark";
 import { LanguageServer } from "./language-server";
 import { DocumentTexts } from "./language-server/document-texts";
 import { WorkspaceLinks } from "./links";
@@ -92,6 +93,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     path.join(userData, "dict"),
     path.join(__dirname, "dict"),
   ]);
+  const flowmark = new FlowmarkServer(process.env);
   const languageServer = new LanguageServer({
     main,
     texts,
@@ -102,6 +104,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     rename: new ReferenceRename(index, texts, references, config, registry),
     citations: new CitationReadings(processes),
     dictionaries,
+    flowmark,
   });
   const figures = new TikzFigureService(
     main,
@@ -117,6 +120,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     config,
     service: registry,
     queue: processes,
+    flowmark,
     directories: index,
     links,
     references,
@@ -151,6 +155,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     new DocumentBibliographies(main, config, registry, index, texts, citations),
     dictionaries,
     figures,
+    flowmark,
   ];
   connection.onRequest(ShutdownRequest, async () => {
     for (const provider of providers) {

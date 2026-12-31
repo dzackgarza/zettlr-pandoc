@@ -3,6 +3,7 @@ import { rm } from "fs/promises";
 import path from "path";
 import { lintDocumentText } from "source/app/util/document-lint";
 import { buildTexCommandAuthority } from "source/common/util/texstudio-command-index";
+import { FlowmarkServer } from "source/workspace-service/flowmark";
 import { flowmarkTexVocabulary, type TexVocabularyHome } from "./flowmark-tex-vocabulary-fixture";
 
 const bs = String.fromCharCode(92);
@@ -14,9 +15,18 @@ const WITNESSES = ["section", "operatorname", "xmapsto", "MRhref", "notAnyComman
 );
 
 /** The witnesses that Flowmark's `tex/unknown-command` reports in a document. */
-async function flaggedByFlowmark(home: TexVocabularyHome, preamble: string): Promise<Set<string>> {
+async function flaggedByFlowmark(
+  flowmark: FlowmarkServer,
+  home: TexVocabularyHome,
+  preamble: string,
+): Promise<Set<string>> {
   const text = preamble + WITNESSES.map((command) => "$" + command + "{a}$").join(" ") + "\n";
-  const outcome = await lintDocumentText(text, path.join(home.home, "doc.md"), home.context);
+  const outcome = await lintDocumentText(
+    flowmark,
+    text,
+    path.join(home.home, "doc.md"),
+    home.context,
+  );
   assert.ok(outcome.complete, outcome.failure?.message);
   return new Set(
     outcome.diagnostics
@@ -31,6 +41,7 @@ async function flaggedByFlowmark(home: TexVocabularyHome, preamble: string): Pro
 describe("the TeX vocabulary of Flowmark", function () {
   this.timeout(120_000);
 
+  const flowmark = new FlowmarkServer(process.env);
   let bare: TexVocabularyHome;
   let withMathtools: TexVocabularyHome;
 
@@ -40,6 +51,7 @@ describe("the TeX vocabulary of Flowmark", function () {
   });
 
   after(async function () {
+    await flowmark.shutdown();
     await rm(bare.home, { recursive: true, force: true });
     await rm(withMathtools.home, { recursive: true, force: true });
   });
@@ -68,7 +80,7 @@ describe("the TeX vocabulary of Flowmark", function () {
       for (const home of [bare, withMathtools]) {
         const active = buildTexCommandAuthority(home.vocabulary, roots).activeCommands;
         assert.deepEqual(
-          await flaggedByFlowmark(home, preamble),
+          await flaggedByFlowmark(flowmark, home, preamble),
           new Set(WITNESSES.filter((command) => !active.has(command))),
         );
       }

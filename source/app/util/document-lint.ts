@@ -2,9 +2,12 @@
 
 import path from "node:path";
 import { Text } from "@codemirror/state";
+import { offsetAt } from "@common/language-server/positions";
 import type { SourceLintDiagnostic } from "@common/util/source-lint-diagnostic";
 import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
-import { lintMarkdownText } from "./flowmark-lint";
+import { FlowmarkFailure, type FlowmarkServer } from "source/workspace-service/flowmark";
+import { type Diagnostic, DiagnosticSeverity } from "vscode-languageserver-protocol";
+import { z } from "zod";
 import {
   buildFlowmarkLintContext,
   type FlowmarkLintContextSource,
@@ -37,13 +40,22 @@ export interface DocumentLintOutcome {
   failure?: { kind: FlowmarkLintFailureKind; message: string };
 }
 
-// The document as a CodeMirror `Text`: a line lookup by number or by offset is
-// a tree walk, so the cost of positioning the diagnostics of a document does
-// not grow with the length of the document times their count.
-function offsetForLineColumn(doc: Text, line: number, column: number): number {
-  const target = doc.line(Math.max(1, Math.min(doc.lines, Math.trunc(line))));
-  return Math.min(target.to, target.from + Math.max(0, Math.trunc(column) - 1));
-}
+const suggestion = z.object({ title: z.string(), replacement: z.string() });
+
+/** The `data` of a diagnostic of Flowmark's language server. */
+const flowmarkData = z.object({
+  /** Candidate fixes; each replaces the diagnostic's whole range. */
+  suggestions: z.array(suggestion),
+  /** The edit a batch fix applies without asking; null when the fix needs a choice. */
+  fix: suggestion.nullable(),
+  data: z.record(z.string(), z.unknown()).optional(),
+});
+
+const SEVERITIES = new Map<unknown, SourceLintDiagnostic["severity"]>([
+  [DiagnosticSeverity.Error, "error"],
+  [DiagnosticSeverity.Warning, "warning"],
+  [DiagnosticSeverity.Information, "info"],
+]);
 
 function positionForOffset(doc: Text, offset: number): { line: number; column: number } {
   const bounded = Math.max(0, Math.min(offset, doc.length));
@@ -64,6 +76,30 @@ function positioned(
     endLine: end.line,
     endColumn: end.column,
   };
+}
+
+function fromFlowmark(doc: Text, diagnostic: Diagnostic): DocumentLintDiagnostic {
+  const { code: rule, message, range, source } = diagnostic;
+  const severity = SEVERITIES.get(diagnostic.severity);
+  const parsed = flowmarkData.safeParse(diagnostic.data);
+  if (typeof rule !== "string" || severity === undefined || !parsed.success) {
+    throw new FlowmarkFailure(
+      "flowmark-invalid-output",
+      `Flowmark gave a diagnostic of an unknown form: ${JSON.stringify(diagnostic)}`,
+    );
+  }
+  const { suggestions, fix } = parsed.data;
+  return positioned(doc, {
+    from: offsetAt(doc, range.start),
+    to: offsetAt(doc, range.end),
+    severity,
+    message: typeof message === "string" ? message : message.value,
+    source: source ?? "Flowmark",
+    rule,
+    suggestions,
+    ...(fix === null ? {} : { fix }),
+    data: parsed.data.data,
+  });
 }
 
 /** The map from retired macro names to canonical macros, which pandoc-config owns. */
@@ -92,61 +128,52 @@ export function createDocumentLintContext(options: {
   };
 }
 
-/** An abort of `signal` stops the linter; the promise then rejects with the reason. */
+/** An abort of `signal` ends the lint; the promise then rejects with the reason. */
 export async function lintDocumentText(
+  flowmark: Pick<FlowmarkServer, "diagnostics">,
   text: string,
   documentPath: string,
   context: DocumentLintSharedContext,
   options: FlowmarkLintDocumentOptions & { signal?: AbortSignal } = {},
 ): Promise<DocumentLintOutcome> {
   const { signal, ...document } = options;
-  const diagnostics: DocumentLintDiagnostic[] = [];
-  const flowmark = await lintMarkdownText(text, {
-    command: "flowmark-lint",
-    sourcePath: documentPath,
-    context: buildFlowmarkLintContext(context, document),
-    timeoutMs: context.flowmarkLintTimeoutMs,
-    signal,
-  });
   const doc = Text.of(text.split("\n"));
-  if (flowmark.ok) {
-    for (const diagnostic of flowmark.diagnostics) {
-      diagnostics.push(
-        positioned(doc, {
-          from: offsetForLineColumn(doc, diagnostic.line, diagnostic.column),
-          to: offsetForLineColumn(doc, diagnostic.end_line, diagnostic.end_column),
-          severity: diagnostic.severity,
-          message: diagnostic.message,
-          source: "Flowmark",
-          rule: diagnostic.rule,
-          suggestions: diagnostic.suggestions,
-          ...(diagnostic.fix === null ? {} : { fix: diagnostic.fix }),
-          data: diagnostic.data,
-        }),
-      );
-    }
-  } else {
-    diagnostics.push(
-      positioned(doc, {
-        from: 0,
-        to: Math.min(1, text.length),
-        severity: "error",
-        message: `Flowmark could not lint this document: ${flowmark.message}`,
-        source: "Flowmark",
-        rule: flowmark.kind,
-      }),
+  try {
+    const found = await flowmark.diagnostics(
+      { path: documentPath, text },
+      { lint: { context: buildFlowmarkLintContext(context, document) } },
+      { timeoutMs: context.flowmarkLintTimeoutMs, signal },
     );
+    return {
+      complete: true,
+      diagnostics: found
+        .map((diagnostic) => fromFlowmark(doc, diagnostic))
+        .sort(
+          (a, b) =>
+            a.from - b.from ||
+            a.to - b.to ||
+            a.severity.localeCompare(b.severity) ||
+            a.rule.localeCompare(b.rule),
+        ),
+    };
+  } catch (error) {
+    if (!(error instanceof FlowmarkFailure)) {
+      throw error;
+    }
+    const { kind, message } = error;
+    return {
+      complete: false,
+      failure: { kind, message },
+      diagnostics: [
+        positioned(doc, {
+          from: 0,
+          to: Math.min(1, text.length),
+          severity: "error",
+          message: `Flowmark could not lint this document: ${message}`,
+          source: "Flowmark",
+          rule: kind,
+        }),
+      ],
+    };
   }
-
-  return {
-    complete: flowmark.ok,
-    ...(flowmark.ok ? {} : { failure: { kind: flowmark.kind, message: flowmark.message } }),
-    diagnostics: diagnostics.sort(
-      (a, b) =>
-        a.from - b.from ||
-        a.to - b.to ||
-        a.severity.localeCompare(b.severity) ||
-        a.rule.localeCompare(b.rule),
-    ),
-  };
 }

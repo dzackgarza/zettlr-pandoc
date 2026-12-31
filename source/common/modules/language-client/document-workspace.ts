@@ -47,12 +47,14 @@ import {
   type CompletionParams,
   DiagnosticSeverity,
   DocumentDiagnosticRequest,
+  type DocumentFormattingParams,
   type DocumentLink,
   DocumentLinkRequest,
   type DocumentSymbol,
   DocumentSymbolRequest,
   type FullDocumentDiagnosticReport,
   type TextDocumentIdentifier,
+  type TextEdit,
 } from "vscode-languageserver-protocol";
 import type { EditorDocument } from "../markdown-editor/plugins/editor-document";
 import { type ToCEntry, tocOf } from "../markdown-editor/util/table-of-contents";
@@ -306,6 +308,25 @@ export class LanguageDocument {
       ReferenceDefinitionRequest.method,
       { textDocument: { uri: this.uri }, label },
     );
+  }
+
+  /** The text as the server formats it. The error of a refusal is that of the response. */
+  async format(): Promise<string> {
+    this.sync();
+    const { text } = this;
+    const edits = await this.workspace.client.request<DocumentFormattingParams, TextEdit[] | null>(
+      "textDocument/formatting",
+      {
+        textDocument: { uri: this.uri },
+        options: { tabSize: 4, insertSpaces: true },
+      },
+    );
+    const changes = (edits ?? []).map(({ range, newText }) => ({
+      from: offsetAt(text, range.start),
+      to: offsetAt(text, range.end),
+      insert: newText,
+    }));
+    return ChangeSet.of(changes, text.length).apply(text).toString();
   }
 
   /** The completions at a place of the text that the document has now. */

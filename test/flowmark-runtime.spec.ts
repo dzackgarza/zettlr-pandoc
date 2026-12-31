@@ -26,7 +26,7 @@ import { runFlowmarkProcess } from "source/app/util/flowmark-runtime";
 
 // A parent that starts a long-running child apart from its own stdio, writes
 // the process ids of both to the file named by its first argument, and then
-// waits. It stands for `flowmark-lint` and the Pandoc process it starts.
+// waits. It stands for `uv` and the build processes that it starts.
 const PARENT_WITH_CHILD = 'sleep 60 >/dev/null 2>&1 </dev/null & echo "$$ $!" > "$1"; wait';
 
 async function processIds(pidFile: string): Promise<number[]> {
