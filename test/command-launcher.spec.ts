@@ -219,7 +219,15 @@ describe("command launcher: rows", function () {
     ];
     const missed = commandRegistry
       .editor()
-      .map((command) => ({ command, first: rankRows(rows, command.label.toLowerCase())[0] }))
+      .flatMap((command) =>
+        // In any capitals (#313): small, as shown, each word large, all large.
+        [
+          command.label.toLowerCase(),
+          command.label,
+          command.label.replaceAll(/\b\w/gu, (letter) => letter.toUpperCase()),
+          command.label.toUpperCase(),
+        ].map((typed) => ({ command, first: rankRows(rows, typed)[0] })),
+      )
       .filter(({ command, first }) => {
         if (first?.kind === "registered-command") {
           return first.id !== command.id;
@@ -340,6 +348,11 @@ describe("the row of a file", function () {
     assert.deepEqual(
       recentFileRows(files, "lattice").map((row) => row.label),
       ["a.md"],
+    );
+    assert.deepEqual(
+      recentFileRows(files, "LATTICE").map((row) => row.label),
+      ["a.md"],
+      "whatever capitals are typed",
     );
   });
 });

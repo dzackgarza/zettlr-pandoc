@@ -25,7 +25,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Browser, type Page } from "playwright";
-import { SUPPORTED_READERS } from "../source/common/pandoc-util/pandoc-maps";
+import { EXT2READER } from "../source/common/pandoc-util/pandoc-maps";
 import { parseReaderWriter } from "../source/common/pandoc-util/parse-reader-writer";
 import {
   assertCleanExit,
@@ -243,8 +243,7 @@ describe("the window header", function () {
       }
       return items as ListedItem[];
     });
-    // An item that can run; an item with a Pandoc engine has a reader that
-    // the editor writes.
+    // An item that can run and that reads the open Markdown document.
     const expected = listed
       .filter(
         (item) =>
@@ -252,7 +251,7 @@ describe("the window header", function () {
           item.engine !== undefined &&
           (item.engine.kind !== "pandoc" ||
             (item.engine.reader !== undefined &&
-              SUPPORTED_READERS.includes(parseReaderWriter(item.engine.reader).name))),
+              EXT2READER.md.includes(parseReaderWriter(item.engine.reader).name))),
       )
       .map((item) => item.id)
       .sort();

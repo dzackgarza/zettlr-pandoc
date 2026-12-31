@@ -21,7 +21,7 @@
  * END HEADER
  */
 
-import { Fzf } from "fzf";
+import { type FuzzyMatch, fuzzySearch } from "./fuzzy-search";
 
 /** The text of a file that a word can match. */
 export interface SearchedFile {
@@ -40,6 +40,8 @@ export interface FileSearchQuery {
   recent: readonly string[];
 }
 
+type FileFinder = (word: string) => Array<FuzzyMatch<SearchedFile>>;
+
 interface Match {
   /** The number of words that the file name matches. */
   inName: number;
@@ -56,14 +58,14 @@ function isNameOf(typed: string, { name }: SearchedFile): boolean {
 
 export class FileSearch {
   private readonly byPath: ReadonlyMap<string, SearchedFile>;
-  private readonly names: Fzf<readonly SearchedFile[]>;
-  private readonly otherTexts: ReadonlyArray<Fzf<readonly SearchedFile[]>>;
+  private readonly names: FileFinder;
+  private readonly otherTexts: readonly FileFinder[];
 
   /** Prepares the files for each next letter. */
   constructor(private readonly files: readonly SearchedFile[]) {
     this.byPath = new Map(files.map((file) => [file.path, file]));
-    const searchOf = (selector: (file: SearchedFile) => string): Fzf<readonly SearchedFile[]> =>
-      new Fzf(files, { selector, casing: "case-insensitive", sort: false });
+    const searchOf = (textOf: (file: SearchedFile) => string): FileFinder =>
+      fuzzySearch(files, textOf, "as-given");
     this.names = searchOf((file) => file.name);
     this.otherTexts = [searchOf((file) => file.shownPath), searchOf((file) => file.title)];
   }
@@ -113,7 +115,7 @@ export class FileSearch {
   private matchWord(word: string): Map<SearchedFile, Match> {
     const found = new Map<SearchedFile, Match>();
     for (const search of this.otherTexts) {
-      for (const { item, score } of search.find(word)) {
+      for (const { item, score } of search(word)) {
         found.set(item, {
           inName: 0,
           exact: 0,
@@ -121,7 +123,7 @@ export class FileSearch {
         });
       }
     }
-    for (const { item, score } of this.names.find(word)) {
+    for (const { item, score } of this.names(word)) {
       found.set(item, { inName: 1, exact: isNameOf(word, item) ? 1 : 0, score });
     }
     return found;

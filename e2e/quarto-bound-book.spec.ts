@@ -370,6 +370,8 @@ describe("a workspace bound to the manifest in its assembly directory", function
         1,
         `${itemId} remains selected after restart`,
       );
+      // Escape closes the submenu, and then the menu.
+      await activePage.keyboard.press("Escape");
       await activePage.keyboard.press("Escape");
     }
 
@@ -430,8 +432,9 @@ describe("a workspace bound to the manifest in its assembly directory", function
     );
     await omittedControl.selectOption("category-theory/index.md");
     await activePage.locator(`${SECTION("book")} [data-book-action="add-chapter"]`).click();
+    // A chapter that joins the book has its file name until its title is read.
     await waitUntil(
-      async () => (await activePage.locator(CHAPTER).count()) === 5,
+      async () => (await activePage.locator(CHAPTER, { hasText: "Category theory" }).count()) === 1,
       "the omitted category-theory index to join the book",
     );
     assert.deepEqual(

@@ -18,7 +18,9 @@
 - **The launcher lists every command, and a setting never acts.** It shows the
   items of the menu, then the editor commands that no menu item runs (folding,
   transformations), then the settings. Of equal matches the shorter name comes
-  first, as in fzf. A shortcut setting opens the table of the Preferences with
+  first, as in fzf. Capitals never decide a match, as in Kate: fzf's own default
+  hides "Fold all" from "Fold All", so every fuzzy list goes through
+  `common/util/fuzzy-search.ts`, which has no such option (#313). A shortcut setting opens the table of the Preferences with
   its search field filled and focused, as "Configure Keybinding" of Visual Studio
   Code does. A key records only after the author chose Edit: the row must not
   focus the Edit button, because the Enter that opened it would press it. Proof:

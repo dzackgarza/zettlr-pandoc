@@ -59,7 +59,11 @@ function after(command: Command, marked: string): string {
   return `${text.slice(0, from)}|${empty ? "" : `${text.slice(from, to)}|`}${text.slice(to)}`;
 }
 
-function describeCases(name: string, command: Command, cases: Array<[string, string, string]>): void {
+function describeCases(
+  name: string,
+  command: Command,
+  cases: Array<[string, string, string]>,
+): void {
   describe(name, function () {
     for (const [title, input, output] of cases) {
       it(`${title}: ${JSON.stringify(input)}`, function () {
@@ -112,7 +116,11 @@ describe("The commands that format text", function () {
     ["takes the marks of each paragraph", "|**one**\n\n**two**|", "|one\n\ntwo|"],
     ["marks a formula", "of |$x$|", "of **|$x$|**"],
     ["does not cross italic marks", "a |b *c| d*", "a **|b *c| d***"],
-    ["marks no code block", "|one\n\n```\ntwo\n```\n\nthree|", "**|one**\n\n```\ntwo\n```\n\n**three|**"],
+    [
+      "marks no code block",
+      "|one\n\n```\ntwo\n```\n\nthree|",
+      "**|one**\n\n```\ntwo\n```\n\n**three|**",
+    ],
   ]);
 
   describeCases("Italic", applyItalic, [
@@ -149,13 +157,9 @@ describe("The commands that format text", function () {
     ["takes the marks", "the ~~gr|een~~ house", "the gr|een house"],
   ]);
 
-  describeCases(
-    "A span",
-    (view) => applyPandocDivOrSpan(view, "span", { classes: ["mark"] }),
-    [
-      ["marks the word", "the gr|een house", "the [gr|een]{.mark} house"],
-      ["takes the marks", "the [gr|een]{.mark} house", "the gr|een house"],
-      ["leaves another span", "the [gr|een]{.other}", "the [[gr|een]{.mark}]{.other}"],
-    ],
-  );
+  describeCases("A span", (view) => applyPandocDivOrSpan(view, "span", { classes: ["mark"] }), [
+    ["marks the word", "the gr|een house", "the [gr|een]{.mark} house"],
+    ["takes the marks", "the [gr|een]{.mark} house", "the gr|een house"],
+    ["leaves another span", "the [gr|een]{.other}", "the [[gr|een]{.mark}]{.other}"],
+  ]);
 });

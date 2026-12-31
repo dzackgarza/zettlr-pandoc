@@ -26,19 +26,17 @@ import {
 import { trans } from "@common/i18n-renderer";
 import type { DocumentLabel } from "@common/util/document-title";
 import { FileSearch, type SearchedFile } from "@common/util/file-search";
+import { fuzzySearch } from "@common/util/fuzzy-search";
 import { cmShortcutToElectron } from "@common/util/shortcuts";
 import type { JustRecipeCommand, JustRecipeParameter } from "@dts/common/justfile-commands";
 import type { PreferencesGroups } from "@dts/common/preferences";
 import type { SerializedMenuItem, SerializedSubmenu } from "@dts/common/serialized-menu";
-// NOTE: fzf is ESM-only; this must remain a real ESM import (see
-// util/reference-search.ts and the webpack alias that serves the ES build).
 import {
   innermostRoot,
   pathBasename,
   relativePath,
 } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { ExportItem } from "@providers/commands/exporter/export-items";
-import { byLengthAsc, Fzf } from "fzf";
 import type { PreferenceIndexEntry } from "source/win-preferences/schema";
 
 /** A group's address from the root: one key per nesting level. */
@@ -441,8 +439,8 @@ export function rankRows(rows: readonly RankedRow[], query: string): RankedRow[]
   }
   // As fzf itself: of two equal matches the shorter text comes first, so the row
   // that is named so stands before a group of settings that contains the name.
-  const fzf = new Fzf(rows, { selector: launcherRowSearchText, tiebreakers: [byLengthAsc] });
-  return fzf.find(query).map((result) => result.item);
+  const search = fuzzySearch(rows, launcherRowSearchText, "best-then-shortest-first");
+  return search(query).map((result) => result.item);
 }
 
 /** Search the semantic path of a row, not only its final visible label. */

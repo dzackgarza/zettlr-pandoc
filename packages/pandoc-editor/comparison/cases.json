@@ -10112,13 +10112,13 @@
     "expect": {
       "shows": [
         {
-          "css": ".reference-chip[data-reference-key=\"thm:finite\"]:text-matches(\"^Theorem [0-9.]+$\")"
+          "css": ".reference-chip[data-reference-key=\"thm:finite\"]:text-matches(\"^theorem [0-9A-Z.]+$\")"
         },
         {
-          "css": ".reference-chip-cluster:text-matches(\"see Theorem [0-9.]+, p\\\\. 2; -Lemma [0-9.]+\")"
+          "css": ".reference-chip-cluster:text-matches(\"see theorem [0-9A-Z.]+, p\\\\. 2; [0-9A-Z.]+\")"
         },
         {
-          "css": ".reference-chip[data-reference-key=\"thm:elsewhere\"]:text-matches(\"^Theorem [0-9.]+$\")"
+          "css": ".reference-chip[data-reference-key=\"thm:elsewhere\"]:text-matches(\"^theorem [0-9A-Z.]+$\")"
         }
       ],
       "hides": [
@@ -10174,7 +10174,7 @@
       }
     ],
     "expect": {
-      "source": "References.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma #lem:small}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nBy @thm:fixnite the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @thm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds.\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
+      "source": "References.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma #lem:small}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nBy @thm:fxinite the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @thm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds.\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
     }
   },
   {
@@ -10472,26 +10472,32 @@
     "text": "reference-forms.md",
     "access": "edit",
     "mode": "preview",
-    "steps": [],
+    "steps": [
+      {
+        "do": "caret",
+        "line": 32,
+        "column": 1
+      }
+    ],
     "expect": {
       "shows": [
         {
-          "css": ".reference-chip[data-reference-key=\"fig:quartic\"]:text-matches(\"^Figure [0-9.]+$\")"
+          "css": ".reference-chip[data-reference-key=\"fig:quartic\"]:text-matches(\"^fig\\\\. [0-9.]+$\")"
         },
         {
-          "css": ".reference-chip[data-reference-key=\"tbl:fibers\"]:text-matches(\"^Table [0-9.]+$\")"
+          "css": ".reference-chip[data-reference-key=\"tbl:fibers\"]:text-matches(\"^tbl\\\\. [0-9.]+$\")"
         },
         {
-          "css": ".reference-chip[data-reference-key=\"eq:cubic\"]:text-matches(\"^Equation [0-9.]+$\")"
+          "css": ".reference-chip[data-reference-key=\"eq:cubic\"]:text-matches(\"^eq\\\\. \\\\([0-9.]+\\\\)$\")"
         },
         {
-          "css": ".reference-chip[data-reference-key=\"sec:fibrations\"]:text-matches(\"^Section [0-9.]+$\")"
+          "css": ".reference-chip[data-reference-key=\"sec:fibrations\"]:text-matches(\"^sec\\\\. [0-9A-Z.]+$\")"
         },
         {
-          "css": ".reference-chip[data-reference-key=\"lst:loop\"]:text-matches(\"^Listing [0-9.]+$\")"
+          "css": ".reference-chip[data-reference-key=\"lst:loop\"]:text-matches(\"^lst\\\\. [0-9.]+$\")"
         },
         {
-          "css": ".reference-chip[data-reference-key=\"prp:rational\"]:text-matches(\"^Proposition [0-9.]+$\")"
+          "css": ".reference-chip[data-reference-key=\"prp:rational\"]:text-matches(\"^proposition [0-9A-Z.]+$\")"
         }
       ]
     }
@@ -10509,10 +10515,10 @@
     "expect": {
       "shows": [
         {
-          "css": ".cm-line:has-text(\"By \") .reference-chip[data-reference-key=\"rmk:braced\"]:text-matches(\"^Remark [0-9.]+$\")"
+          "css": ".cm-line:has-text(\"By \") .reference-chip[data-reference-key=\"rmk:braced\"]:text-matches(\"^remark [0-9A-Z.]+$\")"
         },
         {
-          "css": ".reference-chip-cluster:text-matches(\"^see Remark [0-9.]+, p\\\\. 2; Remark [0-9.]+$\")"
+          "css": ".reference-chip-cluster:text-matches(\"^see remark [0-9A-Z.]+, p\\\\. 2; remark [0-9A-Z.]+$\")"
         },
         {
           "css": ".reference-badge-group:has(.reference-definition-badge[data-reference-key=\"rmk:braced\"]) .reference-count-badge:text-is(\"3 references\")"

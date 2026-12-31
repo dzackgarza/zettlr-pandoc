@@ -105,10 +105,10 @@ describe("The transformations of selected text", function () {
     ["'I love you,' said Elric", '"I love you," said Elric'],
     ["a 'quoted' word don't", 'a "quoted" word don\'t'],
     ["the authors' work, rock 'n' roll", 'the authors\' work, rock "n" roll'],
-    ["'don't go,' and $f'(x) = 'a'$", '"don\'t go," and $f\'(x) = \'a\'$'],
+    ["'don't go,' and $f'(x) = 'a'$", "\"don't go,\" and $f'(x) = 'a'$"],
     ["$f$'s zeros and $g$'s zeros", "$f$'s zeros and $g$'s zeros"],
     ["**'bold'** 'and **more**'", '**"bold"** "and **more**"'],
-    ["the '90s\n\nand the '80s'", "the '90s\n\nand the \"80s\""],
+    ["the '90s\n\nand the '80s'", 'the \'90s\n\nand the "80s"'],
     ["'", "'"],
   ]);
 

@@ -92,6 +92,13 @@ describe("Mod-P workspace definition search ranks with fzf (issue #1 Phase 3)", 
   });
 
   it("finds every duplicate definition of a searched key across projects", function () {
+    for (const typed of ["Torelli", "TORELLI"]) {
+      assert.deepStrictEqual(
+        identities(searchWorkspaceDefinitions(workspace, typed)),
+        identities(searchWorkspaceDefinitions(workspace, "torelli")),
+        "whatever capitals are typed (#313)",
+      );
+    }
     const results = searchWorkspaceDefinitions(workspace, "torelli");
 
     assert.deepStrictEqual(

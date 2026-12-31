@@ -34,9 +34,7 @@
  */
 
 import type { ListedDefinition } from "@common/language-server/document-references";
-// NOTE: fzf is ESM-only; this must remain a real ESM import. A require()
-// call resolves to an empty object at runtime.
-import { Fzf } from "fzf";
+import { fuzzySearch } from "@common/util/fuzzy-search";
 
 /** Whether a definition is in the file or the Project that the search is for. */
 export function isCurrentProjectDefinition({ projectStatus }: ListedDefinition): boolean {
@@ -62,7 +60,7 @@ export function searchWorkspaceDefinitions(
   const matches =
     query === ""
       ? definitions
-      : new Fzf(definitions, { selector: searchText }).find(query).map(({ item }) => item);
+      : fuzzySearch(definitions, searchText)(query).map(({ item }) => item);
   return [
     ...matches.filter((listed) => isCurrentProjectDefinition(listed)),
     ...matches.filter((listed) => !isCurrentProjectDefinition(listed)),
