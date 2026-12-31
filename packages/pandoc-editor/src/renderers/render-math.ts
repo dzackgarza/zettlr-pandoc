@@ -21,6 +21,7 @@ import {
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
+import { drawEquation } from "@dzack/pandoc-editor/renderers/draw-equation";
 import {
   changedTexCommands,
   documentTexCommands,
@@ -32,7 +33,7 @@ import { rangeInPreviewSuppression } from "@dzack/pandoc-editor/util/range-in-pr
 import { revealingSelection } from "@dzack/pandoc-editor/util/revealing-selection";
 import { type SyntaxNode, type SyntaxNodeRef } from "@lezer/common";
 import { pandocLatexMathEnvironmentAtStart } from "@lezer/markdown";
-import { type EditorHost, requireEditorHost } from "../host";
+import { requireEditorHost } from "../host";
 import { previewConfiguration } from "../util/configuration";
 
 /** Shows the context menu of a drawn equation, whose source starts at the position. */
@@ -44,6 +45,12 @@ export type EquationMenu = (
 ) => void;
 
 export const equationMenus = Facet.define<EquationMenu>();
+
+/** The heights in the page of the display equations that were drawn. */
+const drawnHeights = new Map<string, number>();
+
+/** The height of a line of a display equation that was never drawn. */
+const ESTIMATED_LINE_HEIGHT = 40;
 
 class MathWidget extends WidgetType implements RowJoinedWidget {
   constructor(
@@ -71,7 +78,7 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
   toDOM(view: EditorView): HTMLElement {
     const elem = document.createElement("span");
     elem.classList.add("preview-math");
-    this.draw(elem, requireEditorHost(view.state));
+    this.draw(elem, view);
     elem.addEventListener("mousedown", clickToEdit(view));
     elem.addEventListener("contextmenu", (event) => {
       for (const showMenu of view.state.facet(equationMenus)) {
@@ -90,16 +97,33 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
       return true; // No need to update
     }
 
-    this.draw(dom, requireEditorHost(view.state));
+    this.draw(dom, view);
     return true;
   }
 
-  private draw(dom: HTMLElement, host: EditorHost): void {
+  get estimatedHeight(): number {
+    if (!this.displayMode) {
+      return -1;
+    }
+    return (
+      drawnHeights.get(this.equation) ?? this.equation.split("\n").length * ESTIMATED_LINE_HEIGHT
+    );
+  }
+
+  private draw(dom: HTMLElement, view: EditorView): void {
+    const { math } = requireEditorHost(view.state);
     const mode = this.displayMode ? "display" : "inline";
     dom.dataset.equation = this.equation;
     dom.dataset.definitions = this.definitions;
     dom.dataset.mathMode = mode;
-    host.math.render(this.equation, dom, mode, this.definitions);
+    const equation = { source: this.equation, mode, definitions: this.definitions } as const;
+    if (this.displayMode) {
+      drawEquation(view, dom, math, equation, this.estimatedHeight, (height) => {
+        drawnHeights.set(this.equation, height);
+      });
+    } else {
+      drawEquation(view, dom, math, equation);
+    }
   }
 
   ignoreEvent(_event: Event): boolean {
@@ -282,6 +306,16 @@ export const renderMath = [
   }),
   equationPreviewField,
   EditorView.baseTheme({
+    ".preview-math-source": {
+      color: "var(--zettlr-editor-code-color)",
+    },
+    ".preview-math-source[data-math-mode=display]": {
+      display: "inline-block",
+      width: "100%",
+      overflow: "hidden",
+      textAlign: "center",
+      whiteSpace: "pre",
+    },
     // MathJax CommonHTML overrides
     "mjx-container": {
       fontSize: "1.1em", // reduce font-size of math a bit

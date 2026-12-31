@@ -53,6 +53,7 @@ import {
   settleCitationWidgets,
 } from "./citation-widget-test-helper";
 import { AnsweredReferences } from "./document-references-seam";
+import { idlePeriod } from "./idle-period";
 import { pandocCitationsOf } from "./pandoc-citations-of";
 
 const BIBLIOGRAPHY = new Map<string, CSLItem>([
@@ -236,6 +237,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       ]).of(CRAFTED),
     );
     const [chip] = chips(view);
+    await idlePeriod();
     assert.ok(chip.querySelector("mjx-container") !== null);
     assert.ok(!(chip.textContent ?? "").includes("$"));
     assert.ok((chip.textContent ?? "").startsWith("ambient "));

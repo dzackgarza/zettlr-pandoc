@@ -2,7 +2,7 @@ import { trans } from "@common/i18n-renderer";
 import showPopupMenu from "@common/modules/window-register/application-menu-helper";
 import { reportError } from "@common/util/error-reporting";
 import formatDate from "@common/util/format-date";
-import { mathJaxToElem, mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { isTypeset, mathJaxToElem, mathJaxToHTML } from "@common/util/mathtex-to-html";
 import showToast from "@common/util/show-toast";
 import type { EditorHost } from "@dzack/pandoc-editor/host";
 
@@ -26,6 +26,7 @@ export const zettlrHost: EditorHost = {
     show: (position, items) => showPopupMenu(position, items),
   },
   math: {
+    isTypeset,
     render: mathJaxToElem,
     toHTML: mathJaxToHTML,
   },

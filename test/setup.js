@@ -74,6 +74,12 @@ function mockBrowser() {
     disconnect() {}
   };
 
+  // jsdom implements no requestIdleCallback. It paints nothing, so the page is
+  // idle as soon as the code that asks for the period has ended.
+  window.requestIdleCallback = (callback) =>
+    window.setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 50 }), 0);
+  window.cancelIdleCallback = (id) => window.clearTimeout(id);
+
   function copyProps(src, target) {
     Object.defineProperties(target, {
       ...Object.getOwnPropertyDescriptors(src),

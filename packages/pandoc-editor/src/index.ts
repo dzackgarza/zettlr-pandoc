@@ -3,7 +3,7 @@ import type { Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { type EditorHost, editorHost } from "./host";
 import markdownParser from "./parser/markdown-parser";
-import { backgroundLayers } from "./plugins/code-background";
+import { codeBackground } from "./plugins/code-background";
 import { softwrapVisualIndent } from "./plugins/visual-indent";
 import { markdownRenderers, type RendererSet, switchedRenderers } from "./renderers";
 import { headingGutter } from "./renderers/render-headings";
@@ -47,7 +47,7 @@ export function markdownEditor({
     markdownSyntaxHighlighter(),
     EditorView.lineWrapping,
     keymap.of(markdownKeymap),
-    backgroundLayers,
+    codeBackground,
     softwrapVisualIndent,
     headingGutter,
     switchedRenderers(rendering, (configuration) => [

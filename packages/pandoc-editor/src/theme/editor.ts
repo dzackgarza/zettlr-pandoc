@@ -153,8 +153,9 @@ const citationColorDark = "color-mix(in srgb, var(--blue-0) 45%, white)";
 const codeColor = "var(--grey-4)";
 const codeColorDark = "var(--grey-2)";
 
-const codeBackground = "var(--grey-0)";
-const codeBackgroundDark = "var(--grey-7)";
+// Translucent, so that the selection below the text shows through.
+const codeBackground = "rgb(0 0 0 / 6%)";
+const codeBackgroundDark = "rgb(28 28 74 / 20%)";
 
 const escapeColor = "var(--grey-2)";
 const escapeColorDark = "var(--grey-4)";
@@ -165,14 +166,14 @@ const accentColorDark = "var(--grey-2)";
 const accentBackground = "var(--grey-2)";
 const accentBackgroundDark = "var(--grey-4)";
 
-// A heading follows the width of the scroller, the size container of the
-// editor (`editorTheme`): each size is whole from a scroller of about 550 px
-// and goes down to its minimum in a narrow pane, where a word of a heading
-// of the whole size is wider than the text column.
-const headerSize1 = "clamp(1.25em, 0.75em + 4cqi, 2em)";
-const headerSize2 = "clamp(1.2em, 0.7em + 3.6cqi, 1.8em)";
-const headerSize3 = "clamp(1.15em, 0.65em + 3cqi, 1.5em)";
-const headerSize4 = "clamp(1.1em, 0.6em + 2.6cqi, 1.3em)";
+// A heading follows the width of the editor (`--editor-width`, plugins/
+// editor-width.ts): each size is whole from about 550 px and goes down to its
+// minimum in a narrow pane, where a word of a heading of the whole size is
+// wider than the text column.
+const headerSize1 = "clamp(1.25em, 0.75em + 0.04 * var(--editor-width), 2em)";
+const headerSize2 = "clamp(1.2em, 0.7em + 0.036 * var(--editor-width), 1.8em)";
+const headerSize3 = "clamp(1.15em, 0.65em + 0.03 * var(--editor-width), 1.5em)";
+const headerSize4 = "clamp(1.1em, 0.6em + 0.026 * var(--editor-width), 1.3em)";
 const headerSize5 = "1em";
 const headerSize6 = "1em";
 
@@ -387,9 +388,6 @@ export const defaultDark = EditorView.theme(
 
 export const editorTheme = EditorView.baseTheme({
   ".cm-scroller": {
-    // The size container of the heading sizes. Its width comes from the
-    // editor, never from the content.
-    containerType: "inline-size",
     font: "var(--zettlr-editor-font-size) var(--zettlr-editor-font)",
     lineHeight: "var(--zettlr-editor-line-height)",
     color: "var(--zettlr-editor-scroller-color)",

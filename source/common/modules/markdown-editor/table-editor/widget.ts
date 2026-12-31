@@ -17,7 +17,6 @@ import type { EditorState, Range } from "@codemirror/state";
 import type { Rect } from "@codemirror/view";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
-import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { type CitationRequest, requestRenderedCitation } from "@common/util/rendered-citations";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type {
@@ -30,6 +29,7 @@ import { parseTableNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast
 import { nodeToHTML } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { WIDGET_LINE_STYLE_RESET_CLASS } from "@dzack/pandoc-editor/renderers/base-renderer";
+import { drawEquation, type Equation } from "@dzack/pandoc-editor/renderers/draw-equation";
 import {
   changedTexCommands,
   texCommandKeys,
@@ -47,6 +47,7 @@ import type { SyntaxNode } from "@lezer/common";
 import { reviewSuggestionsInRange } from "../plugins/review-chunks";
 import { configField } from "../util/configuration";
 import openMarkdownLink from "../util/open-markdown-link";
+import { zettlrHost } from "../zettlr-host";
 import { getCoordinatesForRange } from "./commands/util";
 import { displayTableContextMenu } from "./context-menu";
 import { closeSubview, createSubviewForCell, hiddenSpanField } from "./subview";
@@ -426,7 +427,8 @@ function tableNodeOf(state: EditorState, widget: TableWidget): SyntaxNode {
 
 /**
  * Renders the content of a cell into its content wrapper. A citation shows
- * its source until the citation provider answers.
+ * its source until the citation provider answers, and an equation until it is
+ * typeset.
  *
  * @param  {HTMLDivElement}  contentWrapper  The content wrapper of the cell
  * @param  {TableCell}       cell            The table cell
@@ -452,6 +454,7 @@ function renderCellContent(
   contentWrapper.dataset.rendering = rendering;
 
   const citations: CitationRequest[] = [];
+  const equations: Equation[] = [];
   const html = nodeToHTML(
     cell.children,
     {
@@ -459,7 +462,10 @@ function renderCellContent(
         citations.push({ items, composite });
         return undefined;
       },
-      mathToHTML: mathJaxToHTML,
+      mathToHTML: (source, mode, definitions) => {
+        equations.push({ source, mode, definitions });
+        return '<span class="table-math"></span>';
+      },
       texCommands,
       zknLinkFormat,
     },
@@ -471,6 +477,10 @@ function renderCellContent(
     contentWrapper.textContent = " ";
   }
   interceptAnchorClicks(contentWrapper, (href) => openMarkdownLink(href, view));
+
+  contentWrapper.querySelectorAll<HTMLElement>("span.table-math").forEach((span, index) => {
+    drawEquation(view, span, zettlrHost.math, equations[index]);
+  });
 
   contentWrapper.querySelectorAll<HTMLElement>("span.citation").forEach((span, index) => {
     requestRenderedCitation(library, citations[index]).then(

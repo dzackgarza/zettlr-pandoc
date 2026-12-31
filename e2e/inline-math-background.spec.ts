@@ -231,7 +231,7 @@ describe("inline math in the live editor", function () {
     assert.deepEqual(painted, [], "no inline math may receive its own background");
     if (process.env.REPRO_DOC === undefined) {
       assert.equal(
-        await page.locator(".cm-inlineCodeBackgroundLayer > *").count(),
+        await page.locator(".inline-code-background").count(),
         0,
         "a text without inline code has no background of inline code",
       );

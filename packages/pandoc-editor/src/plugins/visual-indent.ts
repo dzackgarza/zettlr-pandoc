@@ -8,6 +8,7 @@ import {
 } from "@codemirror/view";
 import { foldedRanges, syntaxTree } from "../language";
 import { SpaceWidget } from "../renderers/render-emphasis";
+import { rangeInPreviewSuppression } from "../util/range-in-preview-suppression";
 
 export const VISUAL_INDENT_EXEMPT_CLASS = "visual-indent-exempt";
 
@@ -62,16 +63,31 @@ function render(
 
       const columnLineTextStart = match[1].length;
 
-      const measurementKey = line.text
-        .slice(0, columnLineTextStart)
-        .replace("\t", " ".repeat(view.state.tabSize));
+      // The caret in the marks of a line shows their source, which has a width
+      // of its own.
+      const textStart = line.from + columnLineTextStart;
+      const source = rangeInPreviewSuppression(view.state, line.from, textStart, true);
+      const measurementKey =
+        (source ? "source " : "drawn ") +
+        line.text.slice(0, columnLineTextStart).replace("\t", " ".repeat(view.state.tabSize));
+
+      const indent = measurements.get(measurementKey);
+      if (indent !== undefined) {
+        const deco = Decoration.line({
+          attributes: {
+            style: `text-indent: -${indent - BASE_PADDING}px; padding-left: ${indent}px;`,
+          },
+        });
+        ranges.push(deco.range(line.from));
+        continue;
+      }
 
       view.requestMeasure({
         read(view) {
           if (view.state.doc !== requestedDoc) {
             return false;
           }
-          const pos = line.from + columnLineTextStart;
+          const pos = textStart;
 
           const folded = foldedRanges(view.state).iter(pos);
           while (folded.value) {
@@ -86,9 +102,7 @@ function render(
           if (coords === null) {
             return false;
           }
-          const indent = coords.left - base;
-          if (measurements.get(measurementKey) === indent) return false;
-          measurements.set(measurementKey, indent);
+          measurements.set(measurementKey, coords.left - base);
           return true;
         },
         write(changed) {
@@ -96,16 +110,6 @@ function render(
         },
         key: measurementKey,
       });
-
-      const indent = measurements.get(measurementKey);
-      if (indent !== undefined) {
-        const deco = Decoration.line({
-          attributes: {
-            style: `text-indent: -${indent - BASE_PADDING}px; padding-left: ${indent}px;`,
-          },
-        });
-        ranges.push(deco.range(line.from));
-      }
     }
   }
 
@@ -115,6 +119,11 @@ function render(
 const softwrapVisualIndentPlugin = ViewPlugin.define(
   (view) => {
     const measurements = new Map<string, number>();
+    // The font that the measurements belong to, by the sizes that the editor
+    // knows of it.
+    const fontOf = ({ defaultCharacterWidth, defaultLineHeight }: EditorView) =>
+      `${defaultCharacterWidth} ${defaultLineHeight}`;
+    let font = fontOf(view);
     let active = true;
     let queued = false;
     const measured = () => {
@@ -131,6 +140,10 @@ const softwrapVisualIndentPlugin = ViewPlugin.define(
       measurements,
 
       update(u: ViewUpdate) {
+        if (font !== fontOf(u.view)) {
+          font = fontOf(u.view);
+          this.measurements.clear();
+        }
         this.decorations = render(u.view, this.measurements, measured);
         this.tabDecorations = tabReplaceDeco.updateDeco(u, this.tabDecorations);
       },

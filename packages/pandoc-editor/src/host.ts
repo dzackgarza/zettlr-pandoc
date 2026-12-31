@@ -50,6 +50,8 @@ export interface EditorHost {
     show(position: MenuPosition, items: MenuItem[]): () => void;
   };
   math: {
+    /** The host has this equation at hand, so `render` only copies it. */
+    isTypeset(equation: string, mode: MathMode, definitions?: string): boolean;
     /**
      * `definitions` is the TeX of the commands that the equation uses and that
      * the document defines. They hold for this equation alone.

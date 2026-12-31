@@ -11,6 +11,7 @@ import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import { renderPandoc } from "source/common/modules/markdown-editor/renderers/render-pandoc-div-span";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import { idlePeriod } from "./idle-period";
 
 describe("Editor presents Pandoc fenced divs semantically", function () {
   const views: EditorView[] = [];
@@ -86,7 +87,7 @@ outside`;
     return active;
   }
 
-  it("shows an inactive semantic panel while preserving authored content and inner renderers", function () {
+  it("shows an inactive semantic panel while preserving authored content and inner renderers", async function () {
     const doc =
       '::: {.layout .definition #term title="Term" style="display:none"}\nA *set* has $\\RR$.\n:::\n\noutside';
     const view = createEditor(doc, doc.length, [
@@ -96,6 +97,7 @@ outside`;
       renderMath,
     ]);
 
+    await idlePeriod();
     assert.equal(view.state.doc.toString(), doc);
     assert.equal(view.state.selection.main.anchor, doc.length);
 
@@ -161,7 +163,7 @@ outside`;
     assert.doesNotMatch(panel?.textContent ?? "", /title=|thm:intro-main-theorem/);
   });
 
-  it("renders a multiline definition opener at compact header height and displays title math", function () {
+  it("renders a multiline definition opener at compact header height and displays title math", async function () {
     const doc = `:::{.definition
     title="The Symington polytope $B(\\lambda)$"
 }
@@ -180,6 +182,7 @@ outside`;
     assert.ok(header !== null, "the opener must carry one compact rendered header");
     assert.equal(header?.querySelector(".pandoc-div-header-label")?.textContent, "Definition");
     assert.match(title?.textContent ?? "", /The Symington polytope/);
+    await idlePeriod();
     assert.equal(
       title?.querySelectorAll("mjx-container").length,
       1,
@@ -292,17 +295,25 @@ The level condition gives $q_L(L^\#/L)\iscontainedin\tfrac2N\bZ/2\bZ$, and evenn
 
 outside`;
     const view = createEditor(doc, doc.length, hybridPreviewExtensions);
-    const panel = view.dom.querySelector('pandoc-div-wrapper[data-pandoc-div-family="definition"]');
-    assert.ok(panel !== null, `expected the definition body to render: ${view.dom.innerHTML}`);
-
-    const equations = [...panel.querySelectorAll<HTMLElement>(".preview-math")].map((element) => {
-      const equation = element.dataset.equation;
-      assert.ok(
-        equation !== undefined,
-        `expected data-equation on every math preview: ${panel.innerHTML}`,
+    // The view holds the equations around the window, so the definition is
+    // read from its start, its middle and its end.
+    const shown = new Map<number, string>();
+    for (const place of [0, doc.indexOf("where"), doc.length]) {
+      view.dispatch({ effects: EditorView.scrollIntoView(place) });
+      const panel = view.dom.querySelector(
+        'pandoc-div-wrapper[data-pandoc-div-family="definition"]',
       );
-      return equation;
-    });
+      assert.ok(panel !== null, `expected the definition body to render: ${view.dom.innerHTML}`);
+      for (const element of panel.querySelectorAll<HTMLElement>(".preview-math")) {
+        const equation = element.dataset.equation;
+        assert.ok(
+          equation !== undefined,
+          `expected data-equation on every math preview: ${panel.innerHTML}`,
+        );
+        shown.set(view.posAtDOM(element), equation);
+      }
+    }
+    const equations = [...shown.values()];
     assert.equal(equations.length, 9);
     assert.ok(equations.some((equation) => equation.includes("\\bar\\beta_L\\colon")));
     assert.ok(equations.some((equation) => equation.includes("q_L(x+L)")));
@@ -335,7 +346,7 @@ outside`;
     );
   });
 
-  it("keeps display equations rendered while editing ordinary theorem prose", function () {
+  it("keeps display equations rendered while editing ordinary theorem prose", async function () {
     const view = createEditor(
       hybridPreviewDoc,
       hybridPreviewDoc.indexOf("Ordinary"),
@@ -343,6 +354,7 @@ outside`;
     );
     activeHybridDiv(view);
 
+    await idlePeriod();
     const display = view.dom
       .querySelector<HTMLElement>('.preview-math mjx-container[display="true"]')
       ?.closest<HTMLElement>(".preview-math");

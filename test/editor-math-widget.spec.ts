@@ -10,6 +10,7 @@ import {
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import { idlePeriod } from "./idle-period";
 
 describe("Editor mounts math widgets for LaTeX delimiters", function () {
   before(async function () {
@@ -17,31 +18,32 @@ describe("Editor mounts math widgets for LaTeX delimiters", function () {
     await initializeMathJax(await loadMathJaxMacros("test/fixtures/mathjax-macros.json"));
   });
 
-  function renderInEditor(doc: string, anchor = doc.length): HTMLElement {
+  async function renderInEditor(doc: string, anchor = doc.length): Promise<HTMLElement> {
     const state = EditorState.create({
       doc,
       selection: { anchor },
       extensions: [markdownParser(), configField, renderMath],
     });
     const view = new EditorView({ state, parent: document.body });
+    await idlePeriod();
     return view.dom;
   }
 
-  it("mounts a DISPLAY widget for a mid-paragraph \\[ … \\] block", function () {
-    const dom = renderInEditor("with invariants\n\\[\n\\RR = \\RR\n\\]\nand complement");
+  it("mounts a DISPLAY widget for a mid-paragraph \\[ … \\] block", async function () {
+    const dom = await renderInEditor("with invariants\n\\[\n\\RR = \\RR\n\\]\nand complement");
     const widget = dom.querySelector('.preview-math mjx-container[display="true"]');
     assert.ok(widget !== null, "expected a mounted display-math widget");
     assert.match(widget?.textContent ?? "", /ℝ/);
   });
 
-  it('mounts a DISPLAY widget when the close is a trailing ".\\]"', function () {
-    const dom = renderInEditor("with invariants\n\\[\n\\RR = \\RR\n.\\]\nand complement");
+  it('mounts a DISPLAY widget when the close is a trailing ".\\]"', async function () {
+    const dom = await renderInEditor("with invariants\n\\[\n\\RR = \\RR\n.\\]\nand complement");
     const widget = dom.querySelector('.preview-math mjx-container[display="true"]');
     assert.ok(widget !== null, "expected a mounted display-math widget for the .\\] close");
   });
 
-  it("mounts an INLINE widget for \\( … \\) in prose", function () {
-    const dom = renderInEditor("the set \\(\\RR\\) is nice");
+  it("mounts an INLINE widget for \\( … \\) in prose", async function () {
+    const dom = await renderInEditor("the set \\(\\RR\\) is nice");
     const container = dom.querySelector(".preview-math mjx-container");
     assert.ok(container !== null, "expected a mounted inline-math widget");
     assert.ok(
@@ -50,8 +52,8 @@ describe("Editor mounts math widgets for LaTeX delimiters", function () {
     );
   });
 
-  it("mounts spaced \\( … \\) math containing ordinary TeX commands", function () {
-    const dom = renderInEditor(
+  it("mounts spaced \\( … \\) math containing ordinary TeX commands", async function () {
+    const dom = await renderInEditor(
       "the moduli space \\( \\overline{{ \\mathcal{M}_{g, n} }} \\) is compact",
     );
     const widget = [...dom.querySelectorAll<HTMLElement>(".preview-math")].find(
@@ -67,13 +69,13 @@ describe("Editor mounts math widgets for LaTeX delimiters", function () {
     );
   });
 
-  it("still mounts a DISPLAY widget for a $$ block (regression)", function () {
-    const dom = renderInEditor("text\n\n$$\n\\RR\n$$\n\nmore");
+  it("still mounts a DISPLAY widget for a $$ block (regression)", async function () {
+    const dom = await renderInEditor("text\n\n$$\n\\RR\n$$\n\nmore");
     const widget = dom.querySelector('.preview-math mjx-container[display="true"]');
     assert.ok(widget !== null, "expected a mounted $$ display-math widget");
   });
 
-  it("renders Pandoc RawInline align* environments as display mathematics", function () {
+  it("renders Pandoc RawInline align* environments as display mathematics", async function () {
     const doc = String.raw`\begin{align*}
 \{ \phi_i\colon U_i \to \RR^n \}
 .\end{align*}
@@ -83,7 +85,7 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
 \begin{align*}
 \phi_j \circ \phi_i^{-1} \colon \phi_i(U_i \cap U_j) \to \phi_j(U_i \cap U_j)
 .\end{align*}`;
-    const dom = renderInEditor(doc, doc.indexOf("such that"));
+    const dom = await renderInEditor(doc, doc.indexOf("such that"));
     const displayWidgets = [...dom.querySelectorAll<HTMLElement>(".preview-math")].filter(
       (widget) => widget.dataset.equation?.startsWith("\\begin{align*}") === true,
     );
@@ -97,12 +99,12 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
     }
   });
 
-  it("does not render non-math RawInline TeX as mathematics", function () {
-    const dom = renderInEditor(String.raw`Before \textbf{bold} after.`);
+  it("does not render non-math RawInline TeX as mathematics", async function () {
+    const dom = await renderInEditor(String.raw`Before \textbf{bold} after.`);
     assert.equal(dom.querySelectorAll(".preview-math").length, 0);
   });
 
-  it("draws an equation again when an edit changes only its mode", function () {
+  it("draws an equation again when an edit changes only its mode", async function () {
     const doc = "The square $x^2$ is here.\n\nOutside.";
     const state = EditorState.create({
       doc,
@@ -110,6 +112,7 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
       extensions: [markdownParser(), configField, renderMath],
     });
     const view = new EditorView({ state, parent: document.body });
+    await idlePeriod();
     const inline = view.dom.querySelector(".preview-math mjx-container");
     assert.ok(inline !== null, "expected a rendered inline equation");
     assert.notEqual(inline.getAttribute("display"), "true");
@@ -117,9 +120,28 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
     const from = doc.indexOf("$x^2$");
     view.dispatch({ changes: { from, to: from + "$x^2$".length, insert: "$$x^2$$" } });
 
+    await idlePeriod();
     const containers = view.dom.querySelectorAll(".preview-math mjx-container");
     assert.equal(containers.length, 1);
     assert.equal(containers[0].getAttribute("display"), "true");
+    view.destroy();
+  });
+
+  it("shows the source of an equation with the text, and the typeset equation after it", async function () {
+    const doc = "The lattice $E_8 \\oplus U^{37}$ is here.\n\nOutside.";
+    const state = EditorState.create({
+      doc,
+      selection: { anchor: doc.length },
+      extensions: [markdownParser(), configField, renderMath],
+    });
+    const view = new EditorView({ state, parent: document.body });
+    const line = view.contentDOM.querySelector(".cm-line");
+    assert.equal(line?.textContent, "The lattice E_8 \\oplus U^{37} is here.");
+
+    await idlePeriod();
+    const equation = view.contentDOM.querySelector(".preview-math");
+    assert.ok(equation?.querySelector("mjx-container") !== null);
+    assert.doesNotMatch(equation?.textContent ?? "", /oplus/);
     view.destroy();
   });
 

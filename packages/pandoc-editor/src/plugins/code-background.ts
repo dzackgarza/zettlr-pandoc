@@ -1,139 +1,105 @@
-import { EditorSelection, type EditorState, type Extension } from "@codemirror/state";
-import { EditorView, layer, RectangleMarker } from "@codemirror/view";
+/**
+ * The background of code and comments.
+ *
+ * The background is a CSS background of the text itself, as in the inline
+ * decorations of VS Code. The browser paints it with the text, so nothing has
+ * to ask for the place of a letter. As VS Code asks of the colors of its
+ * decorations, `--zettlr-editor-code-bg` is translucent: the selection is
+ * drawn below the text and shows through it.
+ */
+
+import type { Extension, Range } from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  ViewPlugin,
+  type ViewUpdate,
+} from "@codemirror/view";
 import { stripMathDelimiters } from "../util/math-delimiters";
 import { syntaxTreeChanged, visitVisibleSyntaxNodes } from "../util/visible-syntax-nodes";
 
-/** Whether a code node is an equation, in any of the delimiters of TeX. */
-function isEquation(state: EditorState, { from, to }: { from: number; to: number }): boolean {
-  return stripMathDelimiters(state.sliceDoc(from, to)) !== null;
+const inlineCode = Decoration.mark({ class: "inline-code-background" });
+
+const blockLines = ["", " top", " bottom", " top bottom"].map((ends) =>
+  Decoration.line({ class: `code-block-line-background${ends}` }),
+);
+
+function codeBackgrounds(view: EditorView): DecorationSet {
+  const { doc } = view.state;
+  const ranges: Range<Decoration>[] = [];
+  // The visible ranges can lie in one line or one block of code.
+  const lines = new Set<number>();
+  const isEquation = (from: number, to: number): boolean =>
+    stripMathDelimiters(doc.sliceString(from, to)) !== null;
+
+  const addLines = (from: number, to: number): void => {
+    const first = doc.lineAt(from).number;
+    const last = doc.lineAt(to).number;
+    const lastVisible = Math.min(last, doc.lineAt(view.viewport.to).number);
+    let number = Math.max(first, doc.lineAt(view.viewport.from).number);
+    for (; number <= lastVisible; number++) {
+      if (!lines.has(number)) {
+        lines.add(number);
+        const ends = (number === first ? 1 : 0) + (number === last ? 2 : 0);
+        ranges.push(blockLines[ends].range(doc.line(number).from));
+      }
+    }
+  };
+
+  visitVisibleSyntaxNodes(view, (node) => {
+    switch (node.name) {
+      case "CodeText": {
+        // The grammar gives an equation the nodes of code. Only code has a
+        // background.
+        const parent = node.node.parent;
+        if (parent === null || !isEquation(parent.from, parent.to)) {
+          addLines(node.from, node.to);
+        }
+        return false;
+      }
+      case "CommentBlock":
+        addLines(node.from, node.to);
+        return false;
+      case "InlineCode":
+        if (!isEquation(node.from, node.to) && node.from + 1 < node.to - 1) {
+          ranges.push(inlineCode.range(node.from + 1, node.to - 1));
+        }
+        return false;
+      case "Comment":
+        if (node.from < node.to) {
+          ranges.push(inlineCode.range(node.from, node.to));
+        }
+        return false;
+    }
+  });
+
+  return Decoration.set(ranges, true);
 }
 
-/**
- * A layer that renders a code background for both code blocks and block comments
- *
- * @return  {Extension}  A CodeMirror extension
- */
-export const codeblockBackground = layer({
-  above: false, // Render below text
-  class: "cm-codeBackgroundLayer",
-  update(update) {
-    return update.docChanged || update.viewportChanged || syntaxTreeChanged(update); // Return true to redraw markers
+const codeBackgroundPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+
+    constructor(view: EditorView) {
+      this.decorations = codeBackgrounds(view);
+    }
+
+    update(update: ViewUpdate): void {
+      if (update.docChanged || update.viewportChanged || syntaxTreeChanged(update)) {
+        this.decorations = codeBackgrounds(update.view);
+      }
+    }
   },
-  markers(view) {
-    const markers: RectangleMarker[] = [];
+  { decorations: (plugin) => plugin.decorations },
+);
 
-    visitVisibleSyntaxNodes(view, (node) => {
-      if (!["CodeText", "CommentBlock"].includes(node.name)) {
-        return;
-      }
-
-      // The Pandoc grammar gives an equation the nodes of code; only block
-      // code has a line background.
-      const parent = node.name === "CodeText" ? node.node.parent : null;
-      if (parent?.name === "InlineCode" || (parent !== null && isEquation(view.state, parent))) {
-        return false;
-      }
-
-      let start = node.from;
-      let end = node.to;
-
-      if (node.name === "CodeText") {
-        start = view.state.doc.lineAt(node.from).from;
-        end = view.state.doc.lineAt(node.to).to + 1;
-      }
-
-      // In order to get a proper styling, we have to do two things:
-      // First, remove zero-width markers (that happen since we include
-      // the trailing newline character to ensure that the last marker
-      // spans the entire line, and the next line has zero characters to
-      // draw a marker for).
-      // Second, we have to re-create the markers, adding 'top' and 'bottom'
-      // respectively for the first and last marker so that we can
-      // appropriately apply rounded corners
-      const localMarkers = RectangleMarker.forRange(
-        view,
-        "code-block-line-background",
-        EditorSelection.range(start, end),
-      )
-        .filter((marker) => {
-          return marker.width !== null && marker.width > 0;
-        })
-        .map((marker, i, arr) => {
-          const { top, left, width, height } = marker;
-          const classes = ["code", "code-block-line-background"];
-
-          if (i === 0) {
-            classes.push("top");
-          }
-
-          if (i === arr.length - 1) {
-            classes.push("bottom");
-          }
-
-          return new RectangleMarker(classes.join(" "), left, top, width, height);
-        });
-
-      markers.push(...localMarkers);
-      return false;
-    });
-
-    // Third, return
-    return markers;
-  },
-});
-
-/**
- * An extension that renders backgrounds for inline code and inline comments.
- *
- * @return  {Extension}  A CodeMirror extension
- */
-export const inlineCodeBackground = layer({
-  above: false, // Render below text
-  class: "cm-inlineCodeBackgroundLayer",
-  update(update) {
-    return update.docChanged || update.viewportChanged || syntaxTreeChanged(update); // Return true to redraw markers
-  },
-  markers(view) {
-    const markers: RectangleMarker[] = [];
-
-    visitVisibleSyntaxNodes(view, (node) => {
-      if (!["InlineCode", "Comment"].includes(node.name)) {
-        return;
-      }
-
-      if (isEquation(view.state, node)) {
-        return false;
-      }
-
-      let start = node.from;
-      let end = node.to;
-
-      if (node.name === "InlineCode") {
-        start += 1;
-        end -= 1;
-      }
-
-      const localMarkers = RectangleMarker.forRange(
-        view,
-        "inline-code-background",
-        EditorSelection.range(start, end),
-      );
-
-      markers.push(...localMarkers);
-      return false;
-    });
-    // Third, return
-    return markers;
-  },
-});
-
-export const backgroundLayers: Extension[] = [
-  codeblockBackground,
-  inlineCodeBackground,
+export const codeBackground: Extension = [
+  codeBackgroundPlugin,
   EditorView.baseTheme({
     ".inline-code-background": {
       borderRadius: "2px",
-      padding: "0 2px",
+      boxDecorationBreak: "clone",
     },
     ".code-block-line-background.top": {
       borderTopLeftRadius: "4px",

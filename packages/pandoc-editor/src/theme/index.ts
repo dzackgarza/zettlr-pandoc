@@ -13,6 +13,7 @@
  */
 
 import type { Extension } from "@codemirror/state";
+import { editorWidth } from "../plugins/editor-width";
 import type { EditorSettings } from "../settings";
 import { codeTheme } from "./code";
 import { darkMode } from "./dark-mode";
@@ -25,7 +26,7 @@ import { themeKarlMarxStadtDark, themeKarlMarxStadtLight } from "./themes/karl-m
 
 export { darkMode, useDarkModeEditor } from "./dark-mode";
 
-export const mainThemes = [editorTheme, codeTheme];
+export const mainThemes: Extension[] = [editorWidth, editorTheme, codeTheme];
 
 export type ThemeName = EditorSettings["display"]["theme"];
 

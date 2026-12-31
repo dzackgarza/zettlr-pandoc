@@ -16,8 +16,10 @@
  * END HEADER
  */
 
+import type { EditorView } from "@codemirror/view";
+import { drawEquation } from "@dzack/pandoc-editor/renderers/draw-equation";
 import { MATH_DELIMITERS } from "@dzack/pandoc-editor/util/math-delimiters";
-import { mathJaxToElem } from "source/common/util/mathtex-to-html";
+import { zettlrHost } from "../zettlr-host";
 
 export const INLINE_MATH_CLASS = "text-inline-math";
 
@@ -93,8 +95,9 @@ function inlineParts(text: string): InlinePart[] {
   return parts;
 }
 
-/** Puts a text into an element, with its inline math as formulas. */
+/** Puts a text into an element of an editor, with its inline math as formulas. */
 export function appendTextWithMath(
+  view: EditorView,
   target: HTMLElement,
   text: string,
   /** The definitions of the commands in the math, as TeX. */
@@ -107,7 +110,11 @@ export function appendTextWithMath(
     }
     const math = document.createElement("span");
     math.classList.add(INLINE_MATH_CLASS);
-    mathJaxToElem(part.value, math, "inline", texDefinitions);
+    drawEquation(view, math, zettlrHost.math, {
+      source: part.value,
+      mode: "inline",
+      definitions: texDefinitions,
+    });
     target.append(math);
   }
 }

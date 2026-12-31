@@ -157,7 +157,7 @@ class PandocDivHeaderWidget extends WidgetType {
     if (this.title !== undefined && this.title.trim() !== "") {
       const title = document.createElement("span");
       title.classList.add("pandoc-div-header-title");
-      appendTextWithMath(title, this.title, this.texDefinitions);
+      appendTextWithMath(view, title, this.title, this.texDefinitions);
       header.append(title);
     }
 

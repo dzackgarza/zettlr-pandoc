@@ -1,7 +1,7 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
-import { backgroundLayers } from "@dzack/pandoc-editor/plugins/code-background";
+import { codeBackground } from "@dzack/pandoc-editor/plugins/code-background";
 import { softwrapVisualIndent } from "@dzack/pandoc-editor/plugins/visual-indent";
 import { defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
 import { footnoteBackground } from "source/common/modules/markdown-editor/plugins/footnote-background";
@@ -74,7 +74,7 @@ async function mount(): Promise<void> {
         markdownParser(),
         configField.init(() => config),
         renderers(config),
-        backgroundLayers,
+        codeBackground,
         footnoteBackground,
         tagClasses(),
         softwrapVisualIndent,

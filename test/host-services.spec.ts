@@ -19,6 +19,7 @@ import { configField } from "source/common/modules/markdown-editor/util/configur
 import { zettlrHost } from "source/common/modules/markdown-editor/zettlr-host";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
 import { dismissAllNotifications, notificationEntries } from "source/common/util/show-toast";
+import { idlePeriod } from "./idle-period";
 import { provideWindowConfig } from "./window-config-double";
 
 interface RecordedCalls {
@@ -44,6 +45,7 @@ function recordingHost(): { host: EditorHost; calls: RecordedCalls } {
       },
     },
     math: {
+      isTypeset: () => false,
       render(equation, element, mode) {
         calls.drawn.push({ equation, mode });
         element.textContent = `drawn ${equation}`;
@@ -80,7 +82,7 @@ describe("The services of the editor host", function () {
     document.body.replaceChildren();
   });
 
-  it("draws each equation through the host that the editor is given", function () {
+  it("draws each equation through the host that the editor is given", async function () {
     const { host, calls } = recordingHost();
     const settings = defaultEditorSettings();
     settings.display.previewModeShowSyntaxWhenCursorIsAdjacent = false;
@@ -91,6 +93,7 @@ describe("The services of the editor host", function () {
         view: { renderingMode: "preview", dark: false },
       }),
     });
+    await idlePeriod();
     assert.deepEqual(calls.drawn, [
       { equation: "x^2", mode: "inline" },
       { equation: "\ny\n", mode: "display" },

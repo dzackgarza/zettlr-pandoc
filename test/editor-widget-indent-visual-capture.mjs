@@ -48,6 +48,8 @@ async function capture(view, spec) {
   await view.setSize(spec.width, spec.height);
   await view.open(`${spec.name}.html`, html);
   await view.page.evaluate(() => window.captureReady);
+  // A formula shows its source until it is typeset, after the text.
+  await view.page.waitForFunction(() => document.querySelector(".preview-math-source") === null);
 
   const diagnostics = await view.page.evaluate(() => {
     const lines = Array.from(document.querySelectorAll(".cm-line"));

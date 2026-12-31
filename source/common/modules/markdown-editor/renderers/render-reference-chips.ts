@@ -101,8 +101,8 @@ interface ChipSpec {
 }
 
 /** A term can hold math, which the export prints as such. */
-function showLabel(chip: HTMLElement, { label, texDefinitions }: ChipSpec): void {
-  appendTextWithMath(chip, label, texDefinitions);
+function showLabel(view: EditorView, chip: HTMLElement, { label, texDefinitions }: ChipSpec): void {
+  appendTextWithMath(view, chip, label, texDefinitions);
 }
 
 class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
@@ -123,13 +123,13 @@ class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
   }
 
   /** Another number of the same reference changes the text of its chip only. */
-  updateDOM(dom: HTMLElement, _view: EditorView, from: ReferenceChipClusterWidget): boolean {
+  updateDOM(dom: HTMLElement, view: EditorView, from: ReferenceChipClusterWidget): boolean {
     if (from.rawCluster !== this.rawCluster || from.chips.length !== this.chips.length) {
       return false;
     }
     for (const [index, chip] of dom.querySelectorAll<HTMLElement>(".reference-chip").entries()) {
       chip.replaceChildren();
-      showLabel(chip, this.chips[index]);
+      showLabel(view, chip, this.chips[index]);
     }
     return true;
   }
@@ -155,7 +155,7 @@ class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
       chipElem.classList.add("reference-chip");
       chipElem.dataset.referenceKey = chip.key;
       chipElem.dataset.referenceFamily = chip.family;
-      showLabel(chipElem, chip);
+      showLabel(view, chipElem, chip);
       // The pill stays on the row of the characters of the cluster that
       // touch it: a bracket, a separator, a locator.
       const joint = document.createElement("span");

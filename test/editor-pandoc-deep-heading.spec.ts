@@ -7,6 +7,7 @@ import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import { idlePeriod } from "./idle-period";
 
 describe("Editor renders Pandoc deep headings", function () {
   before(async function () {
@@ -18,7 +19,7 @@ describe("Editor renders Pandoc deep headings", function () {
     document.body.replaceChildren();
   });
 
-  it('renders "####### Type $E$" as a heading with inline math', function () {
+  it('renders "####### Type $E$" as a heading with inline math', async function () {
     const source = "####### Type $E$\n\nBody.";
     const view = new EditorView({
       state: EditorState.create({
@@ -29,6 +30,7 @@ describe("Editor renders Pandoc deep headings", function () {
       parent: document.body,
     });
 
+    await idlePeriod();
     const firstLine = view.contentDOM.querySelector<HTMLElement>(".cm-line");
     assert.ok(firstLine !== null);
     assert.doesNotMatch(firstLine.textContent ?? "", /#######/);

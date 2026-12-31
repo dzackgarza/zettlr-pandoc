@@ -51,6 +51,14 @@ function forgetDefinitions(tex: TeX<HTMLElement, Text, Document>): void {
   }
 }
 
+function browserRenderCacheKey(
+  equation: string,
+  display: MathJaxDisplay,
+  definitions: string,
+): string {
+  return [display, definitions, equation].join("\0");
+}
+
 function cacheBrowserNode(key: string, node: HTMLElement): void {
   browserRenderCache.delete(key);
   browserRenderCache.set(key, node.cloneNode(true) as HTMLElement);
@@ -178,7 +186,7 @@ function mathJaxToBrowserNode(
     throw new Error("Browser MathJax renderer is unavailable");
   }
 
-  const key = [display, definitions, equation].join("\0");
+  const key = browserRenderCacheKey(equation, display, definitions);
   const cached = browserRenderCache.get(key);
   if (cached !== undefined) {
     browserRenderCache.delete(key);
@@ -195,6 +203,11 @@ function mathJaxToBrowserNode(
   browserRenderer.updateDocument();
   cacheBrowserNode(key, node);
   return node;
+}
+
+/** The equation was typeset before, and `mathJaxToElem` only copies the result. */
+export function isTypeset(equation: string, display: MathJaxDisplay, definitions = ""): boolean {
+  return browserRenderCache.has(browserRenderCacheKey(equation, display, definitions));
 }
 
 /**
