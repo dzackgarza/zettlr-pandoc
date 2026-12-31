@@ -23,6 +23,7 @@ import {
   compareWithDiskAction,
   loadFromDiskAction,
   overwriteOnDiskAction,
+  saveAsUtf8Action,
 } from "@common/util/disk-version-actions";
 import showToast, { dismissNotification, type ToastAction } from "@common/util/show-toast";
 import type { SaveRefusal, UnsavedDocument } from "@dts/common/documents";
@@ -91,7 +92,8 @@ export function showReviewAction(): ToastAction {
  * A save is refused as `disk-changed` when another program changed the file:
  * the author compares the two texts and says which one stays, as in VS Code.
  * Under a review (`disk-changed-under-review`) the disk version resolves it,
- * and so does a decision on the review. A copy takes the text out of a document whose file or review
+ * and so does a decision on the review. A text that the encoding of its file cannot hold
+ * (`not-encodable`) needs another encoding. A copy takes the text out of a document whose file or review
  * cannot be written. The other refusals leave no text that only the
  * application holds.
  */
@@ -105,6 +107,8 @@ function saveRefusalActions(filePath: string, refusal: SaveRefusal): ToastAction
       ];
     case "disk-changed-under-review":
       return [loadFromDiskAction(filePath), showReviewAction()];
+    case "not-encodable":
+      return [saveAsUtf8Action(filePath)];
     case "disk-unreadable":
     case "write-failed":
     case "review-not-persisted":

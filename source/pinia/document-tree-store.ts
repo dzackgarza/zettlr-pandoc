@@ -15,6 +15,7 @@
 import { changeDocuments } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { onWindowShortcut } from "@common/util/window-shortcuts";
+import type { FileEncoding } from "@dts/common/fsal";
 import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import {
   innermostRoot,
@@ -150,6 +151,8 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
 
   /** What another program did to the files of open documents, by path. */
   const diskStates = ref<Record<string, DiskState>>({});
+  /** The encodings of the files of loaded documents, by path. */
+  const fileEncodings = ref<Record<string, FileEncoding>>({});
 
   const lastLeafId = ref<undefined | string>(undefined);
   /**
@@ -200,7 +203,7 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
 
   /** Applies one message of the documents provider. It has all that changed. */
   function applyUpdate({ event, context }: DocumentsUpdateBroadcast): void {
-    const { diskState, filePath, leafId, modified, panes, tabs } = context;
+    const { diskState, encoding, filePath, leafId, modified, panes, tabs } = context;
     if (event === DP_EVENTS.MODIFIED_CHANGED && filePath !== undefined) {
       const others = modifiedDocuments.value.filter((path) => path !== filePath);
       modifiedDocuments.value = modified === true ? [...others, filePath] : others;
@@ -208,6 +211,9 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
     if (event === DP_EVENTS.DISK_STATE_CHANGED && filePath !== undefined) {
       const { [filePath]: _previous, ...others } = diskStates.value;
       diskStates.value = diskState === undefined ? others : { ...others, [filePath]: diskState };
+    }
+    if (event === DP_EVENTS.ENCODING_CHANGED && filePath !== undefined && encoding !== undefined) {
+      fileEncodings.value = { ...fileEncodings.value, [filePath]: encoding };
     }
     if (context.windowId !== windowId) {
       return; // The tabs of another window, or no change of tabs
@@ -271,7 +277,12 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
       command: "get-disk-states",
     });
   };
-  Promise.all([readPanes(), readModifiedDocuments(), readDiskStates()])
+  const readFileEncodings = async (): Promise<void> => {
+    fileEncodings.value = await ipcRenderer.invoke("documents-provider", {
+      command: "get-file-encodings",
+    });
+  };
+  Promise.all([readPanes(), readModifiedDocuments(), readDiskStates(), readFileEncodings()])
     .catch((err) => reportError(err))
     .finally(() => {
       const updates = waitingUpdates ?? [];
@@ -310,6 +321,7 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
     paneData,
     modifiedDocuments,
     diskStates,
+    fileEncodings,
     lastLeafId,
     lastLeafActiveFile,
     pendingRangeNavigation,

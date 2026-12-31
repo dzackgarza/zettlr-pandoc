@@ -905,8 +905,18 @@ describe("Workspace edit transaction rollback and recovery", function () {
         JSON.stringify({
           transactionId: "crashed-transaction",
           closedFiles: [
-            { documentPath: interrupted, original: "original\n", target: "installed target\n" },
-            { documentPath: untouched, original: "original\n", target: "never installed\n" },
+            {
+              documentPath: interrupted,
+              original: "original\n",
+              originalBytes: Buffer.from("original\n").toString("base64"),
+              target: "installed target\n",
+            },
+            {
+              documentPath: untouched,
+              original: "original\n",
+              originalBytes: Buffer.from("original\n").toString("base64"),
+              target: "never installed\n",
+            },
           ],
           openBuffers: [],
         }),

@@ -204,7 +204,12 @@ import { windowEdits } from "@common/modules/markdown-editor/plugins/remote-doc"
 import { navigatePaneHistory } from "@common/modules/markdown-editor/util/reference-navigation";
 import { workspaceService } from "@common/modules/workspace-service";
 import { changeDocuments } from "@common/util/change-documents";
-import { compareWithDiskAction, loadFromDiskAction } from "@common/util/disk-version-actions";
+import {
+  compareWithDiskAction,
+  loadFromDiskAction,
+  saveAsUtf8Action,
+} from "@common/util/disk-version-actions";
+import { ENCODING_NAMES } from "@common/util/encoding-names";
 import { reportError } from "@common/util/error-reporting";
 import generateId from "@common/util/generate-id";
 import localiseNumber from "@common/util/localise-number";
@@ -235,6 +240,7 @@ import {
   REMOTE_CHANGE_KEPT_CHANNEL,
   SAVE_REFUSED_CHANNEL,
 } from "@dts/common/documents";
+import type { FileEncoding } from "@dts/common/fsal";
 import {
   type EditorCommandName,
   isEditorCommandName,
@@ -739,6 +745,36 @@ watch(
       }
     }
   },
+);
+
+// The author learns that a file is not in UTF-8 before a letter is typed into
+// it, as Vim names the encoding when it opens the file. The status bar has it
+// from then on.
+const announcedEncodings = new Map<string, FileEncoding>();
+watch(
+  () => {
+    const filePath = documentTreeStore.lastLeafActiveFile?.path;
+    return { filePath, encoding: documentTreeStore.fileEncodings[filePath ?? ""] };
+  },
+  ({ filePath, encoding }) => {
+    if (filePath === undefined || announcedEncodings.get(filePath) === encoding) {
+      return;
+    }
+    announcedEncodings.set(filePath, encoding);
+    if (encoding !== "utf-8") {
+      showToast(
+        trans(
+          "%s is encoded in %s. Each save keeps this encoding.",
+          pathBasename(filePath),
+          ENCODING_NAMES[encoding],
+        ),
+        "info",
+        12000,
+        saveAsUtf8Action(filePath),
+      );
+    }
+  },
+  { immediate: true },
 );
 
 watch([fileManagerVisible, sidebarVisible], ([sidebar, panel], [wasSidebar, wasPanel]) => {

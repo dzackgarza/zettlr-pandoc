@@ -86,7 +86,6 @@ export function indexedFile(filePath: string): IndexedMarkdownFile {
     links: [],
     fileLinks: [],
     citekeys: [],
-    bom: "",
     wordCount: 0,
     charCount: 0,
     firstHeading: null,
@@ -94,7 +93,6 @@ export function indexedFile(filePath: string): IndexedMarkdownFile {
     yamlTitle: undefined,
     aliases: [],
     frontmatter: null,
-    linefeed: "\n",
     references: {
       documentPath: filePath,
       sourceHash: "",

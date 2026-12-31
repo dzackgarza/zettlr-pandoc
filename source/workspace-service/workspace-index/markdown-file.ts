@@ -69,13 +69,11 @@ export async function parse(
     links: [], // Any outlinks
     fileLinks: [],
     citekeys: [],
-    bom: "", // Default: No BOM
     type: "file",
     wordCount: 0,
     charCount: 0,
     modtime: 0, // Modification time
     creationtime: 0, // Creation time
-    linefeed: "\n",
     firstHeading: null,
     firstSentence: null,
     parsedWith: undefined,

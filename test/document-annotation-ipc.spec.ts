@@ -109,7 +109,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
         testAccess: async () => true,
         readDocument: readDocumentFile,
         loadAnySupportedFile: async (filePath: string) => normalizedRead(filePath),
-        writeTextFile: async (filePath: string, content: string) => {
+        writeTextFile: async (filePath: string, content: string | Buffer) => {
           writeFileSync(filePath, content, "utf8");
         },
         getFilesystemMetadata: async (_filePath: string) => ({ modtime: 0 }),

@@ -75,6 +75,7 @@ documentCollaborationIpcDouble.setInvokeResponder(async (message) => {
     case "get-file-modification-status":
       return [];
     case "get-disk-states":
+    case "get-file-encodings":
       return {};
     case "retrieve-tab-config":
       return sceneLeaf;

@@ -87,7 +87,6 @@ function markdown(
     id: "",
     tags: [],
     citekeys: [],
-    bom: "",
     wordCount: 0,
     charCount: 0,
     firstHeading: options.heading ?? null,
@@ -98,7 +97,6 @@ function markdown(
       ...(options.frontmatter ?? {}),
       ...(options.title === undefined ? {} : { title: options.title }),
     },
-    linefeed: "\n",
   };
 }
 

@@ -98,7 +98,7 @@ describe("Recent files", function () {
           modtime: statSync(filePath).mtimeMs,
         }),
         testAccess: async (_filePath: string) => true,
-        writeTextFile: async (filePath: string, content: string) => {
+        writeTextFile: async (filePath: string, content: string | Buffer) => {
           writeFileSync(filePath, content, "utf-8");
         },
       },

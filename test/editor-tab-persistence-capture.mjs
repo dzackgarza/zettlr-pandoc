@@ -61,13 +61,11 @@ function descriptor(path) {
     tags: [],
     links: [],
     citekeys: [],
-    bom: "",
     wordCount: text.split(/\s+/u).length,
     charCount: text.length,
     firstHeading: path === A ? "Alpha" : "Beta",
     yamlTitle: undefined,
     frontmatter: null,
-    linefeed: "\n",
     references: emptyReferences(path),
   };
 }
@@ -133,6 +131,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
       if (channel === 'documents-provider' && command === 'retrieve-tab-config') return clone(window.__TAB_TREE);
       if (channel === 'documents-provider' && command === 'get-file-modification-status') return [];
       if (channel === 'documents-provider' && command === 'get-disk-states') return {};
+      if (channel === 'documents-provider' && command === 'get-file-encodings') return {};
       if (channel === 'documents-provider' && command === 'get-collaboration-session') return undefined;
       if (channel === 'documents-provider' && command === 'open-file') {
         const file = window.__TAB_TREE.openFiles.find(entry => entry.path === payload.path);

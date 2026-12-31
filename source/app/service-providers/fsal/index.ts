@@ -98,9 +98,10 @@ export default class FSAL extends ProviderContract {
    * given path.
    *
    * @param  {string}  filePath  The file to write
-   * @param  {string}  contents  The file contents to put in the file.
+   * @param  {string | Buffer}  contents  The text, for UTF-8, or the bytes of
+   *                                      a file with a format of its own.
    */
-  public async writeTextFile(filePath: string, contents: string): Promise<void> {
+  public async writeTextFile(filePath: string, contents: string | Buffer): Promise<void> {
     await writeTextFile(filePath, contents);
     this.tellIndex("file-written", filePath);
   }
@@ -154,8 +155,9 @@ export default class FSAL extends ProviderContract {
    * @param  {string}  sourceFile  The source file
    * @param  {string}  targetFile  The target path
    */
-  public copyFile(sourceFile: string, targetFile: string): Promise<void> {
-    return fs.copyFile(sourceFile, targetFile);
+  public async copyFile(sourceFile: string, targetFile: string): Promise<void> {
+    await fs.copyFile(sourceFile, targetFile);
+    this.tellIndex("file-written", targetFile);
   }
 
   /**

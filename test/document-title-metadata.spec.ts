@@ -16,7 +16,6 @@ function descriptor(path = "/tmp/title.md"): MDFileDescriptor {
     id: "",
     tags: [],
     citekeys: [],
-    bom: "",
     wordCount: 0,
     charCount: 0,
     firstHeading: null,
@@ -24,7 +23,6 @@ function descriptor(path = "/tmp/title.md"): MDFileDescriptor {
     yamlTitle: undefined,
     aliases: [],
     frontmatter: null,
-    linefeed: "\n",
   };
 }
 

@@ -20,7 +20,7 @@
 
 import { BrowserWindow } from "electron";
 import { EventEmitter } from "events";
-import { readFileSync, rmSync, statSync, unlinkSync } from "fs";
+import { rmSync, statSync, unlinkSync } from "fs";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import DirDelete from "source/app/service-providers/commands/dir-delete";
@@ -151,7 +151,7 @@ export async function bootDocumentManager(
     fsal: {
       getWatchdog: () => watcher,
       readDocument: readDocumentFile,
-      loadAnySupportedFile: async (filePath: string) => readFileSync(filePath, "utf-8"),
+      loadAnySupportedFile: async (filePath: string) => (await readDocumentFile(filePath)).text,
       // The descriptor of a folder, read from the disk at each request: the
       // Project of a document comes from its folder.
       getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),

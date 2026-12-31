@@ -65,8 +65,9 @@ async function replacedByRename(filePath: string): Promise<boolean> {
 
 /**
  * Writes `contents` to the file at `filePath`, and creates the file when it
- * does not exist. Bytes are for an authored file that is not text: a figure
- * of the central figures directory.
+ * does not exist. A string is written in UTF-8. Bytes are for a file with a
+ * format of its own (`encodeFile`), and for one that is not text: a figure of
+ * the central figures directory.
  */
 export async function writeTextFile(filePath: string, contents: string | Buffer): Promise<void> {
   if (await replacedByRename(filePath)) {

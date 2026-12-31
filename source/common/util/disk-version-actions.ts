@@ -90,3 +90,28 @@ export function compareWithDiskAction(filePath: string): ToastAction {
     },
   };
 }
+
+/**
+ * The action that gives the file of the document at `filePath` the encoding
+ * UTF-8, with the editor text in it.
+ */
+export function saveAsUtf8Action(filePath: string): ToastAction {
+  return {
+    label: trans("Save as UTF-8"),
+    onAction: () => {
+      window.ipc
+        .invoke("documents-provider", {
+          command: "save-as-utf-8",
+          payload: { path: filePath, edits: windowEdits(filePath) },
+        })
+        .then((result: SaveFileResult) => {
+          if (!result.ok) {
+            showSaveRefusal(filePath, result.refusal.message, result.refusal);
+          }
+        })
+        .catch((err: unknown) => {
+          showFailure("Could not save %s: %s", filePath, err);
+        });
+    },
+  };
+}

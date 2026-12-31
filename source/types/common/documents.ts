@@ -91,6 +91,8 @@ export enum DP_EVENTS {
   MODIFIED_CHANGED = "document-modified-changed",
   /** Another program changed or removed the file of an open document, or that is over. */
   DISK_STATE_CHANGED = "document-disk-state-changed",
+  /** The encoding of the file of a loaded document is known, or it changed. */
+  ENCODING_CHANGED = "document-encoding-changed",
   FILE_SAVED = "file-saved",
   ACTIVE_FILE = "active-file-changed",
   /**
@@ -147,6 +149,9 @@ export type SaveRefusalReason =
   // The disk write itself failed (permissions, a full disk, a removed
   // directory). The buffer keeps the text, and the document stays modified.
   | "write-failed"
+  // The encoding of the file has no character for one in the text. Nothing
+  // was written.
+  | "not-encodable"
   // The file has the text. The application could not read the file or its
   // citation libraries again after the write.
   | "saved-not-refreshed"

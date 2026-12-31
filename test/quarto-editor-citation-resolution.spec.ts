@@ -71,8 +71,6 @@ describe("Quarto editor citation resolution and startup race", function () {
     firstHeading: null,
     firstSentence: null,
     frontmatter: null,
-    bom: "",
-    linefeed: "\n",
     wordCount: 10,
     charCount: 50,
     id: "test-id",

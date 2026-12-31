@@ -37,6 +37,7 @@ import { ChangeSet, Text } from "@codemirror/state";
 import isErrnoException from "@common/util/is-errno-exception";
 import { changesBetween } from "@common/util/text-changes";
 import type { SaveFileResult, UnsavedDocument } from "@dts/common/documents";
+import type { FileFormat } from "@dts/common/fsal";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import { editedText } from "@dzack/pandoc-editor/references/workspace-edit-preview";
@@ -45,6 +46,7 @@ import { readFile, unlink } from "fs/promises";
 import path from "path";
 import writeFileAtomic from "write-file-atomic";
 import { systemErrorCause } from "../../util/system-error-cause";
+import { decodeFile, encodeFile, UnencodableTextError } from "../fsal/util/file-format";
 import { writeTextFile } from "../fsal/util/write-text-file";
 
 /** The one journal file; a workspace transaction is never concurrent. */
@@ -107,13 +109,23 @@ interface JournaledDocument {
 }
 
 /**
+ * The same for a file that no buffer holds. The bytes are what a rollback
+ * gives back: a file has an encoding and line ends of its own besides its
+ * text (`file-format.ts`).
+ */
+interface JournaledFile extends JournaledDocument {
+  /** The bytes of the file before the transaction, in base64. */
+  originalBytes: string;
+}
+
+/**
  * The on-disk journal. It exists only while a transaction has not committed:
  * each file it names holds its original, the target of the transaction, or
  * text that the author wrote after a rollback.
  */
 interface WorkspaceEditJournal {
   transactionId: string;
-  closedFiles: JournaledDocument[];
+  closedFiles: JournaledFile[];
   openBuffers: JournaledDocument[];
 }
 
@@ -170,6 +182,22 @@ function restoringEdits(entry: JournaledDocument, current: string): WorkspaceTex
 }
 
 /**
+ * The bytes of a file of this format that holds the target of `document`.
+ *
+ * @throws When the encoding of the file lacks a character of the target
+ */
+function encodedTarget({ documentPath, target }: JournaledDocument, format: FileFormat): Buffer {
+  try {
+    return encodeFile(target, format);
+  } catch (error) {
+    if (!(error instanceof UnencodableTextError)) {
+      throw error;
+    }
+    throw new Error(`Could not write ${documentPath}: ${error.message}`, { cause: error });
+  }
+}
+
+/**
  * Runs one journaled workspace-edit transaction.
  *
  * @param   {WorkspaceEditAuthority}                 authority         The document authority
@@ -186,6 +214,7 @@ export async function runWorkspaceEditTransaction(
   const documentPaths = Object.keys(input.expectedSourceHashes);
   const openPaths: string[] = [];
   const sources: Array<{ documentPath: string; source: string }> = [];
+  const closed = new Map<string, { bytes: Buffer; format: FileFormat }>();
 
   // Resolve ownership and read every source, then verify EVERY hash before
   // anything is computed or mutated: a conflict must abort with nothing done.
@@ -195,7 +224,10 @@ export async function runWorkspaceEditTransaction(
       openPaths.push(documentPath);
       sources.push({ documentPath, source: buffer });
     } else {
-      sources.push({ documentPath, source: await readFile(documentPath, "utf-8") });
+      const bytes = await readFile(documentPath);
+      const { text, format } = decodeFile(bytes);
+      closed.set(documentPath, { bytes, format });
+      sources.push({ documentPath, source: text });
     }
   }
 
@@ -215,22 +247,30 @@ export async function runWorkspaceEditTransaction(
   // Compute and stage every target — both partitions — before mutating.
   const editsFor = (documentPath: string): WorkspaceTextEdit[] =>
     input.edits.filter((edit) => edit.documentPath === documentPath);
-  const journaled: JournaledDocument[] = [];
+  const closedFiles: JournaledFile[] = [];
+  const closedTargets = new Map<string, Buffer>();
+  const openBuffers: JournaledDocument[] = [];
   const resultingHashes: Record<string, string> = {};
   for (const { documentPath, source } of sources) {
     const edits = editsFor(documentPath);
     const target = editedText(source, edits);
-    journaled.push({ documentPath, original: source, target, edits });
+    const document = { documentPath, original: source, target, edits };
+    const file = closed.get(documentPath);
+    if (file === undefined) {
+      openBuffers.push(document);
+    } else {
+      closedTargets.set(documentPath, encodedTarget(document, file.format));
+      closedFiles.push({ ...document, originalBytes: file.bytes.toString("base64") });
+    }
     resultingHashes[documentPath] = hashDocumentSource(target);
   }
 
-  const closedFiles = journaled.filter((document) => !openPaths.includes(document.documentPath));
   const closedPaths = closedFiles.map((document) => document.documentPath);
   const journalFile = path.join(journalDirectory, JOURNAL_FILE);
   const journal: WorkspaceEditJournal = {
     transactionId: randomUUID(),
     closedFiles,
-    openBuffers: journaled.filter((document) => openPaths.includes(document.documentPath)),
+    openBuffers,
   };
   await writeFileAtomic(journalFile, JSON.stringify(journal), "utf-8");
 
@@ -267,7 +307,7 @@ export async function runWorkspaceEditTransaction(
       }
     }
 
-    for (const { documentPath, target } of closedFiles) {
+    for (const [documentPath, target] of closedTargets) {
       await writeTextFile(documentPath, target).catch((failure: NodeJS.ErrnoException) => {
         throw new Error(`Could not write ${documentPath}: ${systemErrorCause(failure)}.`, {
           cause: failure,
@@ -346,7 +386,7 @@ async function rollback(
   for (const documentPath of installed) {
     const entry = journal.closedFiles.find((candidate) => candidate.documentPath === documentPath);
     if (entry !== undefined) {
-      await writeTextFile(documentPath, entry.original);
+      await writeTextFile(documentPath, Buffer.from(entry.originalBytes, "base64"));
     }
   }
 
@@ -421,15 +461,19 @@ export async function recoverWorkspaceEditJournal(
 
   const restored: string[] = [];
   for (const entry of journal.closedFiles) {
-    const current = await readFile(entry.documentPath, "utf-8").catch((error: unknown) => {
+    const current = await readFile(entry.documentPath).catch((error: unknown) => {
       // Each failure but a removed file stops the recovery.
       if (isErrnoException(error) && error.code === "ENOENT") {
         return undefined;
       }
       throw error;
     });
-    if (current === entry.target && current !== entry.original) {
-      await writeTextFile(entry.documentPath, entry.original);
+    if (
+      current !== undefined &&
+      entry.target !== entry.original &&
+      decodeFile(current).text === entry.target
+    ) {
+      await writeTextFile(entry.documentPath, Buffer.from(entry.originalBytes, "base64"));
       restored.push(entry.documentPath);
     }
   }

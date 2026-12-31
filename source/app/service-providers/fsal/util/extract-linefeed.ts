@@ -12,9 +12,9 @@
  * END HEADER
  */
 
-type Linefeed = "\n" | "\r" | "\r\n" | "\n\r";
+import type { FileFormat } from "@dts/common/fsal";
 
-export function extractLinefeed(text: string): Linefeed {
+export function extractLinefeed(text: string): FileFormat["linefeed"] {
   const CR = text.includes("\r");
   const LF = text.includes("\n");
   const CRLF = text.includes("\r\n");

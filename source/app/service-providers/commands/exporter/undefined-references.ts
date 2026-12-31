@@ -18,9 +18,9 @@
  * END HEADER
  */
 
-import { promises as fs } from "node:fs";
 import { askWorkspaceService } from "@common/workspace-connection/workspace-service-client";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
+import { readDocumentFile } from "@providers/fsal/util/document-file";
 import type LogProvider from "@providers/log";
 import type WorkspaceServiceProvider from "@providers/workspace-service";
 import type { DocumentLintLookup } from "source/workspace-service/document-lint/ipc-contract";
@@ -50,7 +50,7 @@ export async function undefinedReferences(
     sourceFiles.map(async ({ path, name, textFile }) => ({
       path,
       name,
-      text: await fs.readFile(textFile, "utf8"),
+      text: (await readDocumentFile(textFile)).text,
     })),
   );
   let known: DocumentLintLookup[];

@@ -31,7 +31,7 @@
  * END HEADER
  */
 
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
 import type { FixAllPlan } from "@dts/common/fix-all";
@@ -41,6 +41,7 @@ import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash"
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
+import { readDocumentFile } from "@providers/fsal/util/document-file";
 import {
   createDocumentLintContext,
   type DocumentLintDiagnostic,
@@ -648,7 +649,7 @@ export class DocumentLint implements ServiceProvider {
       return { revision: open.revision, text: async () => open.text };
     }
     try {
-      document.saved ??= sha256Text(await readFile(documentPath, "utf8"));
+      document.saved ??= sha256Text((await readDocumentFile(documentPath)).text);
       if (this.failures.get(documentPath)?.kind === "unreadable") {
         this.failures.delete(documentPath); // It can be read now.
       }
@@ -658,7 +659,7 @@ export class DocumentLint implements ServiceProvider {
     }
     return {
       revision: document.saved,
-      text: async () => await readFile(documentPath, "utf8"),
+      text: async () => (await readDocumentFile(documentPath)).text,
     };
   }
 
@@ -1131,7 +1132,7 @@ export class DocumentLint implements ServiceProvider {
     const planOne = async (documentPath: string): Promise<void> => {
       let text = texts.get(documentPath);
       try {
-        text ??= await readFile(documentPath, "utf8");
+        text ??= (await readDocumentFile(documentPath)).text;
       } catch (error) {
         if (!isErrnoException(error)) {
           throw error;

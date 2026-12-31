@@ -70,6 +70,16 @@
         class="main-statusbar-text"
         data-statusbar-item="chars"
       >{{ charsLabel }}</span>
+      <button
+        v-if="encoding !== undefined && encoding !== 'utf-8'"
+        type="button"
+        class="main-statusbar-item"
+        data-statusbar-item="encoding"
+        v-bind:title="encodingTitle"
+        v-on:click="openEncodingMenu($event)"
+      >
+        {{ ENCODING_NAMES[encoding] }}
+      </button>
       <span
         v-if="inputMode !== 'default'"
         class="main-statusbar-text"
@@ -209,7 +219,7 @@
  *                  bottom. Its left group shows the active editor from the
  *                  document info the editor publishes to the window state
  *                  store (project, MagicQuotes, rendering mode, readability,
- *                  cursor, counts, input mode, LanguageTool, diagnostics);
+ *                  cursor, counts, encoding, input mode, LanguageTool, diagnostics);
  *                  its right group carries the window-level items: the
  *                  notification center, the Pomodoro ring, the
  *                  long-running-task indicator with the progress of the
@@ -225,6 +235,8 @@ import { navigationMenuItems } from "@common/modules/markdown-editor/plugins/pro
 import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
+import { saveAsUtf8Action } from "@common/util/disk-version-actions";
+import { ENCODING_NAMES } from "@common/util/encoding-names";
 import localiseNumber from "@common/util/localise-number";
 import IrisIndicator from "@common/vue/IrisIndicator.vue";
 import TaskProgressIndicator from "@common/vue/TaskProgressIndicator.vue";
@@ -312,6 +324,9 @@ const wordsLabel = computed(() =>
 const charsLabel = computed(() =>
   info.value?.chars === undefined ? "" : trans("%s characters", localiseNumber(info.value.chars)),
 );
+// Shown when the file is not in UTF-8.
+const encoding = computed(() => documentTreeStore.fileEncodings[activePath.value ?? ""]);
+const encodingTitle = trans("The encoding of the file");
 const inputModeLabel = computed(() => "Mode: " + (inputMode.value === "vim" ? "Vim" : "Emacs"));
 const languageToolLanguage = computed(() => {
   const status = info.value?.languageTool;
@@ -373,6 +388,20 @@ function openProjectMenu(event: MouseEvent): void {
   showPopupMenu({ x: event.clientX, y: event.clientY }, items, (clickedId) => {
     emit("open-file", clickedId);
   });
+}
+
+function openEncodingMenu(event: MouseEvent): void {
+  const filePath = activePath.value;
+  if (filePath === undefined) {
+    return;
+  }
+  event.stopPropagation();
+  const { label, onAction } = saveAsUtf8Action(filePath);
+  showPopupMenu(
+    { x: event.clientX, y: event.clientY },
+    [{ id: "utf-8", label, type: "normal", enabled: true }],
+    onAction,
+  );
 }
 
 function openMagicQuotesMenu(event: MouseEvent): void {

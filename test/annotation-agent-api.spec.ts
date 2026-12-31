@@ -110,7 +110,7 @@ describe("Annotation Agent API (/v1/annotations)", function () {
         testAccess: async () => true,
         readDocument: readDocumentFile,
         loadAnySupportedFile: async (filePath: string) => normalizedRead(filePath),
-        writeTextFile: async (filePath: string, content: string) => {
+        writeTextFile: async (filePath: string, content: string | Buffer) => {
           writeFileSync(filePath, content, "utf8");
         },
         // The folders of the documents, as the FSAL reads them from disk.

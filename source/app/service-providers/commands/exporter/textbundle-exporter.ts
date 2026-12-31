@@ -13,6 +13,7 @@
  */
 
 import isFile from "@common/util/is-file";
+import { readDocumentFile } from "@providers/fsal/util/document-file";
 import { ZipArchive } from "archiver";
 import { promises as fs, createWriteStream as writeStream } from "fs";
 import path from "path";
@@ -121,7 +122,7 @@ async function makeTextbundle(
   const imagesToCopy: string[] = [];
 
   // Read in the file and replace image paths, if applicable
-  let content = await fs.readFile(source.textFile, "utf8");
+  let content = (await readDocumentFile(source.textFile)).text;
   content = content.replace(imgRE, (match: string, url: string) => {
     const absPath = path.resolve(dirName, url);
 

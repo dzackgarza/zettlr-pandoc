@@ -20,6 +20,7 @@ import { ChangeSet, Text } from "@codemirror/state";
 import { trans } from "@common/i18n-main";
 import PersistentDataContainer from "@common/modules/persistent-data-container";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
+import { ENCODING_NAMES } from "@common/util/encoding-names";
 import errorToString from "@common/util/error-to-string";
 import { hasErrnoCode } from "@common/util/is-errno-exception";
 import isFile from "@common/util/is-file";
@@ -65,7 +66,7 @@ import {
   type SaveRefusedBroadcast,
   type SerializedUpdate,
 } from "@dts/common/documents";
-import type { FolderNotListed } from "@dts/common/fsal";
+import type { FileEncoding, FileFormat, FolderNotListed } from "@dts/common/fsal";
 import type { IpcBroadcastContracts } from "@dts/renderer/ipc-bridge";
 import type {
   DocumentLocation,
@@ -87,13 +88,19 @@ import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { IpcListener } from "@electron-toolkit/typed-ipc/main";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 import type { TabManager, TabManagerJSON } from "@providers/documents/document-tree/tab-manager";
+import { type DocumentFile, readDocumentFile } from "@providers/fsal/util/document-file";
+import {
+  encodeFile,
+  NEW_FILE_FORMAT,
+  UnencodableTextError,
+} from "@providers/fsal/util/file-format";
 import ProviderContract, { type IPCMessage } from "@providers/provider-contract";
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
 import { app, type BrowserWindow, dialog, type MessageBoxOptions } from "electron";
 import EventEmitter from "events";
 import { existsSync, constants as FSConstants } from "fs";
-import { access, readFile } from "fs/promises";
+import { access } from "fs/promises";
 import path from "path";
 import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
 import { openPath } from "source/app/util/open-path";
@@ -252,6 +259,8 @@ export type DocumentsUpdateContext = {
   modified?: boolean;
   /** What another program did to the file: DISK_STATE_CHANGED events only. */
   diskState?: DiskState;
+  /** The encoding of the file: ENCODING_CHANGED events only. */
+  encoding?: FileEncoding;
   /**
    * Additive (issue #1 Phase 5): the exact DocumentLocation to restore in
    * the renderer when a Back/Forward navigation restored a stamped history
@@ -335,10 +344,11 @@ interface Document {
    * The absolute path to the file
    */
   filePath: string;
-  /** The byte order mark of the file, or an empty string. */
-  bom: string;
-  /** The line end of the file. The document itself has LF line ends. */
-  linefeed: string;
+  /**
+   * The encoding, the byte order mark and the line ends of the file, which a
+   * save gives back to it. The document itself has none of them.
+   */
+  format: FileFormat;
   /** The modification time of the file when it was last read or saved. */
   modtime: number;
   /**
@@ -514,6 +524,16 @@ export type DocumentManagerIPCContract = {
   "get-disk-states": {
     request: { payload?: undefined };
     response: Record<string, DiskState>;
+  };
+  /** The encoding of the file of each loaded document. */
+  "get-file-encodings": {
+    request: { payload?: undefined };
+    response: Record<string, FileEncoding>;
+  };
+  /** Gives the file of a document the encoding UTF-8 and saves the document. */
+  "save-as-utf-8": {
+    request: { payload: { path: string; edits: EditorEdits[] } };
+    response: SaveFileResult;
   };
   "close-without-review": {
     request: { payload: { documentId: string } };
@@ -1271,6 +1291,14 @@ export default class DocumentManager
         };
       },
       "get-disk-states": () => Object.fromEntries(this._diskStates),
+      "get-file-encodings": () =>
+        Object.fromEntries(
+          this.documents.map(({ filePath, format }) => [filePath, format.encoding]),
+        ),
+      "save-as-utf-8": async (_event, { payload }) => {
+        await this.takeWindowEdits(payload.edits);
+        return await this.saveAsUtf8(payload.path);
+      },
       "close-without-review": async (_event, { payload }) =>
         await this.closeWithoutReview(payload.documentId),
       "save-copy": async (_event, { payload }) => await this.saveCopy(payload.path),
@@ -2016,6 +2044,19 @@ export default class DocumentManager
     this.broadcastEvent(DP_EVENTS.DISK_STATE_CHANGED, { filePath, diskState });
   }
 
+  /** The file of a document has this format now, or its next save gives it. */
+  private _setFormat(doc: Document, format: FileFormat): void {
+    const { encoding } = doc.format;
+    doc.format = format;
+    if (format.encoding !== encoding) {
+      this._broadcastEncoding(doc);
+    }
+  }
+
+  private _broadcastEncoding({ filePath, format: { encoding } }: Document): void {
+    this.broadcastEvent(DP_EVENTS.ENCODING_CHANGED, { filePath, encoding });
+  }
+
   // DOCUMENT AUTHORITY FUNCTIONS
 
   public async getDocument(
@@ -2054,7 +2095,7 @@ export default class DocumentManager
     const removed =
       !existsSync(filePath) && (await this._documentsWithUnsavedText()).includes(filePath);
     const file = removed
-      ? { text: "", bom: "", linefeed: "\n", modtime: 0 }
+      ? { text: "", format: NEW_FILE_FORMAT, modtime: 0 }
       : await this._app.fsal.readDocument(filePath);
     const content = file.text;
     const type = hasMarkdownExt(filePath)
@@ -2066,8 +2107,7 @@ export default class DocumentManager
       documentId: this._assignDocumentId(filePath),
       filePath,
       type,
-      bom: file.bom,
-      linefeed: file.linefeed,
+      format: file.format,
       modtime: file.modtime,
       currentVersion: 0,
       minimumVersion: 0,
@@ -2080,6 +2120,7 @@ export default class DocumentManager
     };
 
     this.documents.push(doc);
+    this._broadcastEncoding(doc);
     this._setDiskState(filePath, undefined);
     this.syncWatchedFilePaths();
 
@@ -2416,7 +2457,10 @@ current contents from the editor somewhere else, and restart the application.`,
           // file changed on disk (`_diskStates`), so that needs no message.
           // A failed disk write leaves the text only in memory, so the user
           // learns of it now, through the same toast as a refused close.
-          if (result.refusal.reason === "write-failed") {
+          if (
+            result.refusal.reason === "write-failed" ||
+            result.refusal.reason === "not-encodable"
+          ) {
             const payload: SaveRefusedBroadcast = {
               filePath: doc.filePath,
               refusal: result.refusal,
@@ -3138,7 +3182,10 @@ current contents from the editor somewhere else, and restart the application.`,
         // ... however, some cloud services may still emit additional change events
         // that merely change attributes, but not the content. We handle this case
         // next
-        if ((await this._app.fsal.loadAnySupportedFile(filePath)) === doc.lastSavedContent) {
+        const file = await this._app.fsal.readDocument(filePath);
+        if (file.text === doc.lastSavedContent) {
+          // The other program can have written the same text in another format.
+          this._setFormat(doc, file.format);
           this._fileHasSavedText(doc);
           return undefined;
         }
@@ -3359,6 +3406,7 @@ current contents from the editor somewhere else, and restart the application.`,
     const openDoc = this.documents.find((doc) => doc.filePath === oldPath);
     if (openDoc !== undefined) {
       openDoc.filePath = newPath;
+      this._broadcastEncoding(openDoc);
       this._broadcastModifiedStates();
     }
 
@@ -3599,8 +3647,7 @@ current contents from the editor somewhere else, and restart the application.`,
     clearTimeout(doc.saveTimeout);
     doc.saveTimeout = undefined;
     this._applyWorkingTextToDocument(filePath, file.text);
-    doc.bom = file.bom;
-    doc.linefeed = file.linefeed;
+    this._setFormat(doc, file.format);
     doc.modtime = file.modtime;
     doc.lastSavedContent = file.text;
     doc.savedText = doc.document;
@@ -3971,9 +4018,9 @@ current contents from the editor somewhere else, and restart the application.`,
     return this.getDocumentPath(documentId);
   }
 
-  /** The document's bytes as they currently are on disk. */
+  /** The text of the document's file as it currently is on disk. */
   public async readDiskText(documentPath: string): Promise<string> {
-    return readFile(documentPath, "utf8");
+    return (await readDocumentFile(documentPath)).text;
   }
 
   /**
@@ -4383,21 +4430,51 @@ current contents from the editor somewhere else, and restart the application.`,
           throw notLoaded();
         }
         const content = [...doc.document.iterLines()].join("\n");
-        await this._app.fsal.writeTextFile(target, this._fileTextOf(doc, content));
+        await this._app.fsal.writeTextFile(target, encodeFile(content, doc.format));
         return target;
       },
     );
   }
 
   /**
-   * The text of a file of `doc` that holds `content`. The application keeps
-   * every text with LF line ends; a Markdown file has the byte order mark
-   * and the line ends that it had when it was read.
+   * Gives the file of a document the encoding UTF-8 and saves the document,
+   * as `:set fileencoding=utf-8` and `:write` of Vim do. This is the way out
+   * for a text with a character that the encoding of its file lacks. UTF-8
+   * needs no byte order mark.
    */
-  private _fileTextOf(doc: Document, content: string): string {
-    return hasMarkdownExt(doc.filePath)
-      ? doc.bom + content.split("\n").join(doc.linefeed)
-      : content;
+  public async saveAsUtf8(filePath: string): Promise<SaveFileResult> {
+    return this._reviewApplication.withDocumentLock(this.ensureDocumentId(filePath), async () => {
+      const doc = this.documents.find((doc) => doc.filePath === filePath);
+      if (doc !== undefined) {
+        this._setFormat(doc, { ...doc.format, encoding: "utf-8", bom: false });
+      }
+      return await this._saveFileLocked(filePath, false);
+    });
+  }
+
+  /**
+   * The bytes of the file of `doc` that holds `content`, or the refusal of a
+   * save when the encoding of the file lacks a character of `content`. Vim
+   * refuses such a write too (E513).
+   */
+  private _encodedForSave(doc: Document, content: string): Buffer | SaveRefusal {
+    try {
+      return encodeFile(content, doc.format);
+    } catch (err) {
+      if (!(err instanceof UnencodableTextError)) {
+        throw err;
+      }
+      return {
+        reason: "not-encodable",
+        message: trans(
+          "%s was not saved: its encoding is %s, which has no character for “%s” in line %s.",
+          path.basename(doc.filePath),
+          ENCODING_NAMES[err.encoding],
+          err.character,
+          err.line,
+        ),
+      };
+    }
   }
 
   /** The message for a command on a document that is not loaded. */
@@ -4437,10 +4514,7 @@ current contents from the editor somewhere else, and restart the application.`,
     // that is not on disk, and it must read as modified, or a close and a
     // quit drop that text without a question.
 
-    // NOTE: Zettlr internally always uses regular LF linefeeds. The FSAL load
-    // and FSAL save methods will take care to actually use the proper linefeeds
-    // and BOMs. So here we will always use newlines. This should fix and in the
-    // future prevent bugs like #4959
+    // The text has LF line ends here; the bytes for the file have its own.
     const docLines = [...doc.document.iterLines()];
     const content = docLines.join("\n");
     const savedText = doc.document;
@@ -4448,6 +4522,10 @@ current contents from the editor somewhere else, and restart the application.`,
     const refusal = await this._checkFileBeforeSave(doc, content, overwrite);
     if (refusal !== undefined) {
       return { ok: false, refusal };
+    }
+    const encoded = this._encodedForSave(doc, content);
+    if (!Buffer.isBuffer(encoded)) {
+      return { ok: false, refusal: encoded };
     }
 
     // 8.6: a surviving review's sidecar records the save it is about to
@@ -4471,7 +4549,7 @@ current contents from the editor somewhere else, and restart the application.`,
 
     let written = false;
     try {
-      await this._app.fsal.writeTextFile(doc.filePath, this._fileTextOf(doc, content));
+      await this._app.fsal.writeTextFile(doc.filePath, encoded);
       // The file has the text. The watcher compares the file with
       // lastSavedContent, so it is recorded before the next await.
       written = true;
@@ -4958,11 +5036,12 @@ current contents from the editor somewhere else, and restart the application.`,
       // document's prompt.
       return;
     }
-    const diskContents = await this._savedTextForDiscard(doc);
+    const { text: diskContents, format } = await this._savedFileForDiscard(doc);
     await this._reviewApplication.discardCollaboration(doc.documentId, doc.filePath, diskContents);
     this._applyWorkingTextToDocument(doc.filePath, diskContents);
     doc.lastSavedContent = diskContents;
     doc.savedText = doc.document;
+    this._setFormat(doc, format);
     if (this._diskStates.get(doc.filePath) === "changed") {
       this._setDiskState(doc.filePath, undefined); // The document took the file's text.
     }
@@ -4970,18 +5049,21 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /**
-   * The text that a discard gives back: the file. When another program
+   * The text and the format that a discard gives back: those of the file.
+   * When another program
    * removed the file, the text that the application last read from it or
    * wrote to it. The fence of the sidecar is of that text, so a file that
    * comes back with it attaches the state of the discard (#210). Each other
    * read error refuses the discard.
    */
-  private async _savedTextForDiscard(doc: Document): Promise<string> {
-    return await this._app.fsal.loadAnySupportedFile(doc.filePath).catch((err: unknown) => {
+  private async _savedFileForDiscard(
+    doc: Document,
+  ): Promise<Pick<DocumentFile, "text" | "format">> {
+    return await this._app.fsal.readDocument(doc.filePath).catch((err: unknown) => {
       if (!hasErrnoCode(err, "ENOENT", "ENOTDIR")) {
         throw err;
       }
-      return doc.lastSavedContent;
+      return { text: doc.lastSavedContent, format: doc.format };
     });
   }
 

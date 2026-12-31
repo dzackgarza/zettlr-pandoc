@@ -197,6 +197,17 @@ export interface FileReadError {
   message: string;
 }
 
+/** An encoding that the application reads and writes (`fsal/util/file-format.ts`). */
+export type FileEncoding = "utf-8" | "utf-16le" | "utf-16be" | "iso-8859-1" | "windows-1252";
+
+/** What the bytes of a text file have besides its text. */
+export interface FileFormat {
+  encoding: FileEncoding;
+  /** Whether the file begins with a byte order mark. */
+  bom: boolean;
+  linefeed: "\n" | "\r" | "\r\n" | "\n\r";
+}
+
 /**
  * The FSAL Markdown file descriptor
  */
@@ -206,7 +217,6 @@ export interface MDFileDescriptor extends FSMetaInfo {
   type: "file";
   tags: string[];
   citekeys: string[]; // Any citation keys declared in the file
-  bom: string; // An optional BOM
   wordCount: number;
   charCount: number;
   /** First authored Markdown heading, regardless of heading depth. */
@@ -217,7 +227,6 @@ export interface MDFileDescriptor extends FSMetaInfo {
   /** The YAML `aliases`: further names a wikilink may use for this document. */
   aliases: string[];
   frontmatter: YamlMapping | null;
-  linefeed: string;
   /**
    * Present when the file is there and its text could not be read. The other
    * fields then describe a file without text.
@@ -231,8 +240,6 @@ export interface MDFileDescriptor extends FSMetaInfo {
 export interface CodeFileDescriptor extends FSMetaInfo {
   ext: string;
   type: "code";
-  bom: string; // An optional BOM
-  linefeed: string;
   /** Present when the file is there and its text could not be read. */
   readError?: FileReadError;
 }

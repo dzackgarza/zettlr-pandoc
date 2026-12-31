@@ -14,6 +14,7 @@
  * END HEADER
  */
 
+import { readDocumentFile } from "@providers/fsal/util/document-file";
 import type WorkspaceServiceProvider from "@providers/workspace-service";
 import { promises as fs } from "fs";
 import os from "os";
@@ -40,7 +41,7 @@ export async function exportInputs(sourceFiles: MinimalFile[]): Promise<ExportIn
   return await Promise.all(
     sourceFiles.map(async (file) => ({
       path: file.path,
-      markdown: await fs.readFile(file.textFile, "utf8"),
+      markdown: (await readDocumentFile(file.textFile)).text,
     })),
   );
 }

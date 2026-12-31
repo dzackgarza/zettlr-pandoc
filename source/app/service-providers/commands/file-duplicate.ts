@@ -93,9 +93,8 @@ export default class FileDuplicate extends ZettlrCommand {
       filename += file.ext; // Assume the original file's extension
     }
 
-    // Retrieve the file's content and create a new file with the same content
-    const contents = await this._app.fsal.loadAnySupportedFile(file.path);
-    await this._app.fsal.writeTextFile(path.join(dir.path, filename), contents);
+    // The copy has each byte of the file: its encoding and line ends too.
+    await this._app.fsal.copyFile(file.path, path.join(dir.path, filename));
 
     // And directly thereafter, open the file
     await this._app.documents.openFile(arg.windowId, arg.leafId, path.join(dir.path, filename));

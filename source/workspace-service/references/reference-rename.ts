@@ -17,13 +17,13 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import type { IssuedReferenceRenamePreview } from "@dts/common/reference-rename";
 import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import { previewReferenceRename } from "@dzack/pandoc-editor/references/compute-reference-edits";
 import { extractReferencesFromAST } from "@dzack/pandoc-editor/references/extract-references";
 import type { WorkspaceReferenceEdit } from "@dzack/pandoc-editor/references/types";
 import { editedText, previewOf } from "@dzack/pandoc-editor/references/workspace-edit-preview";
+import { readDocumentFile } from "@providers/fsal/util/document-file";
 import type { DocumentTexts } from "../language-server/document-texts";
 import type { ServiceConfig } from "../service-config";
 import type { ServiceRegistry } from "../service-registry";
@@ -99,15 +99,17 @@ export class ReferenceRename {
   }
 
   /**
-   * The text that the edit applies to: that of an open document, or each
-   * character of the file, whose line ends the edit keeps.
+   * The text that the edit applies to: that of an open document, or that
+   * of the file.
    */
   private async textOf(documentPath: string): Promise<string> {
     return (
       this.texts.openText(documentPath)?.text.toString() ??
-      (await readFile(documentPath, "utf-8").catch((cause: Error) => {
-        throw new Error(`Could not read ${documentPath}: ${cause.message}`, { cause });
-      }))
+      (
+        await readDocumentFile(documentPath).catch((cause: Error) => {
+          throw new Error(`Could not read ${documentPath}: ${cause.message}`, { cause });
+        })
+      ).text
     );
   }
 }

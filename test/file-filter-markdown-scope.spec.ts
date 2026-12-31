@@ -14,7 +14,6 @@ const markdown: MDFileDescriptor = {
   id: "",
   tags: [],
   citekeys: [],
-  bom: "",
   wordCount: 1,
   charCount: 1,
   firstHeading: "Theorem",
@@ -22,7 +21,6 @@ const markdown: MDFileDescriptor = {
   yamlTitle: undefined,
   aliases: [],
   frontmatter: null,
-  linefeed: "\n",
 };
 
 const latex: CodeFileDescriptor = {
@@ -34,8 +32,6 @@ const latex: CodeFileDescriptor = {
   modtime: 0,
   creationtime: 0,
   ext: ".tex",
-  bom: "",
-  linefeed: "\n",
 };
 
 const yaml: CodeFileDescriptor = {
@@ -47,8 +43,6 @@ const yaml: CodeFileDescriptor = {
   modtime: 0,
   creationtime: 0,
   ext: ".yaml",
-  bom: "",
-  linefeed: "\n",
 };
 
 describe("the file name search of the file manager", function () {

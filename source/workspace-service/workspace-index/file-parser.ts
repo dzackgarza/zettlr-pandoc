@@ -29,8 +29,6 @@ import type {
   ZettelkastenTag,
 } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { extractReferencesFromAST } from "@dzack/pandoc-editor/references/extract-references";
-import extractBOM from "@providers/fsal/util/extract-bom";
-import { extractLinefeed } from "@providers/fsal/util/extract-linefeed";
 import extractFileId from "./extract-file-id";
 import type { IndexedMarkdownFile } from "./indexed-file";
 
@@ -38,7 +36,7 @@ import type { IndexedMarkdownFile } from "./indexed-file";
  * The version of what the parser extracts. A change to what it extracts must
  * move it, so that cached descriptors of another version are parsed again.
  */
-const PARSER_VERSION = 10;
+const PARSER_VERSION = 11;
 
 /**
  * A parser of Markdown files with the settings that decide what it extracts.
@@ -67,8 +65,6 @@ export default function getMarkdownFileParser(
     file.parsedWith = identity;
     // First of all, determine all the things that have nothing to do with any
     // Markdown contents.
-    file.bom = extractBOM(content);
-    file.linefeed = extractLinefeed(content);
     file.id = extractFileId(file.name, content, idREPattern);
 
     const ast = markdownToAST(content, null, linkFormat);

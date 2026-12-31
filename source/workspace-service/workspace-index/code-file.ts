@@ -15,8 +15,6 @@
 import safeAssign from "@common/util/safe-assign";
 // Import the interfaces that we need
 import type { CodeFileDescriptor } from "@dts/common/fsal";
-import extractBOM from "@providers/fsal/util/extract-bom";
-import { extractLinefeed } from "@providers/fsal/util/extract-linefeed";
 import { getFilesystemMetadata } from "@providers/fsal/util/get-fs-metadata";
 import path from "path";
 import type DescriptorCache from "./descriptor-cache";
@@ -42,13 +40,6 @@ function cacheFile(origFile: CodeFileDescriptor, cacheAdapter: DescriptorCache):
   cacheAdapter.set(origFile.path, structuredClone(origFile));
 }
 
-function parseFileContents(file: CodeFileDescriptor, content: string): void {
-  // Determine linefeed to preserve on saving so that version control
-  // systems don't complain.
-  file.bom = extractBOM(content);
-  file.linefeed = extractLinefeed(content);
-}
-
 export async function parse(
   filePath: string,
   cache: DescriptorCache | null,
@@ -60,11 +51,9 @@ export async function parse(
     name: path.basename(filePath),
     ext: path.extname(filePath),
     size: 0,
-    bom: "", // Default: No BOM
     type: "code",
     modtime: 0, // Modification time
     creationtime: 0, // Creation time
-    linefeed: "\n",
   };
 
   // In any case, we need the most recent times.
@@ -103,7 +92,6 @@ export async function parse(
       cache?.del(file.path);
       return file;
     }
-    parseFileContents(file, content);
     if (cache !== null) {
       cacheFile(file, cache);
     }

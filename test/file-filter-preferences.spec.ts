@@ -26,7 +26,6 @@ const markdown = {
   id: "",
   tags: [],
   citekeys: [],
-  bom: "",
   wordCount: 1,
   charCount: 1,
   firstHeading: "Theorem",
@@ -34,7 +33,6 @@ const markdown = {
   yamlTitle: undefined,
   aliases: [],
   frontmatter: null,
-  linefeed: "\n",
 } satisfies MDFileDescriptor;
 
 const latex = {
@@ -46,8 +44,6 @@ const latex = {
   modtime: 0,
   creationtime: 0,
   ext: ".tex",
-  bom: "",
-  linefeed: "\n",
 } satisfies CodeFileDescriptor;
 
 const yaml = {
@@ -59,8 +55,6 @@ const yaml = {
   modtime: 0,
   creationtime: 0,
   ext: ".yaml",
-  bom: "",
-  linefeed: "\n",
 } satisfies CodeFileDescriptor;
 
 const pdf = {
