@@ -47,6 +47,7 @@ import {
   saveUpdatedBuffers,
   type WorkspaceEditAuthority,
 } from "../references/workspace-edit-transaction";
+import type WorkspaceServiceProvider from "../workspace-service";
 import { compilePathFilter } from "./util/search-globs";
 import {
   compileQuery,
@@ -221,13 +222,8 @@ export class SearchProvider implements ProviderContract {
 
   constructor(
     private readonly _logger: LogProvider,
-    private readonly _fsal: Pick<
-      FSAL,
-      | "readDirectoryRecursively"
-      | "isFile"
-      | "getDescriptorForAnySupportedFile"
-      | "loadAnySupportedFile"
-    >,
+    private readonly _fsal: Pick<FSAL, "isFile" | "describeFile" | "loadAnySupportedFile">,
+    private readonly _service: Pick<WorkspaceServiceProvider, "invoke">,
     private readonly _config: {
       get: () => { app: Pick<ConfigOptions["app"], "openWorkspaces" | "openFiles"> };
     },
@@ -286,18 +282,15 @@ export class SearchProvider implements ProviderContract {
       return { kind: "text", source: buffer, replaceable: true };
     }
     return await this._fsal
-      .getDescriptorForAnySupportedFile(absPath)
-      .then(async (descriptor): Promise<SearchSource> => {
-        if (descriptor.type === "other") {
+      .describeFile(absPath)
+      .then(async (file): Promise<SearchSource> => {
+        if (file.type === "other") {
           return { kind: "no-text" };
-        }
-        if (descriptor.readError !== undefined) {
-          return { kind: "not-searched", cause: descriptor.readError.message };
         }
         return {
           kind: "text",
           source: await this._fsal.loadAnySupportedFile(absPath),
-          replaceable: descriptor.type === "file",
+          replaceable: file.type === "file",
         };
       })
       .catch((error: unknown): SearchSource => {
@@ -462,7 +455,13 @@ export class SearchProvider implements ProviderContract {
     const { openWorkspaces, openFiles } = this._config.get().app;
     const roots = [...openWorkspaces];
     const listings = await Promise.all(
-      roots.map(async (root) => await this._fsal.readDirectoryRecursively(root)),
+      roots.map(
+        async (root) =>
+          await this._service.invoke("workspace-index", {
+            command: "list-directory",
+            payload: root,
+          }),
+      ),
     );
     if (!isCurrent()) {
       return undefined;
@@ -625,7 +624,7 @@ export class SearchProvider implements ProviderContract {
     const expectedSourceHashes: Record<string, string> = {};
     const documents: ProposedDocument[] = [];
     for (const target of targets) {
-      const descriptor = await this._fsal.getDescriptorForAnySupportedFile(target.documentPath);
+      const descriptor = await this._fsal.describeFile(target.documentPath);
       if (descriptor.type !== "file") {
         throw new Error(
           `[Search Provider] Replace addresses ${target.documentPath}, which is not a Markdown document`,

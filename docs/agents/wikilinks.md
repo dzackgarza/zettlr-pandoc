@@ -9,7 +9,7 @@
   with a match decides; two matches in it are ambiguous, never a first match.
   The written form (`canonical`) is the shortest suffix that names the file alone.
 - **Owner:** `LinkProvider` (`service-providers/links`) rebuilds the index once
-  for each batch of FSAL events that holds a Markdown file or a removal, and
+  for each batch of index events that holds a Markdown file or a removal, and
   broadcasts `links` only when the links or the index entries changed. The root
   of a file is the innermost open workspace that contains it.
   Every consumer resolves through it: force-open (with `#heading` → `jump-to-line`),
@@ -31,11 +31,12 @@
   AST, read with the setting `zkn.linkFormat`: in `[[a|b]]` the target is `a`
   for `link|title` and `b` for `title|link`, and `[[x]]` in code is no link.
   Each reader parses with that format (`markdownToAST(text, null, linkFormat)`)
-  or uses the tree of the editor, which has it: the FSAL file parser, the
+  or uses the tree of the editor, which has it: the file parser of the index, the
   editor chips, the lint context (`WikilinkReading`: the index and the
   format), the export map and the rewrite after a move. No reader finds
-  wikilinks with a regular expression. A change of the setting needs a
-  restart: the FSAL reads the links of each file at the start. Proof:
+  wikilinks with a regular expression. A change of the setting
+  reads the links of each file again: the index of the workspaces starts
+  again. Proof:
   `test/wikilink-reading.spec.ts`, `e2e/wikilinks-title-first.spec.ts`.
 - **Editor chips:** the renderer bundle has no `path`, so the editor cannot run
   `WikilinkIndex`. `MainEditor.vue` sends the document's targets to the IPC
@@ -48,7 +49,7 @@
   `link/ambiguous-wikilink` and `link/relative-wikilink` live in pandoc-flowmark.
   The lint cache key includes those resolutions, so a rename elsewhere refreshes
   the diagnostics of the documents it affects.
-- **YAML `aliases`** is parsed by `fsal/util/file-parser.ts`. A change to what the
+- **YAML `aliases`** is parsed by `workspace-index/file-parser.ts`. A change to what the
   parser extracts must bump `PARSER_VERSION` in that file. A descriptor keeps
   the identity of its parser (`parsedWith`: the version, `zkn.idRE` and
   `zkn.linkFormat`); a cached descriptor of another parser is parsed again.

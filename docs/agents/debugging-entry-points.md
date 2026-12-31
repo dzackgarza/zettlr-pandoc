@@ -92,7 +92,7 @@
   carries the pass that queued it. Each result is one row of the
   `lint_result` table of `userData/derived-state.sqlite`
   (`document-lint/lint-result-store.ts`), read when it is asked for and
-  written when it is made. FSAL events and a Flowmark update queue
+  written when it is made. Events of the index and a Flowmark update queue
   every workspace document without a current result for a background worker
   pool. `/v1/lint` with `scope=workspace` or `all` reads only the cache: each
   result carries `current` and `lintedAt`, and a document never linted is
@@ -109,8 +109,7 @@
   machine `fix` uses `apply-lint-fix`, which checks the cached finding and
   applies its edit through the guarded Fix All transaction.
 - **Background work is visible:** a Flowmark format, the background lint
-  queue, the startup Flowmark update and the index of the workspaces after a
-  change of the open paths each register a long-running task
+  queue, the startup Flowmark update and each index of the workspaces each register a long-running task
   (`LongRunningTaskProvider`). The status bar names the newest running task
   with its elapsed time; its indicator opens the task list. The status bar
   has the indicator only while the list holds a task, and a window has a

@@ -15,7 +15,7 @@
   (`rootPathsOnDisk` at start, `addPath`, `root-open`), a document that opens
   (`DocumentManager.openFile`), a tab of the stored state (boot) and a
   document of the Agent API are named with each symbolic link resolved
-  (`canonicalPath`, `app/util/real-path.ts`). The FSAL lists no symbolic
+  (`canonicalPath`, `app/util/real-path.ts`). The index lists no symbolic
   link, so its paths are real too. A file that two names reach is one
   document with one stored state: an annotation or a review made under one name
   is there under the other (#57). Code that takes a path from outside (a

@@ -34,8 +34,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type FSAL from "source/app/service-providers/fsal";
-import { bootFsal } from "./fsal-seam";
+import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 
 const BEFORE = "A lattice is a free abelian group of finite rank with a bilinear form.\n";
 const AFTER = "The discriminant group of an even lattice has a quadratic form.\n";
@@ -47,14 +46,14 @@ const LONG_AFTER = AFTER.repeat(60_000);
 describe("FSAL text file write", function () {
   let root: string;
   let document: string;
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
 
   before(async function () {
     root = await mkdtemp(path.join(tmpdir(), "zettlr-fsal-write-"));
     // The files of the cases are beside the workspace, so the watcher of the
     // FSAL reads none of them.
     await mkdir(path.join(root, "workspace"));
-    fsal = await bootFsal(path.join(root, "workspace"));
+    booted = await bootFsal(path.join(root, "workspace"));
   });
 
   beforeEach(async function () {
@@ -63,7 +62,7 @@ describe("FSAL text file write", function () {
   });
 
   after(async function () {
-    await fsal.shutdown();
+    await booted.shutdown();
     await rm(root, { recursive: true, force: true });
   });
 
@@ -75,7 +74,7 @@ describe("FSAL text file write", function () {
     for (let round = 0; round < 5; round++) {
       for (const text of [LONG_AFTER, LONG_BEFORE]) {
         let writing = true;
-        const write = fsal.writeTextFile(document, text).finally(() => {
+        const write = booted.fsal.writeTextFile(document, text).finally(() => {
           writing = false;
         });
         while (writing) {
@@ -102,7 +101,7 @@ describe("FSAL text file write", function () {
   it("keeps the mode of the file", async function () {
     await chmod(document, 0o640);
 
-    await fsal.writeTextFile(document, AFTER);
+    await booted.fsal.writeTextFile(document, AFTER);
 
     assert.equal((await stat(document)).mode & 0o777, 0o640);
     assert.equal(await readFile(document, "utf8"), AFTER);
@@ -112,7 +111,7 @@ describe("FSAL text file write", function () {
     const linked = path.join(path.dirname(document), "linked.md");
     await symlink(document, linked);
 
-    await fsal.writeTextFile(linked, AFTER);
+    await booted.fsal.writeTextFile(linked, AFTER);
 
     assert.ok((await lstat(linked)).isSymbolicLink(), "the link is a link after the write");
     assert.equal(await readFile(document, "utf8"), AFTER);
@@ -122,7 +121,7 @@ describe("FSAL text file write", function () {
     const secondName = path.join(path.dirname(document), "second-name.md");
     await link(document, secondName);
 
-    await fsal.writeTextFile(document, AFTER);
+    await booted.fsal.writeTextFile(document, AFTER);
 
     assert.deepEqual(
       [await readFile(document, "utf8"), await readFile(secondName, "utf8")],
@@ -134,7 +133,7 @@ describe("FSAL text file write", function () {
   it("refuses a file that the author may not write, in a directory that the author may write", async function () {
     await chmod(document, 0o400);
 
-    await assert.rejects(fsal.writeTextFile(document, AFTER), { code: "EACCES" });
+    await assert.rejects(booted.fsal.writeTextFile(document, AFTER), { code: "EACCES" });
 
     assert.equal(await readFile(document, "utf8"), BEFORE, "the file keeps its text");
     assert.equal((await stat(document)).mode & 0o777, 0o400, "the file keeps its mode");
@@ -144,7 +143,7 @@ describe("FSAL text file write", function () {
     const directory = path.dirname(document);
     await chmod(directory, 0o500);
 
-    await fsal.writeTextFile(document, AFTER).finally(async () => {
+    await booted.fsal.writeTextFile(document, AFTER).finally(async () => {
       await chmod(directory, 0o700);
     });
 
@@ -155,7 +154,7 @@ describe("FSAL text file write", function () {
     const created = path.join(path.dirname(document), "notes", "new.md");
     await mkdir(path.dirname(created));
 
-    await fsal.writeTextFile(created, AFTER);
+    await booted.fsal.writeTextFile(created, AFTER);
 
     assert.equal(await readFile(created, "utf8"), AFTER);
   });

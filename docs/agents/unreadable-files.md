@@ -4,11 +4,11 @@
   refuses to read (`EACCES`, `EIO`) is listed. Its Markdown or code
   descriptor carries `readError` (the code and the message of the error);
   the other fields describe a file without text. The parsers read through
-  `readFileText` (`fsal/util/read-file-text.ts`). A path that is gone still
+  `readFileText` (`workspace-index/read-file-text.ts`). A path that is gone still
   rejects. One such file does not stop the index of its workspace or the
   start of the app.
 - **The descriptor is not cached.** Each request for it reads the file
-  again. The FSAL logs the cause one time, and publishes `change` for the
+  again. The index logs the cause one time, and publishes `change` for the
   file when its read state changes: the watcher does not report a change of
   permissions.
 - **The file manager shows the cause.** A row of such a file has the warning
@@ -42,7 +42,7 @@
   says that those files keep their text. An error that is no filesystem
   error ends the search with the failure `stopped`, which names the file.
 - **A walk names the folders that it could not read.**
-  `FSAL.readDirectoryRecursively` gives a `DirectoryListing`: the paths,
+  The command `list-directory` of the index gives a `DirectoryListing`: the paths,
   and in `notListed` each folder whose content the filesystem refused, with
   the cause. A refused folder is in `paths` too. The walk of a missing
   workspace ([§24](missing-workspace.md)) gives its root and its causes, and no other path. The
@@ -72,7 +72,7 @@
   refused change the sort controls and the Project switch show what the
   folder has (`PopoverDirProps.vue`). The controls send a command only for a
   choice of the author: the open of the properties writes nothing.
-- **A change of a manifest is a change of its folder.** The FSAL keeps the
+- **A change of a manifest is a change of its folder.** The index keeps the
   manifest location of each bound folder and publishes `change` for the
   folder when its manifest is added, changed or removed.
 - **Proof:** `test/fsal-unreadable-file.spec.ts`,

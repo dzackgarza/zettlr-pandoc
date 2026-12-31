@@ -24,7 +24,6 @@ import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/re
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import assert from "assert";
 import { BrowserWindow } from "electron";
-import EventEmitter from "events";
 import { readFileSync } from "fs";
 import path from "path";
 import ConfigProvider from "source/app/service-providers/config";
@@ -34,6 +33,7 @@ import type { MDFileDescriptor, OtherFileDescriptor } from "source/types/common/
 import { sentMessagesFor, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
+import { type WorkspaceServiceDouble, workspaceServiceDouble } from "./workspace-service-double";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const THEOREMS_PATH = path.join(FIXTURE_ROOT, "ProjectA", "Theorems.md");
@@ -133,19 +133,19 @@ function applyAuthorityEdits(
 }
 
 describe("References provider behavior", function () {
-  let fsalSeam: EventEmitter;
+  let indexSeam: WorkspaceServiceDouble;
   let authorityBuffers: Map<string, string>;
   let scheduler: ReturnType<typeof makeScheduler>;
   let provider: ReferenceProvider;
   let window: BrowserWindow;
 
   beforeEach(async function () {
-    fsalSeam = new EventEmitter();
+    indexSeam = workspaceServiceDouble();
     authorityBuffers = new Map<string, string>();
     scheduler = makeScheduler();
     provider = new ReferenceProvider(
       new LogProvider(),
-      fsalSeam,
+      indexSeam,
       {
         readMarkdownBufferContent: (filePath: string) => authorityBuffers.get(filePath),
         applyWorkspaceTextEdits: async (edits: WorkspaceTextEdit[]) => {
@@ -159,7 +159,7 @@ describe("References provider behavior", function () {
       { schedule: scheduler.schedule },
     );
     await provider.boot();
-    fsalSeam.emit("fsal-events", [
+    indexSeam.emit("fsal-events", [
       { event: "change", descriptor: makeDescriptor(THEOREMS_PATH) },
       { event: "change", descriptor: makeDescriptor(OTHER_PAPER_PATH) },
     ]);
@@ -181,7 +181,7 @@ describe("References provider behavior", function () {
   }
 
   it("applies FSAL change-event snapshots so get-snapshot serves the workspace definitions", async function () {
-    fsalSeam.emit("fsal-events", [
+    indexSeam.emit("fsal-events", [
       { event: "change", descriptor: makeDescriptor(THEOREMS_PATH) },
       { event: "change", descriptor: makeDescriptor(OTHER_PAPER_PATH) },
     ]);
@@ -325,7 +325,7 @@ describe("References provider behavior", function () {
   });
 
   it("removes unlinked documents from the merged state on FSAL unlink events", async function () {
-    fsalSeam.emit("fsal-events", [{ event: "unlink", path: THEOREMS_PATH }]);
+    indexSeam.emit("fsal-events", [{ event: "unlink", path: THEOREMS_PATH }]);
 
     const state = await getSnapshotOverIpc();
     assert.strictEqual(state.snapshots.length, 1);
@@ -358,7 +358,7 @@ describe("References provider behavior", function () {
       creationtime: 0,
     };
 
-    fsalSeam.emit("fsal-events", [
+    indexSeam.emit("fsal-events", [
       { event: "change", descriptor: theorems },
       { event: "add", descriptor: standalone },
       { event: "add", descriptor: figure },
@@ -372,7 +372,7 @@ describe("References provider behavior", function () {
     );
 
     // A save with the same text, and a file that is not Markdown.
-    fsalSeam.emit("fsal-events", [
+    indexSeam.emit("fsal-events", [
       { event: "change", descriptor: theorems },
       { event: "change", descriptor: standalone },
       { event: "change", descriptor: figure },
@@ -437,7 +437,7 @@ describe("References provider settings (#57)", function () {
     const scheduler = makeScheduler();
     const provider = new ReferenceProvider(
       log,
-      new EventEmitter(),
+      workspaceServiceDouble(),
       {
         readMarkdownBufferContent: () => "",
         applyWorkspaceTextEdits: async () => [],

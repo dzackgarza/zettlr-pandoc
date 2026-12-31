@@ -36,6 +36,7 @@ import {
 } from "./support/electron-app";
 import { findProjectPropertiesPage } from "./support/project-properties";
 import { saveDocument } from "./support/save-document";
+import { waitForProjectState } from "./support/workspace-service";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-project-settings-refusal-e2e-latest");
 const NOTE = "# Lattices\n\nThe genus of a lattice: see @def\n";
@@ -230,22 +231,7 @@ describe("a refused change of Project settings", function () {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
     const properties = requireInitialized(propertiesPage, "The properties window must be open");
     await rm(settingsFile);
-    await editorPage.waitForFunction(
-      async (directoryPath) => {
-        const descriptor = await window.ipc.invoke("fsal", {
-          command: "get-descriptor",
-          payload: directoryPath,
-        });
-        return (
-          descriptor !== undefined &&
-          !Array.isArray(descriptor) &&
-          descriptor.type === "directory" &&
-          descriptor.settings.project === null
-        );
-      },
-      workspace,
-      { timeout: 30_000 },
-    );
+    await waitForProjectState(editorPage, workspace, false);
 
     await properties.getByLabel("Project Title").fill("A title of no Project");
 

@@ -36,6 +36,7 @@ import type {
   WorkspaceFilesResponse,
 } from "@dts/common/agent-api";
 import { DocumentType } from "@dts/common/documents";
+import type { DirectoryListing } from "@dts/common/fsal";
 import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -52,7 +53,6 @@ import {
   reviewReferenceText,
   reviewStatus,
 } from "@providers/documents/review-diff-store";
-import type { DirectoryListing } from "@providers/fsal/util/read-directory";
 import type LogProvider from "@providers/log";
 import fs from "fs";
 import path from "path";

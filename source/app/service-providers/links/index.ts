@@ -38,8 +38,8 @@ import type { MDFileDescriptor } from "source/types/common/fsal";
 import _ from "underscore";
 import type ConfigProvider from "../config";
 import type FSAL from "../fsal";
-import type { FSALEventPayload } from "../fsal";
 import ProviderContract from "../provider-contract";
+import type WorkspaceServiceProvider from "../workspace-service";
 import type { WikilinkEdge } from "./ipc-contract";
 
 /**
@@ -73,7 +73,8 @@ export default class LinkProvider extends ProviderContract {
   constructor(
     private readonly _logger: LogProvider,
     private readonly _config: ConfigProvider,
-    private readonly _fsal: FSAL,
+    private readonly _fsal: Pick<FSAL, "readTextFile">,
+    private readonly _service: Pick<WorkspaceServiceProvider, "invoke" | "on">,
   ) {
     super();
 
@@ -97,7 +98,7 @@ export default class LinkProvider extends ProviderContract {
 
   public async boot(): Promise<void> {
     // Listen to state changes within the Workspaces Provider
-    this._fsal.on("fsal-events", (events: FSALEventPayload[]) => {
+    this._service.on("fsal-events", (events) => {
       // Only a Markdown file has links, and only a removal has no descriptor
       // that says what it was.
       const affectsLinks = events.some(
@@ -106,22 +107,30 @@ export default class LinkProvider extends ProviderContract {
       if (!affectsLinks) {
         return;
       }
-      this.reindex()
-        .then((changed) => {
-          if (changed) {
-            broadcastIpcMessage("links");
-          }
-        })
-        .catch((err) =>
-          this._logger.error(
-            `[LinkProvider] Could not update the link database: ${err.message}`,
-            err,
-          ),
-        );
+      this.update();
+    });
+    this._service.on("workspace-indexed", () => {
+      this.update();
     });
 
-    // Pull in the initial update
-    await this.reindex();
+    // Pull in the initial update, which waits for the index.
+    this.update();
+  }
+
+  /** Reindexes the links, and tells the windows when they changed. */
+  private update(): void {
+    this.reindex()
+      .then((changed) => {
+        if (changed) {
+          broadcastIpcMessage("links");
+        }
+      })
+      .catch((err) =>
+        this._logger.error(
+          `[LinkProvider] Could not update the link database: ${err.message}`,
+          err,
+        ),
+      );
   }
 
   /**
@@ -130,9 +139,9 @@ export default class LinkProvider extends ProviderContract {
    * @return  {Promise<boolean>}  True when the links or the index changed
    */
   public async reindex(): Promise<boolean> {
-    const descriptors = (await this._fsal.getAllLoadedDescriptors()).filter(
-      (descriptor): descriptor is MDFileDescriptor => descriptor.type === "file",
-    );
+    const descriptors = (
+      await this._service.invoke("workspace-index", { command: "get-all-descriptors" })
+    ).filter((descriptor): descriptor is MDFileDescriptor => descriptor.type === "file");
 
     // A file belongs to the innermost open workspace that contains it; a file
     // opened on its own is its own workspace.

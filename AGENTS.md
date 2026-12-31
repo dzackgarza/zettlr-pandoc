@@ -196,7 +196,8 @@ Desktop entry → wrapper → splash → boot script:
   `innermostRoot` ([§11](docs/agents/path-containment.md)).
 - A path that enters the application from outside is resolved to its real
   path before it keys a document ([§11](docs/agents/path-containment.md)).
-- A new consumer of workspace files lists through the FSAL; it does not walk
+- A new consumer of workspace files lists through the workspace index
+  ([§31](docs/agents/workspace-service.md)); it does not walk
   the disk or filter on its own ([§10](docs/agents/file-filters.md)).
 - A write of a text file of the author goes through `writeTextFile` or
   `createTextFile`, not `fs.writeFile` or `write-file-atomic`

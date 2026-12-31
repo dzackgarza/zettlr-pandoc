@@ -9,7 +9,7 @@
   document goes through them; it must not assign a new id to the new path.
 - **An id lasts while the app can name its path.** A listing of the Agent
   API gives an id to each file of a workspace (`ensureDocumentId`). The id
-  goes when the FSAL reports the removal of a file that no loaded document
+  goes when the index reports the removal of a file that no loaded document
   and no tab holds, when the last holder of a removed file closes
   (`syncWatchedFilePaths`), and when its workspace closes
   (`closeDocumentsInside`). The maps of ids follow the files that exist.
@@ -261,7 +261,7 @@
   the Annotations view names it.
 - **A save whose file cannot be read again is refused.** The reason is
   `saved-not-refreshed`: the text is on disk, the document keeps the
-  descriptor of its last read, and the message names the cause.
+  modification time of its last read, and the message names the cause.
 - **A message has a list of actions.** `showToast` takes each action of a
   message (`ToastAction`), and the notification center shows the same list.
   A save that is refused because the file changed on disk under a review

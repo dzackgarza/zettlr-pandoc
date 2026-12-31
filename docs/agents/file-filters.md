@@ -26,11 +26,14 @@
   a workspace root. The pure module is `source/common/util/ignore-rules.ts`
   (`createIgnoreFilter`, `ruleForName`, `ruleForPath`, `setPathIgnored`,
   `movePathRules`, `removePathRules`).
-- **One filter, in the FSAL:** `fsal/util/read-directory.ts` leaves hidden
-  children out of every listing, and `FSAL.isListed` drops every watcher
+- **One filter, in the index:** `WorkspaceIndex`
+  (`source/workspace-service/workspace-index`, [§31](workspace-service.md)) holds it.
+  `read-directory.ts` leaves hidden children out of every listing, and
+  `isListed` drops every watcher
   event of a hidden path. The file manager, the launcher, search, the link
   index and backlinks, the lint queue and the Agent API therefore never see a
-  hidden path. A new consumer lists through the FSAL; it must not walk the
+  hidden path. A new consumer lists through the index (`list-directory`,
+  `read-directory`); it must not walk the
   disk or filter on its own.
 - **A `change` names a file or a folder.** The watchdog reports a change of
   `.ztr-directory` as a `change` of its folder, so a new sort, display or
@@ -44,12 +47,12 @@
   old and the new filter over each workspace (`visibilityChanges`) and
   publishes `unlink`/`unlinkDir` for each path that the rules now hide and
   `add`/`addDir` for each path that they now show. Consumers need no rule
-  logic. The FSAL reads the rules again when the configuration changes or
+  logic. The index reads the rules again when the configuration changes or
   when the watcher reports a change of a `.zettlrignore`. An in-app rename or
   delete rewrites the path rules of that path.
-- **IPC:** `fsal` commands `get-ignore-rules`, `set-workspace-ignore-rules`
+- **Messages:** the `workspace-index` commands `get-ignore-rules`, `set-workspace-ignore-rules`
   (`{ root, text }`) and `set-path-ignored` (`{ path, isDirectory, ignored }`);
-  the broadcast `fsal-ignore-rules` carries the current `IgnoreRuleSources`.
+  the event `fsal-ignore-rules` of the service carries the current `IgnoreRuleSources`.
 - **One editor:** `win-main/IgnoreRulesDialog.vue` (the File filters window)
   holds every setting that decides what the app lists: Turn the filters off
   (`fileManager.showIgnored`), the file types (`fileManager.filters.include`,
@@ -67,7 +70,7 @@
   are actions on the same state: hide or show a path or a name
   (`file-manager/util/ignore-menu.ts`) and the project file filter of a
   project folder.
-- **One evaluator.** The FSAL applies the rules, the file types and the
+- **One evaluator.** The index applies the rules, the file types and the
   built-in names to every consumer. The project file filter is the only
   other filter: a view of one project folder in the window
   (`explorer-ordering.ts`). `useIgnoreRulesStore` holds the filter sources
@@ -83,8 +86,8 @@
   each other chapter with its cause. Proof: `test/project-export.spec.ts`.
 - **Cost of a rule change:** one scan of each open workspace before and
   after, on asynchronous `readdir` calls. On 21,226 files in 2,312 folders a
-  rule change takes about 300 ms of main-process JavaScript in short steps,
-  and the window has no long task except one of under 90 ms for 2000
+  rule change takes about 300 ms of JavaScript in short steps, in the
+  workspace service, and the window has no long task except one of under 90 ms for 2000
   removed rows (#148).
 - **`fileManager.showIgnored`** turns the filters off for every consumer,
   not only for the file manager: hidden types and dot paths are listed too.

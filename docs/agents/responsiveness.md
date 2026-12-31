@@ -149,14 +149,15 @@ of an isolated instance are in the first comment of #132.
   refuses the value; the window then shows the old value again. A renderer of
   Markdown asks for its citations first and converts then (`md2html`,
   `citationsOf` in `source/common/util/rendered-citations.ts`).
-- **FSAL events are batches.** FSAL publishes `fsal-events`: the events of
-  50 ms in one array, to the main-process listeners and to the windows. A
+- **The events of the index are batches.** The index publishes
+  `fsal-events`: the events of 50 ms in one array, to the main process and to
+  each window over its own port ([§31](workspace-service.md)). A
   consumer does its work once for each batch and broadcasts only a changed
   value.
 - **A file that the watcher reported as changed is read again.** chokidar
   reports one `change` of a path in 50 ms and drops the others
   (`FSWatcher._emit`), so a second write of a file in that time has no event
-  of its own. The FSAL reads the modification time of each changed file
+  of its own. The index reads the modification time of each changed file
   100 ms after the change (`recheckAfterChangeWindow`) and handles a file
   that has another modification time as a new change. A failed workspace
   edit writes a file and writes its old text back at once. Proof:

@@ -28,10 +28,9 @@ import AssetsProvider, {
 } from "source/app/service-providers/assets";
 import makeImport from "source/app/service-providers/commands/importer";
 import ConfigProvider from "source/app/service-providers/config";
-import type FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import type { DirDescriptor } from "source/types/common/fsal";
-import { bootFsal } from "./fsal-seam";
+import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
 
@@ -60,7 +59,7 @@ const PROFILES = ["HTML to Markdown.yaml", "Microsoft Word to Markdown.yaml"];
 describe("File import", function () {
   let root: string;
   let sources: string;
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
   let assets: AssetsProvider;
   let target: DirDescriptor;
 
@@ -97,7 +96,7 @@ describe("File import", function () {
       BUNDLED_EXPORT_MATHJAX,
       BUNDLED_EXPORT_REVEALJS,
     );
-    fsal = await bootFsal(root);
+    booted = await bootFsal(root);
   });
 
   beforeEach(async function () {
@@ -107,11 +106,11 @@ describe("File import", function () {
     for (const entry of await readdir(sources)) {
       await rm(path.join(sources, entry), { recursive: true });
     }
-    target = await fsal.getAnyDirectoryDescriptor(root);
+    target = await booted.fsal.getAnyDirectoryDescriptor(root);
   });
 
   after(async function () {
-    await fsal.shutdown();
+    await booted.shutdown();
     await assets.shutdown();
     await rm(root, { recursive: true });
     await rm(sources, { recursive: true });

@@ -65,16 +65,13 @@ import AgentHTTPProvider, {
 import CiteprocProvider from "source/app/service-providers/citeproc";
 import DocumentLintProvider from "source/app/service-providers/document-lint";
 import DocumentManager from "source/app/service-providers/documents";
-import type FSAL from "source/app/service-providers/fsal";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
-import {
-  type DirectoryListing,
-  readDirectoryRecursivelyFromDisk,
-} from "source/app/service-providers/fsal/util/read-directory";
+import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
 import LogProvider from "source/app/service-providers/log";
 import { SearchProvider } from "source/app/service-providers/search";
 import { createIgnoreFilter, EVERY_FILE_TYPE } from "source/common/util/ignore-rules";
+import type { DirectoryListing } from "source/types/common/fsal";
+import { readDirectoryRecursivelyFromDisk } from "source/workspace-service/workspace-index/read-directory";
 import { parse as parseYaml } from "yaml";
 import { AGENT_API_ENVIRONMENT, readAgentApiPort } from "../e2e/support/electron-app";
 import {
@@ -87,7 +84,7 @@ import {
 } from "./agent-api-contract";
 import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
 import { allowWrites, refuseWrites } from "./database-lock";
-import { bootFsal } from "./fsal-seam";
+import { type BootedWorkspace, bootFsal, fileOperations } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
 import { authorTikzFigures } from "./lint-tikz-figures";
 import { invokeMain } from "./main-ipc";
@@ -96,7 +93,7 @@ import {
   STATE_DATABASE,
   writeUnreadableStateFile,
 } from "./stored-collaboration-state";
-import { silentWorkspaceService } from "./workspace-service-double";
+import { workspaceServiceDouble } from "./workspace-service-double";
 
 /** The token that each provider of this spec is started with. */
 const API_TOKEN = randomUUID();
@@ -239,23 +236,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   let agentHost: AgentApiHost;
   /** The walk of the workspace routes: the disk walker, or the real FSAL that a case boots. */
   let walk: (directoryPath: string) => Promise<DirectoryListing> = walkWorkspace;
-  let fsal: FSAL | undefined;
-
-  function descriptorFor(filePath: string): CodeFileDescriptor {
-    const stat = statSync(filePath);
-    return {
-      path: filePath,
-      dir: path.dirname(filePath),
-      name: path.basename(filePath),
-      ext: path.extname(filePath),
-      type: "code",
-      size: stat.size,
-      modtime: stat.mtimeMs,
-      creationtime: stat.birthtimeMs,
-      bom: "",
-      linefeed: "\n",
-    };
-  }
+  let indexed: BootedWorkspace | undefined;
 
   function normalizedRead(filePath: string): string {
     return readFileSync(filePath, "utf8")
@@ -307,20 +288,15 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       },
       fsal: {
         getWatchdog: () => watcherSeam,
-        // This spec drives no FSAL event: the provider subscribes and hears nothing.
-        on: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
-        off: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
         testAccess: async () => true,
-        getDescriptorForAnySupportedFile: async (filePath: string) => descriptorFor(filePath),
+        readDocument: readDocumentFile,
         loadAnySupportedFile: async (filePath: string) => normalizedRead(filePath),
         writeTextFile: async (filePath: string, content: string) => {
           writeFileSync(filePath, content, "utf8");
         },
-        getDescriptorFor: async (filePath: string) => descriptorFor(filePath),
         // The folders of the documents, as the FSAL reads them from disk.
         getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),
         getFilesystemMetadata: async (_filePath: string) => ({ modtime: 0 }),
-        readDirectoryRecursively: async (directoryPath: string) => await walk(directoryPath),
       },
       citeproc: {
         synchronizeDatabases: async (_libraries: string[]) => {},
@@ -329,7 +305,9 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         add: (_path: string) => {},
         markEdited: (_path: string) => {},
       },
-      workspaceService: silentWorkspaceService,
+      workspaceService: workspaceServiceDouble({
+        "list-directory": async ({ payload }) => await walk(payload),
+      }),
       windows: {
         askSaveChanges: async (_detail?: string) => ({
           response: saveDialogResponse,
@@ -369,12 +347,8 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   function createSearch(): SearchProvider {
     return new SearchProvider(
       new LogProvider(),
-      {
-        readDirectoryRecursively: async (directoryPath: string) => await walk(directoryPath),
-        isFile: async (filePath: string) => statSync(filePath).isFile(),
-        getDescriptorForAnySupportedFile: async (filePath: string) => descriptorFor(filePath),
-        loadAnySupportedFile: async (filePath: string) => normalizedRead(filePath),
-      },
+      fileOperations(),
+      workspaceServiceDouble({ "list-directory": async ({ payload }) => await walk(payload) }),
       { get: () => ({ app: { openWorkspaces, openFiles: [] } }) },
       provider,
       userData,
@@ -648,8 +622,8 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     }
     peerServers = [];
     saveDialogResponse = 2;
-    await fsal?.shutdown();
-    fsal = undefined;
+    await indexed?.shutdown();
+    indexed = undefined;
     walk = walkWorkspace;
     await httpProvider.shutdown();
     await documentLint.shutdown();
@@ -1468,8 +1442,8 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
     }>
   > {
     const booted = await bootFsal(root);
-    fsal = booted;
-    walk = async (directoryPath: string) => await booted.readDirectoryRecursively(directoryPath);
+    indexed = booted;
+    walk = async (directoryPath: string) => await booted.list(directoryPath);
     openWorkspaces = [root];
     const listings = [];
     for (const include of ["files", "documents"] as const) {

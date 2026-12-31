@@ -64,6 +64,7 @@ import {
 } from "source/common/modules/markdown-editor/autocomplete/citations";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { dismissAllNotifications, notificationEntries } from "source/common/util/show-toast";
+import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
 
 /** A representative bibliography database, as MainEditor.vue would push it. */
 const CITATION_DB = [
@@ -128,7 +129,10 @@ describe("Project-status completion gating (issue #1 Phase 7)", function () {
   }
   const recordedInvokes: RecordedInvoke[] = [];
   const windowWithIpc = window as Omit<typeof window, "ipc"> & {
-    ipc?: { invoke: (channel: string, message: RecordedInvoke["message"]) => Promise<unknown> };
+    ipc?: {
+      invoke: (channel: string, message: RecordedInvoke["message"]) => Promise<unknown>;
+      send: (channel: string, nonce?: unknown) => void;
+    };
   };
   let previousIpc: typeof windowWithIpc.ipc;
   /** The rejection of the main process for `update-project-properties`. */
@@ -141,27 +145,29 @@ describe("Project-status completion gating (issue #1 Phase 7)", function () {
     // ProjectA settings shape so the append continuation runs against the
     // exact dir-settings surface production consumes.
     previousIpc = windowWithIpc.ipc;
+    documentCollaborationIpcDouble.setServiceResponder(async (channel, message) => {
+      recordedInvokes.push({ channel, message });
+      return {
+        // The production surface answers with a DirDescriptor; the append
+        // continuation narrows on the type tag before reading settings.
+        type: "directory",
+        path: PROJECT_A,
+        settings: {
+          project: {
+            title: "Project A",
+            profiles: [],
+            filters: [],
+            cslStyle: "",
+            templates: { tex: "", html: "" },
+            files: ["Theorems.md", "Halphen_Surfaces.md"],
+          },
+        },
+      };
+    });
     windowWithIpc.ipc = {
+      send: documentCollaborationIpcDouble.send,
       invoke: async (channel, message) => {
         recordedInvokes.push({ channel, message });
-        if (channel === "fsal" && message.command === "get-descriptor") {
-          return {
-            // The production surface answers with a DirDescriptor; the append
-            // continuation narrows on the type tag before reading settings.
-            type: "directory",
-            path: PROJECT_A,
-            settings: {
-              project: {
-                title: "Project A",
-                profiles: [],
-                filters: [],
-                cslStyle: "",
-                templates: { tex: "", html: "" },
-                files: ["Theorems.md", "Halphen_Surfaces.md"],
-              },
-            },
-          };
-        }
         if (message.command === "update-project-properties" && updateRefusal !== undefined) {
           throw updateRefusal;
         }
@@ -172,6 +178,7 @@ describe("Project-status completion gating (issue #1 Phase 7)", function () {
 
   after(function () {
     windowWithIpc.ipc = previousIpc;
+    documentCollaborationIpcDouble.reset();
   });
 
   beforeEach(function () {
@@ -310,7 +317,7 @@ describe("Project-status completion gating (issue #1 Phase 7)", function () {
       assert.deepStrictEqual(
         recordedInvokes.map((entry) => [entry.channel, entry.message.command]),
         [
-          ["fsal", "get-descriptor"],
+          ["workspace-index", "get-descriptor"],
           ["application", "update-project-properties"],
         ],
       );
@@ -342,7 +349,7 @@ describe("Project-status completion gating (issue #1 Phase 7)", function () {
     assert.deepStrictEqual(
       recordedInvokes.map((entry) => [entry.channel, entry.message.command]),
       [
-        ["fsal", "get-descriptor"],
+        ["workspace-index", "get-descriptor"],
         ["application", "update-project-properties"],
         ["log-provider", "record-error"],
       ],

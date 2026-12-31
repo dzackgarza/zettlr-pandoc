@@ -24,13 +24,12 @@ import { strict as assert } from "assert";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import type FSAL from "source/app/service-providers/fsal";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import {
   documentCrossReferenceSystem,
   documentLintAuthority,
 } from "source/app/util/document-bibliographies";
-import { bootFsal, untilWatching } from "./fsal-seam";
+import type { FSALEventPayload } from "source/types/common/fsal";
+import { type BootedWorkspace, bootFsal, untilWatching } from "./fsal-seam";
 
 const MANIFEST = `project:
   type: book
@@ -44,7 +43,7 @@ book:
 describe("The Project facts of a document whose file was removed", function () {
   let root: string;
   let chapter: string;
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
 
   before(async function () {
     root = await mkdtemp(path.join(tmpdir(), "zettlr-cross-references-"));
@@ -52,11 +51,11 @@ describe("The Project facts of a document whose file was removed", function () {
     await writeFile(path.join(root, "_quarto.yml"), MANIFEST);
     await writeFile(path.join(root, "index.md"), "# Surfaces\n");
     await writeFile(chapter, "# Enriques surfaces {#sec-enriques}\n");
-    fsal = await bootFsal(root);
-    await untilWatching(fsal, root);
+    booted = await bootFsal(root);
+    await untilWatching(booted, root);
 
     const removed = new Promise<void>((resolve) => {
-      fsal.on("fsal-events", (events: FSALEventPayload[]) => {
+      booted.service.on("fsal-events", (events: FSALEventPayload[]) => {
         if (events.some((event) => event.event === "unlink" && event.path === chapter)) {
           resolve();
         }
@@ -67,17 +66,17 @@ describe("The Project facts of a document whose file was removed", function () {
   });
 
   after(async function () {
-    await fsal.shutdown();
+    await booted.shutdown();
     await rm(root, { recursive: true, force: true });
   });
 
   it("keeps the cross-reference system of its Quarto book", async function () {
-    assert.equal(await documentCrossReferenceSystem(fsal, chapter), "quarto");
+    assert.equal(await documentCrossReferenceSystem(booted.fsal, chapter), "quarto");
   });
 
   it("keeps the Project root of its lint and the bibliography that its text names", async function () {
     const text = "---\nbibliography: surfaces.bib\n---\n\n# Enriques surfaces {#sec-enriques}\n";
-    const authority = await documentLintAuthority(fsal, "", chapter, text);
+    const authority = await documentLintAuthority(booted.fsal, "", chapter, text);
     assert.deepEqual(authority, {
       bibliographies: [path.join(root, "surfaces.bib")],
       projectRoots: [root],

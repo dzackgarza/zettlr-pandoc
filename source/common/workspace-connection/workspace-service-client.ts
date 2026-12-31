@@ -54,7 +54,11 @@ export class WorkspaceServiceClient {
     "dictionary-provider": new Set(),
     "stats-updated": new Set(),
     "tikz-figures-invalidated": new Set(),
+    "fsal-events": new Set(),
+    "fsal-ignore-rules": new Set(),
+    "workspace-indexed": new Set(),
   };
+  private readonly reconnectListeners = new Set<() => void>();
 
   private readonly endListeners = new Set<() => void>();
 
@@ -124,6 +128,19 @@ export class WorkspaceServiceClient {
     };
   }
 
+  /**
+   * Calls the listener each time the client is connected again after a service
+   * process ended: the events of the time between never arrive, so whoever
+   * keeps a copy of the service's state reads it again. Returns the removal
+   * of the listener.
+   */
+  onReconnect(listener: () => void): () => void {
+    this.reconnectListeners.add(listener);
+    return () => {
+      this.reconnectListeners.delete(listener);
+    };
+  }
+
   /** Gives each event of a connection to the listeners of this client. */
   private receive<E extends ServiceEvent>(connection: MessageConnection, event: E): void {
     connection.onNotification(event, (...args: Parameters<ServiceEventListener<E>>) => {
@@ -152,14 +169,24 @@ export class WorkspaceServiceClient {
     this.receive(connection, "dictionary-provider");
     this.receive(connection, "stats-updated");
     this.receive(connection, "tikz-figures-invalidated");
+    this.receive(connection, "fsal-events");
+    this.receive(connection, "fsal-ignore-rules");
+    this.receive(connection, "workspace-indexed");
     connection.onClose(() => {
       // Rejects the requests that wait for an answer.
       connection.dispose();
       this.connection = undefined;
       if (Object.values(this.listeners).some((listeners) => listeners.size > 0)) {
-        this.connect().catch((failure) => {
-          reportError("[Workspace service] No connection to the next process", failure);
-        });
+        this.connect().then(
+          () => {
+            for (const listener of this.reconnectListeners) {
+              listener();
+            }
+          },
+          (failure) => {
+            reportError("[Workspace service] No connection to the next process", failure);
+          },
+        );
       }
       for (const listener of this.endListeners) {
         listener();

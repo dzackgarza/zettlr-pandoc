@@ -37,6 +37,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { invokeWorkspaceService } from "./support/workspace-service";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-unreadable-workspace-rules-e2e-latest");
 
@@ -205,17 +206,13 @@ describe("a workspace whose file filters cannot be read", function () {
       .locator("[data-ignore-rules-dialog]")
       .waitFor({ state: "detached", timeout: 10_000 });
 
-    const refused = await activePage.evaluate(
-      async (root) =>
-        await window.ipc
-          .invoke("fsal", { command: "set-workspace-ignore-rules", payload: { root, text: "" } })
-          .then(
-            () => false,
-            () => true,
-          ),
-      notes,
+    await assert.rejects(
+      invokeWorkspaceService(activePage, "workspace-index", {
+        command: "set-workspace-ignore-rules",
+        payload: { root: notes, text: "" },
+      }),
+      "the application refuses to write the rules file",
     );
-    assert.ok(refused, "the application refuses to write the rules file");
     await chmod(rulesFile, 0o644);
     assert.equal(await readFile(rulesFile, "utf8"), "scratch.md\n");
   });

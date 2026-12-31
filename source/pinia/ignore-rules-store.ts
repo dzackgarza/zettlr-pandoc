@@ -7,14 +7,15 @@
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     The ignore rules that the FSAL lists with, for the window.
- *                  The FSAL owns the rules and does the filtering; a window
+ * Description:     The ignore rules that the workspace index lists with, for
+ *                  the window. The index owns the rules and does the filtering; a window
  *                  reads them to mark what a rule matches and to show the
  *                  rules for an edit.
  *
  * END HEADER
  */
 
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { defineStore } from "pinia";
@@ -26,8 +27,6 @@ import {
 } from "source/common/util/ignore-rules";
 import { computed, ref, shallowRef, watch } from "vue";
 import { useConfigStore } from "./config";
-
-const ipcRenderer = window.ipc;
 
 /**
  * The folder itself when the app lists it, else the nearest folder above it
@@ -66,14 +65,19 @@ export const useIgnoreRulesStore = defineStore("ignore-rules", () => {
   /** True while the dialog that edits the rules is open. */
   const editing = ref(false);
 
-  ipcRenderer
-    .invoke("fsal", { command: "get-ignore-rules" })
-    .then((current) => {
-      sources.value = current;
-    })
-    .catch((err) => reportError("Could not fetch the ignore rules", err));
+  function readRules(): void {
+    workspaceService
+      .invoke("workspace-index", { command: "get-ignore-rules" })
+      .then((current) => {
+        sources.value = current;
+      })
+      .catch((err) => reportError("Could not fetch the ignore rules", err));
+  }
 
-  ipcRenderer.on("fsal-ignore-rules", (_, next) => {
+  readRules();
+  workspaceService.onReconnect(readRules);
+
+  workspaceService.on("fsal-ignore-rules", (next) => {
     sources.value = next;
   });
 

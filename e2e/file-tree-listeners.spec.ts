@@ -60,7 +60,7 @@ async function ipcListenerCounts(
     functionDeclaration: `function () {
       const emitters = this.filter((o) => Object.hasOwn(o, "_events")
         && typeof o.sendSync === "function" && typeof o.listenerCount === "function"
-        && o.eventNames().includes("fsal-events"));
+        && o.eventNames().includes("config-provider"));
       if (emitters.length !== 1) {
         throw new Error(emitters.length + " IPC emitters in the isolated world");
       }

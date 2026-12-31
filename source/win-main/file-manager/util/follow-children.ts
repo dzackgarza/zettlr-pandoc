@@ -14,10 +14,9 @@
  * END HEADER
  */
 
+import { workspaceService } from "@common/modules/workspace-service";
+import type { FSALEventPayload } from "@dts/common/fsal";
 import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
-
-const ipcRenderer = window.ipc;
 
 /** The callbacks of the items that follow the children of each directory. */
 const followers = new Map<string, Set<() => void>>();
@@ -57,7 +56,7 @@ function dispatch(events: FSALEventPayload[]): void {
  */
 export function followChildren(directoryPath: string, onChange: () => void): () => void {
   if (stopListening === undefined) {
-    stopListening = ipcRenderer.on("fsal-events", (_, events) => {
+    stopListening = workspaceService.on("fsal-events", (events) => {
       dispatch(events);
     });
   }

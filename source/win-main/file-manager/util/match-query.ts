@@ -24,7 +24,7 @@ export interface FilePickerCache {
   pathSet: Set<string>;
 }
 
-/** Precomputes picker candidates: every file that the FSAL lists. */
+/** Precomputes picker candidates: every file that the index lists. */
 export function buildFilePickerCache(descriptors: Iterable<AnyDescriptor>): FilePickerCache {
   const paths: string[] = [];
   for (const descriptor of descriptors) {

@@ -31,11 +31,13 @@ import { WorkspaceServiceClient } from "@common/workspace-connection/workspace-s
 import {
   ConfigNotification,
   LogNotification,
+  OpenFilesGoneNotification,
   OpenPathRequest,
   type ServiceEnvironment,
   type ServiceProcessMessage,
   ShutdownRequest,
   StoreWriteFailureNotification,
+  TaskNotification,
 } from "@dts/workspace-service/host";
 import {
   type IpcMainEvent,
@@ -49,6 +51,8 @@ import { openPath } from "source/app/util/open-path";
 import type { MessageConnection } from "vscode-jsonrpc";
 import type ConfigProvider from "../config";
 import type LogProvider from "../log";
+import type LongRunningTaskProvider from "../long-running-tasks";
+import type { LongRunningTask } from "../long-running-tasks/task";
 import ProviderContract from "../provider-contract";
 
 /** The program of the service: a bundle beside the one of the main process. */
@@ -66,11 +70,14 @@ export default class WorkspaceServiceProvider extends ProviderContract {
   private connection: MessageConnection | undefined;
   private readonly ends: number[] = [];
   private shuttingDown = false;
+  /** Whether the next process makes the derived state again: the first one of a new version. */
+  private clearDerivedState = false;
 
   constructor(
     private readonly _logger: LogProvider,
     private readonly _config: ConfigProvider,
-    private readonly environment: ServiceEnvironment,
+    private readonly _lrt: LongRunningTaskProvider,
+    private readonly environment: Omit<ServiceEnvironment, "clearDerivedState">,
     private readonly onStoreWriteFailure: StoreWriteFailureHandler,
     private readonly showError: (title: string, message: string, contents: string) => void,
     private readonly program = BUNDLED_WORKSPACE_SERVICE,
@@ -118,6 +125,8 @@ export default class WorkspaceServiceProvider extends ProviderContract {
 
   async boot(): Promise<void> {
     this._logger.verbose("Workspace service provider booting up ...");
+    this.clearDerivedState =
+      this._config.newVersionDetected() || process.argv.includes("--clear-cache");
     this.start();
     await this.client.connect();
   }
@@ -166,10 +175,11 @@ export default class WorkspaceServiceProvider extends ProviderContract {
     const { port1, port2 } = new MessageChannelMain();
     const message: ServiceProcessMessage = {
       type: "start",
-      environment: this.environment,
+      environment: { ...this.environment, clearDerivedState: this.clearDerivedState },
       config: this._config.get(),
     };
     child.postMessage(message, [port2]);
+    this.clearDerivedState = false;
     this.process.resolve(child);
     this.ownPort.resolve(mainPortEnd(port1));
   }
@@ -210,12 +220,51 @@ export default class WorkspaceServiceProvider extends ProviderContract {
       failure.errno = errno ?? undefined;
       this.onStoreWriteFailure(filePath, failure);
     });
+    connection.onNotification(OpenFilesGoneNotification, ({ paths }) => {
+      const openFiles = this._config.get().app.openFiles;
+      this._config.set(
+        "app.openFiles",
+        openFiles.filter((file) => !paths.includes(file)),
+      );
+    });
+    this.receiveTasks(connection);
     connection.onRequest(OpenPathRequest, async ({ path: target }) => {
       try {
         await openPath(target);
         return null;
       } catch (failure) {
         throw responseErrorOf(failure);
+      }
+    });
+  }
+
+  /** Lists the tasks of the service. A task that its process leaves behind failed. */
+  private receiveTasks(connection: MessageConnection): void {
+    const tasks = new Map<string, LongRunningTask>();
+    connection.onNotification(TaskNotification, (message) => {
+      const task = tasks.get(message.id);
+      if (message.state === "ended") {
+        if (task !== undefined) {
+          tasks.delete(message.id);
+          const { failure } = message;
+          this._lrt.settleTask(task, failure === null ? undefined : new Error(failure));
+        }
+        return;
+      }
+      const info = message.info ?? undefined;
+      const percentage = message.percentage ?? undefined;
+      if (task === undefined) {
+        tasks.set(message.id, this._lrt.registerTask(message.title, info, undefined, false));
+      } else {
+        task.update({ info, percentage });
+      }
+    });
+    connection.onClose(() => {
+      for (const task of tasks.values()) {
+        this._lrt.settleTask(
+          task,
+          this.shuttingDown ? undefined : new Error(trans("The workspace service stopped")),
+        );
       }
     });
   }

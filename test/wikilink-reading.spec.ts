@@ -22,9 +22,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
-import type FSAL from "source/app/service-providers/fsal";
 import { buildFlowmarkLintContext } from "source/app/util/flowmark-lint-context";
-import { bootFilteredFsal } from "./fsal-seam";
+import { type BootedWorkspace, bootFilteredFsal } from "./fsal-seam";
 import { messageBoxes } from "./headless-electron-harness.cjs";
 
 /** A note with two links, and the text of a link in a code block and in code. */
@@ -60,7 +59,7 @@ describe("The wikilinks of a document", function () {
   });
 
   describe("in the FSAL with the link format title|link", function () {
-    let fsal: FSAL;
+    let booted: BootedWorkspace;
     let notes: string;
 
     before(async function () {
@@ -68,19 +67,19 @@ describe("The wikilinks of a document", function () {
       await writeFile(notes, TITLE_FIRST);
       // The link format takes effect at a restart, and the app asks for one.
       messageBoxes.answer = RESTART_LATER;
-      fsal = await bootFilteredFsal(root, (config) => {
+      booted = await bootFilteredFsal(root, (config) => {
         config.set("zkn.linkFormat", "title|link");
       });
     });
 
     after(async function () {
       messageBoxes.answer = undefined;
-      await fsal.shutdown();
+      await booted.shutdown();
       await rm(notes);
     });
 
     it("are the parts after the pipe, and no text in code", async function () {
-      const descriptor = await fsal.getDescriptorFor(notes);
+      const descriptor = await booted.descriptorOf(notes);
       assert.equal(descriptor.type, "file");
       assert.deepEqual(descriptor.type === "file" ? descriptor.links : null, ["lattices", "genus"]);
     });

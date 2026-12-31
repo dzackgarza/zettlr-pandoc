@@ -48,6 +48,7 @@ import { type Completion } from "@codemirror/autocomplete";
 import { StateEffect, StateField } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { applyAppendPlan } from "@common/pandoc-util/apply-append-plan";
 import { reportError } from "@common/util/error-reporting";
 import { runRecoverably } from "@common/util/run-recoverably";
@@ -203,7 +204,7 @@ const applyDisabled = function (
 async function runAppendAndContinue(plan: AppendAndContinuePlan): Promise<void> {
   // window.ipc is the production preload bridge, present in every renderer
   // window; the headless completion specs provision the same seam.
-  const descriptor = await window.ipc.invoke("fsal", {
+  const descriptor = await workspaceService.invoke("workspace-index", {
     command: "get-descriptor",
     payload: plan.rootPath,
   });

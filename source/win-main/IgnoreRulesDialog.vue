@@ -151,6 +151,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import showToast from "@common/util/show-toast";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -172,8 +173,6 @@ import type { DirDescriptor, ProjectFileFilter } from "source/types/common/fsal"
 import { computed, ref, watch } from "vue";
 import { metadataProblemSentence } from "./file-manager/util/read-error";
 import { updateExplorerDirectory } from "./file-manager/util/update-explorer-directory";
-
-const ipcRenderer = window.ipc;
 
 const SYNTAX: ReadonlyArray<[rule: string, meaning: string]> = [
   ["*scripts*", trans("Each file and folder with “scripts” in its name")],
@@ -315,7 +314,10 @@ function save(): void {
 
   Promise.all([
     ...changedRules.map(async (payload) => {
-      await ipcRenderer.invoke("fsal", { command: "set-workspace-ignore-rules", payload });
+      await workspaceService.invoke("workspace-index", {
+        command: "set-workspace-ignore-rules",
+        payload,
+      });
     }),
     ...changedProjects.map((project) =>
       updateExplorerDirectory(project, () => ({}), {

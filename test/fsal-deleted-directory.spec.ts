@@ -17,8 +17,8 @@ import assert from "assert";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
-import { readDirectoryFromDisk } from "source/app/service-providers/fsal/util/read-directory";
 import { createIgnoreFilter, EVERY_FILE_TYPE } from "source/common/util/ignore-rules";
+import { readDirectoryFromDisk } from "source/workspace-service/workspace-index/read-directory";
 
 const logger = { error: () => {} };
 const rules = createIgnoreFilter({

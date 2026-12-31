@@ -15,13 +15,12 @@
 import safeAssign from "@common/util/safe-assign";
 // Import the interfaces that we need
 import type { MDFileDescriptor } from "@dts/common/fsal";
-import { promises as fs } from "fs";
+import { getFilesystemMetadata } from "@providers/fsal/util/get-fs-metadata";
 import path from "path";
-import { getAppServiceContainer, isAppServiceContainerReady } from "../../app-service-container";
-import type FSALCache from "./fsal-cache";
-import type { MarkdownFileParser } from "./util/file-parser";
-import { getFilesystemMetadata } from "./util/get-fs-metadata";
-import { readFileText } from "./util/read-file-text";
+import type { ServiceLogger } from "../main-process";
+import type DescriptorCache from "./descriptor-cache";
+import type { MarkdownFileParser } from "./file-parser";
+import { readFileText } from "./read-file-text";
 
 /**
  * Applies a cached file, saving time where the file is not being parsed.
@@ -36,7 +35,7 @@ function applyCache(cachedFile: MDFileDescriptor, origFile: MDFileDescriptor): M
  * Caches a file, but removes circular structures beforehand.
  * @param {Object} origFile The file to cache
  */
-function cacheFile(origFile: MDFileDescriptor, cacheAdapter: FSALCache): void {
+function cacheFile(origFile: MDFileDescriptor, cacheAdapter: DescriptorCache): void {
   cacheAdapter.set(origFile.path, structuredClone(origFile));
 }
 
@@ -44,15 +43,16 @@ function cacheFile(origFile: MDFileDescriptor, cacheAdapter: FSALCache): void {
  * Parses an absolute file path into a file descriptor, applying cache if appropriate
  *
  * @param   {string}                     filePath  The absolute file path
- * @param   {FSALCache}                  cache     The cache connector for retrieval without parsing
+ * @param   {DescriptorCache}                  cache     The cache connector for retrieval without parsing
  * @param   {DirDescriptor}              parent    The parent descriptor (if non-root file)
  *
  * @return  {Promise<MDFileDescriptor>}            Resolves with a file descriptor
  */
 export async function parse(
   filePath: string,
-  cache: FSALCache | null,
+  cache: DescriptorCache | null,
   parser: MarkdownFileParser,
+  logger?: ServiceLogger,
 ): Promise<MDFileDescriptor> {
   // First of all, prepare the file descriptor
   let file: MDFileDescriptor = {
@@ -103,10 +103,7 @@ export async function parse(
   }
 
   if (file.size > 10_000_000) {
-    if (isAppServiceContainerReady()) {
-      const logger = getAppServiceContainer().log;
-      logger.warning(`Skipped parsing of file "${file.path}": Too large (>10 MB)`);
-    }
+    logger?.warning(`Skipped parsing of file "${file.path}": Too large (>10 MB)`);
     return file;
   }
 
@@ -141,28 +138,4 @@ export async function parse(
   }
 
   return file;
-}
-
-/**
- * Loads the file contents for the given descriptor. NOTE: This always returns
- * a document with newline feeds, normalizing the file contents, regardless of
- * the actual linefeed the file uses.
- *
- * @param   {MDFileDescriptor}  fileObject  The file descriptor
- *
- * @return  {Promise<string>}               Resolves with the file contents
- */
-export async function load(fileObject: MDFileDescriptor): Promise<string> {
-  // Loads the content of a file from disk
-  const content = await fs.readFile(fileObject.path, { encoding: "utf8" });
-  return (
-    content
-      // Account for an optional BOM, if present
-      .substring(fileObject.bom.length)
-      // Always split with a regular expression to ensure that mixed linefeeds
-      // don't break reading in a file. Then, on save, the linefeeds will be
-      // standardized to whatever the linefeed extractor detected.
-      .split(/\r\n|\n\r|\n|\r/g)
-      .join("\n")
-  );
 }

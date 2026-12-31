@@ -18,11 +18,27 @@ import { stderrError } from "@common/util/error-reporting";
 import { renderLogDetails } from "@common/util/render-log-details";
 import {
   LogNotification,
+  OpenFilesGoneNotification,
   OpenPathRequest,
   type ServiceLogLevel,
   StoreWriteFailureNotification,
+  TaskNotification,
 } from "@dts/workspace-service/host";
-import type { MessageConnection } from "vscode-jsonrpc";
+import _ from "underscore";
+import { v4 as uuid } from "uuid";
+import type { MessageConnection, NotificationType } from "vscode-jsonrpc";
+
+/** The time in which the changes of a task are collected for one message. */
+const TASK_UPDATE_MS = 100;
+
+/** A task of the service that the status bar shows. */
+export interface ServiceTask {
+  update(data: { info?: string; percentage?: number }): void;
+  /** Ends the task: a success leaves the list, a failure stays with its cause. */
+  settle(failure?: Error): void;
+}
+
+type MessageOf<N> = N extends NotificationType<infer P> ? P : never;
 
 /** The log of the application. The log provider of the main process has the same methods. */
 export interface ServiceLogger {
@@ -67,6 +83,38 @@ export class MainProcess implements ServiceLogger {
   /** Opens a path with the application that the desktop has for it. */
   async openPath(path: string): Promise<void> {
     await this.connection.sendRequest(OpenPathRequest, { path });
+  }
+
+  /** Tells the main process of open files that are no longer on disk. */
+  openFilesGone(paths: string[]): void {
+    this.connection.sendNotification(OpenFilesGoneNotification, { paths }).catch((unsent) => {
+      this.error("Could not report the open files that are gone", unsent);
+    });
+  }
+
+  /** Lists a task in the status bar of each window. */
+  startTask(title: string, info?: string): ServiceTask {
+    const id = uuid();
+    const state = { info: info ?? null, percentage: null as number | null };
+    const send = (message: MessageOf<typeof TaskNotification>): void => {
+      this.connection.sendNotification(TaskNotification, message).catch((unsent) => {
+        this.error(`Could not report the task ${title}`, unsent);
+      });
+    };
+    const report = _.throttle(() => {
+      send({ id, state: "running", title, ...state });
+    }, TASK_UPDATE_MS);
+    report();
+    return {
+      update: (data) => {
+        Object.assign(state, data);
+        report();
+      },
+      settle: (failure) => {
+        report.cancel();
+        send({ id, state: "ended", failure: failure?.message ?? null });
+      },
+    };
   }
 
   private log(level: ServiceLogLevel, message: string, details: unknown): void {

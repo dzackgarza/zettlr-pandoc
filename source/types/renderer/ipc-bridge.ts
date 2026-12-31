@@ -38,8 +38,6 @@ import type {
   DocumentManagerIPCContract,
   DocumentsUpdateBroadcast,
 } from "source/app/service-providers/documents";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
-import type { FsalIPCContract } from "source/app/service-providers/fsal/ipc-contract";
 import type { LinkProviderIPCContract } from "source/app/service-providers/links/ipc-contract";
 import type { LogProviderIPCContract } from "source/app/service-providers/log/ipc-contract";
 import type {
@@ -118,7 +116,6 @@ export interface IpcInvokeContracts {
   "search-provider": SearchProviderIPCContract;
   "lrt-provider": LRTIPCContract;
   onboarding: OnboardingIPCContract;
-  fsal: FsalIPCContract;
   "link-provider": LinkProviderIPCContract;
   "update-provider": UpdateProviderIPCContract;
   "targets-provider": TargetProviderIPCContract;
@@ -187,8 +184,6 @@ export interface IpcBroadcastContracts {
   "lrt-provider": [message: LRTBroadcast];
   "search-provider": [message: SearchProviderBroadcast];
   "menu-provider": [message: MenuProviderMessage];
-  "fsal-events": [events: FSALEventPayload[]];
-  "fsal-ignore-rules": [sources: IgnoreRuleSources];
   "tikz-edit": [event: TikzEditEvent];
   references: [];
   links: [];

@@ -21,31 +21,30 @@ import { strict as assert } from "node:assert";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type FSAL from "source/app/service-providers/fsal";
 import { createIgnoreFilter, EVERY_FILE_TYPE } from "source/common/util/ignore-rules";
-import { bootFilteredFsal } from "./fsal-seam";
+import { type BootedWorkspace, bootFilteredFsal } from "./fsal-seam";
 
 describe("The type of a file", function () {
   describe("in the FSAL with the file filters of a new configuration", function () {
     let root: string;
     let notes: string;
-    let fsal: FSAL;
+    let booted: BootedWorkspace;
 
     before(async function () {
       root = await mkdtemp(path.join(tmpdir(), "zettlr-file-types-"));
       notes = path.join(root, "Notes.MD");
       await writeFile(notes, "# Quadratic forms\n\nA form of signature (1, 9).\n");
       await writeFile(path.join(root, "lattices.md"), "# Lattices\n");
-      fsal = await bootFilteredFsal(root);
+      booted = await bootFilteredFsal(root);
     });
 
     after(async function () {
-      await fsal.shutdown();
+      await booted.shutdown();
       await rm(root, { recursive: true, force: true });
     });
 
     it("lists a Markdown file whose extension is in upper case", async function () {
-      const listed = (await fsal.readDirectoryRecursively(root)).paths;
+      const listed = (await booted.list(root)).paths;
       assert.deepEqual(listed.filter((listedPath) => listedPath !== root).sort(), [
         path.join(root, "Notes.MD"),
         path.join(root, "lattices.md"),
@@ -53,7 +52,7 @@ describe("The type of a file", function () {
     });
 
     it("reads it as a Markdown document", async function () {
-      const descriptor = await fsal.getDescriptorFor(notes);
+      const descriptor = await booted.descriptorOf(notes);
       assert.equal(descriptor.type, "file");
       assert.equal(descriptor.type === "file" ? descriptor.firstHeading : null, "Quadratic forms");
     });

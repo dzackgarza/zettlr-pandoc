@@ -21,16 +21,14 @@ import { strict as assert } from "node:assert";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type FSAL from "source/app/service-providers/fsal";
-import { bootFsal } from "./fsal-seam";
-import { invokeMain } from "./main-ipc";
+import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 
 describe("FSAL: a file whose text cannot be read", function () {
   let root: string;
   let readable: string;
   let unreadable: string;
   let unreadableCode: string;
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
 
   before(async function () {
     root = await mkdtemp(path.join(tmpdir(), "zettlr-fsal-unreadable-"));
@@ -42,24 +40,24 @@ describe("FSAL: a file whose text cannot be read", function () {
     await writeFile(unreadableCode, "\\newcommand{\\ZZ}{\\mathbb{Z}}\n");
     await chmod(unreadable, 0o000);
     await chmod(unreadableCode, 0o000);
-    fsal = await bootFsal(root);
+    booted = await bootFsal(root);
   });
 
   after(async function () {
-    await fsal.shutdown();
+    await booted.shutdown();
     await rm(root, { recursive: true, force: true });
   });
 
   it("indexes the workspace that holds the file", async function () {
-    await fsal.reindexFiles();
-    const indexed = await fsal.getDescriptorFor(readable);
+    await booted.indexed();
+    const indexed = await booted.descriptorOf(readable);
     assert.equal(indexed.type, "file");
     assert.equal(indexed.type === "file" ? indexed.firstHeading : null, "Lattices");
   });
 
   it("gives the file a descriptor that carries the cause", async function () {
-    const markdown = await fsal.getDescriptorFor(unreadable);
-    const code = await fsal.getDescriptorFor(unreadableCode);
+    const markdown = await booted.descriptorOf(unreadable);
+    const code = await booted.descriptorOf(unreadableCode);
     assert.deepEqual(
       [markdown.type, code.type, markdown.path, code.path],
       ["file", "code", unreadable, unreadableCode],
@@ -74,7 +72,7 @@ describe("FSAL: a file whose text cannot be read", function () {
       "EACCES",
       "the code descriptor names the cause",
     );
-    const other = await fsal.getDescriptorFor(readable);
+    const other = await booted.descriptorOf(readable);
     assert.equal(
       other.type === "file" ? other.readError : null,
       undefined,
@@ -83,7 +81,7 @@ describe("FSAL: a file whose text cannot be read", function () {
   });
 
   it("answers the descriptors of every path that a window asks for", async function () {
-    const descriptors = await invokeMain("fsal", {
+    const descriptors = await booted.service.invoke("workspace-index", {
       command: "get-descriptors",
       payload: [readable, unreadable, unreadableCode],
     });
@@ -96,7 +94,7 @@ describe("FSAL: a file whose text cannot be read", function () {
 
   it("reads the file when it is readable again", async function () {
     await chmod(unreadable, 0o600);
-    const descriptor = await fsal.getDescriptorFor(unreadable);
+    const descriptor = await booted.descriptorOf(unreadable);
     assert.equal(descriptor.type, "file");
     assert.deepEqual(
       descriptor.type === "file" ? [descriptor.firstHeading, descriptor.readError] : [],

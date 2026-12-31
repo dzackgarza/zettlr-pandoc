@@ -1,0 +1,1268 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        WorkspaceIndex
+ * CVM-Role:        Controller
+ * Maintainer:      Hendrik Erz
+ * License:         GNU GPL v3
+ *
+ * Description:     The descriptor of each path of the open roots: which paths
+ *                  the ignore rules list, what the parser found in each file,
+ *                  and each change that a watcher reports.
+ *
+ * END HEADER
+ */
+
+import { trans } from "@common/i18n-main";
+import { examinePath, statPath } from "@common/util/examine-path";
+import { hasCodeExt } from "@common/util/file-extention-checks";
+import {
+  createIgnoreFilter,
+  EVERY_FILE_TYPE,
+  type IgnoreFilter,
+  type IgnoreRuleSources,
+  movePathRules,
+  removePathRules,
+  rulesTextOf,
+  setPathIgnored,
+  WORKSPACE_RULES_FILE,
+} from "@common/util/ignore-rules";
+import { hasErrnoCode } from "@common/util/is-errno-exception";
+import type {
+  AnyDescriptor,
+  CodeFileDescriptor,
+  DirDescriptor,
+  DirectoryListing,
+  DirectoryMetadataProblem,
+  FSALEventPayload,
+  FSALEventPayloadUnlink,
+  MDFileDescriptor,
+  OtherFileDescriptor,
+} from "@dts/common/fsal";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
+import { innermostRoot, isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import {
+  getDirNotFoundDescriptor,
+  parse as parseDirectory,
+  QUARTO_MANIFEST_NAME,
+  quartoManifestLocation,
+} from "@providers/fsal/fsal-directory";
+import FSALWatchdog from "@providers/fsal/fsal-watchdog";
+import { writeTextFile } from "@providers/fsal/util/write-text-file";
+import type { EventName } from "chokidar/handler.js";
+import EventEmitter from "events";
+import { promises as fs, type Stats } from "fs";
+import path from "path";
+import _ from "underscore";
+import type { MainProcess, ServiceTask } from "../main-process";
+import type { ServiceConfig } from "../service-config";
+import type { ServiceProvider } from "../service-provider";
+import type { ServiceRegistry } from "../service-registry";
+import { parse as parseAttachment } from "./attachment";
+import { parse as parseCodeFile } from "./code-file";
+import DescriptorCache from "./descriptor-cache";
+import getMarkdownFileParser, { type MarkdownFileParser } from "./file-parser";
+import { parse as parseMarkdownFile } from "./markdown-file";
+import {
+  readDirectoryFromDisk,
+  readDirectoryRecursivelyFromDisk,
+  visibilityChanges,
+} from "./read-directory";
+
+/**
+ * The time in which the index collects events for one publication. A burst of
+ * watcher events (a render into the workspace, a branch switch) reaches each
+ * consumer as one batch.
+ */
+const EVENT_BATCH_MS = 50;
+
+/**
+ * The time after a `change` of a file at which the index reads the file again.
+ * chokidar reports one `change` of a path in 50 ms and drops the others
+ * (`FSWatcher._emit`: `_throttle(EV.CHANGE, path, 50)`), so a second write
+ * of a file in that time has no event of its own. A failed workspace edit
+ * writes a file and then writes its old text back at once.
+ */
+const CHANGE_RECHECK_MS = 100;
+
+/** Reads the rules file of a workspace root. A root without one has no rules. */
+async function readRulesFile(root: string): Promise<string> {
+  try {
+    return await fs.readFile(path.join(root, WORKSPACE_RULES_FILE), "utf-8");
+  } catch (err: unknown) {
+    if (err instanceof Error && (err as NodeJS.ErrnoException).code === "ENOENT") {
+      return "";
+    }
+    throw err;
+  }
+}
+
+/** Writes the rules file of a workspace root. A root without rules has no file. */
+async function writeRulesFile(root: string, text: string): Promise<void> {
+  const rulesFile = path.join(root, WORKSPACE_RULES_FILE);
+  if (text === "") {
+    await fs.rm(rulesFile, { force: true });
+  } else {
+    await writeTextFile(rulesFile, text);
+  }
+}
+
+function sameIgnoreSources(a: IgnoreRuleSources, b: IgnoreRuleSources): boolean {
+  return (
+    a.showIgnored === b.showIgnored &&
+    _.isEqual(a.fileTypes, b.fileTypes) &&
+    _.isEqual(a.globalRules, b.globalRules) &&
+    _.isEqual([...a.workspaceRules], [...b.workspaceRules])
+  );
+}
+
+export class WorkspaceIndex implements ServiceProvider {
+  private readonly _cache: DescriptorCache;
+  private readonly _emitter = new EventEmitter();
+  /**
+   * The descriptor of each listed path, as the last index or the last
+   * published event has it. Its order is the order of the walk, then the
+   * order in which later paths appeared.
+   */
+  private readonly listed = new Map<string, AnyDescriptor>();
+  /** The last queued index of the open roots. It never rejects. */
+  private indexed: Promise<void> = Promise.resolve();
+  private readonly watchers = new Map<string, FSALWatchdog>();
+  /**
+   * Each workspace that is listed as missing, with the causes that its row
+   * shows. A missing workspace has no children, no watcher and no rules.
+   */
+  private readonly deadWorkspaces = new Map<string, DirectoryMetadataProblem[]>();
+  /** The files whose last read of the text failed. */
+  private readonly unreadableFiles = new Set<string>();
+  /**
+   * The manifest of each directory that is bound to a Quarto manifest. The
+   * watcher names a changed manifest, and this map gives the directories
+   * that the manifest describes.
+   */
+  private readonly boundManifests = new Map<string, string>();
+  /** The read of each changed file after the change window of the watcher */
+  private readonly changeRechecks = new Set<NodeJS.Timeout>();
+  /** The events that wait for the next publication, in the order they happened */
+  private readonly pendingEvents: FSALEventPayload[] = [];
+  private readonly publishPendingEvents = _.throttle(
+    () => {
+      const events = this.pendingEvents.splice(0);
+      this._emitter.emit("fsal-events", events);
+      this._registry.broadcast("fsal-events", events);
+    },
+    EVENT_BATCH_MS,
+    { leading: false },
+  );
+
+  /**
+   * The ignore rules the index lists with, and the filter made from them. Both
+   * are replaced together and never changed in place.
+   */
+  private ignoreSources: IgnoreRuleSources = {
+    globalRules: [],
+    workspaceRules: new Map(),
+    showIgnored: false,
+    fileTypes: EVERY_FILE_TYPE,
+  };
+  private ignoreFilter: IgnoreFilter = createIgnoreFilter(this.ignoreSources);
+  /** The last queued change of the ignore rules. Changes run one after the other. */
+  private ignoreUpdate: Promise<void> = Promise.resolve();
+
+  /**
+   * @param  {boolean}  clearCache  Whether the stored descriptors are of
+   *                                another version of the application
+   */
+  constructor(
+    private readonly _logger: MainProcess,
+    private readonly _config: ServiceConfig,
+    private readonly _registry: ServiceRegistry,
+    userDataDirectory: string,
+    private readonly clearCache: boolean,
+  ) {
+    this._cache = new DescriptorCache(this._logger, userDataDirectory);
+
+    _registry.handle("workspace-index", {
+      "read-path-recursively": async ({ payload }) => {
+        if (this.deadWorkspaces.has(payload)) {
+          return [payload];
+        }
+        if (!examinePath(payload, true).examined) {
+          return [];
+        }
+        if (this.isFile(payload)) {
+          return [payload];
+        } else if (this.isDir(payload)) {
+          return (await this.readDirectoryRecursively(payload)).paths;
+        } else {
+          return [];
+        }
+      },
+      "list-directory": async ({ payload }) => await this.readDirectoryRecursively(payload),
+      "read-directory": async ({ payload }) => await this.readDirectory(payload),
+      "get-descriptor": async ({ payload }) => await this.getDescriptorFor(payload),
+      "get-descriptors": async ({ payload }) => {
+        const descriptors: AnyDescriptor[] = [];
+        for (const absPath of payload) {
+          // Check every path for existence to ensure an array lookup does not
+          // fail.
+          if (this.deadWorkspaces.has(absPath) || this.isFile(absPath) || this.isDir(absPath)) {
+            descriptors.push(await this.getDescriptorFor(absPath));
+          } else {
+            this._logger.error(
+              `[Workspace index] Could not provide descriptor for requested path ${absPath}: Neither file nor directory.`,
+            );
+          }
+        }
+        return descriptors;
+      },
+      "get-all-descriptors": async () => await this.getAllDescriptors(),
+      "quarto-bibliographies": () => this.quartoBibliographies(),
+      "load-missing-workspace": async ({ payload }) => {
+        await this.loadMissingWorkspace(payload);
+      },
+      "file-written": ({ payload }) => {
+        this._cache.del(payload);
+      },
+      "directory-changed": ({ payload }) => {
+        this.publishDirectory(payload);
+      },
+      "path-moved": async ({ payload: { from, to } }) => {
+        await this.editRulesFiles(({ workspaceRules }) => movePathRules(workspaceRules, from, to));
+        this.publishRemoval(from);
+        await this.publishArrival(to);
+      },
+      "path-removed": async ({ payload }) => {
+        await this.editRulesFiles(({ workspaceRules }) => removePathRules(workspaceRules, payload));
+        this.publishRemoval(payload);
+      },
+      "get-ignore-rules": () => this.ignoreSources,
+      "set-workspace-ignore-rules": async ({ payload: { root, text } }) => {
+        await this.editRulesFiles(() => new Map([[root, text]]));
+      },
+      "set-path-ignored": async ({ payload }) => {
+        await this.setPathIgnored(payload.path, payload.isDirectory, payload.ignored);
+      },
+    });
+  }
+
+  /**
+   * Reads the ignore rules and watches the open roots. The files are indexed
+   * after it: a request for one path does not wait for the others.
+   */
+  async boot(): Promise<void> {
+    if (this.clearCache) {
+      this._logger.info("[Workspace index] Clearing the stored descriptors ...");
+      this._cache.clearCache();
+    }
+
+    await this.syncRoots();
+    this.ignoreSources = await this.readIgnoreSources();
+    this.ignoreFilter = createIgnoreFilter(this.ignoreSources);
+    this.reindex();
+
+    this._config.on("update", (which?: string) => {
+      if (
+        which === "openPaths" ||
+        which === "fileManager.ignoreRules" ||
+        which === "fileManager.showIgnored" ||
+        which === "attachmentExtensions" ||
+        which?.startsWith("fileManager.filters") === true ||
+        which?.startsWith("files.") === true
+      ) {
+        this.refreshIgnoreRules();
+      }
+
+      if (which === "openPaths") {
+        this.reindex(
+          this.syncRoots().then(
+            () => true,
+            (err: Error) => {
+              this._logger.error(
+                `[Workspace index] Could not synchronize paths: ${err.message}`,
+                err,
+              );
+              return false;
+            },
+          ),
+        );
+      }
+
+      if (which === "zkn.idRE" || which === "zkn.linkFormat") {
+        this.reindex(); // The parser reads the files another way.
+      }
+    });
+  }
+
+  /** Listens for the events of the index, for a provider of this process. */
+  onEvents(listener: (events: FSALEventPayload[]) => void): void {
+    this._emitter.on("fsal-events", listener);
+  }
+
+  /**
+   * Records an event, and adds it to the next batch that the index publishes
+   * to the providers of this process, to the main process and to every window.
+   *
+   * @param   {FSALEventPayload}  payload  The event
+   */
+  private publishEvent(payload: FSALEventPayload): void {
+    if ("path" in payload) {
+      this.listed.delete(payload.path);
+    } else {
+      this.listed.set(payload.descriptor.path, payload.descriptor);
+    }
+    this.pendingEvents.push(payload);
+    this.publishPendingEvents();
+  }
+
+  /**
+   * Takes a path that the application moved or removed, and each path below
+   * it, out of the index. The answer to the application comes after it, so
+   * what the application asks next is of the files as they are now. The
+   * watcher reports the same removal later.
+   */
+  private publishRemoval(removedPath: string): void {
+    for (const descriptor of [...this.listed.values()]) {
+      if (!isAtOrInsideRoot(descriptor.path, removedPath)) {
+        continue;
+      }
+      this._cache.del(descriptor.path);
+      this.unreadableFiles.delete(descriptor.path);
+      this.boundManifests.delete(descriptor.path);
+      this.publishEvent({
+        event: descriptor.type === "directory" ? "unlinkDir" : "unlink",
+        path: descriptor.path,
+      });
+    }
+  }
+
+  /**
+   * Adds a path that the application moved here, and each path below it, to
+   * the index. A path outside the open roots is not listed: when it becomes
+   * a root, the index of the new roots lists it.
+   */
+  private async publishArrival(newPath: string): Promise<void> {
+    const root = innermostRoot(newPath, this.ignoreSources.workspaceRules.keys());
+    const isDirectory = this.isDir(newPath);
+    if (root === undefined || !this.isListed(newPath, isDirectory)) {
+      return;
+    }
+    const paths = isDirectory ? (await this.readDirectoryRecursively(newPath)).paths : [newPath];
+    for (const absPath of paths) {
+      try {
+        const descriptor = await this.getDescriptorFor(absPath, false);
+        this.publishEvent({
+          event: descriptor.type === "directory" ? "addDir" : "add",
+          descriptor,
+        });
+      } catch (cause: unknown) {
+        this._logger.error(`[Workspace index] Could not index the moved path ${absPath}`, cause);
+      }
+    }
+  }
+
+  /**
+   * Convenience function for emitting chokidar-related events from the watcher.
+   *
+   * @param   {EventName}  event    The event name
+   * @param   {string}     absPath  The absolute path for this event
+   */
+  private emitChokidarEvent(event: EventName, absPath: string, stats?: Stats): void {
+    if (event === "all" || event === "raw") {
+      return this._logger.error(
+        '[Workspace index] Cannot emit events "all" or "raw" -- wrong chokidar setup!',
+      );
+    }
+
+    if (event === "ready") {
+      return this._logger.verbose("[Workspace index] Ignoring ready event.");
+    }
+
+    if (event === "error") {
+      return this._logger.error(
+        `[Workspace index] Chokidar reported an error for path "${absPath}"`,
+      );
+    }
+
+    if (stats?.isSymbolicLink() === true) {
+      return this._logger.error(
+        `[Workspace index] Ignoring event "${event}" for path "${absPath}" because it is a symbolic link.`,
+      );
+    }
+
+    // Regardless of the event, it will invalidate that particular cache entry.
+    this._cache.del(absPath);
+
+    if (
+      path.basename(absPath) === WORKSPACE_RULES_FILE &&
+      this.ignoreSources.workspaceRules.has(path.dirname(absPath))
+    ) {
+      this.refreshIgnoreRules();
+    }
+
+    if (event === "add" || event === "change" || event === "unlink") {
+      this.publishManifestOwners(absPath);
+    }
+    if (event === "unlinkDir") {
+      this.boundManifests.delete(absPath);
+    }
+
+    // A path that the ignore rules hide is not listed, so its events stay
+    // here. The other event names say whether the path is a directory; a
+    // `change` names a file or a directory (the watchdog reports a change of
+    // `.ztr-directory` as a change of its folder), so it stays here only
+    // when it is hidden as both, and its descriptor decides below.
+    const listed =
+      event === "change"
+        ? this.isListed(absPath, false) || this.isListed(absPath, true)
+        : this.isListed(absPath, event === "addDir" || event === "unlinkDir");
+    if (!listed) {
+      return;
+    }
+
+    // In unlink-events, there won't be a descriptor.
+    if (event === "unlink" || event === "unlinkDir") {
+      this.unreadableFiles.delete(absPath);
+      this.publishEvent({ event, path: absPath });
+      return;
+    }
+
+    // But in any other case (change & add), we should be able to get one.
+    this.getDescriptorFor(absPath, false)
+      .then((descriptor) => {
+        // A `change` can name a directory, and the rules can change while the
+        // descriptor loads, so the descriptor decides.
+        if (this.isListed(descriptor.path, descriptor.type === "directory")) {
+          this.publishEvent({ event, descriptor });
+        }
+        if (event === "change" && descriptor.type !== "directory") {
+          this.recheckAfterChangeWindow(absPath, descriptor.modtime);
+        }
+      })
+      .catch(async (err: Error) => {
+        // A rename or a removal can take a file away before its `add` or
+        // `change` is handled, as the temporary file of an atomic write
+        // shows. Such a file has no descriptor, and its `unlink` event
+        // reports the removal. Any other failure is an error.
+        const gone = await fs.lstat(absPath).then(
+          () => false,
+          (statError: Error) => hasErrnoCode(statError, "ENOENT", "ENOTDIR"),
+        );
+        if (gone) {
+          this._logger.verbose(
+            `[Workspace index] No event ${event} for path "${absPath}": the path is gone.`,
+          );
+          return;
+        }
+        this._logger.error(
+          `[Workspace index] Could not emit event ${event} for path "${absPath}": ${err.message}`,
+          err,
+        );
+      });
+  }
+
+  /**
+   * Reads a changed file again after the change window of the watcher: a
+   * file whose modification time is not that of the published descriptor
+   * was written again in that window, and its change is handled as a change
+   * that the watcher reported.
+   */
+  private recheckAfterChangeWindow(absPath: string, publishedModtime: number): void {
+    const timer = setTimeout(() => {
+      this.changeRechecks.delete(timer);
+      fs.lstat(absPath).then(
+        (stats) => {
+          if (stats.mtimeMs !== publishedModtime) {
+            this.emitChokidarEvent("change", absPath);
+          }
+        },
+        (err: Error) => {
+          // A file that went away has its own `unlink` event.
+          if (!hasErrnoCode(err, "ENOENT", "ENOTDIR")) {
+            this._logger.error(
+              `[Workspace index] Could not read "${absPath}" again after its change: ${err.message}`,
+              err,
+            );
+          }
+        },
+      );
+    }, CHANGE_RECHECK_MS);
+    this.changeRechecks.add(timer);
+  }
+
+  /**
+   * Publishes a change of each listed directory that the Quarto manifest at
+   * a path describes: the directory that holds the manifest, and each
+   * directory that is bound to it. The Project and the manifest problem of a
+   * directory are read from its manifest, and the watcher reports a manifest
+   * edit as a change of the manifest file only.
+   */
+  private publishManifestOwners(absPath: string): void {
+    const owners = new Set(
+      [...this.boundManifests]
+        .filter(([, manifest]) => manifest === absPath)
+        .map(([directory]) => directory),
+    );
+    if (path.basename(absPath) === QUARTO_MANIFEST_NAME) {
+      owners.add(path.dirname(absPath));
+    }
+
+    for (const directory of owners) {
+      this.publishDirectory(directory);
+    }
+  }
+
+  /** Publishes a listed directory again after a change of a file that describes it. */
+  private publishDirectory(directory: string): void {
+    if (!this.isListed(directory, true)) {
+      return;
+    }
+    // A directory that went away with its manifest has its own event.
+    if (!this.isDir(directory)) {
+      return;
+    }
+    this.getAnyDirectoryDescriptor(directory)
+      .then((descriptor) => {
+        this.publishEvent({ event: "change", descriptor });
+      })
+      .catch((err: Error) => {
+        this._logger.error(
+          `[Workspace index] Could not read "${directory}" again after a change of its settings: ${err.message}`,
+          err,
+        );
+      });
+  }
+
+  /** Records which manifest a directory is bound to. */
+  private rememberBoundManifest(directory: DirDescriptor): void {
+    if (directory.settings.quartoManifest === null) {
+      this.boundManifests.delete(directory.path);
+    } else {
+      this.boundManifests.set(directory.path, quartoManifestLocation(directory));
+    }
+  }
+
+  /**
+   * Whether the app lists a path: an open workspace root is listed, and any
+   * other path is listed unless the ignore rules hide it.
+   */
+  private isListed(absPath: string, isDirectory: boolean): boolean {
+    return (
+      this.ignoreSources.workspaceRules.has(absPath) ||
+      !this.ignoreFilter.hides(absPath, isDirectory)
+    );
+  }
+
+  /**
+   * Reads the ignore rules from their sources: the configuration and the rules
+   * file of each open workspace. A workspace whose rules file cannot be read
+   * is listed as missing (`loseWorkspace`), so the other workspaces keep
+   * their rules.
+   */
+  private async readIgnoreSources(): Promise<IgnoreRuleSources> {
+    const {
+      app: { openWorkspaces },
+      fileManager,
+      files,
+      attachmentExtensions,
+    } = this._config.get();
+    const workspaceRules = new Map<string, string>();
+    for (const root of openWorkspaces) {
+      if (this.deadWorkspaces.has(root)) {
+        workspaceRules.set(root, "");
+        continue;
+      }
+      const rules = await readRulesFile(root).catch((cause: Error) => cause);
+      if (rules instanceof Error) {
+        await this.loseWorkspace(root, {
+          source: "rules",
+          path: path.join(root, WORKSPACE_RULES_FILE),
+          message: rules.message,
+        });
+        workspaceRules.set(root, "");
+        continue;
+      }
+      workspaceRules.set(root, rules);
+    }
+    return {
+      globalRules: [...fileManager.ignoreRules],
+      workspaceRules,
+      showIgnored: fileManager.showIgnored,
+      fileTypes: {
+        include: [...fileManager.filters.include],
+        images: files.images.showInFilemanager,
+        pdf: files.pdf.showInFilemanager,
+        msoffice: files.msoffice.showInFilemanager,
+        openOffice: files.openOffice.showInFilemanager,
+        dataFiles: files.dataFiles.showInFilemanager,
+        dotFiles: files.dotFiles.showInFilemanager,
+        attachmentExtensions: [...attachmentExtensions],
+      },
+    };
+  }
+
+  /**
+   * Runs a change of the ignore rules after the changes queued before it. A
+   * change reads the rules, so two at once could apply the older reading last.
+   */
+  private async queueIgnoreUpdate(update: () => Promise<void>): Promise<void> {
+    const run = async (): Promise<void> => {
+      await update();
+    };
+    this.ignoreUpdate = this.ignoreUpdate.then(run, run);
+    await this.ignoreUpdate;
+  }
+
+  /**
+   * Reads the ignore rules again after one of their sources changed.
+   */
+  private refreshIgnoreRules(): void {
+    this.queueIgnoreUpdate(async () => {
+      await this.applyIgnoreSources(await this.readIgnoreSources());
+    }).catch((err) =>
+      this._logger.error(
+        `[Workspace index] Could not read the ignore rules: ${String(err.message)}`,
+        err,
+      ),
+    );
+  }
+
+  /**
+   * Makes the given rules the current ones, sends them to the windows, and
+   * publishes what they change as ordinary events: an `unlink` for each path
+   * the rules now hide, an `add` for each path they now show. No consumer has
+   * to know that a rule, not the disk, changed.
+   */
+  private async applyIgnoreSources(sources: IgnoreRuleSources): Promise<void> {
+    if (sameIgnoreSources(this.ignoreSources, sources)) {
+      return;
+    }
+
+    const before = this.ignoreFilter;
+    this.ignoreSources = sources;
+    this.ignoreFilter = createIgnoreFilter(sources);
+    this._registry.broadcast("fsal-ignore-rules", sources);
+
+    const roots = new Set(sources.workspaceRules.keys());
+    for (const root of roots) {
+      if (this.deadWorkspaces.has(root)) {
+        continue;
+      }
+
+      for (const change of await visibilityChanges(
+        root,
+        roots,
+        before,
+        this.ignoreFilter,
+        this._logger,
+      )) {
+        if (!change.visible) {
+          this.publishEvent({
+            event: change.isDirectory ? "unlinkDir" : "unlink",
+            path: change.path,
+          });
+          continue;
+        }
+
+        try {
+          const descriptor = await this.getDescriptorFor(change.path);
+          this.publishEvent({
+            event: change.isDirectory ? "addDir" : "add",
+            descriptor,
+          });
+        } catch (err: unknown) {
+          this._logger.error(
+            `[Workspace index] Could not list ${change.path} after an ignore rule change`,
+            err,
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * Changes rules files and applies the result. `edit` receives the text of
+   * the rules file of each open workspace and returns the new text of each
+   * file that changes.
+   */
+  private async editRulesFiles(
+    edit: (sources: IgnoreRuleSources) => Map<string, string>,
+  ): Promise<void> {
+    await this.queueIgnoreUpdate(async () => {
+      const sources = await this.readIgnoreSources();
+      for (const [root, text] of edit(sources)) {
+        if (!sources.workspaceRules.has(root)) {
+          throw new Error(
+            `[Workspace index] Cannot write ignore rules for ${root}: Not an open workspace`,
+          );
+        }
+        // The text of a rules file that cannot be read is not known, and a
+        // write would replace it.
+        if (this.deadWorkspaces.has(root)) {
+          throw new Error(
+            trans(
+              'The file filters of the workspace "%s" cannot be changed while it is missing.',
+              root,
+            ),
+          );
+        }
+        await writeRulesFile(root, text);
+      }
+      await this.applyIgnoreSources(await this.readIgnoreSources());
+    });
+  }
+
+  /**
+   * Hides one path of a workspace, or shows it again, with a rule in the rules
+   * file of the workspace that contains it.
+   *
+   * @param  {string}   absPath      The file or folder
+   * @param  {boolean}  isDirectory  Whether it is a folder
+   * @param  {boolean}  ignored      True to hide it, false to show it again
+   */
+  private async setPathIgnored(
+    absPath: string,
+    isDirectory: boolean,
+    ignored: boolean,
+  ): Promise<void> {
+    await this.editRulesFiles(({ globalRules, workspaceRules }) => {
+      const root = innermostRoot(absPath, workspaceRules.keys());
+      if (root === undefined) {
+        throw new Error(
+          `[Workspace index] Cannot change the ignore rules for ${absPath}: Not inside an open workspace`,
+        );
+      }
+      const text = rulesTextOf(workspaceRules, root);
+      return new Map([
+        [root, setPathIgnored(text, globalRules, root, absPath, isDirectory, ignored)],
+      ]);
+    });
+  }
+
+  /**
+   * Synchronizes the loaded roots with the configuration's openPaths property.
+   * This ensures that every path is always watched and events are properly
+   * emitted.
+   */
+  private async syncRoots(): Promise<void> {
+    let { openFiles, openWorkspaces } = this._config.get().app;
+
+    // An open file can go missing between two sessions. Removing missing
+    // files here prevents errors on boot. Unlike workspaces, the files are
+    // removed. (Workspaces can be marked as "dead" so that users don't
+    // lose them.) A file that the filesystem cannot examine stays in the
+    // configuration, as the config check keeps it, and is not loaded.
+    const workingOpenFiles: string[] = [];
+    const unexaminedFiles = new Set<string>();
+    for (const file of openFiles) {
+      const examination = examinePath(file, true);
+      if (!examination.examined) {
+        this._logger.error(
+          `[Workspace index] Not loading the open file ${file}: ${examination.error.message}`,
+          examination.error,
+        );
+        unexaminedFiles.add(file);
+        workingOpenFiles.push(file);
+      } else if (examination.stats?.isFile() === true) {
+        workingOpenFiles.push(file);
+      }
+    }
+
+    if (workingOpenFiles.length < openFiles.length) {
+      const deadCount = openFiles.length - workingOpenFiles.length;
+      const deadFiles = [...new Set(openFiles).difference(new Set(workingOpenFiles))];
+      this._logger.warning(
+        `[Workspace index] Discovered ${deadCount} dead standalone files while synchronizing root paths: ${deadFiles.join(", ")}`,
+      );
+      this._logger.openFilesGone(deadFiles);
+      openFiles = workingOpenFiles;
+    }
+
+    const allRoots = openFiles.concat(openWorkspaces);
+
+    // A workspace that is missing stays missing until the author asks for it
+    // (`loadMissingWorkspace`), which tells the windows.
+    for (const rootPath of allRoots) {
+      if (
+        this.watchers.has(rootPath) ||
+        this.deadWorkspaces.has(rootPath) ||
+        unexaminedFiles.has(rootPath)
+      ) {
+        continue;
+      }
+
+      try {
+        const descriptor = await this.getDescriptorFor(rootPath, false);
+        if (descriptor.type === "directory" && descriptor.dirNotFoundFlag === true) {
+          const examination = examinePath(rootPath, true);
+          const problems: DirectoryMetadataProblem[] = examination.examined
+            ? []
+            : [{ source: "directory", path: rootPath, message: examination.error.message }];
+          this.markMissing(rootPath, problems);
+          continue;
+        }
+        if (descriptor.type === "directory") {
+          // Without its rules the application does not know which paths of
+          // the workspace the author hid, so it lists none of them.
+          const rulesFile = path.join(rootPath, WORKSPACE_RULES_FILE);
+          const rules = await readRulesFile(rootPath).catch((cause: Error) => cause);
+          if (rules instanceof Error) {
+            this.markMissing(rootPath, [
+              { source: "rules", path: rulesFile, message: rules.message },
+            ]);
+            continue;
+          }
+        }
+        this.watchRoot(rootPath);
+      } catch (err: unknown) {
+        this._logger.error(`Could not load root ${rootPath}.`, err);
+        this.markMissing(rootPath, [
+          {
+            source: "directory",
+            path: rootPath,
+            message: err instanceof Error ? err.message : String(err),
+          },
+        ]);
+      }
+    }
+
+    for (const rootPath of this.deadWorkspaces.keys()) {
+      if (!allRoots.includes(rootPath)) {
+        this.deadWorkspaces.delete(rootPath);
+      }
+    }
+
+    // Before finishing up, unwatch all roots that are no longer part of the
+    // config
+    for (const [rootPath, watcher] of this.watchers) {
+      if (!allRoots.includes(rootPath)) {
+        await watcher.shutdown();
+        this.watchers.delete(rootPath);
+      }
+    }
+  }
+
+  /** Lists a workspace as missing, with the causes that its row shows. */
+  private markMissing(rootPath: string, problems: DirectoryMetadataProblem[]): void {
+    this._logger.error(
+      `[Workspace index] The workspace ${rootPath} is listed as missing: ${problems.map((problem) => `${problem.path}: ${problem.message}`).join("; ")}`,
+    );
+    this.deadWorkspaces.set(rootPath, problems);
+  }
+
+  /**
+   * Lists a loaded workspace as missing: each window removes its paths and
+   * shows its root with the cause.
+   */
+  private async loseWorkspace(rootPath: string, problem: DirectoryMetadataProblem): Promise<void> {
+    const listed = (await this.readDirectoryRecursively(rootPath)).paths.filter(
+      (listedPath) => listedPath !== rootPath,
+    );
+    const removals: FSALEventPayloadUnlink[] = [];
+    for (const listedPath of listed.reverse()) {
+      const descriptor = await this.getDescriptorFor(listedPath);
+      removals.push({
+        event: descriptor.type === "directory" ? "unlinkDir" : "unlink",
+        path: listedPath,
+      });
+    }
+
+    await this.watchers.get(rootPath)?.shutdown();
+    this.watchers.delete(rootPath);
+    this.markMissing(rootPath, [problem]);
+    for (const removal of removals) {
+      this.publishEvent(removal);
+    }
+    this.publishEvent({
+      event: "change",
+      descriptor: this.missingWorkspaceDescriptor(rootPath, [problem]),
+    });
+  }
+
+  /** Starts the watcher of a root. A watched root is not missing. */
+  private watchRoot(rootPath: string): void {
+    const watcher = new FSALWatchdog(this._logger, this._config);
+    watcher.on("change", (event, absPath, stats) => {
+      this.emitChokidarEvent(event, absPath, stats);
+    });
+    watcher.watchPath(rootPath);
+    this.watchers.set(rootPath, watcher);
+    this.deadWorkspaces.delete(rootPath);
+  }
+
+  /**
+   * Loads a workspace whose folder was missing when the roots were loaded.
+   * The root and each path below it reach the consumers as `addDir` and `add`
+   * events, as a folder that appears does.
+   *
+   * @throws when the path is not a missing workspace, its folder is still
+   *         not there, or its rules file cannot be read
+   */
+  private async loadMissingWorkspace(rootPath: string): Promise<void> {
+    if (!this.deadWorkspaces.has(rootPath)) {
+      throw new Error(`[Workspace index] Cannot load ${rootPath}: It is not a missing workspace`);
+    }
+    if (!this.isDir(rootPath)) {
+      throw new Error(trans('The folder "%s" of the workspace is still missing.', rootPath));
+    }
+    await readRulesFile(rootPath);
+
+    this.watchRoot(rootPath);
+    // The rules of the workspace apply before its paths are listed, so a
+    // path that a rule hides reaches no consumer.
+    await this.queueIgnoreUpdate(async () => {
+      await this.applyIgnoreSources(await this.readIgnoreSources());
+    });
+    for (const childPath of (await this.readDirectoryRecursively(rootPath)).paths) {
+      const descriptor = await this.getDescriptorFor(childPath, false);
+      this.publishEvent({
+        event: descriptor.type === "directory" ? "addDir" : "add",
+        descriptor,
+      });
+    }
+  }
+
+  /**
+   * Queues an index of the open roots. It is a task of the status bar.
+   *
+   * @param  {Promise<boolean>}  rootsSynchronized  False when the open roots
+   *                                                could not be read, so there is nothing to index.
+   */
+  private reindex(rootsSynchronized: Promise<boolean> = Promise.resolve(true)): void {
+    this.indexed = this.indexed.then(async () => {
+      if (!(await rootsSynchronized)) {
+        return;
+      }
+      // The task ends with the index: a success leaves the list, a failure
+      // stays with its cause.
+      const task = this._logger.startTask(
+        trans("Indexing files"),
+        trans("Discovering paths to index…"),
+      );
+      await this.indexOpenRoots(task).then(
+        () => {
+          task.settle();
+        },
+        (cause: Error) => {
+          task.settle(cause);
+        },
+      );
+      this._registry.broadcast("workspace-indexed");
+    });
+  }
+
+  /** Lists the open roots and reads the descriptor of each listed path. */
+  private async indexOpenRoots(task: ServiceTask): Promise<void> {
+    const { openFiles, openWorkspaces } = this._config.get().app;
+    // A path that a watcher adds during the walk is not in this set, so it
+    // stays listed when the walk did not see it.
+    const listedBefore = [...this.listed.keys()];
+    const paths = new Set<string>();
+    for (const file of openFiles) {
+      const examination = examinePath(file, true);
+      if (examination.examined && examination.stats?.isFile() === true) {
+        paths.add(file);
+      } else {
+        this._logger.warning(
+          `[Workspace index] Not indexing the open file ${file}: It cannot be read.`,
+        );
+      }
+    }
+    for (const workspace of openWorkspaces) {
+      for (const listedPath of (await this.readDirectoryRecursively(workspace)).paths) {
+        paths.add(listedPath);
+      }
+    }
+    for (const listedPath of listedBefore) {
+      if (!paths.has(listedPath)) {
+        this.listed.delete(listedPath);
+      }
+    }
+
+    task.update({ info: trans("Indexing %s paths…", paths.size), percentage: 0 });
+    let done = 0;
+    for (const absPath of paths) {
+      // A file that did not change since its descriptor was made is not
+      // parsed again. A path that went away after the list is not indexed:
+      // the watcher reports its removal. Another failure belongs to that
+      // path, and the other paths are indexed.
+      try {
+        this.recordIndexed(await this.getDescriptorFor(absPath, false));
+      } catch (cause: unknown) {
+        const examination = examinePath(absPath, true);
+        if (!examination.examined || examination.stats !== undefined) {
+          this._logger.error(`[Workspace index] Could not index ${absPath}`, cause);
+        }
+      }
+      done += 1;
+      task.update({ percentage: done / paths.size });
+    }
+  }
+
+  /**
+   * Records the descriptor that an index read. A file that the parser reads
+   * another way than before is a change that no watcher reports.
+   */
+  private recordIndexed(descriptor: AnyDescriptor): void {
+    const known = this.listed.get(descriptor.path);
+    if (
+      known?.type === "file" &&
+      descriptor.type === "file" &&
+      known.parsedWith !== descriptor.parsedWith
+    ) {
+      this.publishEvent({ event: "change", descriptor });
+    } else {
+      this.listed.set(descriptor.path, descriptor);
+    }
+  }
+
+  /** The descriptor of each listed path, after the first index. */
+  async getAllDescriptors(): Promise<AnyDescriptor[]> {
+    await this.indexed;
+    return [...this.listed.values()];
+  }
+
+  /** The bibliographies of the Quarto books of the listed folders, as absolute paths. */
+  private quartoBibliographies(): string[] {
+    const libraries = new Set<string>();
+    for (const descriptor of this.listed.values()) {
+      if (
+        descriptor.type === "directory" &&
+        descriptor.settings.project?.manifest.kind === "quarto"
+      ) {
+        for (const library of descriptor.settings.project.manifest.bibliographies) {
+          if (path.isAbsolute(library)) {
+            libraries.add(library);
+          }
+        }
+      }
+    }
+    return [...libraries];
+  }
+
+  /**
+   * Shuts down the service provider.
+   *
+   * @returns {boolean} Whether or not the shutdown was successful
+   */
+  async shutdown(): Promise<void> {
+    this.publishPendingEvents.cancel();
+    for (const timer of this.changeRechecks) {
+      clearTimeout(timer);
+    }
+    this.changeRechecks.clear();
+    // Each watcher holds the process open until it is closed.
+    await Promise.all([...this.watchers.values()].map((watcher) => watcher.shutdown()));
+    this.watchers.clear();
+    this._cache.shutdown();
+  }
+
+  /**
+   * The descriptor of a missing workspace: a root without children that names
+   * the causes that keep it missing.
+   */
+  private missingWorkspaceDescriptor(
+    rootPath: string,
+    problems: DirectoryMetadataProblem[],
+  ): DirDescriptor {
+    return { ...getDirNotFoundDescriptor(rootPath), metadataProblems: [...problems] };
+  }
+
+  /** The parser of the current settings. */
+  private getMarkdownFileParser(): MarkdownFileParser {
+    const { zkn, appLang } = this._config.get();
+    return getMarkdownFileParser(zkn.idRE, zkn.linkFormat, appLang);
+  }
+
+  private isDir(absPath: string): boolean {
+    return statPath(absPath, true)?.isDirectory() === true;
+  }
+
+  private isFile(absPath: string): boolean {
+    return statPath(absPath, true)?.isFile() === true;
+  }
+
+  /**
+   * Convenience function to retrieve a supported file (including attachments
+   * in the form of a FSAL descriptor containing metadata on the file in
+   * question.)
+   *
+   * @throws If the path points to a directory or an otherwise unsupported file.
+   *
+   * @param   {string}   absPath  The path to the file
+   *
+   * @return  {Promise<MDFileDescriptor>}           Resolves with the descriptor
+   *
+   * @throws if the path is not a file
+   */
+  async getDescriptorForAnySupportedFile(
+    absPath: string,
+  ): Promise<MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor> {
+    if (this.isFile(absPath)) {
+      if (hasMarkdownExt(absPath)) {
+        return this.noteReadResult(
+          await parseMarkdownFile(absPath, this._cache, this.getMarkdownFileParser(), this._logger),
+        );
+      } else if (hasCodeExt(absPath)) {
+        return this.noteReadResult(await parseCodeFile(absPath, this._cache));
+      } else {
+        return await parseAttachment(absPath, this._cache);
+      }
+    }
+
+    if (this.isDir(absPath)) {
+      throw new Error(`[Workspace index] Cannot load file ${absPath} as it is a directory`);
+    }
+
+    throw new Error(`There is no file or folder at ${absPath}.`);
+  }
+
+  /**
+   * Follows whether the text of a file can be read. The first read that
+   * fails is logged. Each change, a read that fails after a read that gave
+   * the text and the reverse, is a `change` event of the file: a descriptor
+   * that a consumer holds has another `readError` than this one.
+   */
+  private noteReadResult<T extends MDFileDescriptor | CodeFileDescriptor>(descriptor: T): T {
+    const wasUnreadable = this.unreadableFiles.has(descriptor.path);
+    if ((descriptor.readError !== undefined) === wasUnreadable) {
+      return descriptor;
+    }
+    if (descriptor.readError === undefined) {
+      this.unreadableFiles.delete(descriptor.path);
+    } else {
+      this.unreadableFiles.add(descriptor.path);
+      this._logger.warning(
+        `[Workspace index] Could not read the text of ${descriptor.path}: ${descriptor.readError.message}`,
+      );
+    }
+    if (this.isListed(descriptor.path, false)) {
+      this.publishEvent({ event: "change", descriptor });
+    }
+    return descriptor;
+  }
+
+  /**
+   * Loads any given path (if it exists) into the index descriptor format.
+   *
+   * @param   {string}   absPath          The path to load
+   * @param   {boolean}  avoidDiskAccess  If set to true (the default), attempt
+   *                                      to fetch the descriptor directly from
+   *                                      the cache, without checking the file
+   *                                      system modification status. This means
+   *                                      that the returned descriptor may be
+   *                                      outdated, but this severely speeds up
+   *                                      retrieval speed as it only requires a
+   *                                      single access to a `Map`.
+   *
+   * @return  {Promise<AnyDescriptor>}    Promise resolves with any descriptor
+   *
+   * @throws if the path does not exist
+   */
+  async getDescriptorFor(absPath: string, avoidDiskAccess: boolean = true): Promise<AnyDescriptor> {
+    const problems = this.deadWorkspaces.get(absPath);
+    if (problems !== undefined) {
+      return this.missingWorkspaceDescriptor(absPath, problems);
+    }
+
+    if (avoidDiskAccess) {
+      const cacheHit = this._cache.get(absPath);
+      if (
+        cacheHit !== undefined &&
+        (cacheHit.type !== "file" || cacheHit.parsedWith === this.getMarkdownFileParser().identity)
+      ) {
+        return cacheHit;
+      }
+    }
+
+    // A path that the filesystem does not let the application examine (no
+    // search permission on a folder above it) is not known to be a file or a
+    // directory.
+    let isDirectory: boolean;
+    try {
+      isDirectory = this.isDir(absPath);
+    } catch (cause: unknown) {
+      if (cause instanceof Error && hasErrnoCode(cause, "EACCES", "EPERM")) {
+        return getDirNotFoundDescriptor(absPath);
+      }
+      throw cause;
+    }
+
+    // The error of a directory is the error of that directory: it is not
+    // read as a file.
+    return isDirectory
+      ? await this.getAnyDirectoryDescriptor(absPath)
+      : await this.getDescriptorForAnySupportedFile(absPath);
+  }
+
+  /**
+   * Returns any directory descriptor. NOTE: If you pass `shallow` as true, do
+   * not assume that the `children`-list of the directory is always empty!
+   *
+   * @param   {string}                  absPath  The path to the directory
+   *
+   * @return  {Promise<DirDescriptor>}           The dir descriptor
+   *
+   * @throws if the path is not a directory
+   */
+  async getAnyDirectoryDescriptor(absPath: string): Promise<DirDescriptor> {
+    const problems = this.deadWorkspaces.get(absPath);
+    if (problems !== undefined) {
+      return this.missingWorkspaceDescriptor(absPath, problems);
+    }
+
+    if (!this.isDir(absPath)) {
+      throw new Error(`[Workspace index] Cannot load directory ${absPath}: Not a directory`);
+    }
+
+    const directory = await parseDirectory(absPath);
+    this.rememberBoundManifest(directory);
+    return directory;
+  }
+
+  // *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+
+  /**
+   * Lists a directory and each path below it that the app lists: the
+   * directory first, then each file and folder that the ignore rules and the
+   * file types show. A folder whose content the filesystem refuses, and a
+   * directory that cannot be listed, is a path without content and is in
+   * `notListed` with the cause, so a consumer can name what its listing does
+   * not hold.
+   */
+  async readDirectoryRecursively(directoryPath: string): Promise<DirectoryListing> {
+    // A missing workspace lists no path below its root until "Check for
+    // directory" loads it: without its rules the index does not know which
+    // paths the author hid.
+    const problems = this.deadWorkspaces.get(directoryPath);
+    if (problems !== undefined) {
+      return {
+        paths: [directoryPath],
+        notListed: problems.map((problem) => ({ path: directoryPath, cause: problem.message })),
+      };
+    }
+    return await readDirectoryRecursivelyFromDisk(directoryPath, this.ignoreFilter, this._logger);
+  }
+
+  /**
+   * Reads a single directory from disk and returns a list of its children as
+   * descriptors.
+   *
+   * @param   {string}                    absPath  The directory path.
+   *
+   * @return  {Promise<AnyDescriptor>[]}           The children.
+   */
+  async readDirectory(absPath: string): Promise<AnyDescriptor[]> {
+    // A missing workspace lists no children until "Check for directory" loads it.
+    if (this.deadWorkspaces.has(absPath)) {
+      return [];
+    }
+    return readDirectoryFromDisk(
+      absPath,
+      this.ignoreFilter,
+      async (childPath) => await this.getDescriptorFor(childPath),
+      this._logger,
+    );
+  }
+}

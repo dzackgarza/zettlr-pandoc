@@ -33,10 +33,9 @@ import {
 } from "source/app/service-providers/commands/dir-project-export";
 import type { SettingsExportItem } from "source/app/service-providers/commands/exporter/export-items";
 import ConfigProvider from "source/app/service-providers/config";
-import type FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
-import { bootFilteredFsal, bootFsal } from "./fsal-seam";
+import { type BootedWorkspace, bootFilteredFsal, bootFsal } from "./fsal-seam";
 import { home, messageBoxes, notifications, userData } from "./headless-electron-harness.cjs";
 import {
   installRecordingJust,
@@ -82,7 +81,7 @@ describe("Project export", function () {
   let root: string;
   let scripts: string;
   let macroHome: string;
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
   let assets: AssetsProvider;
   let config: ConfigProvider;
   let commandItems: SettingsExportItem[];
@@ -253,10 +252,10 @@ describe("Project export", function () {
     ];
     config.set("export.items", commandItems);
     assets = new AssetsProvider(log, config, BUNDLED_EXPORT_MATHJAX, BUNDLED_EXPORT_REVEALJS);
-    fsal = await bootFsal(root);
+    booted = await bootFsal(root);
 
     services = {
-      fsal,
+      fsal: booted.fsal,
       assets,
       config,
       log,
@@ -280,7 +279,7 @@ describe("Project export", function () {
 
   after(async function () {
     await chmod(refusedPart, 0o755);
-    await fsal.shutdown();
+    await booted.shutdown();
     await assets.shutdown();
     await rm(root, { recursive: true });
     await rm(scripts, { recursive: true });
@@ -518,7 +517,7 @@ describe("Project export", function () {
       const filtered = await bootFilteredFsal(filteredRoot);
       messageBoxes.answer = 0;
 
-      const exported = await exportProject({ ...services, fsal: filtered }, book);
+      const exported = await exportProject({ ...services, fsal: filtered.fsal }, book);
       await filtered.shutdown();
       await rm(filteredRoot, { recursive: true });
 

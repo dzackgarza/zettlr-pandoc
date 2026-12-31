@@ -109,9 +109,7 @@ export default class RootOpen extends ZettlrCommand {
       return; // No need to add anything
     }
 
-    let newFile = null;
     let newDir: undefined | DirDescriptor;
-    let rootsChanged = false;
 
     // Make sure there's at least one window
     if (this._app.documents.windowCount() === 0) {
@@ -142,10 +140,8 @@ export default class RootOpen extends ZettlrCommand {
       // First check if this thing is already added. If so, simply write
       // the existing file/dir into the newFile/newDir vars. They will be
       // opened accordingly.
-      if (
-        isFile &&
-        (newFile = await this._app.fsal.getDescriptorForAnySupportedFile(absPath)) !== undefined
-      ) {
+      if (isFile) {
+        const newFile = await this._app.fsal.describeFile(absPath);
         // Open the file immediately
         await this._app.documents.openFile(winKey, leafId, newFile.path, true);
         // Also set the newDir variable so that Zettlr will automatically
@@ -161,7 +157,6 @@ export default class RootOpen extends ZettlrCommand {
         if (!addedToConfig) {
           throw new Error(`Could not open ignored root: ${absPath}`);
         }
-        rootsChanged = true;
 
         if (!isFile) {
           continue; // We are done here
@@ -169,7 +164,7 @@ export default class RootOpen extends ZettlrCommand {
 
         try {
           // If it was a file and not a directory, immediately open it.
-          const file = await this._app.fsal.getDescriptorForAnySupportedFile(absPath);
+          const file = await this._app.fsal.describeFile(absPath);
           if (file !== undefined && file.type !== "other") {
             await this._app.documents.openFile(winKey, leafId, file.path, true);
           } else {
@@ -187,17 +182,6 @@ export default class RootOpen extends ZettlrCommand {
     // Open the newly added path(s) directly.
     if (newDir !== undefined) {
       this._app.config.set("openDirectory", newDir.path);
-    }
-
-    // Adding a workspace can make Quarto/project bibliographies available to
-    // documents that were already open as standalone files. The config event
-    // starts FSAL's background reindex, but Citeproc otherwise has no reason to
-    // recompute its database union until another file is opened. Synchronizing
-    // here makes roots-add complete only once the new root's bibliography
-    // surface is available; FSAL materializes the descriptors from current
-    // config as this call needs them.
-    if (rootsChanged) {
-      await this._app.documents.synchronizeDatabases();
     }
 
     // The other paths are open; the dispatcher shows each refused folder.

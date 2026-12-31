@@ -8,7 +8,7 @@
  * License:         GNU GPL v3
  *
  * Description:     The YAML front matter of a parsed Markdown document, as
- *                  the file parser of the FSAL stores it in a descriptor.
+ *                  the file parser of the index stores it in a descriptor.
  *
  * END HEADER
  */

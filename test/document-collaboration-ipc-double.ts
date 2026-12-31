@@ -50,11 +50,24 @@ let serviceResponder: (channel: string, message: InvokeMessage) => Promise<unkno
   undefined;
 
 export const documentCollaborationIpcDouble = {
+  /** The `send` of the preload bridge, for a spec that installs a bridge of its own. */
+  send: (channel: string, nonce?: unknown): void => {
+    if (channel === "workspace-service-port") {
+      handOverServicePort(nonce);
+    }
+  },
   /** Install what `workspaceService.invoke` resolves to. */
   setServiceResponder(
     responder: (channel: string, message: InvokeMessage) => Promise<unknown>,
   ): void {
     serviceResponder = responder;
+  },
+
+  /** Sends one event of the workspace service to each open port. */
+  emitServiceEvent(event: string, ...params: unknown[]): void {
+    for (const port of servicePorts) {
+      deliver(port, { jsonrpc: "2.0", method: event, params });
+    }
   },
 
   /** Simulate a main-process broadcast reaching every renderer listener. */
@@ -138,11 +151,7 @@ const ipcTransport = {
     invokeCallCountByCommand.set(operation, (invokeCallCountByCommand.get(operation) ?? 0) + 1);
     return await invokeResponder(request);
   },
-  send: (channel: string, nonce?: unknown) => {
-    if (channel === "workspace-service-port") {
-      handOverServicePort(nonce);
-    }
-  },
+  send: documentCollaborationIpcDouble.send,
 };
 
 // The transport implements the channels this store uses, not every overload

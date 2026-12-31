@@ -30,11 +30,11 @@ import {
   parse as parseDirectory,
   unbindQuartoManifest,
 } from "source/app/service-providers/fsal/fsal-directory";
-import { parse as parseFile } from "source/app/service-providers/fsal/fsal-file";
-import getMarkdownFileParser from "source/app/service-providers/fsal/util/file-parser";
 import { documentTitle } from "source/common/util/document-title";
 import type { DirectorySettings, ProjectSettings } from "source/types/common/fsal";
 import { buildQuartoBookOutline } from "source/win-main/file-manager/quarto-book-outline";
+import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
+import { parse as parseFile } from "source/workspace-service/workspace-index/markdown-file";
 
 const FIXTURE = path.resolve("test", "fixtures", "quarto-bound-book");
 const BINDING = path.join(".book", "_quarto.yml");

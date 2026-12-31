@@ -8,12 +8,8 @@
  * License:         GNU GPL v3
  *
  * Description:     This file contains the code to display a splash screen.
- *                  Since the FSAL is the only provider that may actually take
- *                  quite some time to finish booting (and thus prolong the time
- *                  it takes to show the main window), we have collocated it
- *                  here, since only the FSAL should after some delay show a
- *                  splash screen to indicate that there is something happening
- *                  even if no window is shown yet.
+ *                  A start that takes long shows it, so that the author sees
+ *                  that something happens before the first window is there.
  *
  * END HEADER
  */

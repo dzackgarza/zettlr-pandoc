@@ -86,12 +86,7 @@ const guardOptions = {
     ["window.nativeAppearance", false],
     ["window.vibrancy", false],
     ["watchdog.activatePolling", false],
-    ["zkn.idRE", false],
-    // The FSAL reads the links of each file with it at the start
-    ["zkn.linkFormat", false],
   ]),
-  // The following options additionally require a clearing of the cache
-  clearCache: new Map<string, boolean>([["zkn.idRE", false]]),
   // The following options only require the editors to reload, since they are,
   // e.g., required by one of the extensions.
   reloadEditors: [
@@ -609,12 +604,7 @@ export default class ConfigProvider extends ProviderContract {
       .then(({ response }) => {
         if (response === 0) {
           // The user wants to restart now
-          if (guardOptions.clearCache.has(option)) {
-            // Ensure the cache is cleared on relaunch
-            app.relaunch({ args: process.argv.slice(1).concat(["--clear-cache"]) });
-          } else {
-            app.relaunch();
-          }
+          app.relaunch();
           app.quit();
         }
       })

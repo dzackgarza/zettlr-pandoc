@@ -22,19 +22,18 @@ import "./headless-electron-harness.cjs";
 import type { ReferenceRenamePreview } from "@dzack/pandoc-editor/references/compute-reference-edits";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import { strict as assert } from "assert";
-import EventEmitter from "events";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import DocumentManager from "source/app/service-providers/documents";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
+import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
 import LogProvider from "source/app/service-providers/log";
 import ReferenceProvider from "source/app/service-providers/references";
 import type { MDFileDescriptor } from "source/types/common/fsal";
 import { userData } from "./headless-electron-harness.cjs";
-import { silentWorkspaceService } from "./workspace-service-double";
+import { type WorkspaceServiceDouble, workspaceServiceDouble } from "./workspace-service-double";
 
 const OLD_KEY = "thm:authority-owned";
 const NEW_KEY = "thm:authority-acknowledged";
@@ -92,7 +91,7 @@ interface ScratchBoundary {
   occurrencePath: string;
   documents: DocumentManager;
   references: ReferenceProvider;
-  fsalEvents: EventEmitter;
+  indexEvents: WorkspaceServiceDouble;
 }
 
 async function createScratchBoundary(): Promise<ScratchBoundary> {
@@ -105,7 +104,7 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
   mkdirSync(userData, { recursive: true });
   mkdirSync(path.join(userData, "logs"), { recursive: true });
 
-  const fsalEvents = new EventEmitter();
+  const indexEvents = workspaceServiceDouble();
   const watcher = {
     on: () => {},
     getWatched: () => ({}),
@@ -133,19 +132,11 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
     },
     fsal: {
       getWatchdog: () => watcher,
-      // This spec drives no FSAL event: the provider subscribes and hears nothing.
-      on: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
-      off: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
-      getDescriptorForAnySupportedFile: async (filePath: string) => descriptorFor(filePath),
+      readDocument: readDocumentFile,
       loadAnySupportedFile: async (filePath: string) => readFileSync(filePath, "utf-8"),
-      getDescriptorFor: async (filePath: string) => descriptorFor(filePath),
       // The folders of the documents, as the FSAL reads them from disk.
       getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),
       getFilesystemMetadata: async (filePath: string) => ({ modtime: statSync(filePath).mtimeMs }),
-      readDirectoryRecursively: async (_workspacePath: string) => ({
-        paths: [definitionPath, occurrencePath],
-        notListed: [],
-      }),
       testAccess: async (_filePath: string) => true,
       writeTextFile: async (filePath: string, content: string) => {
         writeFileSync(filePath, content, "utf-8");
@@ -158,7 +149,9 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
       add: (_filePath: string) => {},
       markEdited: (_filePath: string) => {},
     },
-    workspaceService: silentWorkspaceService,
+    workspaceService: workspaceServiceDouble({
+      "list-directory": () => ({ paths: [definitionPath, occurrencePath], notListed: [] }),
+    }),
     windows: {
       askSaveChanges: async (_detail?: string) => ({ response: 0, checkboxChecked: false }),
       getFirstMainWindow: () => undefined,
@@ -185,17 +178,17 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
   };
 
   const documents = new DocumentManager(app);
-  references = new ReferenceProvider(app.log, fsalEvents, documents, () => 500, userData);
+  references = new ReferenceProvider(app.log, indexEvents, documents, () => 500, userData);
   await references.boot();
 
-  fsalEvents.emit("fsal-events", [
+  indexEvents.emit("fsal-events", [
     { event: "change", descriptor: descriptorFor(definitionPath) },
     { event: "change", descriptor: descriptorFor(occurrencePath) },
   ]);
   await documents.getDocument(definitionPath);
   await documents.getDocument(occurrencePath);
 
-  return { root, definitionPath, occurrencePath, documents, references, fsalEvents };
+  return { root, definitionPath, occurrencePath, documents, references, indexEvents };
 }
 
 function acceptedEdit(
@@ -312,7 +305,7 @@ describe("Workspace reference rename authority application", function () {
     // writes its file. The watcher of this spec reports no write.
     const closedPath = path.join(scratch.root, "Closed.md");
     writeFileSync(closedPath, OCCURRENCE_SOURCE, "utf-8");
-    scratch.fsalEvents.emit("fsal-events", [
+    scratch.indexEvents.emit("fsal-events", [
       { event: "change", descriptor: descriptorFor(closedPath) },
     ]);
     const edit = acceptedEdit(await scratch.references.previewRename(OLD_KEY, NEW_KEY));
@@ -342,7 +335,7 @@ describe("Workspace reference rename authority application", function () {
     beforeEach(function () {
       closedPath = path.join(scratch.root, "Closed.md");
       writeFileSync(closedPath, OCCURRENCE_SOURCE, "utf-8");
-      scratch.fsalEvents.emit("fsal-events", [
+      scratch.indexEvents.emit("fsal-events", [
         { event: "change", descriptor: descriptorFor(closedPath) },
       ]);
     });

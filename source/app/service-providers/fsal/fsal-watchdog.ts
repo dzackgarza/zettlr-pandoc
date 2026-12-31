@@ -15,12 +15,12 @@
  */
 
 import { WATCHDOG_IGNORE_RE } from "@common/util/ignore-path";
-import type ConfigProvider from "@providers/config";
-import type LogProvider from "@providers/log";
 import { type ChokidarOptions, FSWatcher } from "chokidar";
 import type { EventName } from "chokidar/handler.js";
 import { type Stats } from "fs";
 import path from "path";
+import type { ServiceLogger } from "source/workspace-service/main-process";
+import type { ServiceConfig } from "source/workspace-service/service-config";
 
 /**
  * Represents an event the watchdog can work with
@@ -32,13 +32,13 @@ export interface WatchdogEvent {
 
 export default class FSALWatchdog {
   private readonly process: FSWatcher;
-  private readonly _logger: LogProvider;
-  private readonly _config: ConfigProvider;
+  private readonly _logger: ServiceLogger;
+  private readonly _config: Pick<ServiceConfig, "get">;
 
   /**
    * Create a new watcher instance
    */
-  constructor(logger: LogProvider, config: ConfigProvider) {
+  constructor(logger: ServiceLogger, config: Pick<ServiceConfig, "get">) {
     this._logger = logger;
     this._config = config;
 

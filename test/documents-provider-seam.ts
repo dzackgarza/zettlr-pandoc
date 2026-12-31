@@ -28,20 +28,18 @@ import DirDelete from "source/app/service-providers/commands/dir-delete";
 import FileDelete from "source/app/service-providers/commands/file-delete";
 import ConfigProvider from "source/app/service-providers/config";
 import DocumentManager from "source/app/service-providers/documents";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import FSAL from "source/app/service-providers/fsal";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
-import { parse as parseMarkdownFile } from "source/app/service-providers/fsal/fsal-file";
-import getMarkdownFileParser from "source/app/service-providers/fsal/util/file-parser";
+import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
 import { writeTextFile } from "source/app/service-providers/fsal/util/write-text-file";
 import LogProvider from "source/app/service-providers/log";
 import askSaveChanges from "source/app/service-providers/windows/dialog/ask-save-changes";
 import saveFileDialog from "source/app/service-providers/windows/dialog/save-dialog";
 import tellMainWindows from "source/app/service-providers/windows/tell-main-windows";
-import type { AnyDescriptor } from "source/types/common/fsal";
+import type { FSALEventPayload } from "source/types/common/fsal";
 import type { IpcBroadcastArgs, IpcBroadcastContracts } from "source/types/renderer/ipc-bridge";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
-import { silentWorkspaceService } from "./workspace-service-double";
+import { type WorkspaceServiceDouble, workspaceServiceDouble } from "./workspace-service-double";
 
 type WatchdogListener = (event: string, filePath: string) => void;
 let watchdogListener: WatchdogListener | undefined;
@@ -54,12 +52,15 @@ export function emitWatchdogEvent(event: "add" | "change" | "unlink", filePath: 
   watchdogListener(event, filePath);
 }
 
-/** The publication of the FSAL: each batch of `fsal-events`. */
-const fsalPublication = new EventEmitter();
+/** The workspace service of the manager that booted last. */
+let service: Pick<WorkspaceServiceDouble, "emit"> | undefined;
 
-/** Publishes one batch of FSAL events to the booted manager, as the FSAL does. */
+/** Publishes one batch of events to the booted manager, as the workspace index does. */
 export function publishFsalEvents(events: FSALEventPayload[]): void {
-  fsalPublication.emit("fsal-events", events);
+  if (service === undefined) {
+    throw new Error("No DocumentManager listens to the workspace index");
+  }
+  service.emit("fsal-events", events);
 }
 
 /** The main window of each window id of a provider, while the window is open. */
@@ -81,8 +82,8 @@ export function openMainWindow(windowId: string): BrowserWindow {
 interface DocumentManagerParts {
   /** Gets the bibliographies of the documents and of the Quarto books. */
   citeproc: Pick<CiteprocProvider, "synchronizeDatabases">;
-  /** The descriptors of the workspace, as `FSAL.getAllLoadedDescriptors` gives them. */
-  loadedDescriptors?: () => Promise<AnyDescriptor[]>;
+  /** The workspace index of the workspaces. Without it, the index is empty. */
+  workspaceService?: Pick<WorkspaceServiceDouble, "invoke" | "on">;
 }
 
 /**
@@ -133,39 +134,28 @@ export async function bootDocumentManager(
     unexpectedStoreWriteFailure,
   );
   dialogConfig.set("dialogPaths.askFileDialog", root);
-  // The descriptor of a Markdown file, read from the disk at each request.
-  const { idRE, linkFormat } = dialogConfig.get().zkn;
-  const parseDocument = getMarkdownFileParser(idRE, linkFormat);
-  const descriptorFor = async (filePath: string) =>
-    await parseMarkdownFile(filePath, null, parseDocument);
+  const indexDouble = workspaceServiceDouble();
+  service = indexDouble;
   const appSeam = {
     log,
     config,
     fsal: {
       getWatchdog: () => watcher,
-      on: (evt: "fsal-events", callback: (events: FSALEventPayload[]) => void) => {
-        fsalPublication.on(evt, callback);
-      },
-      off: (evt: "fsal-events", callback: (events: FSALEventPayload[]) => void) => {
-        fsalPublication.off(evt, callback);
-      },
-      getDescriptorForAnySupportedFile: descriptorFor,
+      readDocument: readDocumentFile,
       loadAnySupportedFile: async (filePath: string) => readFileSync(filePath, "utf-8"),
-      getDescriptorFor: descriptorFor,
       // The descriptor of a folder, read from the disk at each request: the
       // Project of a document comes from its folder.
       getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),
       getFilesystemMetadata: async (filePath: string) => ({ modtime: statSync(filePath).mtimeMs }),
       testAccess: FSAL.prototype.testAccess,
       writeTextFile,
-      getAllLoadedDescriptors: parts.loadedDescriptors,
     },
     citeproc: parts.citeproc,
     recentDocs: {
       add: (_filePath: string) => {},
       markEdited: (_filePath: string) => {},
     },
-    workspaceService: silentWorkspaceService,
+    workspaceService: parts.workspaceService ?? indexDouble,
     references: {
       reportAuthorityBuffer: (_filePath: string) => {},
       dropAuthorityBuffer: (_filePath: string) => {},

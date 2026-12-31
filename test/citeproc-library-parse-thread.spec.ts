@@ -361,11 +361,11 @@ describe("The parse of a large citation library (#138)", function () {
         path.join(root, "_quarto.yml"),
         "project:\n  type: book\nbook:\n  title: Covers\n  chapters:\n    - index.md\nbibliography:\n  - covers.bib\n",
       );
-      const fsal = await bootFsal(root);
+      const booted = await bootFsal(root);
 
       documents = await bootDocumentManager([root], {
         citeproc,
-        loadedDescriptors: async () => await fsal.getAllLoadedDescriptors(),
+        workspaceService: booted.service,
       });
       assert.deepEqual(
         citeproc.listDatabases(),
@@ -375,7 +375,7 @@ describe("The parse of a large citation library (#138)", function () {
 
       assert.equal(await becomesLoaded(citeproc, libraryPath, 30000), true);
       assert.equal(citeproc.getItem(libraryPath, key(ENTRY_COUNT))?.title, title(ENTRY_COUNT));
-      await fsal.shutdown();
+      await booted.shutdown();
     });
   });
 });

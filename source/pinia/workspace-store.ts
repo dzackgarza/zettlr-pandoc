@@ -13,15 +13,17 @@
  * END HEADER
  */
 
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { defineStore } from "pinia";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
-import type { AnyDescriptor, ProjectDirDescriptor } from "source/types/common/fsal";
-import { computed, type Ref, ref, shallowRef, triggerRef, watch } from "vue";
+import type {
+  AnyDescriptor,
+  FSALEventPayload,
+  ProjectDirDescriptor,
+} from "source/types/common/fsal";
+import { computed, onScopeDispose, type Ref, ref, shallowRef, triggerRef, watch } from "vue";
 import { useConfigStore } from "./config";
-
-const ipcRenderer = window.ipc;
 
 /**
  * Reads in an entire (workspace) path into a 1d array of absolute file paths.
@@ -31,7 +33,10 @@ const ipcRenderer = window.ipc;
  * @return  {Promise<string>[]}           A list of everything recursively within the path.
  */
 async function readPathRecursively(absPath: string): Promise<string[]> {
-  return await ipcRenderer.invoke("fsal", { command: "read-path-recursively", payload: absPath });
+  return await workspaceService.invoke("workspace-index", {
+    command: "read-path-recursively",
+    payload: absPath,
+  });
 }
 
 /**
@@ -42,7 +47,7 @@ async function readPathRecursively(absPath: string): Promise<string[]> {
  * @return  {Promise<AnyDescriptor[]>}            Their descriptors.
  */
 async function getDescriptorsFor(absPaths: string[]): Promise<AnyDescriptor[]> {
-  return await ipcRenderer.invoke("fsal", {
+  return await workspaceService.invoke("workspace-index", {
     command: "get-descriptors",
     // De-proxy as necessary
     payload: absPaths.map((p) => p),
@@ -64,7 +69,7 @@ async function retrieveInitialUpdate(
     flatMap.push(...response);
   }
 
-  // Now do one huge roundtrip to main to fetch every descriptor at once.
+  // Now do one huge roundtrip to the service to fetch every descriptor at once.
   const descriptors = await getDescriptorsFor(flatMap);
 
   // Now we can set the stuff immediately
@@ -90,7 +95,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const workspaceMap = ref<Map<string, string[]>>(new Map());
   const pathList = computed(() => [...workspaceMap.value.values()].flat());
   // The collection is reactive, but descriptor values are immutable snapshots
-  // replaced wholesale on FSAL events. Avoid recursively proxying every nested
+  // replaced wholesale on events of the index. Avoid recursively proxying every nested
   // descriptor in large workspaces.
   const descriptorMap = shallowRef(new Map<string, AnyDescriptor>());
   const rootDescriptors = shallowRef<AnyDescriptor[]>([]);
@@ -158,25 +163,39 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     }
   }
 
-  retrieveInitialUpdate(openPaths.value, workspaceMap, descriptorMap)
-    .then(() => {
+  /** Reads the open paths and their descriptors at once. */
+  async function retrieveAll(): Promise<void> {
+    try {
+      await retrieveInitialUpdate(openPaths.value, workspaceMap, descriptorMap);
       refreshRootDescriptors();
       refreshProjectDirectories();
-    })
-    .catch((err) =>
-      reportError("[Workspace Store] Could not retrieve initial set of loaded paths", err),
-    )
-    .finally(() => {
-      isLoading.value = false;
-      // Now we can set up the watchers. (We need to do this afterwards to not cause a hiccup)
-      // Finally, listen to FSAL events and keep the descriptor map updated.
-      ipcRenderer.on("fsal-events", (_, events) => {
+    } catch (err) {
+      reportError("[Workspace Store] Could not retrieve the set of loaded paths", err);
+    }
+  }
+
+  let removeListeners: Array<() => void> = [];
+  retrieveAll().finally(() => {
+    isLoading.value = false;
+    // Now we can set up the watchers. (We need to do this afterwards to not cause a hiccup)
+    // Finally, listen to the events of the index and keep the descriptor map updated.
+    removeListeners = [
+      workspaceService.on("fsal-events", (events) => {
         applyEvents(events);
-      });
-    });
+      }),
+      workspaceService.onReconnect(() => {
+        void retrieveAll();
+      }),
+    ];
+  });
+  onScopeDispose(() => {
+    for (const remove of removeListeners) {
+      remove();
+    }
+  });
 
   /**
-   * Applies one batch of FSAL events. Each workspace whose path list changed
+   * Applies one batch of index events. Each workspace whose path list changed
    * and the descriptor map are published once for the batch.
    *
    * @param   {FSALEventPayload[]}  events  The events, in the order they happened
@@ -295,7 +314,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
           .then((descriptors) => {
             setDescriptors(descriptors);
           })
-          .catch((err) => reportError("Could not fetch new descriptors from main!", err));
+          .catch((err) => reportError("Could not fetch new descriptors!", err));
       }
 
       // Second, drop descriptors no longer loaded in one reactive publication.

@@ -130,9 +130,11 @@ export class AppServiceContainer {
       installedTranslationDirectories(),
       onStoreWriteFailure,
     );
+    this._lrtProvider = new LongRunningTaskProvider(this._logProvider);
     this._workspaceService = new WorkspaceServiceProvider(
       this._logProvider,
       this._configProvider,
+      this._lrtProvider,
       {
         userData: app.getPath("userData"),
         home: app.getPath("home"),
@@ -143,8 +145,7 @@ export class AppServiceContainer {
         this._windowProvider.showErrorMessage(title, message, contents);
       },
     );
-    this._lrtProvider = new LongRunningTaskProvider(this._logProvider); // Not really crucial, but the FSAL needs access
-    this._fsal = new FSAL(this._logProvider, this._configProvider, this._lrtProvider);
+    this._fsal = new FSAL(this._logProvider, this._configProvider, this._workspaceService);
 
     // Now according to their dependencies
     this._recentDocsProvider = new RecentDocumentsProvider(this._logProvider, this._configProvider);
@@ -159,7 +160,12 @@ export class AppServiceContainer {
     this._appearanceProvider = new AppearanceProvider(this._logProvider, this._configProvider);
 
     this._targetProvider = new TargetProvider(this._logProvider, this._fsal, onStoreWriteFailure);
-    this._linkProvider = new LinkProvider(this._logProvider, this._configProvider, this._fsal);
+    this._linkProvider = new LinkProvider(
+      this._logProvider,
+      this._configProvider,
+      this._fsal,
+      this._workspaceService,
+    );
     // The document provider accesses only the FSAL in its constructor
     this._documentManager = new DocumentManager(this);
     // The search provider reads open buffers through the document authority
@@ -167,6 +173,7 @@ export class AppServiceContainer {
     this._searchProvider = new SearchProvider(
       this._logProvider,
       this._fsal,
+      this._workspaceService,
       this._configProvider,
       this._documentManager,
       app.getPath("userData"),
@@ -177,7 +184,7 @@ export class AppServiceContainer {
     // runtime only, never during construction.
     this._referenceProvider = new ReferenceProvider(
       this._logProvider,
-      this._fsal,
+      this._workspaceService,
       this._documentManager,
       () => this._configProvider.get().references.authorityReportDebounceMs,
       app.getPath("userData"),
@@ -199,6 +206,7 @@ export class AppServiceContainer {
         templateHash: async () =>
           await askTikzFigures(this._workspaceService, { command: "template-hash" }),
       },
+      workspaceService: this._workspaceService,
       lrt: this._lrtProvider,
       homeDirectory: app.getPath("home"),
       env: process.env,
@@ -209,9 +217,7 @@ export class AppServiceContainer {
     });
     this._tagProvider = new TagProvider(
       this._logProvider,
-      this._documentManager,
-      this._configProvider,
-      this._fsal,
+      this._workspaceService,
       onStoreWriteFailure,
     );
     this._windowProvider = new WindowProvider(
@@ -293,14 +299,6 @@ export class AppServiceContainer {
     await this._informativeBoot(this._assetsProvider, "AssetsProvider");
 
     await this._informativeBoot(this._appearanceProvider, "AppearanceProvider");
-
-    // Reindex every file if necessary. Needs to come after appearance provider
-    // and CSS provider (due to splashscreen), and before anything that accesses
-    // the FSAL.
-
-    await this.fsal.reindexFiles((absPath, currentPercent) => {
-      updateSplashScreen(trans("Indexing %s…", path.basename(absPath)), currentPercent);
-    });
 
     await this._informativeBoot(this._targetProvider, "TargetProvider");
     await this._informativeBoot(this._linkProvider, "LinkProvider");
@@ -411,7 +409,11 @@ export class AppServiceContainer {
   public get workspaceFsal(): AgentApiHost["workspaceFsal"] {
     return {
       isDir: this._fsal.isDir.bind(this._fsal),
-      readDirectoryRecursively: this._fsal.readDirectoryRecursively.bind(this._fsal),
+      readDirectoryRecursively: async (payload) =>
+        await this._workspaceService.invoke("workspace-index", {
+          command: "list-directory",
+          payload,
+        }),
       createDir: this._fsal.createDir.bind(this._fsal),
       createFile: this._fsal.createFile.bind(this._fsal),
     };

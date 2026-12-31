@@ -5,12 +5,12 @@
   workspace or an open file whose path gives `ENOENT`.
 - **A folder that the filesystem cannot examine stays.** A failed mount or a
   parent folder without search permission (`EACCES`) is not a removed folder.
-  The workspace stays in the configuration, and the FSAL lists it as missing
+  The workspace stays in the configuration, and the index lists it as missing
   (`deadWorkspaces`): a root descriptor with `dirNotFoundFlag`, no children,
   no watcher, no ignore rules. The other workspaces load. An open file that
   cannot be examined stays in the configuration and is not loaded.
 - **A workspace whose rules file cannot be read is missing too.** Without its
-  `.zettlrignore` the FSAL does not know which paths the author hid ([§10](file-filters.md)), so
+  `.zettlrignore` the index does not know which paths the author hid ([§10](file-filters.md)), so
   it lists none of them. Each missing workspace keeps its causes in
   `deadWorkspaces`; its root descriptor has them in `metadataProblems`
   (source `directory` or `rules`), and the row shows them ([§19](unreadable-files.md)). A rules file
@@ -22,10 +22,10 @@
   known, so `editRulesFiles` refuses a change for it, and the File filters
   window shows the cause in place of its field.
 - **"Check for directory …" loads it.** The context menu item
-  (`menu.rescan_dir`) runs the command `rescan-dir`, which calls
-  `FSAL.loadMissingWorkspace`. While the folder cannot be read, the command
+  (`menu.rescan_dir`) runs the command `rescan-dir`, which asks
+  the index for `load-missing-workspace`. While the folder cannot be read, the command
   throws with the cause, and the dispatcher shows it ([§15](failed-commands.md)); so does a rules
-  file that still cannot be read. When both can be read, the FSAL watches the
+  file that still cannot be read. When both can be read, the index watches the
   folder, applies its rules, and then publishes `addDir` and `add` for each
   listed path, so each window shows the workspace with its files and no path
   that a rule hides.
@@ -50,8 +50,8 @@
   reads the configuration. Proof: `e2e/tree-reveals-active-document.spec.ts`.
 - **One listener for the rows of a window.** `followChildren`
   (`file-manager/util/follow-children.ts`) has the one `fsal-events`
-  listener of the file manager; it calls the rows of the parent folder of
-  each event, once for each batch. A row adds no IPC listener of its own: the
+  listener of the file manager, on the workspace service; it calls the rows of the parent folder of
+  each event, once for each batch. A row adds no listener of its own: the
   cost of a batch follows its events, not the rows. A shortcut for a row
   goes through the `shortcut` listener of `FileManager.vue`: "New
   directory…" sets `newDirectoryRequest`

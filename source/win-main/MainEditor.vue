@@ -136,6 +136,7 @@ import { saveBuffer } from "@common/modules/markdown-editor/util/save-buffer";
 import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
+import { workspaceService } from "@common/modules/workspace-service";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { documentTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
@@ -659,8 +660,8 @@ const stopDocumentUpdates = ipcRenderer.on("documents-update", (e, payload) => {
   } else if (event === DP_EVENTS.FILE_SAVED && context.filePath === props.file.path) {
     // The file has been saved to disk. This means we should probably update the
     // descriptor to know of, e.g., library changes.
-    ipcRenderer
-      .invoke("fsal", { command: "get-descriptor", payload: props.file.path })
+    workspaceService
+      .invoke("workspace-index", { command: "get-descriptor", payload: props.file.path })
       .then(async (descriptor) => {
         if (descriptor.type !== "file" && descriptor.type !== "code") {
           throw new Error(`${props.file.path} is not a Markdown or code file`);
@@ -1398,7 +1399,7 @@ async function loadDocument(): Promise<void> {
 
   maybeHighlightSearchResults();
 
-  const descriptor = await ipcRenderer.invoke("fsal", {
+  const descriptor = await workspaceService.invoke("workspace-index", {
     command: "get-descriptor",
     payload: props.file.path,
   });

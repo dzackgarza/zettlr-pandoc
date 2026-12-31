@@ -27,7 +27,6 @@ import type { AnnotationAnchor } from "@dzack/pandoc-editor/types/annotation-dom
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { createPatch } from "diff";
-import EventEmitter from "events";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
@@ -45,6 +44,7 @@ import {
   removeStoredState,
   STATE_DATABASE,
 } from "./stored-collaboration-state";
+import { workspaceServiceDouble } from "./workspace-service-double";
 
 const SOURCE = "A lattice is a free abelian group with a bilinear form.\n";
 const TARGET_TEXT = "bilinear form";
@@ -276,7 +276,7 @@ describe("Documents-provider edits of a document with annotations", function () 
     provider = await bootDocumentManager([root]);
     const references = new ReferenceProvider(
       new LogProvider(),
-      new EventEmitter(),
+      workspaceServiceDouble(),
       provider,
       () => 500,
       root,

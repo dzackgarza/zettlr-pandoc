@@ -4,10 +4,10 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import FSALCache from "source/app/service-providers/fsal/fsal-cache";
 import LogProvider from "source/app/service-providers/log";
 import { derivedStateFile } from "source/app/util/derived-state-database";
 import type { OtherFileDescriptor } from "source/types/common/fsal";
+import FSALCache from "source/workspace-service/workspace-index/descriptor-cache";
 import { allowWrites, refuseWrites } from "./database-lock";
 
 function descriptor(filePath: string, modtime = 1): OtherFileDescriptor {

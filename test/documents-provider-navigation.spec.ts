@@ -42,10 +42,10 @@ import type { AppServiceContainer } from "source/app/app-service-container";
 import DocumentManager, {
   type DocumentsUpdateContext,
 } from "source/app/service-providers/documents";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import { userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
+import { workspaceServiceDouble } from "./workspace-service-double";
 
 const FIXTURE_ROOT = path.resolve("test", "fixtures", "reference-workspace");
 const HALPHEN = path.join(FIXTURE_ROOT, "ProjectA", "Halphen_Surfaces.md");
@@ -93,11 +93,9 @@ describe("Documents-provider navigation join (review C6)", function () {
       },
       fsal: {
         getWatchdog: () => watcherSeam,
-        // This spec drives no FSAL event: the provider subscribes and hears nothing.
-        on: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
-        off: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
         testAccess: async () => true,
       },
+      workspaceService: workspaceServiceDouble(),
       citeproc: {
         synchronizeDatabases: async (_libraries: string[]) => {},
       },

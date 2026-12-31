@@ -30,11 +30,10 @@ import os from "os";
 import path from "path";
 import DocumentLintProvider from "source/app/service-providers/document-lint";
 import { LintResultStore } from "source/app/service-providers/document-lint/lint-result-store";
-import type FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import { derivedStateFile } from "source/app/util/derived-state-database";
 import { allowWrites, refuseWrites } from "./database-lock";
-import { bootFsal } from "./fsal-seam";
+import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 import { authorTikzFigures } from "./lint-tikz-figures";
 
 const TEXT = "Residue ???\n";
@@ -219,7 +218,7 @@ describe("a workspace document whose file cannot be read", function () {
   let root: string;
   let notePath: string;
   let otherPath: string;
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
   let provider: DocumentLintProvider;
   let drains = 0;
 
@@ -236,7 +235,7 @@ describe("a workspace document whose file cannot be read", function () {
     await writeFile(notePath, "# Lattices\n\nAn even unimodular lattice.\n");
     await writeFile(otherPath, OTHER);
     await chmod(otherPath, 0o000);
-    fsal = await bootFsal(workspace);
+    booted = await bootFsal(workspace);
     provider = new DocumentLintProvider({
       log: new LogProvider(),
       config: {
@@ -247,7 +246,8 @@ describe("a workspace document whose file cannot be read", function () {
         }),
       },
       buffers: { readMarkdownBufferContent: () => undefined, lastEditorInputAt: () => 0 },
-      fsal,
+      fsal: booted.fsal,
+      workspaceService: booted.service,
       tikzFigures: authorTikzFigures(TIKZ_SETTINGS, home, userDataDirectory),
       homeDirectory: home,
       env: {},
@@ -261,7 +261,7 @@ describe("a workspace document whose file cannot be read", function () {
 
   after(async function () {
     await provider.shutdown();
-    await fsal.shutdown();
+    await booted.shutdown();
     await rm(root, { recursive: true, force: true });
   });
 

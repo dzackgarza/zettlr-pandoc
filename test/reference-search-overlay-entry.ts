@@ -36,6 +36,11 @@ import type {
 import { createPinia } from "pinia";
 import ReferenceSearchView from "source/win-main/launcher/ReferenceSearchView.vue";
 import { createApp, nextTick } from "vue";
+import editorConfig from "./fixtures/editor-config.json";
+import { provideWindowConfig } from "./window-config-double";
+
+// The preview of a row reads the configuration of the window.
+provideWindowConfig(editorConfig);
 
 interface ProbeDocument {
   path: string;

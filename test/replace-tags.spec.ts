@@ -18,8 +18,8 @@
 import "./headless-electron-harness.cjs";
 import replaceTags from "@common/util/replace-tags";
 import { deepStrictEqual, strictEqual } from "assert";
-import getMarkdownFileParser from "source/app/service-providers/fsal/util/file-parser";
 import type { MDFileDescriptor } from "source/types/common/fsal";
+import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
 
 const testDocument = `\
 ---

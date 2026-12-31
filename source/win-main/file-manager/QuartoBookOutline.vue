@@ -358,7 +358,7 @@ function placementForNewChapter(): QuartoChapterPlacement {
 
 async function editBook(edit: QuartoBookEdit): Promise<void> {
   try {
-    // The refreshed book reaches this view as the root directory's FSAL change event.
+    // The refreshed book reaches this view as the root directory's change event.
     await window.ipc.invoke("application", {
       command: "quarto-book-edit",
       payload: { rootPath: props.rootPath, edit },

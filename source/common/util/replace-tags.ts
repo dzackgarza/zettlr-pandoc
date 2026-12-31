@@ -20,7 +20,7 @@ import type {
 import { isMap, isScalar, isSeq, parseDocument, type Scalar, stringify, type YAMLSeq } from "yaml";
 
 /**
- * The keys of the front matter that hold tags. The FSAL parser
+ * The keys of the front matter that hold tags. The file parser
  * (`fsal/util/file-parser.ts`) reads the same keys in the same way: a list, or
  * one value that a comma divides into tags.
  */
@@ -64,7 +64,7 @@ function listText(tags: string[]): string {
 }
 
 /**
- * The tags of a scalar value, as the FSAL parser divides them.
+ * The tags of a scalar value, as the file parser divides them.
  */
 function scalarTags(node: Scalar): string[] {
   const value = String(node.value);

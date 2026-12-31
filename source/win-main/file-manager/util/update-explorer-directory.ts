@@ -13,6 +13,7 @@
  * END HEADER
  */
 
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import type { DirSettingsCommandAPI } from "source/app/service-providers/commands/dir-settings";
 import type {
@@ -26,7 +27,7 @@ const ipcRenderer = window.ipc;
 /**
  * Explorer choices apply one at a time, each to the settings the main process
  * holds once the choice before it is stored. The window's own descriptor is no
- * base for a choice: an FSAL broadcast of an earlier state can replace it
+ * base for a choice: an event of an earlier state can replace it
  * after a later choice was made, and a choice computed from it would write
  * that earlier state back.
  */
@@ -39,7 +40,7 @@ export function updateExplorerDirectory(
 ): Promise<void> {
   explorerUpdates = explorerUpdates
     .then(async () => {
-      const stored = await ipcRenderer.invoke("fsal", {
+      const stored = await workspaceService.invoke("workspace-index", {
         command: "get-descriptor",
         payload: directory.path,
       });

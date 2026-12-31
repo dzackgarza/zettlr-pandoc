@@ -20,11 +20,11 @@
 import "./document-collaboration-ipc-double";
 import { strict as assert } from "assert";
 import { createPinia, setActivePinia } from "pinia";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import { useWorkspaceStore } from "source/pinia/workspace-store";
 import type {
   AnyDescriptor,
   DirDescriptor,
+  FSALEventPayload,
   OtherFileDescriptor,
   ProjectSettings,
 } from "source/types/common/fsal";
@@ -35,7 +35,7 @@ import { provideWindowConfig } from "./window-config-double";
 const ROOT = "/workspace";
 const BURST = 100;
 
-interface FsalRequest {
+interface IndexRequest {
   command: "read-path-recursively" | "get-descriptors";
   payload: string | string[];
 }
@@ -108,13 +108,13 @@ async function settled(): Promise<void> {
 }
 
 describe("The workspace store applies a batch of filesystem events", function () {
-  let requests: FsalRequest[];
+  let requests: IndexRequest[];
   let store: ReturnType<typeof useWorkspaceStore>;
   let pathListChanges: number;
   let descriptorChanges: number;
 
   function send(events: FSALEventPayload[]): void {
-    documentCollaborationIpcDouble.emit("fsal-events", events);
+    documentCollaborationIpcDouble.emitServiceEvent("fsal-events", events);
   }
 
   beforeEach(async function () {
@@ -126,9 +126,9 @@ describe("The workspace store applies a batch of filesystem events", function ()
     ]);
     requests = [];
     provideWindowConfig({ app: { openFiles: [], openWorkspaces: [ROOT] } });
-    documentCollaborationIpcDouble.setInvokeResponder(async (message) => {
-      assert.equal(message.command, "fsal");
-      const request = message.payload as FsalRequest;
+    documentCollaborationIpcDouble.setServiceResponder(async (channel, message) => {
+      assert.equal(channel, "workspace-index");
+      const request = message as IndexRequest;
       requests.push(request);
       if (request.command === "read-path-recursively") {
         return [...onDisk.keys()];
@@ -164,7 +164,11 @@ describe("The workspace store applies a batch of filesystem events", function ()
     );
   });
 
-  it("of new files with one change of the path list and of the descriptors, and no request to the main process", async function () {
+  afterEach(function () {
+    store.$dispose();
+  });
+
+  it("of new files with one change of the path list and of the descriptors, and no request to the index", async function () {
     const added = Array.from({ length: BURST }, (_, i) => figure(`figure-${i}.png`));
     send(added.map((descriptor) => ({ event: "add", descriptor })));
     await settled();

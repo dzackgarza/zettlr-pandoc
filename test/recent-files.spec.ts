@@ -19,7 +19,6 @@
 
 // The harness must load before provider modules, which import Electron.
 import "./headless-electron-harness.cjs";
-import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import { strict as assert } from "assert";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
@@ -27,44 +26,13 @@ import { tmpdir } from "os";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import DocumentManager from "source/app/service-providers/documents";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
+import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
 import LogProvider from "source/app/service-providers/log";
 import RecentDocumentsProvider from "source/app/service-providers/recent-docs";
-import type { MDFileDescriptor } from "source/types/common/fsal";
 import { userData } from "./headless-electron-harness.cjs";
-import { silentWorkspaceService } from "./workspace-service-double";
+import { workspaceServiceDouble } from "./workspace-service-double";
 
 const RECENT_FILES_LIMIT = 3;
-
-function descriptorFor(filePath: string): MDFileDescriptor {
-  const content = readFileSync(filePath, "utf-8");
-  const stat = statSync(filePath);
-  return {
-    dir: path.dirname(filePath),
-    path: filePath,
-    name: path.basename(filePath),
-    ext: path.extname(filePath),
-    size: stat.size,
-    id: "",
-    tags: [],
-    links: [],
-    fileLinks: [],
-    citekeys: [],
-    bom: "",
-    type: "file",
-    wordCount: 0,
-    charCount: content.length,
-    modtime: stat.mtimeMs,
-    creationtime: stat.birthtimeMs,
-    linefeed: "\n",
-    firstHeading: null,
-    firstSentence: null,
-    yamlTitle: undefined,
-    aliases: [],
-    frontmatter: null,
-    references: extractReferences(filePath, content),
-  };
-}
 
 describe("Recent files", function () {
   let root: string;
@@ -126,12 +94,8 @@ describe("Recent files", function () {
       config,
       fsal: {
         getWatchdog: () => watcher,
-        // This spec drives no FSAL event: the provider subscribes and hears nothing.
-        on: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
-        off: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
-        getDescriptorForAnySupportedFile: async (filePath: string) => descriptorFor(filePath),
+        readDocument: readDocumentFile,
         loadAnySupportedFile: async (filePath: string) => readFileSync(filePath, "utf-8"),
-        getDescriptorFor: async (filePath: string) => descriptorFor(filePath),
         getFilesystemMetadata: async (filePath: string) => ({
           modtime: statSync(filePath).mtimeMs,
         }),
@@ -144,7 +108,7 @@ describe("Recent files", function () {
         synchronizeDatabases: async (_libraries: string[]) => {},
       },
       recentDocs,
-      workspaceService: silentWorkspaceService,
+      workspaceService: workspaceServiceDouble(),
       references: {
         reportAuthorityBuffer: (_filePath: string) => {},
         dropAuthorityBuffer: (_filePath: string) => {},

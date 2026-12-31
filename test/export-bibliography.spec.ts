@@ -37,11 +37,10 @@ import {
 import { recipeBibliography } from "source/app/service-providers/commands/exporter/recipe-exporter";
 import ConfigProvider from "source/app/service-providers/config";
 import type DocumentManager from "source/app/service-providers/documents";
-import type FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
 import { bootDocumentManager } from "./documents-provider-seam";
-import { bootFsal } from "./fsal-seam";
+import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 import { home, userData } from "./headless-electron-harness.cjs";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
 
@@ -117,7 +116,7 @@ describe("Bibliography of a PDF export", function () {
   let root: string;
   let mainLibrary: string;
   let macroHome: string;
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
   let documents: DocumentManager;
   let assets: AssetsProvider;
   let services: DocumentExportServices;
@@ -179,12 +178,12 @@ describe("Bibliography of a PDF export", function () {
     config.set("export.cslStyle", "");
     config.set("export.cslLibrary", mainLibrary);
     assets = new AssetsProvider(log, config, BUNDLED_EXPORT_MATHJAX, BUNDLED_EXPORT_REVEALJS);
-    fsal = await bootFsal(root);
+    booted = await bootFsal(root);
     documents = await bootDocumentManager([root]);
 
     services = {
       documents,
-      fsal,
+      fsal: booted.fsal,
       assets,
       config,
       log,
@@ -212,7 +211,7 @@ describe("Bibliography of a PDF export", function () {
       process.env.ZOTERO_GLOBAL_BIB = globalLibrary;
     }
     await documents.shutdown();
-    await fsal.shutdown();
+    await booted.shutdown();
     await assets.shutdown();
     await rm(root, { recursive: true });
     await rm(macroHome, { recursive: true });
@@ -239,7 +238,10 @@ describe("Bibliography of a PDF export", function () {
   it("cites a note from the bibliography that its front matter names", async function () {
     const note = path.join(root, "notes", "forms.md");
     assert.equal(
-      await recipeBibliography([{ path: note, markdown: NOTE }], { fsal, mainLibrary }),
+      await recipeBibliography([{ path: note, markdown: NOTE }], {
+        fsal: booted.fsal,
+        mainLibrary,
+      }),
       path.join(root, "notes", "refs", "local.bib"),
     );
   });

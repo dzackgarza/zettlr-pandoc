@@ -1,9 +1,9 @@
+import { ignorePath } from "@common/util/ignore-path";
+import type { IgnoreFilter } from "@common/util/ignore-rules";
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
-import type { AnyDescriptor } from "@dts/common/fsal";
+import type { AnyDescriptor, DirectoryListing } from "@dts/common/fsal";
 import { promises as fs } from "fs";
 import path from "path";
-import { ignorePath } from "source/common/util/ignore-path";
-import type { IgnoreFilter } from "source/common/util/ignore-rules";
 
 interface DirectoryReadLogger {
   error: (message: string, error?: unknown) => void;
@@ -58,11 +58,11 @@ export async function readDirectoryFromDisk(
     if (code === "ENOENT") {
       return [];
     }
-    throw new Error(`[FSAL] Cannot read path ${absPath}: Not a directory!`);
+    throw new Error(`[Workspace index] Cannot read path ${absPath}: Not a directory!`);
   }
 
   if (!isDirectory) {
-    throw new Error(`[FSAL] Cannot read path ${absPath}: Not a directory!`);
+    throw new Error(`[Workspace index] Cannot read path ${absPath}: Not a directory!`);
   }
 
   try {
@@ -73,7 +73,7 @@ export async function readDirectoryFromDisk(
         async (child) =>
           await getDescriptor(child.path).catch((err) =>
             logger.error(
-              `[FSAL] Error while reading directory ${absPath}: Could not read child ${path.relative(absPath, child.path)}`,
+              `[Workspace index] Error while reading directory ${absPath}: Could not read child ${path.relative(absPath, child.path)}`,
               err,
             ),
           ),
@@ -88,23 +88,11 @@ export async function readDirectoryFromDisk(
       .map((result) => result.value);
   } catch (err: unknown) {
     if (err instanceof Error) {
-      logger.error(`[FSAL] Could not read directory: ${absPath}`, err);
+      logger.error(`[Workspace index] Could not read directory: ${absPath}`, err);
     }
 
     return [];
   }
-}
-
-/** A folder of a listing whose content the listing does not hold, with the cause. */
-export interface FolderNotListed {
-  path: string;
-  cause: string;
-}
-
-/** The paths that a walk lists, and the folders whose content it does not hold. */
-export interface DirectoryListing {
-  paths: string[];
-  notListed: FolderNotListed[];
 }
 
 /**
@@ -141,7 +129,7 @@ async function walkDirectory(
       return { paths: [], notListed: [] };
     }
     if (!hasErrnoCode(cause, "EACCES", "EPERM")) {
-      logger.error(`[FSAL] Could not read directory: ${directoryPath}`, cause);
+      logger.error(`[Workspace index] Could not read directory: ${directoryPath}`, cause);
     }
     return { paths: [directoryPath], notListed: [{ path: directoryPath, cause: cause.message }] };
   }
@@ -179,7 +167,7 @@ export async function visibilityChanges(
   try {
     children = await candidateChildren(directoryPath);
   } catch (err: unknown) {
-    logger.error(`[FSAL] Could not read directory: ${directoryPath}`, err);
+    logger.error(`[Workspace index] Could not read directory: ${directoryPath}`, err);
     return [];
   }
 

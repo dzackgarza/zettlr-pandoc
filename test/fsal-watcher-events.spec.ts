@@ -20,11 +20,10 @@ import { mkdir, mkdtemp, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type FSAL from "source/app/service-providers/fsal";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import { LogLevel, type LogMessage } from "source/app/service-providers/log";
+import type { FSALEventPayload } from "source/types/common/fsal";
 import writeFileAtomic from "write-file-atomic";
-import { bootFilteredFsal, bootFsal } from "./fsal-seam";
+import { type BootedWorkspace, bootFilteredFsal, bootFsal } from "./fsal-seam";
 import { invokeMain } from "./main-ipc";
 
 /** The log that a window reads from the log provider of the FSAL. */
@@ -40,7 +39,7 @@ function eventPath(payload: FSALEventPayload): string {
 describe("FSAL watcher events", function () {
   let root: string;
   let document: string;
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
   const published: FSALEventPayload[] = [];
 
   before(async function () {
@@ -48,12 +47,12 @@ describe("FSAL watcher events", function () {
     document = path.join(root, "note.md");
     await writeFile(document, "# Note\n");
 
-    fsal = await bootFsal(root);
-    fsal.on("fsal-events", (events) => published.push(...events));
+    booted = await bootFsal(root);
+    booted.service.on("fsal-events", (events) => published.push(...events));
   });
 
   after(async function () {
-    await fsal.shutdown();
+    await booted.shutdown();
   });
 
   it("logs no error for a file that is gone when its event arrives", async function () {
@@ -90,7 +89,7 @@ describe("FSAL watcher events", function () {
   it("reports a write of a watched file as a change, and never as a removal", async function () {
     // The documents provider watches the file of each tab with a watchdog of
     // its own, and closes the tabs of a file that is reported as removed.
-    const watchdog = fsal.getWatchdog();
+    const watchdog = booted.fsal.getWatchdog();
     const reported: string[] = [];
     watchdog.on("change", (event, reportedPath) => {
       if (reportedPath === document) {
@@ -105,12 +104,12 @@ describe("FSAL watcher events", function () {
     let writes = 0;
     while (!reported.includes("change") && Date.now() < deadline) {
       writes += 1;
-      await fsal.writeTextFile(document, `# Note\n\nSave ${writes}.\n`);
+      await booted.fsal.writeTextFile(document, `# Note\n\nSave ${writes}.\n`);
       await sleep(250);
     }
     // Five more saves, and the time for their events to arrive.
     for (let save = 1; save <= 5; save++) {
-      await fsal.writeTextFile(document, `# Note\n\nLate save ${save}.\n`);
+      await booted.fsal.writeTextFile(document, `# Note\n\nLate save ${save}.\n`);
       await sleep(100);
     }
     await sleep(500);
@@ -132,7 +131,7 @@ describe("FSAL watcher events", function () {
     const target = path.join(root, "target.md");
     await writeFile(source, "# Source\n");
     await writeFile(target, "# Target\n");
-    const watchdog = fsal.getWatchdog();
+    const watchdog = booted.fsal.getWatchdog();
     const reported: Array<[string, string]> = [];
     watchdog.on("change", (event, reportedPath) => {
       reported.push([event, reportedPath]);
@@ -191,7 +190,7 @@ describe("FSAL watcher events", function () {
     // The time for each event of the two writes.
     await sleep(1_000);
 
-    const descriptor = await fsal.getDescriptorFor(burst);
+    const descriptor = await booted.descriptorOf(burst);
     assert.equal(descriptor.type, "file");
     assert.deepEqual(descriptor.type === "file" ? descriptor.tags : [], ["restored"]);
     const lastPublished = published.filter(
@@ -210,7 +209,7 @@ describe("FSAL watcher events", function () {
 
 describe("FSAL watcher events with the file filters on", function () {
   let chapter: string;
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
   const published: FSALEventPayload[] = [];
 
   before(async function () {
@@ -219,12 +218,12 @@ describe("FSAL watcher events with the file filters on", function () {
     await mkdir(chapter);
     await writeFile(path.join(chapter, "draft.md"), "# Draft\n");
 
-    fsal = await bootFilteredFsal(root);
-    fsal.on("fsal-events", (events) => published.push(...events));
+    booted = await bootFilteredFsal(root);
+    booted.service.on("fsal-events", (events) => published.push(...events));
   });
 
   after(async function () {
-    await fsal.shutdown();
+    await booted.shutdown();
   });
 
   it("publishes a change of a subfolder with the settings that were written", async function () {
@@ -248,7 +247,9 @@ describe("FSAL watcher events with the file filters on", function () {
     while (!publishedSorting().includes("name-down") && Date.now() < deadline) {
       writes += 1;
       const sorting = writes % 2 === 0 ? "name-up" : "name-down";
-      await fsal.setDirectorySetting(await fsal.getAnyDirectoryDescriptor(chapter), { sorting });
+      await booted.fsal.setDirectorySetting(await booted.fsal.getAnyDirectoryDescriptor(chapter), {
+        sorting,
+      });
       await sleep(250);
     }
     assert.ok(

@@ -740,7 +740,7 @@ export default function getMenu(
           id: "menu.clear_fsal_cache",
           label: trans("Clear FSAL cache…"),
           click: function (_menuitem, _focusedWindow) {
-            // Clearing the FSAL cache requires a restart -> prompt the user
+            // Clearing the descriptor cache requires a restart -> prompt the user
             dialog
               .showMessageBox({
                 title: trans("Clear FSAL Cache"),

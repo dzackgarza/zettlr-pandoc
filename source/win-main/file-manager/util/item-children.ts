@@ -17,12 +17,11 @@
  * END HEADER
  */
 
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import type { AnyDescriptor } from "@dts/common/fsal";
 import { onUnmounted, ref, watch } from "vue";
 import { followChildren } from "./follow-children";
-
-const ipcRenderer = window.ipc;
 
 /**
  * Gives the children of the item of a row and keeps them current.
@@ -37,7 +36,7 @@ export function useItemChildren(item: () => AnyDescriptor) {
   async function read(directoryPath: string): Promise<void> {
     lastRead += 1;
     const thisRead = lastRead;
-    const listed = await ipcRenderer.invoke("fsal", {
+    const listed = await workspaceService.invoke("workspace-index", {
       command: "read-directory",
       payload: directoryPath,
     });

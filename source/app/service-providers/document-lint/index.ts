@@ -47,7 +47,7 @@
 import isErrnoException from "@common/util/is-errno-exception";
 import type { FixAllEdit, FixAllPlan } from "@dts/common/fix-all";
 import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
-import type { DirDescriptor } from "@dts/common/fsal";
+import type { DirDescriptor, FSALEventPayload } from "@dts/common/fsal";
 import type {
   ApplyProblemFixRequest,
   ListProblemsRequest,
@@ -64,10 +64,10 @@ import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import type { WikilinkIndex, WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 import type FSAL from "@providers/fsal";
-import type { FSALEventPayload } from "@providers/fsal";
 import type LogProvider from "@providers/log";
 import type LongRunningTaskProvider from "@providers/long-running-tasks";
 import type { LongRunningTask } from "@providers/long-running-tasks/task";
+import type WorkspaceServiceProvider from "@providers/workspace-service";
 import { createHash } from "crypto";
 import { readdir, readFile, stat } from "fs/promises";
 import { availableParallelism } from "os";
@@ -164,7 +164,9 @@ export interface DocumentLintDependencies {
   references?: { getSnapshot: () => WorkspaceReferenceState };
   /** The workspace's wikilink index, which resolves the document's wikilinks. */
   links?: { index: WikilinkIndex };
-  fsal?: Pick<FSAL, "getAnyDirectoryDescriptor" | "getAllLoadedDescriptors" | "on" | "off">;
+  fsal?: Pick<FSAL, "getAnyDirectoryDescriptor">;
+  /** The index of the open workspaces. */
+  workspaceService?: Pick<WorkspaceServiceProvider, "invoke" | "on">;
   /** The owner of the TikZ figures, in the workspace service. */
   tikzFigures: { check: CheckTikzFigure; templateHash: () => Promise<string> };
   /** Shows the background queue in the status bar. */
@@ -410,7 +412,10 @@ export default class DocumentLintProvider extends ProviderContract {
 
   async boot(): Promise<void> {
     await this.refreshFlowmarkIdentity();
-    this.deps.fsal?.on("fsal-events", this.onFsalEvents);
+    this.deps.workspaceService?.on("fsal-events", this.onFsalEvents);
+    this.deps.workspaceService?.on("workspace-indexed", () => {
+      this.scheduleReconcile();
+    });
     this.booted = true;
     this.scheduleReconcile();
   }
@@ -420,7 +425,6 @@ export default class DocumentLintProvider extends ProviderContract {
     for (const endWait of [...this.idleWaits]) {
       endWait();
     }
-    this.deps.fsal?.off("fsal-events", this.onFsalEvents);
     clearTimeout(this.reconcileTimer);
     await Promise.all(this.backgroundTasks);
     try {
@@ -847,10 +851,12 @@ export default class DocumentLintProvider extends ProviderContract {
 
   /** Every Markdown document of the open workspaces. */
   async workspaceDocuments(): Promise<string[]> {
-    if (this.deps.fsal === undefined) {
-      throw new Error("[Document Lint] The workspace documents need the FSAL");
+    if (this.deps.workspaceService === undefined) {
+      throw new Error("[Document Lint] The workspace documents need the workspace index");
     }
-    return (await this.deps.fsal.getAllLoadedDescriptors())
+    return (
+      await this.deps.workspaceService.invoke("workspace-index", { command: "get-all-descriptors" })
+    )
       .filter((descriptor) => descriptor.type === "file" && hasMarkdownExt(descriptor.path))
       .map((descriptor) => descriptor.path);
   }

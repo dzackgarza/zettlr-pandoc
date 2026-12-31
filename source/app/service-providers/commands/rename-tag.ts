@@ -42,9 +42,9 @@ export default class RenameTag extends ZettlrCommand {
       throw new Error(trans('The tag "%s" needs a new name.', oldName));
     }
 
-    const relevantFiles = (await this._app.fsal.getAllLoadedDescriptors()).filter(
-      (d): d is MDFileDescriptor => d.type === "file" && d.tags.includes(oldName),
-    );
+    const relevantFiles = (
+      await this._app.workspaceService.invoke("workspace-index", { command: "get-all-descriptors" })
+    ).filter((d): d is MDFileDescriptor => d.type === "file" && d.tags.includes(oldName));
 
     const documents = [];
     for (const file of relevantFiles) {

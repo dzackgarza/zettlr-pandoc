@@ -2,12 +2,13 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        FSALCache
+ * Contains:        DescriptorCache
  * CVM-Role:        Model
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     The descriptor of each file that the FSAL parsed: one row
+ * Description:     The descriptor of each file that the workspace index
+ *                  parsed: one row
  *                  of the derived-state database for each file, read when the
  *                  file is asked for the first time and written when the file
  *                  is parsed.
@@ -20,7 +21,6 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import type LogProvider from "@providers/log";
 import { rmSync } from "fs";
 import path from "path";
 import { openDerivedState } from "source/app/util/derived-state-database";
@@ -30,17 +30,18 @@ import type {
   MDFileDescriptor,
   OtherFileDescriptor,
 } from "source/types/common/fsal";
+import type { ServiceLogger } from "../main-process";
 
 type CachedDescriptor = MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor;
 
-export default class FSALCache {
+export default class DescriptorCache {
   /** Undefined before the first use; null after the shutdown or a failed open. */
   private database: DatabaseSync | null | undefined;
   /** The descriptors that were asked for or made since the start. */
   private readonly descriptors = new Map<string, CachedDescriptor>();
 
   constructor(
-    private readonly logger: LogProvider,
+    private readonly logger: ServiceLogger,
     private readonly userDataDirectory: string,
   ) {}
 
@@ -104,7 +105,7 @@ export default class FSALCache {
           remove.run(row.path);
         }
       });
-      this.logger.info(`[FSAL Cache] Removed ${unused.length} unused descriptors.`);
+      this.logger.info(`[Descriptor cache] Removed ${unused.length} unused descriptors.`);
     });
     this.database?.close();
     this.database = null;
@@ -120,7 +121,7 @@ export default class FSALCache {
     try {
       return run(this.database);
     } catch (error) {
-      this.logger.error("[FSAL Cache] The descriptor rows could not be used", error);
+      this.logger.error("[Descriptor cache] The descriptor rows could not be used", error);
       return undefined;
     }
   }
@@ -132,7 +133,7 @@ export default class FSALCache {
       rmSync(path.join(this.userDataDirectory, "fsal"), { recursive: true, force: true });
       return database;
     } catch (error) {
-      this.logger.error("[FSAL Cache] The derived-state database could not be opened", error);
+      this.logger.error("[Descriptor cache] The derived-state database could not be opened", error);
       return null;
     }
   }

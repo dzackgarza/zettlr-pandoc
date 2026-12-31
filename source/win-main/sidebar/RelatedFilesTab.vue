@@ -62,6 +62,7 @@
 
 <script setup lang="ts">
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { mainWindowId } from "@common/util/main-window-id";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -125,7 +126,7 @@ async function recomputeRelatedFiles(): Promise<void> {
     return;
   }
 
-  const descriptor = await ipcRenderer.invoke("fsal", {
+  const descriptor = await workspaceService.invoke("workspace-index", {
     command: "get-descriptor",
     payload: lastActiveFile.value.path,
   });

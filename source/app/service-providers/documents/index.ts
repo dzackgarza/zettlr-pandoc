@@ -61,7 +61,7 @@ import {
   type SaveRefusedBroadcast,
   type SerializedUpdate,
 } from "@dts/common/documents";
-import type { AnyDescriptor, CodeFileDescriptor, MDFileDescriptor } from "@dts/common/fsal";
+import type { FolderNotListed, FSALEventPayload } from "@dts/common/fsal";
 import type { IpcBroadcastContracts } from "@dts/renderer/ipc-bridge";
 import type {
   DocumentLocation,
@@ -73,6 +73,7 @@ import type {
   AnnotationMessage,
   TextAnnotation,
 } from "@dzack/pandoc-editor/types/annotation-domain";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import {
   innermostRoot,
   isAtOrInsideRoot,
@@ -82,15 +83,13 @@ import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { IpcListener } from "@electron-toolkit/typed-ipc/main";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 import { type TabManager } from "@providers/documents/document-tree/tab-manager";
-import type { FSALEventPayload } from "@providers/fsal";
-import type { FolderNotListed } from "@providers/fsal/util/read-directory";
 import ProviderContract, { type IPCMessage } from "@providers/provider-contract";
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
 import { app, type BrowserWindow, dialog, type MessageBoxOptions } from "electron";
 import EventEmitter from "events";
 import { existsSync, constants as FSConstants } from "fs";
-import { readFile } from "fs/promises";
+import { access, readFile } from "fs/promises";
 import path from "path";
 import { bibliographyFiles, documentBibliography } from "source/app/util/document-bibliographies";
 import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
@@ -172,22 +171,23 @@ type DocumentManagerConfig = {
   set: AppServiceContainer["config"]["set"];
 };
 
+/** The words and characters of a Markdown file. */
+interface TextCounts {
+  words: number;
+  chars: number;
+}
+
 type DocumentManagerApp = {
   citeproc: Pick<AppServiceContainer["citeproc"], "synchronizeDatabases">;
   config: DocumentManagerConfig;
   fsal: {
     getWatchdog(): DocumentWatchdog;
     getFilesystemMetadata(filePath: string): Promise<{ modtime: number }>;
-    getAllLoadedDescriptors?(): Promise<AnyDescriptor[]>;
   } & Pick<
     AppServiceContainer["fsal"],
     | "getAnyDirectoryDescriptor"
-    | "getDescriptorFor"
-    | "getDescriptorForAnySupportedFile"
     | "loadAnySupportedFile"
-    | "off"
-    | "on"
-    | "readDirectoryRecursively"
+    | "readDocument"
     | "testAccess"
     | "writeTextFile"
   >;
@@ -204,7 +204,7 @@ type DocumentManagerApp = {
     reportAuthorityBuffer: (filePath: string, immediate?: boolean) => void;
     dropAuthorityBuffer: (filePath: string) => void;
   };
-  workspaceService: Pick<AppServiceContainer["workspaceService"], "invoke">;
+  workspaceService: Pick<AppServiceContainer["workspaceService"], "invoke" | "on">;
   windows: Pick<
     AppServiceContainer["windows"],
     | "askSaveChanges"
@@ -326,10 +326,12 @@ interface Document {
    * The absolute path to the file
    */
   filePath: string;
-  /**
-   * The descriptor for the file
-   */
-  descriptor: MDFileDescriptor | CodeFileDescriptor;
+  /** The byte order mark of the file, or an empty string. */
+  bom: string;
+  /** The line end of the file. The document itself has LF line ends. */
+  linefeed: string;
+  /** The modification time of the file when it was last read or saved. */
+  modtime: number;
   /**
    * The file type (e.g. Markdown, JSON, YAML)
    */
@@ -367,15 +369,12 @@ interface Document {
    */
   document: Text;
   /**
-   * Necessary for the word count statistics: The amount of words when the file
-   * was last saved to disk.
+   * The counts of the text that was last read or saved, for the word count
+   * statistics; undefined for a file that is not Markdown, and for one whose
+   * counts could not be read. The workspace service counts, so neither a load
+   * nor a save waits for them.
    */
-  lastSavedWordCount: number;
-  /**
-   * Necessary for the word count statistics: The amount of characters when the
-   * file was last saved to disk.
-   */
-  lastSavedCharCount: number;
+  savedCounts: Promise<TextCounts | undefined>;
   /**
    * Holds an optional save timeout. This is for when users have indicated they
    * want autosaving.
@@ -769,6 +768,8 @@ export default class DocumentManager
    * @var {chokidar.FSWatcher}
    */
   private readonly _watcher: DocumentWatchdog;
+  /** The removers of the listeners on the workspace index. */
+  private readonly _removeIndexListeners: (() => void)[];
 
   /**
    * Holds a list of strings for files that have recently been saved by the
@@ -821,7 +822,7 @@ export default class DocumentManager
   private readonly _documentPathById: Map<string, string>;
 
   /**
-   * The paths that the FSAL reported as removed while a loaded document or
+   * The paths that the index reported as removed while a loaded document or
    * a tab held them. The id of such a path goes when its last holder
    * closes and the file is still absent (syncWatchedFilePaths).
    */
@@ -983,7 +984,13 @@ export default class DocumentManager
       }
     });
 
-    this._app.fsal.on("fsal-events", this._onFsalEvents);
+    this._removeIndexListeners = [
+      this._app.workspaceService.on("fsal-events", this._onFsalEvents),
+      this._app.workspaceService.on("workspace-indexed", () => {
+        // The Quarto books of the roots are known now.
+        this.startDatabaseSynchronization();
+      }),
+    ];
 
     /**
      * Hook the event listener that directly communicates with the editors
@@ -1768,17 +1775,19 @@ export default class DocumentManager
     // every chokidar process we utilize. Otherwise, the fsevents dylib will
     // still hold on to some memory after the Electron process itself shuts down
     // which will result in a crash report appearing on macOS.
-    this._app.fsal.off("fsal-events", this._onFsalEvents);
+    for (const remove of this._removeIndexListeners) {
+      remove();
+    }
     await this._watcher.shutdown();
     this._reviewApplication.close();
     await this._config.shutdown();
   }
 
   /**
-   * A removal that the FSAL reports ends the id of each path at or inside
+   * A removal that the index reports ends the id of each path at or inside
    * it whose file is absent. A path that a loaded document or a tab holds
    * keeps its id until it closes: the document can outlive its file (§14).
-   * A path that a rule hides is a removal for the FSAL; its file is on
+   * A path that a rule hides is a removal for the index; its file is on
    * disk and keeps its id.
    */
   private readonly _onFsalEvents = (events: FSALEventPayload[]): void => {
@@ -1874,35 +1883,26 @@ export default class DocumentManager
     filePath: string,
   ): Promise<{ content: string; type: DocumentType; startVersion: number }> {
     // TODO: We also need to be able to load files not present in the file tree!
-    const descriptor = await this._app.fsal.getDescriptorForAnySupportedFile(filePath);
-    if (descriptor === undefined || descriptor.type === "other") {
-      throw new Error(`Cannot load file ${filePath}`); // TODO: Proper error handling & state recovery!
-    }
-
-    const content = await this._app.fsal.loadAnySupportedFile(filePath);
-
-    let type = DocumentType.Markdown;
-
-    if (descriptor.type === "code") {
-      const codeDocumentType = getDocumentTypeForExtension(descriptor.path);
-      if (codeDocumentType !== undefined) {
-        type = codeDocumentType;
-      }
-    }
+    const file = await this._app.fsal.readDocument(filePath);
+    const content = file.text;
+    const type = hasMarkdownExt(filePath)
+      ? DocumentType.Markdown
+      : (getDocumentTypeForExtension(filePath) ?? DocumentType.Markdown);
 
     const doc: Document = {
       documentId: this._assignDocumentId(filePath),
       filePath,
       type,
-      descriptor,
+      bom: file.bom,
+      linefeed: file.linefeed,
+      modtime: file.modtime,
       currentVersion: 0,
       minimumVersion: 0,
       lastSavedVersion: 0,
       lastSavedContent: content,
       updates: [],
       document: Text.of(content.split("\n")),
-      lastSavedCharCount: descriptor.type === "file" ? descriptor.charCount : 0,
-      lastSavedWordCount: descriptor.type === "file" ? descriptor.wordCount : 0,
+      savedCounts: this._countsOf(filePath),
       saveTimeout: undefined,
     };
 
@@ -1917,7 +1917,7 @@ export default class DocumentManager
     // The authority loaded a markdown buffer: feed the references provider's
     // live overlay (issue #53). Reporting on LOAD — not only on the first
     // edit — means an open document's occurrences are part of the merged
-    // reference view even when FSAL never indexed the file, and a load is
+    // reference view even when the index never read the file, and a load is
     // a single event, so it skips the typing debounce (issue #46).
     if (doc.type === DocumentType.Markdown) {
       this._app.references.reportAuthorityBuffer(filePath, true);
@@ -2346,22 +2346,11 @@ current contents from the editor somewhere else, and restart the application.`,
    * at which the citation provider gets it.
    */
   private async bibliographies(): Promise<string[]> {
-    const libraries = new Set<string>();
-
-    if (typeof this._app.fsal.getAllLoadedDescriptors === "function") {
-      for (const descriptor of await this._app.fsal.getAllLoadedDescriptors()) {
-        if (
-          descriptor.type === "directory" &&
-          descriptor.settings.project?.manifest.kind === "quarto"
-        ) {
-          for (const bibPath of descriptor.settings.project.manifest.bibliographies) {
-            if (path.isAbsolute(bibPath)) {
-              libraries.add(bibPath);
-            }
-          }
-        }
-      }
-    }
+    const libraries = new Set(
+      await this._app.workspaceService.invoke("workspace-index", {
+        command: "quarto-bibliographies",
+      }),
+    );
 
     // The main library is the provider's own; '' leaves it out of the list.
     const ofDocuments = await Promise.all(
@@ -2615,7 +2604,7 @@ current contents from the editor somewhere else, and restart the application.`,
       await this._savesEnded([openFile]);
     }
     if (openFile !== undefined && this.isModified(filePath) && numOpenInstances === 1) {
-      const detail = trans("File: %s", openFile.descriptor.name);
+      const detail = trans("File: %s", path.basename(openFile.filePath));
       const result = await this._app.windows.askSaveChanges(detail);
       // 0 = Save, 1 = Don't save, 2 = Cancel
       if (result.response === 1) {
@@ -2929,7 +2918,7 @@ current contents from the editor somewhere else, and restart the application.`,
     const asked = this._documentsToAskAbout(loaded);
     if (asked.length > 0) {
       const detail = asked
-        .map((document) => trans("File: %s", document.descriptor.name))
+        .map((document) => trans("File: %s", path.basename(document.filePath)))
         .join("\n");
       const result = await this._app.windows.askSaveChanges(detail);
       // 0 = Save, 1 = Don't save, 2 = Cancel
@@ -2992,12 +2981,15 @@ current contents from the editor somewhere else, and restart the application.`,
 
   /**
    * Every Markdown and code file of the workspace at `workspacePath`, by the
-   * walk of the FSAL, and each folder whose content that walk does not hold.
+   * walk of the workspace index, and each folder whose content that walk does not hold.
    */
   public async getFilesForWorkspace(
     workspacePath: string,
   ): Promise<{ files: string[]; notListed: FolderNotListed[] }> {
-    const listing = await this._app.fsal.readDirectoryRecursively(workspacePath);
+    const listing = await this._app.workspaceService.invoke("workspace-index", {
+      command: "list-directory",
+      payload: workspacePath,
+    });
     return {
       files: listing.paths.filter((p) => p !== workspacePath && hasMdOrCodeExt(p) && !isDir(p)),
       notListed: listing.notListed,
@@ -3045,7 +3037,7 @@ current contents from the editor somewhere else, and restart the application.`,
 
     const metadata = await this._app.fsal.getFilesystemMetadata(filePath);
     const modtime = metadata.modtime;
-    const ourModtime = doc.descriptor.modtime;
+    const ourModtime = doc.modtime;
 
     // In response to issue #1621: We will not check for equal modtime but only
     // for newer modtime to prevent sluggish cloud synchronization services
@@ -3057,7 +3049,7 @@ current contents from the editor somewhere else, and restart the application.`,
     // ... however, some cloud services may still emit additional change events
     // that merely change attributes, but not the content. We handle this case
     // next
-    const diskContents = await this._app.fsal.loadAnySupportedFile(doc.descriptor.path);
+    const diskContents = await this._app.fsal.loadAnySupportedFile(filePath);
 
     if (diskContents === doc.lastSavedContent) {
       return;
@@ -3164,10 +3156,6 @@ current contents from the editor somewhere else, and restart the application.`,
     const openDoc = this.documents.find((doc) => doc.filePath === oldPath);
     if (openDoc !== undefined) {
       openDoc.filePath = newPath;
-      openDoc.descriptor.path = newPath;
-      openDoc.descriptor.dir = path.dirname(newPath);
-      openDoc.descriptor.name = path.basename(newPath);
-      openDoc.descriptor.ext = path.extname(newPath);
 
       // The buffer moved with the document: its live reference overlay moves
       // too (issue #53) — the old path's overlay dies, the new path reports
@@ -3416,7 +3404,7 @@ current contents from the editor somewhere else, and restart the application.`,
       return;
     }
     // The reloading renderers re-trigger getDocument, which reports the
-    // fresh buffer; until then the saved FSAL snapshot is the truth.
+    // fresh buffer; until then the saved snapshot of the index is the truth.
     const document = this.documents.find((file) => file.filePath === filePath);
     if (document !== undefined) {
       this._unload(document);
@@ -4164,8 +4152,8 @@ current contents from the editor somewhere else, and restart the application.`,
    * and the line ends that it had when it was read.
    */
   private _fileTextOf(doc: Document, content: string): string {
-    return doc.descriptor.type === "file"
-      ? doc.descriptor.bom + content.split("\n").join(doc.descriptor.linefeed)
+    return hasMarkdownExt(doc.filePath)
+      ? doc.bom + content.split("\n").join(doc.linefeed)
       : content;
   }
 
@@ -4240,25 +4228,17 @@ current contents from the editor somewhere else, and restart the application.`,
 
     let written = false;
     try {
-      await this._app.fsal.writeTextFile(doc.descriptor.path, this._fileTextOf(doc, content));
+      await this._app.fsal.writeTextFile(doc.filePath, this._fileTextOf(doc, content));
       // The file has the text. The watcher compares the file with
       // lastSavedContent, so it is recorded before the next await.
       written = true;
       doc.lastSavedVersion = savedVersion;
       doc.lastSavedContent = content;
-      const refreshed = (await this._app.fsal.getDescriptorFor(doc.descriptor.path, false)) as
-        | MDFileDescriptor
-        | CodeFileDescriptor;
-      // A file that can be written and not read has a descriptor of a file
-      // without text. The document keeps the descriptor of its last read.
-      if (refreshed.readError !== undefined) {
-        return {
-          ok: false,
-          refusal: this._savedNotRefreshed(doc, refreshed.readError.message, refreshed.readError),
-        };
-      }
-      doc.descriptor = refreshed;
-      if (refreshed.type === "file") {
+      // The next remote change is compared with this state. A file that can be
+      // written and not read is one that the application cannot follow.
+      await access(filePath, FSConstants.R_OK);
+      doc.modtime = (await this._app.fsal.getFilesystemMetadata(filePath)).modtime;
+      if (hasMarkdownExt(filePath)) {
         this.startDatabaseSynchronization(); // The file may have gotten a library
       }
     } catch (err: unknown) {
@@ -4273,31 +4253,12 @@ current contents from the editor somewhere else, and restart the application.`,
         ok: false,
         refusal: {
           reason: "write-failed",
-          message: trans("Could not save file %s: %s", doc.descriptor.name, reason),
+          message: trans("Could not save file %s: %s", path.basename(filePath), reason),
         },
       };
     }
 
-    if (doc.descriptor.type === "file") {
-      // In case of an MD File increase the word or char count
-      // The descriptor has the counts of the text that was written.
-      const { wordCount: newWordCount, charCount: newCharCount } = doc.descriptor;
-
-      this._app.workspaceService
-        .invoke("stats-provider", {
-          command: "update-counts",
-          payload: {
-            words: newWordCount - doc.lastSavedWordCount,
-            chars: newCharCount - doc.lastSavedCharCount,
-          },
-        })
-        .catch((failure) => {
-          this._app.log.error("[DocumentManager] Could not count the saved words", failure);
-        });
-
-      doc.lastSavedWordCount = newWordCount;
-      doc.lastSavedCharCount = newCharCount;
-    }
+    this._countSavedWords(doc);
 
     this._app.log.info(`[DocumentManager] File ${filePath} saved.`);
     this._app.recentDocs.markEdited(filePath);
@@ -4591,19 +4552,60 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /**
+   * The counts of the words and characters of a file, from the index of the
+   * workspace service. A failure is logged; the statistics miss the change.
+   */
+  private async _countsOf(filePath: string): Promise<TextCounts | undefined> {
+    if (!hasMarkdownExt(filePath)) {
+      return undefined;
+    }
+    try {
+      const file = await this._app.workspaceService.invoke("workspace-index", {
+        command: "get-descriptor",
+        payload: filePath,
+      });
+      return file.type === "file" && file.readError === undefined
+        ? { words: file.wordCount, chars: file.charCount }
+        : undefined;
+    } catch (failure: unknown) {
+      this._app.log.error(`[DocumentManager] Could not count the words of ${filePath}`, failure);
+      return undefined;
+    }
+  }
+
+  /** Adds the words that a save added to the statistics. */
+  private _countSavedWords(doc: Document): void {
+    const before = doc.savedCounts;
+    const after = this._countsOf(doc.filePath);
+    doc.savedCounts = after;
+    Promise.all([before, after])
+      .then(async ([old, saved]) => {
+        if (old !== undefined && saved !== undefined) {
+          await this._app.workspaceService.invoke("stats-provider", {
+            command: "update-counts",
+            payload: { words: saved.words - old.words, chars: saved.chars - old.chars },
+          });
+        }
+      })
+      .catch((failure: unknown) => {
+        this._app.log.error("[DocumentManager] Could not count the saved words", failure);
+      });
+  }
+
+  /**
    * The answer of a save that wrote the file and could not read it again. The
    * text is on disk, so the document is not modified.
    */
   private _savedNotRefreshed(doc: Document, reason: string, cause: unknown): SaveRefusal {
     this._app.log.error(
-      `[DocumentManager] ${doc.descriptor.path} was written, and its new state could not be read: ${reason}`,
+      `[DocumentManager] ${doc.filePath} was written, and its new state could not be read: ${reason}`,
       cause,
     );
     return {
       reason: "saved-not-refreshed",
       message: trans(
         "%s was saved, but the application could not read the file again: %s",
-        doc.descriptor.name,
+        path.basename(doc.filePath),
         reason,
       ),
     };

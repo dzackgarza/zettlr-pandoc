@@ -41,7 +41,7 @@ export default class DirRename extends ZettlrCommand {
     const newPath = path.join(path.dirname(arg.path), sanitizedName);
 
     // At this point no file is open in that directory anymore, so we can easily
-    // rename the directory. The FSAL will reflect the changes.
+    // rename the directory. The index will reflect the changes.
     return await this._rename(arg.path, newPath).then(
       () => true,
       (failure: Error) => {

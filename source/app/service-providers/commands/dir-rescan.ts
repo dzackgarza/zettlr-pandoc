@@ -26,6 +26,9 @@ export default class DirRescan extends ZettlrCommand {
    * @throws when the folder is still missing
    */
   async run(_event: string, arg: { path: string }): Promise<void> {
-    await this._app.fsal.loadMissingWorkspace(arg.path);
+    await this._app.workspaceService.invoke("workspace-index", {
+      command: "load-missing-workspace",
+      payload: arg.path,
+    });
   }
 }

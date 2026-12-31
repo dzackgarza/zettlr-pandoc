@@ -16,7 +16,7 @@
  *                  CONTRACT (locked by test/reference-provider-shell.spec.ts):
  *
  *                  - The constructor follows the LinkProvider pattern
- *                    (../links/index.ts): it receives its LogProvider, FSAL,
+ *                    (../links/index.ts): it receives its LogProvider, workspace service,
  *                    and document-authority dependencies by injection and
  *                    registers the 'reference-provider' channel through
  *                    handleInvokeChannel, with exactly one command:
@@ -52,9 +52,9 @@
  *                    test/reference-rename-atomicity.spec.ts and
  *                    test/reference-rename-authority.spec.ts.
  *
- *                  - boot() subscribes to the injected FSAL's 'fsal-events':
+ *                  - boot() subscribes to the 'fsal-events' of the index:
  *                    'add'/'change' events carrying a markdown file
- *                    descriptor apply that descriptor's FSAL-owned saved
+ *                    descriptor apply that descriptor's saved
  *                    snapshot (descriptor.references) via
  *                    index.applySavedSnapshot(); 'unlink' events remove the
  *                    saved snapshot via index.removeSavedSnapshot(path).
@@ -69,7 +69,7 @@
  *                    WorkspaceReferenceState the ipc handler serves, for
  *                    main-process consumers.
  *
- *                  - shutdown() unsubscribes the FSAL event listener and
+ *                  - shutdown() unsubscribes the event listener and
  *                    cancels every pending debounced report.
  *
  * END HEADER
@@ -77,6 +77,7 @@
 
 import { trans } from "@common/i18n-main";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
+import type { FSALEventPayload } from "@dts/common/fsal";
 import type { CommitRenameOutcome, UndoRenameOutcome } from "@dts/common/reference-rename";
 import {
   previewReferenceRename,
@@ -98,8 +99,8 @@ import { editedText, previewOf } from "@dzack/pandoc-editor/references/workspace
 import type LogProvider from "@providers/log";
 import { readFile } from "fs/promises";
 import { handleInvokeChannel } from "../../util/handle-ipc-channel";
-import type { FSALEventPayload } from "../fsal";
 import ProviderContract from "../provider-contract";
+import type WorkspaceServiceProvider from "../workspace-service";
 import { extractPandocCitations, knownPandocCitations } from "./pandoc-citations";
 import {
   type JournalRecoveryAuthority,
@@ -148,18 +149,8 @@ export type ReferenceProviderIPCContract = {
  */
 export type ReferenceDocumentAuthority = WorkspaceEditAuthority & JournalRecoveryAuthority;
 
-/**
- * The slice of FSAL this provider actually consumes: the 'fsal-events'
- * subscription surface. The real FSAL satisfies it directly, and specs
- * inject a plain EventEmitter — no type escapes anywhere.
- */
-import type { AnyDescriptor } from "@dts/common/fsal";
-
-export interface ReferenceFSALEvents {
-  on: (evt: "fsal-events", callback: (events: FSALEventPayload[]) => void) => void;
-  off: (evt: "fsal-events", callback: (events: FSALEventPayload[]) => void) => void;
-  getAllLoadedDescriptors?: () => Promise<AnyDescriptor[]>;
-}
+/** The workspace index: its events, and the descriptors of the open roots. */
+export type ReferenceIndexSource = Pick<WorkspaceServiceProvider, "invoke" | "on">;
 
 /** A scheduled deferred extraction that can be cancelled before it fires. */
 export interface AuthorityReportTask {
@@ -188,7 +179,7 @@ const setTimeoutScheduler: AuthorityReportScheduler = {
 };
 
 /**
- * Serves the merged workspace reference view (saved FSAL snapshots overlaid
+ * Serves the merged workspace reference view (saved snapshots of the index overlaid
  * by authority-derived live buffers) to every consumer over the
  * 'reference-provider' ipc channel.
  */
@@ -201,9 +192,12 @@ export default class ReferenceProvider extends ProviderContract {
   private readonly _citationRequests = new Map<string, symbol>();
   private readonly _citationSources = new Map<string, string>();
 
+  /** The removers of the listeners on the workspace index. */
+  private _removeIndexListeners: (() => void)[] = [];
+
   /**
-   * Applies FSAL state transitions to the index: 'add'/'change' events
-   * carrying a markdown file descriptor apply its FSAL-owned saved snapshot,
+   * Applies the events of the workspace index: 'add'/'change' events
+   * carrying a markdown file descriptor apply its saved snapshot,
    * 'unlink' events remove the document's saved snapshot. One 'references'
    * broadcast announces a batch that changed the merged view.
    */
@@ -226,7 +220,7 @@ export default class ReferenceProvider extends ProviderContract {
 
   constructor(
     private readonly _logger: LogProvider,
-    private readonly _fsal: ReferenceFSALEvents,
+    private readonly _service: ReferenceIndexSource,
     private readonly _authority: ReferenceDocumentAuthority,
     /** Reads the report delay that the author set, at each report (#57) */
     private readonly _authorityReportDebounceMs: () => number,
@@ -332,9 +326,9 @@ export default class ReferenceProvider extends ProviderContract {
    * Brings the index to the text that an applied transaction left, before a
    * broadcast announces the transaction (#57). The authority reports an
    * edited buffer with the debounce of typing, so each pending extraction
-   * runs now. The FSAL gives the saved snapshot of a written file when its
+   * runs now. The index gives the saved snapshot of a written file when its
    * watcher reports the write; the index takes the snapshot of the text that
-   * the transaction wrote, which is the snapshot that the FSAL parser
+   * the transaction wrote, which is the snapshot that the file parser
    * extracts from the same text.
    *
    * @param   {Record<string, string>}  closedFileTexts  The text of each written file
@@ -349,7 +343,7 @@ export default class ReferenceProvider extends ProviderContract {
   /**
    * The document authority closed a buffer: cancel any pending extraction
    * and drop its overlay immediately, reverting the document to its saved
-   * FSAL snapshot.
+   * snapshot of the index.
    *
    * @param   {string}  filePath  The closed document's path
    */
@@ -364,29 +358,20 @@ export default class ReferenceProvider extends ProviderContract {
   }
 
   /**
-   * Subscribes to the injected FSAL's 'fsal-events' stream so saved snapshots
+   * Subscribes to the 'fsal-events' of the workspace index so saved snapshots
    * follow the on-disk workspace state, and finishes any workspace-edit
    * transaction a crash interrupted before the app reads a half-written
    * workspace.
    */
   public async boot(): Promise<void> {
-    this._fsal.on("fsal-events", this._onFsalEvents);
-    if (typeof this._fsal.getAllLoadedDescriptors === "function") {
-      try {
-        const descriptors = await this._fsal.getAllLoadedDescriptors();
-        for (const descriptor of descriptors) {
-          if (descriptor.type === "file" && descriptor.references !== undefined) {
-            this._index.applySavedSnapshot(descriptor.references);
-          }
-        }
-        broadcastIpcMessage("references");
-      } catch (err: unknown) {
-        this._logger.error(
-          "[Reference Provider] Could not load initial descriptors from FSAL",
-          err,
-        );
-      }
-    }
+    this._removeIndexListeners = [
+      this._service.on("fsal-events", this._onFsalEvents),
+      this._service.on("workspace-indexed", () => {
+        this._loadIndexedSnapshots();
+      }),
+    ];
+    // The answer waits for the index; the boot does not.
+    this._loadIndexedSnapshots();
     const restored = await recoverWorkspaceEditJournal(this._journalDirectory, this._authority);
     if (restored.length > 0) {
       this._logger.warning(
@@ -394,6 +379,26 @@ export default class ReferenceProvider extends ProviderContract {
         restored,
       );
     }
+  }
+
+  /** Takes the saved snapshot of every file that the workspace index has. */
+  private _loadIndexedSnapshots(): void {
+    this._service
+      .invoke("workspace-index", { command: "get-all-descriptors" })
+      .then((descriptors) => {
+        for (const descriptor of descriptors) {
+          if (descriptor.type === "file" && descriptor.references !== undefined) {
+            this._index.applySavedSnapshot(descriptor.references);
+          }
+        }
+        broadcastIpcMessage("references");
+      })
+      .catch((err: unknown) => {
+        this._logger.error(
+          "[Reference Provider] Could not load the references of the workspaces",
+          err,
+        );
+      });
   }
 
   /**
@@ -547,13 +552,15 @@ export default class ReferenceProvider extends ProviderContract {
   }
 
   /**
-   * Shuts down the service provider, unsubscribing from FSAL events and
+   * Shuts down the service provider, unsubscribing from the index events and
    * cancelling every pending debounced report.
    */
   public async shutdown(): Promise<void> {
     this._citationRequests.clear();
     this._citationSources.clear();
-    this._fsal.off("fsal-events", this._onFsalEvents);
+    for (const remove of this._removeIndexListeners) {
+      remove();
+    }
     for (const task of this._pendingReports.values()) {
       task.cancel();
     }

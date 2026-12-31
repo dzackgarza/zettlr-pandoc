@@ -27,6 +27,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { waitForProjectState } from "./support/workspace-service";
 
 declare global {
   interface Window {
@@ -185,29 +186,6 @@ async function findProjectPropertiesPage(browser: Browser, timeoutMs: number): P
     await delay(100);
   }
   throw new Error(`No project-properties window appeared within ${timeoutMs}ms`);
-}
-
-async function waitForProjectState(
-  page: Page,
-  workspace: string,
-  shouldBeProject: boolean,
-): Promise<void> {
-  await page.waitForFunction(
-    async ({ directoryPath, enabled }) => {
-      const descriptor = await window.ipc.invoke("fsal", {
-        command: "get-descriptor",
-        payload: directoryPath,
-      });
-      return (
-        descriptor !== undefined &&
-        !Array.isArray(descriptor) &&
-        descriptor.type === "directory" &&
-        (descriptor.settings.project !== null) === enabled
-      );
-    },
-    { directoryPath: workspace, enabled: shouldBeProject },
-    { timeout: 30_000 },
-  );
 }
 
 async function waitForProcessOutput(

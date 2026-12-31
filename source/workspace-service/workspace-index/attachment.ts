@@ -13,11 +13,11 @@
  */
 
 import type { OtherFileDescriptor } from "@dts/common/fsal";
+import { getFilesystemMetadata } from "@providers/fsal/util/get-fs-metadata";
 import path from "path";
-import type FSALCache from "./fsal-cache";
-import { getFilesystemMetadata } from "./util/get-fs-metadata";
+import type DescriptorCache from "./descriptor-cache";
 
-export async function parse(absPath: string, cache: FSALCache): Promise<OtherFileDescriptor> {
+export async function parse(absPath: string, cache: DescriptorCache): Promise<OtherFileDescriptor> {
   let attachment: OtherFileDescriptor = {
     path: absPath,
     name: path.basename(absPath),

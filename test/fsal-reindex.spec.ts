@@ -19,22 +19,18 @@
 
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "node:assert";
-import { mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type FSAL from "source/app/service-providers/fsal";
-import type { LRT_JSON } from "source/app/service-providers/long-running-tasks/task";
-import { TaskStatus } from "source/app/service-providers/long-running-tasks/task";
-import { bootFsal } from "./fsal-seam";
-import { invokeMain } from "./main-ipc";
+import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 
 // Enough files that the index is still reading when the spec removes them.
 const FILE_COUNT = 200;
 
-describe("FSAL: the index of the workspaces", function () {
+describe("The index of the workspaces", function () {
   let root: string;
   let notes: string[];
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
 
   before(async function () {
     root = await mkdtemp(path.join(tmpdir(), "zettlr-fsal-reindex-"));
@@ -44,64 +40,88 @@ describe("FSAL: the index of the workspaces", function () {
     for (const [index, note] of notes.entries()) {
       await writeFile(note, `# Lattice ${index}\n\nAn even lattice of rank ${index}.\n`);
     }
-    fsal = await bootFsal(root);
+    booted = await bootFsal(root);
   });
 
   after(async function () {
-    await fsal.shutdown();
+    await booted.shutdown();
     await rm(root, { recursive: true, force: true });
   });
 
-  async function tasks(): Promise<LRT_JSON[]> {
-    return await invokeMain("lrt-provider", { command: "get-tasks" });
-  }
-
   it("reads the other files when files go away during the index, and ends its task", async function () {
-    const indexed = fsal.reindexFiles();
     // The task says how many paths it reads once the list is complete.
-    while (!(await tasks()).some((task) => task.info?.startsWith("Indexing ") === true)) {
+    while (
+      !booted.tasks.some(
+        (task) => task.state === "running" && task.info?.startsWith("Indexing ") === true,
+      )
+    ) {
       await new Promise((resolve) => setImmediate(resolve));
     }
     const kept = notes[0];
     const removed = notes.slice(1);
     await Promise.all(removed.map((note) => unlink(note)));
 
-    const outcome = await indexed.then(
-      () => "indexed",
-      (error: Error) => error,
-    );
+    await booted.indexed();
+    const last = booted.tasks.at(-1);
     assert.deepEqual(
-      (await tasks()).filter((task) => task.status === TaskStatus.ongoing),
-      [],
-      "no index task runs after the index",
+      last?.state === "ended" ? last.failure : "running",
+      null,
+      "a removed file does not stop the index, and its task ends",
     );
-    assert.equal(outcome, "indexed", "a removed file does not stop the index");
-    const descriptor = await fsal.getDescriptorFor(kept);
+    const descriptor = await booted.descriptorOf(kept);
     assert.equal(descriptor.type === "file" ? descriptor.firstHeading : null, "Lattice 0");
   });
 
+  it("lists a moved folder at its new path when the move is answered", async function () {
+    const from = path.join(root, "lattices");
+    const to = path.join(root, "algebra");
+    await mkdir(from);
+    await writeFile(path.join(from, "root.md"), "# Root lattices\n");
+    await rename(from, to);
+    await booted.service.invoke("workspace-index", {
+      command: "path-moved",
+      payload: { from, to },
+    });
+    const listed = (await booted.indexed()).map((descriptor) => descriptor.path);
+    assert.deepEqual(
+      [from, path.join(from, "root.md"), to, path.join(to, "root.md")].map((listedPath) =>
+        listed.includes(listedPath),
+      ),
+      [false, false, true, true],
+    );
+  });
+
   it("reads the other files when it cannot read one of them (#257)", async function () {
-    const refused = path.join(root, "refused.md");
-    const other = path.join(root, "zariski.md");
+    const other = await mkdtemp(path.join(tmpdir(), "zettlr-fsal-reindex-other-"));
+    const refused = path.join(other, "refused.md");
+    const read = path.join(other, "zariski.md");
     await writeFile(refused, "# Refused\n");
-    await writeFile(other, "# Zariski\n");
-    const read = fsal.getDescriptorFor.bind(fsal);
-    const asked: string[] = [];
-    fsal.getDescriptorFor = async (absPath, avoidDiskAccess) => {
-      asked.push(absPath);
+    await writeFile(read, "# Zariski\n");
+    const { index, config, service } = booted;
+    const getDescriptorFor = index.getDescriptorFor.bind(index);
+    index.getDescriptorFor = async (absPath, avoidDiskAccess) => {
       if (absPath === refused) {
         throw new Error("The extraction refuses the file");
       }
-      return await read(absPath, avoidDiskAccess);
+      return await getDescriptorFor(absPath, avoidDiskAccess);
     };
     try {
-      await fsal.reindexFiles(() => undefined);
+      const indexed = new Promise<void>((resolve) => {
+        const stopListening = service.on("workspace-indexed", () => {
+          stopListening();
+          resolve();
+        });
+      });
+      config.addPath(other);
+      await indexed;
+      const paths = (await booted.indexed()).map((descriptor) => descriptor.path);
+      assert.deepEqual(
+        [refused, read].map((note) => paths.includes(note)),
+        [false, true],
+      );
     } finally {
-      fsal.getDescriptorFor = read;
+      index.getDescriptorFor = getDescriptorFor;
+      await rm(other, { recursive: true, force: true });
     }
-    assert.deepEqual(
-      [refused, other].filter((note) => !asked.includes(note)),
-      [],
-    );
   });
 });

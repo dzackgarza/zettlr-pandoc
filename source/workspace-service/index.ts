@@ -41,6 +41,7 @@ import type { ServiceProvider } from "./service-provider";
 import { ServiceRegistry } from "./service-registry";
 import { Statistics } from "./stats";
 import { TikzFigureService } from "./tikz";
+import { WorkspaceIndex } from "./workspace-index";
 
 type StartMessage = Extract<ServiceProcessMessage, { type: "start" }>;
 
@@ -54,7 +55,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
   installErrorReporter((entry, details) => {
     main.error(entry, details);
   });
-  const { userData, home, translationDirectories } = message.environment;
+  const { userData, home, translationDirectories, clearDerivedState } = message.environment;
   const config = new ServiceConfig(message.config);
   connection.onNotification(ConfigNotification, (change) => {
     config.replace(change.config, change.option);
@@ -66,6 +67,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
 
   const processes = createProcessQueue();
   const providers: ServiceProvider[] = [
+    new WorkspaceIndex(main, config, registry, userData, clearDerivedState),
     new Statistics(main, registry, userData),
     new Dictionaries(main, config, registry, userData, home, [
       path.join(userData, "dict"),

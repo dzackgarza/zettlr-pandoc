@@ -20,6 +20,7 @@ import { type WikilinkResolution } from "@dzack/pandoc-editor/util/wikilink-reso
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import type FSAL from "source/app/service-providers/fsal";
 import type LinkProvider from "source/app/service-providers/links";
+import type WorkspaceServiceProvider from "source/app/service-providers/workspace-service";
 import ZettlrCommand from "./zettlr-command";
 
 const MAX_FILE_PREVIEW_LENGTH = 300;
@@ -45,7 +46,8 @@ export type FindFileAndReturnMetadataResult =
 /** The services that the command uses. */
 export interface FileMetadataServices {
   links: Pick<LinkProvider, "resolve">;
-  fsal: Pick<FSAL, "getDescriptorFor" | "loadAnySupportedFile">;
+  fsal: Pick<FSAL, "loadAnySupportedFile">;
+  workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
   config: {
     get: () => { fileNameDisplay: FileNameDisplay; display: { markdownFileExtensions: boolean } };
   };
@@ -69,7 +71,10 @@ export default class FilePathFindMetaData extends ZettlrCommand<FileMetadataServ
       return resolution;
     }
 
-    const descriptor = await this._app.fsal.getDescriptorFor(resolution.path);
+    const descriptor = await this._app.workspaceService.invoke("workspace-index", {
+      command: "get-descriptor",
+      payload: resolution.path,
+    });
     if (descriptor.type !== "file") {
       throw new Error(`The wikilink target ${resolution.path} is not a Markdown file`);
     }

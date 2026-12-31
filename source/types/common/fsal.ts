@@ -264,3 +264,28 @@ export interface OtherFileDescriptor extends FSMetaInfo {
 export type AnyDescriptor =
   DirDescriptor | MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor;
 export type MaybeRootDescriptor = DirDescriptor | MDFileDescriptor | CodeFileDescriptor;
+
+export type FSALEventPayloadUnlink = {
+  event: "unlink" | "unlinkDir";
+  path: string;
+};
+
+export interface FSALEventPayloadChange {
+  event: "add" | "addDir" | "change";
+  descriptor: AnyDescriptor;
+}
+
+/** One change of the listed paths, with the new descriptor of the path if it has one. */
+export type FSALEventPayload = FSALEventPayloadChange | FSALEventPayloadUnlink;
+
+/** A folder of a listing whose content the listing does not hold, with the cause. */
+export interface FolderNotListed {
+  path: string;
+  cause: string;
+}
+
+/** The paths that a walk lists, and the folders whose content it does not hold. */
+export interface DirectoryListing {
+  paths: string[];
+  notListed: FolderNotListed[];
+}

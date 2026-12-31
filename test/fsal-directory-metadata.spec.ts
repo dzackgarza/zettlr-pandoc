@@ -23,12 +23,9 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/p
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type FSAL from "source/app/service-providers/fsal";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import { DirectorySettingsUnreadableError } from "source/app/service-providers/fsal/fsal-directory";
-import type { DirDescriptor } from "source/types/common/fsal";
-import { bootFsal } from "./fsal-seam";
-import { invokeMain } from "./main-ipc";
+import type { DirDescriptor, FSALEventPayload } from "source/types/common/fsal";
+import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 
 /** A settings file with the conflict markers of an unfinished git merge. */
 const CONFLICTED_SETTINGS = [
@@ -61,7 +58,7 @@ function problemsOf(descriptor: DirDescriptor): string[][] {
 
 describe("FSAL: directory metadata that cannot be used", function () {
   let root: string;
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
   const published: FSALEventPayload[] = [];
 
   let conflicted: string;
@@ -76,9 +73,8 @@ describe("FSAL: directory metadata that cannot be used", function () {
 
   /** The descriptor that the FSAL reads from disk for a folder. */
   async function directory(directoryPath: string): Promise<DirDescriptor> {
-    const descriptor = await fsal.getDescriptorFor(directoryPath, false);
-    assert.equal(descriptor.type, "directory", `${directoryPath} is listed as a folder`);
-    return descriptor as DirDescriptor;
+    const descriptor = await booted.fsal.getAnyDirectoryDescriptor(directoryPath);
+    return descriptor;
   }
 
   /** A folder of the workspace with one note in it. */
@@ -96,7 +92,7 @@ describe("FSAL: directory metadata that cannot be used", function () {
     const manifestPath = path.join(folderPath, ".book", "_quarto.yml");
     // The application writes the binding itself, for a manifest of a book.
     await writeFile(manifestPath, BOOK_MANIFEST.replace("genus.md", "../genus.md"));
-    const bound = await fsal.bindQuartoManifest(
+    const bound = await booted.fsal.bindQuartoManifest(
       await directory(folderPath),
       path.join(".book", "_quarto.yml"),
     );
@@ -131,11 +127,13 @@ describe("FSAL: directory metadata that cannot be used", function () {
     unreadableSettings = await folder("unreadable-settings");
     locked = await folder("locked");
 
-    fsal = await bootFsal(root);
-    fsal.on("fsal-events", (events) => published.push(...events));
+    booted = await bootFsal(root);
+    booted.service.on("fsal-events", (events) => published.push(...events));
 
     // The application writes these settings files itself.
-    await fsal.changeSorting(await directory(unreadableSettings), "name-down");
+    await booted.fsal.setDirectorySetting(await directory(unreadableSettings), {
+      sorting: "name-down",
+    });
     await chmod(path.join(unreadableSettings, ".ztr-directory"), 0o000);
     boundToWebsite = await boundFolder("bound-to-website", WEBSITE_MANIFEST);
     boundToNothing = await boundFolder("bound-to-nothing", null);
@@ -154,20 +152,20 @@ describe("FSAL: directory metadata that cannot be used", function () {
   });
 
   after(async function () {
-    await fsal.shutdown();
+    await booted.shutdown();
     await chmod(locked, 0o700);
     await chmod(path.join(unreadableSettings, ".ztr-directory"), 0o600);
     await rm(root, { recursive: true, force: true });
   });
 
   it("indexes the workspace that holds the folders", async function () {
-    await fsal.reindexFiles();
-    const note = await fsal.getDescriptorFor(path.join(root, "note.md"));
+    await booted.indexed();
+    const note = await booted.descriptorOf(path.join(root, "note.md"));
     assert.equal(note.type === "file" ? note.firstHeading : null, "Lattices");
   });
 
   it("lists every folder among the paths of the workspace", async function () {
-    const listing = await fsal.readDirectoryRecursively(root);
+    const listing = await booted.list(root);
     const listed = new Set(listing.paths);
     assert.deepEqual(
       folders.filter((folderPath) => !listed.has(folderPath)),
@@ -182,7 +180,10 @@ describe("FSAL: directory metadata that cannot be used", function () {
   });
 
   it("answers the descriptors of every path that a window asks for", async function () {
-    const descriptors = await invokeMain("fsal", { command: "get-descriptors", payload: folders });
+    const descriptors = await booted.service.invoke("workspace-index", {
+      command: "get-descriptors",
+      payload: folders,
+    });
     assert.ok(Array.isArray(descriptors), "a list of paths is answered with a list of descriptors");
     assert.deepEqual(
       descriptors.map((descriptor) => [descriptor.type, descriptor.path]),
@@ -208,11 +209,11 @@ describe("FSAL: directory metadata that cannot be used", function () {
   it("refuses a change of settings that it could not read", async function () {
     const settingsFile = path.join(conflicted, ".ztr-directory");
     await assert.rejects(
-      fsal.changeSorting(await directory(conflicted), "time-down"),
+      booted.fsal.setDirectorySetting(await directory(conflicted), { sorting: "time-down" }),
       DirectorySettingsUnreadableError,
     );
     await assert.rejects(
-      fsal.setDirectorySetting(await directory(conflicted), { icon: null }),
+      booted.fsal.setDirectorySetting(await directory(conflicted), { icon: null }),
       DirectorySettingsUnreadableError,
     );
     assert.equal(await readFile(settingsFile, "utf8"), CONFLICTED_SETTINGS);
@@ -295,15 +296,15 @@ describe("FSAL: directory metadata that cannot be used", function () {
 
 describe("FSAL: the listing of a missing workspace", function () {
   let parent: string;
-  let fsal: FSAL | undefined;
+  let booted: BootedWorkspace | undefined;
 
   beforeEach(async function () {
     parent = await mkdtemp(path.join(tmpdir(), "zettlr-fsal-missing-workspace-"));
   });
 
   afterEach(async function () {
-    await fsal?.shutdown();
-    fsal = undefined;
+    await booted?.shutdown();
+    booted = undefined;
     await chmod(parent, 0o700);
     await rm(parent, { recursive: true, force: true });
   });
@@ -314,9 +315,9 @@ describe("FSAL: the listing of a missing workspace", function () {
     await writeFile(path.join(root, "genus.md"), "# Genus\n");
     await writeFile(path.join(root, ".zettlrignore"), "drafts/\n");
     await chmod(path.join(root, ".zettlrignore"), 0o000);
-    fsal = await bootFsal(root);
+    booted = await bootFsal(root);
 
-    const listing = await fsal.readDirectoryRecursively(root);
+    const listing = await booted.list(root);
     assert.deepEqual(listing.paths, [root], "the rules that hide paths are not known");
     assert.deepEqual(
       listing.notListed.map((folder) => folder.path),
@@ -331,9 +332,9 @@ describe("FSAL: the listing of a missing workspace", function () {
     await writeFile(path.join(root, "genus.md"), "# Genus\n");
     // Without search permission on the parent the root cannot be examined.
     await chmod(parent, 0o600);
-    fsal = await bootFsal(root);
+    booted = await bootFsal(root);
 
-    const listing = await fsal.readDirectoryRecursively(root);
+    const listing = await booted.list(root);
     assert.deepEqual(listing.paths, [root]);
     assert.deepEqual(
       listing.notListed.map((folder) => folder.path),

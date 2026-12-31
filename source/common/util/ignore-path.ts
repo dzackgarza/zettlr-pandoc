@@ -35,7 +35,7 @@ const WATCHDOG_IGNORE_PATHS: string[] = [
 ];
 
 // A list of path names that should be ignored
-// by the FSAL layer. These are paths that should
+// by the index. These are paths that should
 // not appear in the UI, however, they should still
 // be watched for changes. Will be converted
 // to a RegExp object

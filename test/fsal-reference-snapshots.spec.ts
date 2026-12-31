@@ -27,9 +27,9 @@ import { extractReferences } from "@dzack/pandoc-editor/references/extract-refer
 import assert from "assert";
 import { readFileSync } from "fs";
 import path from "path";
-import { parse } from "source/app/service-providers/fsal/fsal-file";
-import getMarkdownFileParser from "source/app/service-providers/fsal/util/file-parser";
 import type { MDFileDescriptor } from "source/types/common/fsal";
+import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
+import { parse } from "source/workspace-service/workspace-index/markdown-file";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 

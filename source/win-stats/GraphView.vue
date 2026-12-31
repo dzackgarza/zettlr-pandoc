@@ -46,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import ButtonElement from "@common/vue/form/elements/ButtonControl.vue";
 import Checkbox from "@common/vue/form/elements/CheckboxControl.vue";
@@ -544,7 +545,7 @@ async function buildGraph(): Promise<void> {
     buildProgress.value.currentFile += 1;
     // We have to specifically add the source, since isolates will have 0
     // targets, and hence we cannot rely on the Graph adding these vertices
-    const sourceDescriptor = await ipcRenderer.invoke("fsal", {
+    const sourceDescriptor = await workspaceService.invoke("workspace-index", {
       command: "get-descriptor",
       payload: sourcePath,
     });
@@ -559,7 +560,7 @@ async function buildGraph(): Promise<void> {
         DG.addArc(sourcePath, edge.target);
         continue;
       }
-      const found = await ipcRenderer.invoke("fsal", {
+      const found = await workspaceService.invoke("workspace-index", {
         command: "get-descriptor",
         payload: edge.path,
       });

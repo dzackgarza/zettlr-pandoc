@@ -25,6 +25,7 @@
 
 <script setup lang="ts">
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { citationProblemMessage, followCitationProblems } from "@common/util/citation-problems";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
@@ -149,7 +150,7 @@ async function updateBibliography(): Promise<void> {
     return;
   }
 
-  const descriptor = await ipcRenderer.invoke("fsal", {
+  const descriptor = await workspaceService.invoke("workspace-index", {
     command: "get-descriptor",
     payload: activeFile.value.path,
   });

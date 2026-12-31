@@ -270,7 +270,7 @@ describe("assembled app: workspace references against closed files and unsaved t
     // The quit writes what the app knows of each file to its cache.
     assert.ok(
       (await readAppLog(requireInitialized(fixtureRoot, "the fixture exists"))).includes(
-        "[FSAL Cache]",
+        "[Descriptor cache]",
       ),
       "the app log has the write of the cache at the quit",
     );

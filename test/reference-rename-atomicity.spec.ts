@@ -52,7 +52,6 @@ import type {
   WorkspaceTextEdit,
 } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
-import EventEmitter from "events";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "fs";
 import { cp, mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
@@ -64,6 +63,7 @@ import ReferenceProvider from "source/app/service-providers/references";
 import type { MDFileDescriptor } from "source/types/common/fsal";
 import { userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
+import { workspaceServiceDouble } from "./workspace-service-double";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const RELATIVE_FILES = [
@@ -205,7 +205,7 @@ async function setUpScratchWorkspace(
     originals.set(absolute, readFileSync(absolute, "utf-8"));
   }
 
-  const seam = new EventEmitter();
+  const seam = workspaceServiceDouble();
   const authorityBuffers = new Map<string, string>();
   const authorityFault: { next: AuthorityFault } = { next: "none" };
   const scheduled: Array<{ callback: () => void; cancelled: boolean }> = [];
@@ -994,7 +994,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
       writeFileSync(scratch.paths.otherPaper, authored, "utf-8");
       recovering = new ReferenceProvider(
         new LogProvider(),
-        new EventEmitter(),
+        workspaceServiceDouble(),
         {
           readMarkdownBufferContent: () => undefined,
           applyWorkspaceTextEdits: async () => [],
@@ -1053,7 +1053,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
 
       provider = new ReferenceProvider(
         new LogProvider(),
-        new EventEmitter(),
+        workspaceServiceDouble(),
         {
           readMarkdownBufferContent: () => undefined,
           applyWorkspaceTextEdits: async () => [],

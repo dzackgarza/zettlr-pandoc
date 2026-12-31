@@ -38,7 +38,7 @@ import "./headless-electron-harness.cjs";
 import type { CodeFileDescriptor } from "@dts/common/fsal";
 import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import { strict as assert } from "assert";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
@@ -46,10 +46,10 @@ import DocumentManager, {
   type CreateAnnotationIpcInput,
 } from "source/app/service-providers/documents";
 import type { AnnotationFailure } from "source/app/service-providers/documents/document-collaboration-application-service";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
+import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
 import LogProvider from "source/app/service-providers/log";
 import { invokeMain } from "./main-ipc";
-import { silentWorkspaceService } from "./workspace-service-double";
+import { listDirectoryFromDisk, workspaceServiceDouble } from "./workspace-service-double";
 
 function isFailure<T extends object>(result: T | AnnotationFailure): result is AnnotationFailure {
   return "ok" in result && result.ok === false;
@@ -70,22 +70,6 @@ function noEdits(filePath: string): CreateAnnotationIpcInput["edits"] {
 describe("Document annotation IPC (M6, WU-14)", function () {
   let scratch: string;
   let provider: DocumentManager;
-
-  function descriptorFor(filePath: string): CodeFileDescriptor {
-    const stat = statSync(filePath);
-    return {
-      path: filePath,
-      dir: path.dirname(filePath),
-      name: path.basename(filePath),
-      ext: path.extname(filePath),
-      type: "code",
-      size: stat.size,
-      modtime: stat.mtimeMs,
-      creationtime: stat.birthtimeMs,
-      bom: "",
-      linefeed: "\n",
-    };
-  }
 
   function normalizedRead(filePath: string): string {
     return readFileSync(filePath, "utf8")
@@ -120,27 +104,17 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       },
       fsal: {
         getWatchdog: () => watcherSeam,
-        // This spec drives no FSAL event: the provider subscribes and hears nothing.
-        on: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
-        off: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
         testAccess: async () => true,
-        getDescriptorForAnySupportedFile: async (filePath: string) => descriptorFor(filePath),
+        readDocument: readDocumentFile,
         loadAnySupportedFile: async (filePath: string) => normalizedRead(filePath),
         writeTextFile: async (filePath: string, content: string) => {
           writeFileSync(filePath, content, "utf8");
         },
-        getDescriptorFor: async (filePath: string) => descriptorFor(filePath),
         getFilesystemMetadata: async (_filePath: string) => ({ modtime: 0 }),
-        readDirectoryRecursively: async (workspacePath: string) => ({
-          paths: readdirSync(workspacePath, { recursive: true, withFileTypes: true })
-            .filter((entry) => entry.isFile())
-            .map((entry) => path.join(entry.parentPath, entry.name)),
-          notListed: [],
-        }),
       },
       citeproc: { synchronizeDatabases: async (_libraries: string[]) => {} },
       recentDocs: { add: (_path: string) => {}, markEdited: (_path: string) => {} },
-      workspaceService: silentWorkspaceService,
+      workspaceService: workspaceServiceDouble({ "list-directory": listDirectoryFromDisk }),
       windows: {
         askSaveChanges: async (_detail?: string) => ({ response: 2, checkboxChecked: false }),
         getFirstMainWindow: () => undefined,

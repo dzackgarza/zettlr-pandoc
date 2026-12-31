@@ -47,11 +47,10 @@ import {
 } from "source/app/service-providers/commands/export";
 import ConfigProvider from "source/app/service-providers/config";
 import type DocumentManager from "source/app/service-providers/documents";
-import type FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
 import { bootDocumentManager } from "./documents-provider-seam";
-import { bootFsal } from "./fsal-seam";
+import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 import { home, notifications, userData } from "./headless-electron-harness.cjs";
 import {
   installRecordingJust,
@@ -108,7 +107,7 @@ describe("Export of one document", function () {
   let macroHome: string;
   let document: string;
   let just: RecordingJust;
-  let fsal: FSAL;
+  let booted: BootedWorkspace;
   let documents: DocumentManager;
   let assets: AssetsProvider;
   let config: ConfigProvider;
@@ -195,13 +194,13 @@ describe("Export of one document", function () {
 
     await mkdir(path.join(userData, "logs"), { recursive: true });
     await rm(path.join(userData, "documents.yaml"), { force: true });
-    fsal = await bootFsal(root);
+    booted = await bootFsal(root);
     documents = await bootDocumentManager([root]);
 
     const log = new LogProvider();
     services = {
       documents,
-      fsal,
+      fsal: booted.fsal,
       assets,
       config,
       log,
@@ -222,7 +221,7 @@ describe("Export of one document", function () {
 
   afterEach(async function () {
     await documents.shutdown();
-    await fsal.shutdown();
+    await booted.shutdown();
     await rm(root, { recursive: true });
   });
 

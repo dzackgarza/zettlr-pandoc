@@ -88,10 +88,7 @@ export default class FileRename extends ZettlrCommand {
       }
     }
 
-    const file = await this._app.fsal.getDescriptorForAnySupportedFile(arg.path);
-    if (file === undefined) {
-      throw new Error(`Could not rename the file: ${String(arg.path)} was not found.`);
-    }
+    const file = await this._app.fsal.describeFile(arg.path);
 
     if (this._app.documents.isModified(file.path)) {
       // Make sure to not rename a file if it contains unsaved changes. People who

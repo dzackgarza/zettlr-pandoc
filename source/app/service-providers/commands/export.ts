@@ -14,6 +14,7 @@
 
 import { trans } from "@common/i18n-main";
 import { PANDOC_WRITERS } from "@common/pandoc-util/pandoc-maps";
+import extractYamlFrontmatter from "@common/util/extract-yaml-frontmatter";
 import { showNativeNotification } from "@common/util/show-notification";
 import type AssetsProvider from "@providers/assets";
 import type ConfigProvider from "@providers/config";
@@ -86,7 +87,7 @@ export default class Export extends ZettlrCommand {
 /** The services of the application that the export of one document uses. */
 export interface DocumentExportServices {
   documents: Pick<DocumentManager, "isModified" | "getDocument">;
-  fsal: Pick<FSAL, "getDescriptorForAnySupportedFile" | "isDir" | "getAnyDirectoryDescriptor">;
+  fsal: Pick<FSAL, "describeFile" | "loadAnySupportedFile" | "isDir" | "getAnyDirectoryDescriptor">;
   windows: Pick<WindowProvider, "askDir" | "showErrorMessage">;
   lrt: LongRunningTaskProvider;
   config: ConfigProvider;
@@ -119,14 +120,18 @@ export async function exportDocument(
   const item = entry;
 
   // We must have an absolute path given in file
-  const fileDescriptor = await app.fsal.getDescriptorForAnySupportedFile(file);
+  const fileDescriptor = await app.fsal.describeFile(file);
 
   // The export runs in the folder of the document. A document can name
   // another folder in its front matter (zettlr.pandoc_working_dir), as an
   // absolute path or as a path from its own folder.
   let cwd = fileDescriptor.dir;
   const declaredWorkingDir =
-    fileDescriptor.type === "file" ? frontmatterWorkingDir(fileDescriptor.frontmatter) : undefined;
+    fileDescriptor.type === "file"
+      ? frontmatterWorkingDir(
+          extractYamlFrontmatter(await app.fsal.loadAnySupportedFile(file)).frontmatter,
+        )
+      : undefined;
   if (declaredWorkingDir !== undefined) {
     cwd = path.resolve(fileDescriptor.dir, declaredWorkingDir);
     if (!(await app.fsal.isDir(cwd))) {

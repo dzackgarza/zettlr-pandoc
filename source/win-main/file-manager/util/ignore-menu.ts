@@ -15,6 +15,7 @@
 
 import { trans } from "@common/i18n-renderer";
 import type { AnyMenuItem } from "@common/modules/window-register/application-menu-helper";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import showToast from "@common/util/show-toast";
 import type { AnyDescriptor } from "@dts/common/fsal";
@@ -25,8 +26,8 @@ import { useConfigStore, useIgnoreRulesStore } from "source/pinia";
 const ipcRenderer = window.ipc;
 
 function setPathIgnored(descriptor: AnyDescriptor, ignored: boolean): void {
-  ipcRenderer
-    .invoke("fsal", {
+  workspaceService
+    .invoke("workspace-index", {
       command: "set-path-ignored",
       payload: { path: descriptor.path, isDirectory: descriptor.type === "directory", ignored },
     })

@@ -46,6 +46,29 @@
 - **Move a provider with its state.** State that the main process keeps
   beside the service is a second copy that goes stale. A provider that moves
   takes its files, caches and watchers along, and its old code goes.
+- **The index of the workspaces is in the service.** `WorkspaceIndex`
+  (`source/workspace-service/workspace-index`) owns the descriptor of each
+  path of the open roots, the parser, the descriptor cache, the ignore rules
+  and the watchers of the roots. No other code parses a file of a workspace
+  to know what it holds. A window reads through `workspace-index` and hears
+  `fsal-events` over its own port.
+- **The main process keeps the file operations.** `FSAL`
+  (`service-providers/fsal`) reads the text of a document, writes, moves and
+  removes, because a dialog, a save or an edit transaction decides about
+  them. After a change that a watcher cannot tell apart (a write, a move, a
+  removal, the settings of a folder) it tells the index (`file-written`,
+  `path-moved`, `path-removed`, `directory-changed`). The answer to
+  `path-moved` and `path-removed` comes when the index lists the files as they
+  are now, because the retargeting of the links reads the index next; the
+  watcher reports the same change later. A document has the text
+  and the modification time of its file (`DocumentFile`), not a descriptor.
+- **The start of the app does not wait for the index.** A request for one path
+  is answered from that path. A provider that needs all descriptors
+  (`get-all-descriptors`) reads them at `workspace-indexed`. The service sends
+  that event after each index: at its start, which includes the start after a
+  crash, after a change of the open paths, and after a change of `zkn.idRE` or
+  `zkn.linkFormat`.
 - **Proof:** `test/workspace-service-connection.spec.ts`,
+  `test/fsal-reindex.spec.ts`, `test/fsal-watcher-events.spec.ts`,
   `e2e/user-dictionary-write-refused.spec.ts`,
   `e2e/autocomplete-language-sources.spec.ts`.

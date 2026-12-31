@@ -15,13 +15,12 @@
 import safeAssign from "@common/util/safe-assign";
 // Import the interfaces that we need
 import type { CodeFileDescriptor } from "@dts/common/fsal";
-import { promises as fs } from "fs";
+import extractBOM from "@providers/fsal/util/extract-bom";
+import { extractLinefeed } from "@providers/fsal/util/extract-linefeed";
+import { getFilesystemMetadata } from "@providers/fsal/util/get-fs-metadata";
 import path from "path";
-import type FSALCache from "./fsal-cache";
-import extractBOM from "./util/extract-bom";
-import { extractLinefeed } from "./util/extract-linefeed";
-import { getFilesystemMetadata } from "./util/get-fs-metadata";
-import { readFileText } from "./util/read-file-text";
+import type DescriptorCache from "./descriptor-cache";
+import { readFileText } from "./read-file-text";
 
 /**
  * Applies a cached file, saving time where the file is not being parsed.
@@ -39,7 +38,7 @@ function applyCache(
  * Caches a file, but removes circular structures beforehand.
  * @param {CodeFileDescriptor} origFile The file to cache
  */
-function cacheFile(origFile: CodeFileDescriptor, cacheAdapter: FSALCache): void {
+function cacheFile(origFile: CodeFileDescriptor, cacheAdapter: DescriptorCache): void {
   cacheAdapter.set(origFile.path, structuredClone(origFile));
 }
 
@@ -52,7 +51,7 @@ function parseFileContents(file: CodeFileDescriptor, content: string): void {
 
 export async function parse(
   filePath: string,
-  cache: FSALCache | null,
+  cache: DescriptorCache | null,
 ): Promise<CodeFileDescriptor> {
   // First of all, prepare the file descriptor
   let file: CodeFileDescriptor = {
@@ -111,27 +110,4 @@ export async function parse(
   }
 
   return file;
-}
-
-/**
- * Loads the given Code file from disk and returns its content in normalized
- * form (uses always newlines).
- *
- * @param   {CodeFileDescriptor}  fileObject  The descriptor to load
- *
- * @return  {Promise<string>}                 The file contents
- */
-export async function load(fileObject: CodeFileDescriptor): Promise<string> {
-  // Loads the content of a file from disk
-  const content = await fs.readFile(fileObject.path, { encoding: "utf8" });
-  return (
-    content
-      // Account for an optional BOM, if present
-      .substring(fileObject.bom.length)
-      // Always split with a regular expression to ensure that mixed linefeeds
-      // don't break reading in a file. Then, on save, the linefeeds will be
-      // standardized to whatever the linefeed extractor detected.
-      .split(/\r\n|\n\r|\n|\r/g)
-      .join("\n")
-  );
 }

@@ -29,10 +29,9 @@ import type {
   ZettelkastenTag,
 } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { extractReferencesFromAST } from "@dzack/pandoc-editor/references/extract-references";
-import { getAppServiceContainer, isAppServiceContainerReady } from "../../../app-service-container";
-import extractBOM from "./extract-bom";
+import extractBOM from "@providers/fsal/util/extract-bom";
+import { extractLinefeed } from "@providers/fsal/util/extract-linefeed";
 import extractFileId from "./extract-file-id";
-import { extractLinefeed } from "./extract-linefeed";
 
 /**
  * The version of what the parser extracts. A change to what it extracts must
@@ -55,10 +54,12 @@ export interface MarkdownFileParser {
  *
  * @param  {string}          idREPattern  The ID RegExp pattern of the settings
  * @param  {WikilinkFormat}  linkFormat   How a wikilink names its document
+ * @param  {string}          locale       The language whose rules count the words
  */
 export default function getMarkdownFileParser(
   idREPattern: string,
   linkFormat: WikilinkFormat,
+  locale?: string,
 ): MarkdownFileParser {
   const identity = JSON.stringify([PARSER_VERSION, idREPattern, linkFormat]);
   const parse = function parseMarkdownFile(file: MDFileDescriptor, content: string): void {
@@ -89,10 +90,6 @@ export default function getMarkdownFileParser(
     const titleMetadata = documentTitleMetadataFromAST(ast);
     file.firstHeading = titleMetadata.firstHeading;
     file.firstSentence = titleMetadata.firstSentence;
-
-    const locale: string | undefined = isAppServiceContainerReady()
-      ? getAppServiceContainer().config.get("appLang")
-      : undefined;
 
     const counts = countAll(ast, locale);
 

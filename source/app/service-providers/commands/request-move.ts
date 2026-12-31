@@ -34,12 +34,16 @@ export default class RequestMove extends ZettlrCommand {
    */
   async run(evt: string, arg: { from: string; to: string }): Promise<boolean> {
     // arg contains from and to. Prepare the necessary variables
-    const from = await this._app.fsal.getDescriptorFor(arg.from);
-    const to = await this._app.fsal.getAnyDirectoryDescriptor(arg.to);
+    const isDirectory = await this._app.fsal.isDir(arg.from);
+    const from = { path: arg.from, dir: path.dirname(arg.from), name: path.basename(arg.from) };
+    const to = { path: arg.to, name: path.basename(arg.to) };
 
-    if (to === undefined || from === undefined) {
+    if (!isDirectory && !(await this._app.fsal.isFile(arg.from))) {
+      throw new Error(`Could not move ${arg.from} to ${arg.to}: the source was not found.`);
+    }
+    if (!(await this._app.fsal.isDir(arg.to))) {
       throw new Error(
-        `Could not move ${arg.from} to ${arg.to}: ${from === undefined ? "the source" : "the target directory"} was not found.`,
+        `Could not move ${arg.from} to ${arg.to}: the target directory was not found.`,
       );
     }
 
@@ -52,7 +56,7 @@ export default class RequestMove extends ZettlrCommand {
     }
 
     // Let's check if the destination is a child of the source:
-    if (from.type === "directory" && isAtOrInsideRoot(to.path, from.path)) {
+    if (isDirectory && isAtOrInsideRoot(to.path, from.path)) {
       this._app.windows.prompt({
         type: "error",
         title: trans("Cannot move directory"),

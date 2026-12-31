@@ -39,12 +39,7 @@ export default class Print extends ZettlrCommand {
       return;
     }
 
-    const fileDescriptor = await this._app.fsal.getDescriptorForAnySupportedFile(filePath);
-
-    if (fileDescriptor === undefined) {
-      throw new Error(`Cannot print ${filePath}: the file was not found.`);
-    }
-
-    this._app.windows.showPrintWindow(fileDescriptor.path);
+    const file = await this._app.fsal.describeFile(filePath);
+    this._app.windows.showPrintWindow(file.path);
   }
 }

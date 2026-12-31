@@ -18,6 +18,8 @@
  * END HEADER
  */
 
+import type { IgnoreRuleSources } from "@common/util/ignore-rules";
+import type { FSALEventPayload } from "@dts/common/fsal";
 import type { IpcRequestOf, IpcResponseOf } from "@dts/renderer/ipc-bridge";
 import type {
   DictionaryProviderBroadcast,
@@ -25,12 +27,14 @@ import type {
 } from "source/workspace-service/dictionary/ipc-contract";
 import type { Stats, StatsProviderIPCContract } from "source/workspace-service/stats/ipc-contract";
 import type { TikzFiguresIPCContract } from "source/workspace-service/tikz/ipc-contract";
+import type { WorkspaceIndexIPCContract } from "source/workspace-service/workspace-index/ipc-contract";
 
 /** The channels of the requests, with the commands of each one. */
 export interface ServiceInvokeContracts {
   "dictionary-provider": DictionaryProviderIPCContract;
   "stats-provider": StatsProviderIPCContract;
   "tikz-figures": TikzFiguresIPCContract;
+  "workspace-index": WorkspaceIndexIPCContract;
 }
 
 /** The channels of the events, with the arguments of each one. */
@@ -39,6 +43,12 @@ export interface ServiceEventContracts {
   "stats-updated": [stats: Stats];
   /** These figures are not valid any longer: a view that shows one asks again. */
   "tikz-figures-invalidated": [keys: string[]];
+  /** Changes of the listed paths, in the order they happened. */
+  "fsal-events": [events: FSALEventPayload[]];
+  /** An index of the open roots ended, and every request answers with its result. */
+  "workspace-indexed": [];
+  /** The ignore rules changed. */
+  "fsal-ignore-rules": [sources: IgnoreRuleSources];
 }
 
 export type ServiceChannel = keyof ServiceInvokeContracts;

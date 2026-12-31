@@ -34,16 +34,7 @@ export default class FileDuplicate extends ZettlrCommand {
    */
   async run(evt: string, arg: ApplicationPayload<"file-duplicate">): Promise<void> {
     // First, retrieve our source file
-    const file = await this._app.fsal.getDescriptorForAnySupportedFile(arg.path);
-    if (file === undefined) {
-      this._app.log.error("Could not duplicate source file, because the source file was not found");
-      this._app.windows.prompt({
-        type: "error",
-        title: trans("Could not create file"),
-        message: "Could not duplicate file, because the source file was not found",
-      });
-      return;
-    }
+    const file = await this._app.fsal.describeFile(arg.path);
 
     // Then, the target directory.
     let dir = await this._app.fsal.getAnyDirectoryDescriptor(file.dir); // (1) A specified directory

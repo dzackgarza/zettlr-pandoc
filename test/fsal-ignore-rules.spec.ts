@@ -20,16 +20,16 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 import {
-  readDirectoryFromDisk,
-  readDirectoryRecursivelyFromDisk,
-  visibilityChanges,
-} from "source/app/service-providers/fsal/util/read-directory";
-import {
   createIgnoreFilter,
   EVERY_FILE_TYPE,
   type IgnoreFilter,
 } from "source/common/util/ignore-rules";
 import type { OtherFileDescriptor } from "source/types/common/fsal";
+import {
+  readDirectoryFromDisk,
+  readDirectoryRecursivelyFromDisk,
+  visibilityChanges,
+} from "source/workspace-service/workspace-index/read-directory";
 
 const TREE = [
   "notes.md",

@@ -28,9 +28,10 @@ import path from "path";
 import FilePathFindMetaData, {
   type FileMetadataServices,
 } from "source/app/service-providers/commands/file-find-and-return-meta-data";
-import { parse as parseFile } from "source/app/service-providers/fsal/fsal-file";
-import getMarkdownFileParser from "source/app/service-providers/fsal/util/file-parser";
 import type { FileNameDisplay } from "source/types/common/fsal";
+import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
+import { parse as parseFile } from "source/workspace-service/workspace-index/markdown-file";
+import { workspaceServiceDouble } from "./workspace-service-double";
 
 describe("document title", function () {
   let workspace: string;
@@ -70,9 +71,9 @@ describe("document title", function () {
     const services: FileMetadataServices = {
       links: index,
       fsal: {
-        getDescriptorFor: async () => descriptor,
         loadAnySupportedFile: async (filePath: string) => await readFile(filePath, "utf8"),
       },
+      workspaceService: workspaceServiceDouble({ "get-descriptor": () => descriptor }),
       config: { get: () => ({ fileNameDisplay, display: { markdownFileExtensions } }) },
     };
     const result = await new FilePathFindMetaData(services).run("file-find-and-return-meta-data", {

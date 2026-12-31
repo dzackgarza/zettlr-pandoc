@@ -14,6 +14,7 @@
  * END HEADER
  */
 
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   ServiceChannel,
   ServiceCommand,
@@ -73,4 +74,29 @@ export async function invokeWorkspaceService<C extends ServiceChannel, K extends
     throw new Error(answer.error?.message ?? "The workspace service gave no answer.");
   }
   return answer.result[0] as ServiceResponse<C, K>;
+}
+
+/** Waits until the index has a folder as a Project, or as no Project. */
+export async function waitForProjectState(
+  page: Page,
+  directoryPath: string,
+  shouldBeProject: boolean,
+): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const descriptor = await invokeWorkspaceService(page, "workspace-index", {
+      command: "get-descriptor",
+      payload: directoryPath,
+    });
+    if (
+      descriptor.type === "directory" &&
+      (descriptor.settings.project !== null) === shouldBeProject
+    ) {
+      return;
+    }
+    await delay(100);
+  }
+  throw new Error(
+    `The index did not have ${directoryPath} as ${shouldBeProject ? "a" : "no"} Project`,
+  );
 }

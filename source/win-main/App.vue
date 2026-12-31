@@ -214,6 +214,7 @@ import type {
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
 import { windowEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import { navigatePaneHistory } from "@common/modules/markdown-editor/util/reference-navigation";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import generateId from "@common/util/generate-id";
 import { loadFromDiskAction } from "@common/util/load-document-from-disk";
@@ -1157,8 +1158,8 @@ onMounted(() => {
       if (documentTreeStore.lastLeafActiveFile === undefined) {
         return;
       }
-      ipcRenderer
-        .invoke("fsal", {
+      workspaceService
+        .invoke("workspace-index", {
           command: "get-descriptor",
           payload: documentTreeStore.lastLeafActiveFile.path,
         })

@@ -22,16 +22,13 @@ import PersistentDataContainer, {
   type StoreWriteFailureHandler,
 } from "@common/modules/persistent-data-container";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
-import { DP_EVENTS } from "@dts/common/documents";
 import { app } from "electron";
 import path from "path";
 import { extractFromFileDescriptors } from "source/common/util/extract-from-file-descriptors";
 import { handleInvokeChannel } from "../../util/handle-ipc-channel";
-import type ConfigProvider from "../config";
-import type DocumentManager from "../documents";
-import type FSAL from "../fsal";
 import type LogProvider from "../log";
 import ProviderContract from "../provider-contract";
+import type WorkspaceServiceProvider from "../workspace-service";
 
 /**
  * This interface describes a single tag within the files loaded in here.
@@ -74,9 +71,7 @@ export default class TagProvider extends ProviderContract {
    */
   constructor(
     private readonly _logger: LogProvider,
-    private readonly _docs: DocumentManager,
-    private readonly _config: ConfigProvider,
-    private readonly _fsal: FSAL,
+    private readonly _service: Pick<WorkspaceServiceProvider, "invoke" | "on">,
     onWriteFailure: StoreWriteFailureHandler,
   ) {
     super();
@@ -101,20 +96,25 @@ export default class TagProvider extends ProviderContract {
       this.setColoredTags((await this.container.get()).filter((tag) => tag !== undefined));
     }
 
-    this._docs.on(DP_EVENTS.FILE_SAVED, () => {
-      // TODO: This is somewhat of a workaround for #5140. I tested how long
-      // this function would take on a reasonably large workspace (=my own), and
-      // it took about 1.5ms to collect all tags. So whenever a file is saved
-      // here we just emit a tag change event without checking if this actually
-      // changed. I think it's okay to do so, but in the future we may need to
-      // add a sanity check before simply emitting this event, especially if a
-      // change makes the `getAllTags` method take significantly longer.
-      this.getAllTags()
-        .then((tags) => broadcastIpcMessage("tag-provider", "tags-updated", tags))
-        .catch((err) =>
-          this._logger.error(`[TagProvider] Could not update tag database: ${err.message}`, err),
-        );
+    this._service.on("fsal-events", (events) => {
+      // Only a Markdown file has tags, and only a removal has no descriptor
+      // that says what it was.
+      if (events.some((payload) => "path" in payload || payload.descriptor.type === "file")) {
+        this.broadcastTags();
+      }
     });
+    this._service.on("workspace-indexed", () => {
+      this.broadcastTags();
+    });
+  }
+
+  /** Sends the tags of the workspaces to the windows. */
+  private broadcastTags(): void {
+    this.getAllTags()
+      .then((tags) => broadcastIpcMessage("tag-provider", "tags-updated", tags))
+      .catch((err) =>
+        this._logger.error(`[TagProvider] Could not update tag database: ${err.message}`, err),
+      );
   }
 
   /**
@@ -146,11 +146,7 @@ export default class TagProvider extends ProviderContract {
     this._coloredTags = uniqueTags;
     this.container.set(this._coloredTags);
     broadcastIpcMessage("tag-provider", "colored-tags-updated", this.getColoredTags());
-    this.getAllTags()
-      .then((tags) => broadcastIpcMessage("tag-provider", "tags-updated", tags))
-      .catch((err) =>
-        this._logger.error(`[TagProvider] Could not fetch tags: ${err.message}`, err),
-      );
+    this.broadcastTags();
   }
 
   /**
@@ -168,9 +164,9 @@ export default class TagProvider extends ProviderContract {
    * @return  {TagRecord[]}  The database
    */
   async getAllTags(): Promise<TagRecord[]> {
-    const allDescriptors = (await this._fsal.getAllLoadedDescriptors()).filter(
-      (descriptor) => descriptor.type === "file",
-    );
+    const allDescriptors = (
+      await this._service.invoke("workspace-index", { command: "get-all-descriptors" })
+    ).filter((descriptor) => descriptor.type === "file");
 
     const tagDb = new Map(extractFromFileDescriptors(allDescriptors, "tags"));
 

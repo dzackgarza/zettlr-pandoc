@@ -7,81 +7,179 @@
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     Boots the REAL FSAL over one workspace directory, with its
- *                  watcher on the real files. A spec must import the headless
- *                  Electron harness before this.
+ * Description:     Boots the REAL file operations of the main process and the
+ *                  REAL workspace index over one workspace directory, with
+ *                  its watcher on the real files. The two talk over a real
+ *                  message channel, as they do across their processes. A
+ *                  spec must import the headless Electron harness before
+ *                  this.
  *
  * END HEADER
  */
 
 import { strict as assert } from "node:assert";
-import { rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { createPortConnection } from "@common/workspace-connection/port-connection";
+import { pagePortEnd } from "@common/workspace-connection/port-end";
+import { WorkspaceServiceClient } from "@common/workspace-connection/workspace-service-client";
 import ConfigProvider from "source/app/service-providers/config";
-import FSAL, { type FSALEventPayload } from "source/app/service-providers/fsal";
+import FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
-import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
+import type { AnyDescriptor, DirectoryListing, FSALEventPayload } from "source/types/common/fsal";
+import { LogNotification, TaskNotification } from "source/types/workspace-service/host";
+import { MainProcess } from "source/workspace-service/main-process";
+import { ServiceConfig } from "source/workspace-service/service-config";
+import { ServiceRegistry } from "source/workspace-service/service-registry";
+import { WorkspaceIndex } from "source/workspace-service/workspace-index";
+import type { NotificationType } from "vscode-jsonrpc";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
+import { workspaceServiceDouble } from "./workspace-service-double";
+
+type TaskMessage = typeof TaskNotification extends NotificationType<infer P> ? P : never;
+
+/** The file operations and the index of one booted workspace. */
+export class BootedWorkspace {
+  /** What the index said of its tasks, in the order in which it came. */
+  readonly tasks: TaskMessage[] = [];
+
+  constructor(
+    readonly fsal: FSAL,
+    readonly service: WorkspaceServiceClient,
+    readonly index: WorkspaceIndex,
+    readonly config: ConfigProvider,
+    readonly shutdown: () => Promise<void>,
+  ) {}
+
+  /** The descriptor that the index has for a path. */
+  async descriptorOf(absPath: string): Promise<AnyDescriptor> {
+    return await this.service.invoke("workspace-index", {
+      command: "get-descriptor",
+      payload: absPath,
+    });
+  }
+
+  /** The paths that the index lists below a directory. */
+  async list(directoryPath: string): Promise<DirectoryListing> {
+    return await this.service.invoke("workspace-index", {
+      command: "list-directory",
+      payload: directoryPath,
+    });
+  }
+
+  /** The descriptor of each path of the workspace, once it is indexed. */
+  async indexed(): Promise<AnyDescriptor[]> {
+    return await this.service.invoke("workspace-index", { command: "get-all-descriptors" });
+  }
+}
 
 /**
- * A booted FSAL whose only workspace is `root`. The file filters are off, so
- * the FSAL lists every path: the temporary file of an atomic write is a
- * listed path like any other file.
+ * A booted workspace `root`. The file filters are off, so the index lists
+ * every path: the temporary file of an atomic write is a listed path like any
+ * other file.
  */
-export async function bootFsal(root: string): Promise<FSAL> {
+export async function bootFsal(root: string): Promise<BootedWorkspace> {
   return await boot(root, true, () => {});
 }
 
 /**
- * A booted FSAL whose only workspace is `root`, with the file filters of the
- * configuration template on, as the application starts.
+ * A booted workspace `root` with the file filters of the configuration
+ * template on, as the application starts.
  */
 export async function bootFilteredFsal(
   root: string,
   configure: (config: ConfigProvider) => void = () => {},
-): Promise<FSAL> {
+): Promise<BootedWorkspace> {
   return await boot(root, false, configure);
+}
+
+/** The file operations of the main process for a spec without an index. */
+export function fileOperations(): FSAL {
+  const log = new LogProvider();
+  return new FSAL(log, templateConfig(log), workspaceServiceDouble());
+}
+
+/**
+ * The real provider with the values of the configuration template. It is not
+ * booted: a boot reads the configuration file and opens the onboarding window.
+ */
+function templateConfig(log: LogProvider): ConfigProvider {
+  return new ConfigProvider(log, [path.resolve("static", "lang")], unexpectedStoreWriteFailure);
 }
 
 async function boot(
   root: string,
   showIgnored: boolean,
   configure: (config: ConfigProvider) => void,
-): Promise<FSAL> {
+): Promise<BootedWorkspace> {
   const log = new LogProvider();
-  // The real provider with the values of the configuration template. It is
-  // not booted: a boot reads the configuration file and opens the onboarding
-  // window.
-  const config = new ConfigProvider(
-    log,
-    [path.resolve("static", "lang")],
-    unexpectedStoreWriteFailure,
-  );
+  const config = templateConfig(log);
   config.set("app.openWorkspaces", [root]);
   config.set("fileManager.showIgnored", showIgnored);
   configure(config);
 
-  const fsal = new FSAL(log, config, new LongRunningTaskProvider(log));
-  await fsal.boot();
-  return fsal;
+  const { port1, port2 } = new MessageChannel();
+  const serviceEnd = pagePortEnd(port1);
+  const connection = createPortConnection(serviceEnd);
+  const registry = new ServiceRegistry();
+  registry.add(connection);
+  const serviceConfig = new ServiceConfig(structuredClone(config.get()));
+  config.on("update", (option?: string) => {
+    serviceConfig.replace(structuredClone(config.get()), option ?? null);
+  });
+  const userData = await mkdtemp(path.join(tmpdir(), "zettlr-index-user-data-"));
+  const index = new WorkspaceIndex(
+    new MainProcess(connection),
+    serviceConfig,
+    registry,
+    userData,
+    false,
+  );
+
+  const service = new WorkspaceServiceClient(
+    async () => pagePortEnd(port2),
+    (toService) => {
+      toService.onNotification(LogNotification, ({ level, message, details }) => {
+        log[level](message, details);
+      });
+      toService.onNotification(TaskNotification, (message) => {
+        workspace.tasks.push(message);
+      });
+    },
+  );
+  const workspace = new BootedWorkspace(
+    new FSAL(log, config, service),
+    service,
+    index,
+    config,
+    async () => {
+      await index.shutdown();
+      serviceEnd.close();
+      await rm(userData, { recursive: true });
+    },
+  );
+  await service.connect();
+  await index.boot();
+  connection.listen();
+  return workspace;
 }
 
 /**
- * Resolves when the watcher of `fsal` reports a file in `root`. The watcher
- * reports nothing before its first scan ends, and `FSAL.boot` does not wait
- * for that scan, so a spec that changes a file one time (a removal) waits
- * for this first. The probe file is removed again.
+ * Resolves when the watcher of the index reports a file in `root`. The
+ * watcher reports nothing before its first scan ends, and the boot does not
+ * wait for that scan, so a spec that changes a file one time (a removal)
+ * waits for this first. The probe file is removed again.
  */
-export async function untilWatching(fsal: FSAL, root: string): Promise<void> {
+export async function untilWatching(workspace: BootedWorkspace, root: string): Promise<void> {
   const probe = path.join(root, "watcher-probe.md");
   let reported = false;
-  const listener = (events: FSALEventPayload[]): void => {
+  const stopListening = workspace.service.on("fsal-events", (events: FSALEventPayload[]): void => {
     if (events.some((event) => "descriptor" in event && event.descriptor.path === probe)) {
       reported = true;
     }
-  };
-  fsal.on("fsal-events", listener);
+  });
   const deadline = Date.now() + 20_000;
   let writes = 0;
   while (!reported && Date.now() < deadline) {
@@ -89,7 +187,7 @@ export async function untilWatching(fsal: FSAL, root: string): Promise<void> {
     await writeFile(probe, `# Probe ${writes}\n`);
     await sleep(250);
   }
-  fsal.off("fsal-events", listener);
+  stopListening();
   await rm(probe);
-  assert.ok(reported, `the watcher of the FSAL must report ${probe}`);
+  assert.ok(reported, `the watcher of the index must report ${probe}`);
 }

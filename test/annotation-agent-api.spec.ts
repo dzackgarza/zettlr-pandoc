@@ -45,15 +45,16 @@ import {
 import AgentHTTPProvider from "source/app/service-providers/agent-api/http-server";
 import DocumentLintProvider from "source/app/service-providers/document-lint";
 import DocumentManager from "source/app/service-providers/documents";
-import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
+import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
 import LogProvider from "source/app/service-providers/log";
 import { SearchProvider } from "source/app/service-providers/search";
 import { assertDeclaredResponse, parseAs } from "./agent-api-contract";
+import { fileOperations } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
 import { authorTikzFigures } from "./lint-tikz-figures";
 import { removeStoredState, writeUnreadableStateFile } from "./stored-collaboration-state";
-import { silentWorkspaceService } from "./workspace-service-double";
+import { listDirectoryFromDisk, workspaceServiceDouble } from "./workspace-service-double";
 
 /** The token that the provider of this spec is started with. */
 const API_TOKEN = randomUUID();
@@ -70,22 +71,6 @@ describe("Annotation Agent API (/v1/annotations)", function () {
   let httpProvider: AgentHTTPProvider;
   let httpPort: number;
   let openWorkspaces: string[] = [];
-
-  function descriptorFor(filePath: string): CodeFileDescriptor {
-    const stat = statSync(filePath);
-    return {
-      path: filePath,
-      dir: path.dirname(filePath),
-      name: path.basename(filePath),
-      ext: path.extname(filePath),
-      type: "code",
-      size: stat.size,
-      modtime: stat.mtimeMs,
-      creationtime: stat.birthtimeMs,
-      bom: "",
-      linefeed: "\n",
-    };
-  }
 
   function normalizedRead(filePath: string): string {
     return readFileSync(filePath, "utf8")
@@ -127,32 +112,22 @@ describe("Annotation Agent API (/v1/annotations)", function () {
       },
       fsal: {
         getWatchdog: () => watcherSeam,
-        // This spec drives no FSAL event: the provider subscribes and hears nothing.
-        on: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
-        off: (_evt: "fsal-events", _callback: (events: FSALEventPayload[]) => void) => {},
         testAccess: async () => true,
-        getDescriptorForAnySupportedFile: async (filePath: string) => descriptorFor(filePath),
+        readDocument: readDocumentFile,
         loadAnySupportedFile: async (filePath: string) => normalizedRead(filePath),
         writeTextFile: async (filePath: string, content: string) => {
           writeFileSync(filePath, content, "utf8");
         },
-        getDescriptorFor: async (filePath: string) => descriptorFor(filePath),
         // The folders of the documents, as the FSAL reads them from disk.
         getAnyDirectoryDescriptor: async (dirPath: string) => await parseDirectory(dirPath),
         getFilesystemMetadata: async (_filePath: string) => ({ modtime: 0 }),
-        readDirectoryRecursively: async (workspacePath: string) => ({
-          paths: readdirSync(workspacePath, { recursive: true, withFileTypes: true })
-            .filter((entry) => entry.isFile())
-            .map((entry) => path.join(entry.parentPath, entry.name)),
-          notListed: [],
-        }),
       },
       citeproc: { synchronizeDatabases: async (_libraries: string[]) => {} },
       recentDocs: {
         add: (_path: string) => {},
         markEdited: (_path: string) => {},
       },
-      workspaceService: silentWorkspaceService,
+      workspaceService: workspaceServiceDouble({ "list-directory": listDirectoryFromDisk }),
       windows: {
         askSaveChanges: async (_detail?: string) => ({
           response: 2,
@@ -189,17 +164,8 @@ describe("Annotation Agent API (/v1/annotations)", function () {
   function createSearch(): SearchProvider {
     return new SearchProvider(
       new LogProvider(),
-      {
-        readDirectoryRecursively: async (workspacePath: string) => ({
-          paths: readdirSync(workspacePath, { recursive: true, withFileTypes: true })
-            .filter((entry) => entry.isFile())
-            .map((entry) => path.join(entry.parentPath, entry.name)),
-          notListed: [],
-        }),
-        isFile: async (filePath: string) => statSync(filePath).isFile(),
-        getDescriptorForAnySupportedFile: async (filePath: string) => descriptorFor(filePath),
-        loadAnySupportedFile: async (filePath: string) => normalizedRead(filePath),
-      },
+      fileOperations(),
+      workspaceServiceDouble({ "list-directory": listDirectoryFromDisk }),
       { get: () => ({ app: { openWorkspaces, openFiles: [] } }) },
       provider,
       userData,

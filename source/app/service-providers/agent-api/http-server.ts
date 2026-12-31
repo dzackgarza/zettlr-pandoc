@@ -48,6 +48,7 @@ import type {
   SubmitProposalRequest,
   WorkspaceEntryCreateRequest,
 } from "@dts/common/agent-api";
+import type { DirectoryListing } from "@dts/common/fsal";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import type { WorkspaceReferenceState } from "@dzack/pandoc-editor/references/reference-index";
 import type { AnnotationMessage as DomainAnnotationMessage } from "@dzack/pandoc-editor/types/annotation-domain";
@@ -74,7 +75,6 @@ import {
   toWirePacket,
 } from "@providers/documents/review-diff-store";
 import type FSAL from "@providers/fsal";
-import type { DirectoryListing } from "@providers/fsal/util/read-directory";
 import type LogProvider from "@providers/log";
 import ProviderContract from "@providers/provider-contract";
 import type { SearchProvider } from "@providers/search";
@@ -402,7 +402,7 @@ export interface AgentApiHost {
   references?: { getSnapshot(): WorkspaceReferenceState };
   documentLint: Pick<DocumentLintProvider, "lint" | "lookup" | "queueStopped">;
   search: Pick<SearchProvider, "searchWorkspace">;
-  fsal?: Pick<FSAL, "getDescriptorFor" | "getAnyDirectoryDescriptor">;
+  fsal?: Pick<FSAL, "getAnyDirectoryDescriptor">;
   /**
    * The filesystem operations the workspace-entry routes need, kept separate
    * from `fsal` because the cross-reference reader may be wired without them.

@@ -187,6 +187,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
 import { reportError } from "@common/util/error-reporting";
 import { remoteErrorMessage } from "@common/util/ipc-rejection";
@@ -502,8 +503,8 @@ function updateProperties(): void {
 
   saveInFlight = true;
 
-  ipcRenderer
-    .invoke("fsal", {
+  workspaceService
+    .invoke("workspace-index", {
       command: "get-descriptor",
       payload: dirPath,
     })
@@ -550,7 +551,7 @@ function updateProperties(): void {
 }
 
 async function fetchProperties(): Promise<void> {
-  const descriptor = await ipcRenderer.invoke("fsal", {
+  const descriptor = await workspaceService.invoke("workspace-index", {
     command: "get-descriptor",
     payload: dirPath,
   });

@@ -25,6 +25,8 @@ export interface ServiceEnvironment {
   home: string;
   /** The directories of the translations, the first match wins. */
   translationDirectories: string[];
+  /** Whether what an earlier version stored about the files is to be made again. */
+  clearDerivedState: boolean;
 }
 
 /**
@@ -52,6 +54,20 @@ export const StoreWriteFailureNotification = new NotificationType<{
 
 /** From the service: open a path with the application of the desktop. */
 export const OpenPathRequest = new RequestType<{ path: string }, null, void>("host/open-path");
+
+/**
+ * From the service: a task of the status bar started, went on or ended. The
+ * first message of an `id` starts its task.
+ */
+export const TaskNotification = new NotificationType<
+  | { id: string; state: "running"; title: string; info: string | null; percentage: number | null }
+  | { id: string; state: "ended"; failure: string | null }
+>("host/task");
+
+/** From the service: open files that are no longer on disk. */
+export const OpenFilesGoneNotification = new NotificationType<{ paths: string[] }>(
+  "host/open-files-gone",
+);
 
 /**
  * To the service: the configuration changed. `option` is the path of the

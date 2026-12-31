@@ -51,7 +51,7 @@ export default class FetchLinkPreview extends ZettlrCommand {
 
     if (path.isAbsolute(arg)) {
       try {
-        const descriptor = await this._app.fsal.getDescriptorForAnySupportedFile(arg);
+        const descriptor = await this._app.fsal.describeFile(arg);
         const returnValue: LinkPreviewResult = {
           title: descriptor.name,
           summary: undefined,
