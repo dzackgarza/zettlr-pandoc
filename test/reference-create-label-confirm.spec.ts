@@ -185,6 +185,27 @@ describe("Create-label confirm-time re-resolution (issue #1 Phase 8)", function 
     );
   });
 
+  it("offers a label again as soon as the author deletes the one of the target", function () {
+    const { view, request } = prepare();
+    const { from, to } = request.insertion;
+    const label = " #thm:mistake";
+    view.dispatch({ changes: { from, to, insert: label } });
+    reparse(view);
+    const labeled = extractReferences("scene.md", view.state.doc.toString());
+    showDocumentReferences(view, new AnsweredReferences([labeled]).of("scene.md"));
+    const target = view.state.doc.toString().indexOf("The model is unique.");
+    assert.equal(resolveCreateReferenceLabelRequest(view, target), null, "the target has a label");
+
+    // No answer about the text without the label has arrived yet.
+    view.dispatch({ changes: { from, to: from + label.length } });
+    reparse(view);
+
+    assert.deepEqual(
+      resolveCreateReferenceLabelRequest(view, DOC.indexOf("The model is unique.")),
+      request,
+    );
+  });
+
   it("reports structured staleness when the target no longer exists", function () {
     const { view, request } = prepare();
 

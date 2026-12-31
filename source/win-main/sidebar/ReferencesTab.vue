@@ -41,7 +41,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 const ipcRenderer = window.ipc;
 const documentTreeStore = useDocumentTreeStore();
 
-const bibliography = ref<[BibliographyOptions, string[]] | undefined>(undefined);
+type Bibliography = [BibliographyOptions, string[]];
+
+const bibliography = ref<Bibliography | undefined>(undefined);
 // Why the provider gave no bibliography for the active file
 const bibliographyFailure = ref<string | undefined>(undefined);
 // The citation style that the provider could not load: no bibliography exists
@@ -92,22 +94,33 @@ const wordCountLabel = computed(() =>
   trans("circa %s words", localiseNumber(approximateWordCount.value)),
 );
 
+// The request whose answer is shown: a later one replaces it, also when the
+// answers arrive in another order.
+let latestRequest: Promise<Bibliography | undefined> | undefined;
+
 /**
  * Shows the bibliography of the active file, or the cause when the provider
  * gives none. A bibliography of an earlier request is not the one of this one.
  */
 function refreshBibliography(): void {
-  updateBibliography().then(
-    () => {
-      bibliographyFailure.value = undefined;
+  const request = bibliographyOf(activeFile.value?.path);
+  latestRequest = request;
+  request.then(
+    (answer) => {
+      if (request === latestRequest) {
+        bibliography.value = answer;
+        bibliographyFailure.value = undefined;
+      }
     },
     (cause: unknown) => {
       reportError("Could not update bibliography", cause);
-      bibliography.value = undefined;
-      bibliographyFailure.value = trans(
-        "The references could not be rendered: %s",
-        cause instanceof Error ? cause.message : String(cause),
-      );
+      if (request === latestRequest) {
+        bibliography.value = undefined;
+        bibliographyFailure.value = trans(
+          "The references could not be rendered: %s",
+          cause instanceof Error ? cause.message : String(cause),
+        );
+      }
     },
   );
 }
@@ -140,27 +153,20 @@ onBeforeUnmount(() => {
 onMounted(refreshBibliography);
 
 /**
- * Updates the bibliography displayed in the sidebar based on the current
- * active file.
+ * The bibliography of a document, or undefined for a file that has none.
  */
-async function updateBibliography(): Promise<void> {
-  if (activeFile.value === undefined) {
-    bibliography.value = undefined;
-    return;
-  }
-
-  if (!hasMarkdownExt(activeFile.value.path)) {
-    return;
+async function bibliographyOf(filePath: string | undefined): Promise<Bibliography | undefined> {
+  if (filePath === undefined || !hasMarkdownExt(filePath)) {
+    return undefined;
   }
 
   const descriptor = await workspaceService.invoke("workspace-index", {
     command: "get-descriptor",
-    payload: activeFile.value.path,
+    payload: filePath,
   });
 
   if (descriptor.type !== "file") {
-    bibliography.value = undefined;
-    return;
+    return undefined;
   }
 
   const database = await documentCitationDatabase(descriptor.path);
@@ -174,7 +180,7 @@ async function updateBibliography(): Promise<void> {
     keys.push(...items.map((item) => item.id));
   }
 
-  bibliography.value = await workspaceService.invoke("citeproc-provider", {
+  return await workspaceService.invoke("citeproc-provider", {
     command: "get-bibliography",
     payload: { database, citations: [...new Set(keys)] },
   });

@@ -316,12 +316,10 @@ describe("the annotation review panel pane", function () {
     await chip.waitFor({ state: "visible", timeout: 10_000 });
     await chip.click();
     const thread = inlineThread(activePage, lattice);
-    await thread.waitFor({ state: "visible", timeout: 10_000 });
-    assert.match(
-      await thread.innerText(),
-      /Say which lattices/,
-      "the chip's annotation is the one opened",
-    );
+    // The chip opens its own annotation: the thread shows the message of it.
+    await thread
+      .filter({ hasText: "Say which lattices" })
+      .waitFor({ state: "visible", timeout: 10_000 });
     assert.equal(
       await thread.locator(".annotation-message-text mjx-container").count(),
       1,

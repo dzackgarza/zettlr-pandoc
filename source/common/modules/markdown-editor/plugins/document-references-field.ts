@@ -110,17 +110,20 @@ export const documentReferencesField = StateField.define<EditorReferences>({
     if (!transaction.docChanged || value.definitions.length === 0) {
       return value;
     }
-    // The definitions keep their places in the text until the next answer.
+    // The definitions keep their places in the text until the next answer. One
+    // whose text is deleted is gone.
     const { changes } = transaction;
     return {
       ...value,
-      definitions: value.definitions.map((definition) => ({
-        ...definition,
-        range: {
-          from: changes.mapPos(definition.range.from),
-          to: changes.mapPos(definition.range.to),
-        },
-      })),
+      definitions: value.definitions
+        .filter(({ range }) => changes.mapPos(range.from, -1) < changes.mapPos(range.to, 1))
+        .map((definition) => ({
+          ...definition,
+          range: {
+            from: changes.mapPos(definition.range.from),
+            to: changes.mapPos(definition.range.to),
+          },
+        })),
     };
   },
 });
