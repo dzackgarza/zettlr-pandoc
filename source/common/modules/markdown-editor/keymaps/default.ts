@@ -250,7 +250,7 @@ export function mainEditorKeybindings(
     // Escape
     { key: "Escape", run: closeCompletion },
     { key: "Escape", run: clearSnippet },
-    { key: "Escape", run: closeSearchPanel },
+    { key: "Escape", run: closeSearchPanel, scope: "editor search-panel" },
     { key: "Escape", run: simplifySelection },
 
     // Arrow Up
