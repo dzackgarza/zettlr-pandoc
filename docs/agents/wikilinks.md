@@ -62,7 +62,7 @@
   (`flowmark-lint-context.ts`), which it asks `workspace-links` for
   (`resolve-text`) with the text that it lints; the rules `link/missing-wikilink-target`,
   `link/ambiguous-wikilink` and `link/relative-wikilink` live in pandoc-flowmark.
-  The lint cache key includes those resolutions, so a rename elsewhere refreshes
+  A lint result records those resolutions as inputs, so a rename elsewhere refreshes
   the diagnostics of the documents it affects.
 - **YAML `aliases`** is parsed by `workspace-index/file-parser.ts`. A change to what the
   parser extracts must bump `PARSER_VERSION` in that file. A descriptor keeps

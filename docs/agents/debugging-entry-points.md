@@ -18,7 +18,7 @@
 - **In-editor Markdown linter** is the standalone Flowmark linter
   (`flowmark-lint`). Flowmark is a system tool like pandoc, not a vendored copy:
   startup reads the uv tool's PEP 610 metadata through the same interpreter
-  that supplies the lint cache identity. An editable installation stays on its
+  that supplies the identity of the lint results. An editable installation stays on its
   selected checkout. A missing or managed tool gets `uv tool install --upgrade`
   for the main branch of `dzackgarza/pandoc-flowmark` in the background.
   A metadata error stops the update before installation
@@ -31,10 +31,11 @@
   `source/common/diagnostics/external-linter.ts`, and exactly one
   CodeMirror bridge exists at
   `source/common/modules/markdown-editor/diagnostics/external-linter-adapter.ts`.
-  External process execution likewise has one IPC seam,
-  `run-external-linter`, backed by registrations in
-  `source/app/util/external-linter-registry.ts`; do not create provider-specific
-  lint IPC commands. Editor integration is registration-only through
+  A run has an `AbortSignal`: an edit ends the run of the old text, and a tab
+  that another document replaces in its pane keeps its run. Flowmark runs in
+  the workspace service (the entry below). LanguageTool runs in the main
+  process through `run-external-linter`, backed by
+  `source/app/util/external-linter-registry.ts`. Editor integration is registration-only through
   `markdown-editor/diagnostics/markdown-diagnostic-plugins.ts`.
   Provider-specific code must not call CodeMirror's `linter(...)` or define
   editor-owned lint semantics. If a provider needs a source projection (for
@@ -72,41 +73,58 @@
   find their diagnostic by its object. Proof:
   `test/editor-lint-tooltip.spec.ts`, `e2e/lint-tooltip-late-linter.spec.ts`
   (a LanguageTool server of the spec that keeps its answer).
-- **Document lint cache:** every Flowmark lint, from the editor or the agent
-  API, goes through `DocumentLintProvider`
-  (`source/app/service-providers/document-lint/`). It keys a result by the
-  document text hash and a digest of every other input Flowmark reads: the
-  fixed vocabulary that the app sends (`FLOWMARK_HOST_VOCABULARY`), the
-  Flowmark install (PEP 610 `commit_id`, `flowmarkInstallIdentity`),
-  the content hashes of Pandoc's `authoring.py`, `authoring.json` and
-  `citation-forms.json`, the macro tree, `mathjax-macros.json`, `shortcuts.json`, the TikZ
-  template graph, the bibliographies and the Flowmark config files,
-  `TEXINPUTS`, and the
-  reference resolutions and declared terms that Flowmark receives for the document
-  (`flowmarkReferenceContext`: the resolution of each key that the document
-  defines or uses, and all defined workspace keys when one of its references
-  is missing). A new label in one document therefore makes stale only the
-  documents whose resolutions changed. One `LintPass` reads each shared input
-  (a content hash, a directory descriptor, the workspace definitions) once for all
-  documents of a reconcile, a lookup or a fix plan, and a queued document
-  carries the pass that queued it. Each result is one row of the
-  `lint_result` table of `userData/derived-state.sqlite`
-  (`document-lint/lint-result-store.ts`), read when it is asked for and
-  written when it is made. Events of the index and a Flowmark update queue
-  every workspace document without a current result for a background worker
-  pool. `/v1/lint` with `scope=workspace` or `all` reads only the cache: each
-  result carries `current` and `lintedAt`, and a document never linted is
-  listed under `pending`. A new input that Flowmark reads must go into
-  `inputsKey`, or results go stale silently. Adding or removing a resource
-  file (an image, an `\input` target) does not yet invalidate closed
-  documents.
+- **Document lint:** every Flowmark lint, from an editor, the Problems view,
+  Fix All or the agent API, goes through `DocumentLint` of the workspace
+  service (`source/workspace-service/document-lint/`, [§31](workspace-service.md)).
+  The main process has no code that runs the lint.
+  - **One queue.** Each run is a task of `createProcessQueue`
+    (`process-queue.ts`, `p-queue`), the queue that the TikZ figures use too.
+    The priority says who waits: what the author or an agent asks for by
+    name, then the edited document, then what other editors show, then the
+    rest of the workspace. Two callers of one text share a run
+    (`lint-run.ts`). The run ends, with its Flowmark process, when its last
+    caller leaves. An edit ends the run of the old text; it does not end a
+    run that was asked for by name. No run waits for a pause of the author:
+    `@codemirror/lint` waits its `delay` after an edit, and nothing else
+    waits.
+  - **A result has its inputs with it.** `LintInputs` (`lint-inputs.ts`)
+    names each thing that a lint reads besides the text, with its value: the
+    fixed vocabulary (`FLOWMARK_HOST_VOCABULARY`), `TEXINPUTS` and the link
+    format (`settings`), the Flowmark install (`flowmarkInstallIdentity`), the
+    content of Pandoc's `authoring.py`, `authoring.json` and
+    `citation-forms.json`, of the macro tree, `mathjax-macros.json`,
+    `shortcuts.json`, the bibliographies and the Flowmark config files, the
+    project, the TikZ template, and the resolution of each label and each
+    wikilink of the document. `LintResultStore` keeps the last result of each
+    document with these names and values in `userData/derived-state.sqlite`.
+    A result is current while its text and each value are the same.
+  - **A change asks only for the documents that read it.** The store finds
+    the results that were made with a changed input. Nothing goes through
+    the workspace to look for outdated results, and the start of the app
+    lints nothing that has a current result. A new input that Flowmark reads
+    must get a name in `LintInputs`, or results go stale silently. An image,
+    an `\input` target or an input file of one figure is not an input yet:
+    a change of it does not make the result of a closed document outdated.
+  - **An open editor asks for its document** (`lint-editor`). The event
+    `document-lint-refresh` names the open documents whose result is
+    outdated though their text is the same, and their editors ask again
+    (`flowmark-refresh.ts`).
+  - `/v1/lint` with `scope=workspace` or `all` reads the kept results: each
+    has `current` and `lintedAt`, and a document never linted is listed under
+    `pending`.
+  - Proof: `test/document-lint-requests.spec.ts` (priority, sharing, the end
+    of a process), `test/document-lint-cache.spec.ts` (what makes a result
+    outdated), `test/document-lint-failure.spec.ts`,
+    `e2e/lint-failure.spec.ts`.
 - **Problems view:** the left activity bar and View menu open
-  `win-main/sidebar/ProblemsView.vue`. It reads `list-workspace-lint` from the
-  document lint cache for the active workspace or all loaded workspaces. It
-  shows pending and stale documents; a queue drain broadcasts
-  `document-lint-changed` to refresh an open view. Clicking a finding opens
+  `win-main/sidebar/ProblemsView.vue`. While it is open
+  it has one request `workspace-problems` at the workspace service. The
+  answer has the documents that changed since the `cursor` of the answer
+  before, and the service holds the request until there is one: no notice
+  makes the view read the whole workspace. The view filters by the active
+  workspace, and shows pending and stale documents. Clicking a finding opens
   its document and selects its source range. A finding with a current
-  machine `fix` uses `apply-lint-fix`, which checks the cached finding and
+  machine `fix` uses `apply-lint-fix`, which checks the kept finding and
   applies its edit through the guarded Fix All transaction.
 - **Background work is visible:** a Flowmark format, the background lint
   queue, the startup Flowmark update and each index of the workspaces each register a long-running task
@@ -127,15 +145,16 @@
   author. The Format menu items `menu.fix_all_document`, `menu.fix_all_open`
   and `menu.fix_all_workspace` (also in the Ctrl+P launcher) open
   `win-main/FixAllDialog.vue`. It asks `preview-fix-all`
-  (`commands/fix-all.ts`) for a plan: `DocumentLintProvider.planFixes` lints
-  each document of the scope, buffer text first, and `fixEdits` takes its
+  (`commands/fix-all.ts`) for a plan: `plan-fixes` of the workspace
+  service lints each document of the scope by name, the text of an open
+  document first, and `fixEdits` takes its
   fixes in source order, skipping overlaps. The dialog shows the count per
   rule and per document; on confirmation `commit-fix-all` applies that plan
   through `runWorkspaceEditTransaction`, which refuses the whole plan when a
   document changed after its hash was taken. One pass applies one round of
   fixes; a fix that exposes another needs a second run.
 - **TeX command completion offers what `tex/unknown-command` accepts.** The
-  command `tex-command-vocabulary` (`DocumentLintProvider.texCommandVocabulary`,
+  command `tex-command-vocabulary` (`DocumentLint` in the workspace service,
   `util/flowmark-tex-vocabulary.ts`) runs `flowmark-lint --tex-vocabulary`
   with the `tex` context of the lint. It answers Flowmark's TeXstudio index
   and the packages that the context loads (the host packages and the packages

@@ -15,17 +15,18 @@
   icon, the attribute `data-read-error` and the cause in its title
   (`file-manager/util/read-error.ts`).
 - **A document without text is a document that was not linted.**
-  `DocumentLintSource` is a text or the cause (`unreadable`). The Problems
-  view, the Fix All plan and `/v1/lint` (scopes `workspace` and `all`, kind
+  The Problems view, the Fix All plan and `/v1/lint` (scopes `workspace` and `all`, kind
   `unreadable` in `failed`) name the document and answer for the other
-  documents. No failure is kept for it: each reader reads the file again.
+  documents. The cause is the `readError` of its descriptor. A reader of the
+  results reads the file again: `/v1/lint`, the opening, "Refresh" and "Try
+  again" of the Problems view.
 - **A document that Flowmark cannot lint keeps its cause.**
-  `DocumentLintProvider` keeps the last run of each document that gave no
-  result, for the session. The queue does not lint the same text with the
+  `DocumentLint` of the workspace service keeps the last run of each document
+  that gave no result, for the session. The background does not lint the same text with the
   same inputs again. The Problems view and `/v1/lint` (`failed`, and
-  `queueStopped` while the background queue lints no document) name each
-  such document with the cause. "Try again" in the Problems view runs the
-  command `retry-workspace-lint` (`DocumentLintProvider.retry`).
+  `queueStopped` while the background lints no document) name each
+  such document with the cause. "Try again" in the Problems view sends
+  the command `retry` to the service.
 - **A check that did not run is one diagnostic.** A lint provider of the
   editor that rejects gives the error diagnostic "This check did not run:
   <cause>" (`external-linter-adapter.ts`). The status bar counts follow each

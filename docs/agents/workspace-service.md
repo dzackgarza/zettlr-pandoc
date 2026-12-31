@@ -83,6 +83,19 @@
 - **The citation engine is in the service** with its libraries
   ([§12](citations.md)). The agent API, the attachment command and Zotero ask
   it through `app.workspaceService`.
+- **A provider of the service hears of the files from the index.**
+  `WorkspaceIndex.onEvents` gives it an event for each path that an index
+  lists, lists as another file or no longer lists, and `onIndexed` tells the
+  end of each index. A window and the main process get only the changes of
+  the files as `fsal-events`. `DocumentLint` takes its documents from these
+  two.
+- **A request whose answer is the same from each process** goes through
+  `askWorkspaceService`: when the process ends before it answers, the next
+  one gets the request.
+- **An explicit request can carry a text.** The main process sends no text of
+  a document to the service, except for the lint that an agent asks for
+  (`lint-text`) and the texts of the open documents of a Fix All plan
+  (`plan-fixes`).
 - **Proof:** `test/workspace-service-connection.spec.ts`,
   `test/fsal-reindex.spec.ts`, `test/fsal-watcher-events.spec.ts`,
   `e2e/user-dictionary-write-refused.spec.ts`,

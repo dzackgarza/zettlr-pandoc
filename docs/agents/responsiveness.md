@@ -204,14 +204,12 @@ of an isolated instance are in the first comment of #132.
   an edit that changes no citation starts no Pandoc process.
 - **One probe of an external tool in a session** (`probeTool`, [§25](external-tools.md);
   `flowmarkToolPython`).
-- **Background processes wait for a pause in the editor.** The lint queue
-  (`DocumentLintProvider.work`) starts no Flowmark run until the document
-  authority had no editor update for one second
-  (`DocumentManager.lastEditorInputAt`, `INPUT_IDLE_MS`). A run that started
-  goes to its end. The lint of the active document is not in the queue and
-  does not wait. New background work that starts processes while the author
-  can type waits on the same time. Proof:
-  `test/document-lint-idle-gate.spec.ts`.
+- **Background work does not wait for a pause in the editor.** It has the
+  lowest priority of the one queue for external programs
+  (`source/workspace-service/process-queue.ts`), which leaves half of the
+  processors free, and it ends when no one needs its result. What the author
+  waits for goes first. New background work that starts processes is a task
+  of this queue. Proof: `test/document-lint-requests.spec.ts`.
 - **One load of a citation database.** `Citations` shares the load that
   runs for a database path between concurrent requests.
 - **`@codemirror/collab` is patched**
