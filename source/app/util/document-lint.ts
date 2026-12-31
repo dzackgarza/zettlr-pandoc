@@ -19,6 +19,18 @@ export interface DocumentLintSharedContext extends FlowmarkLintContextSource {
   flowmarkLintTimeoutMs: number;
 }
 
+/** The length up to which a request to Flowmark has the time limit of the setting. */
+const TIME_LIMIT_CHARACTERS = 100_000;
+
+/**
+ * The time limit of a request to Flowmark about a text of this length. The
+ * limit ends a request that would never be answered, and the work of one that
+ * will be grows with the text.
+ */
+export function flowmarkTimeLimit(timeoutMs: number, length: number): number {
+  return timeoutMs * Math.max(1, length / TIME_LIMIT_CHARACTERS);
+}
+
 /**
  * One diagnostic as every consumer reads it: the source range as offsets and
  * as 1-based line/column positions, and the Flowmark rule or failure kind
@@ -36,8 +48,11 @@ export interface DocumentLintOutcome {
   diagnostics: DocumentLintDiagnostic[];
   /** False when Flowmark itself failed; the diagnostics then report that failure. */
   complete: boolean;
-  /** How the Flowmark process failed; absent for a complete outcome. */
-  failure?: { kind: FlowmarkLintFailureKind; message: string };
+  /**
+   * How Flowmark failed; absent for a complete outcome. `ofProgram` tells a
+   * program that ended from one that could not lint this document.
+   */
+  failure?: { kind: FlowmarkLintFailureKind; message: string; ofProgram: boolean };
 }
 
 const suggestion = z.object({ title: z.string(), replacement: z.string() });
@@ -142,7 +157,7 @@ export async function lintDocumentText(
     const found = await flowmark.diagnostics(
       { path: documentPath, text },
       { lint: { context: buildFlowmarkLintContext(context, document) } },
-      { timeoutMs: context.flowmarkLintTimeoutMs, signal },
+      { timeoutMs: flowmarkTimeLimit(context.flowmarkLintTimeoutMs, text.length), signal },
     );
     return {
       complete: true,
@@ -160,10 +175,10 @@ export async function lintDocumentText(
     if (!(error instanceof FlowmarkFailure)) {
       throw error;
     }
-    const { kind, message } = error;
+    const { kind, message, ofProgram } = error;
     return {
       complete: false,
-      failure: { kind, message },
+      failure: { kind, message, ofProgram },
       diagnostics: [
         positioned(doc, {
           from: 0,

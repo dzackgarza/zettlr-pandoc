@@ -19,6 +19,11 @@ export class FlowmarkFailure extends Error {
   constructor(
     readonly kind: FlowmarkLintFailureKind,
     message: string,
+    /**
+     * Whether the program itself ended, or did not start. Such a failure says
+     * nothing of the document that was asked about.
+     */
+    readonly ofProgram = false,
   ) {
     super(message);
   }

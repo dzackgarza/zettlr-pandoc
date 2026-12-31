@@ -10,7 +10,8 @@
  * Description:     The time limit of a Flowmark run is 1 ms, so each run ends
  *                  as a timeout. A reader gets the cause, and the same text
  *                  with the same inputs does not run a second time in the
- *                  background. A new text and a retry start a new run.
+ *                  background, also after a restart. A new text, a retry
+ *                  and another time limit start a new run.
  *
  *                  A document whose file cannot be read is named with the
  *                  cause, and the other documents have their lint.
@@ -76,6 +77,38 @@ describe("a document that Flowmark cannot lint", function () {
       notePath,
       ({ failure }) => failure !== undefined && failure.failedAt !== failed.failure?.failedAt,
     );
+  });
+
+  it("does not run again after a restart, and keeps its last result", async function () {
+    const TIME_FOR_A_RUN_MS = 60_000;
+    const linted = await service.write("linted.md", TEXT);
+    await service.until(linted, ({ failure }) => failure !== undefined);
+    await service.close();
+    at.config.editor.lint.flowmark.timeoutMs = TIME_FOR_A_RUN_MS;
+    service = await openLintService(at, [notePath, linted]);
+    const record = await service.current(linted);
+    await service.close();
+
+    at.config.editor.lint.flowmark.timeoutMs = NO_RUN_ENDS_MS;
+    service = await openLintService(at, [notePath, linted]);
+    await service.write("linted.md", `${TEXT}\nA second paragraph.\n`);
+    const failed = await service.until(linted, ({ failure }) => failure !== undefined);
+    deepEqual(failed.record, record);
+    await service.close();
+
+    service = await openLintService(at, [notePath, linted]);
+    deepEqual(await service.known(linted), failed);
+    await new Promise((resolve) => setTimeout(resolve, SECOND_RUN_MS));
+    deepEqual(await service.known(linted), failed);
+    deepEqual(service.tasks, []);
+  });
+
+  it("runs again after a change of the time limit", async function () {
+    await service.until(notePath, ({ failure }) => failure !== undefined);
+    const config = structuredClone(at.config);
+    config.editor.lint.flowmark.timeoutMs = 60_000;
+    service.config.replace(config, "editor.lint.flowmark.timeoutMs");
+    await service.current(notePath);
   });
 
   it("runs again after a retry, and an editor hears of it", async function () {

@@ -22,8 +22,8 @@
   again" of the Problems view.
 - **A document that Flowmark cannot lint keeps its cause.**
   `DocumentLint` of the workspace service keeps the last run of each document
-  that gave no result, for the session. The background does not lint the same text with the
-  same inputs again. The Problems view and `/v1/lint` (`failed`, and
+  that gave no result, also after a restart. The background does not lint the
+  same text with the same inputs again. The Problems view and `/v1/lint` (`failed`, and
   `queueStopped` while the background lints no document) name each
   such document with the cause. "Try again" in the Problems view sends
   the command `retry` to the service.

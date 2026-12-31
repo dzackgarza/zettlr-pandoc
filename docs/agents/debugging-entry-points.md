@@ -120,14 +120,32 @@
     format (`settings`), the Flowmark install (`flowmarkInstallIdentity`), the
     content of Pandoc's `authoring.py`, `authoring.json` and
     `citation-forms.json`, of the macro tree, `mathjax-macros.json`,
-    `shortcuts.json`, the bibliographies and the Flowmark config files, the
-    project, what every TikZ figure compiles with (`tikz-context`), the files
+    `shortcuts.json` and the Flowmark config files, the
+    project, what the document cites in its bibliographies, what every TikZ figure compiles with (`tikz-context`), the files
     that each figure of the document looked up (`figure:…`), and the
     resolution of each label and each wikilink of the document. The owner of
     the TikZ figures reads and watches the files of the figures
     (`TikzFigures.input`, [§7](tikz.md)); the lint has no watch of its own on them. `LintResultStore` keeps the last result of each
     document with these names and values in `userData/derived-state.sqlite`.
     A result is current while its text and each value are the same.
+  - **A bibliography is an input by what the lint reads in it.** Flowmark
+    answers the keys of a file (`flowmark.bibliographyKeys`), and the lint
+    keeps them for all documents. A document has one input for each work that
+    it cites (`citation:…`), and the set of all keys only when it cites a
+    work that no file has, because Flowmark offers the keys that are like it.
+    A document that cites nothing depends on no entry.
+  - **A failed run is kept with the results.** `LintResultStore` keeps the
+    run that Flowmark could not finish for its document, with its inputs,
+    beside the last result. The same text with the same inputs does not run
+    again in the background, also after a restart. Retry and another
+    installed Flowmark remove the failures. A Flowmark process that ended or
+    did not start says nothing of the document: that failure is kept for the
+    session only.
+  - **The time limit grows with the text.** `editor.lint.flowmark.timeoutMs`
+    is the limit for a text of up to 100,000 characters and grows in
+    proportion after that (`flowmarkTimeLimit`). It ends a request that would
+    never be answered. A lint that is slow for its length is a defect of
+    Flowmark, which is ours to repair, and no reason for a higher limit.
   - **A change asks only for the documents that read it.** The store finds
     the results that were made with a changed input. Nothing goes through
     the workspace to look for outdated results, and the start of the app

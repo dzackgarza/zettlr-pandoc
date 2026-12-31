@@ -9,9 +9,10 @@
  *
  * Description:     The client of `flowmark-server`, the language server of
  *                  Flowmark. One process of it answers every lint, every
- *                  format, the question for the TeX vocabulary and the one
- *                  for the prose of a text; it starts with the first request. The text of a document and the
- *                  settings that Flowmark reads it with cross the protocol.
+ *                  format, and the questions for the TeX vocabulary, for the
+ *                  keys of a bibliography and for the prose of a text; it
+ *                  starts with the first request. The text of a document and
+ *                  the settings that Flowmark reads it with cross the protocol.
  *                  A cancelled request ends its work in the server, together
  *                  with the Pandoc process of that work.
  *
@@ -52,6 +53,7 @@ export interface FlowmarkText {
 
 const SERVER = { command: "flowmark-server", args: ["--stdio"] };
 const TEX_VOCABULARY = "flowmark.texVocabulary";
+const BIBLIOGRAPHY_KEYS = "flowmark.bibliographyKeys";
 const ANNOTATED_TEXT = "flowmark.annotatedText";
 const NO_FILE = "untitled:document";
 
@@ -153,6 +155,25 @@ export class FlowmarkServer implements ServiceProvider {
         return answer;
       });
     });
+  }
+
+  /** The citation keys that the lint finds in a bibliography file. */
+  async bibliographyKeys(file: string, call: FlowmarkCall): Promise<string[]> {
+    const question = { uri: NO_FILE, text: undefined, settings: {} };
+    const keys = await this.call(call, async (flowmark, token) => {
+      const params = { command: BIBLIOGRAPHY_KEYS, arguments: [fileUriOf(file)] };
+      return await flowmark.ask(question, async (server) => {
+        const answer: unknown = await server.sendRequest(ExecuteCommandRequest.type, params, token);
+        return answer;
+      });
+    });
+    if (!Array.isArray(keys) || !keys.every((key) => typeof key === "string")) {
+      throw new FlowmarkFailure(
+        "flowmark-invalid-output",
+        `Flowmark gave no list of the keys of ${file}.`,
+      );
+    }
+    return keys;
   }
 
   /** The time limit counts from here: it includes the start of the server. */

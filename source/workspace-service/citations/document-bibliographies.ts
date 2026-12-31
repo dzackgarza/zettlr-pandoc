@@ -88,21 +88,6 @@ export async function documentBibliography(
   };
 }
 
-/** The bibliography of a document with this text: the lint reads a text of its own. */
-export async function bibliographyOfText(
-  directories: Directories,
-  documentPath: string,
-  text: string,
-): Promise<DocumentBibliography> {
-  return hasMarkdownExt(documentPath)
-    ? await documentBibliography(
-        directories,
-        documentPath,
-        documentFrontmatter(markdownToAST(text)),
-      )
-    : { database: CITEPROC_MAIN_DB, projectRoot: null };
-}
-
 export class DocumentBibliographies implements ServiceProvider {
   /**
    * Ends when the last call of `synchronizeDatabases` named its libraries to

@@ -204,6 +204,43 @@ describe("stored lint results", function () {
     }
   });
 
+  it("lints again after a change of the library only the document that it concerns", async function () {
+    const library = path.join(at.root, "library.bib");
+    const entry = (key: string): string =>
+      `@book{${key}, author = {Nikulin}, title = {${key}}, year = 1980}\n`;
+    const missing = (record: DocumentLintRecord): unknown[] =>
+      record.diagnostics
+        .filter(({ rule }) => rule === "citation/missing-bibliography-entry")
+        .map(({ data }) => data?.key);
+    await writeFile(library, entry("nikulin1980"));
+    at.config.export.cslLibrary = library;
+    const citingPath = path.join(at.workspace, "citing.md");
+    const wantingPath = path.join(at.workspace, "wanting.md");
+    await writeFile(notePath, "See @fig:roots.\n");
+    await writeFile(citingPath, "See @nikulin1980.\n");
+    await writeFile(wantingPath, "See @nikulin1980 and @huybrechts2016.\n");
+    const paths = [notePath, citingPath, wantingPath];
+    const first = await open(paths);
+    const note = await first.current(notePath);
+    const citing = await first.current(citingPath);
+    const wanting = await first.current(wantingPath);
+    deepEqual(missing(citing), []);
+    deepEqual(missing(wanting), ["huybrechts2016"]);
+
+    await writeFile(library, entry("nikulin1980") + entry("huybrechts2016"));
+    const complete = await newResult(first, wantingPath, wanting);
+    deepEqual(missing(complete), []);
+    equal((await first.known(citingPath)).record?.lintedAt, citing.lintedAt);
+    equal((await first.known(notePath)).record?.lintedAt, note.lintedAt);
+    await first.close();
+
+    await writeFile(library, entry("huybrechts2016"));
+    const second = await open(paths);
+    deepEqual(missing(await newResult(second, citingPath, citing)), ["nikulin1980"]);
+    deepEqual(missing(await newResult(second, wantingPath, complete)), ["nikulin1980"]);
+    deepEqual(await second.known(notePath), { current: true, record: note });
+  });
+
   it("finds a changed macro source after a restart", async function () {
     const first = await open();
     const linted = await first.current(notePath);

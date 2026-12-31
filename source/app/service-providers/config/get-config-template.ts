@@ -211,7 +211,11 @@ export type ConfigOptions = {
     fontSize: number;
     countChars: boolean;
     inputMode: "default" | "vim" | "emacs";
-    /** `flowmark.timeoutMs`: how long one request to Flowmark may take before it is reported as timed out. */
+    /**
+     * `flowmark.timeoutMs`: how long one request to Flowmark about a text of up to 100,000
+     * characters may take before it is reported as timed out; a longer text has more time in
+     * proportion.
+     */
     lint: {
       languageTool: EditorSettings["editor"]["lint"]["languageTool"] & {
         username: string;

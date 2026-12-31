@@ -20,17 +20,28 @@
  *                  whose value is another than before. The files of a TikZ
  *                  figure are read and watched by the owner of the figures.
  *
+ *                  A bibliography is an input by what the lint reads in it:
+ *                  whether the file exists, and whether it has the works that
+ *                  the document cites. So a new entry of the library concerns
+ *                  only the documents that cite it.
+ *
  * END HEADER
  */
 
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { documentFrontmatter } from "@common/util/document-frontmatter";
 import {
   bibliographyFiles,
   resolveProjectContextForDirectory,
 } from "@common/util/get-bibliography-for-descriptor";
 import isErrnoException from "@common/util/is-errno-exception";
+import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type { ASTNode, CitationNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import { referenceFamilyOf } from "@dzack/pandoc-editor/references/types";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { FSWatcher } from "chokidar";
@@ -40,11 +51,14 @@ import {
   type FlowmarkLintDocumentOptions,
   flowmarkReferenceContext,
 } from "source/app/util/flowmark-lint-context";
-import { bibliographyOfText } from "../citations/document-bibliographies";
+import { documentBibliography } from "../citations/document-bibliographies";
+import { CitationForms } from "../citations/util/citation-forms";
 import { digest } from "../digest";
+import { FlowmarkFailure } from "../flowmark/flowmark-failure";
 import type { WorkspaceLinks } from "../links";
 import type { WorkspaceReferences } from "../references";
 import type { RecordedInputs } from "./lint-result-store";
+import { WatchedValues } from "./watched-values";
 
 // flowmark/config.py searches each directory upward for these names.
 const FLOWMARK_CONFIG_NAMES = [".flowmark.toml", "flowmark.toml", "pyproject.toml"];
@@ -55,6 +69,8 @@ export interface LintSettings {
   mainLibrary: string;
   /** `zkn.linkFormat` */
   linkFormat: WikilinkReading["linkFormat"];
+  /** `editor.lint.flowmark.timeoutMs` */
+  timeLimitMs: number;
 }
 
 export interface LintInputSources {
@@ -63,6 +79,8 @@ export interface LintInputSources {
   settings: () => LintSettings;
   /** The installed Flowmark; undefined when it is unknown. */
   flowmark: () => string | undefined;
+  /** Flowmark's reading of a bibliography file: its citation keys. */
+  bibliographyKeys: (file: string, signal: AbortSignal) => Promise<string[]>;
   /** The owner of the TikZ figures. */
   figures: {
     /** The digest of what every figure compiles with. */
@@ -80,9 +98,9 @@ export interface LintInputSources {
   >;
   /** The links of the workspace. */
   links: Pick<WorkspaceLinks, "flowmarkResolution" | "resolveText">;
-  directories: Parameters<typeof bibliographyOfText>[0];
-  /** Hears the name of each input whose value changed. */
-  changed: (name: string) => void;
+  directories: Parameters<typeof documentBibliography>[0];
+  /** Hears the names of the inputs whose value changed. */
+  changed: (names: string[]) => void;
   /** Hears of a value that could not be read again. */
   failed: (error: Error) => void;
 }
@@ -91,6 +109,38 @@ export interface LintInputSources {
 export interface LintReading {
   inputs: Map<string, string>;
   options: FlowmarkLintDocumentOptions;
+}
+
+/** A document cites from these files, and Flowmark has not read their keys. */
+export interface UnreadBibliographies {
+  unread: string[];
+}
+
+/** What the lint reads in a bibliography file. */
+interface Bibliography {
+  keys: ReadonlySet<string>;
+  /** The digest of all keys. */
+  digest: string;
+  /** Why Flowmark cannot read the file; "" when it can. */
+  error: string;
+}
+
+const PRESENT = "present";
+const ABSENT = "absent";
+
+/** Whether a bibliography has a work, as an input. */
+function citationInput(file: string, key: string): string {
+  return `citation:${JSON.stringify([file, key])}`;
+}
+
+/** The keys of the works that a document cites, without its cross-references. */
+function citedWorks(ast: ASTNode): Set<string> {
+  const citations = extractASTNodes(ast, "Citation") as CitationNode[];
+  return new Set(
+    citations
+      .flatMap((node) => node.parsedCitation.items.map((item) => item.id))
+      .filter((key) => referenceFamilyOf(key) === undefined),
+  );
 }
 
 function named(name: string): { kind: string; subject: string } {
@@ -113,6 +163,18 @@ async function contentHash(file: string): Promise<string> {
   }
 }
 
+async function existence(file: string): Promise<string> {
+  try {
+    await stat(file);
+    return PRESENT;
+  } catch (error) {
+    if (!isErrnoException(error)) {
+      throw error;
+    }
+    return ABSENT;
+  }
+}
+
 async function treeHash(root: string): Promise<string> {
   let entries;
   try {
@@ -131,19 +193,44 @@ async function treeHash(root: string): Promise<string> {
 }
 
 export class LintInputs {
-  /**
-   * The value of each input that is read from the disk, from the first
-   * request on. What is here is watched, so it is the present value.
-   */
-  private readonly values = new Map<string, Promise<string>>();
-  private readonly reading = new Set<string>();
-  private readonly changedWhileRead = new Set<string>();
+  /** The value of each input that is read from the disk. */
+  private readonly values: WatchedValues<string>;
+  /** The bibliography files that a document cites from. */
+  private readonly bibliographies: WatchedValues<Bibliography>;
+  private readonly closing = new AbortController();
   private readonly shared: readonly string[];
   private readonly files: FSWatcher;
 
   constructor(private readonly sources: LintInputSources) {
     const { home } = sources;
+    const failed = (error: Error): void => {
+      if (!this.closing.signal.aborted) {
+        sources.failed(error);
+      }
+    };
     const filters = path.join(home, ".pandoc", "filters");
+    this.values = new WatchedValues({
+      watch: (name) => {
+        this.watch(name);
+      },
+      read: async (name) => await this.readValue(name),
+      replaced: (name, before, now) => {
+        if (now !== before) {
+          this.valueChanged(name);
+        }
+      },
+      failed,
+    });
+    this.bibliographies = new WatchedValues({
+      watch: (file) => {
+        this.files.add(file);
+      },
+      read: async (file) => await this.readBibliography(file),
+      replaced: (file, before, now) => {
+        this.bibliographyChanged(file, before, now);
+      },
+      failed,
+    });
     this.shared = [
       "settings",
       "flowmark",
@@ -171,45 +258,63 @@ export class LintInputs {
     this.files.on("raw", (_event, _name, details) => {
       const watched = (details as { watchedPath?: string }).watchedPath;
       if (watched === aliases || watched === path.dirname(aliases)) {
-        this.readAgain(`file:${aliases}`);
+        this.values.readAgain(`file:${aliases}`);
       }
     });
     this.files.on("error", (error) => {
-      sources.failed(error instanceof Error ? error : new Error(String(error)));
+      failed(error instanceof Error ? error : new Error(String(error)));
     });
   }
 
   async close(): Promise<void> {
+    this.closing.abort(new Error("The application quits."));
     await this.files.close();
   }
 
-  /** Reads what the lint of `text` as the document `documentPath` needs. */
-  async read(documentPath: string, text: string): Promise<LintReading> {
+  /**
+   * Reads what the lint of `text` as the document `documentPath` needs. The
+   * caller holds a place among the external programs, and the keys of a
+   * bibliography are a program of their own. So this does not wait for them:
+   * the caller leaves its place, waits for `readBibliographies` and reads again.
+   */
+  async read(documentPath: string, text: string): Promise<LintReading | UnreadBibliographies> {
     const { settings, definitions, links } = this.sources;
     const names = new Set(this.shared);
     const { mainLibrary } = settings();
+    const ast = markdownToAST(text);
     let bibliographies: string[];
     let projectRoots: string[] | undefined;
     if (documentPath === "") {
       // An unsaved buffer cites from the main library, as citeproc renders it.
       bibliographies = mainLibrary === "" ? [] : [mainLibrary];
     } else {
-      const project = `project:${path.dirname(documentPath)}`;
-      names.add(project);
+      names.add(`project:${path.dirname(documentPath)}`);
       names.add(`flowmark-config:${path.dirname(documentPath)}`);
-      const { database, projectRoot } = await bibliographyOfText(
-        this.sources.directories,
-        documentPath,
-        text,
-      );
+      const { database, projectRoot } = hasMarkdownExt(documentPath)
+        ? await documentBibliography(
+            this.sources.directories,
+            documentPath,
+            documentFrontmatter(ast),
+          )
+        : { database: CITEPROC_MAIN_DB, projectRoot: null };
       bibliographies = bibliographyFiles(database, mainLibrary);
       projectRoots = projectRoot === null ? [] : [projectRoot];
     }
-    if (bibliographies.includes(mainLibrary) || mainLibrary === "") {
-      names.add("main-library");
-    }
     for (const file of bibliographies) {
-      names.add(`file:${file}`);
+      names.add(`exists:${file}`);
+    }
+    const works = citedWorks(ast);
+    if (works.size > 0) {
+      const unread = bibliographies.filter((file) => this.bibliographies.known(file) === undefined);
+      if (unread.length > 0) {
+        return { unread };
+      }
+      if (bibliographies.includes(mainLibrary) || mainLibrary === "") {
+        names.add("main-library");
+      }
+      for (const name of await this.citationInputs(works, bibliographies)) {
+        names.add(name);
+      }
     }
     // The files first: what follows is read in one step with its values.
     const inputs = new Map<string, string>();
@@ -238,6 +343,53 @@ export class LintInputs {
     };
   }
 
+  /** Has Flowmark read the keys of these files. */
+  async readBibliographies(files: readonly string[]): Promise<void> {
+    await Promise.all(files.map(async (file) => await this.bibliographies.get(file)));
+  }
+
+  /**
+   * What the lint of a document reads in its bibliographies. Flowmark offers
+   * the keys that are like one that it does not find, so a missing work
+   * depends on every key.
+   */
+  private async citationInputs(
+    works: ReadonlySet<string>,
+    files: readonly string[],
+  ): Promise<string[]> {
+    const read = await Promise.all(
+      files.map(async (file) => ({ file, keys: (await this.bibliographies.get(file)).keys })),
+    );
+    const forms = this.citationForms();
+    const found = [...works].map((work) => {
+      for (const key of [work, forms(work)]) {
+        const file = read.find(({ keys }) => keys.has(key))?.file;
+        if (file !== undefined) {
+          return citationInput(file, key);
+        }
+      }
+      return undefined;
+    });
+    return [
+      ...files.map((file) => `bibliography:${file}`),
+      ...found.filter((name) => name !== undefined),
+      ...(found.includes(undefined) ? files.map((file) => `bibliography-keys:${file}`) : []),
+    ];
+  }
+
+  /** The key of the work that an authored citation names. */
+  private citationForms(): (authored: string) => string {
+    const file = path.join(this.sources.home, ".pandoc", "filters", "citation-forms.json");
+    try {
+      const forms = new CitationForms(file);
+      return (authored) => forms.resolve(authored).key;
+    } catch (error) {
+      // Flowmark reads the same file and names its defect in the lint.
+      this.sources.failed(error instanceof Error ? error : new Error(String(error)));
+      return (authored) => authored;
+    }
+  }
+
   /** Whether each of the inputs of a result has the value that it recorded. */
   async same(documentPath: string, recorded: RecordedInputs): Promise<boolean> {
     if (recorded.size === 0) {
@@ -256,6 +408,11 @@ export class LintInputs {
     return await this.current("tikz-context", "");
   }
 
+  /** The time that Flowmark has, for a run that did not end within it. */
+  async timeLimit(): Promise<string> {
+    return await this.current("time-limit", "");
+  }
+
   private current(name: string, documentPath: string): string | Promise<string> {
     const { kind, subject } = named(name);
     const { sources } = this;
@@ -269,8 +426,18 @@ export class LintInputs {
         ]);
       case "main-library":
         return sources.settings().mainLibrary;
+      case "time-limit":
+        return String(sources.settings().timeLimitMs);
       case "flowmark":
         return sources.flowmark() ?? "";
+      case "bibliography":
+        return this.ofBibliography(subject, ({ error }) => error);
+      case "bibliography-keys":
+        return this.ofBibliography(subject, (bibliography) => bibliography.digest);
+      case "citation": {
+        const [file, key] = JSON.parse(subject) as [string, string];
+        return this.ofBibliography(file, ({ keys }) => (keys.has(key) ? PRESENT : ABSENT));
+      }
       case "reference":
         return sources.definitions.definitionsDigest(subject);
       case "labels":
@@ -278,26 +445,20 @@ export class LintInputs {
       case "wikilink":
         return digest(sources.links.flowmarkResolution(subject, documentPath));
       default:
-        return this.onDisk(name);
+        return this.values.get(name);
     }
   }
 
-  private onDisk(name: string): Promise<string> {
-    let value = this.values.get(name);
-    if (value === undefined) {
-      this.watch(name);
-      value = this.readValue(name);
-      this.values.set(name, value);
-      value.catch(() => {
-        this.values.delete(name); // The next reader reads it again.
-      });
-    }
-    return value;
+  private async ofBibliography(
+    file: string,
+    value: (bibliography: Bibliography) => string,
+  ): Promise<string> {
+    return value(await this.bibliographies.get(file));
   }
 
   private watch(name: string): void {
     const { kind, subject } = named(name);
-    if (kind === "file" || kind === "tree") {
+    if (kind === "file" || kind === "exists" || kind === "tree") {
       this.files.add(subject);
     } else if (kind === "flowmark-files") {
       this.files.add(FLOWMARK_CONFIG_NAMES.map((file) => path.join(subject, file)));
@@ -309,6 +470,8 @@ export class LintInputs {
     switch (kind) {
       case "file":
         return await contentHash(subject);
+      case "exists":
+        return await existence(subject);
       case "tree":
         return await treeHash(subject);
       case "tikz-context":
@@ -317,10 +480,10 @@ export class LintInputs {
         return await this.sources.figures.input(
           subject,
           () => {
-            this.readAgain(name);
+            this.values.readAgain(name);
           },
           () => {
-            this.values.delete(name); // The next reader reads it again.
+            this.values.forget(name);
           },
         );
       case "project":
@@ -333,14 +496,53 @@ export class LintInputs {
         );
       case "flowmark-config": {
         const parent = path.dirname(subject);
-        const own = await this.onDisk(`flowmark-files:${subject}`);
+        const own = await this.values.get(`flowmark-files:${subject}`);
         return parent === subject
           ? own
-          : digest([own, await this.onDisk(`flowmark-config:${parent}`)]);
+          : digest([own, await this.values.get(`flowmark-config:${parent}`)]);
       }
       default:
         return "unknown"; // An input of another version: its result is outdated.
     }
+  }
+
+  /** A file that Flowmark cannot read has no keys, and the reason is its value. */
+  private async readBibliography(file: string): Promise<Bibliography> {
+    try {
+      const keys = await this.sources.bibliographyKeys(file, this.closing.signal);
+      return { keys: new Set(keys), digest: digest(keys), error: "" };
+    } catch (error) {
+      if (!(error instanceof FlowmarkFailure)) {
+        throw error;
+      }
+      return { keys: new Set(), digest: "", error: error.message };
+    }
+  }
+
+  private bibliographyChanged(file: string, before: Bibliography, now: Bibliography): void {
+    const names = [...before.keys.difference(now.keys), ...now.keys.difference(before.keys)].map(
+      (key) => citationInput(file, key),
+    );
+    if (now.error !== before.error) {
+      names.push(`bibliography:${file}`);
+    }
+    if (now.digest !== before.digest) {
+      names.push(`bibliography-keys:${file}`);
+    }
+    if (names.length > 0) {
+      this.sources.changed(names);
+    }
+  }
+
+  /** Lets Flowmark read each bibliography again that it could not read. */
+  async retry(): Promise<void> {
+    await Promise.all(
+      this.bibliographies.names().map(async (file) => {
+        if ((await this.bibliographies.get(file)).error !== "") {
+          this.bibliographies.forget(file);
+        }
+      }),
+    );
   }
 
   /** The project that the documents of a directory belong to. */
@@ -362,81 +564,50 @@ export class LintInputs {
 
   /** Call after the workspace index read a directory again. */
   directoryChanged(directory: string): void {
-    for (const name of this.values.keys()) {
+    for (const name of this.values.names()) {
       const { kind, subject } = named(name);
       if (kind === "project" && isAtOrInsideRoot(subject, directory)) {
-        this.readAgain(name);
+        this.values.readAgain(name);
       }
     }
   }
 
   /** Call after the settings, the template or the filter of the TikZ figures changed. */
   tikzContextChanged(): void {
-    this.readAgain("tikz-context");
+    this.values.readAgain("tikz-context");
   }
 
   private pathChanged(changedPath: string): void {
-    this.readAgain(`file:${changedPath}`);
+    this.values.readAgain(`file:${changedPath}`);
+    this.values.readAgain(`exists:${changedPath}`);
+    this.bibliographies.readAgain(changedPath);
     if (FLOWMARK_CONFIG_NAMES.includes(path.basename(changedPath))) {
-      this.readAgain(`flowmark-files:${path.dirname(changedPath)}`);
+      this.values.readAgain(`flowmark-files:${path.dirname(changedPath)}`);
     }
     const macros = macroTreePath(this.sources.home);
     if (isAtOrInsideRoot(changedPath, macros)) {
-      this.readAgain(`tree:${macros}`);
+      this.values.readAgain(`tree:${macros}`);
     }
   }
 
-  /** Reads a value again, and once more when it changed during the read. */
-  private readAgain(name: string): void {
-    const known = this.values.get(name);
-    if (known === undefined) {
-      return; // No document has read it.
-    }
-    if (this.reading.has(name)) {
-      this.changedWhileRead.add(name);
-      return;
-    }
-    this.reading.add(name);
-    void this.replace(name, known).then(
-      () => {
-        this.reading.delete(name);
-        if (this.changedWhileRead.delete(name)) {
-          this.readAgain(name);
-        }
-      },
-      (error: unknown) => {
-        this.reading.delete(name);
-        this.changedWhileRead.delete(name);
-        this.values.delete(name);
-        this.sources.failed(error instanceof Error ? error : new Error(String(error)));
-      },
-    );
-  }
-
-  private async replace(name: string, known: Promise<string>): Promise<void> {
-    const before = await known;
-    const value = await this.readValue(name);
-    this.values.set(name, Promise.resolve(value));
-    if (value === before) {
-      return;
-    }
+  private valueChanged(name: string): void {
     const { kind, subject } = named(name);
     if (kind === "flowmark-files") {
-      this.readAgain(`flowmark-config:${subject}`);
+      this.values.readAgain(`flowmark-config:${subject}`);
       return;
     }
     if (kind === "flowmark-config") {
-      for (const other of this.values.keys()) {
+      for (const other of this.values.names()) {
         const directory = named(other);
         if (
           directory.kind === kind &&
           directory.subject !== subject &&
           path.dirname(directory.subject) === subject
         ) {
-          this.readAgain(other);
+          this.values.readAgain(other);
         }
       }
     }
-    this.sources.changed(name);
+    this.sources.changed([name]);
   }
 }

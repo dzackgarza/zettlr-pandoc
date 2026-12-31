@@ -59,6 +59,27 @@ const MIGRATIONS = [
 
   CREATE INDEX lint_input_name ON lint_input (name);
   `,
+  // The runs that gave no result for their document. The last result of the
+  // document, which can be of an earlier text, stays beside its failure.
+  `
+  CREATE TABLE lint_failure (
+    path TEXT PRIMARY KEY,
+    revision TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    message TEXT NOT NULL,
+    failed_at TEXT NOT NULL,
+    diagnostics TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE lint_failure_input (
+    path TEXT NOT NULL REFERENCES lint_failure (path) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (path, name)
+  ) STRICT, WITHOUT ROWID;
+
+  CREATE INDEX lint_failure_input_name ON lint_failure_input (name);
+  `,
 ];
 
 /**

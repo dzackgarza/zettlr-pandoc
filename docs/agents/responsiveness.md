@@ -132,7 +132,7 @@ executor** with a bound on its concurrency, a priority and an abort. The
 priority says who waits: the author asked for the result, the author edits
 the document, an editor shows it, no one waits. The tasks that no one waits
 for have places of their own, so the author never waits for one of them to
-end: the lint of a long document takes a minute, and a program that runs is
+end: the lint of a long document takes half a minute, and a program that runs is
 not interrupted. A task whose result nobody needs ends. No task is held back
 by a clock of the author's input.
 

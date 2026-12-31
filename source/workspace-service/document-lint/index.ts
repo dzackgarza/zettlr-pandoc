@@ -19,16 +19,19 @@
  *                  asks only for the documents that read it; nothing goes
  *                  through the workspace to find out what is outdated.
  *
- *                  A run that gave no result (Flowmark failed, or
- *                  the run stopped) is no result of the document.
- *                  Its cause is kept for the session: a reader gets it, and
- *                  the same text with the same inputs does not run again in
- *                  the background until the author asks for it.
+ *                  A run that gave no result is no result of the document.
+ *                  Its cause is kept, and a reader gets it. The same text
+ *                  with the same inputs does not run again in the background
+ *                  until the author asks for it or another Flowmark is
+ *                  installed. When Flowmark could not lint the document, the
+ *                  failure is kept with the results; when the program ended
+ *                  or the run stopped, which says nothing of the document,
+ *                  it is kept for the session.
  *
  * END HEADER
  */
 
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
 import type { FixAllPlan } from "@dts/common/fix-all";
@@ -41,7 +44,9 @@ import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import {
   createDocumentLintContext,
   type DocumentLintDiagnostic,
+  type DocumentLintOutcome,
   type DocumentLintSharedContext,
+  flowmarkTimeLimit,
   lintDocumentText,
 } from "source/app/util/document-lint";
 import { flowmarkInstallIdentity } from "source/app/util/flowmark-runtime";
@@ -67,8 +72,13 @@ import type {
   DocumentLintRecord,
   DocumentText,
 } from "./ipc-contract";
-import { type LintInputSources, LintInputs } from "./lint-inputs";
-import { type LintResult, LintResultStore, type RecordedInputs } from "./lint-result-store";
+import { type LintInputSources, LintInputs, type LintReading } from "./lint-inputs";
+import {
+  type LintFailure,
+  type LintResult,
+  LintResultStore,
+  type RecordedInputs,
+} from "./lint-result-store";
 import { LintRun } from "./lint-run";
 
 export interface DocumentLintDependencies {
@@ -76,7 +86,7 @@ export interface DocumentLintDependencies {
   config: Pick<ServiceConfig, "get" | "on">;
   service: Pick<ServiceRegistry, "handle">;
   queue: ProcessQueue;
-  flowmark: Pick<FlowmarkServer, "diagnostics" | "texVocabulary" | "restart">;
+  flowmark: Pick<FlowmarkServer, "diagnostics" | "bibliographyKeys" | "texVocabulary" | "restart">;
   /** The texts that the editors have open. */
   texts: Pick<DocumentTexts, "onChange" | "openText">;
   /** The directory descriptors of the workspace, which name the project of a document. */
@@ -100,19 +110,18 @@ export interface DocumentLintDependencies {
   userDataDirectory: string;
 }
 
-/** A run that gave no result, with what it was made with. */
-interface FailedRun extends DocumentLintFailure {
-  revision: string;
-  /** Absent for a run that stopped before its inputs were known. */
-  inputs?: RecordedInputs;
-  /** The failure as an editor shows it; absent for a run that stopped outside of Flowmark. */
-  diagnostics?: DocumentLintDiagnostic[];
-}
+/**
+ * A failure that says nothing of the document, so that it is kept for the
+ * session. A run that stopped outside of Flowmark has no inputs and no
+ * diagnostics; a file that gave no text has the revision "".
+ */
+type SessionFailure =
+  LintFailure | (DocumentLintFailure & { revision: string; inputs?: undefined });
 
 /** A finished run with the inputs that it read. */
 interface FinishedRun {
   record: DocumentLintRecord;
-  failure?: { kind: DocumentLintFailure["kind"]; message: string };
+  failure?: DocumentLintOutcome["failure"];
 }
 
 interface TrackedDocument {
@@ -163,8 +172,8 @@ export class DocumentLint implements ServiceProvider {
   private readonly store: LintResultStore;
   private readonly inputs: LintInputs;
   private readonly documents = new Map<string, TrackedDocument>();
-  /** The last run of each document that gave no result. */
-  private readonly failures = new Map<string, FailedRun>();
+  /** The failures of this session, in place of the one that the store has of the document. */
+  private readonly failures = new Map<string, SessionFailure>();
   /** The runs under way, by document and revision. */
   private readonly runs = new Map<string, LintRun<FinishedRun>>();
   /** Runs that the author or an agent waits for; the shutdown waits for them too. */
@@ -199,15 +208,20 @@ export class DocumentLint implements ServiceProvider {
       env: deps.env,
       settings: () => {
         const config = deps.config.get();
-        return { mainLibrary: config.export.cslLibrary, linkFormat: config.zkn.linkFormat };
+        return {
+          mainLibrary: config.export.cslLibrary,
+          linkFormat: config.zkn.linkFormat,
+          timeLimitMs: config.editor.lint.flowmark.timeoutMs,
+        };
       },
       flowmark: () => this.flowmark,
+      bibliographyKeys: async (file, signal) => await this.bibliographyKeys(file, signal),
       figures: deps.figures,
       definitions: deps.references,
       links: deps.links,
       directories: deps.directories,
-      changed: (name) => {
-        this.inputChanged(name);
+      changed: (names) => {
+        this.inputsChanged(names);
       },
       failed: (error) => {
         deps.main.error("[Document Lint] Could not read an input of the lint", error);
@@ -248,15 +262,20 @@ export class DocumentLint implements ServiceProvider {
   async boot(): Promise<void> {
     let { linkFormat } = this.deps.config.get().zkn;
     let library = this.deps.config.get().export.cslLibrary;
+    let { timeoutMs } = this.deps.config.get().editor.lint.flowmark;
     this.deps.config.on("update", () => {
       const config = this.deps.config.get();
       if (config.zkn.linkFormat !== linkFormat) {
         ({ linkFormat } = config.zkn);
-        this.inputChanged("settings");
+        this.inputsChanged(["settings"]);
       }
       if (config.export.cslLibrary !== library) {
         library = config.export.cslLibrary;
-        this.inputChanged("main-library");
+        this.inputsChanged(["main-library"]);
+      }
+      if (config.editor.lint.flowmark.timeoutMs !== timeoutMs) {
+        ({ timeoutMs } = config.editor.lint.flowmark);
+        this.inputsChanged(["time-limit"]);
       }
     });
     // The service answers other requests meanwhile.
@@ -432,11 +451,12 @@ export class DocumentLint implements ServiceProvider {
     this.outdate([documentPath]);
   }
 
-  private inputChanged(name: string): void {
+  private inputsChanged(names: Iterable<string>): void {
+    const changed = new Set(names);
     this.guardStore(() => {
       this.outdate([
-        ...this.store.madeWithInput(name),
-        ...this.failedWith((candidate) => candidate === name),
+        ...[...changed].flatMap((name) => this.store.madeWithInput(name)),
+        ...this.failedWith((candidate) => changed.has(candidate)),
       ]);
     });
   }
@@ -545,13 +565,9 @@ export class DocumentLint implements ServiceProvider {
       return false;
     }
     const { revision } = source;
-    const failure = this.failures.get(documentPath);
     const made = this.store.madeWith(documentPath);
     let state: TrackedDocument["state"] = "outdated";
-    if (
-      failure?.revision === revision &&
-      (failure.inputs === undefined || (await this.inputs.same(documentPath, failure.inputs)))
-    ) {
+    if ((await this.presentFailure(documentPath, revision)) !== undefined) {
       state = "failed";
     } else if (made?.revision === revision && (await this.inputs.same(documentPath, made.inputs))) {
       state = "current";
@@ -592,6 +608,23 @@ export class DocumentLint implements ServiceProvider {
     return document.asked === revision;
   }
 
+  /** The last failure of a document. */
+  private lastFailure(documentPath: string): SessionFailure | undefined {
+    return this.failures.get(documentPath) ?? this.store.failure(documentPath);
+  }
+
+  /** The failure of this text with the present inputs. */
+  private async presentFailure(
+    documentPath: string,
+    revision: string,
+  ): Promise<SessionFailure | undefined> {
+    const failure = this.lastFailure(documentPath);
+    return failure?.revision === revision &&
+      (failure.inputs === undefined || (await this.inputs.same(documentPath, failure.inputs)))
+      ? failure
+      : undefined;
+  }
+
   private settle(
     documentPath: string,
     document: TrackedDocument,
@@ -614,6 +647,9 @@ export class DocumentLint implements ServiceProvider {
     }
     try {
       document.saved ??= sha256Text(await readFile(documentPath, "utf8"));
+      if (this.failures.get(documentPath)?.kind === "unreadable") {
+        this.failures.delete(documentPath); // It can be read now.
+      }
     } catch (error) {
       this.unreadable(documentPath, document, error);
       return undefined;
@@ -824,11 +860,19 @@ export class DocumentLint implements ServiceProvider {
     onInputs?: (inputs: RecordedInputs) => void,
   ): Promise<FinishedRun> {
     await this.ready.promise;
-    const { text, reading } = await run.inQueue(0, async () => {
-      const read = await source.text();
-      return { text: read, reading: await this.inputs.read(documentPath, read) };
-    });
-    const { inputs, options } = reading;
+    const readInputs = async (): Promise<{ text: string } & LintReading> => {
+      const { text: read, reading } = await run.inQueue(0, async () => {
+        const present = await source.text();
+        return { text: present, reading: await this.inputs.read(documentPath, present) };
+      });
+      if ("unread" in reading) {
+        // Flowmark's reading of a bibliography waits in the queue on its own.
+        await this.inputs.readBibliographies(reading.unread);
+        return await readInputs();
+      }
+      return { text: read, ...reading };
+    };
+    const { text, inputs, options } = await readInputs();
     onInputs?.(inputs);
     // A figure waits in the queue on its own, so the run holds no place meanwhile.
     let figures = 0;
@@ -863,6 +907,9 @@ export class DocumentLint implements ServiceProvider {
       diagnostics: outcome.diagnostics,
       complete: outcome.complete,
     };
+    if (outcome.failure?.kind === "flowmark-timeout") {
+      inputs.set("time-limit", await this.inputs.timeLimit());
+    }
     if (documentPath !== "") {
       this.keep(documentPath, record, inputs, outcome.failure);
     }
@@ -884,22 +931,25 @@ export class DocumentLint implements ServiceProvider {
     if (present !== undefined && present !== record.revision) {
       return; // The author sees another text by now, whose run is another one.
     }
+    const { revision, lintedAt, diagnostics } = record;
+    this.failures.delete(documentPath);
     if (failure !== undefined) {
-      this.failures.set(documentPath, {
-        ...failure,
-        failedAt: record.lintedAt,
-        revision: record.revision,
-        inputs,
-        diagnostics: record.diagnostics,
+      const { kind, message, ofProgram } = failure;
+      const failed = { revision, kind, message, failedAt: lintedAt, diagnostics, inputs };
+      if (ofProgram || this.flowmark === undefined) {
+        this.failures.set(documentPath, failed);
+      } else {
+        this.guardStore(() => {
+          this.store.setFailure(documentPath, failed);
+        });
+      }
+      this.deps.main.error(`[Document Lint] Flowmark could not lint ${documentPath}`, {
+        kind,
+        message,
+        revision,
       });
-      this.deps.main.error(
-        `[Document Lint] Flowmark could not lint ${documentPath}`,
-        this.failures.get(documentPath),
-      );
     } else {
-      this.failures.delete(documentPath);
       if (this.flowmark !== undefined) {
-        const { revision, lintedAt, diagnostics } = record;
         this.guardStore(() => {
           this.store.set(documentPath, { revision, lintedAt, diagnostics }, inputs);
         });
@@ -907,6 +957,26 @@ export class DocumentLint implements ServiceProvider {
     }
     this.problemsChanged(documentPath);
     this.outdate([documentPath]);
+  }
+
+  /** Flowmark's reading of a bibliography, a task of its own among the external programs. */
+  private async bibliographyKeys(file: string, signal: AbortSignal): Promise<string[]> {
+    let length = 0;
+    try {
+      ({ size: length } = await stat(file));
+    } catch (error) {
+      if (!isErrnoException(error)) {
+        throw error; // Flowmark names the defect of the file.
+      }
+    }
+    const timeoutMs = flowmarkTimeLimit(
+      this.deps.config.get().editor.lint.flowmark.timeoutMs,
+      length,
+    );
+    return await this.deps.queue.enqueue(
+      async (stop) => await this.deps.flowmark.bibliographyKeys(file, { timeoutMs, signal: stop }),
+      { priority: PROCESS_PRIORITY.visible, signal },
+    ).result;
   }
 
   private sharedContext(): DocumentLintSharedContext {
@@ -937,14 +1007,12 @@ export class DocumentLint implements ServiceProvider {
     if (document !== undefined) {
       document.asked = source.revision;
     }
-    const failure = again ? this.failures.get(documentPath) : undefined;
-    if (
-      failure?.diagnostics !== undefined &&
-      failure.inputs !== undefined &&
-      failure.revision === source.revision &&
-      (await this.inputs.same(documentPath, failure.inputs))
-    ) {
-      return failure.diagnostics;
+    if (again) {
+      this.assertStore();
+      const failure = await this.presentFailure(documentPath, source.revision);
+      if (failure?.inputs !== undefined) {
+        return failure.diagnostics;
+      }
     }
     return (await this.lint(documentPath, source, priority, signal)).diagnostics;
   }
@@ -1011,7 +1079,7 @@ export class DocumentLint implements ServiceProvider {
         failedAt: new Date().toISOString(),
       };
     }
-    const failure = this.failures.get(documentPath);
+    const failure = this.lastFailure(documentPath);
     return failure === undefined
       ? undefined
       : { kind: failure.kind, message: failure.message, failedAt: failure.failedAt };
@@ -1208,15 +1276,15 @@ export class DocumentLint implements ServiceProvider {
     this.deps.flowmark.restart();
     await this.identifyFlowmark();
     // Another Flowmark can lint what the last one could not.
-    this.failures.clear();
+    await this.forgetFailures();
     this.outdate(this.documents.keys());
     this.look();
   }
 
   private async retry(): Promise<void> {
     this.deps.flowmark.restart(); // An editable install can have other code by now.
-    this.failures.clear();
     this.storeFailure = undefined;
+    await this.forgetFailures();
     if (this.flowmark === undefined) {
       await this.identifyFlowmark();
     }
@@ -1227,6 +1295,14 @@ export class DocumentLint implements ServiceProvider {
     this.outdate(this.documents.keys());
     this.tellOutdated(null);
     this.problemsChanged(null);
+  }
+
+  private async forgetFailures(): Promise<void> {
+    this.failures.clear();
+    this.guardStore(() => {
+      this.store.deleteFailures();
+    });
+    await this.inputs.retry();
   }
 
   private assertStore(): void {

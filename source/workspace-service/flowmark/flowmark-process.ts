@@ -75,7 +75,7 @@ export class FlowmarkProcess {
     private readonly connection: ProtocolConnection,
   ) {
     this.ended = server.outcome.then((outcome) => {
-      this.failure = new FlowmarkFailure("flowmark-error", describeOutcome(command, outcome));
+      this.failure = new FlowmarkFailure("flowmark-error", describeOutcome(command, outcome), true);
       connection.dispose(); // Rejects the requests that wait for an answer.
     });
     connection.onRequest(ConfigurationRequest.type, ({ items }) =>
@@ -98,6 +98,7 @@ export class FlowmarkProcess {
       throw new FlowmarkFailure(
         server.reason === "absent" ? "flowmark-absent" : "flowmark-error",
         describeNotStarted(command, server),
+        true,
       );
     }
     const connection = createProtocolConnection(server.stdout, server.stdin, {
