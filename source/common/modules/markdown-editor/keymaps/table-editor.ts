@@ -93,6 +93,7 @@ import {
   maybeUnindentList,
 } from "../commands/lists";
 import { applyTaskList, insertTabOrSpace } from "../commands/markdown";
+import { pasteAsPlainText } from "../commands/registered-commands";
 import { moveCaretAcrossCells, moveCaretAcrossRows } from "../table-editor/commands/caret";
 import { hiddenSpanField } from "../table-editor/subview";
 import { configField } from "../util/configuration";
@@ -102,7 +103,6 @@ import {
   caretToRowAbove,
   caretToRowBelow,
   mainEditorKeybindings,
-  pasteAsPlainText,
   selectToLineAbove,
   selectToLineBelow,
 } from "./default";

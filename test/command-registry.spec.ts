@@ -46,8 +46,6 @@ describe("Registered commands", function () {
       scope: "editor",
       when: "editorHasSelection",
       defaultKeybinding: {},
-      palette: true,
-      run: command?.run,
     });
 
     const shortcuts = createShortcutConfig();

@@ -15,9 +15,18 @@
  * END HEADER
  */
 
-import type { CommandId } from "@common/commands/command-registry";
+import {
+  type CommandRegistration,
+  commandForMenuItem,
+  commandRegistry,
+  type EditorCommandId,
+  getConfiguredShortcut,
+  type ShortcutConfig,
+} from "@common/commands/command-registry";
+import { trans } from "@common/i18n-renderer";
 import type { DocumentLabel } from "@common/util/document-title";
 import { FileSearch, type SearchedFile } from "@common/util/file-search";
+import { cmShortcutToElectron } from "@common/util/shortcuts";
 import type { JustRecipeCommand, JustRecipeParameter } from "@dts/common/justfile-commands";
 import type { PreferencesGroups } from "@dts/common/preferences";
 import type { SerializedMenuItem, SerializedSubmenu } from "@dts/common/serialized-menu";
@@ -29,7 +38,8 @@ import {
   relativePath,
 } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { ExportItem } from "@providers/commands/exporter/export-items";
-import { Fzf } from "fzf";
+import { byLengthAsc, Fzf } from "fzf";
+import type { PreferenceIndexEntry } from "source/win-preferences/schema";
 
 /** A group's address from the root: one key per nesting level. */
 export type GroupPath = readonly string[];
@@ -73,10 +83,31 @@ export interface DynamicGroupRow {
 
 export interface RegisteredCommandRow {
   kind: "registered-command";
-  id: CommandId;
+  id: EditorCommandId;
   label: string;
   accelerator?: string;
   breadcrumb: readonly string[];
+}
+
+/**
+ * The commands of the editor that no item of the menu runs, such as folding and
+ * the text transformations. The rows of the menu give the others.
+ */
+export function registeredCommandsOutsideMenu(
+  commands: ReadonlyArray<CommandRegistration<EditorCommandId>>,
+  menuRows: readonly MenuLeafRow[],
+  shortcuts: ShortcutConfig,
+): RegisteredCommandRow[] {
+  const inMenu = new Set<string | undefined>(menuRows.map((row) => commandForMenuItem(row.id)));
+  return commands
+    .filter((command) => !inMenu.has(command.id))
+    .map((command) => ({
+      kind: "registered-command",
+      id: command.id,
+      label: trans(command.label),
+      accelerator: cmShortcutToElectron(getConfiguredShortcut(command.id, shortcuts)),
+      breadcrumb: [trans(command.group)],
+    }));
 }
 
 export interface FileRow {
@@ -177,6 +208,21 @@ export interface PreferenceRow {
   breadcrumb: readonly string[];
   /** Schema-derived option labels/model names/help text used only for search. */
   aliases: readonly string[];
+}
+
+export function preferenceRow(entry: PreferenceIndexEntry): PreferenceRow {
+  return {
+    kind: "preference",
+    group: entry.group,
+    fieldsetTitle: entry.fieldsetTitle ?? entry.label,
+    model: entry.model,
+    label: entry.label,
+    breadcrumb: [
+      entry.groupLabel,
+      ...(entry.label === entry.fieldsetTitle ? [] : [entry.fieldsetTitle ?? entry.label]),
+    ],
+    aliases: entry.aliases,
+  };
 }
 
 export type LauncherRow =
@@ -393,14 +439,25 @@ export function rankRows(rows: readonly RankedRow[], query: string): RankedRow[]
   if (query === "") {
     return [...rows];
   }
-  const fzf = new Fzf(rows, { selector: launcherRowSearchText });
+  // As fzf itself: of two equal matches the shorter text comes first, so the row
+  // that is named so stands before a group of settings that contains the name.
+  const fzf = new Fzf(rows, { selector: launcherRowSearchText, tiebreakers: [byLengthAsc] });
   return fzf.find(query).map((result) => result.item);
 }
 
 /** Search the semantic path of a row, not only its final visible label. */
 export function launcherRowSearchText(row: RankedRow): string {
   switch (row.kind) {
-    case "menu-leaf":
+    case "menu-leaf": {
+      // The item can have another name than its command: "Find…" is "Find in file".
+      const command = commandForMenuItem(row.id);
+      const name = command === undefined ? undefined : commandRegistry.get(command)?.label;
+      return [
+        ...row.breadcrumb,
+        row.label,
+        ...(name === undefined || trans(name) === row.label ? [] : [trans(name)]),
+      ].join(" ");
+    }
     case "menu-group":
     case "just-recipe":
     case "registered-command":

@@ -9,6 +9,20 @@
   (`getConfiguredShortcut`). A menu template that states a key that no
   command owns is refused. A new item that runs a command takes its key
   from the registry; no surface types a key.
+- **One table says what an editor command does.**
+  `markdown-editor/commands/registered-commands.ts` maps each id of an editor
+  command to its handler, and the compiler refuses an id without one. The
+  keymaps, the menus and the launcher all run a command by its id, so a command
+  cannot work from one of them and be missing in another (#301). A new command
+  needs its entry in the registry and in this table.
+- **The launcher lists every command, and a setting never acts.** It shows the
+  items of the menu, then the editor commands that no menu item runs (folding,
+  transformations), then the settings. Of equal matches the shorter name comes
+  first, as in fzf. A shortcut setting opens the table of the Preferences with
+  its search field filled and focused, as "Configure Keybinding" of Visual Studio
+  Code does. A key records only after the author chose Edit: the row must not
+  focus the Edit button, because the Enter that opened it would press it. Proof:
+  `test/command-launcher.spec.ts`, `e2e/command-launcher.spec.ts`.
 - **No two commands share a key.** `getCommandConflicts` compares keys in
   the normal form of CodeMirror (`Mod-C` and `Mod-Shift-c` are one key)
   across the scopes.

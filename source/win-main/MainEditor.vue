@@ -113,7 +113,7 @@
 import { gotoLine } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { isCommandId, runRegisteredEditorCommand } from "@common/commands/command-registry";
+import { isEditorCommandId } from "@common/commands/command-registry";
 import { trans } from "@common/i18n-renderer";
 import { languageClient } from "@common/modules/language-client";
 import MarkdownEditor from "@common/modules/markdown-editor";
@@ -121,6 +121,7 @@ import {
   ipcMarkdownFormatter,
   surfaceFormatResult,
 } from "@common/modules/markdown-editor/commands/format-document-ipc";
+import { runRegisteredEditorCommand } from "@common/modules/markdown-editor/commands/registered-commands";
 import {
   type ActiveTikzBlock,
   activeTikz,
@@ -867,14 +868,16 @@ watch(toRef(props.editorCommands, "executeCommand"), () => {
   if (editor === null || typeof data !== "string") {
     return; // The toggled command carried no editor command name
   }
+  // The text gets the keyboard before the command runs: Find and Go to line
+  // then give it to their field.
+  editor.focus();
   if (isEditorCommandName(data)) {
     editor.runCommand(data);
-  } else if (isCommandId(data)) {
+  } else if (isEditorCommandId(data)) {
     runRegisteredEditorCommand(data, editor.instance);
   } else {
     throw new Error(`The editor received an unknown command: ${data}`);
   }
-  editor.focus();
 });
 
 /**

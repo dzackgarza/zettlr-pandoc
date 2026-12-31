@@ -86,10 +86,9 @@
  */
 
 import {
-  type CommandId,
   type CommandRegistration,
   commandRegistry,
-  getConfiguredShortcut,
+  type EditorCommandId,
 } from "@common/commands/command-registry";
 import { trans } from "@common/i18n-renderer";
 import type { ListedDefinition } from "@common/language-server/document-references";
@@ -100,7 +99,6 @@ import { authoredTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
 import type { SearchedFile } from "@common/util/file-search";
 import { runRecoverably } from "@common/util/run-recoverably";
-import { cmShortcutToElectron } from "@common/util/shortcuts";
 import showToast from "@common/util/show-toast";
 import { holdKeys, keyboardIn } from "@common/util/type-ahead";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
@@ -148,9 +146,11 @@ import {
   menuGroupRows,
   type PreferenceRow,
   pathFromRoot,
+  preferenceRow,
   type RankedRow,
   rankRows,
   recentFileRows,
+  registeredCommandsOutsideMenu,
 } from "./launcher-rows";
 import {
   CLOSED_LAUNCHER,
@@ -173,7 +173,7 @@ const emit = defineEmits<{
   (e: "jump", intent: ReferenceJumpIntent): void;
   (e: "open-help"): void;
   (e: "export", request: ExportRequest): void;
-  (e: "run-command", id: CommandId): void;
+  (e: "run-command", id: EditorCommandId): void;
 }>();
 
 const configStore = useConfigStore();
@@ -189,6 +189,10 @@ const state = shallowRef<LauncherState>(CLOSED_LAUNCHER);
 // refreshed whenever the provider rebuilds the menu.
 const menu = ref<SerializedMenuItem[]>([]);
 
+/**
+ * Whether a command can act once the launcher is closed. The launcher takes the
+ * keyboard, and that closes an open list of completions.
+ */
 function commandContextIsActive(command: CommandRegistration): boolean {
   if (command.when === "window") {
     return true;
@@ -197,23 +201,22 @@ function commandContextIsActive(command: CommandRegistration): boolean {
   if (documentInfo === undefined) {
     return false;
   }
-  return command.when === "editorFocus" || documentInfo.selections.length > 0;
+  switch (command.when) {
+    case "editorFocus":
+      return true;
+    case "editorHasSelection":
+      return documentInfo.selections.length > 0;
+    case "completionListOpen":
+      return false;
+  }
 }
 
-const registeredCommandRows = computed<RankedRow[]>(() =>
-  commandRegistry
-    .all()
-    .filter((command) => command.palette && commandContextIsActive(command))
-    .map((command) => ({
-      kind: "registered-command",
-      id: command.id,
-      label: trans(command.label),
-      accelerator: cmShortcutToElectron(
-        getConfiguredShortcut(command.id, configStore.config.shortcuts),
-      ),
-      breadcrumb: [trans(command.group)],
-    })),
-);
+const menuLeafRows = computed(() => allMenuLeafRows(menu.value));
+
+const registeredCommandRows = computed<RankedRow[]>(() => {
+  const commands = commandRegistry.editor().filter(commandContextIsActive);
+  return registeredCommandsOutsideMenu(commands, menuLeafRows.value, configStore.config.shortcuts);
+});
 
 const stopMenuMessages = ipcRenderer.on("menu-provider", (_event, message) => {
   if (message.command === "application-menu") {
@@ -521,18 +524,7 @@ const justRecipeRows = computed<Array<JustRecipeRow | JustUnlistedRow>>(() => {
 
 /** Every Preferences card and labeled control, derived from the real schemas. */
 const preferenceRows = computed<PreferenceRow[]>(() =>
-  buildPreferenceIndex(configStore.config).map((entry) => ({
-    kind: "preference",
-    group: entry.group,
-    fieldsetTitle: entry.fieldsetTitle ?? entry.label,
-    model: entry.model,
-    label: entry.label,
-    breadcrumb: [
-      entry.groupLabel,
-      ...(entry.label === entry.fieldsetTitle ? [] : [entry.fieldsetTitle ?? entry.label]),
-    ],
-    aliases: entry.aliases,
-  })),
+  buildPreferenceIndex(configStore.config).map(preferenceRow),
 );
 
 /** The rows of the dynamic groups that the launcher ranks, by the group that lists them. */
@@ -557,11 +549,7 @@ function viewRows(view: LauncherView, query: string): RankedRow[] {
       const indexedRows =
         query === ""
           ? registeredCommandRows.value
-          : [
-              ...registeredCommandRows.value,
-              ...allMenuLeafRows(menu.value),
-              ...preferenceRows.value,
-            ];
+          : [...registeredCommandRows.value, ...menuLeafRows.value, ...preferenceRows.value];
       return [...groups, ...dynamicGroups.value, ...indexedRows];
     }
     case "menu-group":
@@ -740,14 +728,19 @@ async function show(next: LauncherState): Promise<void> {
   }
 }
 
-function close(): void {
+/** Closes the launcher, and ends when the place before it has the keyboard again. */
+async function closeForEditor(): Promise<void> {
   state.value = closeLauncher();
   // reka-ui gives the keyboard back in a task after the dialog is gone
   // (FocusScope): the keys until then are for the place that gets it.
-  holdKeys(async () => {
+  await holdKeys(async () => {
     await nextTick();
     await new Promise((resolve) => setTimeout(resolve, 0));
-  }).catch((err) => reportError(err));
+  });
+}
+
+function close(): void {
+  closeForEditor().catch((err) => reportError(err));
 }
 
 function back(): void {
@@ -781,7 +774,9 @@ async function run(row: LauncherRow): Promise<void> {
       await clickMenuItem(row.id);
       return;
     case "registered-command":
-      close();
+      // The command comes after the dialog gave the keyboard back, so that Find
+      // and Go to line keep it.
+      await closeForEditor();
       emit("run-command", row.id);
       return;
     case "file":
@@ -817,7 +812,8 @@ async function run(row: LauncherRow): Promise<void> {
           payload: {
             group: row.group,
             fieldsetTitle: row.fieldsetTitle,
-            model: row.model,
+            // The row of a group of settings names the group, not its first setting.
+            model: row.label === row.fieldsetTitle ? undefined : row.model,
           },
         }),
       );

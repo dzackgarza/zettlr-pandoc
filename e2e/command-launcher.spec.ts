@@ -375,12 +375,14 @@ describe("the Ctrl+P command launcher", function () {
     const activePage = requireInitialized(page, "The editor page must be initialized");
     const activeBrowser = requireInitialized(browser, "The browser must be initialized");
 
-    await activePage.evaluate(async () => {
-      await window.ipc.invoke("application", {
-        command: "open-preferences",
-        payload: { group: 11, model: "shortcuts.editor.annotate-selection" },
-      });
-    });
+    await openLauncherFromMenu(activePage);
+    await activePage.locator(LAUNCHER_INPUT).fill("preferences shortcuts annotate");
+    await activePage
+      .locator(
+        `${LAUNCHER} [data-preference-model="shortcuts.editor.annotate-selection"][data-highlighted]`,
+      )
+      .waitFor({ timeout: 10_000 });
+    await activePage.keyboard.press("Enter");
     const preferencesPage = await findPreferencesPage(activeBrowser);
     try {
       const search = preferencesPage.locator("[data-keybindings-search]");
@@ -392,6 +394,14 @@ describe("the Ctrl+P command launcher", function () {
       assert.deepEqual(headers, ["Command", "Keybinding", "When", "Source", "Actions"]);
       await search.scrollIntoViewIfNeeded();
       screenshots.set("keyboard-shortcuts.png", await preferencesPage.screenshot());
+
+      // The setting opens at its command with the keyboard in the search field: a
+      // key that is pressed now must not become the new shortcut (#301).
+      await preferencesPage.waitForFunction(
+        () => document.activeElement?.matches("[data-keybindings-search]") === true,
+      );
+      assert.equal(await search.inputValue(), "annotate-selection");
+      assert.equal(await preferencesPage.locator("[data-keybinding-capture]").count(), 0);
 
       await search.fill("annotate");
       const row = preferencesPage.locator('[data-command-id="annotate-selection"]');
@@ -580,6 +590,47 @@ describe("the Ctrl+P command launcher", function () {
       saved.slice(cursor, cursor + 4),
       "[^1]",
       "the saved document carries the footnote marker",
+    );
+  });
+
+  it("folds, unfolds and transforms the text with commands that no menu item has (#301)", async function () {
+    const activePage = requireInitialized(page, "The editor page must be initialized");
+    const run = async (query: string, label: string): Promise<void> => {
+      await openLauncherFromMenu(activePage);
+      await typeAndWaitForHighlight(activePage, query, label);
+      await activePage.keyboard.press("Enter");
+      await activePage.locator(LAUNCHER).waitFor({ state: "detached", timeout: 10_000 });
+    };
+    const before = await readEditorDocument(activePage);
+    await placeCursor(activePage, 0);
+    const folded = activeEditor(activePage).locator(".cm-foldPlaceholder");
+
+    await run("fold all", "Fold all");
+    await folded.first().waitFor({ state: "visible", timeout: 10_000 });
+    await run("unfold all", "Unfold all");
+    await folded.first().waitFor({ state: "detached", timeout: 10_000 });
+    assert.equal(await readEditorDocument(activePage), before, "folding changes no text");
+
+    // The command acts on the selection the author left, and the editor has the
+    // keyboard again: the undo key takes the change back.
+    const word = /[a-z]{4,}/.exec(before.slice(before.indexOf("\n")));
+    assert.ok(word !== null, "the fixture document must have a word");
+    const start = before.indexOf("\n") + word.index;
+    await placeCursor(activePage, start);
+    for (const _ of word[0]) {
+      await activePage.keyboard.press("Shift+ArrowRight");
+    }
+    await run("title case", "To title case");
+    const titled = `${word[0][0].toUpperCase()}${word[0].slice(1)}`;
+    await waitUntil(
+      async () =>
+        (await readEditorDocument(activePage)).slice(start, start + titled.length) === titled,
+      "the selected word in title case",
+    );
+    await activePage.keyboard.press("Control+z");
+    await waitUntil(
+      async () => (await readEditorDocument(activePage)) === before,
+      "the undo of the transformation",
     );
   });
 

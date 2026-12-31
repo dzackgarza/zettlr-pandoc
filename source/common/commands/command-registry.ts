@@ -15,7 +15,6 @@
  * END HEADER
  */
 
-import type { EditorView, KeyBinding } from "@codemirror/view";
 import {
   cmShortcutToElectron,
   type DefaultShortcut,
@@ -24,10 +23,8 @@ import {
 } from "@common/util/shortcuts";
 import type { ShortcutName } from "@dts/common/shortcut-names";
 
-export const ANNOTATE_SELECTION_EVENT = "zettlr-annotate-selection";
-
 export type CommandScope = "editor" | "window";
-export type CommandWhen = "editorFocus" | "editorHasSelection" | "window";
+export type CommandWhen = "completionListOpen" | "editorFocus" | "editorHasSelection" | "window";
 export type CommandGroup =
   | "Autocomplete"
   | "Debug"
@@ -51,8 +48,6 @@ export interface CommandRegistration<Id extends string = string> {
   scope: CommandScope;
   when: CommandWhen;
   defaultKeybinding: DefaultShortcut;
-  palette: boolean;
-  run?: (view: EditorView) => boolean;
   /**
    * The ids of the menu and context-menu items that run this command. Each
    * such item shows the key of the command (`commandAccelerator`).
@@ -87,16 +82,14 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Ctrl-Space" },
-    palette: false,
   }),
   registerCommand({
     id: "autocomplete-accept",
     label: "Accept autocomplete suggestion",
     group: "Autocomplete",
     scope: "editor",
-    when: "editorFocus",
+    when: "completionListOpen",
     defaultKeybinding: { key: "Enter" },
-    palette: false,
   }),
   registerCommand({
     id: "md-insert-link",
@@ -105,7 +98,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-k" },
-    palette: false,
     menuItems: ["menu.insert_link"],
     shortcut: "markdownLink",
   }),
@@ -116,7 +108,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Alt-i", mac: "Mod-Shift-i" },
-    palette: false,
     menuItems: ["menu.insert_image"],
     shortcut: "markdownImage",
   }),
@@ -127,7 +118,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Alt-f", mac: "Mod-Alt-r" },
-    palette: false,
     menuItems: ["menu.insert_footnote"],
     shortcut: "insertFootnote",
   }),
@@ -138,7 +128,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Ctrl-Shift-h" },
-    palette: false,
   }),
   registerCommand({
     id: "md-format-document",
@@ -147,7 +136,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Alt-l" },
-    palette: false,
   }),
   registerCommand({
     id: "md-bold",
@@ -156,7 +144,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-b" },
-    palette: false,
     menuItems: ["menu.format_bold"],
     shortcut: "markdownBold",
   }),
@@ -167,7 +154,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-i" },
-    palette: false,
     menuItems: ["menu.format_italic"],
     shortcut: "markdownItalic",
   }),
@@ -178,7 +164,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-t" },
-    palette: false,
     menuItems: ["menu.insert_task_list"],
     shortcut: "markdownMakeTaskList",
   }),
@@ -189,7 +174,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Shift-c" },
-    palette: false,
     menuItems: ["menu.insert_comment"],
     shortcut: "markdownComment",
   }),
@@ -200,21 +184,6 @@ const registrations = [
     scope: "editor",
     when: "editorHasSelection",
     defaultKeybinding: {},
-    palette: true,
-    run(view: EditorView): boolean {
-      const selection = view.state.selection.main;
-      if (selection.empty) {
-        return false;
-      }
-      const ownerWindow = view.dom.ownerDocument.defaultView ?? window;
-      view.dom.dispatchEvent(
-        new ownerWindow.CustomEvent(ANNOTATE_SELECTION_EVENT, {
-          bubbles: true,
-          detail: { from: selection.from, to: selection.to },
-        }),
-      );
-      return true;
-    },
   }),
   registerCommand({
     id: "search-find-next",
@@ -223,7 +192,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-g" },
-    palette: false,
   }),
   registerCommand({
     id: "search-find-previous",
@@ -232,7 +200,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Shift-g" },
-    palette: false,
   }),
   registerCommand({
     id: "search-select-matches",
@@ -243,7 +210,6 @@ const registrations = [
     // Mod-Shift-l is Copy ID of the window. Alt-Enter selects all matches
     // in the search field of CodeMirror and of VS Code.
     defaultKeybinding: { key: "Alt-Enter" },
-    palette: false,
   }),
   registerCommand({
     id: "search-go-to-line",
@@ -252,7 +218,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Alt-g" },
-    palette: false,
     menuItems: ["menu.go_to_line"],
     shortcut: "go-to-line",
   }),
@@ -263,7 +228,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-d" },
-    palette: false,
   }),
   registerCommand({
     id: "search-find",
@@ -272,7 +236,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-f" },
-    palette: false,
     menuItems: ["menu.find_file"],
     shortcut: "search",
   }),
@@ -284,7 +247,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Ctrl-h", mac: "Mod-Alt-f" },
-    palette: false,
     menuItems: ["menu.replace_file"],
     shortcut: "search-replace",
   }),
@@ -297,7 +259,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Alt--", mac: "Ctrl--" },
-    palette: false,
     menuItems: ["menu.previous_file"],
     shortcut: "navigate-back",
   }),
@@ -308,7 +269,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Shift--", mac: "Ctrl-Shift--" },
-    palette: false,
     menuItems: ["menu.next_file"],
     shortcut: "navigate-forward",
   }),
@@ -320,7 +280,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "F12" },
-    palette: false,
     menuItems: ["menu.follow_link"],
     shortcut: "followLink",
   }),
@@ -332,7 +291,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "F8" },
-    palette: false,
     menuItems: ["menu.next_problem"],
     shortcut: "nextProblem",
   }),
@@ -343,7 +301,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Shift-F8" },
-    palette: false,
     menuItems: ["menu.previous_problem"],
     shortcut: "previousProblem",
   }),
@@ -354,7 +311,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Ctrl-Shift-[", mac: "Cmd-Alt-[" },
-    palette: false,
   }),
   registerCommand({
     id: "folding-unfold-at-cursor",
@@ -363,7 +319,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Ctrl-Shift-]", mac: "Cmd-Alt-]" },
-    palette: false,
   }),
   registerCommand({
     id: "folding-fold-all",
@@ -372,7 +327,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Ctrl-Alt-[" },
-    palette: false,
   }),
   registerCommand({
     id: "folding-unfold-all",
@@ -381,7 +335,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Ctrl-Alt-]" },
-    palette: false,
   }),
   registerCommand({
     id: "table-align",
@@ -390,7 +343,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Shift-a" },
-    palette: false,
   }),
   registerCommand({
     id: "table-align-col-left",
@@ -399,7 +351,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "table-align-col-center",
@@ -408,7 +359,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "table-align-col-right",
@@ -417,7 +367,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "table-swap-prev-row",
@@ -426,7 +375,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Alt-ArrowUp" },
-    palette: false,
   }),
   registerCommand({
     id: "table-swap-next-row",
@@ -435,7 +383,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Alt-ArrowDown" },
-    palette: false,
   }),
   registerCommand({
     id: "table-swap-prev-col",
@@ -444,7 +391,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Alt-ArrowLeft" },
-    palette: false,
   }),
   registerCommand({
     id: "table-swap-next-col",
@@ -453,7 +399,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Alt-ArrowRight" },
-    palette: false,
   }),
   registerCommand({
     id: "table-add-row-before",
@@ -462,7 +407,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Alt-Shift-ArrowUp" },
-    palette: false,
   }),
   registerCommand({
     id: "table-add-row-after",
@@ -471,7 +415,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Alt-Shift-ArrowDown" },
-    palette: false,
   }),
   registerCommand({
     id: "table-add-col-before",
@@ -480,7 +423,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Alt-Shift-ArrowLeft" },
-    palette: false,
   }),
   registerCommand({
     id: "table-add-col-after",
@@ -489,7 +431,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Alt-Shift-ArrowRight" },
-    palette: false,
   }),
   registerCommand({
     id: "selection-undo",
@@ -498,7 +439,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-u" },
-    palette: false,
   }),
   registerCommand({
     id: "selection-redo",
@@ -507,7 +447,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Alt-u", mac: "Mod-Shift-u" },
-    palette: false,
   }),
   registerCommand({
     id: "selection-line",
@@ -516,7 +455,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Alt-l", mac: "Ctrl-l" },
-    palette: false,
   }),
   registerCommand({
     id: "selection-parent-syntax",
@@ -527,7 +465,6 @@ const registrations = [
     // Mod-i is Italic. Sublime Text expands the selection to the scope with
     // Mod-Shift-Space.
     defaultKeybinding: { key: "Mod-Shift-Space" },
-    palette: false,
   }),
   registerCommand({
     id: "selection-indent",
@@ -536,7 +473,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Alt-\\" },
-    palette: false,
   }),
   registerCommand({
     id: "edit-toggle-comment",
@@ -545,7 +481,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-/" },
-    palette: false,
   }),
   registerCommand({
     id: "edit-toggle-block-comment",
@@ -555,7 +490,6 @@ const registrations = [
     when: "editorFocus",
     // Mod-C is Mod-Shift-c, Insert comment. Shift-Alt-a is CodeMirror's key.
     defaultKeybinding: { key: "Shift-Alt-a" },
-    palette: false,
   }),
   registerCommand({
     id: "edit-copy-as-html",
@@ -564,7 +498,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Alt-c" },
-    palette: false,
     menuItems: ["menu.copy_html"],
     shortcut: "copy-as-html",
   }),
@@ -575,7 +508,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Mod-Shift-v" },
-    palette: false,
     menuItems: ["menu.paste_plain"],
     shortcut: "paste-as-plain",
   }),
@@ -586,7 +518,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-strip-duplicate-spaces",
@@ -595,7 +526,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-sentence-case",
@@ -604,7 +534,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-italics-to-quotes",
@@ -613,7 +542,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-quotes-to-italics",
@@ -622,7 +550,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-remove-line-breaks",
@@ -631,7 +558,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-straighten-quotes",
@@ -640,7 +566,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-quotes-to-magic",
@@ -649,7 +574,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-ensure-double-quotes",
@@ -658,7 +582,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-double-quotes-to-single",
@@ -667,7 +590,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-single-quotes-to-double",
@@ -676,7 +598,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-title-case",
@@ -685,7 +606,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-emdash-add-spaces",
@@ -694,7 +614,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "tr-emdash-remove-spaces",
@@ -703,7 +622,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: {},
-    palette: false,
   }),
   registerCommand({
     id: "misc-toggle-tab-focus",
@@ -712,7 +630,6 @@ const registrations = [
     scope: "editor",
     when: "editorFocus",
     defaultKeybinding: { key: "Ctrl-m", mac: "Shift-Alt-m" },
-    palette: false,
   }),
   registerCommand({
     id: "previous-tab",
@@ -721,7 +638,6 @@ const registrations = [
     scope: "window",
     when: "window",
     defaultKeybinding: { key: "Ctrl-Shift-Tab" },
-    palette: false,
     menuItems: ["menu.tab_previous"],
     shortcut: "previous-tab",
   }),
@@ -732,7 +648,6 @@ const registrations = [
     scope: "window",
     when: "window",
     defaultKeybinding: { key: "Ctrl-Tab" },
-    palette: false,
     menuItems: ["menu.tab_next"],
     shortcut: "next-tab",
   }),
@@ -744,7 +659,6 @@ const registrations = [
     when: "window",
     // Mod-Shift-p is Go to file.
     defaultKeybinding: { key: "Mod-Alt-p" },
-    palette: false,
     menuItems: ["menu.filter_files"],
     shortcut: "filter-files",
   }),
@@ -771,7 +685,6 @@ function windowCommands() {
       scope: "window",
       when: "window",
       defaultKeybinding,
-      palette: false,
       menuItems,
       shortcut,
     });
@@ -788,7 +701,6 @@ function windowCommands() {
       scope: "window",
       when: "window",
       defaultKeybinding,
-      palette: false,
       menuItems,
       fixed: true,
     });
@@ -1007,6 +919,10 @@ export const commandRegistry = {
   all(): readonly RegisteredCommand[] {
     return registrations;
   },
+  /** The commands that act on the text of a document. */
+  editor(): Array<Extract<RegisteredCommand, { scope: "editor" }>> {
+    return registrations.filter((command) => command.scope === "editor");
+  },
   /** The commands that the author can bind: each but the keys of the platform. */
   bindable(): readonly RegisteredCommand[] {
     return registrations.filter((command) => !("fixed" in command));
@@ -1016,8 +932,8 @@ export const commandRegistry = {
   },
 };
 
-export function isCommandId(value: string): value is CommandId {
-  return commandsById.has(value);
+export function isEditorCommandId(value: string): value is EditorCommandId {
+  return commandsById.get(value)?.scope === "editor";
 }
 
 export interface ShortcutConfig {
@@ -1091,29 +1007,4 @@ export function commandAccelerator(id: CommandId, shortcuts: ShortcutConfig): st
  */
 export function platformAccelerator(id: PlatformCommandId): string | undefined {
   return commandAccelerator(id, { editor: {}, ui: {} });
-}
-
-export function registeredEditorKeybindings(
-  shortcuts: ReadonlyArray<{ name: EditorCommandId; shortcut: string }>,
-): KeyBinding[] {
-  const editor: Record<string, string> = {};
-  for (const shortcut of shortcuts) {
-    editor[shortcut.name] = shortcut.shortcut;
-  }
-  const config: ShortcutConfig = { editor, ui: {} };
-  return registrations.flatMap((command): KeyBinding[] => {
-    if (command.scope !== "editor" || command.run === undefined) {
-      return [];
-    }
-    const key = getConfiguredShortcut(command.id, config);
-    return key === undefined ? [] : [{ key, run: command.run }];
-  });
-}
-
-export function runRegisteredEditorCommand(id: CommandId, view: EditorView): boolean {
-  const command = commandsById.get(id);
-  if (command === undefined || command.scope !== "editor" || command.run === undefined) {
-    throw new Error(`Command "${id}" has no registered editor handler.`);
-  }
-  return command.run(view);
 }

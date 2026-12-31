@@ -17,17 +17,25 @@
  * END HEADER
  */
 
+import { getConfigTemplate } from "@providers/config/get-config-template";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
+import {
+  commandForMenuItem,
+  commandRegistry,
+  createShortcutConfig,
+} from "source/common/commands/command-registry";
 import { serializedMenuSchema } from "source/types/common/serialized-menu";
 import {
   allMenuLeafRows,
   fileRow,
   menuGroupRows,
   pathFromRoot,
+  preferenceRow,
   rankRows,
   recentFileRows,
+  registeredCommandsOutsideMenu,
   resolveGroup,
   rowKey,
 } from "source/win-main/launcher/launcher-rows";
@@ -38,6 +46,7 @@ import {
   popLevel,
   setQuery,
 } from "source/win-main/launcher/launcher-state";
+import { buildPreferenceIndex } from "source/win-preferences/schema";
 
 const FIXTURE = path.join("test", "fixtures", "serialized-menu.linux.json");
 
@@ -198,6 +207,30 @@ describe("command launcher: rows", function () {
       "the File breadcrumb participates in search",
     );
     assert.equal(rankRows(rows, "qzxv").length, 0, "a query nothing matches yields no rows");
+  });
+
+  it("runs the command whose name the author types, before any row that opens a setting (#301)", function () {
+    const leaves = allMenuLeafRows(loadMenu());
+    const rows = [
+      ...menuGroupRows(loadMenu(), []),
+      ...registeredCommandsOutsideMenu(commandRegistry.editor(), leaves, createShortcutConfig()),
+      ...leaves,
+      ...buildPreferenceIndex(getConfigTemplate("en-US")).map(preferenceRow),
+    ];
+    const missed = commandRegistry
+      .editor()
+      .map((command) => ({ command, first: rankRows(rows, command.label.toLowerCase())[0] }))
+      .filter(({ command, first }) => {
+        if (first?.kind === "registered-command") {
+          return first.id !== command.id;
+        }
+        return first?.kind !== "menu-leaf" || commandForMenuItem(first.id) !== command.id;
+      })
+      .map(
+        ({ command, first }) =>
+          `${command.label} → ${JSON.stringify([first?.kind, first && "label" in first && first.label])}`,
+      );
+    assert.deepEqual(missed, []);
   });
 });
 

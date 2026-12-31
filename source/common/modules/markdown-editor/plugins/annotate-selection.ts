@@ -26,10 +26,6 @@
  */
 
 import type { EditorView } from "@codemirror/view";
-import {
-  ANNOTATE_SELECTION_EVENT,
-  runRegisteredEditorCommand,
-} from "@common/commands/command-registry";
 import { trans } from "@common/i18n-renderer";
 import { type AnyMenuItem } from "@common/modules/window-register/application-menu-helper";
 
@@ -38,7 +34,23 @@ import { type AnyMenuItem } from "@common/modules/window-register/application-me
  * as opposed to the menu item's translated label, which a locale change
  * could alter without touching the command's actual identity.
  */
-export { ANNOTATE_SELECTION_EVENT };
+export const ANNOTATE_SELECTION_EVENT = "zettlr-annotate-selection";
+
+/** Asks the pane of a view to annotate its selection; false without one. */
+export function annotateSelection(view: EditorView): boolean {
+  const selection = view.state.selection.main;
+  if (selection.empty) {
+    return false;
+  }
+  const ownerWindow = view.dom.ownerDocument.defaultView ?? window;
+  view.dom.dispatchEvent(
+    new ownerWindow.CustomEvent(ANNOTATE_SELECTION_EVENT, {
+      bubbles: true,
+      detail: { from: selection.from, to: selection.to },
+    }),
+  );
+  return true;
+}
 
 /**
  * Resolves the "Annotate for AI…" menu item at the view's CURRENT
@@ -56,7 +68,7 @@ export function resolveAnnotateSelectionMenuItem(view: EditorView): AnyMenuItem 
     label: trans("Annotate for AI…"),
     type: "normal",
     action() {
-      runRegisteredEditorCommand("annotate-selection", view);
+      annotateSelection(view);
     },
   };
 }

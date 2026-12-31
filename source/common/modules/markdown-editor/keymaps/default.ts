@@ -16,7 +16,6 @@
  */
 
 import {
-  acceptCompletion,
   clearSnippet,
   closeCompletion,
   deleteBracketPair,
@@ -53,13 +52,11 @@ import {
   deleteToLineEnd,
   indentLess,
   indentMore,
-  indentSelection,
   insertBlankLine,
   insertNewlineAndIndent,
   moveLineDown,
   moveLineUp,
   redo,
-  redoSelection,
   selectAll,
   selectCharLeft,
   selectCharRight,
@@ -67,7 +64,6 @@ import {
   selectDocStart,
   selectGroupLeft,
   selectGroupRight,
-  selectLine,
   selectLineBoundaryBackward,
   selectLineBoundaryForward,
   selectLineBoundaryLeft,
@@ -76,33 +72,19 @@ import {
   selectLineEnd,
   selectLineStart,
   selectLineUp,
-  selectParentSyntax,
   selectSyntaxLeft,
   selectSyntaxRight,
   simplifySelection,
   splitLine,
-  toggleBlockComment,
-  toggleComment,
-  toggleTabFocusMode,
   transposeChars,
   undo,
-  undoSelection,
 } from "@codemirror/commands";
 import { deleteMarkupBackward, insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
-import {
-  closeSearchPanel,
-  findNext,
-  findPrevious,
-  gotoLine,
-  openSearchPanel,
-  selectNextOccurrence,
-  selectSelectionMatches,
-} from "@codemirror/search";
+import { closeSearchPanel } from "@codemirror/search";
 import { type Command, type KeyBinding } from "@codemirror/view";
-import { foldAll, foldCode, unfoldAll, unfoldCode } from "@dzack/pandoc-editor/language";
+import type { EditorCommandId } from "@common/commands/command-registry";
 import {
   acceptFocusedCompletion,
-  askForCompletions,
   isInTable,
   moveInCompletions,
 } from "../autocomplete/completion-focus";
@@ -112,7 +94,7 @@ import {
   handleBackspace,
   handleQuote,
 } from "../commands/autocorrect";
-import { addNewFootnote, selectFootnoteBeforeDelete } from "../commands/footnotes";
+import { selectFootnoteBeforeDelete } from "../commands/footnotes";
 import { moveToPassedLine } from "../commands/line-moves";
 import {
   customMoveLineDown,
@@ -120,59 +102,20 @@ import {
   maybeIndentList,
   maybeUnindentList,
 } from "../commands/lists";
-import {
-  applyBold,
-  applyComment,
-  applyHighlight,
-  applyItalic,
-  applyTaskList,
-  insertImage,
-  insertLink,
-  insertTabOrSpace,
-} from "../commands/markdown";
+import { insertTabOrSpace } from "../commands/markdown";
 import { cursorPageDown, cursorPageUp, selectPageDown, selectPageUp } from "../commands/page-moves";
-import { addSpacesAroundEmdashes } from "../commands/transforms/add-spaces-around-emdashes";
-import { curlQuotes } from "../commands/transforms/curl-quotes";
-import { doubleQuotesToSingle } from "../commands/transforms/double-quotes-to-single-quotes";
-import { italicsToQuotes } from "../commands/transforms/italics-to-quotes";
-import { quotesToItalics } from "../commands/transforms/quotes-to-italics";
-import { removeLineBreaks } from "../commands/transforms/remove-line-breaks";
-import { removeSpacesAroundEmdashes } from "../commands/transforms/remove-spaces-around-emdashes";
-import { singleQuotesToDouble } from "../commands/transforms/single-quotes-to-double-quotes";
-import { straightenQuotes } from "../commands/transforms/straighten-quotes";
-import { stripDuplicateSpaces } from "../commands/transforms/strip-duplicate-spaces";
-import { toDoubleQuotes } from "../commands/transforms/to-double-quotes";
-import { toSentenceCase } from "../commands/transforms/to-sentence-case";
-import { toTitleCase } from "../commands/transforms/to-title-case";
-import { zapGremlins } from "../commands/transforms/zap-gremlins";
-import { nextProblem, previousProblem } from "../diagnostics/problems-panel";
-import { followLinkAtCursor } from "../plugins/click-listeners";
-import { requestFormatDocument } from "../plugins/format-document-effect";
+import { editorCommand } from "../commands/registered-commands";
+
 import { deleteInsertedDelimiter, openLineInDelimiter } from "../plugins/inserted-brackets";
 import { expandQuickTexOnSpace } from "../quicktex";
-import { openReplacePanel } from "../search-panel";
+
 import { moveCaretAcrossRows } from "../table-editor/commands/caret";
-import {
-  addColAfter,
-  addColBefore,
-  moveNextCell,
-  movePrevCell,
-  swapNextCol,
-  swapPrevCol,
-} from "../table-editor/commands/columns";
-import {
-  addRowAfter,
-  addRowBefore,
-  moveNextRow,
-  movePrevRow,
-  swapNextRow,
-  swapPrevRow,
-} from "../table-editor/commands/rows";
-import { alignTables, setAlignment } from "../table-editor/commands/tables";
+import { moveNextCell, movePrevCell } from "../table-editor/commands/columns";
+import { moveNextRow, movePrevRow } from "../table-editor/commands/rows";
+
 import { configField, type EditorConfiguration } from "../util/configuration";
-import { copyAsHTML, pasteAsPlain } from "../util/copy-paste-cut";
-import { navigateHistoryBack, navigateHistoryForward } from "../util/reference-navigation";
-import { type CustomEditorShortcut, type EditorShortcutName, getCustomShortcut } from "./shortcuts";
+
+import { type CustomEditorShortcut, getCustomShortcut } from "./shortcuts";
 
 export const caretToRowAbove = moveCaretAcrossRows(false);
 export const caretToRowBelow = moveCaretAcrossRows(true);
@@ -180,11 +123,6 @@ export const caretToLineAbove = moveToPassedLine(false, false);
 export const caretToLineBelow = moveToPassedLine(true, false);
 export const selectToLineAbove = moveToPassedLine(false, true);
 export const selectToLineBelow = moveToPassedLine(true, true);
-
-export const pasteAsPlainText: Command = (view) => {
-  pasteAsPlain(view);
-  return true;
-};
 
 /**
  * Returns the main editor keybindings, taking into account any custom editor
@@ -197,10 +135,15 @@ export function mainEditorKeybindings(
   customShortcutMap: CustomEditorShortcut[],
   config: Pick<EditorConfiguration, "autocompleteWithEnter" | "autocompleteWithTab">,
 ): KeyBinding[] {
-  // Utility function to make retrieval much easier
-  const sc = (name: EditorShortcutName) => {
-    return getCustomShortcut(name, customShortcutMap);
-  };
+  /** The key that the author gave a registered command, and its handler. */
+  const bind = (
+    id: EditorCommandId,
+    options: Omit<KeyBinding, "key" | "run"> = {},
+  ): KeyBinding => ({
+    key: getCustomShortcut(id, customShortcutMap),
+    run: editorCommand(id),
+    ...options,
+  });
 
   // Read autocomplete preferences when the key actually runs. This means the
   // keymap does not need to be rebuilt merely because a checkbox changed.
@@ -215,10 +158,9 @@ export function mainEditorKeybindings(
       view.state.field(configField, false)?.autocompleteWithEnter ?? config.autocompleteWithEnter,
     );
 
-  const alignLeft = setAlignment("left");
-  const alignCenter = setAlignment("center");
-  const alignRight = setAlignment("right");
   return [
+    bind("annotate-selection"),
+
     // NOTE: This keymap is SORTED by two factors:
     // 1. The key name
     // 2. Specificity/context.
@@ -278,10 +220,10 @@ export function mainEditorKeybindings(
     { key: "ArrowUp", run: caretToRowAbove },
     { key: "ArrowUp", run: caretToLineAbove },
     { key: "ArrowUp", run: cursorLineUp, preventDefault: true },
-    { key: sc("table-swap-prev-row"), run: swapPrevRow },
+    bind("table-swap-prev-row"),
     { key: "Alt-ArrowUp", run: customMoveLineUp },
     { key: "Alt-ArrowUp", run: moveLineUp },
-    { key: sc("table-add-row-before"), run: addRowBefore },
+    bind("table-add-row-before"),
     { key: "Alt-Shift-ArrowUp", run: copyLineUp },
     { key: "Shift-ArrowUp", run: selectToLineAbove },
     { key: "Shift-ArrowUp", run: selectLineUp, preventDefault: true },
@@ -293,18 +235,18 @@ export function mainEditorKeybindings(
 
     // Arrow Right
     { key: "ArrowRight", run: cursorCharRight, preventDefault: true },
-    { key: sc("table-swap-next-col"), run: swapNextCol },
+    bind("table-swap-next-col"),
     // Per-pane session-history Forward takes the Alt-Arrow (Ctrl-Arrow on
     // macOS) default, so cursorSyntaxRight moves down to Mod-Alt-Arrow. The
     // command returns false in views without editor metadata (window/leaf
     // IDs), so non-main editors fall through to the next binding.
-    { key: sc("nav-history-forward"), run: navigateHistoryForward, preventDefault: true },
+    bind("nav-history-forward", { preventDefault: true }),
     // A caret on no link leaves the key to the next binding.
-    { key: sc("nav-follow-link"), run: followLinkAtCursor },
-    { key: sc("nav-next-problem"), run: nextProblem, scope: "editor problems-panel" },
-    { key: sc("nav-previous-problem"), run: previousProblem, scope: "editor problems-panel" },
+    bind("nav-follow-link"),
+    bind("nav-next-problem", { scope: "editor problems-panel" }),
+    bind("nav-previous-problem", { scope: "editor problems-panel" }),
     { key: "Mod-Alt-ArrowRight", run: cursorSyntaxRight },
-    { key: sc("table-add-col-after"), run: addColAfter },
+    bind("table-add-col-after"),
     { key: "Alt-Shift-ArrowRight", mac: "Ctrl-Shift-ArrowRight", run: selectSyntaxRight },
     { key: "Shift-ArrowRight", run: selectCharRight, preventDefault: true },
     { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: cursorGroupRight, preventDefault: true },
@@ -323,12 +265,12 @@ export function mainEditorKeybindings(
     { key: "ArrowDown", run: caretToRowBelow },
     { key: "ArrowDown", run: caretToLineBelow },
     { key: "ArrowDown", run: cursorLineDown, preventDefault: true },
-    { key: sc("table-swap-next-row"), run: swapNextRow },
+    bind("table-swap-next-row"),
     { key: "Alt-ArrowDown", run: customMoveLineDown },
     { key: "Alt-ArrowDown", run: moveLineDown },
     { key: "Shift-ArrowDown", run: selectToLineBelow },
     { key: "Shift-ArrowDown", run: selectLineDown, preventDefault: true },
-    { key: sc("table-add-row-after"), run: addRowAfter },
+    bind("table-add-row-after"),
     { key: "Alt-Shift-ArrowDown", run: copyLineDown },
     // Mac-only
     { mac: "Cmd-ArrowDown", run: cursorDocEnd },
@@ -338,12 +280,12 @@ export function mainEditorKeybindings(
 
     // Arrow Left
     { key: "ArrowLeft", run: cursorCharLeft, preventDefault: true },
-    { key: sc("table-swap-prev-col"), run: swapPrevCol },
+    bind("table-swap-prev-col"),
     // See the Forward binding above: cursorSyntaxLeft moves to Mod-Alt-Arrow.
-    { key: sc("nav-history-back"), run: navigateHistoryBack, preventDefault: true },
+    bind("nav-history-back", { preventDefault: true }),
     { key: "Mod-Alt-ArrowLeft", run: cursorSyntaxLeft },
     { key: "Shift-ArrowLeft", run: selectCharLeft, preventDefault: true },
-    { key: sc("table-add-col-before"), run: addColBefore },
+    bind("table-add-col-before"),
     { key: "Alt-Shift-ArrowLeft", mac: "Ctrl-Shift-ArrowLeft", run: selectSyntaxLeft },
     { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: cursorGroupLeft, preventDefault: true },
     {
@@ -381,109 +323,81 @@ export function mainEditorKeybindings(
     // Some keybindings that should work even in case of conflicts
     { key: "Space", run: expandQuickTexOnSpace },
     { key: "Space", run: handleAutocorrectSpace },
-    { key: sc("edit-paste-as-plain"), run: pasteAsPlainText },
-    {
-      key: sc("edit-copy-as-html"),
-      run: (view) => {
-        copyAsHTML(view);
-        return true;
-      },
-    },
+    bind("edit-paste-as-plain"),
+    bind("edit-copy-as-html"),
     { key: '"', run: handleQuote('"') },
     { key: "'", run: handleQuote("'") },
 
     { key: "Mod-a", run: selectAll },
 
     // Transformations keymap
-    { key: sc("tr-zap-gremlins"), run: zapGremlins },
-    { key: sc("tr-strip-duplicate-spaces"), run: stripDuplicateSpaces },
-    { key: sc("tr-italics-to-quotes"), run: italicsToQuotes },
-    {
-      key: sc("tr-quotes-to-italics"),
-      run: (view) => quotesToItalics(view.state.field(configField).italicFormatting)(view),
-    },
-    { key: sc("tr-remove-line-breaks"), run: removeLineBreaks },
-    { key: sc("tr-straighten-quotes"), run: straightenQuotes },
-    { key: sc("tr-quotes-to-magic"), run: curlQuotes },
-    { key: sc("tr-ensure-double-quotes"), run: toDoubleQuotes },
-    { key: sc("tr-double-quotes-to-single"), run: doubleQuotesToSingle },
-    { key: sc("tr-single-quotes-to-double"), run: singleQuotesToDouble },
-    { key: sc("tr-emdash-add-spaces"), run: addSpacesAroundEmdashes },
-    { key: sc("tr-emdash-remove-spaces"), run: removeSpacesAroundEmdashes },
-    // Resolve the locale when the command runs, not when the keymap is built:
-    // subview keymaps are constructed outside the renderer, where window.config
-    // does not exist, and Intl.Segmenter rejects the resulting locale.
-    {
-      key: sc("tr-sentence-case"),
-      run: (view) => toSentenceCase(String(window.config.get("appLang")))(view),
-    },
-    {
-      key: sc("tr-title-case"),
-      run: (view) => toTitleCase(String(window.config.get("appLang")))(view),
-    },
+    bind("tr-zap-gremlins"),
+    bind("tr-strip-duplicate-spaces"),
+    bind("tr-italics-to-quotes"),
+    bind("tr-quotes-to-italics"),
+    bind("tr-remove-line-breaks"),
+    bind("tr-straighten-quotes"),
+    bind("tr-quotes-to-magic"),
+    bind("tr-ensure-double-quotes"),
+    bind("tr-double-quotes-to-single"),
+    bind("tr-single-quotes-to-double"),
+    bind("tr-emdash-add-spaces"),
+    bind("tr-emdash-remove-spaces"),
+    bind("tr-sentence-case"),
+    bind("tr-title-case"),
 
-    { key: sc("autocomplete-invoke"), run: askForCompletions },
-    { key: sc("autocomplete-accept"), run: acceptCompletion },
+    bind("autocomplete-invoke"),
+    bind("autocomplete-accept"),
 
-    { key: sc("md-bold"), run: applyBold },
-    { key: sc("md-italic"), run: applyItalic },
-    { key: sc("md-task-list"), run: applyTaskList },
-    { key: sc("md-insert-link"), run: insertLink },
-    { key: sc("md-highlight"), run: applyHighlight },
-    { key: sc("md-insert-image"), run: insertImage },
-    { key: sc("md-comment"), run: applyComment },
-    { key: sc("md-insert-footnote"), run: addNewFootnote },
+    bind("md-bold"),
+    bind("md-italic"),
+    bind("md-task-list"),
+    bind("md-insert-link"),
+    bind("md-highlight"),
+    bind("md-insert-image"),
+    bind("md-comment"),
+    bind("md-insert-footnote"),
     // Format the whole document with flowmark (issue #26). Dispatches a pure
     // effect; the renderer runs the actual IPC format (electron stays out of
     // the editor core so browser test bundles resolve).
-    { key: sc("md-format-document"), run: requestFormatDocument },
+    bind("md-format-document"),
 
     // historyKeymap, but with our own keyboard shortcuts
     { key: "Mod-z", run: undo, preventDefault: true },
     { key: "Mod-Shift-z", run: redo, preventDefault: true },
-    { key: sc("selection-undo"), run: undoSelection, preventDefault: true },
-    { key: sc("selection-redo"), run: redoSelection, preventDefault: true },
+    bind("selection-undo", { preventDefault: true }),
+    bind("selection-redo", { preventDefault: true }),
 
     // searchKeymap
-    { key: sc("search-find"), run: openSearchPanel, scope: "editor search-panel" },
-    { key: sc("search-replace"), run: openReplacePanel, scope: "editor search-panel" },
-    {
-      key: sc("search-find-next"),
-      run: findNext,
-      scope: "editor search-panel",
-      preventDefault: true,
-    },
-    {
-      key: sc("search-find-previous"),
-      run: findPrevious,
-      scope: "editor search-panel",
-      preventDefault: true,
-    },
-    { key: sc("search-select-matches"), run: selectSelectionMatches },
-    { key: sc("search-go-to-line"), run: gotoLine },
-    { key: sc("search-select-next"), run: selectNextOccurrence, preventDefault: true },
+    bind("search-find", { scope: "editor search-panel" }),
+    bind("search-replace", { scope: "editor search-panel" }),
+    bind("search-find-next", { scope: "editor search-panel", preventDefault: true }),
+    bind("search-find-previous", { scope: "editor search-panel", preventDefault: true }),
+    bind("search-select-matches"),
+    bind("search-go-to-line"),
+    bind("search-select-next", { preventDefault: true }),
 
     // foldKeymap
-    { key: sc("folding-fold-at-cursor"), run: foldCode },
-    { key: sc("folding-unfold-at-cursor"), run: unfoldCode },
-    { key: sc("folding-fold-all"), run: foldAll },
-    { key: sc("folding-unfold-all"), run: unfoldAll },
+    bind("folding-fold-at-cursor"),
+    bind("folding-unfold-at-cursor"),
+    bind("folding-fold-all"),
+    bind("folding-unfold-all"),
 
-    { key: sc("selection-line"), run: selectLine },
-    { key: sc("selection-parent-syntax"), run: selectParentSyntax, preventDefault: true },
+    bind("selection-line"),
+    bind("selection-parent-syntax", { preventDefault: true }),
 
     { key: "Mod-[", run: indentLess },
     { key: "Mod-]", run: indentMore },
-    { key: sc("selection-indent"), run: indentSelection },
+    bind("selection-indent"),
 
     { key: "Shift-Mod-k", run: deleteLine },
 
     { key: "Shift-Mod-\\", run: cursorMatchingBracket },
 
-    { key: sc("edit-toggle-comment"), run: toggleComment },
-    { key: sc("edit-toggle-block-comment"), run: toggleBlockComment },
+    bind("edit-toggle-comment"),
+    bind("edit-toggle-block-comment"),
 
-    { key: sc("misc-toggle-tab-focus"), run: toggleTabFocusMode },
+    bind("misc-toggle-tab-focus"),
 
     // Modified emacs style keymap as taken from CodeMirror
     { mac: "Ctrl-b", run: cursorCharLeft, shift: selectCharLeft, preventDefault: true },
@@ -512,9 +426,9 @@ export function mainEditorKeybindings(
     // Table Editor Keys. These need to be the last, since they override some
     // commands and need to only run if nothing equivalently mapped can be run
     // within the corresponding cells.
-    { key: sc("table-align-col-left"), run: alignLeft, preventDefault: true },
-    { key: sc("table-align-col-center"), run: alignCenter, preventDefault: true },
-    { key: sc("table-align-col-right"), run: alignRight, preventDefault: true },
-    { key: sc("table-align"), run: (v) => alignTables(v, v.state.selection.main.head) },
+    bind("table-align-col-left", { preventDefault: true }),
+    bind("table-align-col-center", { preventDefault: true }),
+    bind("table-align-col-right", { preventDefault: true }),
+    bind("table-align"),
   ];
 }

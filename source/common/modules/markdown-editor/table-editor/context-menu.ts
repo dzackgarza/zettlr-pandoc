@@ -4,7 +4,7 @@ import { trans } from "@common/i18n-renderer";
 import showPopupMenu, { type AnyMenuItem } from "../../window-register/application-menu-helper";
 import {
   editorCommandItem,
-  editorMenuAccelerator,
+  registeredCommandItem,
   roleItem,
   viewItem,
 } from "../context-menu/menu-accelerator";
@@ -35,7 +35,8 @@ export function displayTableContextMenu(
   mainView: EditorView,
   subviewOrView: EditorView,
 ): void {
-  const sc = (name: EditorShortcutName) => editorMenuAccelerator(mainView, name);
+  const item = (label: string, id: EditorShortcutName) =>
+    registeredCommandItem(mainView, label, id);
   const items = editorCommandMenuItems(trans);
   const edit = editMenuItems(trans);
 
@@ -62,39 +63,11 @@ export function displayTableContextMenu(
       label: trans("Row"),
       enabled: true,
       submenu: [
-        {
-          type: "normal",
-          label: trans("Insert new row above"),
-          accelerator: sc("table-add-row-before"),
-          action() {
-            addRowBefore(mainView);
-          },
-        },
-        {
-          type: "normal",
-          label: trans("Insert new row below"),
-          accelerator: sc("table-add-row-after"),
-          action() {
-            addRowAfter(mainView);
-          },
-        },
+        item(trans("Insert new row above"), "table-add-row-before"),
+        item(trans("Insert new row below"), "table-add-row-after"),
         { type: "separator" },
-        {
-          type: "normal",
-          label: trans("Move row up"),
-          accelerator: sc("table-swap-prev-row"),
-          action() {
-            swapPrevRow(mainView);
-          },
-        },
-        {
-          type: "normal",
-          label: trans("Move row down"),
-          accelerator: sc("table-swap-next-row"),
-          action() {
-            swapNextRow(mainView);
-          },
-        },
+        item(trans("Move row up"), "table-swap-prev-row"),
+        item(trans("Move row down"), "table-swap-next-row"),
         { type: "separator" },
         {
           type: "normal",
@@ -116,64 +89,15 @@ export function displayTableContextMenu(
       type: "submenu",
       label: trans("Column"),
       submenu: [
-        {
-          type: "normal",
-          label: trans("Insert new column left"),
-          accelerator: sc("table-add-col-before"),
-          action() {
-            addColBefore(mainView);
-          },
-        },
-        {
-          type: "normal",
-          label: trans("Insert new column right"),
-          accelerator: sc("table-add-col-after"),
-          action() {
-            addColAfter(mainView);
-          },
-        },
+        item(trans("Insert new column left"), "table-add-col-before"),
+        item(trans("Insert new column right"), "table-add-col-after"),
         { type: "separator" },
-        {
-          type: "normal",
-          label: trans("Move column left"),
-          accelerator: sc("table-swap-prev-col"),
-          action() {
-            swapPrevCol(mainView);
-          },
-        },
-        {
-          type: "normal",
-          label: trans("Move column right"),
-          accelerator: sc("table-swap-next-col"),
-          action() {
-            swapNextCol(mainView);
-          },
-        },
+        item(trans("Move column left"), "table-swap-prev-col"),
+        item(trans("Move column right"), "table-swap-next-col"),
         { type: "separator" },
-        {
-          type: "normal",
-          label: trans("Align column text left"),
-          accelerator: sc("table-align-col-left"),
-          action() {
-            setAlignment("left")(mainView);
-          },
-        },
-        {
-          type: "normal",
-          label: trans("Align column text center"),
-          accelerator: sc("table-align-col-center"),
-          action() {
-            setAlignment("center")(mainView);
-          },
-        },
-        {
-          type: "normal",
-          label: trans("Align column text right"),
-          accelerator: sc("table-align-col-right"),
-          action() {
-            setAlignment("right")(mainView);
-          },
-        },
+        item(trans("Align column text left"), "table-align-col-left"),
+        item(trans("Align column text center"), "table-align-col-center"),
+        item(trans("Align column text right"), "table-align-col-right"),
         { type: "separator" },
         // {
         //   type: 'normal',

@@ -31,137 +31,39 @@ import { toTitleCase } from "../commands/transforms/to-title-case";
 import { zapGremlins } from "../commands/transforms/zap-gremlins";
 import { type EditorShortcutName } from "../keymaps/shortcuts";
 import { configField } from "../util/configuration";
-import { editorMenuAccelerator } from "./menu-accelerator";
+import { registeredCommandItem } from "./menu-accelerator";
 
 export function getTransformSubmenu(view: EditorView): SubmenuItem {
-  const sc = (name: EditorShortcutName) => editorMenuAccelerator(view, name);
+  const item = (label: string, id: EditorShortcutName) => registeredCommandItem(view, label, id);
 
   return {
     label: trans("Transform"),
     id: "submenuTransform",
     type: "submenu",
     submenu: [
-      {
-        label: trans("Zap gremlins"),
-        accelerator: sc("tr-zap-gremlins"),
-        type: "normal",
-        action() {
-          zapGremlins(view);
-        },
-      },
-      {
-        label: trans("Strip duplicate spaces"),
-        accelerator: sc("tr-strip-duplicate-spaces"),
-        type: "normal",
-        action() {
-          stripDuplicateSpaces(view);
-        },
-      },
-      {
-        label: trans("Italics to quotes"),
-        accelerator: sc("tr-italics-to-quotes"),
-        type: "normal",
-        action() {
-          italicsToQuotes(view);
-        },
-      },
-      {
-        label: trans("Quotes to italics"),
-        accelerator: sc("tr-quotes-to-italics"),
-        type: "normal",
-        action() {
-          quotesToItalics(view.state.field(configField).italicFormatting)(view);
-        },
-      },
-      {
-        label: trans("Remove excess line breaks"),
-        accelerator: sc("tr-remove-line-breaks"),
-        type: "normal",
-        action() {
-          removeLineBreaks(view);
-        },
-      },
+      item(trans("Zap gremlins"), "tr-zap-gremlins"),
+      item(trans("Strip duplicate spaces"), "tr-strip-duplicate-spaces"),
+      item(trans("Italics to quotes"), "tr-italics-to-quotes"),
+      item(trans("Quotes to italics"), "tr-quotes-to-italics"),
+      item(trans("Remove excess line breaks"), "tr-remove-line-breaks"),
       {
         type: "separator",
       },
-      {
-        label: trans("Straighten quotes"),
-        accelerator: sc("tr-straighten-quotes"),
-        type: "normal",
-        action() {
-          straightenQuotes(view);
-        },
-      },
-      {
-        label: trans("Convert quotes to Magic Quotes"),
-        accelerator: sc("tr-quotes-to-magic"),
-        type: "normal",
-        action() {
-          curlQuotes(view);
-        },
-      },
-      {
-        label: trans("Ensure double quotes"),
-        accelerator: sc("tr-ensure-double-quotes"),
-        type: "normal",
-        action() {
-          toDoubleQuotes(view);
-        },
-      },
-      {
-        label: trans("Double quotes to single"),
-        accelerator: sc("tr-double-quotes-to-single"),
-        type: "normal",
-        action() {
-          doubleQuotesToSingle(view);
-        },
-      },
-      {
-        label: trans("Single quotes to double"),
-        accelerator: sc("tr-single-quotes-to-double"),
-        type: "normal",
-        action() {
-          singleQuotesToDouble(view);
-        },
-      },
+      item(trans("Straighten quotes"), "tr-straighten-quotes"),
+      item(trans("Convert quotes to Magic Quotes"), "tr-quotes-to-magic"),
+      item(trans("Ensure double quotes"), "tr-ensure-double-quotes"),
+      item(trans("Double quotes to single"), "tr-double-quotes-to-single"),
+      item(trans("Single quotes to double"), "tr-single-quotes-to-double"),
       {
         type: "separator",
       },
-      {
-        label: trans("Emdash — Add spaces around"),
-        accelerator: sc("tr-emdash-add-spaces"),
-        type: "normal",
-        action() {
-          addSpacesAroundEmdashes(view);
-        },
-      },
-      {
-        label: trans("Emdash — Remove spaces around"),
-        accelerator: sc("tr-emdash-remove-spaces"),
-        type: "normal",
-        action() {
-          removeSpacesAroundEmdashes(view);
-        },
-      },
+      item(trans("Emdash — Add spaces around"), "tr-emdash-add-spaces"),
+      item(trans("Emdash — Remove spaces around"), "tr-emdash-remove-spaces"),
       {
         type: "separator",
       },
-      {
-        label: trans("To sentence case"),
-        accelerator: sc("tr-sentence-case"),
-        type: "normal",
-        action() {
-          toSentenceCase(String(window.config.get("appLang")))(view);
-        },
-      },
-      {
-        label: trans("To title case"),
-        accelerator: sc("tr-title-case"),
-        type: "normal",
-        action() {
-          toTitleCase(String(window.config.get("appLang")))(view);
-        },
-      },
+      item(trans("To sentence case"), "tr-sentence-case"),
+      item(trans("To title case"), "tr-title-case"),
     ],
   };
 }

@@ -191,7 +191,7 @@
  */
 
 import { EditorView } from "@codemirror/view";
-import type { CommandId } from "@common/commands/command-registry";
+import type { EditorCommandId } from "@common/commands/command-registry";
 import { NEW_FILE_TYPES, type NewFileShortcutName } from "@common/commands/new-file-types";
 import { trans } from "@common/i18n-renderer";
 import { languageClient } from "@common/modules/language-client";
@@ -409,7 +409,7 @@ function toggleTasksPopover(): void {
 }
 
 /** Runs a named editor command in the last focused pane. */
-function runEditorCommand(name: EditorCommandName | CommandId): void {
+function runEditorCommand(name: EditorCommandName | EditorCommandId): void {
   editorCommands.value.data = name;
   editorCommands.value.executeCommand = !editorCommands.value.executeCommand;
 }

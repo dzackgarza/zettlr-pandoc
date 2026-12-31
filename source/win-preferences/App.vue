@@ -26,7 +26,7 @@
         </div>
       </template>
       <template #detail>
-        <KeyboardShortcutsEditor v-if="showKeyboardShortcutsEditor" />
+        <KeyboardShortcutsEditor v-if="showKeyboardShortcutsEditor" ref="shortcutsEditor" />
         <FormBuilder
           v-else-if="schema.fieldsets.length > 0"
           ref="form"
@@ -80,6 +80,7 @@ import { useConfigStore } from "source/pinia";
 import { computed, nextTick, onBeforeMount, onMounted, ref, toRaw, watch } from "vue";
 import KeyboardShortcutsEditor from "./KeyboardShortcutsEditor.vue";
 import { getPreferenceFieldsets, getPreferenceGroups } from "./schema";
+import { shortcutSearchOf } from "./schema/shortcuts";
 
 const ipcRenderer = window.ipc;
 const configStore = useConfigStore();
@@ -141,6 +142,7 @@ const schema = computed(() => {
 
 const selectedItem = computed(() => (query.value === "" ? currentGroup.value : -1));
 
+const shortcutsEditor = ref<InstanceType<typeof KeyboardShortcutsEditor> | null>(null);
 const showKeyboardShortcutsEditor = computed(
   () => query.value === "" && groups.value[currentGroup.value].id === PreferencesGroups.Shortcuts,
 );
@@ -317,6 +319,11 @@ async function revealPreferenceTarget(target: PreferenceNavigationTarget): Promi
   query.value = "";
   currentGroup.value = groupIndex;
   await nextTick();
+
+  if (shortcutsEditor.value !== null) {
+    await shortcutsEditor.value.search(shortcutSearchOf(target));
+    return;
+  }
 
   let destination: HTMLElement | undefined;
   if (target.model !== undefined) {

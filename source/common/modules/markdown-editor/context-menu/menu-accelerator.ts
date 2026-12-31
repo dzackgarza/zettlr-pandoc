@@ -35,6 +35,7 @@ import { clickMenuItem } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
 import { cmShortcutToElectron } from "source/common/util/shortcuts";
 import { runEditorCommand } from "../commands/editor-commands";
+import { runRegisteredEditorCommand } from "../commands/registered-commands";
 import { type EditorShortcutName, getCustomShortcut } from "../keymaps/shortcuts";
 import { insertEmptyTable } from "../table-editor/commands/tables";
 import { configField } from "../util/configuration";
@@ -45,6 +46,22 @@ export function editorMenuAccelerator(
   name: EditorShortcutName,
 ): string | undefined {
   return cmShortcutToElectron(getCustomShortcut(name, view.state.field(configField).shortcuts));
+}
+
+/** An item that runs a registered command of the editor on `view`, with its key. */
+export function registeredCommandItem(
+  view: EditorView,
+  label: string,
+  id: EditorShortcutName,
+): AnyMenuItem {
+  return {
+    label,
+    accelerator: editorMenuAccelerator(view, id),
+    type: "normal",
+    action() {
+      runRegisteredEditorCommand(id, view);
+    },
+  };
 }
 
 /** The accelerator of the command of an application-menu item. */

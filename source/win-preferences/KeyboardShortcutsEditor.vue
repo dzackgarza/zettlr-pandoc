@@ -13,6 +13,7 @@
       <label class="keybindings-search">
         <span class="sr-only">{{ searchLabel }}</span>
         <input
+          ref="searchField"
           v-model="query"
           data-keybindings-search
           type="search"
@@ -42,7 +43,7 @@
         :key="command.id"
         data-keybinding-row
         :data-command-id="command.id"
-        :name="configPath(command)"
+        :name="shortcutModel(command)"
         :class="{ conflict: conflicts(command.id).length > 0 }"
         class="keybindings-row"
         role="row"
@@ -142,11 +143,13 @@ import { trans } from "@common/i18n-renderer";
 import { type ExplodedShortcut, explodeShortcut, implodeShortcut } from "@common/util/shortcuts";
 import ShortcutDisplay from "@common/vue/ShortcutDisplay.vue";
 import { useConfigStore } from "source/pinia";
+import { shortcutModel } from "source/win-preferences/schema/shortcuts";
 import { computed, nextTick, ref } from "vue";
 import { base, keyName } from "w3c-keyname";
 
 const configStore = useConfigStore();
 const query = ref("");
+const searchField = ref<HTMLInputElement | null>(null);
 const editingCommand = ref<CommandId>();
 const capturedShortcut = ref("");
 const captureInputs = ref<HTMLInputElement[]>([]);
@@ -171,14 +174,14 @@ const userLabel = trans("User");
 const commands = commandRegistry.bindable();
 
 const filteredCommands = computed(() => {
-  const search = query.value.trim().toLowerCase();
-  if (search === "") {
+  const searched = query.value.trim().toLowerCase();
+  if (searched === "") {
     return commands;
   }
   return commands.filter((command) => {
     const shortcut = resolvedShortcut(command.id) ?? "";
     return [command.label, command.id, command.group, command.when, shortcut].some((value) =>
-      value.toLowerCase().includes(search),
+      value.toLowerCase().includes(searched),
     );
   });
 });
@@ -205,16 +208,25 @@ function conflictMessage(id: CommandId): string {
   return trans("Conflicts with: %s", conflicts(id).join(", "));
 }
 
-function configPath(command: CommandRegistration): string {
-  return `shortcuts.${command.scope === "editor" ? "editor" : "ui"}.${command.id}`;
-}
-
 function isUserBinding(command: CommandRegistration): boolean {
   return configuredValue(command).trim() !== "";
 }
 
 function sourceFor(command: CommandRegistration): string {
   return isUserBinding(command) ? userLabel : defaultLabel;
+}
+
+/**
+ * Shows the commands that a text finds, with the keyboard in the search field, as
+ * "Configure Keybinding" of Visual Studio Code does. A key press changes a
+ * shortcut only after the author chose Edit.
+ */
+async function search(text: string): Promise<void> {
+  editingCommand.value = undefined;
+  query.value = text;
+  await nextTick();
+  searchField.value?.focus();
+  searchField.value?.select();
 }
 
 async function startEditing(id: CommandId): Promise<void> {
@@ -225,7 +237,7 @@ async function startEditing(id: CommandId): Promise<void> {
 }
 
 function resetBinding(command: CommandRegistration): void {
-  configStore.setConfigFromForm(configPath(command), "");
+  configStore.setConfigFromForm(shortcutModel(command), "");
   if (editingCommand.value === command.id) {
     editingCommand.value = undefined;
   }
@@ -241,7 +253,7 @@ function captureKeybinding(event: KeyboardEvent): void {
   if (event.key === "Enter" && !hasModifier && capturedShortcut.value !== "") {
     const command = commands.find((candidate) => candidate.id === editingCommand.value);
     if (command !== undefined && capturedShortcut.value !== "") {
-      configStore.setConfigFromForm(configPath(command), capturedShortcut.value);
+      configStore.setConfigFromForm(shortcutModel(command), capturedShortcut.value);
     }
     editingCommand.value = undefined;
     capturedShortcut.value = "";
@@ -263,6 +275,8 @@ function captureKeybinding(event: KeyboardEvent): void {
   };
   capturedShortcut.value = implodeShortcut(shortcut);
 }
+
+defineExpose({ search });
 </script>
 
 <style scoped lang="less">

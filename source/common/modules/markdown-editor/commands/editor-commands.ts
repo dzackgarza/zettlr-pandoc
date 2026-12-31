@@ -16,41 +16,39 @@
  */
 
 import { type EditorView } from "@codemirror/view";
+import type { EditorCommandId } from "@common/commands/command-registry";
 import type { EditorCommandName } from "@dts/common/shortcut-names";
-import { nextProblem, previousProblem, toggleProblemsPanel } from "../diagnostics/problems-panel";
-import { followLinkAtCursor } from "../plugins/click-listeners";
+import { toggleProblemsPanel } from "../diagnostics/problems-panel";
 import { createReferenceLabel } from "../plugins/create-reference-label";
 import { toggleReadability } from "../renderers/readability";
-import { addNewFootnote } from "./footnotes";
 import {
   applyBlockquote,
-  applyBold,
   applyBulletList,
   applyCode,
-  applyComment,
   applyH1,
   applyH2,
   applyH3,
   applyH4,
   applyH5,
   applyH6,
-  applyItalic,
   applyOrderedList,
   applyStrikethrough,
-  applyTaskList,
-  insertImage,
-  insertLink,
 } from "./markdown";
+import { runRegisteredEditorCommand } from "./registered-commands";
+
+/** A command that has a key is the one that the key runs. */
+const registered = (id: EditorCommandId) => (view: EditorView) =>
+  runRegisteredEditorCommand(id, view);
 
 const EDITOR_COMMANDS: Record<EditorCommandName, (view: EditorView) => boolean> = {
-  markdownComment: applyComment,
-  markdownLink: insertLink,
-  markdownImage: insertImage,
-  insertFootnote: addNewFootnote,
-  markdownMakeTaskList: applyTaskList,
+  markdownComment: registered("md-comment"),
+  markdownLink: registered("md-insert-link"),
+  markdownImage: registered("md-insert-image"),
+  insertFootnote: registered("md-insert-footnote"),
+  markdownMakeTaskList: registered("md-task-list"),
   createReferenceLabel,
-  markdownBold: applyBold,
-  markdownItalic: applyItalic,
+  markdownBold: registered("md-bold"),
+  markdownItalic: registered("md-italic"),
   markdownCode: applyCode,
   markdownStrikethrough: applyStrikethrough,
   markdownHeading1: applyH1,
@@ -64,9 +62,9 @@ const EDITOR_COMMANDS: Record<EditorCommandName, (view: EditorView) => boolean> 
   markdownOrderedList: applyOrderedList,
   toggleReadabilityMode: toggleReadability,
   toggleLintPanel: toggleProblemsPanel,
-  nextProblem,
-  previousProblem,
-  followLink: followLinkAtCursor,
+  nextProblem: registered("nav-next-problem"),
+  previousProblem: registered("nav-previous-problem"),
+  followLink: registered("nav-follow-link"),
 };
 
 /** Runs the editor command `name` on `view`. */
