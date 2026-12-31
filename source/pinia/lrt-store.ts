@@ -34,11 +34,21 @@ async function fetchTasks(): Promise<LRT_JSON[]> {
 
 export const useLRTStore = defineStore("lrt", () => {
   const tasks = ref<LRT_JSON[]>([]);
+  /** The tasks that went away before the first answer of the main process. */
+  const goneEarly = new Set<string>();
+  let answered = false;
 
-  // Initial update
+  // Initial update. The answer and the broadcasts take different ways to the
+  // window, so a broadcast that is newer than the answer can come first. What
+  // the broadcasts said stands: the answer only adds the tasks they left out.
   fetchTasks()
-    .then((t) => {
-      tasks.value = t;
+    .then((answer) => {
+      const known = new Set(tasks.value.map((task) => task.id));
+      tasks.value.unshift(
+        ...answer.filter((task) => !known.has(task.id) && !goneEarly.has(task.id)),
+      );
+      answered = true;
+      goneEarly.clear();
     })
     .catch((err) => reportError("Could not fetch long running tasks", err));
 
@@ -63,6 +73,9 @@ export const useLRTStore = defineStore("lrt", () => {
 
       if (taskIdx > -1) {
         tasks.value.splice(taskIdx, 1);
+      }
+      if (!answered) {
+        goneEarly.add(id);
       }
     }
   });
