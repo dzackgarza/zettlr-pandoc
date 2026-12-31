@@ -54,32 +54,37 @@ export function placeCursorInRenderedSource(
 /**
  * The text between the marks of a construct, such as the dollar signs of a
  * formula. A caret outside of the marks edits the text beside the construct.
- * A block has its text on the lines between its first and its last line, which
- * hold the marks: a letter there would break the fence or the environment.
+ * A line that holds only a mark takes no caret either: a letter there would break
+ * the fence, the environment or the display formula that it belongs to.
  */
 function contentOf(state: EditorState, from: number, to: number): [number, number] {
   let node = syntaxTree(state).resolveInner(from, 1);
   while (node.to < to && node.parent !== null) {
     node = node.parent;
   }
-  if (node.name === "FencedCode" || node.name === "RawBlock") {
-    const first = state.doc.lineAt(from).number + 1;
-    const last = state.doc.lineAt(to).number - 1;
-    if (first <= last) {
-      const { from: start, text } = state.doc.line(first);
-      const prefix = /^[\s>]*/.exec(text)?.[0].length ?? 0;
-      return [start + prefix, Math.max(start + prefix, state.doc.line(last).to)];
-    }
-  }
   const { firstChild, lastChild } = node;
   const isMark = (name: string): boolean => name.endsWith("Mark");
-  const start =
+  const openedBy =
     firstChild !== null && firstChild.from === from && isMark(firstChild.name)
       ? firstChild.to
       : from + 1;
-  const end =
+  const closedBy =
     lastChild !== null && lastChild.to === to && isMark(lastChild.name) ? lastChild.from : to - 1;
-  return start <= end ? [start, end] : [to, to];
+
+  const firstLine = state.doc.lineAt(from);
+  const lastLine = state.doc.lineAt(to);
+  // The first line of a block holds its mark and its attributes.
+  const isBlock = node.name === "FencedCode" || node.name === "RawBlock";
+  const opensAlone = isBlock || state.sliceDoc(openedBy, firstLine.to).trim() === "";
+  const closesAlone = isBlock || /^[\s>]*$/.test(state.sliceDoc(lastLine.from, closedBy));
+  if (lastLine.number - firstLine.number >= 2 && (opensAlone || closesAlone)) {
+    const second = state.doc.line(firstLine.number + 1);
+    const prefix = /^[\s>]*/.exec(second.text)?.[0].length ?? 0;
+    const start = opensAlone ? second.from + prefix : openedBy;
+    const end = closesAlone ? state.doc.line(lastLine.number - 1).to : closedBy;
+    return [start, Math.max(start, end)];
+  }
+  return openedBy <= closedBy ? [openedBy, closedBy] : [to, to];
 }
 
 export function placeCursorFromRenderedPoint(

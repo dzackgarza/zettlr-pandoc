@@ -201,4 +201,29 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
     }
     view.destroy();
   });
+
+  it("puts the caret of a click on a display equation on a line between its marks", function () {
+    const body = "\\operatorname{Pic}(X) = a + b";
+    const doc = `Before.\n\n$$\n${body}\n$$\n\n> $$\n> ${body}\n> $$\n\nOutside.`;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        selection: { anchor: doc.length },
+        extensions: [markdownParser(), configField, markdownRenderers(getDefaultConfig())],
+      }),
+      parent: document.body,
+    });
+    for (const from of [doc.indexOf(body), doc.lastIndexOf(body)]) {
+      view.dispatch({ selection: { anchor: doc.length } });
+      const widget = [...view.dom.querySelectorAll<HTMLElement>(".preview-math")].find(
+        (element) => Math.abs(view.posAtDOM(element) - from) < 8,
+      );
+      assert.ok(widget !== undefined, "the equation is rendered");
+      widget.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      const { empty, head } = view.state.selection.main;
+      assert.ok(empty);
+      assert.ok(head >= from && head <= from + body.length, `the caret is at ${head}`);
+    }
+    view.destroy();
+  });
 });
