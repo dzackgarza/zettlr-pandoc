@@ -109,11 +109,13 @@ describe("a word that the disk refuses for the user dictionary", function () {
 
   it("names user.dic in one error window and saves the word with the next one", async function () {
     const running = requireInitialized(browser, "The application must be running");
-    assert.deepEqual(
-      await wordsOnDisk(dictionaryFile),
-      ["Zettlr"],
-      "the first start writes user.dic",
-    );
+    // The workspace service writes the file while the window opens.
+    const firstWrite = Date.now() + 30_000;
+    while (!existsSync(dictionaryFile)) {
+      assert.ok(Date.now() < firstWrite, "the first start writes no user.dic within 30 s");
+      await delay(100);
+    }
+    assert.deepEqual(await wordsOnDisk(dictionaryFile), ["Zettlr"], "the words of the first start");
 
     // A folder at the path of the file: the rename of the write fails.
     await rename(dictionaryFile, `${dictionaryFile}.moved`);
