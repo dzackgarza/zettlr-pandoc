@@ -20,6 +20,7 @@ import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-pars
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { isSupportedPandocCrossref } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
+import { semanticTerm } from "@dzack/pandoc-editor/references/semantic-term";
 import { referenceFamilyOf } from "@dzack/pandoc-editor/references/types";
 import {
   type RowJoinedWidget,
@@ -284,6 +285,7 @@ function shouldHandleNode(node: SyntaxNodeRef): boolean {
 
 function createWidget(state: EditorState, node: SyntaxNodeRef): CitationWidget | undefined {
   const rawCitation = state.sliceDoc(node.from, node.to);
+  if (semanticTerm(rawCitation)) return undefined;
   const library = state.field(configField).metadata.library;
   const dataRevision = state.field(citationDataRevisionField);
   const authored = nodeToCiteItem(node.node, rawCitation, node.from);
@@ -295,7 +297,10 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): CitationWidget |
   }
 
   // Workspace references belong to reference chips; mixed clusters remain authored text.
-  if (authored.items.some((item) => referenceFamilyOf(item.id) !== undefined)) return undefined;
+  if (
+    authored.items.some((item) => semanticTerm(item.id) || referenceFamilyOf(item.id) !== undefined)
+  )
+    return undefined;
   if (presentation.citationError !== undefined) {
     return new CitationWidget(
       authored,

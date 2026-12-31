@@ -17,6 +17,7 @@
  */
 
 import type { SyntaxNode } from "@lezer/common";
+import { language } from "../references/generated/authoring";
 import {
   THEOREM_CLASS_TO_PREFIX,
   type TheoremFamilyPrefix,
@@ -55,31 +56,9 @@ export interface DivSourceDocument {
   sliceString: (from: number, to: number) => string;
 }
 
-/**
- * The presentation family of every referenceable theorem family. Keying the
- * record by TheoremFamilyPrefix makes a family added to the registry a compile
- * error here rather than a div that silently renders as generic.
- */
-const FAMILY_BY_THEOREM_PREFIX: Record<TheoremFamilyPrefix, PandocDivFamily> = {
-  thm: "result",
-  lem: "result",
-  prop: "result",
-  cor: "result",
-  conj: "result",
-  clm: "result",
-  def: "definition",
-  ass: "definition",
-  cons: "definition",
-  not: "definition",
-  conv: "definition",
-  rmk: "explanation",
-  ex: "explanation",
-  obs: "explanation",
-  qst: "task",
-  prob: "task",
-  exr: "task",
-  warn: "warning",
-};
+const FAMILY_BY_THEOREM_PREFIX: Record<string, PandocDivFamily> = Object.fromEntries(
+  language.theorems.map((row) => [row.prefix, row.group]),
+);
 
 /**
  * The float families a fenced div can carry. A div is how Quarto writes a
@@ -99,19 +78,13 @@ const FAMILY_BY_FLOAT_PREFIX: Record<string, PandocDivFamily> = {
  * proof-like classes, which pandoc-crossref never numbers or labels.
  */
 const UNREFERENCEABLE_DIV_CLASSES: Record<string, PandocDivFamily> = {
-  fact: "explanation",
-  caution: "warning",
-  danger: "warning",
-  error: "warning",
-  proof: "proof",
-  sketch: "proof",
-  solution: "proof",
-  prf: "proof",
-  sol: "proof",
-  axiom: "definition",
-  hyp: "definition",
-  hypothesis: "definition",
-  cau: "warning",
+  ...language.unnumbered,
+  ...Object.fromEntries(
+    Object.keys(language.numberedOnly).map((name) => [name, "explanation" as const]),
+  ),
+  ...Object.fromEntries(
+    Object.keys(language.proofEnvironments).map((name) => [name, "proof" as const]),
+  ),
 };
 
 export const SEMANTIC_DIV_CLASSES: Record<string, PandocDivFamily> = {

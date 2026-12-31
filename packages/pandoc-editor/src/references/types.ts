@@ -214,6 +214,7 @@ export type ReferenceSourceKind = "crossref-attr" | "theorem-div";
  *   property is always present.
  */
 export interface ReferenceDefinition {
+  terms?: Array<{ selector: string; display: string }>;
   /** The full authored key, e.g. 'thm:main' (colons inside keys preserved) */
   key: string;
   family: ReferenceFamily;
@@ -245,6 +246,8 @@ export interface ReferenceDefinition {
  *   `[@thm:a; @lem:b]`) for bracketed occurrences.
  */
 export interface ReferenceOccurrence {
+  /** Wrapping syntax for a braced key or a term selector during rename. */
+  wrapper?: { before: string; after: string };
   key: string;
   family: ReferenceFamily;
   range: SourceRange;

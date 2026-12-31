@@ -83,6 +83,7 @@ export type CitationReading = Pick<Citation, "composite" | "items">;
  * renderer renders again only when the part it reads is a new object.
  */
 export interface ReferencePresentation {
+  termDisplays: ReadonlyMap<string, string>;
   /** The editor-local display number of each uniquely resolved key. */
   displayNumbers: ReadonlyMap<string, string>;
   /**
@@ -120,6 +121,19 @@ function nextPresentation(
   previous: ReferencePresentation,
   references: EditorWorkspaceReferences,
 ): ReferencePresentation {
+  const terms = new Map<string, string>();
+  for (const [owner, resolution] of references.resolutions) {
+    if (resolution.status !== "resolved") continue;
+    const forms = resolution.definition.terms ?? [];
+    for (const { selector, display } of forms) {
+      if (forms.filter((item) => item.selector === selector).length === 1) {
+        terms.set(owner + "/" + selector, display);
+      }
+    }
+  }
+  const termDisplays = sameEntries(terms, previous.termDisplays, (a, b) => a === b)
+    ? previous.termDisplays
+    : terms;
   let displayNumbers: ReadonlyMap<string, string> = referenceDisplayNumbers(
     references.resolutions,
     references.projectRoots,
@@ -147,19 +161,25 @@ function nextPresentation(
   }
 
   if (
+    termDisplays === previous.termDisplays &&
     displayNumbers === previous.displayNumbers &&
     citations === previous.citations &&
     citationError === previous.citationError
   ) {
     return previous;
   }
-  return { displayNumbers, citations, citationError };
+  return { termDisplays, displayNumbers, citations, citationError };
 }
 
 /** The presentation derived from the newest workspace reference view. */
 export const referencePresentationField = StateField.define<ReferencePresentation>({
   create(_state) {
-    return { displayNumbers: new Map(), citations: null, citationError: undefined };
+    return {
+      termDisplays: new Map(),
+      displayNumbers: new Map(),
+      citations: null,
+      citationError: undefined,
+    };
   },
   update(value, transaction) {
     for (const effect of transaction.effects) {

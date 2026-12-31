@@ -1,9 +1,4 @@
-/**
- * Syntax displayed by the in-app Pandoc quick reference.
- *
- * Keep cross-reference prefixes here so the editor renderer and the help
- * surface cannot silently drift apart.
- */
+import { language } from "./generated/authoring";
 
 export const PANDOC_CITATION_EXAMPLES = [
   { kind: "parenthetical", syntax: "[@Ols04]" },
@@ -14,43 +9,7 @@ export const PANDOC_CITATION_EXAMPLES = [
   { kind: "suppress-author", syntax: "Smith argues this [-@Smith04]." },
 ] as const;
 
-export const PANDOC_CROSS_REFERENCE_EXAMPLES = [
-  {
-    kind: "figure",
-    prefix: "fig",
-    displayName: "Figure",
-    label: "![Caption](figure.png){#fig:key}",
-    reference: "@fig:key",
-  },
-  {
-    kind: "table",
-    prefix: "tbl",
-    displayName: "Table",
-    label: "::: {#tbl:key}\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n: Caption\n\n:::",
-    reference: "@tbl:key",
-  },
-  {
-    kind: "equation",
-    prefix: "eq",
-    displayName: "Equation",
-    label: "$$ E = mc^2 $$ {#eq:key}",
-    reference: "@eq:key",
-  },
-  {
-    kind: "section",
-    prefix: "sec",
-    displayName: "Section",
-    label: "## Heading {#sec:key}",
-    reference: "@sec:key",
-  },
-  {
-    kind: "listing",
-    prefix: "lst",
-    displayName: "Listing",
-    label: "```{#lst:key}",
-    reference: "@lst:key",
-  },
-] as const;
+export const PANDOC_CROSS_REFERENCE_EXAMPLES = language.crossrefs;
 
 export const PANDOC_REFERENCE_MODIFIERS = [
   { kind: "group", syntax: "[@fig:first; @fig:second]" },
@@ -118,41 +77,11 @@ export interface TheoremFamilyMetadata {
   displayName: string;
 }
 
-/**
- * The fixed authority for theorem-family identity and presentation.
- * Proof-like divs (`proof`, `sketch`, `solution`) are deliberately absent:
- * they stay unnumbered and unreferenceable.
- */
-export const THEOREM_FAMILY_METADATA = [
-  { prefix: "thm", divClass: "theorem", displayName: "Theorem" },
-  { prefix: "lem", divClass: "lemma", displayName: "Lemma" },
-  { prefix: "prop", divClass: "proposition", displayName: "Proposition" },
-  { prefix: "cor", divClass: "corollary", displayName: "Corollary" },
-  { prefix: "def", divClass: "definition", displayName: "Definition" },
-  { prefix: "rmk", divClass: "remark", displayName: "Remark" },
-  { prefix: "ex", divClass: "example", displayName: "Example" },
-  { prefix: "conj", divClass: "conjecture", displayName: "Conjecture" },
-  { prefix: "clm", divClass: "claim", displayName: "Claim" },
-  { prefix: "obs", divClass: "observation", displayName: "Observation" },
-  { prefix: "qst", divClass: "question", displayName: "Question" },
-  { prefix: "prob", divClass: "problem", displayName: "Problem" },
-  { prefix: "ass", divClass: "assumption", displayName: "Assumption" },
-  { prefix: "warn", divClass: "warning", displayName: "Warning" },
-  { prefix: "exr", divClass: "exercise", displayName: "Exercise" },
-  { prefix: "cons", divClass: "construction", displayName: "Construction" },
-  { prefix: "not", divClass: "notation", displayName: "Notation" },
-  { prefix: "conv", divClass: "convention", displayName: "Convention" },
-] as const satisfies readonly TheoremFamilyMetadata[];
+export const THEOREM_FAMILY_METADATA = language.theorems;
 
 export type TheoremFamilyPrefix = (typeof THEOREM_FAMILY_METADATA)[number]["prefix"];
 
-export const QUARTO_FAMILY_ALIASES = [
-  { prefix: "prp", family: "prop" },
-  { prefix: "cnj", family: "conj" },
-  { prefix: "exm", family: "ex" },
-  { prefix: "rem", family: "rmk" },
-  { prefix: "wrn", family: "warn" },
-] as const satisfies ReadonlyArray<{ prefix: string; family: TheoremFamilyPrefix }>;
+export const QUARTO_FAMILY_ALIASES = language.aliases;
 
 export const THEOREM_CLASS_TO_PREFIX: Readonly<Record<string, TheoremFamilyPrefix>> =
   Object.fromEntries([

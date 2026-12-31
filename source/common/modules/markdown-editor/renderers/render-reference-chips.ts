@@ -62,6 +62,7 @@ import {
   NODES,
   nodeToCiteItem,
 } from "@dzack/pandoc-editor/parser/citation-parser";
+import { semanticTerm } from "@dzack/pandoc-editor/references/semantic-term";
 import {
   type ReferenceFamily,
   referenceFamilyDisplayName,
@@ -197,6 +198,17 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
   }
 
   const rawCluster = state.sliceDoc(node.from, node.to);
+  const term = semanticTerm(rawCluster);
+  if (term) {
+    const family = referenceFamilyOf(term.owner);
+    const label = state
+      .field(referencePresentationField)
+      .termDisplays.get(term.owner + "/" + term.selector);
+    if (!family || !label) return undefined;
+    return new ReferenceChipClusterWidget(rawCluster, [
+      { key: term.owner, family, label, range: { from: 0, to: rawCluster.length } },
+    ]);
+  }
   const citation = nodeToCiteItem(node.node, rawCluster, node.from);
   if (citation.items.length === 0) {
     return undefined;
@@ -235,8 +247,10 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
 
 function displayNumbersChanged(before: EditorState, after: EditorState): boolean {
   return (
+    before.field(referencePresentationField, false)?.termDisplays !==
+      after.field(referencePresentationField, false)?.termDisplays ||
     before.field(referencePresentationField, false)?.displayNumbers !==
-    after.field(referencePresentationField, false)?.displayNumbers
+      after.field(referencePresentationField, false)?.displayNumbers
   );
 }
 

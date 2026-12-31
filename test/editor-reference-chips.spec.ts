@@ -209,6 +209,24 @@ describe("Reference chips (issue #1 Phase 4)", function () {
     return [...view.dom.querySelectorAll<HTMLElement>(".reference-chip")];
   }
 
+  it("updates a term chip when its defining buffer changes without moving the caret", () => {
+    const doc = "A @{term:def:bird/many} example.";
+    const payload = (label: string) => {
+      const state = payloadFor(doc, []);
+      const declaration = extractReferences(
+        "terms.md",
+        '::: {.definition #def:bird defines="Bird; many|' + label + '"}\nBody\n:::\n',
+      );
+      return { ...state, resolutions: resolveWorkspace([state.snapshot, declaration]) };
+    };
+    const view = createEditor(NEW_SET(), doc, payload("Birds"));
+    assert.equal(chips(view)[0]?.dataset.referenceKey, "def:bird");
+    assert.equal(chips(view)[0]?.textContent, "Birds");
+    view.dispatch({ effects: workspaceReferencesUpdate.of(payload("Flocks")) });
+    assert.equal(chips(view)[0]?.textContent, "Flocks");
+    assert.equal(view.state.selection.main.anchor, doc.length);
+  });
+
   describe("resolved occurrences render as independent compact chips", function () {
     it("renders an untitled occurrence with the same principled local numbering as titled references", function () {
       const doc = "The form @eq:intersection-form computes every square.";

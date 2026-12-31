@@ -167,6 +167,10 @@ if ! "$running"; then
   if ! "$repo/scripts/desktop/zettlr-pandoc-refresh-macros" >>"$log" 2>&1; then
     fail "MathJax macro refresh failed."
   fi
+  if ! uv run --no-project --offline "$HOME/.pandoc/filters/authoring.py" \
+      --editor "$repo/packages/pandoc-editor/src/references/generated/authoring.ts" >>"$log" 2>&1; then
+    fail "Pandoc authoring projection failed."
+  fi
   printf '[boot] %s regenerated canonical MathJax projections -> %s\n' "$(date +%T)" "$macro_config" >>"$log"
 fi
 

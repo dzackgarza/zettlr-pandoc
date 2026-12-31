@@ -24,7 +24,9 @@ import {
   pandocClassesFromTokens,
 } from "../util/parse-pandoc-attributes";
 import { sha256Text } from "../util/sha256";
+import { language } from "./generated/authoring";
 import { isReferenceableDivClass } from "./pandoc-quick-reference";
+import { declaredTerms, semanticTerm } from "./semantic-term";
 import {
   CROSSREF_FAMILIES,
   type DocumentReferenceSnapshot,
@@ -209,7 +211,9 @@ export function extractReferencesFromAST(
       return;
     }
 
+    const terms = declaredTerms(located.classes, located.attributes.properties?.defines);
     definitions.push({
+      ...(terms ? { terms } : {}),
       key: located.key,
       family,
       sourceKind,
@@ -289,7 +293,7 @@ export function extractReferencesFromAST(
       const lower = divClass.toLowerCase();
       return SEMANTIC_DIV_CLASSES[lower] === "proof";
     });
-    if (isProofLike) {
+    if (isProofLike || classes.some((name) => Object.hasOwn(language.numberedOnly, name))) {
       return;
     }
 
@@ -410,17 +414,30 @@ export function extractReferencesFromAST(
       case "Citation": {
         const cluster = node.value;
         const syntaxKind = cluster.startsWith("[") ? "bracketed" : "bare";
+        const term = semanticTerm(cluster);
         for (const [index, item] of node.parsedCitation.items.entries()) {
-          const family = referenceFamilyOf(item.id);
+          const key = term?.owner ?? item.id;
+          const family = referenceFamilyOf(key);
           if (family === undefined) {
             // Bibliography citations (e.g. @Ols04) are never occurrences.
             continue;
           }
 
+          const range = node.keyRanges[index];
+          const token = markdown.slice(range.from, range.to);
+          const offset = term?.ownerOffset ?? token.indexOf(key);
           occurrences.push({
-            key: item.id,
+            key,
+            ...(token === "@" + key
+              ? {}
+              : {
+                  wrapper: {
+                    before: token.slice(0, offset),
+                    after: token.slice(offset + key.length),
+                  },
+                }),
             family,
-            range: node.keyRanges[index],
+            range,
             syntaxKind,
             clusterRaw: cluster,
             documentPath,
