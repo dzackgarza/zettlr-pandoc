@@ -400,7 +400,7 @@ export type ApplicationIPCContract = {
   };
   "update-user-dictionary": {
     request: { payload: string[] };
-    response: boolean;
+    response: void;
   };
 };
 

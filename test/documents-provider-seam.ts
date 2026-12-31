@@ -41,6 +41,7 @@ import tellMainWindows from "source/app/service-providers/windows/tell-main-wind
 import type { AnyDescriptor } from "source/types/common/fsal";
 import type { IpcBroadcastArgs, IpcBroadcastContracts } from "source/types/renderer/ipc-bridge";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
+import { silentWorkspaceService } from "./workspace-service-double";
 
 type WatchdogListener = (event: string, filePath: string) => void;
 let watchdogListener: WatchdogListener | undefined;
@@ -164,9 +165,7 @@ export async function bootDocumentManager(
       add: (_filePath: string) => {},
       markEdited: (_filePath: string) => {},
     },
-    stats: {
-      updateCounts: (_words: number, _characters: number) => {},
-    },
+    workspaceService: silentWorkspaceService,
     references: {
       reportAuthorityBuffer: (_filePath: string) => {},
       dropAuthorityBuffer: (_filePath: string) => {},

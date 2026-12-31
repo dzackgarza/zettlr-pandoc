@@ -95,6 +95,7 @@ import {
   STATE_DATABASE,
   writeUnreadableStateFile,
 } from "./stored-collaboration-state";
+import { silentWorkspaceService } from "./workspace-service-double";
 
 /** The token that each provider of this spec is started with. */
 const API_TOKEN = randomUUID();
@@ -327,9 +328,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
         add: (_path: string) => {},
         markEdited: (_path: string) => {},
       },
-      stats: {
-        updateCounts: (_words: number, _chars: number) => {},
-      },
+      workspaceService: silentWorkspaceService,
       windows: {
         askSaveChanges: async (_detail?: string) => ({
           response: saveDialogResponse,

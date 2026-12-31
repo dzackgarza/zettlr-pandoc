@@ -14,36 +14,39 @@
 
 import { promises as fs } from "fs";
 import { type GetTextTranslations, po } from "gettext-parser";
-import { handleBareChannel } from "source/app/util/handle-ipc-channel";
-import { installedTranslationDirectories, type LangFileMetadata } from "./util/enum-lang-files";
+import type { LangFileMetadata } from "./util/enum-lang-files";
 import { type Candidate } from "./util/find-lang-candidates";
 import getLanguageFile from "./util/get-language-file";
 
 let i18nData: GetTextTranslations | undefined;
-let handlerAttached = false;
 
 /**
- * What the bare 'i18n' invoke channel answers with: the module state the
- * handler below returns. Composed into the renderer's invoke type in
+ * What the bare 'i18n' invoke channel answers with (`loadedTranslations`).
+ * Composed into the renderer's invoke type in
  * source/types/renderer/ipc-bridge.ts.
  */
 export type I18nIPCResponse = typeof i18nData;
 
+/** The translations of this process, or undefined before `loadData`. */
+export function loadedTranslations(): I18nIPCResponse {
+  return i18nData;
+}
+
 /**
- * Call this function during boot to load the translation data immediately after
- * start so that the translations are available. NOTE: This function produces a
- * side-effect in that it sets the local module variable i18nData
+ * Loads the translations of this process, so that `trans` translates.
+ *
+ * @param   {string}    lang         The language of the interface
+ * @param   {string[]}  directories  The directories that hold the translations
+ *
+ * @return  {Promise}                The file that was loaded
  */
-export async function loadData(lang: string): Promise<Candidate & LangFileMetadata> {
-  const file = getLanguageFile(lang, installedTranslationDirectories());
+export async function loadData(
+  lang: string,
+  directories: string[],
+): Promise<Candidate & LangFileMetadata> {
+  const file = getLanguageFile(lang, directories);
   const contents = await fs.readFile(file.path, "utf-8");
   i18nData = po.parse(contents);
-
-  // Also make the data available to renderers who request the i18n data
-  if (!handlerAttached) {
-    handleBareChannel("i18n", () => i18nData);
-    handlerAttached = true;
-  }
 
   // We need to return the actually loaded file so that the config provider
   // knows what the app is showing.

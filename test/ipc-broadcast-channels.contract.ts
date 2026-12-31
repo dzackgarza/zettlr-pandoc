@@ -21,7 +21,6 @@
  * END HEADER
  */
 
-import type { Stats } from "source/app/service-providers/stats";
 import type { TagRecord } from "source/app/service-providers/tags";
 import type tellMainWindows from "source/app/service-providers/windows/tell-main-windows";
 import type broadcastIPCMessage from "source/common/util/broadcast-ipc-message";
@@ -30,6 +29,7 @@ import type {
   replyIPCMessage,
   sendIPCMessage,
 } from "source/common/util/broadcast-ipc-message";
+import type { PreferenceNavigationTarget } from "source/types/common/preferences";
 
 declare const on: ZettlrIpcOn;
 declare const broadcast: typeof broadcastIPCMessage;
@@ -38,13 +38,13 @@ declare const reply: typeof replyIPCMessage;
 declare const tell: typeof tellMainWindows;
 declare const target: IpcMessageTarget;
 declare const event: Parameters<typeof replyIPCMessage>[0];
-declare const stats: Stats;
+declare const navigation: PreferenceNavigationTarget;
 
 /** A listener gets the payload that the table declares, with no annotation. */
-export function listensForStatistics(): void {
-  on("stats-updated", (_event, received) => {
-    const words: Record<string, number> = received.wordCount;
-    return void words;
+export function listensForNavigation(): void {
+  on("preferences-navigate", (_event, received) => {
+    const group: PreferenceNavigationTarget["group"] = received.group;
+    return void group;
   });
 }
 
@@ -60,12 +60,12 @@ export function listensForTags(): void {
 
 export function listensOnAnUnknownChannel(): void {
   // @ts-expect-error The table declares no channel of this name.
-  on("stats-changed", () => {});
+  on("preferences-changed", () => {});
 }
 
 export function annotatesAnotherPayload(): void {
-  // @ts-expect-error stats-updated carries the statistics, not a string.
-  on("stats-updated", (_event, received: string) => {
+  // @ts-expect-error preferences-navigate carries the target, not a string.
+  on("preferences-navigate", (_event, received: string) => {
     return void received;
   });
 }
@@ -77,18 +77,18 @@ export function listensForAShortcutThatNoMenuSends(): void {
   });
 }
 
-export function broadcastsTheStatistics(): void {
-  broadcast("stats-updated", stats);
+export function broadcastsTheTarget(): void {
+  broadcast("preferences-navigate", navigation);
 }
 
 export function broadcastsAnotherPayload(): void {
-  // @ts-expect-error stats-updated carries the statistics, not their word count.
-  broadcast("stats-updated", stats.wordCount);
+  // @ts-expect-error preferences-navigate carries the target, not its group.
+  broadcast("preferences-navigate", navigation.group);
 }
 
 export function broadcastsOnAnUnknownChannel(): void {
   // @ts-expect-error The table declares no channel of this name.
-  broadcast("stats-changed", stats);
+  broadcast("preferences-changed", navigation);
 }
 
 export function sendsATableWithoutItsSize(): void {

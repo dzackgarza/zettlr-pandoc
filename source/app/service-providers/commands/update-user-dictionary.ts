@@ -24,9 +24,11 @@ export default class UpdateUserDictionary extends ZettlrCommand {
    * Updates the user dictionary
    * @param {String} evt The event name
    * @param  {Object} arg An array containing a new user dictionary.
-   * @return {Boolean} Whether or not the call succeeded
    */
-  async run(evt: string, arg: string[]): Promise<boolean> {
-    return this._app.dictionary.setUserDictionary(arg);
+  async run(evt: string, arg: string[]): Promise<void> {
+    await this._app.workspaceService.invoke("dictionary-provider", {
+      command: "set-user-dictionary",
+      payload: arg,
+    });
   }
 }

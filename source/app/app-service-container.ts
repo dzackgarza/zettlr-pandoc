@@ -28,7 +28,6 @@ import CiteprocProvider, {
 import CommandProvider from "@providers/commands";
 import ConfigProvider from "@providers/config";
 import CssProvider from "@providers/css";
-import DictionaryProvider from "@providers/dictionary";
 import DocumentLintProvider from "@providers/document-lint";
 import DocumentManager from "@providers/documents";
 import FSAL from "@providers/fsal";
@@ -38,12 +37,12 @@ import MenuProvider from "@providers/menu";
 import type ProviderContract from "@providers/provider-contract";
 import RecentDocumentsProvider from "@providers/recent-docs";
 import ReferenceProvider from "@providers/references";
-import StatsProvider from "@providers/stats";
 import TagProvider from "@providers/tags";
 import TargetProvider from "@providers/targets";
 import TrayProvider from "@providers/tray";
 import UpdateProvider, { releaseLocations } from "@providers/updates";
 import WindowProvider from "@providers/windows";
+import WorkspaceServiceProvider from "@providers/workspace-service";
 import { app, dialog } from "electron";
 import path from "path";
 import { trans } from "source/common/i18n-main";
@@ -91,19 +90,18 @@ export class AppServiceContainer {
   private readonly _commandProvider: CommandProvider;
   private readonly _configProvider: ConfigProvider;
   private readonly _cssProvider: CssProvider;
-  private readonly _dictionaryProvider: DictionaryProvider;
   private readonly _linkProvider: LinkProvider;
   private readonly _logProvider: LogProvider;
   private readonly _menuProvider: MenuProvider;
   private readonly _recentDocsProvider: RecentDocumentsProvider;
   private readonly _referenceProvider: ReferenceProvider;
   private readonly _documentLintProvider: DocumentLintProvider;
-  private readonly _statsProvider: StatsProvider;
   private readonly _tagProvider: TagProvider;
   private readonly _targetProvider: TargetProvider;
   private readonly _trayProvider: TrayProvider;
   private readonly _updateProvider: UpdateProvider;
   private readonly _windowProvider: WindowProvider;
+  private readonly _workspaceService: WorkspaceServiceProvider;
   private readonly _fsal: FSAL;
   private readonly _documentManager: DocumentManager;
   private readonly _agentHTTPProvider: AgentHTTPProvider;
@@ -131,6 +129,19 @@ export class AppServiceContainer {
       installedTranslationDirectories(),
       onStoreWriteFailure,
     );
+    this._workspaceService = new WorkspaceServiceProvider(
+      this._logProvider,
+      this._configProvider,
+      {
+        userData: app.getPath("userData"),
+        home: app.getPath("home"),
+        translationDirectories: installedTranslationDirectories(),
+      },
+      onStoreWriteFailure,
+      (title, message, contents) => {
+        this._windowProvider.showErrorMessage(title, message, contents);
+      },
+    );
     this._lrtProvider = new LongRunningTaskProvider(this._logProvider); // Not really crucial, but the FSAL needs access
     this._fsal = new FSAL(this._logProvider, this._configProvider, this._lrtProvider);
 
@@ -143,14 +154,8 @@ export class AppServiceContainer {
       BUNDLED_EXPORT_REVEALJS,
     );
     this._cssProvider = new CssProvider(this._logProvider);
-    this._statsProvider = new StatsProvider(this._logProvider, onStoreWriteFailure);
 
     this._appearanceProvider = new AppearanceProvider(this._logProvider, this._configProvider);
-    this._dictionaryProvider = new DictionaryProvider(
-      this._logProvider,
-      this._configProvider,
-      onStoreWriteFailure,
-    );
 
     this._targetProvider = new TargetProvider(this._logProvider, this._fsal, onStoreWriteFailure);
     this._linkProvider = new LinkProvider(this._logProvider, this._configProvider, this._fsal);
@@ -260,6 +265,7 @@ export class AppServiceContainer {
     // request the custom CSS file.
     await this._informativeBoot(this._cssProvider, "CSSProvider");
     await this._informativeBoot(this._configProvider, "ConfigProvider");
+    await this._informativeBoot(this._workspaceService, "WorkspaceService");
 
     // If the booting isn't done after 1 second, begin displaying a splash
     // screen to indicate to the user that things are happening, even if the
@@ -274,10 +280,8 @@ export class AppServiceContainer {
 
     await this._informativeBoot(this._recentDocsProvider, "RecentDocsProvider");
     await this._informativeBoot(this._assetsProvider, "AssetsProvider");
-    await this._informativeBoot(this._statsProvider, "StatsProvider");
 
     await this._informativeBoot(this._appearanceProvider, "AppearanceProvider");
-    await this._informativeBoot(this._dictionaryProvider, "DictionaryProvider");
 
     // Reindex every file if necessary. Needs to come after appearance provider
     // and CSS provider (due to splashscreen), and before anything that accesses
@@ -350,9 +354,6 @@ export class AppServiceContainer {
   public get css(): CssProvider {
     return this._cssProvider;
   }
-  public get dictionary(): DictionaryProvider {
-    return this._dictionaryProvider;
-  }
   public get links(): LinkProvider {
     return this._linkProvider;
   }
@@ -374,9 +375,6 @@ export class AppServiceContainer {
   public get search(): SearchProvider {
     return this._searchProvider;
   }
-  public get stats(): StatsProvider {
-    return this._statsProvider;
-  }
   public get tags(): TagProvider {
     return this._tagProvider;
   }
@@ -391,6 +389,9 @@ export class AppServiceContainer {
   }
   public get windows(): WindowProvider {
     return this._windowProvider;
+  }
+  public get workspaceService(): WorkspaceServiceProvider {
+    return this._workspaceService;
   }
   public get fsal(): FSAL {
     return this._fsal;
@@ -430,7 +431,6 @@ export class AppServiceContainer {
 
     await this._safeShutdown(this._windowProvider, "WindowManager");
     await this._safeShutdown(this._trayProvider, "TrayProvider");
-    await this._safeShutdown(this._statsProvider, "StatsProvider");
     await this._safeShutdown(this._updateProvider, "UpdateProvider");
     await this._safeShutdown(this._cssProvider, "CSSProvider");
     await this._safeShutdown(this._targetProvider, "TargetProvider");
@@ -440,10 +440,10 @@ export class AppServiceContainer {
     await this._safeShutdown(this._searchProvider, "SearchProvider");
     await this._safeShutdown(this._menuProvider, "MenuProvider");
     await this._safeShutdown(this._recentDocsProvider, "RecentDocsProvider");
-    await this._safeShutdown(this._dictionaryProvider, "DictionaryProvider");
     await this._safeShutdown(this._citeprocProvider, "CiteprocProvider");
     await this._safeShutdown(this._assetsProvider, "AssetsProvider");
     await this._safeShutdown(this._appearanceProvider, "AppearanceProvider");
+    await this._safeShutdown(this._workspaceService, "WorkspaceService");
     await this._safeShutdown(this._configProvider, "ConfigProvider");
     await this._safeShutdown(this._logProvider, "LogProvider");
     this._isBooted = false;

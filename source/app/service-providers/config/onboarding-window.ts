@@ -25,6 +25,7 @@
  */
 
 import { loadData } from "@common/i18n-main";
+import { installedTranslationDirectories } from "@common/util/enum-lang-files";
 import type LogProvider from "@providers/log";
 import type { IPCMessage } from "@providers/provider-contract";
 import { BrowserWindow, type BrowserWindowConstructorOptions } from "electron";
@@ -119,7 +120,7 @@ export async function showOnboardingWindow(
         // because we are able to control this process entirely.
         // We enforce a skip-check here to prevent a "restart required" modal.
         config.set("appLang", language, true);
-        await loadData(language);
+        await loadData(language, installedTranslationDirectories());
       },
     });
 

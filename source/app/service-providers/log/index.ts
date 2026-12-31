@@ -13,11 +13,11 @@
  */
 
 import { stderrError } from "@common/util/error-reporting";
+import { renderLogDetails } from "@common/util/render-log-details";
 import chalk from "chalk";
 import { app } from "electron";
 import { promises as fs } from "fs";
 import path from "path";
-import { inspect } from "util";
 import { handleInvokeChannel } from "../../util/handle-ipc-channel";
 import ProviderContract from "../provider-contract";
 
@@ -55,25 +55,6 @@ export interface LogMessage {
   message: string;
   /** The details as text; null when the caller attached none */
   details: string | null;
-}
-
-/**
- * The text of the details of one entry. Node's `util.inspect` writes each
- * value: an Error with its stack and its cause, a cycle as `[Circular]`, a
- * bigint, a function, a symbol. A string is its own text.
- *
- * @param   {LogDetails}  details  What the caller attached
- *
- * @return  {string|null}          The text, or null for no details
- */
-export function renderLogDetails(details: LogDetails): string | null {
-  if (details === null || details === undefined || details === "") {
-    return null;
-  }
-  if (typeof details === "string") {
-    return details;
-  }
-  return inspect(details, { depth: 6 });
 }
 
 const debugConsole = {

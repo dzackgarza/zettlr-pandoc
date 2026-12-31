@@ -20,6 +20,8 @@ import { readFileSync } from "fs";
 import { JSDOM } from "jsdom";
 import Module from "module";
 import path from "path";
+// The entry of each process imports its half of the library; a spec has no entry.
+import "vscode-jsonrpc/node";
 
 // Webpack loads the icon SVGs as string literals (asset/source in
 // webpack.rules.js); mirror that contract for specs importing modules that

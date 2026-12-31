@@ -49,6 +49,7 @@ import type { AnnotationFailure } from "source/app/service-providers/documents/d
 import type { FSALEventPayload } from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import { invokeMain } from "./main-ipc";
+import { silentWorkspaceService } from "./workspace-service-double";
 
 function isFailure<T extends object>(result: T | AnnotationFailure): result is AnnotationFailure {
   return "ok" in result && result.ok === false;
@@ -134,7 +135,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
       },
       citeproc: { synchronizeDatabases: async (_libraries: string[]) => {} },
       recentDocs: { add: (_path: string) => {}, markEdited: (_path: string) => {} },
-      stats: { updateCounts: (_words: number, _chars: number) => {} },
+      workspaceService: silentWorkspaceService,
       windows: {
         askSaveChanges: async (_detail?: string) => ({ response: 2, checkboxChecked: false }),
         getFirstMainWindow: () => undefined,

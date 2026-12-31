@@ -54,7 +54,18 @@ let invokeResponder: (message: InvokeMessage) => Promise<unknown> = async () => 
 let sendSyncResponder: (channel: string, message: InvokeMessage | undefined) => unknown = () =>
   undefined;
 
+const servicePorts: EventTarget[] = [];
+let serviceResponder: (channel: string, message: InvokeMessage) => Promise<unknown> = async () =>
+  undefined;
+
 export const documentCollaborationIpcDouble = {
+  /** Install what `workspaceService.invoke` resolves to. */
+  setServiceResponder(
+    responder: (channel: string, message: InvokeMessage) => Promise<unknown>,
+  ): void {
+    serviceResponder = responder;
+  },
+
   /** Simulate a main-process broadcast reaching every renderer listener. */
   emit(channel: string, payload: unknown): void {
     for (const listener of listenersByChannel.get(channel) ?? []) {
@@ -87,8 +98,42 @@ export const documentCollaborationIpcDouble = {
     invokeCallCountByCommand.clear();
     invokeResponder = async () => undefined;
     sendSyncResponder = () => undefined;
+    serviceResponder = async () => undefined;
   },
 };
+
+/** Hands the page a port to the service double, as the preload script does. */
+function handOverServicePort(nonce: unknown): void {
+  const port = new EventTarget();
+  servicePorts.push(port);
+  Object.assign(port, {
+    start: () => {},
+    close: () => {},
+    postMessage: (request: { id?: number | string; method: string; params: [InvokeMessage] }) => {
+      if (request.id === undefined) {
+        return; // The cancellation of a request
+      }
+      serviceResponder(request.method, request.params[0]).then(
+        (answer) => {
+          deliver(port, { jsonrpc: "2.0", id: request.id, result: [answer] });
+        },
+        (failure: Error) => {
+          const error = { code: -32603, message: failure.message };
+          deliver(port, { jsonrpc: "2.0", id: request.id, error });
+        },
+      );
+    },
+  });
+  queueMicrotask(() => {
+    const event = new window.Event("message");
+    Object.assign(event, { data: nonce, source: window, ports: [port] });
+    window.dispatchEvent(event);
+  });
+}
+
+function deliver(port: EventTarget, data: unknown): void {
+  port.dispatchEvent(Object.assign(new Event("message"), { data }));
+}
 
 const ipcTransport = {
   on(channel: string, listener: IpcListener): () => void {
@@ -109,7 +154,11 @@ const ipcTransport = {
     invokeCallCountByCommand.set(operation, (invokeCallCountByCommand.get(operation) ?? 0) + 1);
     return await invokeResponder(request);
   },
-  send: () => {},
+  send: (channel: string, nonce?: unknown) => {
+    if (channel === "workspace-service-port") {
+      handOverServicePort(nonce);
+    }
+  },
   sendSync: (channel: string, message?: InvokeMessage) => sendSyncResponder(channel, message),
 };
 

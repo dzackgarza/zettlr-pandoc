@@ -2,8 +2,8 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        DictionaryProvider class
- * CVM-Role:        Service Provider
+ * Contains:        Dictionaries
+ * CVM-Role:        Controller
  * Maintainer:      Hendrik Erz
  * License:         GNU GPL v3
  *
@@ -13,14 +13,10 @@
  * END HEADER
  */
 
-import type { StoreWriteFailureHandler } from "@common/modules/persistent-data-container";
-import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
 import enumDictFiles, { type DictFileMetadata } from "@common/util/enum-dict-files";
 import findLangCandidates, { type Candidate } from "@common/util/find-lang-candidates";
-import type ConfigProvider from "@providers/config";
+import { writeTextFile } from "@providers/fsal/util/write-text-file";
 import { FSWatcher } from "chokidar";
-import { app } from "electron";
-import EventEmitter from "events";
 import { promises as fs } from "fs";
 // NOTE: We have to include the compiled Nodehun.node library directly, because
 // webpack, the asset relocator, forge, or all of them at once will otherwise be
@@ -30,28 +26,26 @@ import { promises as fs } from "fs";
 import Nodehun from "nodehun/build/Release/Nodehun.node";
 // import { Nodehun } from 'nodehun'
 import path from "path";
-import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
-import { openPath } from "source/app/util/open-path";
 import {
   appendPortableProseCompletion,
   normalizeProseCompletionEntry,
   parsePortableProseCompletions,
   proseWordsFromHunspellDic,
-} from "../../util/prose-completion-files";
-import { writeTextFile } from "../fsal/util/write-text-file";
-import type LogProvider from "../log";
-import ProviderContract from "../provider-contract";
+} from "source/app/util/prose-completion-files";
+import type { MainProcess } from "../main-process";
+import type { ServiceConfig } from "../service-config";
+import type { ServiceProvider } from "../service-provider";
+import type { ServiceRegistry } from "../service-registry";
 
 /**
  * This class loads and unloads dictionaries according to the configuration set
  * by the user on runtime. It provides functions that allow to search all
  * loaded dictionaries for words and even change the dictionaries during runtime.
  */
-export default class DictionaryProvider extends ProviderContract {
+export class Dictionaries implements ServiceProvider {
   private readonly hunspell: Nodehun[];
   private readonly _loadedDicts: string[];
   private readonly _userDictionaryPath: string;
-  private readonly _emitter: EventEmitter;
   private _userDictionary: string[];
   private _fileLock: boolean;
   private _unwrittenChanges: boolean;
@@ -66,24 +60,27 @@ export default class DictionaryProvider extends ProviderContract {
   private readonly _portableCompletionEntries = new Map<string, string[]>();
   private readonly _proseCompletionWatcher: FSWatcher;
 
+  /**
+   * @param  {string[]}  _dictionaryDirectories  The directories of the Hunspell dictionaries, the first match wins
+   */
   constructor(
-    private readonly _logger: LogProvider,
-    private readonly _config: ConfigProvider,
-    private readonly _onWriteFailure: StoreWriteFailureHandler,
+    private readonly _main: MainProcess,
+    private readonly _config: ServiceConfig,
+    private readonly _service: ServiceRegistry,
+    userData: string,
+    private readonly _home: string,
+    private readonly _dictionaryDirectories: string[],
   ) {
-    super();
     // Array containing all loaded Hunspell dictionaries
     this.hunspell = [];
     // Array containing the language codes for which checking currently works
     this._loadedDicts = [];
     // Path to the user dictionary
-    this._userDictionaryPath = path.join(app.getPath("userData"), "user.dic");
+    this._userDictionaryPath = path.join(userData, "user.dic");
     // The user dictionary
     this._userDictionary = ["Zettlr"];
 
     this._cachedAutocorrect = [];
-
-    this._emitter = new EventEmitter();
 
     // If this flag is set, this indicates that a reload is wanted
     this._reloadWanted = false;
@@ -103,7 +100,7 @@ export default class DictionaryProvider extends ProviderContract {
         return;
       }
       void this.reloadPortableProseCompletions().catch((error) => {
-        this._logger.error(
+        this._main.error(
           `[Dictionary Provider] Could not reload prose completions after ${resolved} changed: ${error instanceof Error ? error.message : String(error)}`,
           error,
         );
@@ -114,9 +111,9 @@ export default class DictionaryProvider extends ProviderContract {
     this._fileLock = false;
     this._unwrittenChanges = false;
 
-    handleInvokeChannel("dictionary-provider", {
+    this._service.handle("dictionary-provider", {
       "get-user-dictionary": () => this._userDictionary.map((elem) => elem),
-      "set-user-dictionary": (_event, { payload: dict }) => {
+      "set-user-dictionary": ({ payload: dict }) => {
         if (!Array.isArray(dict) || !dict.every((d) => typeof d === "string")) {
           throw new Error(
             "[Dictionary Provider] Cannot set user dictionary: Argument was not a string array.",
@@ -124,20 +121,20 @@ export default class DictionaryProvider extends ProviderContract {
         }
         this.setUserDictionary(dict);
       },
-      check: (_event, { terms }) => terms.map((t) => this.check(t)),
-      suggest: (_event, { terms }) => terms.map((t) => this.suggest(t)),
-      add: (_event, { terms }) => terms.map((t) => this.add(t)),
-      "open-dictionary-folder": () => openPath(path.join(app.getPath("userData"), "dict")),
+      check: ({ terms }) => terms.map((t) => this.check(t)),
+      suggest: ({ terms }) => terms.map((t) => this.suggest(t)),
+      add: ({ terms }) => terms.map((t) => this.add(t)),
+      "open-dictionary-folder": () => this._main.openPath(path.join(userData, "dict")),
       "get-prose-completions": () => this.getProseCompletions(),
-      "add-prose-completion": (_event, { payload }) => this.addProseCompletion(payload.entry),
-      "open-prose-completion-file": () => openPath(this._proseCompletionFile),
+      "add-prose-completion": ({ payload }) => this.addProseCompletion(payload.entry),
+      "open-prose-completion-file": () => this._main.openPath(this._proseCompletionFile),
     });
 
     // Reload as soon as the config has been updated
     this._config.on("update", (opt?: string) => {
       // Reload the dictionaries (if applicable) ...
       this.synchronizeHunspellDictionaries().catch((err) => {
-        this._logger.error(
+        this._main.error(
           `[Dictionary Provider] Could not (re)load dictionaries: ${err.message as string}`,
           err,
         );
@@ -150,7 +147,7 @@ export default class DictionaryProvider extends ProviderContract {
         opt === "editor.proseCompletionExtraFiles"
       ) {
         void this.configureProseCompletionFiles().catch((error) => {
-          this._logger.error(
+          this._main.error(
             `[Dictionary Provider] Could not switch prose completion files: ${error instanceof Error ? error.message : String(error)}`,
             error,
           );
@@ -160,7 +157,7 @@ export default class DictionaryProvider extends ProviderContract {
   }
 
   async boot(): Promise<void> {
-    this._logger.verbose("Dictionary provider booting up ...");
+    this._main.verbose("Dictionary provider booting up ...");
     await this.synchronizeHunspellDictionaries();
     await this.loadUserDictionary();
     await this.configureProseCompletionFiles();
@@ -171,7 +168,7 @@ export default class DictionaryProvider extends ProviderContract {
    * Shuts down the provider
    */
   async shutdown(): Promise<void> {
-    this._logger.verbose("Dictionary provider shutting down ...");
+    this._main.verbose("Dictionary provider shutting down ...");
     await this._proseCompletionWatcher.close();
     await this.persistUserDictionary();
   }
@@ -179,7 +176,7 @@ export default class DictionaryProvider extends ProviderContract {
   private configuredProseCompletionFile(): string {
     const configured = this._config.get().editor.proseCompletionFile.trim();
     return configured === ""
-      ? path.join(app.getPath("home"), ".pandoc", "completions", "prose.txt")
+      ? path.join(this._home, ".pandoc", "completions", "prose.txt")
       : path.resolve(configured);
   }
 
@@ -244,7 +241,7 @@ export default class DictionaryProvider extends ProviderContract {
         if (filePath === this._proseCompletionFile) {
           throw error;
         }
-        this._logger.error(
+        this._main.error(
           `[Dictionary Provider] Could not read prose completion catalogue ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
           error,
         );
@@ -254,7 +251,7 @@ export default class DictionaryProvider extends ProviderContract {
     for (const [filePath, fileEntries] of entries) {
       this._portableCompletionEntries.set(filePath, fileEntries);
     }
-    broadcastIpcMessage("dictionary-provider", { command: "prose-completions-updated" });
+    this._service.broadcast("dictionary-provider", { command: "prose-completions-updated" });
   }
 
   /** Merged read-only language vocabulary plus portable user catalogues. */
@@ -294,7 +291,7 @@ export default class DictionaryProvider extends ProviderContract {
     const added = await appendPortableProseCompletion(this._proseCompletionFile, entry);
     if (!added) return { added: false, filePath: this._proseCompletionFile };
     this._portableCompletionEntries.set(this._proseCompletionFile, [...currentEntries, entry]);
-    broadcastIpcMessage("dictionary-provider", { command: "prose-completions-updated" });
+    this._service.broadcast("dictionary-provider", { command: "prose-completions-updated" });
     return { added, filePath: this._proseCompletionFile };
   }
 
@@ -312,11 +309,11 @@ export default class DictionaryProvider extends ProviderContract {
     this._userDictionary = [...new Set(this._userDictionary)];
     this._userDictionary = this._userDictionary.filter((word) => word.trim() !== "");
     this.persistUserDictionary().catch((failure: NodeJS.ErrnoException) => {
-      this._onWriteFailure(this._userDictionaryPath, failure);
+      this._main.storeWriteFailed(this._userDictionaryPath, failure);
     });
 
     // Send an invalidation message to the renderer
-    broadcastIpcMessage("dictionary-provider", { command: "invalidate-dict" });
+    this._service.broadcast("dictionary-provider", { command: "invalidate-dict" });
 
     return true;
   }
@@ -346,7 +343,7 @@ export default class DictionaryProvider extends ProviderContract {
 
     // Now we should have a list of all available dictionaries. Next, we need to
     // search for a best and a close match.
-    const { exact, close } = findLangCandidates(query, enumDictFiles());
+    const { exact, close } = findLangCandidates(query, enumDictFiles(this._dictionaryDirectories));
 
     if (exact !== undefined) {
       return exact;
@@ -401,7 +398,7 @@ export default class DictionaryProvider extends ProviderContract {
       // First request a dictionary.
       const dictMeta = this._getDictionaryFile(dict);
       if (dictMeta.status !== "exact") {
-        this._logger.error(
+        this._main.error(
           `[Dictionary Provider] Could not load ${dict}: No exact match found.`,
           dictMeta,
         );
@@ -414,14 +411,14 @@ export default class DictionaryProvider extends ProviderContract {
       try {
         aff = await fs.readFile(dictMeta.aff);
       } catch (err) {
-        this._logger.error(`[Dictionary Provider] Could not load affix file for ${dict}`, err);
+        this._main.error(`[Dictionary Provider] Could not load affix file for ${dict}`, err);
         continue;
       }
 
       try {
         dic = await fs.readFile(dictMeta.dic);
       } catch (err) {
-        this._logger.error(`[Dictionary Provider] Could not load .dic-file for ${dict}`, err);
+        this._main.error(`[Dictionary Provider] Could not load .dic-file for ${dict}`, err);
         continue;
       }
 
@@ -432,14 +429,10 @@ export default class DictionaryProvider extends ProviderContract {
 
     if (changeWanted) {
       // Don't be noisy: Only emit if necessary
-      // Finally emit the update event
-      this._emitter.emit("update", this._loadedDicts);
-      this._logger.info(
-        `[Dictionary Provider] Loaded dictionaries: ${this._loadedDicts.join(", ")}`,
-      );
+      this._main.info(`[Dictionary Provider] Loaded dictionaries: ${this._loadedDicts.join(", ")}`);
 
       // Send an invalidation message to the renderer
-      broadcastIpcMessage("dictionary-provider", { command: "invalidate-dict" });
+      this._service.broadcast("dictionary-provider", { command: "invalidate-dict" });
     }
 
     this._reloadLock = false;
@@ -471,7 +464,7 @@ export default class DictionaryProvider extends ProviderContract {
 
     // If the user dictionary is empty, the split will not create an array
     // Send an invalidation message to the renderer so that it reloads all words
-    broadcastIpcMessage("dictionary-provider", { command: "invalidate-dict" });
+    this._service.broadcast("dictionary-provider", { command: "invalidate-dict" });
   }
 
   /**
@@ -518,7 +511,7 @@ export default class DictionaryProvider extends ProviderContract {
     // We need to differentiate between not ready and ready, but there are no
     // dictionaries. Because in the latter case, returning true means to let the
     // renderer save the words anyway. Object indexing is still more efficient
-    // than querying the main process via IPC.
+    // than querying this process.
     if (this.hunspell.length === 0) {
       return true;
     }
@@ -583,31 +576,14 @@ export default class DictionaryProvider extends ProviderContract {
     if (!this._userDictionary.includes(term)) {
       this._userDictionary.push(term);
       this.persistUserDictionary().catch((failure: NodeJS.ErrnoException) => {
-        this._onWriteFailure(this._userDictionaryPath, failure);
+        this._main.storeWriteFailed(this._userDictionaryPath, failure);
       });
       // Send an invalidation message to the renderer so that it reloads all words
-      broadcastIpcMessage("dictionary-provider", { command: "invalidate-dict" });
+      this._service.broadcast("dictionary-provider", { command: "invalidate-dict" });
 
       return true;
     }
 
     return false;
-  }
-
-  /**
-   * Get all dictionaries that have been actually loaded.
-   * @return {Array} All loaded dicts (precisely: their language codes)
-   */
-  getDicts(): string[] {
-    return this._loadedDicts;
-  }
-
-  /**
-   * Does ZettlrDictionary check for the given language, i.e. did it load?
-   * @param  {string} lang The language code, e.g. en_GB
-   * @return {Boolean}      True, if the dictionary has been loaded, or false.
-   */
-  checks(lang: string): boolean {
-    return this._loadedDicts.includes(lang);
   }
 }

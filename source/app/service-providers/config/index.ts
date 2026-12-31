@@ -13,7 +13,7 @@
  * END HEADER
  */
 
-import { loadData, trans } from "@common/i18n-main";
+import { loadData, loadedTranslations, trans } from "@common/i18n-main";
 import PersistentDataContainer, {
   type StoreWriteFailureHandler,
 } from "@common/modules/persistent-data-container";
@@ -31,7 +31,7 @@ import EventEmitter from "events";
 import { realpathSync } from "fs";
 import { DateTime } from "luxon";
 import path from "path";
-import { onSendSyncChannel } from "source/app/util/handle-ipc-channel";
+import { handleBareChannel, onSendSyncChannel } from "source/app/util/handle-ipc-channel";
 import type LogProvider from "../log";
 import ProviderContract from "../provider-contract";
 import { type ConfigJsonValue, type ValidationRule, validationRules } from "./config-validation";
@@ -42,6 +42,7 @@ import {
   getConfigTemplate,
   systemAppLang,
 } from "./get-config-template";
+import { locateOption } from "./locate-option";
 import {
   dropExportMathSetting,
   migrateExportItems,
@@ -51,31 +52,6 @@ import { showOnboardingWindow } from "./onboarding-window";
 import { consolidateRootPaths, rootPathsOnDisk } from "./root-paths";
 
 const ZETTLR_VERSION = app.getVersion();
-
-type ConfigRecord = { [key: string]: ConfigJsonValue };
-
-function isConfigRecord(value: ConfigJsonValue): value is ConfigRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Finds the object that holds the option at a dotted path, and the option's
- * key in that object.
- *
- * @throws {Error} If the configuration has no option at that path.
- */
-function locateOption(config: ConfigRecord, option: string): { holder: ConfigRecord; key: string } {
-  const segments = option.split(".");
-  const key = segments.pop();
-  let holder: ConfigJsonValue = config;
-  for (const segment of segments) {
-    holder = isConfigRecord(holder) ? holder[segment] : undefined;
-  }
-  if (key === undefined || !isConfigRecord(holder) || !(key in holder)) {
-    throw new Error(`The configuration has no option "${option}".`);
-  }
-  return { holder, key };
-}
 
 /**
  * Asserts that a dotted path from another process names an option.
@@ -195,12 +171,12 @@ export default class ConfigProvider extends ProviderContract {
 
   /**
    * Preset sane defaults, then load the config and perform a system check.
-   * @param {string[]} translationDirectories The directories of the translations; the interface language of the template is one of them.
+   * @param {string[]} _translationDirectories The directories of the translations; the interface language of the template is one of them.
    * @param {StoreWriteFailureHandler} onWriteFailure What happens when a write of config.json fails.
    */
   constructor(
     private readonly _logger: LogProvider,
-    translationDirectories: string[],
+    private readonly _translationDirectories: string[],
     onWriteFailure: StoreWriteFailureHandler,
   ) {
     super();
@@ -208,12 +184,14 @@ export default class ConfigProvider extends ProviderContract {
 
     this._emitter = new EventEmitter(); // Initiate the emitter
 
-    this.config = getConfigTemplate(systemAppLang(translationDirectories));
+    this.config = getConfigTemplate(systemAppLang(_translationDirectories));
     this._rules = validationRules();
     this._firstStart = false; // Only true if a config file has been created
     this._newVersion = false; // True if the last read config had a different version
 
     this._container = new PersistentDataContainer(this.configFile, "json", onWriteFailure);
+
+    handleBareChannel("i18n", () => loadedTranslations());
 
     // Listen for renderer events. These must be synchronous.
     onSendSyncChannel("config-provider", {
@@ -316,7 +294,7 @@ export default class ConfigProvider extends ProviderContract {
 
     // Immediately begin loading the translation strings. These have to be
     // available directly after the config has been loaded.
-    const file = await loadData(this.config.appLang);
+    const file = await loadData(this.config.appLang, this._translationDirectories);
     // It may be that only a fallback has been provided or else. In this case we
     // must update the config to reflect this.
     if (file.tag !== this.config.appLang) {

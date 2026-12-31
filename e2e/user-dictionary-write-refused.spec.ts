@@ -35,6 +35,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
+import { invokeWorkspaceService } from "./support/workspace-service";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-user-dictionary-write-refused-e2e-latest");
 
@@ -99,11 +100,10 @@ describe("a word that the disk refuses for the user dictionary", function () {
   /** Adds a word to the user dictionary, as "Add to dictionary" does. */
   async function addWord(word: string): Promise<void> {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
-    const added = await editorPage.evaluate(
-      async (term) =>
-        await window.ipc.invoke("dictionary-provider", { command: "add", terms: [term] }),
-      word,
-    );
+    const added = await invokeWorkspaceService(editorPage, "dictionary-provider", {
+      command: "add",
+      terms: [word],
+    });
     assert.deepEqual(added, [true], `the application takes the word ${word}`);
   }
 

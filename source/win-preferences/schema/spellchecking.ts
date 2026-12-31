@@ -13,14 +13,13 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { mapLangCodeToName, resolveLangCode } from "@common/util/map-lang-code";
 import { showRefusal } from "@common/util/show-refusal";
 import type { ConfigOptions } from "source/app/service-providers/config/get-config-template";
 import { PreferencesGroups } from "./_preferences-groups";
 import { type PreferencesFieldset } from "./types";
-
-const ipcRenderer = window.ipc;
 
 export function getSpellcheckingFields(config: ConfigOptions): PreferencesFieldset[] {
   return [
@@ -61,7 +60,7 @@ export function getSpellcheckingFields(config: ConfigOptions): PreferencesFields
           type: "button",
           label: trans("Open dictionary folder"),
           onClick: () => {
-            ipcRenderer
+            workspaceService
               .invoke("dictionary-provider", {
                 command: "open-dictionary-folder",
               })
@@ -116,7 +115,7 @@ export function getSpellcheckingFields(config: ConfigOptions): PreferencesFields
           type: "button",
           label: trans("Open primary completion file"),
           onClick: () => {
-            ipcRenderer
+            workspaceService
               .invoke("dictionary-provider", {
                 command: "open-prose-completion-file",
               })

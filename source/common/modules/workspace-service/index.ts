@@ -1,0 +1,58 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        workspaceService
+ * CVM-Role:        Utility
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     The connection of this window to the workspace service
+ *                  (source/workspace-service). `workspaceService.invoke`
+ *                  asks it, and `workspaceService.on` listens for its
+ *                  events; both have the types of the contract
+ *                  (source/types/workspace-service/contract.ts).
+ *
+ *                  `windowRegister` imports `vscode-jsonrpc/browser`, which
+ *                  gives the library the timers and the text encoding of a
+ *                  browser.
+ *
+ * END HEADER
+ */
+
+import { trans } from "@common/i18n-renderer";
+import { type PortEnd, pagePortEnd } from "@common/workspace-connection/port-end";
+import { WorkspaceServiceClient } from "@common/workspace-connection/workspace-service-client";
+import { v4 as uuid4 } from "uuid";
+
+/**
+ * Asks the main process for a port to the service. The preload script hands
+ * the port over with `window.postMessage`, because a port cannot cross the
+ * context bridge
+ * (https://www.electronjs.org/docs/latest/tutorial/message-ports#communicating-directly-between-the-main-process-and-the-main-world-of-a-context-isolated-page).
+ */
+async function acquirePort(): Promise<PortEnd> {
+  const nonce = uuid4();
+  return await new Promise<PortEnd>((resolve, reject) => {
+    const receive = (event: MessageEvent<unknown>): void => {
+      if (event.source !== window || event.data !== nonce) {
+        return;
+      }
+      window.removeEventListener("message", receive);
+      const [port] = event.ports;
+      if (port === undefined) {
+        reject(
+          new Error(
+            trans("The workspace service stopped. Restart the application to use it again."),
+          ),
+        );
+        return;
+      }
+      resolve(pagePortEnd(port));
+    };
+    window.addEventListener("message", receive);
+    window.ipc.send("workspace-service-port", nonce);
+  });
+}
+
+export const workspaceService = new WorkspaceServiceClient(acquirePort);

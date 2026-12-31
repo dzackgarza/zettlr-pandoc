@@ -1,3 +1,4 @@
+import "vscode-jsonrpc/browser";
 import { loadData } from "@common/i18n-renderer";
 import { initializeMathJax } from "@common/util/mathtex-to-html";
 import showToast from "@common/util/show-toast";

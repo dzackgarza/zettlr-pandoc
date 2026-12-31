@@ -2,8 +2,8 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        StatsProvider
- * CVM-Role:        Service Provider
+ * Contains:        Statistics
+ * CVM-Role:        Controller
  * Maintainer:      Hendrik Erz
  * License:         GNU GPL v3
  *
@@ -13,25 +13,15 @@
  * END HEADER
  */
 
-import PersistentDataContainer, {
-  type StoreWriteFailureHandler,
-} from "@common/modules/persistent-data-container";
-import broadcastIPCMessage from "@common/util/broadcast-ipc-message";
+import PersistentDataContainer from "@common/modules/persistent-data-container";
 import { isDateInTheFuture, today } from "@common/util/stats";
-import { app } from "electron";
 import { promises as fs } from "fs";
 import path from "path";
 import { disambiguateFile } from "source/app/util/disambiguate-filename";
-import { handleInvokeChannel } from "../../util/handle-ipc-channel";
-import type LogProvider from "../log";
-import ProviderContract from "../provider-contract";
-
-// This is the data exposed publicly
-export type Stats = {
-  wordCount: Record<string, number>; // All words for the graph
-  charCount: Record<string, number>; // All characters for the graph
-  pomodoros: Record<string, number>; // All pomodoros ever completed
-};
+import type { MainProcess } from "../main-process";
+import type { ServiceProvider } from "../service-provider";
+import type { ServiceRegistry } from "../service-registry";
+import type { Stats } from "./ipc-contract";
 
 /** What the container reads from disk, before any check. */
 type StoredStats = Awaited<ReturnType<PersistentDataContainer<Stats>["get"]>>;
@@ -56,30 +46,34 @@ function dateCountRecord(data: StoredStats, prop: keyof Stats): Record<string, n
  * (In case anyone is worried: No, there will be no transmission of stats to
  * anyone.)
  */
-export default class StatsProvider extends ProviderContract {
+export class Statistics implements ServiceProvider {
   private readonly statsFile: string;
   private readonly container: PersistentDataContainer<Stats>;
   private stats: Stats;
 
-  /**
-   * Preset sane defaults and load an existing stats file if present
-   * @param {Zettlr} parent The main zettlr object.
-   */
   constructor(
-    private readonly _logger: LogProvider,
-    onWriteFailure: StoreWriteFailureHandler,
+    private readonly _main: MainProcess,
+    private readonly _service: ServiceRegistry,
+    userData: string,
   ) {
-    super();
-    this.statsFile = path.join(app.getPath("userData"), "stats.json");
-    this.container = new PersistentDataContainer<Stats>(this.statsFile, "json", onWriteFailure);
+    this.statsFile = path.join(userData, "stats.json");
+    this.container = new PersistentDataContainer<Stats>(this.statsFile, "json", (file, failure) => {
+      this._main.storeWriteFailed(file, failure);
+    });
     this.stats = {
       wordCount: {},
       charCount: {},
       pomodoros: {},
     };
 
-    handleInvokeChannel("stats-provider", {
+    this._service.handle("stats-provider", {
       "get-data": () => this.getData(),
+      "update-counts": ({ payload }) => {
+        this.updateCounts(payload.words, payload.chars);
+      },
+      "increase-pomodoros": () => {
+        this.increasePomodoros();
+      },
     });
   }
 
@@ -87,7 +81,7 @@ export default class StatsProvider extends ProviderContract {
    * Shuts down the provider
    */
   async shutdown(): Promise<void> {
-    this._logger.verbose("Stats provider shutting down ...");
+    this._main.verbose("Stats provider shutting down ...");
     await this.container.shutdown();
   }
 
@@ -115,14 +109,14 @@ export default class StatsProvider extends ProviderContract {
     // Trigger a save. _recompute is being called from all the different setters
     // after anything changes. NOTE: Remember this for future stuff!
     this.container.set(this.stats);
-    broadcastIPCMessage("stats-updated", this.stats);
+    this._service.broadcast("stats-updated", this.stats);
   }
 
   /**
    * Load a potentially existing stats file.
    */
   async boot(): Promise<void> {
-    this._logger.verbose("Stats provider booting up");
+    this._main.verbose("Stats provider booting up");
 
     if (!(await this.container.isInitialized())) {
       // Stats container is not yet initialized
@@ -148,7 +142,7 @@ export default class StatsProvider extends ProviderContract {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) {
             // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
             delete this.stats[prop][key];
-            this._logger.warning(
+            this._main.warning(
               `[Stats Provider] Removed invalid date ${key} from ${prop} with a count of ${value}.`,
             );
           } else if (typeof value !== "number" || Number.isNaN(value)) {
@@ -156,7 +150,7 @@ export default class StatsProvider extends ProviderContract {
           } else if (isDateInTheFuture(key)) {
             // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
             delete this.stats[prop][key];
-            this._logger.warning(
+            this._main.warning(
               `[Stats Provider] Removed invalid date ${key} from ${prop} with a count of ${value}.`,
             );
           }
@@ -172,7 +166,7 @@ export default class StatsProvider extends ProviderContract {
       await this.container.init(this.stats);
 
       if (err instanceof Error) {
-        this._logger.error(
+        this._main.error(
           `[StatsProvider] Could not read stats file: ${err.message}. Resetting stats to default and moving malformed file to backup: ${path.basename(newPath)}. Please check the file for what caused the error and possibly report this as a potential bug.`,
           err,
         );

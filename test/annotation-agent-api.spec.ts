@@ -52,6 +52,7 @@ import { SearchProvider } from "source/app/service-providers/search";
 import { assertDeclaredResponse, parseAs } from "./agent-api-contract";
 import { userData } from "./headless-electron-harness.cjs";
 import { removeStoredState, writeUnreadableStateFile } from "./stored-collaboration-state";
+import { silentWorkspaceService } from "./workspace-service-double";
 
 /** The token that the provider of this spec is started with. */
 const API_TOKEN = randomUUID();
@@ -150,7 +151,7 @@ describe("Annotation Agent API (/v1/annotations)", function () {
         add: (_path: string) => {},
         markEdited: (_path: string) => {},
       },
-      stats: { updateCounts: (_words: number, _chars: number) => {} },
+      workspaceService: silentWorkspaceService,
       windows: {
         askSaveChanges: async (_detail?: string) => ({
           response: 2,

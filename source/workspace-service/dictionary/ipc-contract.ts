@@ -7,17 +7,16 @@
  * Maintainer:  D. Zack Garza
  * License:     GNU GPL v3
  *
- * Description:     The IPC contract of the dictionary provider, owned here
- *                  beside its handlers (the module file carries pre-existing
- *                  lint debt, so the contract lives adjacent).
+ * Description:     The contract of the dictionaries, owned here beside its
+ *                  handlers.
  *
  * END HEADER
  */
 
 /**
- * The messages the dictionary provider broadcasts on 'dictionary-provider'.
- * IpcBroadcastContracts (source/types/renderer/ipc-bridge.ts) declares it
- * for the channel, so a listener gets this type without an annotation.
+ * The event 'dictionary-provider'. ServiceEventContracts
+ * (source/types/workspace-service/contract.ts) declares it for the channel,
+ * so a listener gets this type without an annotation.
  */
 export interface DictionaryProviderBroadcast {
   command: "invalidate-dict" | "prose-completions-updated";
@@ -28,7 +27,7 @@ export interface DictionaryProviderBroadcast {
  * payload. The handler validates the payload at runtime as well, but its
  * renderer-facing contract is a string array; keeping that shape here makes a
  * wrong IPC payload a compile-time error instead of deferring the mistake to
- * the main process.
+ * the service.
  */
 export type DictionaryProviderIPCContract = {
   check: {

@@ -5,14 +5,9 @@ import "./provision-renderer-window-seams";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
-import type { DictionaryProviderIPCContract } from "source/app/service-providers/dictionary/ipc-contract";
 import { proseCompletionMenuItem } from "source/common/modules/markdown-editor/context-menu/default-menu";
-
-// default-menu.ts intentionally captures the preload bridge once at module
-// evaluation. Other specs may replace window.ipc wholesale later, so retain
-// the exact object this module under test captured instead of stubbing whatever
-// object happens to be on window by the time this suite runs.
-const menuIpc = window.ipc;
+import type { DictionaryProviderIPCContract } from "source/workspace-service/dictionary/ipc-contract";
+import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
 
 type AddProseCompletion = DictionaryProviderIPCContract["add-prose-completion"];
 
@@ -22,26 +17,20 @@ interface AddProseCompletionMessage {
 }
 
 describe("portable prose completion context action", function () {
-  let invocations: Array<{ channel: string; message: AddProseCompletionMessage }>;
-  let originalInvoke: typeof menuIpc.invoke;
+  let request: PromiseWithResolvers<{ channel: string; message: AddProseCompletionMessage }>;
 
   beforeEach(function () {
-    originalInvoke = menuIpc.invoke;
-    invocations = [];
-    const invoke = async (
-      channel: string,
-      message: AddProseCompletionMessage,
-    ): Promise<AddProseCompletion["response"]> => {
-      invocations.push({ channel, message });
+    request = Promise.withResolvers();
+    documentCollaborationIpcDouble.setServiceResponder(async (channel, message) => {
+      request.resolve({ channel, message: message as AddProseCompletionMessage });
       return { added: true, filePath: "/portable/prose.txt" };
-    };
-    Object.defineProperty(menuIpc, "invoke", { configurable: true, writable: true, value: invoke });
+    });
   });
 
   const views: EditorView[] = [];
 
   afterEach(function () {
-    menuIpc.invoke = originalInvoke;
+    documentCollaborationIpcDouble.reset();
     for (const view of views.splice(0)) {
       view.destroy();
     }
@@ -68,8 +57,7 @@ describe("portable prose completion context action", function () {
     assert.ok(item !== undefined && item.type === "normal");
     assert.strictEqual(item.label, "Add to prose completion dictionary");
     item.action?.();
-    await Promise.resolve();
-    assert.deepStrictEqual(invocations[0], {
+    assert.deepStrictEqual(await request.promise, {
       channel: "dictionary-provider",
       message: {
         command: "add-prose-completion",
@@ -87,7 +75,6 @@ describe("portable prose completion context action", function () {
     const item = proseCompletionMenuItem(view, clicked);
     assert.ok(item !== undefined && item.type === "normal");
     item.action?.();
-    await Promise.resolve();
-    assert.strictEqual(invocations[0]?.message.payload.entry, "therefore");
+    assert.strictEqual((await request.promise).message.payload.entry, "therefore");
   });
 });

@@ -21,6 +21,7 @@ import {
   __texConstructionsForTests,
   texConstructionSource,
 } from "source/common/modules/markdown-editor/autocomplete/tex-constructions";
+import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
 
 function contextFor(doc: string, pos = doc.length): CompletionContext {
   return new CompletionContext(
@@ -286,25 +287,18 @@ describe("LaTeX/TikZ construction snippets", function () {
 });
 
 describe("portable prose dictionary completion", function () {
-  let originalInvoke: typeof window.ipc.invoke;
-
   beforeEach(function () {
-    originalInvoke = window.ipc.invoke;
     __resetProseCompletionCacheForTests();
-    installFakeInvoke(async (channel: string, message?: unknown) => {
-      const command =
-        typeof message === "object" && message !== null && "command" in message
-          ? String(message.command)
-          : undefined;
+    documentCollaborationIpcDouble.setServiceResponder(async (channel, { command }) => {
       if (channel === "dictionary-provider" && command === "get-prose-completions") {
         return ["therefore", "theorem", "on the other hand", "in particular"];
       }
-      throw new Error(`unexpected IPC ${channel}:${String(command)}`);
+      throw new Error(`unexpected request ${channel}:${command}`);
     });
   });
 
   afterEach(function () {
-    window.ipc.invoke = originalInvoke;
+    documentCollaborationIpcDouble.reset();
   });
 
   it("completes ordinary dictionary words", async function () {

@@ -258,6 +258,7 @@ of row N.
 | 28 | a command that edits several documents, or the workspace edit preview | [multi-document-edits.md](docs/agents/multi-document-edits.md) |
 | 29 | an HTTP request of the main process or the `got` setup | [http-requests.md](docs/agents/http-requests.md) |
 | 30 | the QuickTeX loader or its problem reports | [quicktex.md](docs/agents/quicktex.md) |
+| 31 | the workspace service, or work that it does for a window | [workspace-service.md](docs/agents/workspace-service.md) |
 | | a failing export, a stale build, the Flowmark lint, the lint cache, the Problems view, background tasks, or Fix All | [debugging-entry-points.md](docs/agents/debugging-entry-points.md) |
 
 `docs/application-lifecycle.md` owns the launch and shutdown protocol.

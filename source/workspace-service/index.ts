@@ -1,0 +1,101 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        The entry point of the workspace service
+ * CVM-Role:        Controller
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     The process that holds what the application derives from
+ *                  the files of the author, and that answers the windows
+ *                  about it: a utility process of Electron, as the shared
+ *                  process of Visual Studio Code is one. The main process
+ *                  starts it (@providers/workspace-service) and gives each
+ *                  window a port of its own, so a request of a window does
+ *                  not cross the main process.
+ *
+ *                  It is a Node process: `app`, `BrowserWindow`, `ipcMain`,
+ *                  `dialog` and `shell` of Electron do not exist here.
+ *
+ * END HEADER
+ */
+
+import "vscode-jsonrpc/node";
+import { loadData } from "@common/i18n-main";
+import { installErrorReporter } from "@common/util/error-reporting";
+import { createPortConnection } from "@common/workspace-connection/port-connection";
+import { mainPortEnd } from "@common/workspace-connection/port-end";
+import {
+  ConfigNotification,
+  type ServiceProcessMessage,
+  ShutdownRequest,
+} from "@dts/workspace-service/host";
+import type { MessageEvent, MessagePortMain } from "electron";
+import path from "path";
+import { Dictionaries } from "./dictionary";
+import { MainProcess } from "./main-process";
+import { ServiceConfig } from "./service-config";
+import type { ServiceProvider } from "./service-provider";
+import { ServiceRegistry } from "./service-registry";
+import { Statistics } from "./stats";
+
+type StartMessage = Extract<ServiceProcessMessage, { type: "start" }>;
+
+/**
+ * Starts the providers. The promise settles when each one booted; no
+ * connection answers a request before it.
+ */
+async function start(message: StartMessage, port: MessagePortMain): Promise<ServiceRegistry> {
+  const connection = createPortConnection(mainPortEnd(port));
+  const main = new MainProcess(connection);
+  installErrorReporter((entry, details) => {
+    main.error(entry, details);
+  });
+  const { userData, home, translationDirectories } = message.environment;
+  const config = new ServiceConfig(message.config);
+  connection.onNotification(ConfigNotification, (change) => {
+    config.replace(change.config, change.option);
+  });
+
+  const registry = new ServiceRegistry();
+  registry.add(connection);
+  await loadData(config.get("appLang"), translationDirectories);
+
+  const providers: ServiceProvider[] = [
+    new Statistics(main, registry, userData),
+    new Dictionaries(main, config, registry, userData, home, [
+      path.join(userData, "dict"),
+      path.join(__dirname, "dict"),
+    ]),
+  ];
+  connection.onRequest(ShutdownRequest, async () => {
+    for (const provider of providers) {
+      await provider.shutdown();
+    }
+    return null;
+  });
+  for (const provider of providers) {
+    await provider.boot();
+  }
+  connection.listen();
+  return registry;
+}
+
+let service: Promise<ServiceRegistry> | undefined;
+
+process.parentPort.on("message", ({ data, ports }: MessageEvent) => {
+  const message: ServiceProcessMessage = data;
+  const [port] = ports;
+  if (message.type === "start") {
+    // A failure of the start is an unhandled rejection, which ends the
+    // process; the main process logs its exit and decides about the next one.
+    service = start(message, port);
+    return;
+  }
+  void service?.then((registry) => {
+    const connection = createPortConnection(mainPortEnd(port));
+    registry.add(connection);
+    connection.listen();
+  });
+});

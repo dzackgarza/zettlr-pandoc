@@ -59,6 +59,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { followCitationProblems } from "@common/util/citation-problems";
 import { reportError } from "@common/util/error-reporting";
 import { resolveLangCode } from "@common/util/map-lang-code";
@@ -281,7 +282,7 @@ onBeforeMount(() => {
   followQuickTexProblem((problem) => {
     quickTexProblem.value = problem;
   });
-  ipcRenderer.on("dictionary-provider", (event, message) => {
+  workspaceService.on("dictionary-provider", (message) => {
     const { command } = message;
     if (command === "invalidate-dict") {
       populateDynamicValues();
@@ -343,7 +344,7 @@ function handleInput(prop: string, val: unknown): void {
       reportError(new TypeError("The user dictionary form value was not a string array."));
       return;
     }
-    ipcRenderer
+    workspaceService
       .invoke("dictionary-provider", {
         command: "set-user-dictionary",
         payload: val,
@@ -427,7 +428,7 @@ function populateDynamicValues(): void {
     .catch((err) => reportError(err));
 
   // Retrieve the user dictionary
-  ipcRenderer
+  workspaceService
     .invoke("dictionary-provider", {
       command: "get-user-dictionary",
     })

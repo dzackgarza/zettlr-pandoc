@@ -35,6 +35,14 @@ const send: IpcSend = (channel, ...message) => ipcRenderer.send(channel, ...mess
 const sendSync: IpcSendSync = (channel: string, ...message: unknown[]) =>
   ipcRenderer.sendSync(channel, ...message);
 
+// The main process answers a request for a port to the workspace service
+// (@common/modules/workspace-service) with the nonce of the request and the
+// port. A port cannot cross the context bridge, so it goes to the page as a
+// message of the window.
+ipcRenderer.on("workspace-service-port", (event, nonce: string) => {
+  window.postMessage(nonce, "*", event.ports);
+});
+
 // We need a few ipc methods
 contextBridge.exposeInMainWorld("ipc", {
   send,

@@ -3,6 +3,7 @@
  * selected Hunspell vocabularies and portable user catalogue files; this
  * module keeps one renderer-local snapshot and never performs IPC per keypress.
  */
+
 import type {
   Completion,
   CompletionContext,
@@ -11,6 +12,7 @@ import type {
 } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
+import { workspaceService } from "@common/modules/workspace-service";
 import type { SyntaxNode } from "@lezer/common";
 import { tikzBlockAt } from "../tikz-block";
 import { isMathPosition } from "../util/is-math-position";
@@ -47,7 +49,7 @@ export function isProseCompletionPosition(state: EditorState, pos: number): bool
 async function loadCatalogue(): Promise<ProseCatalogue> {
   if (cached !== null) return cached;
   if (loading !== null) return await loading;
-  loading = window.ipc
+  loading = workspaceService
     .invoke("dictionary-provider", { command: "get-prose-completions" })
     .then((response) => {
       // Autocomplete is an additive convenience surface. A renderer starting
@@ -73,7 +75,7 @@ async function loadCatalogue(): Promise<ProseCatalogue> {
   return await loading;
 }
 
-window.ipc.on("dictionary-provider", (_event, message) => {
+workspaceService.on("dictionary-provider", (message) => {
   if (message.command === "prose-completions-updated" || message.command === "invalidate-dict") {
     cached = null;
   }

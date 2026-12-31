@@ -1,13 +1,15 @@
 /**
  * Assembled-editor proof for the language-aware completion sources.
  */
+
 import { strict as assert } from "node:assert";
-import { type ChildProcess } from "node:child_process";
+import { type ChildProcess, spawnSync } from "node:child_process";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type EditorView } from "@codemirror/view";
 import { type Browser, type Page } from "playwright";
 import { attach, createFixture, delay, findEditorPage, shutdown } from "./support/electron-app";
+import { invokeWorkspaceService } from "./support/workspace-service";
 
 const DOCUMENT = String.raw`# Completion integration
 
@@ -282,13 +284,10 @@ describe("language-aware completion sources in the assembled editor", function (
 
   it("adds a phrase through the real provider to the portable file and completes it without restart", async function () {
     assert.ok(page !== undefined && proseFile !== undefined);
-    const result = (await page.evaluate(
-      async () =>
-        await window.ipc.invoke("dictionary-provider", {
-          command: "add-prose-completion",
-          payload: { entry: "as a result" },
-        }),
-    )) as { added: boolean; filePath: string };
+    const result = await invokeWorkspaceService(page, "dictionary-provider", {
+      command: "add-prose-completion",
+      payload: { entry: "as a result" },
+    });
     assert.strictEqual(result.added, true);
     assert.strictEqual(result.filePath, proseFile);
     assert.match(await readFile(proseFile, "utf8"), /\nas a result\n/u);
@@ -298,5 +297,33 @@ describe("language-aware completion sources in the assembled editor", function (
       labels.includes("as a result"),
       `new portable phrase missing from ${JSON.stringify(labels)}`,
     );
+  });
+
+  it("completes a phrase that arrives after the service process ended", async function () {
+    assert.ok(page !== undefined && appProcess?.pid !== undefined);
+    // The processes of the app are one process group.
+    const search = ["-g", String(appProcess.pid), "-f", "utility-sub-type=node.mojom.NodeService"];
+    const services = (): string[] => {
+      const found = spawnSync("pgrep", search, { encoding: "utf8" });
+      return found.stdout.split("\n").filter((pid) => pid !== "");
+    };
+    const [ended, ...others] = services();
+    assert.deepEqual(others, [], "the application has one service process");
+    process.kill(Number(ended), "SIGKILL");
+    const deadline = Date.now() + 10_000;
+    while (services().every((pid) => pid === ended)) {
+      assert.ok(Date.now() < deadline, "no service process started after the end of the first");
+      await delay(50);
+    }
+
+    // The event of this change reaches the port that the editor window took
+    // of the next process.
+    const result = await invokeWorkspaceService(page, "dictionary-provider", {
+      command: "add-prose-completion",
+      payload: { entry: "as a rule" },
+    });
+    assert.strictEqual(result.added, true);
+    const labels = await completionLabelsAfter("Added phrase: as a r", "as a rule");
+    assert.ok(labels.includes("as a rule"), `the phrase is missing from ${JSON.stringify(labels)}`);
   });
 });

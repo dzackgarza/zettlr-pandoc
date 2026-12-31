@@ -12,14 +12,13 @@
  * END HEADER
  */
 
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
-import { type Stats } from "@providers/stats";
 import { DateTime } from "luxon";
 import { defineStore } from "pinia";
 import { avgAny30Days, last30EntriesByDate, sumAny30Days } from "source/common/util/stats";
+import type { Stats } from "source/workspace-service/stats/ipc-contract";
 import { computed, ref } from "vue";
-
-const ipcRenderer = window.ipc;
 
 /**
  * Generates the past 30 days as ISO dates in the form YYYY-MM-DD
@@ -103,7 +102,7 @@ export const useStatisticsStore = defineStore("statistics", () => {
   });
 
   // Initial update
-  ipcRenderer
+  workspaceService
     .invoke("stats-provider", { command: "get-data" })
     .then((data) => {
       stats.value = data;
@@ -111,7 +110,7 @@ export const useStatisticsStore = defineStore("statistics", () => {
     .catch((err) => reportError(err));
 
   // Listen to subsequent updates
-  ipcRenderer.on("stats-updated", (event, data) => {
+  workspaceService.on("stats-updated", (data) => {
     stats.value = data;
   });
 

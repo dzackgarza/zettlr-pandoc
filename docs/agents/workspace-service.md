@@ -1,0 +1,51 @@
+# 31. The workspace service
+
+- **What it is.** A utility process of Electron with the program
+  `source/workspace-service`. It does the work on the data of a workspace
+  that needs no window and no authority over a document, as the extension
+  host and the shared process of Visual Studio Code do for that editor. The
+  main process keeps the windows, menus, dialogs, the configuration, the
+  updates, the agent HTTP socket and the documents. A message to the main
+  process waits while that process computes, and so does each key; so work
+  whose cost follows the size of a document or of the workspace has no place
+  there (#260).
+- **A window talks to the service without the main process.** A window asks
+  the main process for a port (`workspace-service-port`), and the main
+  process gives one end of a new message channel to the window and the other
+  end to the service. `workspaceService`
+  (`source/common/modules/workspace-service`) is the client of a window, and
+  `WorkspaceServiceProvider` (`app.workspaceService`) is the client of the
+  main process. Both have `invoke(channel, message, signal?)` and
+  `on(event, listener)`.
+- **The contract is one pair of tables.**
+  `source/types/workspace-service/contract.ts` has each command with its
+  request and its response, and each event with its arguments. A provider of
+  the service gives a handler for each command of its channel
+  (`ServiceRegistry.handle`), and a command without a handler does not
+  compile. `source/types/workspace-service/host.ts` has the messages between
+  the main process and the service alone: the start, the configuration, the
+  log, a data file that refused a write, a path to open, the shutdown.
+- **The messages are JSON-RPC** (`vscode-jsonrpc`) over the port, as
+  objects. A request can be cancelled: abort its `signal`, and the handler
+  sees `context.signal` aborted. An answer that supersedes an earlier one
+  aborts the earlier request; it needs no generation number of its own. The
+  language server protocol uses the same port with messages that are strings
+  (#261).
+- **A failure keeps its message.** The error of a handler reaches the caller
+  with its own message, and with its name and code in `data`.
+- **The service gets what it needs from Electron at its start.** A utility
+  process has no `app`, `dialog`, `shell` or `BrowserWindow`. The paths of
+  `app.getPath` and the configuration arrive with the first message, each
+  change of the configuration follows as a notification, and a handler that
+  opens a file or shows an error asks the main process (`MainProcess`).
+- **A process that ends starts again.** The requests that wait for it
+  reject, each client takes a port of the next process, and its listeners
+  stay. After five ends within three minutes the service stays down and the
+  author gets a message, the rule of `vscode-languageclient`. The log has
+  what the process wrote to its error output.
+- **Move a provider with its state.** State that the main process keeps
+  beside the service is a second copy that goes stale. A provider that moves
+  takes its files, caches and watchers along, and its old code goes.
+- **Proof:** `test/workspace-service-connection.spec.ts`,
+  `e2e/user-dictionary-write-refused.spec.ts`,
+  `e2e/autocomplete-language-sources.spec.ts`.

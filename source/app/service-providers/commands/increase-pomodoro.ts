@@ -26,6 +26,6 @@ export default class IncreasePomodoro extends ZettlrCommand {
    * @param  {Object} arg Empty
    */
   async run(event: string, _arg: void): Promise<void> {
-    this._app.stats.increasePomodoros();
+    await this._app.workspaceService.invoke("stats-provider", { command: "increase-pomodoros" });
   }
 }

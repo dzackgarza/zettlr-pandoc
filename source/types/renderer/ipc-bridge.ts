@@ -36,10 +36,6 @@ import type {
   CSSProviderIPCContract,
 } from "source/app/service-providers/css/ipc-contract";
 import type {
-  DictionaryProviderBroadcast,
-  DictionaryProviderIPCContract,
-} from "source/app/service-providers/dictionary/ipc-contract";
-import type {
   DocumentAuthorityIPCContract,
   DocumentIpcHandlers,
   DocumentManagerIPCContract,
@@ -63,8 +59,6 @@ import type {
   SearchProviderBroadcast,
   SearchProviderIPCContract,
 } from "source/app/service-providers/search";
-import type { Stats } from "source/app/service-providers/stats";
-import type { StatsProviderIPCContract } from "source/app/service-providers/stats/ipc-contract";
 import type {
   TagProviderBroadcast,
   TagProviderIPCContract,
@@ -131,9 +125,7 @@ export interface IpcInvokeContracts {
   "update-provider": UpdateProviderIPCContract;
   "targets-provider": TargetProviderIPCContract;
   "tag-provider": TagProviderIPCContract;
-  "dictionary-provider": DictionaryProviderIPCContract;
   "css-provider": CSSProviderIPCContract;
-  "stats-provider": StatsProviderIPCContract;
   "menu-provider": MenuProviderIPCContract;
   "appearance-provider": AppearanceProviderIPCContract;
   "log-provider": LogProviderIPCContract;
@@ -189,7 +181,6 @@ export interface IpcBroadcastContracts {
   "config-provider": [message: ConfigProviderBroadcast];
   "reload-editors": [];
   "css-provider": [message: CSSProviderBroadcast];
-  "dictionary-provider": [message: DictionaryProviderBroadcast];
   "assets-provider": [what: AssetsProviderBroadcast];
   "targets-provider": [what: TargetProviderBroadcast];
   "tag-provider": TagProviderBroadcast;
@@ -199,7 +190,6 @@ export interface IpcBroadcastContracts {
   "menu-provider": [message: MenuProviderMessage];
   "fsal-events": [events: FSALEventPayload[]];
   "fsal-ignore-rules": [sources: IgnoreRuleSources];
-  "stats-updated": [stats: Stats];
   "tikz-edit": [event: TikzEditEvent];
   "tikz-input-changed": [previewId: string];
   references: [];
@@ -233,6 +223,8 @@ export interface IpcSendContracts {
   "lrt-provider": [message: LRTIPCSyncMessage];
   onboarding: [message: OnboardingIPCCloseMessage];
   "paste-image-ready": [result: PasteModalResult];
+  /** Asks for a port to the workspace service; the answer has the same nonce. */
+  "workspace-service-port": [nonce: string];
 }
 
 export type IpcSendArgs<C extends keyof IpcSendContracts> = CarriedByIpc<IpcSendContracts>[C];

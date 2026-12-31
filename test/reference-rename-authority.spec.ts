@@ -34,6 +34,7 @@ import LogProvider from "source/app/service-providers/log";
 import ReferenceProvider from "source/app/service-providers/references";
 import type { MDFileDescriptor } from "source/types/common/fsal";
 import { userData } from "./headless-electron-harness.cjs";
+import { silentWorkspaceService } from "./workspace-service-double";
 
 const OLD_KEY = "thm:authority-owned";
 const NEW_KEY = "thm:authority-acknowledged";
@@ -157,9 +158,7 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
       add: (_filePath: string) => {},
       markEdited: (_filePath: string) => {},
     },
-    stats: {
-      updateCounts: (_words: number, _characters: number) => {},
-    },
+    workspaceService: silentWorkspaceService,
     windows: {
       askSaveChanges: async (_detail?: string) => ({ response: 0, checkboxChecked: false }),
       getFirstMainWindow: () => undefined,

@@ -1,5 +1,6 @@
 import type { ExternalDiagnostic, ExternalLinter } from "@common/diagnostics/external-linter";
 import { trans } from "@common/i18n-renderer";
+import { workspaceService } from "@common/modules/workspace-service";
 import { extractTextnodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { Tree } from "@lezer/common";
 
@@ -15,13 +16,11 @@ const nonLetters = "'’‘";
 const spellcheckCache = new Map<string, boolean>();
 // The window has the listener from the load of the module, so the set of its
 // IPC listeners does not change when the first check runs (#70).
-if (window.ipc !== undefined) {
-  window.ipc.on("dictionary-provider", (_event, message) => {
-    if (message.command === "invalidate-dict") {
-      spellcheckCache.clear();
-    }
-  });
-}
+workspaceService.on("dictionary-provider", (message) => {
+  if (message.command === "invalidate-dict") {
+    spellcheckCache.clear();
+  }
+});
 
 function sanitizeTerm(term: string): string {
   return term.replace(/’‘‚‹›»“”」/g, "'");
@@ -34,7 +33,7 @@ async function batchCheck(terms: string[]): Promise<void> {
   if (pending.length === 0) {
     return;
   }
-  const correct: boolean[] | undefined = await window.ipc.invoke("dictionary-provider", {
+  const correct: boolean[] | undefined = await workspaceService.invoke("dictionary-provider", {
     command: "check",
     terms: pending,
   });
@@ -55,7 +54,7 @@ async function check(term: string, autocorrectValues: string[]): Promise<boolean
   if (cached !== undefined) {
     return cached;
   }
-  const correct: boolean[] | undefined = await window.ipc.invoke("dictionary-provider", {
+  const correct: boolean[] | undefined = await workspaceService.invoke("dictionary-provider", {
     command: "check",
     terms: [saneTerm],
   });

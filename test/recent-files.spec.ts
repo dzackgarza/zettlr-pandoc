@@ -32,6 +32,7 @@ import LogProvider from "source/app/service-providers/log";
 import RecentDocumentsProvider from "source/app/service-providers/recent-docs";
 import type { MDFileDescriptor } from "source/types/common/fsal";
 import { userData } from "./headless-electron-harness.cjs";
+import { silentWorkspaceService } from "./workspace-service-double";
 
 const RECENT_FILES_LIMIT = 3;
 
@@ -143,9 +144,7 @@ describe("Recent files", function () {
         synchronizeDatabases: async (_libraries: string[]) => {},
       },
       recentDocs,
-      stats: {
-        updateCounts: (_words: number, _characters: number) => {},
-      },
+      workspaceService: silentWorkspaceService,
       references: {
         reportAuthorityBuffer: (_filePath: string) => {},
         dropAuthorityBuffer: (_filePath: string) => {},

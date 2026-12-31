@@ -20,6 +20,7 @@ import { trans } from "@common/i18n-renderer";
 import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { showRefusal } from "@common/util/show-refusal";
 import { type SyntaxNode } from "@lezer/common";
@@ -32,7 +33,6 @@ import { copyAsHTML, pasteAsPlain } from "../util/copy-paste-cut";
 import { editorCommandItem, roleItem, tableSubmenu, viewItem } from "./menu-accelerator";
 import { getTransformSubmenu } from "./transform-items";
 
-const ipcRenderer = window.ipc;
 const suggestionCache = new Map<string, string[]>();
 
 /**
@@ -62,7 +62,7 @@ export function proseCompletionMenuItem(view: EditorView, pos: number): AnyMenuI
     label: trans("Add to prose completion dictionary"),
     type: "normal",
     action() {
-      ipcRenderer
+      workspaceService
         .invoke("dictionary-provider", {
           command: "add-prose-completion",
           payload: { entry: completionEntry },
@@ -74,7 +74,7 @@ export function proseCompletionMenuItem(view: EditorView, pos: number): AnyMenuI
 
 // Listen for dictionary-provider messages. NOTE: The suggestionCache is shared,
 // meaning I'd have to implement it in a scope if I need custom
-ipcRenderer.on("dictionary-provider", (event, message) => {
+workspaceService.on("dictionary-provider", (message) => {
   const { command } = message;
 
   if (command === "invalidate-dict") {
@@ -113,7 +113,7 @@ async function fetchSuggestions(term: string): Promise<string[]> {
 
   // If we're here, the suggestion has not yet been cached. Code is equal to
   // above's batchSuggest
-  const suggestions: string[][] = await ipcRenderer.invoke("dictionary-provider", {
+  const suggestions: string[][] = await workspaceService.invoke("dictionary-provider", {
     command: "suggest",
     terms: [saneTerm],
   });
@@ -224,7 +224,7 @@ export async function defaultMenu(
         if (misspelledWord === undefined) {
           return; // The context menu was built without a word under the cursor
         }
-        ipcRenderer
+        workspaceService
           .invoke("dictionary-provider", { command: "add", terms: [misspelledWord] })
           .then(() => {
             // After we've added the word to the dictionary, we have to invalidate

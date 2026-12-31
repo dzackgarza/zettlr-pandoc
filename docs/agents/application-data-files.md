@@ -12,7 +12,11 @@
   so the change holds until the application closes. A new container gets the
   same handler; a spec gives `unexpectedStoreWriteFailure`
   (`test/store-write-failure.ts`), which stops the spec.
-- **The user dictionary has the same handler.** `DictionaryProvider` writes
+- **The workspace service writes `stats.json` and `user.dic`.** That process
+  has no window, so it reports a failed write to the main process
+  (`storeWriteFailed`, `workspace-service/main-process.ts`), which calls the
+  same `showStoreWriteFailure`.
+- **The user dictionary has the same handler.** `Dictionaries` writes
   `user.dic` through `writeTextFile` at each added word. A failed write
   releases the file lock, goes to `showStoreWriteFailure`, and the next word
   writes the whole dictionary again.

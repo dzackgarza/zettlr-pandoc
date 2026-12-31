@@ -20,7 +20,6 @@ import { ChangeSet, Text } from "@codemirror/state";
 import { trans } from "@common/i18n-main";
 import PersistentDataContainer from "@common/modules/persistent-data-container";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
-import { countAll } from "@common/util/counter";
 import errorToString from "@common/util/error-to-string";
 import { hasErrnoCode } from "@common/util/is-errno-exception";
 import isFile from "@common/util/is-file";
@@ -64,7 +63,6 @@ import {
 } from "@dts/common/documents";
 import type { AnyDescriptor, CodeFileDescriptor, MDFileDescriptor } from "@dts/common/fsal";
 import type { IpcBroadcastContracts } from "@dts/renderer/ipc-bridge";
-import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type {
   DocumentLocation,
   SourceRange,
@@ -206,7 +204,7 @@ type DocumentManagerApp = {
     reportAuthorityBuffer: (filePath: string, immediate?: boolean) => void;
     dropAuthorityBuffer: (filePath: string) => void;
   };
-  stats: Pick<AppServiceContainer["stats"], "updateCounts">;
+  workspaceService: Pick<AppServiceContainer["workspaceService"], "invoke">;
   windows: Pick<
     AppServiceContainer["windows"],
     | "askSaveChanges"
@@ -4268,16 +4266,20 @@ current contents from the editor somewhere else, and restart the application.`,
 
     if (doc.descriptor.type === "file") {
       // In case of an MD File increase the word or char count
-      const locale: string = this._app.config.get().appLang;
-      const ast = markdownToAST(content);
-      const counts = countAll(ast, locale);
-      const newWordCount = counts.words;
-      const newCharCount = counts.chars;
+      // The descriptor has the counts of the text that was written.
+      const { wordCount: newWordCount, charCount: newCharCount } = doc.descriptor;
 
-      this._app.stats.updateCounts(
-        newWordCount - doc.lastSavedWordCount,
-        newCharCount - doc.lastSavedCharCount,
-      );
+      this._app.workspaceService
+        .invoke("stats-provider", {
+          command: "update-counts",
+          payload: {
+            words: newWordCount - doc.lastSavedWordCount,
+            chars: newCharCount - doc.lastSavedCharCount,
+          },
+        })
+        .catch((failure) => {
+          this._app.log.error("[DocumentManager] Could not count the saved words", failure);
+        });
 
       doc.lastSavedWordCount = newWordCount;
       doc.lastSavedCharCount = newCharCount;

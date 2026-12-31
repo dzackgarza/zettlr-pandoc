@@ -1,5 +1,6 @@
 import type { ExternalLinter } from "@common/diagnostics/external-linter";
 import { ipcExternalLinter } from "@common/diagnostics/providers/ipc";
+import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import type { LanguageToolIgnoredRuleEntry } from "@providers/config/get-config-template";
 
@@ -30,20 +31,15 @@ export function languageToolUserDictionary(): string[] {
 
 // The window has the listener from the load of the module, so the set of its
 // IPC listeners does not change when the first check runs (#70).
-if (window.ipc !== undefined) {
-  window.ipc.on("dictionary-provider", (_event, message) => {
-    if (message.command === "invalidate-dict") {
-      refreshLanguageToolUserDictionary();
-    }
-  });
-}
+workspaceService.on("dictionary-provider", (message) => {
+  if (message.command === "invalidate-dict") {
+    refreshLanguageToolUserDictionary();
+  }
+});
 
 export function refreshLanguageToolUserDictionary(): void {
-  if (window.ipc === undefined) {
-    return;
-  }
   userDictionary.clear();
-  window.ipc
+  workspaceService
     .invoke("dictionary-provider", { command: "get-user-dictionary" })
     .then((dictionary: string[]) => {
       for (const word of dictionary) {
