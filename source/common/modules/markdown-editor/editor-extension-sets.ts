@@ -20,14 +20,6 @@ import { closeBrackets } from "@codemirror/autocomplete";
 import { history } from "@codemirror/commands";
 import { json } from "@codemirror/lang-json";
 import { yaml } from "@codemirror/lang-yaml";
-import {
-  bracketMatching,
-  codeFolding,
-  foldGutter,
-  indentOnInput,
-  indentUnit,
-  StreamLanguage,
-} from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { lintGutter } from "@codemirror/lint";
 import { search } from "@codemirror/search";
@@ -45,6 +37,14 @@ import {
   yamlDiagnosticProvider,
 } from "@common/diagnostics/providers/structured-data";
 import { markdownEditor } from "@dzack/pandoc-editor";
+import {
+  bracketMatching,
+  codeFolding,
+  foldGutter,
+  indentOnInput,
+  indentUnit,
+  StreamLanguage,
+} from "@dzack/pandoc-editor/language";
 import { themed, useDarkModeEditor } from "@dzack/pandoc-editor/theme/index";
 import { codeSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
 import { emacs } from "@replit/codemirror-emacs";

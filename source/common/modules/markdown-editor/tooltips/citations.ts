@@ -18,10 +18,10 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import { type EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";

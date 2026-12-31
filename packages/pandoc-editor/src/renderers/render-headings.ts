@@ -16,7 +16,6 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import { type Extension, type Range, type RangeSet } from "@codemirror/state";
 import {
   Decoration,
@@ -27,6 +26,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
+import { syntaxTree } from "../language";
 import { markdownHeadingLevel } from "../util/heading-level";
 import {
   rangeInPreviewSuppression,

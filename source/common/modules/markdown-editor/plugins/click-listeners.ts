@@ -16,9 +16,10 @@
  *
  * END HEADER
  */
-import { syntaxTree } from "@codemirror/language";
+
 import { Facet } from "@codemirror/state";
 import type { DOMEventHandlers, EditorView } from "@codemirror/view";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type { SyntaxNode } from "@lezer/common";
 import openMarkdownLink from "../util/open-markdown-link";
 import { followReferenceAt } from "../util/reference-navigation";

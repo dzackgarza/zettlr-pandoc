@@ -13,13 +13,13 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Range } from "@codemirror/state";
 import type { Rect } from "@codemirror/view";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { type CitationRequest, requestRenderedCitation } from "@common/util/rendered-citations";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type {
   Table,
   TableCell,

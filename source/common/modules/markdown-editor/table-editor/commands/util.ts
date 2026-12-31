@@ -13,9 +13,9 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import type { SelectionRange } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type { Table } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { sourceOf } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/markdown-source";
 import { parseTableNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/parse-table-node";

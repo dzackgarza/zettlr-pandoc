@@ -29,12 +29,12 @@
  */
 
 import { getSyncedVersion } from "@codemirror/collab";
-import { foldedRanges, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { runRecoverably } from "@common/util/run-recoverably";
+import { foldedRanges, syntaxTree } from "@dzack/pandoc-editor/language";
 import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { DocumentLocation, SourceRange } from "@dzack/pandoc-editor/references/types";
 import type { SyntaxNode } from "@lezer/common";

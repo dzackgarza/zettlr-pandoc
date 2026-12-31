@@ -1,4 +1,3 @@
-import { foldedRanges, syntaxTree } from "@codemirror/language";
 import { type Range, RangeSet, StateEffect } from "@codemirror/state";
 import {
   Decoration,
@@ -7,6 +6,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
+import { foldedRanges, syntaxTree } from "../language";
 import { SpaceWidget } from "../renderers/render-emphasis";
 
 export const VISUAL_INDENT_EXEMPT_CLASS = "visual-indent-exempt";

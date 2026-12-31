@@ -24,9 +24,9 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import { StateEffect } from "@codemirror/state";
 import { type Command, type EditorView } from "@codemirror/view";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { THEOREM_FAMILY_METADATA } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
 import type { ReferenceFamily } from "@dzack/pandoc-editor/references/types";
 import { mathDisplayForOpen } from "@dzack/pandoc-editor/util/math-delimiters";

@@ -12,7 +12,7 @@
  * END HEADER
  */
 
-import { foldService, syntaxTree } from "@codemirror/language";
+import { foldService, syntaxTree } from "@dzack/pandoc-editor/language";
 import { markdownHeadingLevel } from "@dzack/pandoc-editor/util/heading-level";
 import { type Tree } from "@lezer/common";
 

@@ -14,10 +14,10 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { type AnyMenuItem } from "@common/modules/window-register/application-menu-helper";
 import { reportError } from "@common/util/error-reporting";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
 import { citationMenu } from "../context-menu/citation-menu";
 import { defaultMenu } from "../context-menu/default-menu";

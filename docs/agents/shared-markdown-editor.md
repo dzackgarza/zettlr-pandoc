@@ -54,6 +54,16 @@ from the tree follows the tree:
   a region of the transaction meets, is left out: the field could not
   decorate it, so the later tree decorates it.
 
+- Nothing in a transaction makes the tree longer. Editor code imports the
+  language functions from `packages/pandoc-editor/src/language.ts`, which
+  has no `ensureSyntaxTree` and no `forceParsing`, because these parse to
+  the end of the document while the author waits for the key. A value of
+  the whole document comes from the language server
+  (`docs/agents/language-server.md`). Only the commands that the author
+  starts (`source/common/modules/markdown-editor/commands`) import
+  `@codemirror/language`; the bundle of a window refuses it elsewhere in
+  the editor (`webpack.renderer.config.js`).
+
 Proof: `test/editor-incremental-rendering.spec.ts`. `withParserTimePassed`
 of `test/parser-clock.ts` sets the clock of the parser, so the parser stops after one
 step; "... when the parser is behind after each edit" compares an edited

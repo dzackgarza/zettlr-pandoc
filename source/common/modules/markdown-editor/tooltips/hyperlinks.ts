@@ -12,11 +12,11 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import { type EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import makeValidUri from "@common/util/make-valid-uri";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { shortenUrlVisually } from "@dzack/pandoc-editor/util/shorten-url-visually";
 import _ from "underscore";

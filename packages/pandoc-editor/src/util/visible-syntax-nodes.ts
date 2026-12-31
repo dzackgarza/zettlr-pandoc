@@ -8,10 +8,10 @@
  * let each consumer apply its own filtering semantics over it.
  */
 
-import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import type { SyntaxNode, SyntaxNodeRef, Tree } from "@lezer/common";
+import { syntaxTree } from "../language";
 
 interface VisibleSyntaxCacheEntry {
   state: EditorState;

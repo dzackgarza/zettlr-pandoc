@@ -4,7 +4,6 @@
  * syntax nodes into citeproc-facing objects and searches an EditorState.
  */
 
-import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
 import {
@@ -16,6 +15,7 @@ import {
   parseCitationLocator,
   parseCitationSuffix,
 } from "@lezer/markdown";
+import { syntaxTree } from "../language";
 
 import type { SourceRange } from "../references/types";
 

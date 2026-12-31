@@ -10,9 +10,9 @@ import type {
   CompletionResult,
   CompletionSource,
 } from "@codemirror/autocomplete";
-import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { workspaceService } from "@common/modules/workspace-service";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type { SyntaxNode } from "@lezer/common";
 import { tikzBlockAt } from "../tikz-block";
 import { isMathPosition } from "../util/is-math-position";

@@ -1,4 +1,3 @@
-import { syntaxTree } from "@codemirror/language";
 import {
   type EditorState,
   type Range,
@@ -9,6 +8,7 @@ import {
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { Tree, type TreeBuffer } from "@lezer/common";
+import { syntaxTree } from "../language";
 
 export interface SourceRange {
   from: number;

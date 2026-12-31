@@ -41,6 +41,21 @@ const plugins = [
   }),
 ];
 
+const editorModules = path.resolve(__dirname, "source/common/modules/markdown-editor");
+const editorPackage = path.resolve(__dirname, "packages/pandoc-editor/src");
+
+rules.push({
+  // `ensureSyntaxTree` and `forceParsing` parse to the end of a document while
+  // the caller waits, so only a command that the author starts may have them
+  // (#262). The rest of the editor imports packages/pandoc-editor/src/language.ts.
+  include: path.dirname(require.resolve("@codemirror/language")),
+  issuer: {
+    or: [editorModules, editorPackage],
+    not: [path.join(editorModules, "commands"), path.join(editorPackage, "language.ts")],
+  },
+  use: path.resolve(__dirname, "scripts/refuse-module.js"),
+});
+
 rules.push({
   test: /\.less$/,
   use: [

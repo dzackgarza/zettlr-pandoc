@@ -14,7 +14,6 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import {
   type EditorState,
   type Extension,
@@ -32,6 +31,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { type SyntaxNodeRef } from "@lezer/common";
+import { syntaxTree } from "../language";
 import { previewConfiguration } from "../util/configuration";
 import {
   incrementalNodeDecorations,

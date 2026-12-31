@@ -15,10 +15,10 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import { type ChangeSpec, type EditorState } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { type SyntaxNode } from "@lezer/common";
 
 /**

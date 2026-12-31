@@ -1,9 +1,9 @@
-import { syntaxTree } from "@codemirror/language";
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri, isDataUrl } from "@common/util/image-source-uri";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { renderInlineWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
 import {

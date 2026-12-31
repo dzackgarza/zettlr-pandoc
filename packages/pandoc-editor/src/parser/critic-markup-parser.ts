@@ -1,7 +1,7 @@
-import { LRLanguage } from "@codemirror/language";
 import { type Extension } from "@codemirror/state";
 import { parseMixed } from "@lezer/common";
 import { criticMarkupLanguage as critic } from "lang-criticmarkup";
+import { LRLanguage } from "../language";
 import markdownParser, { type MarkdownParserConfig } from "./markdown-parser";
 
 // BUG: This currently does not work as expected. It does appear to somewhat pick

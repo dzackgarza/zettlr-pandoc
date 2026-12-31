@@ -95,7 +95,6 @@ import {
   undoSelection,
 } from "@codemirror/commands";
 import { deleteMarkupBackward, insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
-import { foldAll, foldCode, unfoldAll, unfoldCode } from "@codemirror/language";
 import {
   closeSearchPanel,
   findNext,
@@ -106,6 +105,7 @@ import {
   selectSelectionMatches,
 } from "@codemirror/search";
 import { type Command, type KeyBinding } from "@codemirror/view";
+import { foldAll, foldCode, unfoldAll, unfoldCode } from "@dzack/pandoc-editor/language";
 import {
   handleAutocorrectEnter,
   handleAutocorrectSpace,

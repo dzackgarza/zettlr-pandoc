@@ -14,9 +14,9 @@
 
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { yaml } from "@codemirror/lang-yaml";
-import { syntaxTree } from "@codemirror/language";
 import { EditorState, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { codeSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
 import {
   incrementalNodeDecorations,

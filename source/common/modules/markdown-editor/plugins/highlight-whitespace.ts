@@ -12,7 +12,6 @@
  * END HEADER
  */
 
-import { foldedRanges, syntaxTree } from "@codemirror/language";
 import {
   Compartment,
   EditorState,
@@ -30,6 +29,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
+import { foldedRanges, syntaxTree } from "@dzack/pandoc-editor/language";
 import { syntaxTreeChanged } from "@dzack/pandoc-editor/util/visible-syntax-nodes";
 import { configField, configUpdateEffect } from "../util/configuration";
 

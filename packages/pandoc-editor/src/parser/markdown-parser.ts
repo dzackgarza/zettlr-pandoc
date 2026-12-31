@@ -15,6 +15,8 @@
  */
 
 import { commonmarkLanguage, markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { styleTags } from "@lezer/highlight";
+import { Pandoc, type ZknLinkParserConfig } from "@lezer/markdown";
 import {
   foldNodeProp,
   type Language,
@@ -22,9 +24,7 @@ import {
   LanguageSupport,
   StreamLanguage,
   type StreamParser,
-} from "@codemirror/language";
-import { styleTags } from "@lezer/highlight";
-import { Pandoc, type ZknLinkParserConfig } from "@lezer/markdown";
+} from "../language";
 import { customTags } from "../util/custom-tags";
 
 // Editor-only parser adapters. Pandoc Markdown grammar lives in the vendored

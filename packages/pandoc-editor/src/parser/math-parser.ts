@@ -6,9 +6,9 @@
  * only overlays the TeX language on the already-recognized math payload.
  */
 
-import { StreamLanguage } from "@codemirror/language";
 import { stexMath } from "@codemirror/legacy-modes/mode/stex";
 import { type ParseWrapper, parseMixed } from "@lezer/common";
+import { StreamLanguage } from "../language";
 import { mathDisplayForOpen } from "../util/math-delimiters";
 
 const stexParser = StreamLanguage.define(stexMath).parser;

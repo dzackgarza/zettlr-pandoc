@@ -16,7 +16,6 @@
  * END HEADER
  */
 
-import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import {
   type ChangeSpec,
   EditorSelection,
@@ -34,6 +33,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
+import { defaultHighlightStyle, syntaxHighlighting } from "@dzack/pandoc-editor/language";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { renderCode } from "@dzack/pandoc-editor/renderers/render-code";
 import { renderEmphasis } from "@dzack/pandoc-editor/renderers/render-emphasis";

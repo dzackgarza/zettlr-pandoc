@@ -13,9 +13,9 @@
  * END HEADER
  */
 
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { type Extension } from "@codemirror/state";
 import { tags } from "@lezer/highlight";
+import { HighlightStyle, syntaxHighlighting } from "../language";
 import { customTags } from "../util/custom-tags";
 
 // Instead of utilizing JS styling, we simply apply class names, in order to

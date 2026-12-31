@@ -15,11 +15,11 @@
  * END HEADER
  */
 
-import { StreamLanguage, type StreamParser, type StringStream } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { type ParseWrapper, parseMixed } from "@lezer/common";
 import { rawLatexEnvironmentAtStart } from "@lezer/markdown";
 import { tikzLanguage } from "@tikz-editor/lang-tikz";
+import { StreamLanguage, type StreamParser, type StringStream } from "../language";
 
 interface TikzCdState {
   optionDepth: number;

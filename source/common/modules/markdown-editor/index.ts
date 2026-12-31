@@ -22,7 +22,6 @@
 import "@dzack/pandoc-editor/editor.css";
 
 import { closeCompletion } from "@codemirror/autocomplete";
-import { foldEffect, foldState } from "@codemirror/language";
 import { forceLinting, setDiagnosticsEffect } from "@codemirror/lint";
 import { closeSearchPanel, openSearchPanel, searchPanelOpen } from "@codemirror/search";
 import {
@@ -53,6 +52,7 @@ import { DocumentType } from "@dts/common/documents";
 import type { QuickTexCatalogue } from "@dts/common/quicktex";
 import type { EditorCommandName } from "@dts/common/shortcut-names";
 import type { UserSnippet } from "@dts/common/snippets";
+import { foldEffect, foldState } from "@dzack/pandoc-editor/language";
 import { type DocumentLocation, type SourceRange } from "@dzack/pandoc-editor/references/types";
 import { darkModeEffect, useDarkModeEditor } from "@dzack/pandoc-editor/theme/dark-mode";
 import { editorThemes } from "@dzack/pandoc-editor/theme/index";

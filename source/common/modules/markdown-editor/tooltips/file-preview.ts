@@ -13,13 +13,13 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import formatDate from "@common/util/format-date";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { citationsOf } from "@common/util/rendered-citations";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";

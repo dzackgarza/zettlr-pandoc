@@ -16,8 +16,8 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import { type ChangeDesc, type EditorState, MapMode, StateField } from "@codemirror/state";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type { TikzSourceBlock } from "@dzack/pandoc-editor/tikz/source-block";
 import { v4 as uuid4 } from "uuid";
 import { activeTikzBlock } from "../tikz-block";

@@ -15,7 +15,6 @@
  * END HEADER
  */
 
-import { syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
 import {
   type EditorSelection,
   type EditorState,
@@ -31,6 +30,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
+import { syntaxTree, syntaxTreeAvailable } from "@dzack/pandoc-editor/language";
 import { VISUAL_INDENT_EXEMPT_CLASS } from "@dzack/pandoc-editor/plugins/visual-indent";
 import {
   placeCursorFromRenderedPoint,

@@ -12,7 +12,6 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { type EditorView, WidgetType } from "@codemirror/view";
 import type { CitationReading } from "@common/language-server/document-references";
@@ -21,6 +20,7 @@ import {
   currentCitationDataRevision,
   requestRenderedCitation,
 } from "@common/util/rendered-citations";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";

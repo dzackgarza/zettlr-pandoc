@@ -32,9 +32,9 @@
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, StateField, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import type { SyntaxNode } from "@lezer/common";
