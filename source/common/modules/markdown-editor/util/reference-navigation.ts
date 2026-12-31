@@ -14,13 +14,15 @@
  *                  nodes) and the reference-chip widget click listener.
  *
  *                  Boundary split (stated once here, asserted in the specs):
- *                  this module owns the RENDERER half of navigation — intent
- *                  resolution at a click position, DocumentLocation capture
- *                  at jump time, same-file follow dispatch, and the outgoing
- *                  documents-provider 'open-file' request for cross-file
- *                  jumps. The MAIN-PROCESS half — per-pane history entries,
- *                  tab reuse/opening, and Back/Forward restoration — is owned
- *                  by the documents provider's TabManager and locked by
+ *                  this module owns the RENDERER half of navigation: the
+ *                  label or footnote at a click position, the question to
+ *                  the language server for the definition of the label,
+ *                  DocumentLocation capture at the click, the selection in
+ *                  the same document, and the outgoing documents-provider
+ *                  'open-file' request for another one. The MAIN-PROCESS half
+ *                  (per-pane history entries, tab reuse/opening, and
+ *                  Back/Forward restoration) is owned by the documents
+ *                  provider's TabManager and locked by
  *                  test/tab-manager-history.spec.ts.
  *
  * END HEADER
@@ -28,75 +30,24 @@
 
 import { getSyncedVersion } from "@codemirror/collab";
 import { foldedRanges, syntaxTree } from "@codemirror/language";
+import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { runRecoverably } from "@common/util/run-recoverably";
 import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
-import {
-  type DocumentLocation,
-  type ReferenceFamily,
-  referenceFamilyOf,
-  type SourceRange,
-} from "@dzack/pandoc-editor/references/types";
+import type { DocumentLocation, SourceRange } from "@dzack/pandoc-editor/references/types";
 import type { SyntaxNode } from "@lezer/common";
+import { documentReferencesField } from "../plugins/document-references-field";
 import { editorMetadataFacet } from "../plugins/editor-metadata";
-import { workspaceReferencesField } from "../plugins/workspace-references-field";
+import { languageDocument } from "../plugins/language-document";
+import { citedKeys } from "./cited-labels";
 import { configField } from "./configuration";
 
-/**
- * Whether a navigation stays inside the clicked document (same tab) or
- * targets another workspace document (reuse an existing tab or open one).
- */
-export type ReferenceNavigationScope = "same-file" | "cross-file";
-
-/**
- * The exact destination of one navigation: the defining document and the
- * range of the authored definition id token (for references) or of the
- * footnote ref body (for footnotes).
- */
-export interface ReferenceNavigationTarget {
-  documentPath: string;
-  range: SourceRange;
-}
-
-/**
- * One resolved Mod-click navigation. `source` is the origin location
- * captured at jump time; Back must restore exactly this location.
- */
-export interface ReferenceNavigationIntent {
-  kind: "reference" | "footnote";
-  scope: ReferenceNavigationScope;
-  /** The authored reference key ('thm:torelli') or footnote label ('[^note]') */
-  key: string;
-  /** The supported reference family, or null for footnotes */
-  family: ReferenceFamily | null;
-  target: ReferenceNavigationTarget;
-  source: DocumentLocation;
-}
-
-/**
- * The identity of the document shown in this view: the live workspace
- * reference snapshot's documentPath when the workspaceReferencesField is
- * populated, else the configured metadata path. Null when neither surface
- * names the document (no navigation is possible without an identity).
- *
- * @param   {EditorView}  view  The view
- *
- * @return  {string|null}       The current document path, or null
- */
+/** The path of the document that the view shows, or null for an unsaved one. */
 function currentDocumentPath(view: EditorView): string | null {
-  const references = view.state.field(workspaceReferencesField, false);
-  if (references !== null && references !== undefined) {
-    return references.snapshot.documentPath;
-  }
-
-  // The configuration of an unsaved document names no path.
-  const path = view.state.field(configField).metadata.path;
-  if (path === "") {
-    return null;
-  }
-  return path;
+  const { path } = view.state.field(configField).metadata;
+  return path === "" ? null : path;
 }
 
 /**
@@ -128,226 +79,148 @@ export function captureDocumentLocation(view: EditorView, documentPath: string):
   };
 }
 
-/**
- * Finds the enclosing node with the given name at pos, trying both boundary
- * sides (a click mapped through posAtCoords may land exactly on a node
- * boundary, e.g. at the edge of a replaced chip widget).
- */
-function enclosingNode(view: EditorView, pos: number, name: string): SyntaxNode | null {
-  for (const side of [1, -1] as const) {
-    let node: SyntaxNode | null = syntaxTree(view.state).resolve(pos, side);
-    while (node !== null && node.name !== name) {
-      node = node.parent;
-    }
-    if (node !== null) {
-      return node;
-    }
+/** The node with the given name around a position, on one side of it. */
+function enclosingNode(
+  state: EditorState,
+  pos: number,
+  side: 1 | -1,
+  name: string,
+): SyntaxNode | null {
+  let node: SyntaxNode | null = syntaxTree(state).resolve(pos, side);
+  while (node !== null && node.name !== name) {
+    node = node.parent;
   }
-  return null;
+  return node;
+}
+
+export function enclosingCitation(
+  state: EditorState,
+  pos: number,
+  side: 1 | -1,
+): SyntaxNode | null {
+  return enclosingNode(state, pos, side, NODES.CITATION);
 }
 
 /**
- * Resolves a reference (Citation) navigation intent: the clicked citekey (or
- * the preferred/first supported one for cluster-level clicks) resolved
- * through the workspaceReferencesField resolution map.
+ * The label that a click on a citation follows: the one at the position, or
+ * the label of the clicked chip (a chip widget has one position for all its
+ * chips), or the first one. Only a label with one definition has a number,
+ * and a label with none or several has no target.
  */
-function resolveCitationIntent(
-  view: EditorView,
+function followedLabel(
+  state: EditorState,
   citation: SyntaxNode,
   pos: number,
-  documentPath: string,
-  preferredKey?: string,
-): ReferenceNavigationIntent | null {
-  const references = view.state.field(workspaceReferencesField, false);
-  if (references === null || references === undefined) {
-    return null; // No workspace view: nothing can resolve.
+  preferredKey: string | undefined,
+): string | undefined {
+  const numbers = state.field(documentReferencesField, false)?.numbers;
+  if (numbers === undefined) {
+    return undefined;
   }
-
-  // Collect the citekey children of the (flat) Citation node.
-  const keyNodes: SyntaxNode[] = [];
-  for (let child = citation.firstChild; child !== null; child = child.nextSibling) {
-    if (child.type.name === NODES.KEY) {
-      keyNodes.push(child);
-    }
+  const cited = citedKeys(state, citation);
+  const clicked = cited.find(({ range }) => pos >= range.from && pos <= range.to);
+  if (clicked !== undefined) {
+    return numbers.has(clicked.key) ? clicked.key : undefined;
   }
-
-  if (keyNodes.length === 0) {
-    return null;
-  }
-
-  // Prefer the citekey the position actually falls on (including its @ sign);
-  // for cluster-boundary clicks (chip widgets) fall back to the preferred key
-  // (the clicked chip) or the first supported, resolved key.
-  let chosen = keyNodes.find((node) => pos >= node.from - 1 && pos <= node.to);
-  if (chosen === undefined && preferredKey !== undefined) {
-    chosen = keyNodes.find((node) => view.state.sliceDoc(node.from, node.to) === preferredKey);
-  }
-  if (chosen === undefined) {
-    chosen = keyNodes.find((node) => {
-      const key = view.state.sliceDoc(node.from, node.to);
-      if (referenceFamilyOf(key) === undefined) {
-        return false;
-      }
-      return references.resolutions.get(key)?.status === "resolved";
-    });
-  }
-
-  if (chosen === undefined) {
-    return null;
-  }
-
-  const key = view.state.sliceDoc(chosen.from, chosen.to);
-  const family = referenceFamilyOf(key);
-  if (family === undefined) {
-    return null; // Bibliography citations never navigate through this surface.
-  }
-
-  const resolution = references.resolutions.get(key);
-  if (resolution === undefined || resolution.status !== "resolved") {
-    return null; // Missing/duplicate keys have no single navigation target.
-  }
-
-  const { definition } = resolution;
-  const source = captureDocumentLocation(view, documentPath);
-
-  return {
-    kind: "reference",
-    scope: definition.documentPath === documentPath ? "same-file" : "cross-file",
-    key,
-    family,
-    target: {
-      documentPath: definition.documentPath,
-      range: { from: definition.range.from, to: definition.range.to },
-    },
-    source,
-  };
+  const targets = cited.map(({ key }) => key).filter((key) => numbers.has(key));
+  return targets.find((key) => key === preferredKey) ?? targets.at(0);
 }
 
-/**
- * Resolves a footnote navigation intent: the [^label] ref follows to the
- * matching footnote body ([^label]: …) in the same document.
- */
-function resolveFootnoteIntent(
-  view: EditorView,
-  footnote: SyntaxNode,
-  documentPath: string,
-): ReferenceNavigationIntent | null {
-  const label = view.state.sliceDoc(footnote.from, footnote.to);
+function select(view: EditorView, { from, to }: SourceRange): void {
+  view.dispatch({
+    selection: { anchor: from, head: to },
+    effects: EditorView.scrollIntoView(from, { y: "center" }),
+  });
+}
+
+/** Selects the definition of a label, in this view or in the tab of its document. */
+async function followLabel(view: EditorView, label: string): Promise<void> {
+  const { state } = view;
+  const documentPath = currentDocumentPath(view);
+  const located = await state.facet(languageDocument)()?.referenceDefinition(label);
+  // An author who typed or went to another document meanwhile is somewhere else.
+  if (located == null || documentPath === null || !view.state.doc.eq(state.doc)) {
+    return;
+  }
+
+  const { definition } = located;
+  if (definition.documentPath === documentPath) {
+    select(view, definition.range);
+    return;
+  }
+
+  // The documents provider owns the tabs and the history of each pane
+  // (TabManager). It shows a refused open in this window.
+  const { windowId, leafId } = view.state.facet(editorMetadataFacet);
+  await window.ipc.invoke("documents-provider", {
+    command: "open-file",
+    payload: {
+      path: definition.documentPath,
+      windowId,
+      leafId,
+      // A reference jump must keep the origin tab open for Back.
+      newTab: true,
+      targetRange: { from: definition.range.from, to: definition.range.to },
+      sourceLocation: captureDocumentLocation(view, documentPath),
+    },
+  });
+}
+
+/** The body ([^label]: ...) of a footnote reference in the same document. */
+function footnoteBody(state: EditorState, footnote: SyntaxNode): SourceRange | null {
+  const label = state.sliceDoc(footnote.from, footnote.to);
   if (label.startsWith("^[")) {
     return null; // Inline footnotes have no separate body to follow.
   }
-
-  // Find the FootnoteRef whose label matches (same traversal the footnote
-  // hover tooltip uses).
   let body: SourceRange | null = null;
-  syntaxTree(view.state).iterate({
+  syntaxTree(state).iterate({
     enter(node) {
       if (node.name !== "FootnoteRef") {
         return;
       }
-
       const refLabel = node.node.getChild("FootnoteRefLabel");
-      if (refLabel === null) {
-        return false;
+      if (refLabel !== null && state.sliceDoc(refLabel.from, refLabel.to) === `${label}:`) {
+        body = { from: node.from, to: node.to };
       }
-
-      if (view.state.sliceDoc(refLabel.from, refLabel.to) !== label + ":") {
-        return false; // Not the right one
-      }
-
-      body = { from: node.from, to: node.to };
+      return false;
     },
   });
-
-  if (body === null) {
-    return null;
-  }
-
-  const source = captureDocumentLocation(view, documentPath);
-
-  return {
-    kind: "footnote",
-    scope: "same-file",
-    key: label,
-    family: null,
-    target: { documentPath, range: body },
-    source,
-  };
+  return body;
 }
 
 /**
- * Resolves the reference or footnote navigation intent at the given document
- * position, using the syntax tree for the clicked node and the
- * workspaceReferencesField resolutions for the definition target. Returns
- * null when the position carries no supported navigation target.
+ * Follows the reference or the footnote at a position. Returns false when
+ * the position has none that leads anywhere.
  *
  * @param   {EditorView}  view          The view
  * @param   {number}      pos           The clicked document position
- * @param   {string}      preferredKey  Optional: the authored key of the
- *                                      clicked chip, for cluster-boundary
- *                                      positions that cover several keys
+ * @param   {string}      preferredKey  The key of the clicked chip, for a
+ *                                      position that covers several keys
  */
-export function resolveReferenceNavigationIntent(
-  view: EditorView,
-  pos: number,
-  preferredKey?: string,
-): ReferenceNavigationIntent | null {
-  const documentPath = currentDocumentPath(view);
-  if (documentPath === null) {
-    return null;
-  }
+export function followReferenceAt(view: EditorView, pos: number, preferredKey?: string): boolean {
+  const { state } = view;
+  // A click can give a position at the edge of a node, like that of a chip.
+  const around = (name: string): SyntaxNode | null =>
+    enclosingNode(state, pos, 1, name) ?? enclosingNode(state, pos, -1, name);
 
-  const citation = enclosingNode(view, pos, NODES.CITATION);
+  const citation = around(NODES.CITATION);
   if (citation !== null) {
-    return resolveCitationIntent(view, citation, pos, documentPath, preferredKey);
-  }
-
-  const footnote = enclosingNode(view, pos, "Footnote");
-  if (footnote !== null) {
-    return resolveFootnoteIntent(view, footnote, documentPath);
-  }
-
-  return null;
-}
-
-/**
- * Follows a resolved navigation intent: same-file intents dispatch the
- * definition selection in the current view; cross-file intents send the
- * documents-provider 'open-file' request carrying the target range and the
- * captured source location. Returns true when the intent was followed.
- */
-export function followReferenceNavigationIntent(
-  view: EditorView,
-  intent: ReferenceNavigationIntent,
-): boolean {
-  if (intent.scope === "same-file") {
-    view.dispatch({
-      selection: { anchor: intent.target.range.from, head: intent.target.range.to },
-      effects: EditorView.scrollIntoView(intent.target.range.from, { y: "center" }),
+    const label = followedLabel(state, citation, pos, preferredKey);
+    if (label === undefined) {
+      return false;
+    }
+    followLabel(view, label).catch((error: unknown) => {
+      reportError("Following the reference failed", error);
     });
     return true;
   }
 
-  // Cross-file: hand over to the documents provider, which owns tab
-  // reuse/opening and the widened per-pane history (TabManager). The
-  // provider shows a refused open in this window; this caller logs it.
-  const { windowId, leafId } = view.state.facet(editorMetadataFacet);
-  window.ipc
-    .invoke("documents-provider", {
-      command: "open-file",
-      payload: {
-        path: intent.target.documentPath,
-        windowId,
-        leafId,
-        // A reference jump must keep the origin tab open for Back.
-        newTab: true,
-        targetRange: intent.target.range,
-        sourceLocation: intent.source,
-      },
-    })
-    .catch((error: unknown) => {
-      reportError("Following the reference failed", error);
-    });
+  const footnote = around("Footnote");
+  const body = footnote === null ? null : footnoteBody(state, footnote);
+  if (body === null) {
+    return false;
+  }
+  select(view, body);
   return true;
 }
 

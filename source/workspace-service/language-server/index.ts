@@ -17,6 +17,10 @@
  */
 
 import { trans } from "@common/i18n-main";
+import {
+  DocumentReferencesRequest,
+  ReferenceDefinitionRequest,
+} from "@common/language-server/document-references";
 import { pathOfFileUri } from "@common/language-server/file-uri";
 import { headingSymbols } from "@common/language-server/heading-symbols";
 import { rangeAt } from "@common/language-server/positions";
@@ -38,9 +42,13 @@ import {
 } from "vscode-languageserver";
 import type { Dictionaries } from "../dictionary";
 import type { WorkspaceLinks } from "../links";
+import type { MainProcess } from "../main-process";
+import type { WorkspaceReferences } from "../references";
+import type { CitationReadings } from "../references/pandoc-citations";
 import type { ServiceConfig } from "../service-config";
 import type { WorkspaceTags } from "../tags";
 import { DocumentLinks } from "./document-links";
+import { DocumentReferencesAnswers } from "./document-references";
 import type { DocumentTexts } from "./document-texts";
 import { linkCompletion } from "./link-completion";
 import { misspellings } from "./spelling";
@@ -57,43 +65,67 @@ const CAPABILITIES: InitializeResult = {
   },
 };
 
+/** The owners that the server reads its answers from. */
+interface LanguageServerSources {
+  main: Pick<MainProcess, "error">;
+  texts: DocumentTexts;
+  config: Pick<ServiceConfig, "get" | "on">;
+  links: Pick<WorkspaceLinks, "resolve" | "onNamesChanged" | "linkTargets">;
+  tags: Pick<WorkspaceTags, "tags" | "coloredTag">;
+  references: Pick<WorkspaceReferences, "shownBy" | "onChanged" | "definitionOf" | "projectStatus">;
+  citations: Pick<CitationReadings, "known" | "read">;
+  dictionaries: Pick<Dictionaries, "check">;
+}
+
 export class LanguageServer {
   private readonly documentLinks = new Set<DocumentLinks>();
+  private readonly documentReferences = new Set<DocumentReferencesAnswers>();
 
-  constructor(
-    private readonly texts: DocumentTexts,
-    private readonly config: Pick<ServiceConfig, "get" | "on">,
-    private readonly links: Pick<WorkspaceLinks, "resolve" | "onNamesChanged" | "linkTargets">,
-    private readonly tags: Pick<WorkspaceTags, "tags" | "coloredTag">,
-    private readonly dictionaries: Pick<Dictionaries, "check">,
-  ) {
-    const refreshLinks = (): void => {
-      for (const documentLinks of this.documentLinks) {
-        documentLinks.refresh();
+  constructor(private readonly sources: LanguageServerSources) {
+    const refresh = (answers: Iterable<{ refresh(): void }>): void => {
+      for (const answer of answers) {
+        answer.refresh();
       }
     };
-    links.onNamesChanged(refreshLinks);
-    config.on("update", (option) => {
+    sources.links.onNamesChanged(() => {
+      refresh(this.documentLinks);
+    });
+    sources.references.onChanged(() => {
+      refresh(this.documentReferences);
+    });
+    sources.config.on("update", (option) => {
       if (option === "zkn.linkFormat") {
-        refreshLinks();
+        refresh([...this.documentLinks, ...this.documentReferences]);
       }
     });
   }
 
   /** Serves one client until its end of the port closes. */
   connect(end: PortEnd): void {
+    const { main, texts, config, links, tags, references, citations } = this.sources;
     const connection = createConnection(
       (logger) =>
         createProtocolConnection(new PortTextReader(end), new PortTextWriter(end), logger),
       // A client that ends does not end the service.
       { shutdownReceived: false, initialize: () => {}, exit: () => {} },
     );
-    const documents = this.texts.add(connection);
-    const documentLinks = new DocumentLinks(connection, documents, this.links, this.config);
+    const documents = texts.add(connection);
+    const documentLinks = new DocumentLinks(connection, documents, links, config);
+    const documentReferences = new DocumentReferencesAnswers(
+      connection,
+      documents,
+      references,
+      citations,
+      config,
+      main,
+    );
     this.documentLinks.add(documentLinks);
+    this.documentReferences.add(documentReferences);
     end.onClose(() => {
       this.documentLinks.delete(documentLinks);
-      this.texts.remove(documents);
+      this.documentReferences.delete(documentReferences);
+      documentReferences.close();
+      texts.remove(documents);
       connection.dispose();
     });
 
@@ -113,7 +145,7 @@ export class LanguageServer {
       const document = await markdown(textDocument);
       return document === null
         ? { words: 0, chars: 0 }
-        : countAll(document.ast(this.linkFormat), this.config.get("appLang"));
+        : countAll(document.ast(this.linkFormat), config.get("appLang"));
     });
     connection.languages.diagnostics.on(async ({ textDocument }) => {
       const document = await markdown(textDocument);
@@ -126,6 +158,24 @@ export class LanguageServer {
       const filePath = pathOfFileUri(textDocument.uri);
       return hasMarkdownExt(filePath) ? await documentLinks.of(filePath) : [];
     });
+    connection.onRequest(DocumentReferencesRequest, async ({ textDocument }) => {
+      const filePath = pathOfFileUri(textDocument.uri);
+      return hasMarkdownExt(filePath)
+        ? await documentReferences.of(filePath)
+        : { definitions: [], numbers: [], terms: [], citations: [] };
+    });
+    connection.onRequest(ReferenceDefinitionRequest, ({ textDocument, label }) => {
+      const definition = references.definitionOf(label);
+      return definition === undefined
+        ? null
+        : {
+            definition,
+            projectStatus: references.projectStatus(
+              definition.documentPath,
+              pathOfFileUri(textDocument.uri),
+            ),
+          };
+    });
     connection.onCompletion(async ({ textDocument, position }) => {
       const filePath = pathOfFileUri(textDocument.uri);
       if (!hasMarkdownExt(filePath)) {
@@ -133,19 +183,19 @@ export class LanguageServer {
       }
       const document = await documents.get(filePath);
       return (
-        linkCompletion(document, position, this.links, this.config.get("zkn")) ??
-        tagCompletion(document, position, this.tags)
+        linkCompletion(document, position, links, config.get("zkn")) ??
+        tagCompletion(document, position, tags)
       );
     });
     connection.listen();
   }
 
   private get linkFormat(): WikilinkFormat {
-    return this.config.get("zkn.linkFormat");
+    return this.sources.config.get("zkn.linkFormat");
   }
 
   private spelling(document: TextDocument): Diagnostic[] {
-    return misspellings(document.ast(this.linkFormat), (word) => this.dictionaries.check(word)).map(
+    return misspellings(document.ast(this.linkFormat), (word) => this.sources.dictionaries.check(word)).map(
       ({ from, to }) => ({
         range: rangeAt(document.text, from, to),
         message: trans("Spelling mistake"),

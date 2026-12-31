@@ -35,12 +35,7 @@
  *                    debounced per document through the injected scheduler;
  *                    when a debounce fires, the provider reads the CURRENT
  *                    buffer text through the injected authority seam and
- *                    runs reference extraction in main. When Pandoc read
- *                    every citation of the text before, the snapshot has
- *                    its citations at once and one broadcast announces it.
- *                    Else Pandoc enriches the snapshot asynchronously;
- *                    request identity and source hash fence publication
- *                    against edits and document closure.
+ *                    runs reference extraction in main.
  *
  *                    The rename protocol (previewRename/commitRename/
  *                    undoRename) is NOT part of this channel (review B7):
@@ -100,7 +95,6 @@ import { readFile } from "fs/promises";
 import { handleInvokeChannel } from "../../util/handle-ipc-channel";
 import ProviderContract from "../provider-contract";
 import type WorkspaceServiceProvider from "../workspace-service";
-import { extractPandocCitations, knownPandocCitations } from "./pandoc-citations";
 import {
   type JournalRecoveryAuthority,
   recoverWorkspaceEditJournal,
@@ -188,8 +182,8 @@ export default class ReferenceProvider extends ProviderContract {
   private _pendingUndo: PendingUndo | undefined;
   /** Pending debounced extractions by documentPath */
   private readonly _pendingReports: Map<string, AuthorityReportTask>;
-  private readonly _citationRequests = new Map<string, symbol>();
-  private readonly _citationSources = new Map<string, string>();
+  /** The hash of the last extracted text of each open buffer */
+  private readonly _reportedSources = new Map<string, string>();
 
   /** The removers of the listeners on the workspace index. */
   private _removeIndexListeners: (() => void)[] = [];
@@ -275,39 +269,10 @@ export default class ReferenceProvider extends ProviderContract {
     }
 
     const snapshot = extractReferences(filePath, content);
-    if (this._citationSources.get(filePath) === snapshot.sourceHash) return;
-    this._citationSources.set(filePath, snapshot.sourceHash);
-    const request = Symbol(filePath);
-    this._citationRequests.set(filePath, request);
-    const citations = knownPandocCitations(content);
-    if (citations !== undefined) {
-      this._index.reportLiveBuffer({ ...snapshot, citations });
-      broadcastIpcMessage("references");
-      return;
-    }
+    if (this._reportedSources.get(filePath) === snapshot.sourceHash) return;
+    this._reportedSources.set(filePath, snapshot.sourceHash);
     this._index.reportLiveBuffer(snapshot);
     broadcastIpcMessage("references");
-    const isCurrent = (): boolean => {
-      const current = this._authority.readMarkdownBufferContent(filePath);
-      return (
-        this._citationRequests.get(filePath) === request &&
-        current !== undefined &&
-        hashDocumentSource(current) === snapshot.sourceHash
-      );
-    };
-    void extractPandocCitations(content).then(
-      (citations) => {
-        if (!isCurrent()) return;
-        this._index.reportLiveBuffer({ ...snapshot, citations });
-        broadcastIpcMessage("references");
-      },
-      (error: Error) => {
-        this._logger.error("[Reference Provider] Pandoc citation extraction failed", error);
-        if (!isCurrent()) return;
-        this._index.reportLiveBuffer({ ...snapshot, citationError: error.message });
-        broadcastIpcMessage("references");
-      },
-    );
   }
 
   /**
@@ -347,8 +312,7 @@ export default class ReferenceProvider extends ProviderContract {
    * @param   {string}  filePath  The closed document's path
    */
   public dropAuthorityBuffer(filePath: string): void {
-    this._citationRequests.delete(filePath);
-    this._citationSources.delete(filePath);
+    this._reportedSources.delete(filePath);
     this._pendingReports.get(filePath)?.cancel();
     this._pendingReports.delete(filePath);
     if (this._index.dropLiveBuffer(filePath)) {
@@ -555,8 +519,7 @@ export default class ReferenceProvider extends ProviderContract {
    * cancelling every pending debounced report.
    */
   public async shutdown(): Promise<void> {
-    this._citationRequests.clear();
-    this._citationSources.clear();
+    this._reportedSources.clear();
     for (const remove of this._removeIndexListeners) {
       remove();
     }

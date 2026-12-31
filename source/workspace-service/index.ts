@@ -43,6 +43,7 @@ import { WorkspaceLinks } from "./links";
 import { MainProcess } from "./main-process";
 import { createProcessQueue } from "./process-queue";
 import { WorkspaceReferences } from "./references";
+import { CitationReadings } from "./references/pandoc-citations";
 import { WorkspaceSearch } from "./search";
 import { ServiceConfig } from "./service-config";
 import type { ServiceProvider } from "./service-provider";
@@ -90,7 +91,16 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     path.join(userData, "dict"),
     path.join(__dirname, "dict"),
   ]);
-  const languageServer = new LanguageServer(texts, config, links, tags, dictionaries);
+  const languageServer = new LanguageServer({
+    main,
+    texts,
+    config,
+    links,
+    tags,
+    references,
+    citations: new CitationReadings(processes),
+    dictionaries,
+  });
   const figures = new TikzFigureService(
     main,
     config,

@@ -7,24 +7,24 @@
 import "./provision-renderer-window-seams";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import type { EditorReferences } from "@common/modules/language-client/document-workspace";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import type { ProjectRootSpec } from "@dzack/pandoc-editor/references/types";
 import { renderCode } from "@dzack/pandoc-editor/renderers/render-code";
 import { renderEmphasis } from "@dzack/pandoc-editor/renderers/render-emphasis";
 import { defaultDark, defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
 import {
-  type EditorWorkspaceReferences,
-  workspaceReferencesField,
-  workspaceReferencesUpdate,
-} from "source/common/modules/markdown-editor/plugins/workspace-references-field";
+  documentReferencesField,
+  showDocumentReferences,
+} from "source/common/modules/markdown-editor/plugins/document-references-field";
 import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { renderPandocAttributes } from "source/common/modules/markdown-editor/renderers/render-pandoc-attributes";
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { renderReferenceDefinitions } from "source/common/modules/markdown-editor/renderers/render-reference-definitions";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { renderCitationsWith, renderCitedParts } from "./citation-widget-test-helper";
+import { AnsweredReferences } from "./document-references-seam";
 
 declare global {
   interface Window {
@@ -133,35 +133,21 @@ const STATE_PROJECT_ROOTS: ProjectRootSpec[] = [
   },
 ];
 
-function statesPayload(): EditorWorkspaceReferences {
-  const workspace = [
-    extractReferences("ProjectA/Definitions.md", stateDefinitionsA),
-    extractReferences("ProjectB/Other_Paper.md", stateDefinitionsB),
-    extractReferences("ProjectA/States.md", stateOccurrences),
-  ];
-  const snapshot = workspace[2];
-  return {
-    snapshot,
-    workspaceOccurrences: workspace.flatMap((s) => s.occurrences),
-    resolutions: resolveWorkspace(workspace),
-    projectRoots: STATE_PROJECT_ROOTS,
-  };
-}
-
-function payloadFor(documentPath: string): EditorWorkspaceReferences {
-  const workspace = [
+function answerFor(scene: string): EditorReferences {
+  if (scene === "states") {
+    return new AnsweredReferences(
+      [
+        extractReferences("ProjectA/Definitions.md", stateDefinitionsA),
+        extractReferences("ProjectB/Other_Paper.md", stateDefinitionsB),
+        extractReferences("ProjectA/States.md", stateOccurrences),
+      ],
+      STATE_PROJECT_ROOTS,
+    ).of("ProjectA/States.md");
+  }
+  return new AnsweredReferences([
     extractReferences("definitions.md", definitions),
     extractReferences("occurrences.md", occurrences),
-  ];
-  const snapshot = workspace.find((candidate) => candidate.documentPath === documentPath);
-  if (snapshot === undefined) {
-    throw new Error(`Unknown capture document: ${documentPath}`);
-  }
-  return {
-    snapshot,
-    workspaceOccurrences: workspace.flatMap((s) => s.occurrences),
-    resolutions: resolveWorkspace(workspace),
-  };
+  ]).of(scene === "definitions" ? "definitions.md" : "occurrences.md");
 }
 
 async function mount(): Promise<void> {
@@ -169,7 +155,6 @@ async function mount(): Promise<void> {
 
   const scene = document.body.dataset.scene ?? "occurrences";
   const dark = document.body.dataset.dark === "true";
-  const documentPath = scene === "definitions" ? "definitions.md" : "occurrences.md";
   const doc =
     scene === "states" ? stateOccurrences : scene === "definitions" ? definitions : occurrences;
 
@@ -193,7 +178,7 @@ async function mount(): Promise<void> {
       // not capture as misleading blanks.
       renderCode,
       renderEmphasis,
-      workspaceReferencesField,
+      documentReferencesField,
     ],
   });
 
@@ -203,11 +188,7 @@ async function mount(): Promise<void> {
   }
 
   const view = new EditorView({ state, parent: host });
-  view.dispatch({
-    effects: workspaceReferencesUpdate.of(
-      scene === "states" ? statesPayload() : payloadFor(documentPath),
-    ),
-  });
+  showDocumentReferences(view, answerFor(scene));
   await document.fonts.ready;
   // Give the badge layer its measure cycle before capturing.
   for (let i = 0; i < 3; i++) {

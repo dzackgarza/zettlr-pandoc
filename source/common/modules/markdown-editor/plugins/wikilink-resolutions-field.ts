@@ -2,26 +2,21 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        Wikilink resolution state field, WikilinkCheck
+ * Contains:        Wikilink resolution state field
  * CVM-Role:        CodeMirror Extension
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
  * Description:     The file that each wikilink target of the document names,
  *                  and the callback that opens a wikilink. The editor
- *                  resolves nothing itself: it asks the language server
- *                  when the text changed, and when the server says that the
- *                  answer changed.
+ *                  resolves nothing itself: a ServerAnswer brings the
+ *                  answer of the language server here.
  *
  * END HEADER
  */
 
 import { Facet, StateEffect, StateField } from "@codemirror/state";
-import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
-import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
-import { reportError } from "@common/util/error-reporting";
 import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
-import _ from "underscore";
 import type { EditorDocument } from "./editor-document";
 
 /**
@@ -58,55 +53,14 @@ export const wikilinkResolutionsField = StateField.define<WikilinkResolutions | 
   },
 });
 
-/** The time without a change after which the editor asks about the links again. */
-const CHECK_DELAY = 200;
-
-/** Keeps the resolutions in the state of one document those of the language server. */
-export class WikilinkCheck {
-  private readonly askSoon = _.debounce(() => {
-    this.ask();
-  }, CHECK_DELAY);
-  private lastRequest = 0;
-
-  constructor(
-    private readonly document: EditorDocument,
-    private readonly languageDocument: LanguageDocument,
-  ) {
-    languageDocument.onLinksChanged = () => {
-      this.ask();
-    };
-    this.ask();
-  }
-
-  /** The text changed. */
-  textChanged(): void {
-    this.askSoon();
-  }
-
-  close(): void {
-    this.askSoon.cancel();
-    this.lastRequest = Number.POSITIVE_INFINITY;
-  }
-
-  private ask(): void {
-    const request = ++this.lastRequest;
-    this.languageDocument.wikilinkTargets().then(
-      (resolutions) => {
-        const shown = this.document.state.field(wikilinkResolutionsField);
-        if (
-          request === this.lastRequest &&
-          (shown === null || changedResolutions(shown, resolutions).length > 0)
-        ) {
-          this.document.dispatch({ effects: wikilinkResolutionsUpdate.of(resolutions) });
-        }
-      },
-      (error: unknown) => {
-        // The next server makes the document ask again.
-        if (request === this.lastRequest && !(error instanceof LanguageServerEnded)) {
-          reportError("Could not resolve the wikilinks", error);
-        }
-      },
-    );
+/** Shows the answer of the language server for the text of a document. */
+export function showWikilinkResolutions(
+  document: EditorDocument,
+  resolutions: WikilinkResolutions,
+): void {
+  const shown = document.state.field(wikilinkResolutionsField);
+  if (shown === null || changedResolutions(shown, resolutions).length > 0) {
+    document.dispatch({ effects: wikilinkResolutionsUpdate.of(resolutions) });
   }
 }
 

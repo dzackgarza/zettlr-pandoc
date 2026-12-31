@@ -43,24 +43,6 @@ describe("The part of a reference snapshot that one field shows", function () {
     assert.deepStrictEqual(snapshotOfPart(deck, { from: 0, to: SOURCE.length }), deck);
   });
 
-  it("moves the citations of the part, and keeps an extraction that did not end apart from none", function () {
-    const from = SOURCE.indexOf(BACK);
-    const at = SOURCE.indexOf("decide");
-    const citation = { source: "[@Tor13]", composite: false, items: [{ id: "Tor13" }] };
-    const cited = {
-      ...deck,
-      citations: [
-        { ...citation, from: 1, to: 9 },
-        { ...citation, from: at, to: at + 8 },
-      ],
-    };
-    const part = { from, to: SOURCE.length };
-    assert.deepStrictEqual(snapshotOfPart(cited, part).citations, [
-      { ...citation, from: at - from, to: at - from + 8 },
-    ]);
-    assert.equal(snapshotOfPart({ ...deck, citations: undefined }, part).citations, undefined);
-  });
-
   it("leaves out a token that the end of the part cuts", function () {
     const to = SOURCE.indexOf("@thm:torelli") + 4;
     assert.deepStrictEqual(snapshotOfPart(deck, { from: 0, to }).occurrences, []);

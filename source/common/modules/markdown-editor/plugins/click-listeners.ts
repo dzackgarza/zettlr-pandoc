@@ -21,10 +21,7 @@ import { Facet } from "@codemirror/state";
 import type { DOMEventHandlers, EditorView } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import openMarkdownLink from "../util/open-markdown-link";
-import {
-  followReferenceNavigationIntent,
-  resolveReferenceNavigationIntent,
-} from "../util/reference-navigation";
+import { followReferenceAt } from "../util/reference-navigation";
 import { wikilinkOpener } from "./wikilink-resolutions-field";
 
 /** Opens the tag whose text after `#` is the argument. */
@@ -85,12 +82,9 @@ function followLinkAt(view: EditorView, pos: number, side: -1 | 0 | 1): boolean 
   }
 
   // Reference occurrences (supported-family Citation clusters) and footnote
-  // refs (issue #1 Phase 5): same-file intents select the definition in this
-  // view, cross-file intents request the documents provider to open the
-  // defining document.
-  const intent = resolveReferenceNavigationIntent(view, pos);
-  if (intent !== null) {
-    followReferenceNavigationIntent(view, intent);
+  // refs (issue #1 Phase 5): a definition in this document is selected, and
+  // the documents provider opens the document of another one.
+  if (followReferenceAt(view, pos)) {
     return true;
   }
 

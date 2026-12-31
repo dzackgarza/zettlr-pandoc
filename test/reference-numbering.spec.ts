@@ -13,50 +13,41 @@
  * END HEADER
  */
 
-import { referenceDisplayNumbers } from "@dzack/pandoc-editor/references/reference-numbering";
-import type { ReferenceDefinition, Resolution } from "@dzack/pandoc-editor/references/types";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import { strict as assert } from "assert";
+import { ReferenceTable } from "source/workspace-service/references/reference-table";
 
-function definition(
-  key: string,
-  family: ReferenceDefinition["family"],
-  documentPath: string,
-  from: number,
-): ReferenceDefinition {
-  return {
-    key,
-    family,
-    sourceKind: family === "thm" || family === "lem" ? "theorem-div" : "crossref-attr",
-    documentPath,
-    range: { from, to: from + key.length + 1 },
-    classes: [],
-    title: undefined,
-    previewSource: "",
-    enclosingSection: undefined,
-    sourceHash: "fixture",
-  };
-}
+const DIVS: Record<string, string> = { thm: "theorem", lem: "lemma" };
 
-function resolutions(...definitions: ReferenceDefinition[]): Map<string, Resolution> {
-  return new Map(
-    definitions.map((candidate) => [
-      candidate.key,
-      { status: "resolved", definition: candidate } as const,
-    ]),
-  );
+/** The numbers of all labels of the documents, which define them in this order. */
+function numbersIn(
+  documents: Record<string, string[]>,
+  projects: Record<string, string[]> = {},
+): ReadonlyMap<string, string> {
+  const table = new ReferenceTable();
+  for (const [documentPath, labels] of Object.entries(documents)) {
+    const blocks = labels.map((label) => {
+      const div = DIVS[label.split(":")[0]];
+      return div === undefined
+        ? `![A caption](picture.png){#${label}}\n`
+        : `::: {.${div} #${label}}\nIt holds.\n:::\n`;
+    });
+    table.setDocument(documentPath, extractReferences(documentPath, blocks.join("\n")));
+  }
+  for (const [rootPath, files] of Object.entries(projects)) {
+    table.setProject(rootPath, files);
+  }
+  return table.numbersOf(Object.values(documents).flat());
 }
 
 describe("editor-local reference numbering", function () {
   it("uses Project file order, source order, and a separate counter per family", function () {
-    const numbers = referenceDisplayNumbers(
-      resolutions(
-        definition("fig:first", "fig", "/work/book/chapter-1.md", 10),
-        definition("thm:first", "thm", "/work/book/chapter-1.md", 20),
-        definition("fig:second", "fig", "/work/book/chapter-1.md", 30),
-        definition("lem:first", "lem", "/work/book/chapter-2.md", 10),
-        definition("fig:third", "fig", "/work/book/chapter-2.md", 20),
-      ),
-      [{ rootPath: "/work/book", files: ["chapter-1.md", "chapter-2.md"] }],
+    const numbers = numbersIn(
+      {
+        "/work/book/chapter-2.md": ["lem:first", "fig:third"],
+        "/work/book/chapter-1.md": ["fig:first", "thm:first", "fig:second"],
+      },
+      { "/work/book": ["chapter-1.md", "chapter-2.md"] },
     );
 
     assert.equal(numbers.get("fig:first"), "1.1.1");
@@ -67,15 +58,15 @@ describe("editor-local reference numbering", function () {
   });
 
   it("numbers omitted and standalone documents deterministically without inventing export membership", function () {
-    const numbers = referenceDisplayNumbers(
-      resolutions(
-        definition("fig:listed", "fig", "/work/book/listed.md", 10),
-        definition("fig:omitted-b", "fig", "/work/book/z-omitted.md", 10),
-        definition("fig:omitted-a", "fig", "/work/book/a-omitted.md", 10),
-        definition("fig:standalone-b", "fig", "/notes/z.md", 10),
-        definition("fig:standalone-a", "fig", "/notes/a.md", 10),
-      ),
-      [{ rootPath: "/work/book", files: ["listed.md"] }],
+    const numbers = numbersIn(
+      {
+        "/notes/z.md": ["fig:standalone-b"],
+        "/notes/a.md": ["fig:standalone-a"],
+        "/work/book/z-omitted.md": ["fig:omitted-b"],
+        "/work/book/a-omitted.md": ["fig:omitted-a"],
+        "/work/book/listed.md": ["fig:listed"],
+      },
+      { "/work/book": ["listed.md"] },
     );
 
     assert.equal(numbers.get("fig:listed"), "1.1.1");
@@ -86,15 +77,9 @@ describe("editor-local reference numbering", function () {
   });
 
   it("numbers a document of a Project inside another Project in the inner Project", function () {
-    const numbers = referenceDisplayNumbers(
-      resolutions(
-        definition("fig:outer", "fig", "/work/book/chapter-1.md", 10),
-        definition("fig:inner", "fig", "/work/book/part2/ch.md", 10),
-      ),
-      [
-        { rootPath: "/work/book", files: ["chapter-1.md"] },
-        { rootPath: "/work/book/part2", files: ["ch.md"] },
-      ],
+    const numbers = numbersIn(
+      { "/work/book/chapter-1.md": ["fig:outer"], "/work/book/part2/ch.md": ["fig:inner"] },
+      { "/work/book": ["chapter-1.md"], "/work/book/part2": ["ch.md"] },
     );
 
     assert.equal(numbers.get("fig:outer"), "1.1.1");
@@ -102,14 +87,10 @@ describe("editor-local reference numbering", function () {
   });
 
   it("does not assign a display number to ambiguous duplicate keys", function () {
-    const duplicate: Resolution = {
-      status: "duplicate",
-      definitions: [
-        definition("thm:duplicate", "thm", "/work/a.md", 1),
-        definition("thm:duplicate", "thm", "/work/b.md", 1),
-      ],
-    };
-    const numbers = referenceDisplayNumbers(new Map([["thm:duplicate", duplicate]]));
-    assert.equal(numbers.has("thm:duplicate"), false);
+    const numbers = numbersIn({
+      "/work/a.md": ["thm:duplicate", "thm:next"],
+      "/work/b.md": ["thm:duplicate"],
+    });
+    assert.deepEqual([...numbers], [["thm:next", "1.1.1"]]);
   });
 });

@@ -44,7 +44,6 @@ import {
   jsonDiagnosticProvider,
   yamlDiagnosticProvider,
 } from "@common/diagnostics/providers/structured-data";
-import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
 import { markdownEditor } from "@dzack/pandoc-editor";
 import { themed, useDarkModeEditor } from "@dzack/pandoc-editor/theme/index";
 import { codeSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
@@ -60,11 +59,12 @@ import { activeTikzField } from "./plugins/active-tikz-block";
 import { tagOpener } from "./plugins/click-listeners";
 import { defaultContextMenu } from "./plugins/default-context-menu";
 import { distractionFree } from "./plugins/distraction-free";
+import { documentReferencesField } from "./plugins/document-references-field";
 import { footnoteBackground } from "./plugins/footnote-background";
 import { footnoteGutter } from "./plugins/footnote-gutter";
 import { highlightRanges } from "./plugins/highlight-ranges";
 import { highlightWhitespace } from "./plugins/highlight-whitespace";
-import { languageDocument } from "./plugins/language-document";
+import { type EditorRequests, languageDocument } from "./plugins/language-document";
 import { showLineNumbers } from "./plugins/line-numbers";
 import { mdPasteDropHandlers } from "./plugins/md-paste-drop-handlers";
 import { projectInfoField } from "./plugins/project-info-field";
@@ -80,7 +80,6 @@ import { tableOfContents } from "./plugins/toc-field";
 import { typewriter } from "./plugins/typewriter";
 import { vimPlugin } from "./plugins/vim-mode";
 import { wikilinkOpener, wikilinkResolutionsField } from "./plugins/wikilink-resolutions-field";
-import { workspaceReferencesField } from "./plugins/workspace-references-field";
 import { quickTexField } from "./quicktex";
 import { zettlrRenderers } from "./renderers";
 import { diagnosticCountsField } from "./statusbar/diagnostics";
@@ -112,7 +111,7 @@ export interface CoreExtensionOptions {
    */
   referenceKeyEditListener: (intent: ReferenceKeyEditPromptIntent) => void;
   /** The document at the language server, or null while it has none. */
-  languageDocument: () => LanguageDocument | null;
+  languageDocument: () => EditorRequests | null;
   /** Opens the wikilink whose text before `|` is the argument. */
   onWikiLink: (linkContents: string) => void;
   /** Opens the tag whose text after `#` is the argument. */
@@ -310,7 +309,7 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
     // The resolved workspace reference view (issue #1 Phase 4): the single
     // typed state source for reference chips, definition badges, reference
     // hovers, and reference diagnostics. Fed by MainEditor.vue.
-    workspaceReferencesField,
+    documentReferencesField,
     // The file of each wikilink target (WikilinkCheck), and how to open a
     // wikilink: the state of the wikilink chips.
     wikilinkResolutionsField,

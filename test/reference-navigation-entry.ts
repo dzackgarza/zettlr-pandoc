@@ -3,14 +3,14 @@
  * Chromium probe (reference-navigation-probe.mjs). Follows the
  * editor-pandoc-div-click-entry.ts / editor-reference-chips-visual-entry.ts
  * pattern: real markdownParser, real chip renderers, the real
- * workspaceReferencesField fed by the REAL extractor over the fixture
+ * documentReferencesField fed by the REAL extractor over the fixture
  * documents, and the real production clickListeners() mousedown path.
  *
  * BOUNDARY SPLIT (issue #1 Phase 5, stated for the red constellation):
  *
- * - This probe owns the RENDERER half of Mod-click navigation: intent
- *   resolution at a real Chromium click coordinate
- *   (util/reference-navigation.ts resolveReferenceNavigationIntent),
+ * - This probe owns the RENDERER half of Mod-click navigation: the
+ *   reference at a real Chromium click coordinate
+ *   (util/reference-navigation.ts followReferenceAt),
  *   DocumentLocation capture at jump time (captureDocumentLocation),
  *   same-file follow via a selection dispatch in the SAME view, and — for
  *   cross-file jumps — the outgoing documents-provider 'open-file' request
@@ -31,30 +31,27 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import type { DocumentLocation, SourceRange } from "@dzack/pandoc-editor/references/types";
 import { defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
 import { clickListeners } from "source/common/modules/markdown-editor/plugins/click-listeners";
 import {
-  type EditorWorkspaceReferences,
-  workspaceReferencesField,
-  workspaceReferencesUpdate,
-} from "source/common/modules/markdown-editor/plugins/workspace-references-field";
+  documentReferencesField,
+  showDocumentReferences,
+} from "source/common/modules/markdown-editor/plugins/document-references-field";
 import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { renderReferenceDefinitions } from "source/common/modules/markdown-editor/renderers/render-reference-definitions";
-import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import {
-  captureDocumentLocation,
-  followReferenceNavigationIntent,
-  type ReferenceNavigationIntent,
-  resolveReferenceNavigationIntent,
-} from "source/common/modules/markdown-editor/util/reference-navigation";
+  configField,
+  getDefaultConfig,
+} from "source/common/modules/markdown-editor/util/configuration";
+import { captureDocumentLocation } from "source/common/modules/markdown-editor/util/reference-navigation";
 import {
   installCitationProvider,
   renderCitationsWith,
   renderCitedParts,
 } from "./citation-widget-test-helper";
+import { AnsweredReferences } from "./document-references-seam";
 
 interface ProbeDocument {
   path: string;
@@ -101,10 +98,7 @@ declare global {
     refNavProbeSetScrollTop: (px: number) => number;
     refNavProbeExpectedLocation: () => ExpectedLocation;
     refNavProbeCaptureLocation: () => DocumentLocation;
-    refNavProbeResolveIntentAt: (pos: number) => ReferenceNavigationIntent | null;
-    refNavProbeFollowIntent: (intent: ReferenceNavigationIntent) => boolean;
     refNavProbeInvocations: () => Array<{ channel: string; args: unknown[] }>;
-    refNavProbePosAtCoords: (x: number, y: number) => number | null;
   }
 }
 
@@ -122,19 +116,6 @@ function requireView(): EditorView {
 installCitationProvider();
 renderCitationsWith(renderCitedParts);
 
-function payloadFor(documents: ProbeDocument[], documentPath: string): EditorWorkspaceReferences {
-  const workspace = documents.map((document) => extractReferences(document.path, document.content));
-  const snapshot = workspace.find((candidate) => candidate.documentPath === documentPath);
-  if (snapshot === undefined) {
-    throw new Error(`Unknown probe scene document: ${documentPath}`);
-  }
-  return {
-    snapshot,
-    workspaceOccurrences: workspace.flatMap((candidate) => candidate.occurrences),
-    resolutions: resolveWorkspace(workspace),
-  };
-}
-
 window.refNavProbeMount = async (documents: ProbeDocument[], scenePath: string) => {
   const sceneDocument = documents.find((document) => document.path === scenePath);
   if (sceneDocument === undefined) {
@@ -144,6 +125,12 @@ window.refNavProbeMount = async (documents: ProbeDocument[], scenePath: string) 
   view?.destroy();
   currentDoc = sceneDocument.content;
   currentPath = sceneDocument.path;
+
+  const references = new AnsweredReferences(
+    documents.map((document) => extractReferences(document.path, document.content)),
+  );
+  const config = getDefaultConfig();
+  config.metadata.path = scenePath;
 
   const host = document.querySelector<HTMLElement>("#editor");
   if (host === null) {
@@ -156,7 +143,8 @@ window.refNavProbeMount = async (documents: ProbeDocument[], scenePath: string) 
       selection: { anchor: 0 },
       extensions: [
         markdownParser(),
-        configField,
+        configField.init(() => config),
+        references.requests(scenePath),
         // Fold substrate so the DocumentLocation capture scene can collapse
         // a real range (foldEffect needs the fold state field active).
         codeFolding(),
@@ -169,7 +157,7 @@ window.refNavProbeMount = async (documents: ProbeDocument[], scenePath: string) 
         renderCitations,
         renderReferenceChips,
         renderReferenceDefinitions,
-        workspaceReferencesField,
+        documentReferencesField,
         // The production Mod-click mousedown path under test, registered
         // exactly like table-editor/subview.ts registers it.
         EditorView.domEventHandlers(clickListeners()),
@@ -177,7 +165,7 @@ window.refNavProbeMount = async (documents: ProbeDocument[], scenePath: string) 
     }),
     parent: host,
   });
-  view.dispatch({ effects: workspaceReferencesUpdate.of(payloadFor(documents, scenePath)) });
+  showDocumentReferences(view, references.of(scenePath));
 
   view.focus();
   await document.fonts.ready;
@@ -283,16 +271,4 @@ window.refNavProbeCaptureLocation = (): DocumentLocation => {
   return captureDocumentLocation(requireView(), currentPath);
 };
 
-window.refNavProbeResolveIntentAt = (pos: number): ReferenceNavigationIntent | null => {
-  return resolveReferenceNavigationIntent(requireView(), pos);
-};
-
-window.refNavProbeFollowIntent = (intent: ReferenceNavigationIntent): boolean => {
-  return followReferenceNavigationIntent(requireView(), intent);
-};
-
 window.refNavProbeInvocations = () => window.__ipcInvocations ?? [];
-
-window.refNavProbePosAtCoords = (x: number, y: number): number | null => {
-  return requireView().posAtCoords({ x, y });
-};

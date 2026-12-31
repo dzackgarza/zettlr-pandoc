@@ -20,11 +20,13 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { fileUriOf, pathOfFileUri } from "@common/language-server/file-uri";
+import type { EditorReferences } from "@common/modules/language-client/document-workspace";
 import { LanguageClient } from "@common/modules/language-client/language-client";
 import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
 import type { PortEnd } from "@common/workspace-connection/port-end";
 import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import { documentHeadings } from "@dzack/pandoc-editor/util/document-headings";
 import { type ConfigOptions, getConfigTemplate } from "@providers/config/get-config-template";
 import { strict as assert } from "assert";
@@ -214,21 +216,30 @@ describe("The language server", function () {
     assert.equal((await targetsOf(document))["y/twice"], "y/twice.md");
   });
 
-  it("tells a window when a link of its open document resolves in another way", async function () {
+  /** Opens documents, and gives those whose answer the server called outdated since the last call. */
+  function listener(answer: "onLinksChanged" | "onReferencesChanged"): {
+    listen: (client: LanguageClient, name: string, text: string) => TestDocument;
+    toldSince: () => Promise<string[]>;
+  } {
     const told: string[] = [];
-    const listen = (client: LanguageClient, name: string, text: string): TestDocument => {
-      const document = open(client, name, text);
-      assert(document.languageDocument !== undefined);
-      document.languageDocument.onLinksChanged = () => {
-        told.push(name);
-      };
-      return document;
+    return {
+      listen: (client, name, text) => {
+        const document = open(client, name, text);
+        assert(document.languageDocument !== undefined);
+        document.languageDocument[answer] = () => {
+          told.push(name);
+        };
+        return document;
+      },
+      toldSince: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return told.splice(0);
+      },
     };
-    /** The documents that the server told of a change since the last call. */
-    const toldSince = async (): Promise<string[]> => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      return told.splice(0);
-    };
+  }
+
+  it("tells a window when a link of its open document resolves in another way", async function () {
+    const { listen, toldSince } = listener("onLinksChanged");
     const client = new LanguageClient((take) => take(connect()));
     const linking = listen(client, "a.md", "[[b]] [[new]]\n");
     const other = listen(new LanguageClient((take) => take(connect())), "c.md", "[[b]]\n");
@@ -249,6 +260,98 @@ describe("The language server", function () {
     linking.languageDocument?.close();
     indexed.write(newFile);
     assert.deepEqual(await toldSince(), []);
+  });
+
+  async function referencesOf(document: TestDocument): Promise<EditorReferences> {
+    assert(document.languageDocument !== undefined);
+    return await document.languageDocument.references();
+  }
+
+  async function replaceText(document: TestDocument, insert: string): Promise<void> {
+    document.dispatch({ changes: { from: 0, to: document.state.doc.length, insert } });
+    await referencesOf(document); // An editor asks again after a change of its text.
+  }
+
+  it("numbers the references of a text, and tells each window whose references a change concerns", async function () {
+    const { listen, toldSince } = listener("onReferencesChanged");
+    const main = "::: {.theorem #thm:main}\nIt holds.\n:::\n";
+    const defining = listen(new LanguageClient((take) => take(connect())), "b.md", main);
+    const citing = listen(
+      new LanguageClient((take) => take(connect())),
+      "a.md",
+      "By @thm:main and @thm:first.\n",
+    );
+    const numbers = async (): Promise<Array<[string, string]>> => [
+      ...(await referencesOf(citing)).numbers,
+    ];
+    const counts = async (): Promise<Array<[string, number]>> =>
+      (await referencesOf(defining)).definitions.map(({ key, citations }) => [key, citations]);
+    await counts();
+    while ((await referencesOf(citing)).citations === undefined) {
+      await toldSince(); // Pandoc reads the citations once.
+    }
+    assert.deepEqual(await numbers(), [["thm:main", "1.1.1"]]);
+    assert.deepEqual(await counts(), [["thm:main", 1]]);
+
+    await replaceText(defining, `Words before.\n\n${main}`);
+    assert.deepEqual(await toldSince(), []);
+    await replaceText(defining, `::: {.theorem #thm:first}\nA.\n:::\n\n${main}`);
+    assert.deepEqual(await toldSince(), ["a.md"]);
+    assert.deepEqual(await numbers(), [
+      ["thm:main", "1.1.2"],
+      ["thm:first", "1.1.1"],
+    ]);
+    indexed.write(path.join(directory, "c.md"), {
+      references: extractReferences(path.join(directory, "c.md"), "::: {.lemma #lem:c}\nC.\n:::\n"),
+    });
+    assert.deepEqual(await toldSince(), []);
+    indexed.writeProject(directory, ["a.md", "b.md"]);
+    assert.deepEqual(await toldSince(), ["a.md"]);
+    assert.deepEqual(await numbers(), [
+      ["thm:main", "1.2.2"],
+      ["thm:first", "1.2.1"],
+    ]);
+
+    await replaceText(citing, "By @thm:first, @thm:main and @thm:main.\n");
+    assert.deepEqual(await toldSince(), ["b.md"]);
+    assert.deepEqual(await counts(), [
+      ["thm:first", 1],
+      ["thm:main", 2],
+    ]);
+  });
+
+  it("gives the definition of a label that has exactly one, with its place in the Projects", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    const text = '::: {.theorem #thm:main title="Torelli"}\nIt holds.\n:::\n';
+    open(client, "b.md", text);
+    const citing = open(client, "a.md", "By @thm:main.\n");
+    indexed.writeProject(directory, ["a.md"]);
+    const located = await citing.languageDocument?.referenceDefinition("thm:main");
+    assert.equal(located?.projectStatus, "omitted-from-active-project");
+    assert.equal(located.definition.documentPath, path.join(directory, "b.md"));
+    assert.equal(located.definition.title, "Torelli");
+    const { from, to } = located.definition.range;
+    assert.equal(text.slice(from, to), "#thm:main");
+    assert.equal(await citing.languageDocument?.referenceDefinition("thm:none"), null);
+    open(client, "c.md", text);
+    assert.equal(await citing.languageDocument?.referenceDefinition("thm:main"), null);
+  });
+
+  it("gives the citations of a text when Pandoc read them, and at once when it read them before", async function () {
+    const { listen, toldSince } = listener("onReferencesChanged");
+    const client = new LanguageClient((take) => take(connect()));
+    const document = listen(client, "a.md", "See [@Nik79, p. 12].\n");
+    const read = async (): Promise<unknown> => {
+      const { citations } = await referencesOf(document);
+      return citations && [...citations].map(([source, { items }]) => [source, items[0].locator]);
+    };
+    assert.equal(await read(), undefined);
+    while ((await toldSince()).length === 0) {
+      // Pandoc still reads.
+    }
+    assert.deepEqual(await read(), [["[@Nik79, p. 12]", "12"]]);
+    document.dispatch({ changes: { from: 0, insert: "A new paragraph.\n\n" } });
+    assert.deepEqual(await read(), [["[@Nik79, p. 12]", "12"]]);
   });
 
   /**

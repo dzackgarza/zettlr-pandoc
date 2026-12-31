@@ -19,13 +19,15 @@ import type { LanguageDocument } from "@common/modules/language-client/document-
 import type { LanguageClient } from "@common/modules/language-client/language-client";
 import { createPortConnection } from "@common/workspace-connection/port-connection";
 import { type PortEnd, pagePortEnd } from "@common/workspace-connection/port-end";
-import type { FSALEventPayload, MDFileDescriptor } from "@dts/common/fsal";
+import type { DirDescriptor, FSALEventPayload, MDFileDescriptor } from "@dts/common/fsal";
 import path from "path";
 import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
 import { LanguageServer } from "source/workspace-service/language-server";
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
 import { WorkspaceLinks } from "source/workspace-service/links";
+import { createProcessQueue } from "source/workspace-service/process-queue";
 import { WorkspaceReferences } from "source/workspace-service/references";
+import { CitationReadings } from "source/workspace-service/references/pandoc-citations";
 import type { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
 import { WorkspaceTags } from "source/workspace-service/tags";
@@ -84,9 +86,46 @@ export function indexedFile(filePath: string): MDFileDescriptor {
   };
 }
 
-/** The files that the index of the workspace lists. */
+/** A folder with the files of its Project, as the index of the workspace has it. */
+function indexedProject(folder: string, files: string[]): DirDescriptor {
+  return {
+    path: folder,
+    dir: path.dirname(folder),
+    name: path.basename(folder),
+    type: "directory",
+    size: 0,
+    modtime: 0,
+    creationtime: 0,
+    isGitRepository: false,
+    metadataProblems: [],
+    settings: {
+      sorting: "name-up",
+      explorer: {
+        displayName: "inherit",
+        sortMetadataKey: "",
+        foldersFirst: null,
+        projectFilter: "all",
+      },
+      icon: null,
+      color: null,
+      quartoManifest: null,
+      project: {
+        manifest: { kind: "zettlr" },
+        title: "",
+        profiles: [],
+        files,
+        cslStyle: "",
+        templates: { tex: "", html: "" },
+      },
+    },
+  };
+}
+
+type IndexedDescriptor = MDFileDescriptor | DirDescriptor;
+
+/** The files and folders that the index of the workspace lists. */
 export class IndexedFiles {
-  private readonly files = new Map<string, MDFileDescriptor>();
+  private readonly files = new Map<string, IndexedDescriptor>();
   private readonly listeners: Array<(events: FSALEventPayload[]) => void> = [];
   indexed: () => void = () => {};
 
@@ -106,18 +145,26 @@ export class IndexedFiles {
 
   async whenIndexed(): Promise<void> {}
 
-  listedDescriptor(filePath: string): MDFileDescriptor | undefined {
+  listedDescriptor(filePath: string): IndexedDescriptor | undefined {
     return this.files.get(filePath);
   }
 
-  listedDescriptors(): Iterable<MDFileDescriptor> {
+  listedDescriptors(): Iterable<IndexedDescriptor> {
     return this.files.values();
   }
 
   /** The file is new or has other keys. */
   write(filePath: string, keys: Partial<MDFileDescriptor> = {}): void {
-    const descriptor = { ...indexedFile(filePath), ...keys };
-    this.files.set(filePath, descriptor);
+    this.list({ ...indexedFile(filePath), ...keys });
+  }
+
+  /** The folder is a Project with these files. */
+  writeProject(folder: string, files: string[]): void {
+    this.list(indexedProject(folder, files));
+  }
+
+  private list(descriptor: IndexedDescriptor): void {
+    this.files.set(descriptor.path, descriptor);
     this.tell([{ event: "change", descriptor }]);
   }
 
@@ -144,18 +191,25 @@ export class LanguageService {
   ) {
     const registry = new ServiceRegistry();
     this.references = new WorkspaceReferences(indexed, this.texts, config);
-    this.server = new LanguageServer(
-      this.texts,
+    this.server = new LanguageServer({
+      main: {
+        error: (message, cause) => {
+          throw new Error(message, { cause });
+        },
+      },
+      texts: this.texts,
       config,
-      new WorkspaceLinks(indexed, config, registry),
-      new WorkspaceTags(
+      links: new WorkspaceLinks(indexed, config, registry),
+      tags: new WorkspaceTags(
         { storeWriteFailed: unexpectedStoreWriteFailure },
         indexed,
         registry,
         userData,
       ),
-      { check: (word) => !unknownWords.includes(word) },
-    );
+      references: this.references,
+      citations: new CitationReadings(createProcessQueue()),
+      dictionaries: { check: (word) => !unknownWords.includes(word) },
+    });
   }
 
   /** The end of a port that a new client gets. */

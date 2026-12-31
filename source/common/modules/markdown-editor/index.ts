@@ -100,6 +100,10 @@ import {
   type MountCollaborationControl,
 } from "./plugins/collaboration-controls";
 import { openCreateReferenceLabelEffect } from "./plugins/create-reference-label";
+import {
+  documentReferencesField,
+  showDocumentReferences,
+} from "./plugins/document-references-field";
 import { changesSinceVersion } from "./plugins/document-version";
 import { type EditorDocument, editorDocument } from "./plugins/editor-document";
 import { editorMetadataFacet } from "./plugins/editor-metadata";
@@ -123,6 +127,7 @@ import {
   reviewChunksBroadcast,
   reviewChunksExtension,
 } from "./plugins/review-chunks";
+import { ServerAnswer } from "./plugins/server-answer";
 import { placedRecordsField, recordsPlacedEffect } from "./plugins/shown-documents";
 import { textStatistics } from "./plugins/statistics-fields";
 import {
@@ -135,11 +140,10 @@ import {
 } from "./plugins/text-annotations";
 import { tableOfContents } from "./plugins/toc-field";
 import { vimPlugin } from "./plugins/vim-mode";
-import { WikilinkCheck, wikilinkResolutionsField } from "./plugins/wikilink-resolutions-field";
 import {
-  type EditorWorkspaceReferences,
-  workspaceReferencesUpdate,
-} from "./plugins/workspace-references-field";
+  showWikilinkResolutions,
+  wikilinkResolutionsField,
+} from "./plugins/wikilink-resolutions-field";
 import { EMPTY_QUICKTEX, quickTexUpdate } from "./quicktex";
 import { syncCitationData } from "./renderers/render-citations";
 import { type DiagnosticCounts, diagnosticCounts } from "./statusbar/diagnostics";
@@ -255,7 +259,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   private tikzEdits: TikzEditConnection | null = null;
   /** This document at the language server of the workspace. */
   private languageDocument: LanguageDocument | null = null;
-  private wikilinks: WikilinkCheck | null = null;
+  /** The answers of the language server that the state shows. */
+  private serverAnswers: Array<Pick<ServerAnswer<unknown>, "textChanged" | "close">> = [];
   /**
    * The absolute path to the document represented by this MainEditor instance.
    *
@@ -301,14 +306,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     quickTex: QuickTexCatalogue;
     references: ReferenceCompletionEntry[];
   };
-
-  /**
-   * The last resolved workspace reference view pushed into this editor
-   * (issue #1 Phase 4), re-dispatched whenever the state is rebuilt.
-   *
-   * @var {EditorWorkspaceReferences|null}
-   */
-  private workspaceReferencesCache: EditorWorkspaceReferences | null;
 
   private readonly reviewDiffCompartment: Compartment;
 
@@ -371,7 +368,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       quickTex: EMPTY_QUICKTEX,
       references: [],
     };
-    this.workspaceReferencesCache = null;
     this.reviewDiffCompartment = new Compartment();
 
     // Same goes for the config. Construction must start from the caller's
@@ -428,7 +424,9 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     this.connection?.stateChanged(startState);
     this.languageDocument?.transactionsApplied(transactions);
     if (transactions.some(({ docChanged }) => docChanged)) {
-      this.wikilinks?.textChanged();
+      for (const answer of this.serverAnswers) {
+        answer.textChanged();
+      }
     }
     if (this.recordsWait) {
       // The transactions can hold the version that the records are in. A view
@@ -700,9 +698,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       LANGUAGE_IDS[type],
       this,
     );
-    if (state.field(wikilinkResolutionsField, false) !== undefined) {
-      this.wikilinks = new WikilinkCheck(this, this.languageDocument);
-    }
+    this.askLanguageServer(state, this.languageDocument);
     if (state.field(tikzEditSessionsField, false) !== undefined) {
       this.tikzEdits = new TikzEditConnection(this);
     }
@@ -735,9 +731,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       quickTexUpdate.of(this.databaseCache.quickTex),
       referencesUpdate.of(this.databaseCache.references),
     ];
-    if (this.workspaceReferencesCache !== null) {
-      cachedDatabases.push(workspaceReferencesUpdate.of(this.workspaceReferencesCache));
-    }
     this.dispatch({ effects: cachedDatabases });
 
     // The records can arrive before the text, and the new state has none of
@@ -800,11 +793,50 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     this.closed = true;
   }
 
+  /** Keeps what the state shows of the workspace the answer of the language server. */
+  private askLanguageServer(state: EditorState, languageDocument: LanguageDocument): void {
+    if (state.field(wikilinkResolutionsField, false) !== undefined) {
+      const wikilinks = new ServerAnswer(
+        async () => await languageDocument.wikilinkTargets(),
+        (resolutions) => {
+          showWikilinkResolutions(this, resolutions);
+        },
+        "Could not resolve the wikilinks",
+      );
+      languageDocument.onLinksChanged = () => {
+        wikilinks.ask();
+      };
+      this.serverAnswers.push(wikilinks);
+    }
+    if (state.field(documentReferencesField, false) !== undefined) {
+      const references = new ServerAnswer(
+        async () => {
+          const { doc } = this.state;
+          return { doc, answer: await languageDocument.references() };
+        },
+        ({ doc, answer }) => {
+          // The places in the answer are those of the text that it is about. A
+          // change of the text asks again.
+          if (this.state.doc.eq(doc)) {
+            showDocumentReferences(this, answer);
+          }
+        },
+        "Could not read the references of the document",
+      );
+      languageDocument.onReferencesChanged = () => {
+        references.ask();
+      };
+      this.serverAnswers.push(references);
+    }
+  }
+
   private closeConnections(): void {
     this.connection?.close();
     this.connection = null;
-    this.wikilinks?.close();
-    this.wikilinks = null;
+    for (const answer of this.serverAnswers) {
+      answer.close();
+    }
+    this.serverAnswers = [];
     this.languageDocument?.close();
     this.languageDocument = null;
     this.tikzEdits?.close();
@@ -1180,29 +1212,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     if (catalogue === this.databaseCache.quickTex) return;
     this.databaseCache.quickTex = catalogue;
     this.dispatch({ effects: quickTexUpdate.of(catalogue) });
-  }
-
-  /**
-   * Provides the editor state with a new resolved workspace reference view
-   * (issue #1 Phase 4): the single typed source behind reference chips,
-   * definition badges, reference hovers, and reference diagnostics. The
-   * completion database of the same workspace state goes into the same
-   * transaction.
-   *
-   * @param  {EditorWorkspaceReferences}   references   The resolved view
-   * @param  {ReferenceCompletionEntry[]}  completions  The completion database
-   */
-  setWorkspaceReferences(
-    references: EditorWorkspaceReferences,
-    completions: ReferenceCompletionEntry[],
-  ): void {
-    this.workspaceReferencesCache = references;
-    const effects: Array<StateEffect<unknown>> = [workspaceReferencesUpdate.of(references)];
-    if (!_.isEqual(completions, this.databaseCache.references)) {
-      this.databaseCache.references = completions;
-      effects.push(referencesUpdate.of(completions));
-    }
-    this.dispatch({ effects });
   }
 
   /**

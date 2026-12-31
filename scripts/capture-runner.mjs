@@ -59,6 +59,7 @@ const captures = {
     entry: "test/reference-hover-visual-entry.ts",
     bundle: "reference-hover-visual-bundle.js",
     driver: "test/reference-hover-visual-capture.mjs",
+    esbuildArgs: ["--define:process.platform='\"linux\"'"],
   },
   "reference-navigation": {
     entry: "test/reference-navigation-entry.ts",

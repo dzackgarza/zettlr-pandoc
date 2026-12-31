@@ -2,7 +2,7 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        Reference navigation probe specs (issue #1, Phase 5 red)
+ * Contains:        Reference navigation probe specs (issue #1)
  * CVM-Role:        TESTING
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
@@ -32,22 +32,15 @@
  *
  *                  BOUNDARY SPLIT (stated explicitly, per the red-proof
  *                  contract): this spec proves the RENDERER half only — the
- *                  resolved intent, the captured location, the same-file
- *                  selection follow, and the outgoing open-file request
+ *                  captured location, the same-file selection follow, and the outgoing open-file request
  *                  recorded at the window.ipc preload seam (the recorder
  *                  never simulates a documents-provider response). The full
  *                  cross-file tab choreography — reusing an existing tab,
  *                  opening and focusing a new one, widened Back/Forward
  *                  history — needs the real documents provider and is locked
- *                  red against the real TabManager in
+ *                  against the real TabManager in
  *                  test/tab-manager-history.spec.ts. Nothing fakes the
  *                  provider here.
- *
- *                  While the navigation surface is unimplemented
- *                  (util/reference-navigation.ts is an inert skeleton and
- *                  click-listeners.ts has no Citation/Footnote Mod-click
- *                  branch), the probe reports empty/null observations and
- *                  every red spec fails on assertions, not on crashes.
  *
  * END HEADER
  */
@@ -88,15 +81,6 @@ interface ProbeInvocation {
   args: Array<{ command?: string; payload?: Record<string, unknown> }>;
 }
 
-interface ResolvedIntent {
-  kind: string;
-  scope: string;
-  key: string;
-  family: string | null;
-  target: { documentPath: string; range: ProbeRange };
-  source: CapturedLocation;
-}
-
 interface NavigationProbeResult {
   crossFile: {
     parity: {
@@ -115,7 +99,6 @@ interface NavigationProbeResult {
     modClick: {
       rawTokenAvailable: boolean;
       occurrenceRange: ProbeRange | null;
-      resolvedIntent: ResolvedIntent | null;
       preJumpLocation: ExpectedLocation | null;
       invocations: ProbeInvocation[];
       selectionAfter: ProbeSelection | null;
@@ -131,13 +114,11 @@ interface NavigationProbeResult {
     modClickReference: {
       targetAvailable: boolean;
       chipPresent: boolean;
-      resolvedIntent: ResolvedIntent | null;
       invocations: ProbeInvocation[];
       selectionAfter: ProbeSelection | null;
     };
     modClickFootnote: {
       targetAvailable: boolean;
-      resolvedIntent: ResolvedIntent | null;
       invocations: ProbeInvocation[];
       selectionAfter: ProbeSelection | null;
     };
@@ -210,7 +191,7 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
     assert.ok(footnoteBodyFrom >= 0, "the scene fixture must author the [^note] footnote body");
   });
 
-  describe("edit-first parity (must stay green)", function () {
+  describe("edit-first parity", function () {
     it("ordinary click on a resolved chip reveals the authored source", function () {
       const parity = result.crossFile.parity;
       assert.equal(
@@ -257,7 +238,7 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
     });
   });
 
-  describe("DocumentLocation capture at jump time (red)", function () {
+  describe("DocumentLocation capture at jump time", function () {
     it("the probe scene produced a nontrivial fold and scroll to capture", function () {
       // Harness sanity that keeps the capture assertion discriminating: the
       // independently read expectation must contain the real fold and the
@@ -284,7 +265,7 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
       const location = result.crossFile.location;
       assert.ok(
         location.captured !== null,
-        "Phase 5: captureDocumentLocation must return the restorable location (the skeleton returns null)",
+        "captureDocumentLocation must return the restorable location",
       );
       assert.deepEqual(
         {
@@ -304,39 +285,18 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
     });
   });
 
-  describe("cross-file Mod-click follow (red)", function () {
-    it("resolves the navigation intent for @thm:torelli with the definition’s exact range", function () {
+  describe("cross-file Mod-click follow", function () {
+    it("emits the documents-provider open-file request with target range and source location", function () {
       const modClick = result.crossFile.modClick;
       assert.equal(
         modClick.rawTokenAvailable,
         true,
         "the authored @thm:torelli token must be reachable for the Mod-click",
       );
-      assert.ok(
-        modClick.resolvedIntent !== null,
-        "Phase 5: resolveReferenceNavigationIntent must resolve the Citation occurrence (the skeleton returns null)",
-      );
-      assert.equal(modClick.resolvedIntent.kind, "reference");
-      assert.equal(modClick.resolvedIntent.scope, "cross-file");
-      assert.equal(modClick.resolvedIntent.key, "thm:torelli");
-      assert.equal(modClick.resolvedIntent.family, "thm");
-      assert.ok(
-        modClick.resolvedIntent.target.documentPath.endsWith(THEOREMS_RELATIVE),
-        `the intent must target the defining document, got: ${modClick.resolvedIntent.target.documentPath}`,
-      );
-      assert.deepEqual(
-        modClick.resolvedIntent.target.range,
-        torelliIdRange,
-        "the intent must span exactly the authored #thm:torelli id token",
-      );
-    });
-
-    it("emits the documents-provider open-file request with target range and source location", function () {
-      const modClick = result.crossFile.modClick;
       assert.equal(
         modClick.invocations.length,
         1,
-        "Phase 5: a cross-file Mod-click must emit exactly one open-file request at the ipc seam (currently none is emitted)",
+        "a cross-file Mod-click must emit exactly one open-file request at the ipc seam",
       );
       const invocation = modClick.invocations[0];
       assert.equal(invocation.channel, "documents-provider");
@@ -370,7 +330,7 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
     });
   });
 
-  describe("same-file Mod-click follow (red)", function () {
+  describe("same-file Mod-click follow", function () {
     it("follows @thm:local to its definition inside the same view, without leaving the pane", function () {
       const modClick = result.sameFile.modClickReference;
       assert.equal(
@@ -378,18 +338,10 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
         true,
         "the @thm:local occurrence must be reachable for the Mod-click",
       );
-      assert.ok(
-        modClick.resolvedIntent !== null,
-        "Phase 5: resolveReferenceNavigationIntent must resolve the same-file occurrence (the skeleton returns null)",
-      );
-      assert.equal(modClick.resolvedIntent.kind, "reference");
-      assert.equal(modClick.resolvedIntent.scope, "same-file");
-      assert.equal(modClick.resolvedIntent.key, "thm:local");
-      assert.deepEqual(modClick.resolvedIntent.target.range, localIdRange);
       assert.deepEqual(
         modClick.selectionAfter,
         { anchor: localIdRange.from, head: localIdRange.to },
-        "a same-file Mod-click must select the definition id token in the SAME view (currently the click behaves like an ordinary cursor move)",
+        "a same-file Mod-click must select the definition id token in the SAME view",
       );
       assert.equal(
         modClick.invocations.length,
@@ -399,7 +351,7 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
     });
   });
 
-  describe("footnote Mod-click follow (red)", function () {
+  describe("footnote Mod-click follow", function () {
     it("follows [^note] to the footnote body and keeps the jump in the same document", function () {
       const modClick = result.sameFile.modClickFootnote;
       assert.equal(
@@ -407,21 +359,10 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
         true,
         "the [^note] token must be reachable for the Mod-click",
       );
-      assert.ok(
-        modClick.resolvedIntent !== null,
-        "Phase 5: resolveReferenceNavigationIntent must resolve the Footnote node (the skeleton returns null)",
-      );
-      assert.equal(modClick.resolvedIntent.kind, "footnote");
-      assert.equal(modClick.resolvedIntent.scope, "same-file");
-      assert.deepEqual(
-        modClick.resolvedIntent.target.range,
-        footnoteBodyRange,
-        "the intent must span exactly the authored footnote body",
-      );
       assert.deepEqual(
         modClick.selectionAfter,
         { anchor: footnoteBodyRange.from, head: footnoteBodyRange.to },
-        "a footnote Mod-click must select the footnote body (currently the click behaves like an ordinary cursor move)",
+        "a footnote Mod-click must select the footnote body",
       );
       assert.equal(modClick.invocations.length, 0, "a footnote jump never leaves the document");
     });

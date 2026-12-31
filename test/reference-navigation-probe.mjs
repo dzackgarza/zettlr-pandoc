@@ -11,11 +11,8 @@
 // RECORDER before the bundle loads. It records what the renderer sends at
 // the preload seam (the same seam the real preload owns) and resolves with
 // undefined; it never simulates documents-provider behavior, tab
-// choreography, or history. The main-process half is locked red by
-// test/tab-manager-history.spec.ts against the real TabManager. While the
-// renderer navigation is unimplemented (the Phase 5 red), every recorded
-// surface is simply empty/null and the spec fails on assertions — this
-// probe still exits 0 with a complete result object.
+// choreography, or history. The main-process half is locked by
+// test/tab-manager-history.spec.ts against the real TabManager.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -165,26 +162,17 @@ if (torelliTarget === null) {
 let crossModClick = {
   rawTokenAvailable: torelliTarget !== null,
   occurrenceRange: null,
-  resolvedIntent: null,
   preJumpLocation: null,
   invocations: [],
   selectionAfter: null,
 };
 if (torelliTarget !== null) {
-  const clickPos = await page.evaluate(
-    (target) => window.refNavProbePosAtCoords(target.x, target.y),
-    torelliTarget,
-  );
   const invocationStart = await invocationCount();
   const preJumpLocation = await page.evaluate(() => window.refNavProbeExpectedLocation());
   await click(torelliTarget, ["Control"]);
   crossModClick = {
     rawTokenAvailable: true,
     occurrenceRange: { from: torelliTarget.from, to: torelliTarget.to },
-    resolvedIntent:
-      clickPos === null
-        ? null
-        : await page.evaluate((pos) => window.refNavProbeResolveIntentAt(pos), clickPos),
     preJumpLocation,
     invocations: await invocationsSince(invocationStart),
     selectionAfter: await page.evaluate(() => window.refNavProbeSelection()),
@@ -239,24 +227,15 @@ if (localTarget === null) {
 let sameModClick = {
   targetAvailable: localTarget !== null,
   chipPresent: localChipPresent,
-  resolvedIntent: null,
   invocations: [],
   selectionAfter: null,
 };
 if (localTarget !== null) {
-  const clickPos = await page.evaluate(
-    (target) => window.refNavProbePosAtCoords(target.x, target.y),
-    localTarget,
-  );
   const invocationStart = await invocationCount();
   await click(localTarget, ["Control"]);
   sameModClick = {
     targetAvailable: true,
     chipPresent: localChipPresent,
-    resolvedIntent:
-      clickPos === null
-        ? null
-        : await page.evaluate((pos) => window.refNavProbeResolveIntentAt(pos), clickPos),
     invocations: await invocationsSince(invocationStart),
     selectionAfter: await page.evaluate(() => window.refNavProbeSelection()),
   };
@@ -266,23 +245,14 @@ if (localTarget !== null) {
 const footnoteModTarget = await page.evaluate(() => window.refNavProbeTextTarget("[^note]"));
 let footnoteModClick = {
   targetAvailable: footnoteModTarget !== null,
-  resolvedIntent: null,
   invocations: [],
   selectionAfter: null,
 };
 if (footnoteModTarget !== null) {
-  const clickPos = await page.evaluate(
-    (target) => window.refNavProbePosAtCoords(target.x, target.y),
-    footnoteModTarget,
-  );
   const invocationStart = await invocationCount();
   await click(footnoteModTarget, ["Control"]);
   footnoteModClick = {
     targetAvailable: true,
-    resolvedIntent:
-      clickPos === null
-        ? null
-        : await page.evaluate((pos) => window.refNavProbeResolveIntentAt(pos), clickPos),
     invocations: await invocationsSince(invocationStart),
     selectionAfter: await page.evaluate(() => window.refNavProbeSelection()),
   };

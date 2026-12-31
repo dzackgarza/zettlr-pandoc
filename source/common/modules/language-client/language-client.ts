@@ -18,7 +18,7 @@
 
 import { LSPClient } from "@codemirror/lsp-client";
 import { fileUriOf } from "@common/language-server/file-uri";
-import { DocumentLinkRefresh } from "@common/language-server/refresh";
+import { DocumentLinkRefresh, DocumentReferencesRefresh } from "@common/language-server/refresh";
 import type { PortEnd } from "@common/workspace-connection/port-end";
 import { portTransport } from "@common/workspace-connection/port-text-connection";
 import type { TextDocumentIdentifier } from "vscode-languageserver-protocol";
@@ -46,13 +46,23 @@ export class LanguageClient extends LSPClient {
    */
   constructor(private readonly onPort: (connect: (end: PortEnd) => void) => void) {
     let documents: DocumentWorkspace | undefined;
+    const onRefresh =
+      (outOfDate: (file: DocumentWorkspace["files"][number]) => void) =>
+      (_client: LSPClient, { uri }: TextDocumentIdentifier): boolean => {
+        for (const file of this.documents.files.filter((candidate) => candidate.uri === uri)) {
+          outOfDate(file);
+        }
+        return true;
+      };
     super({
       timeout: NO_TIMEOUT,
       notificationHandlers: {
-        [DocumentLinkRefresh.method]: (_client, { uri }: TextDocumentIdentifier) => {
-          this.documents.files.find((file) => file.uri === uri)?.linksChanged();
-          return true;
-        },
+        [DocumentLinkRefresh.method]: onRefresh((file) => {
+          file.linksChanged();
+        }),
+        [DocumentReferencesRefresh.method]: onRefresh((file) => {
+          file.referencesChanged();
+        }),
       },
       workspace: (client) => {
         documents = new DocumentWorkspace(client);

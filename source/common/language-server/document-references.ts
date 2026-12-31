@@ -1,0 +1,84 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        DocumentReferencesRequest, ReferenceDefinitionRequest
+ * CVM-Role:        Types
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     The requests about the cross-references and the
+ *                  citations of a document. The standard has no request for the
+ *                  number of a label, for the reading of a citation, or for a
+ *                  definition with all that a preview of it shows.
+ *
+ * END HEADER
+ */
+
+import type { Citation } from "@dzack/pandoc-editor/parser/citation-parser";
+import type {
+  ProjectReferenceStatus,
+  ReferenceDefinition,
+  SourceRange,
+} from "@dzack/pandoc-editor/references/types";
+import {
+  type Range,
+  RequestType,
+  type TextDocumentIdentifier,
+} from "vscode-languageserver-protocol";
+
+/** What Pandoc reads in one citation. The text of the citation decides it alone. */
+export type CitationReading = Pick<Citation, "source" | "composite" | "items">;
+
+/** What an editor shows of the references of one text. */
+export interface ShownReferences {
+  /** Each label that the text defines, with the count of the references to it. */
+  definitions: ReadonlyArray<{ key: string; range: SourceRange; citations: number }>;
+  /** The number of each label that the text cites and that has one definition. */
+  numbers: ReadonlyMap<string, string>;
+  /** The form of each term of those labels, by `label/selector`. */
+  terms: ReadonlyMap<string, string>;
+}
+
+/** `ShownReferences` in the answer of the server, with the citations. */
+export interface DocumentReferences {
+  definitions: Array<{ key: string; range: Range; citations: number }>;
+  numbers: Array<[label: string, number: string]>;
+  terms: Array<[term: string, form: string]>;
+  /**
+   * The citations of the document that are one to Pandoc. Absent while Pandoc
+   * did not read one of them: a refresh of the answer follows.
+   */
+  citations?: CitationReading[];
+  /** Why Pandoc did not read the citations of this text. */
+  citationError?: string;
+}
+
+export interface DocumentReferencesParams {
+  textDocument: TextDocumentIdentifier;
+}
+
+export const DocumentReferencesRequest = new RequestType<
+  DocumentReferencesParams,
+  DocumentReferences,
+  void
+>("zettlr/documentReferences");
+
+export interface ReferenceDefinitionParams {
+  /** The document that cites the label. */
+  textDocument: TextDocumentIdentifier;
+  label: string;
+}
+
+export interface LocatedDefinition {
+  definition: ReferenceDefinition;
+  /** How the defining document belongs to the Project of the citing one. */
+  projectStatus: ProjectReferenceStatus;
+}
+
+/** Null for a label that no document defines, or more than one. */
+export const ReferenceDefinitionRequest = new RequestType<
+  ReferenceDefinitionParams,
+  LocatedDefinition | null,
+  void
+>("zettlr/referenceDefinition");

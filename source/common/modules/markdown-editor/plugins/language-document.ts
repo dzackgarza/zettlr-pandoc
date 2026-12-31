@@ -16,7 +16,10 @@
 import { Facet } from "@codemirror/state";
 import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
 
-type LanguageDocumentGetter = () => LanguageDocument | null;
+/** The requests that the extensions of an editor make at a place of its text. */
+export type EditorRequests = Pick<LanguageDocument, "completions" | "referenceDefinition">;
+
+type LanguageDocumentGetter = () => EditorRequests | null;
 
 /** Null in an editor whose text is no document of the workspace. */
 export const languageDocument = Facet.define<LanguageDocumentGetter, LanguageDocumentGetter>({

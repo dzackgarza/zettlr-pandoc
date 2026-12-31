@@ -23,22 +23,21 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import { type DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
 import {
+  documentReferencesField,
+  showDocumentReferences,
+} from "source/common/modules/markdown-editor/plugins/document-references-field";
+import {
   openReferenceSearchEffect,
   type ReferenceSearchRequest,
 } from "source/common/modules/markdown-editor/plugins/reference-search-effect";
-import {
-  type EditorWorkspaceReferences,
-  workspaceReferencesField,
-  workspaceReferencesUpdate,
-} from "source/common/modules/markdown-editor/plugins/workspace-references-field";
 import { renderReferenceDefinitions } from "source/common/modules/markdown-editor/renderers/render-reference-definitions";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
+import { AnsweredReferences } from "./document-references-seam";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const WORKSPACE_FILES = [
@@ -59,22 +58,6 @@ function workspaceSnapshots(): DocumentReferenceSnapshot[] {
   });
 }
 
-/** The typed editor payload for one open fixture document. */
-function payloadFor(documentPath: string): { doc: string; payload: EditorWorkspaceReferences } {
-  const doc = readFileSync(documentPath, "utf-8");
-  const snapshots = workspaceSnapshots();
-  const snapshot = snapshots.find((candidate) => candidate.documentPath === documentPath);
-  assert.ok(snapshot !== undefined, `the fixture workspace must contain ${documentPath}`);
-  return {
-    doc,
-    payload: {
-      snapshot,
-      workspaceOccurrences: snapshots.flatMap((s) => s.occurrences),
-      resolutions: resolveWorkspace(snapshots),
-    },
-  };
-}
-
 describe("Reference definition badges (issue #1 Phase 4)", function () {
   const views: EditorView[] = [];
 
@@ -88,15 +71,18 @@ describe("Reference definition badges (issue #1 Phase 4)", function () {
   function createEditor(
     documentPath: string,
     capturedRequests?: ReferenceSearchRequest[],
-  ): { view: EditorView; payload: EditorWorkspaceReferences } {
-    const { doc, payload } = payloadFor(documentPath);
+  ): { view: EditorView; snapshot: DocumentReferenceSnapshot } {
+    const doc = readFileSync(documentPath, "utf-8");
+    const snapshots = workspaceSnapshots();
+    const snapshot = snapshots.find((candidate) => candidate.documentPath === documentPath);
+    assert.ok(snapshot !== undefined, `the fixture workspace must contain ${documentPath}`);
     const state = EditorState.create({
       doc,
       selection: { anchor: 0 },
       extensions: [
         markdownParser(),
         configField,
-        workspaceReferencesField,
+        documentReferencesField,
         renderReferenceDefinitions,
         EditorView.updateListener.of((update) => {
           if (capturedRequests === undefined) {
@@ -117,9 +103,9 @@ describe("Reference definition badges (issue #1 Phase 4)", function () {
       forceParsing(view, doc.length, 5000),
       "the syntax tree must be fully parsed before asserting",
     );
-    view.dispatch({ effects: workspaceReferencesUpdate.of(payload) });
+    showDocumentReferences(view, new AnsweredReferences(snapshots).of(documentPath));
     views.push(view);
-    return { view, payload };
+    return { view, snapshot };
   }
 
   function labelBadges(view: EditorView): HTMLElement[] {
@@ -139,11 +125,11 @@ describe("Reference definition badges (issue #1 Phase 4)", function () {
   }
 
   it("renders one subtle label badge per definition, showing the authored key", function () {
-    const { view, payload } = createEditor(THEOREMS_PATH);
+    const { view, snapshot } = createEditor(THEOREMS_PATH);
 
     // Fixture invariant: the proof div, the empty-key near-miss, and the
     // unsupported table: prefix never become definitions.
-    const keys = payload.snapshot.definitions.map((definition) => definition.key);
+    const keys = snapshot.definitions.map((definition) => definition.key);
     assert.strictEqual(
       keys.length,
       18,
@@ -165,12 +151,12 @@ describe("Reference definition badges (issue #1 Phase 4)", function () {
   });
 
   it("renders a separate always-visible count badge for every definition, including zero", function () {
-    const { view, payload } = createEditor(THEOREMS_PATH);
+    const { view, snapshot } = createEditor(THEOREMS_PATH);
 
     const badges = countBadges(view);
     assert.strictEqual(
       badges.length,
-      payload.snapshot.definitions.length,
+      snapshot.definitions.length,
       "every definition carries its own count badge, even at zero citing locations",
     );
 
@@ -239,13 +225,13 @@ describe("Reference definition badges (issue #1 Phase 4)", function () {
 
   it("puts one anchor for the badges at the end of each line of a definition", function () {
     // The anchor is the room of the badges in the flow of the text (#212).
-    const { view, payload } = createEditor(COBLE_PATH);
+    const { view, snapshot } = createEditor(COBLE_PATH);
     const { doc } = view.state;
     const { from, to } = view.viewport;
 
     const definitionLines = [
       ...new Set(
-        payload.snapshot.definitions
+        snapshot.definitions
           .filter((definition) => definition.range.to >= from && definition.range.to <= to)
           .map((definition) => doc.lineAt(definition.range.to).number),
       ),

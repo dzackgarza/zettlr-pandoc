@@ -22,7 +22,11 @@ import { pathOfFileUri } from "@common/language-server/file-uri";
 import { offsetAt } from "@common/language-server/positions";
 import { firstMetadataBlock, metadataMapping } from "@common/util/document-frontmatter";
 import type { YamlMapping } from "@dts/common/fsal";
-import { parserFor, type WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
+import {
+  extractASTNodes,
+  parserFor,
+  type WikilinkFormat,
+} from "@dzack/pandoc-editor/markdown-utils/index";
 import { type ASTNode, parseNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { extractReferencesFromAST } from "@dzack/pandoc-editor/references/extract-references";
 import type { DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
@@ -51,6 +55,7 @@ interface Reading {
   headings?: DocumentHeading[];
   wikilinks?: DocumentWikilink[];
   references?: DocumentReferenceSnapshot;
+  citationSources?: ReadonlySet<string>;
 }
 
 export class TextDocument {
@@ -151,5 +156,16 @@ export class TextDocument {
     return block === null
       ? null
       : metadataMapping(this.text.sliceString(block.bodyFrom, block.bodyTo));
+  }
+
+  /** The text of each citation, once for citations with the same text. */
+  citationSources(linkFormat: WikilinkFormat): ReadonlySet<string> {
+    const reading = this.read(linkFormat);
+    reading.citationSources ??= new Set(
+      extractASTNodes(this.ast(linkFormat), "Citation").flatMap((node) =>
+        node.type === "Citation" ? [node.parsedCitation.source] : [],
+      ),
+    );
+    return reading.citationSources;
   }
 }

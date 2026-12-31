@@ -1,7 +1,7 @@
 import type { DocumentReferenceSnapshot, SourceRange } from "./types";
 
 /**
- * The definitions, uses and citations of a document that lie in one part of
+ * The definitions and uses of a document that lie in one part of
  * it, with positions from the start of that part. An editor that shows only
  * the part (one side of a card in a deck) reads them as positions in its own
  * text. The path and the hash stay those of the document.
@@ -19,15 +19,9 @@ export function snapshotOfPart(
     entries
       .filter(({ range }) => contains(range))
       .map((entry) => ({ ...entry, range: moved(entry.range) }));
-  const { citations } = snapshot;
   return {
     ...snapshot,
     definitions: inPart(snapshot.definitions),
     occurrences: inPart(snapshot.occurrences),
-    ...(citations !== undefined && {
-      citations: citations
-        .filter(contains)
-        .map((citation) => ({ ...citation, ...moved(citation) })),
-    }),
   };
 }

@@ -15,6 +15,7 @@
 import { syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { type EditorView, WidgetType } from "@codemirror/view";
+import type { CitationReading } from "@common/language-server/document-references";
 import { reportError } from "@common/util/error-reporting";
 import {
   currentCitationDataRevision,
@@ -36,12 +37,8 @@ import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { citationMenu } from "../context-menu/citation-menu";
+import { documentReferencesField, sameReading } from "../plugins/document-references-field";
 import type { EditorDocument } from "../plugins/editor-document";
-import {
-  type CitationReading,
-  referencePresentationField,
-  sameReading,
-} from "../plugins/workspace-references-field";
 import { configField } from "../util/configuration";
 
 const citationDataRevisionEffect = StateEffect.define<number>();
@@ -137,7 +134,7 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
     // production-reachable: a bracketed empty-slug cluster such as
     // `[-@fig:]` parses to the item id 'fig:', which referenceFamilyOf
     // rejects (no slug) but isSupportedPandocCrossref accepts — with the
-    // workspaceReferencesField present, such clusters land exactly here.
+    // documentReferencesField present, such clusters land exactly here.
     // Field-less harness states additionally exercise it for full keys.
     if (this.isCrossref) {
       // We're not dealing with a citation, but rather with a crossref-style
@@ -236,10 +233,10 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): CitationWidget |
   const library = state.field(configField).metadata.library;
   const dataRevision = state.field(citationDataRevisionField);
   const authored = nodeToCiteItem(node.node, rawCitation, node.from);
-  // A state without the workspace reference fields has no Pandoc reading; the
+  // A state without the field has no Pandoc reading; the
   // editor's own reading of the node stands in.
-  const presentation = state.field(referencePresentationField, false);
-  if (presentation === undefined) {
+  const references = state.field(documentReferencesField, false);
+  if (references === undefined) {
     return new CitationWidget(authored, rawCitation, library, dataRevision);
   }
 
@@ -248,16 +245,16 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): CitationWidget |
     authored.items.some((item) => semanticTerm(item.id) || referenceFamilyOf(item.id) !== undefined)
   )
     return undefined;
-  if (presentation.citationError !== undefined) {
+  if (references.citationError !== undefined) {
     return new CitationWidget(
       authored,
       rawCitation,
       library,
       dataRevision,
-      presentation.citationError,
+      references.citationError,
     );
   }
-  const reading = presentation.citations?.get(rawCitation);
+  const reading = references.citations?.get(rawCitation);
   return reading === undefined
     ? undefined
     : new CitationWidget(reading, rawCitation, library, dataRevision);
@@ -287,15 +284,15 @@ const citedValues: RendererOutsideValues = {
     ) {
       changed.push(BIBLIOGRAPHY);
     }
-    const previous = before.field(referencePresentationField, false);
-    const presentation = after.field(referencePresentationField, false);
-    if (previous !== presentation) {
-      if (previous?.citationError !== presentation?.citationError) {
+    const previous = before.field(documentReferencesField, false);
+    const references = after.field(documentReferencesField, false);
+    if (previous !== references) {
+      if (previous?.citationError !== references?.citationError) {
         changed.push(READING_ERROR);
       }
       const readings = changedKeys(
         previous?.citations ?? NO_READINGS,
-        presentation?.citations ?? NO_READINGS,
+        references?.citations ?? NO_READINGS,
         sameReading,
       );
       changed.push(...readings.map((source) => `citation:${source}`));

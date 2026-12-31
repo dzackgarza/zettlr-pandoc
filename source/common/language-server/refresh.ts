@@ -23,3 +23,8 @@ import { NotificationType, type TextDocumentIdentifier } from "vscode-languagese
 export const DocumentLinkRefresh = new NotificationType<TextDocumentIdentifier>(
   "zettlr/documentLink/refresh",
 );
+
+/** The labels, numbers or citations that the document shows are others. */
+export const DocumentReferencesRefresh = new NotificationType<TextDocumentIdentifier>(
+  "zettlr/documentReferences/refresh",
+);

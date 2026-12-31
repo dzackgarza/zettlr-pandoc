@@ -11,6 +11,7 @@ const scenes = [
     width: 1200,
     height: 800,
     expand: true,
+    expectStatus: "in-active-project",
   },
   {
     name: "reference-hover-dark",
@@ -19,10 +20,11 @@ const scenes = [
     width: 1200,
     height: 800,
     expand: true,
+    expectStatus: "in-active-project",
   },
-  // The another-Project scenes hover the occurrence resolving into ProjectB
-  // with projectRoots fed: the tooltip's Project-status row is the hover
-  // surface of the outside-Project state (issue #1 Phase 7).
+  // The another-Project scenes hover the occurrence resolving into ProjectB:
+  // the tooltip's Project-status row is the hover surface of the
+  // outside-Project state (issue #1 Phase 7).
   {
     name: "reference-hover-another-project-light",
     scene: "another-project",
@@ -104,14 +106,10 @@ async function capture(view, spec) {
   }
   assertOnScreen(spec.name, collapsed);
 
-  if (spec.expectStatus !== undefined) {
-    if (collapsed.projectStatus !== spec.expectStatus) {
-      throw new Error(
-        `${spec.name} shows the wrong Project status: ${String(collapsed.projectStatus)}`,
-      );
-    }
-  } else if (collapsed.projectStatus !== null) {
-    throw new Error(`${spec.name} fabricated a Project status without projectRoots`);
+  if (collapsed.projectStatus !== spec.expectStatus) {
+    throw new Error(
+      `${spec.name} shows the wrong Project status: ${String(collapsed.projectStatus)}`,
+    );
   }
 
   await view.capture(spec.name);

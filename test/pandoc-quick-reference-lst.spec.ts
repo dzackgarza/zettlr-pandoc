@@ -37,16 +37,14 @@ import {
   PANDOC_CROSS_REFERENCE_EXAMPLES,
   PANDOC_CROSSREF_PREFIXES,
 } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import { CROSSREF_FAMILIES } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
 import {
-  type EditorWorkspaceReferences,
-  workspaceReferencesField,
-  workspaceReferencesUpdate,
-} from "source/common/modules/markdown-editor/plugins/workspace-references-field";
+  documentReferencesField,
+  showDocumentReferences,
+} from "source/common/modules/markdown-editor/plugins/document-references-field";
 import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
@@ -55,6 +53,7 @@ import {
   renderCitationsWith,
   renderCitekeys,
 } from "./citation-widget-test-helper";
+import { AnsweredReferences } from "./document-references-seam";
 
 const COBLE_PATH = path.join(
   "test",
@@ -138,7 +137,7 @@ describe("lst crossref family (issue #1 Phase 8)", function () {
   });
 
   it("renders @lst references through the textual crossref branch in field-less states", function () {
-    // States without workspaceReferencesField (the legacy quick-help
+    // States without documentReferencesField (the legacy quick-help
     // harness) keep render-citations' textual crossref branch. The other
     // four families render there; lst must render identically instead of
     // being routed into the bibliography citeproc path.
@@ -161,7 +160,7 @@ describe("lst crossref family (issue #1 Phase 8)", function () {
     );
   });
 
-  it("preserves authored citation text while its workspace snapshot is pending", function () {
+  it("preserves authored citation text before the answer of the language server", function () {
     const doc = "See [-@fig:].\n\noutside";
     const view = createEditor(
       [
@@ -169,7 +168,7 @@ describe("lst crossref family (issue #1 Phase 8)", function () {
         configField,
         renderCitations,
         renderReferenceChips,
-        workspaceReferencesField,
+        documentReferencesField,
       ],
       doc,
     );
@@ -186,18 +185,10 @@ describe("lst crossref family (issue #1 Phase 8)", function () {
     const doc = "Run the computation in @lst:sage-run before the proof.";
     const snapshot = extractReferences("crafted-editor-buffer.md", doc);
     const coble = extractReferences(COBLE_PATH, readFileSync(COBLE_PATH, "utf-8"));
-    const workspace = [coble, snapshot];
-    const payload: EditorWorkspaceReferences = {
-      snapshot,
-      workspaceOccurrences: workspace.flatMap((s) => s.occurrences),
-      resolutions: resolveWorkspace(workspace),
-      projectRoots: [
-        {
-          rootPath: path.dirname(COBLE_PATH),
-          files: [path.basename(COBLE_PATH)],
-        },
-      ],
-    };
+    const references = new AnsweredReferences(
+      [coble, snapshot],
+      [{ rootPath: path.dirname(COBLE_PATH), files: [path.basename(COBLE_PATH)] }],
+    );
 
     const view = createEditor(
       [
@@ -205,11 +196,11 @@ describe("lst crossref family (issue #1 Phase 8)", function () {
         configField,
         renderCitations,
         renderReferenceChips,
-        workspaceReferencesField,
+        documentReferencesField,
       ],
       doc,
     );
-    view.dispatch({ effects: workspaceReferencesUpdate.of(payload) });
+    showDocumentReferences(view, references.of(snapshot.documentPath));
 
     const chips = [...view.dom.querySelectorAll<HTMLElement>(".reference-chip")];
     assert.equal(

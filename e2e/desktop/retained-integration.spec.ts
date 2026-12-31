@@ -120,15 +120,6 @@ describe("retained integration in packaged Electron", function () {
     assert.match(rendered, /Shared.*2024/);
     assert.match(rendered, /Webster.*2026/);
     assert.match(rendered, /12[–-]14/);
-    const citations = await editor.evaluate(async (documentPath) => {
-      const state = await window.ipc.invoke("reference-provider", { command: "get-snapshot" });
-      return state.snapshots.find((snapshot) => snapshot.documentPath === documentPath)?.citations;
-    }, fixture.documentPath);
-    assert.deepEqual(
-      citations?.[0].items.map((item) => item.id),
-      ["Shared24", "Web26"],
-    );
-    assert.equal(citations?.[0].items[0].locator, "12-14");
     await editor.screenshot({ path: path.join(fixture.root, "mixed-bibliography.png") });
   });
 

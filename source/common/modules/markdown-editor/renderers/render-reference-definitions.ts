@@ -14,21 +14,20 @@
  *                  CONTRACT (locked by test/editor-reference-badges.spec.ts):
  *
  *                  - The definition set is exactly
- *                    workspaceReferencesField.snapshot.definitions (the
- *                    current document's live snapshot); while the field is
- *                    null nothing renders and no counts are fabricated.
+ *                    documentReferencesField.definitions: the answer of the
+ *                    language server for the text of the document. Before
+ *                    the first answer nothing renders.
  *                  - Every definition receives one subtle label badge
  *                    (span.reference-definition-badge with
  *                    data-reference-key) whose text is the authored key, and
  *                    one separate always-visible count badge
  *                    (span.reference-count-badge with data-reference-key and
  *                    data-citing-count), INCLUDING when the count is zero.
- *                  - The citing count of a definition is the number of
- *                    entries in workspaceOccurrences whose key equals the
- *                    definition's key — occurrences across the whole merged
- *                    workspace view, not just this document. The badge text
- *                    is `1 reference` for exactly one citing location and
- *                    `N references` otherwise (including `0 references`).
+ *                  - The citing count of a definition is the count of the
+ *                    references to its key in all documents of the
+ *                    workspace. The badge text is `1 reference` for exactly
+ *                    one citing location and `N references` otherwise
+ *                    (including `0 references`).
  *                  - Badges present themselves beside the authored source:
  *                    they never replace, hide, or renumber authored text,
  *                    and they never display any computed reference number.
@@ -78,11 +77,8 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { type SourceRange } from "@dzack/pandoc-editor/references/types";
+import { documentReferencesField } from "../plugins/document-references-field";
 import { openReferenceSearchEffect } from "../plugins/reference-search-effect";
-import {
-  workspaceReferencesField,
-  workspaceReferencesUpdate,
-} from "../plugins/workspace-references-field";
 
 /**
  * One synchronized badge group: the definition it decorates (with its live
@@ -297,33 +293,23 @@ class ReferenceDefinitionBadges {
   }
 
   update(update: ViewUpdate): void {
-    const hasPayload = update.transactions.some((transaction) => {
-      return transaction.effects.some((effect) => effect.is(workspaceReferencesUpdate));
-    });
-
-    if (hasPayload) {
+    const shown = update.startState.field(documentReferencesField, false)?.definitions;
+    const definitions = update.state.field(documentReferencesField, false)?.definitions;
+    const definitionsChanged = shown !== definitions;
+    if (definitionsChanged) {
       this.sync(update.state);
-      this.anchors = this.buildAnchors();
-      update.view.requestMeasure(this.measureReq);
-      return;
     }
 
-    if (update.docChanged) {
-      // The snapshot ranges are stale relative to the new buffer until the
-      // next payload arrives: keep the badges anchored by mapping.
-      for (const group of this.groups) {
-        group.range = {
-          from: update.changes.mapPos(group.range.from),
-          to: update.changes.mapPos(group.range.to),
-        };
-      }
-    }
-
-    if (update.docChanged || update.viewportChanged) {
+    if (definitionsChanged || update.docChanged || update.viewportChanged) {
       this.anchors = this.buildAnchors();
     }
 
-    if (update.docChanged || update.viewportChanged || update.geometryChanged) {
+    if (
+      definitionsChanged ||
+      update.docChanged ||
+      update.viewportChanged ||
+      update.geometryChanged
+    ) {
       update.view.requestMeasure(this.measureReq);
     }
   }
@@ -343,41 +329,26 @@ class ReferenceDefinitionBadges {
   }
 
   /**
-   * Rebuilds the badge DOM from the current workspace view: one badge group
-   * per definition, in document order. While the field is null nothing
-   * renders and no counts are fabricated.
+   * One badge group for each definition, in the order of the text. A group
+   * whose key and count are the same keeps its DOM and takes its new place.
    */
   private sync(state: EditorState): void {
-    // A table cell subview carries no workspace reference field.
-    const references = state.field(workspaceReferencesField, false);
-    this.container.replaceChildren();
-    this.groups = [];
-
-    if (references === undefined || references === null) {
-      return;
-    }
-
-    // Every definition starts with no citing occurrence; an occurrence of a
-    // key that this document does not define gets no badge.
-    const citingCounts = new Map<string, number>();
-    for (const definition of references.snapshot.definitions) {
-      citingCounts.set(definition.key, 0);
-    }
-    for (const occurrence of references.workspaceOccurrences) {
-      const count = citingCounts.get(occurrence.key);
-      if (count !== undefined) {
-        citingCounts.set(occurrence.key, count + 1);
-      }
-    }
-
-    for (const definition of references.snapshot.definitions) {
-      const citingCount = citingCounts.get(definition.key);
-      if (citingCount === undefined) {
-        throw new Error(`Reference definition ${definition.key} has no citing count.`);
-      }
-      const dom = buildBadgeGroup(this.view, definition.key, citingCount);
-      this.container.appendChild(dom);
-      this.groups.push({ key: definition.key, citingCount, range: { ...definition.range }, dom });
+    // A table cell subview carries no references.
+    const definitions = state.field(documentReferencesField, false)?.definitions ?? [];
+    this.groups = definitions.map(({ key, citations, range }, index) => {
+      const shown = this.groups.at(index);
+      const dom =
+        shown?.key === key && shown.citingCount === citations
+          ? shown.dom
+          : buildBadgeGroup(this.view, key, citations);
+      return { key, citingCount: citations, range, dom };
+    });
+    const dom = this.groups.map((group) => group.dom);
+    if (
+      dom.length !== this.container.childElementCount ||
+      dom.some((element, index) => this.container.children[index] !== element)
+    ) {
+      this.container.replaceChildren(...dom);
     }
   }
 

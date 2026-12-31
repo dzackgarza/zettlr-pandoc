@@ -17,7 +17,7 @@
  *                  - referenceTooltip() is the hoverTooltip source and is
  *                    exported for direct headless driving. It answers only
  *                    for a position inside a supported-family `@key` token
- *                    whose workspace resolution is RESOLVED; bibliography
+ *                    that the language server finds one definition of; bibliography
  *                    citations stay owned by citationTooltips, plain prose
  *                    and unresolved (missing/duplicate) occurrences return
  *                    null — the tooltip never fabricates a target.
@@ -37,32 +37,26 @@
  *                                                definition's own preview,
  *                                                never the whole document)
  *                      [data-reference-expand]   the expand action indicator
- *                  - The workspace view comes exclusively from
- *                    workspaceReferencesField; while the field is null the
- *                    tooltip answers null.
+ *                  - The definition and its Project status come from the
+ *                    language server when the pointer rests on the token.
  *                  - The tooltip never displays any computed reference
  *                    number.
  *
  * END HEADER
  */
 
-import { syntaxTree } from "@codemirror/language";
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
-import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
-import {
-  computeProjectReferenceStatus,
-  projectStatusDisplayName,
-} from "@dzack/pandoc-editor/references/project-reference-status";
-import {
-  type ProjectRootSpec,
-  type ReferenceDefinition,
-  referenceFamilyDisplayName,
-} from "@dzack/pandoc-editor/references/types";
-import { type SyntaxNode } from "@lezer/common";
+import type { LocatedDefinition } from "@common/language-server/document-references";
+import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
+import { reportError } from "@common/util/error-reporting";
+import { projectStatusDisplayName } from "@dzack/pandoc-editor/references/project-reference-status";
+import { referenceFamilyDisplayName } from "@dzack/pandoc-editor/references/types";
+import { languageDocument } from "../plugins/language-document";
 import { modKeyLabel } from "../plugins/link-modifier";
-import { workspaceReferencesField } from "../plugins/workspace-references-field";
+import { type CitedKey, citedKeys } from "../util/cited-labels";
 import { configField } from "../util/configuration";
+import { enclosingCitation } from "../util/reference-navigation";
 import { renderReferencePreview } from "../util/reference-preview";
 import { linkGestureLine, linkGestureTheme } from "./link-gesture";
 
@@ -74,75 +68,58 @@ import { linkGestureLine, linkGestureTheme } from "./link-gesture";
  * @param   {number}      pos   The hovered document position
  * @param   {1|-1}        side  The side of the position being hovered
  *
- * @return  {Tooltip|null}      The tooltip spec, or null
+ * @return  {Promise<Tooltip|null>}  The tooltip spec, or null
  */
-export function referenceTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip | null {
-  const references = view.state.field(workspaceReferencesField);
-  if (references === null) {
-    return null; // No workspace view yet: never fabricate a target.
+export async function referenceTooltip(
+  view: EditorView,
+  pos: number,
+  side: 1 | -1,
+): Promise<Tooltip | null> {
+  const citation = enclosingCitation(view.state, pos, side);
+  if (citation === null) {
+    return null; // Plain prose is not ours.
   }
-
-  const occurrence = references.snapshot.occurrences.find((candidate) => {
-    const { from, to } = candidate.range;
+  const cited = citedKeys(view.state, citation).find(({ range: { from, to } }) => {
     return (pos > from && pos < to) || (pos === from && side === 1) || (pos === to && side === -1);
   });
-  if (occurrence === undefined) {
-    return null; // Plain prose and bibliography citations are not ours.
+  if (cited?.family === undefined) {
+    return null; // The citation tooltip has the keys of a bibliography.
   }
 
-  const resolution = references.resolutions.get(occurrence.key);
-  if (resolution === undefined || resolution.status !== "resolved") {
-    return null; // Missing/duplicate occurrences never fabricate a target.
+  let located: LocatedDefinition | null | undefined;
+  try {
+    located = await view.state.facet(languageDocument)()?.referenceDefinition(cited.key);
+  } catch (error) {
+    // The next hover asks the next server.
+    if (!(error instanceof LanguageServerEnded)) {
+      reportError(`Could not find the definition of ${cited.key}`, error);
+    }
+    return null;
+  }
+  if (located == null) {
+    return null; // A label with no definition, or several, has no target.
   }
 
-  const { definition } = resolution;
-
-  // The active document is the snapshot's own documentPath; the Project
-  // status is derivable only while the view carries projectRoots (issue #1
-  // Phase 7) — an undefined root set never fabricates a membership.
-  const activeDocumentPath = references.snapshot.documentPath;
-  const projectRoots = references.projectRoots;
-
+  const definition = located;
   return {
-    pos: occurrence.range.from,
-    end: occurrence.range.to,
+    pos: cited.range.from,
+    end: cited.range.to,
     above: true,
-    create(view) {
-      return {
-        dom: getPreviewElement(
-          view,
-          occurrence.key,
-          occurrence.range.from,
-          definition,
-          activeDocumentPath,
-          projectRoots,
-        ),
-      };
-    },
+    create: (view) => ({ dom: getPreviewElement(view, cited, citation.from, definition) }),
   };
 }
 
 /**
  * Builds the hover DOM: type, key, defining path, enclosing section, the
- * Project-status row (only while projectRoots is present), the bounded
- * rendered excerpt, and the expand action indicator.
- *
- * @param   {EditorView}                     view                The editor view
- * @param   {string}                         key                 The authored key
- * @param   {number}                         keyFrom             The start of the `@key` token
- * @param   {ReferenceDefinition}            definition          The resolved definition
- * @param   {string}                         activeDocumentPath  The hovering document
- * @param   {ProjectRootSpec[]|undefined}    projectRoots        The visible Project roots
- *
- * @return  {HTMLDivElement}                                     The tooltip DOM
+ * Project-status row, the bounded rendered excerpt, and the expand action
+ * indicator. A chip replaces the whole citation, brackets included, so the
+ * gesture line finds the chip by the start of the citation.
  */
 function getPreviewElement(
   view: EditorView,
-  key: string,
-  keyFrom: number,
-  definition: ReferenceDefinition,
-  activeDocumentPath: string,
-  projectRoots: ProjectRootSpec[] | undefined,
+  { key }: CitedKey,
+  citationFrom: number,
+  { definition, projectStatus }: LocatedDefinition,
 ): HTMLDivElement {
   const wrapper = document.createElement("div");
   wrapper.classList.add("reference-hover-preview");
@@ -198,45 +175,22 @@ function getPreviewElement(
   wrapper.appendChild(header);
   wrapper.appendChild(location);
 
-  // The Project-status row (issue #1 Phase 7): rendered only while the view
-  // carries projectRoots — the tooltip never fabricates a membership.
-  if (projectRoots !== undefined) {
-    const projectStatus = computeProjectReferenceStatus(
-      definition.documentPath,
-      activeDocumentPath,
-      projectRoots,
-    );
-    const status = document.createElement("p");
-    status.classList.add("reference-hover-project-status");
-    status.setAttribute("data-reference-project-status", projectStatus);
-    status.textContent = projectStatusDisplayName(projectStatus);
-    wrapper.appendChild(status);
-  }
+  const status = document.createElement("p");
+  status.classList.add("reference-hover-project-status");
+  status.setAttribute("data-reference-project-status", projectStatus);
+  status.textContent = projectStatusDisplayName(projectStatus);
+  wrapper.appendChild(status);
 
   wrapper.appendChild(excerpt);
   wrapper.appendChild(expand);
   wrapper.appendChild(
     linkGestureLine(view, trans("%s+Click to go to definition", modKeyLabel()), {
       selector: ".reference-chip-cluster",
-      sourceFrom: clusterStart(view, keyFrom),
+      sourceFrom: citationFrom,
     }),
   );
 
   return wrapper;
-}
-
-/**
- * The start of the cluster of a `@key` token: a chip replaces the whole
- * cluster, brackets included.
- */
-function clusterStart(view: EditorView, keyFrom: number): number {
-  let node: SyntaxNode | null = syntaxTree(view.state).resolveInner(keyFrom, 1);
-  for (; node !== null; node = node.parent) {
-    if (node.type.name === NODES.CITATION) {
-      return node.from;
-    }
-  }
-  return keyFrom;
 }
 
 export const referenceTooltips = [

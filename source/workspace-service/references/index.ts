@@ -23,37 +23,32 @@ import { digest } from "../digest";
 import type { DocumentTexts } from "../language-server/document-texts";
 import type { ServiceConfig } from "../service-config";
 import type { WorkspaceIndex } from "../workspace-index";
+import { ReferenceTable } from "./reference-table";
 
 type DefinitionsListener = (labels: string[], documentPath: string) => void;
 
-export class WorkspaceReferences implements WorkspaceDefinitions {
-  /** The documents that define each label; one that defines it twice is there twice. */
-  readonly sites = new Map<string, string[]>();
-  /** What the text of each document defines and refers to. */
-  readonly snapshots = new Map<string, DocumentReferenceSnapshot>();
+export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefinitions {
   /** The digests that were asked for since the definitions of their label changed. */
   private readonly digests = new Map<string, string>();
   private digestOfAll: string | undefined;
   private readonly definitionsListeners: DefinitionsListener[] = [];
+  private readonly listeners: Array<() => void> = [];
 
   constructor(
     private readonly files: Pick<WorkspaceIndex, "onEvents" | "listedDescriptor">,
     private readonly texts: Pick<DocumentTexts, "onChange" | "openPaths" | "openText">,
     private readonly config: Pick<ServiceConfig, "get" | "on">,
   ) {
+    super();
     files.onEvents((events) => {
-      for (const event of events) {
-        this.follow("path" in event ? event.path : event.descriptor.path);
-      }
+      this.follow(events.map((event) => ("path" in event ? event.path : event.descriptor.path)));
     });
     texts.onChange((filePath) => {
-      this.follow(filePath);
+      this.follow([filePath]);
     });
     config.on("update", (option) => {
       if (option === "zkn.linkFormat") {
-        for (const filePath of texts.openPaths()) {
-          this.follow(filePath);
-        }
+        this.follow(texts.openPaths());
       }
     });
   }
@@ -66,6 +61,14 @@ export class WorkspaceReferences implements WorkspaceDefinitions {
     this.definitionsListeners.push(listener);
   }
 
+  /**
+   * Listens for a change of what the documents define or refer to, or of the
+   * Projects. A label that only moved in its text is no change.
+   */
+  onChanged(listener: () => void): void {
+    this.listeners.push(listener);
+  }
+
   /** What the present text at this path defines and refers to. */
   private read(filePath: string): DocumentReferenceSnapshot | undefined {
     const open = hasMarkdownExt(filePath) ? this.texts.openText(filePath) : undefined;
@@ -76,47 +79,50 @@ export class WorkspaceReferences implements WorkspaceDefinitions {
     return descriptor?.type === "file" ? descriptor.references : undefined;
   }
 
-  /** Takes the references of the present text at this path. */
-  private follow(filePath: string): void {
+  /** Takes the references of the present texts, and the Projects, at these paths. */
+  private follow(paths: Iterable<string>): void {
+    let changed = false;
+    for (const filePath of paths) {
+      const descriptor = this.files.listedDescriptor(filePath);
+      const project = descriptor?.type === "directory" ? descriptor.settings.project : null;
+      changed = this.setProject(filePath, project?.files) || changed;
+      changed = this.followText(filePath) || changed;
+    }
+    if (changed) {
+      for (const listener of this.listeners) {
+        listener();
+      }
+    }
+  }
+
+  private followText(filePath: string): boolean {
     const previous = this.snapshots.get(filePath);
     const snapshot = this.read(filePath);
     if (snapshot === previous) {
-      return;
+      return false;
     }
-    const labels = new Set(
-      [previous, snapshot].flatMap((part) => part?.definitions.map(({ key }) => key) ?? []),
-    );
-    const before = new Map([...labels].map((label) => [label, this.definitionsDigest(label)]));
-
-    for (const { key } of previous?.definitions ?? []) {
-      const others = (this.sites.get(key) ?? []).filter((site) => site !== filePath);
-      if (others.length === 0) {
-        this.sites.delete(key);
-      } else {
-        this.sites.set(key, others);
+    const labels = [
+      ...new Set(
+        [previous, snapshot].flatMap((part) => part?.definitions.map(({ key }) => key) ?? []),
+      ),
+    ];
+    const before = labels.map((label) => this.definitionsDigest(label));
+    const changed = this.setDocument(filePath, snapshot);
+    if (changed.definitions) {
+      for (const label of labels) {
+        this.digests.delete(label);
+      }
+      const redefined = labels.filter(
+        (label, index) => this.definitionsDigest(label) !== before[index],
+      );
+      if (redefined.length > 0) {
+        this.digestOfAll = undefined;
+        for (const listener of this.definitionsListeners) {
+          listener(redefined, filePath);
+        }
       }
     }
-    if (snapshot === undefined) {
-      this.snapshots.delete(filePath);
-    } else {
-      this.snapshots.set(filePath, snapshot);
-    }
-    for (const { key } of snapshot?.definitions ?? []) {
-      this.sites.set(key, [...(this.sites.get(key) ?? []), filePath]);
-    }
-
-    for (const label of labels) {
-      this.digests.delete(label);
-    }
-    const changed = [...labels].filter(
-      (label) => this.definitionsDigest(label) !== before.get(label),
-    );
-    if (changed.length > 0) {
-      this.digestOfAll = undefined;
-      for (const listener of this.definitionsListeners) {
-        listener(changed, filePath);
-      }
-    }
+    return changed.definitions || changed.citations;
   }
 
   /** A digest of the documents that define a label and of the terms that they give. */

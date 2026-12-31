@@ -243,11 +243,7 @@ describe("References provider behavior", function () {
     state = await getSnapshotOverIpc();
     const theorems = state.snapshots.filter((snapshot) => snapshot.documentPath === THEOREMS_PATH);
     assert.strictEqual(theorems.length, 1);
-    // The text has no citation for Pandoc to read, so the snapshot is complete at once.
-    assert.deepStrictEqual(theorems[0], {
-      ...extractReferences(THEOREMS_PATH, liveContent),
-      citations: [],
-    });
+    assert.deepStrictEqual(theorems[0], extractReferences(THEOREMS_PATH, liveContent));
     assert.strictEqual(state.resolutions.get("lem:stale:draft"), undefined);
 
     const liveOnly = state.resolutions.get("lem:live:only");
@@ -378,47 +374,6 @@ describe("References provider behavior", function () {
       { event: "change", descriptor: figure },
     ]);
     assert.deepStrictEqual(broadcasts(), [["references"]]);
-  });
-
-  it("serves the citations of an edit that changes no citation at once, with one broadcast", async function () {
-    async function standaloneSnapshot(): Promise<WorkspaceReferenceState["snapshots"][number]> {
-      const state = await getSnapshotOverIpc();
-      const snapshot = state.snapshots.find(
-        (snapshot) => snapshot.documentPath === STANDALONE_PATH,
-      );
-      assert.ok(snapshot !== undefined, "the open document must be part of the workspace state");
-      return snapshot;
-    }
-    function citedIds(
-      snapshot: WorkspaceReferenceState["snapshots"][number],
-    ): string[][] | undefined {
-      return snapshot.citations?.map((citation) => citation.items.map((item) => item.id));
-    }
-
-    const opened = "Discriminant forms appear in [@NikulinUnchangedCitation, p. 12].\n";
-    authorityBuffers.set(STANDALONE_PATH, opened);
-    provider.reportAuthorityBuffer(STANDALONE_PATH, true);
-    firePending(scheduler.tasks);
-    // Pandoc reads the new citation in a process of its own.
-    assert.strictEqual(citedIds(await standaloneSnapshot()), undefined);
-    while (citedIds(await standaloneSnapshot()) === undefined) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    assert.deepStrictEqual(citedIds(await standaloneSnapshot()), [["NikulinUnchangedCitation"]]);
-    const before = broadcasts().length;
-
-    const edited = opened + "\nA new paragraph without a citation.\n";
-    authorityBuffers.set(STANDALONE_PATH, edited);
-    provider.reportAuthorityBuffer(STANDALONE_PATH);
-    firePending(scheduler.tasks);
-    const snapshot = await standaloneSnapshot();
-    assert.strictEqual(snapshot.sourceHash, extractReferences(STANDALONE_PATH, edited).sourceHash);
-    assert.deepStrictEqual(citedIds(snapshot), [["NikulinUnchangedCitation"]]);
-    assert.strictEqual(snapshot.citations?.[0].items[0].locator, "12");
-    assert.deepStrictEqual(broadcasts().slice(before), [["references"]]);
-
-    provider.dropAuthorityBuffer(STANDALONE_PATH);
-    authorityBuffers.delete(STANDALONE_PATH);
   });
 });
 

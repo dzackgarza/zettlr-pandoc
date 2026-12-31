@@ -13,9 +13,7 @@
  *                  computed ProjectReferenceStatus literal and whose text is
  *                  the exact user-facing status wording. The active document
  *                  is the snapshot's own documentPath; the status follows the
- *                  computeProjectReferenceStatus contract. While projectRoots
- *                  is undefined the tooltip shows NO status element — it
- *                  never fabricates a membership.
+ *                  computeProjectReferenceStatus contract.
  *
  *                  Follows the reference-hover.spec.ts harness: the
  *                  hoverTooltip source function is driven directly against a
@@ -31,7 +29,6 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import {
   type DocumentReferenceSnapshot,
   type ProjectRootSpec,
@@ -40,10 +37,9 @@ import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
 import {
-  type EditorWorkspaceReferences,
-  workspaceReferencesField,
-  workspaceReferencesUpdate,
-} from "source/common/modules/markdown-editor/plugins/workspace-references-field";
+  documentReferencesField,
+  showDocumentReferences,
+} from "source/common/modules/markdown-editor/plugins/document-references-field";
 import { referenceTooltip } from "source/common/modules/markdown-editor/tooltips/references";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import {
@@ -51,6 +47,7 @@ import {
   renderCitationsWith,
   renderCitekeys,
 } from "./citation-widget-test-helper";
+import { AnsweredReferences } from "./document-references-seam";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const PROJECT_A = path.join(FIXTURE_ROOT, "ProjectA");
@@ -102,42 +99,36 @@ describe("Reference hover Project status (issue #1 Phase 7)", function () {
   });
 
   /** An editor over `documentPath` whose reference view carries `projectRoots`. */
-  function createEditor(
-    documentPath: string,
-    projectRoots: ProjectRootSpec[] | undefined,
-  ): EditorView {
+  function createEditor(documentPath: string, projectRoots: ProjectRootSpec[]): EditorView {
     const doc = readFileSync(documentPath, "utf-8");
-    const snapshots = workspaceSnapshots();
-    const snapshot = snapshots.find((candidate) => candidate.documentPath === documentPath);
-    assert.ok(snapshot !== undefined, `the workspace must contain ${documentPath}`);
-    const payload: EditorWorkspaceReferences = {
-      snapshot,
-      workspaceOccurrences: snapshots.flatMap((s) => s.occurrences),
-      resolutions: resolveWorkspace(snapshots),
-      projectRoots,
-    };
+    const references = new AnsweredReferences(workspaceSnapshots(), projectRoots);
 
     const state = EditorState.create({
       doc,
-      extensions: [markdownParser(), configField, workspaceReferencesField],
+      extensions: [
+        markdownParser(),
+        configField,
+        documentReferencesField,
+        references.requests(documentPath),
+      ],
     });
     const view = new EditorView({ state, parent: document.body });
     assert.ok(
       forceParsing(view, doc.length, 5000),
       "the syntax tree must be fully parsed before asserting",
     );
-    view.dispatch({ effects: workspaceReferencesUpdate.of(payload) });
+    showDocumentReferences(view, references.of(documentPath));
     views.push(view);
     return view;
   }
 
   /** The rendered tooltip DOM for hovering `key` in the view's document. */
-  function hoverDom(view: EditorView, key: string): HTMLElement {
-    const references = view.state.field(workspaceReferencesField);
-    assert.ok(references !== null, "the workspace view must be present");
-    const occurrence = references.snapshot.occurrences.find((o) => o.key === key);
+  async function hoverDom(view: EditorView, key: string): Promise<HTMLElement> {
+    const occurrence = extractReferences("", view.state.sliceDoc()).occurrences.find(
+      (candidate) => candidate.key === key,
+    );
     assert.ok(occurrence !== undefined, `the document must contain an occurrence of ${key}`);
-    const tooltip = referenceTooltip(view, occurrence.range.from + 1, 1);
+    const tooltip = await referenceTooltip(view, occurrence.range.from + 1, 1);
     assert.ok(tooltip !== null, `hovering ${key} must answer a tooltip`);
     return tooltip.create(view).dom as HTMLElement;
   }
@@ -150,44 +141,40 @@ describe("Reference hover Project status (issue #1 Phase 7)", function () {
     assert.strictEqual(status.textContent, wording);
   }
 
-  it("shows In current Project for a target listed in the active root", function () {
+  it("shows In current Project for a target listed in the active root", async function () {
     // Active: Halphen (in ProjectA); target tbl:coble-lattices lives in the
     // listed Coble_Lattice_Table.md.
     const view = createEditor(HALPHEN_PATH, [{ rootPath: PROJECT_A, files: ALL_PROJECT_A_FILES }]);
-    assertStatus(hoverDom(view, "tbl:coble-lattices"), "in-active-project", "In current Project");
+    assertStatus(
+      await hoverDom(view, "tbl:coble-lattices"),
+      "in-active-project",
+      "In current Project",
+    );
   });
 
-  it("shows Not included in current Project for an unlisted in-root target", function () {
+  it("shows Not included in current Project for an unlisted in-root target", async function () {
     // Same scene, but ProjectA does not list Coble_Lattice_Table.md.
     const view = createEditor(HALPHEN_PATH, [
       { rootPath: PROJECT_A, files: ["Theorems.md", "Halphen_Surfaces.md"] },
     ]);
     assertStatus(
-      hoverDom(view, "tbl:coble-lattices"),
+      await hoverDom(view, "tbl:coble-lattices"),
       "omitted-from-active-project",
       "Not included in current Project",
     );
   });
 
-  it("shows Another Project for a Project-rooted target hovered from a standalone document", function () {
+  it("shows Another Project for a Project-rooted target hovered from a standalone document", async function () {
     // Active: Standalone_Notes.md (outside every root); thm:torelli resolves
     // to ProjectA/Theorems.md.
     const view = createEditor(STANDALONE_PATH, [
       { rootPath: PROJECT_A, files: ALL_PROJECT_A_FILES },
     ]);
-    assertStatus(hoverDom(view, "thm:torelli"), "another-project", "Another Project");
+    assertStatus(await hoverDom(view, "thm:torelli"), "another-project", "Another Project");
   });
 
-  it("shows Outside any Project when no root contains the target", function () {
+  it("shows Outside any Project when no root contains the target", async function () {
     const view = createEditor(HALPHEN_PATH, []);
-    assertStatus(hoverDom(view, "tbl:coble-lattices"), "standalone", "Outside any Project");
-  });
-
-  it("shows no status element while projectRoots is undefined (never fabricates)", function () {
-    const view = createEditor(HALPHEN_PATH, undefined);
-    const dom = hoverDom(view, "tbl:coble-lattices");
-    assert.strictEqual(dom.querySelector("[data-reference-project-status]"), null);
-    // The Phase-4 surface is otherwise intact.
-    assert.ok(dom.querySelector("[data-reference-key]") !== null);
+    assertStatus(await hoverDom(view, "tbl:coble-lattices"), "standalone", "Outside any Project");
   });
 });

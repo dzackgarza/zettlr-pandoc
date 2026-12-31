@@ -2,23 +2,23 @@ import "./provision-renderer-window-seams";
 import { ensureSyntaxTree, forceParsing, syntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState, type TransactionSpec } from "@codemirror/state";
 import { type Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import type { EditorReferences } from "@common/modules/language-client/document-workspace";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
 import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import {
-  type EditorWorkspaceReferences,
-  workspaceReferencesField,
-  workspaceReferencesUpdate,
-} from "source/common/modules/markdown-editor/plugins/workspace-references-field";
+  documentReferencesField,
+  showDocumentReferences,
+} from "source/common/modules/markdown-editor/plugins/document-references-field";
 import { renderers } from "source/common/modules/markdown-editor/renderers";
 import {
   configField,
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import { AnsweredReferences } from "./document-references-seam";
 import { withParserTimePassed } from "./parser-clock";
 
 class MathMarker extends WidgetType {
@@ -225,18 +225,14 @@ describe("The production renderers", function () {
     document.body.replaceChildren();
   });
 
-  function referenceView(doc: string): EditorWorkspaceReferences {
-    const snapshot = extractReferences("edited-document.md", doc);
-    return {
-      snapshot,
-      workspaceOccurrences: snapshot.occurrences,
-      resolutions: resolveWorkspace([snapshot]),
-    };
+  function answerFor(doc: string): EditorReferences {
+    const documentPath = "edited-document.md";
+    return new AnsweredReferences([extractReferences(documentPath, doc)]).of(documentPath);
   }
 
   function parsedView(view: EditorView): EditorView {
     assert.ok(forceParsing(view, view.state.doc.length, 60_000), "the document must parse");
-    view.dispatch({ effects: workspaceReferencesUpdate.of(referenceView(view.state.sliceDoc())) });
+    showDocumentReferences(view, answerFor(view.state.sliceDoc()));
     return view;
   }
 
@@ -250,7 +246,7 @@ describe("The production renderers", function () {
           EditorState.allowMultipleSelections.of(true),
           markdownParser(),
           configField.init(() => config),
-          workspaceReferencesField,
+          documentReferencesField,
           renderers(config),
         ],
       }),
@@ -483,7 +479,7 @@ describe("The production renderers", function () {
       "::: {.theorem #thm:main",
       "::: {.theorem #thm:earlier}\nA statement.\n:::\n\n$&",
     );
-    view.dispatch({ effects: workspaceReferencesUpdate.of(referenceView(renumbered)) });
+    showDocumentReferences(view, answerFor(renumbered));
 
     assert.equal(chipText(), "Theorem 1.1.2");
     const replaced = storedDecorations(view).filter(

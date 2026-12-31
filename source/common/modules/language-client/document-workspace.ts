@@ -23,6 +23,16 @@ import { type LSPClient, LSPPlugin, Workspace, type WorkspaceFile } from "@codem
 import { ChangeSet, type Text, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { ExternalDiagnostic } from "@common/diagnostics/external-linter";
+import {
+  type CitationReading,
+  type DocumentReferences,
+  type DocumentReferencesParams,
+  DocumentReferencesRequest,
+  type LocatedDefinition,
+  type ReferenceDefinitionParams,
+  ReferenceDefinitionRequest,
+  type ShownReferences,
+} from "@common/language-server/document-references";
 import { pathOfFileUri } from "@common/language-server/file-uri";
 import { symbolHeadings } from "@common/language-server/heading-symbols";
 import { offsetAt, positionAt } from "@common/language-server/positions";
@@ -91,6 +101,13 @@ class OpenFile implements WorkspaceFile {
     }
   }
 
+  /** The last answer about the references of the file is out of date. */
+  referencesChanged(): void {
+    for (const document of this.documents) {
+      document.onReferencesChanged();
+    }
+  }
+
   /** Returns whether a document still holds the file. */
   remove(document: LanguageDocument): boolean {
     const index = this.documents.indexOf(document);
@@ -138,6 +155,12 @@ const SEVERITIES: Record<DiagnosticSeverity, ExternalDiagnostic["severity"]> = {
   [DiagnosticSeverity.Information]: "info",
   [DiagnosticSeverity.Hint]: "hint",
 };
+/** What an editor shows of the references and the citations of its text. */
+export interface EditorReferences extends ShownReferences {
+  /** The citations by their text. Absent while Pandoc reads one of them. */
+  citations?: ReadonlyMap<string, CitationReading>;
+  citationError?: string;
+}
 
 /** One document of an editor at the language server. */
 export class LanguageDocument {
@@ -147,6 +170,8 @@ export class LanguageDocument {
    */
   onLinksChanged: () => void = () => {};
   private closed = false;
+  /** Called when `references` has another answer although the text did not change. */
+  onReferencesChanged: () => void = () => {};
 
   constructor(
     private readonly workspace: DocumentWorkspace,
@@ -256,6 +281,36 @@ export class LanguageDocument {
     );
   }
 
+  /** The references and the citations of the text that the document has now. */
+  async references(): Promise<EditorReferences> {
+    this.sync();
+    const { text } = this;
+    const { definitions, numbers, terms, citations, citationError } =
+      await this.workspace.client.request<DocumentReferencesParams, DocumentReferences>(
+        DocumentReferencesRequest.method,
+        { textDocument: { uri: this.uri } },
+      );
+    return {
+      definitions: definitions.map(({ range, ...definition }) => ({
+        ...definition,
+        range: { from: offsetAt(text, range.start), to: offsetAt(text, range.end) },
+      })),
+      numbers: new Map(numbers),
+      terms: new Map(terms),
+      citations: citations && new Map(citations.map((reading) => [reading.source, reading])),
+      citationError,
+    };
+  }
+
+  /** The definition of a label that has exactly one. */
+  async referenceDefinition(label: string): Promise<LocatedDefinition | null> {
+    this.sync();
+    return await this.workspace.client.request<ReferenceDefinitionParams, LocatedDefinition | null>(
+      ReferenceDefinitionRequest.method,
+      { textDocument: { uri: this.uri }, label },
+    );
+  }
+
   /** The completions at a place of the text that the document has now. */
   async completions(position: number): Promise<Completion[]> {
     this.sync();
@@ -355,6 +410,7 @@ export class DocumentWorkspace extends Workspace {
     super.connected();
     for (const file of this.files) {
       file.linksChanged();
+      file.referencesChanged();
     }
   }
 }

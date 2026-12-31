@@ -1657,26 +1657,7 @@ async function updateReferenceEntries(document: PaneDocument): Promise<void> {
     }));
   const entries = annotateCompletionEntries(rawEntries, document.path, projectRoots);
 
-  // The main-process reference provider owns the live buffer overlay. Do not
-  // extract a parallel snapshot from the renderer: that would let an editor
-  // pane diverge from the authority used by citing and rename operations.
-  const liveSnapshot = state.snapshots.find(
-    (candidate) => candidate.documentPath === document.path,
-  );
-  if (liveSnapshot === undefined) {
-    document.editor.setCompletionDatabase("references", entries);
-    return;
-  }
-  const workspace = state.snapshots;
-  document.editor.setWorkspaceReferences(
-    {
-      snapshot: liveSnapshot,
-      workspaceOccurrences: workspace.flatMap((candidate) => candidate.occurrences),
-      resolutions: state.resolutions,
-      projectRoots,
-    },
-    entries,
-  );
+  document.editor.setCompletionDatabase("references", entries);
 }
 
 /**

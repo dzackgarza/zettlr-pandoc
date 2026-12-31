@@ -28,21 +28,19 @@
 import { forceParsing } from "@codemirror/language";
 import { EditorState, type Extension } from "@codemirror/state";
 import { type Decoration, EditorView } from "@codemirror/view";
+import type { CitationReading } from "@common/language-server/document-references";
+import type { EditorReferences } from "@common/modules/language-client/document-workspace";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import { type DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import CSL from "citeproc";
 import { readFileSync } from "fs";
 import path from "path";
-import { extractPandocCitations } from "source/app/service-providers/references/pandoc-citations";
 import {
-  type EditorWorkspaceReferences,
-  referencePresentationField,
-  workspaceReferencesField,
-  workspaceReferencesUpdate,
-} from "source/common/modules/markdown-editor/plugins/workspace-references-field";
+  documentReferencesField,
+  showDocumentReferences,
+} from "source/common/modules/markdown-editor/plugins/document-references-field";
 import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
@@ -52,6 +50,8 @@ import {
   renderCitationsWith,
   settleCitationWidgets,
 } from "./citation-widget-test-helper";
+import { AnsweredReferences } from "./document-references-seam";
+import { pandocCitationsOf } from "./pandoc-citations-of";
 
 const BIBLIOGRAPHY = new Map<string, CSLItem>([
   [
@@ -108,24 +108,19 @@ function fixtureSnapshots(files: string[]): DocumentReferenceSnapshot[] {
   });
 }
 
-/**
- * Builds the typed editor payload for a crafted in-test document resolved
- * against the given fixture files.
- */
-function payloadFor(doc: string, files: string[]): EditorWorkspaceReferences {
-  const snapshot = extractReferences("crafted-editor-buffer.md", doc);
-  const workspace = fixtureSnapshots(files).concat([snapshot]);
-  return {
-    snapshot,
-    workspaceOccurrences: workspace.flatMap((s) => s.occurrences),
-    resolutions: resolveWorkspace(workspace),
-    projectRoots: [
+const CRAFTED = "crafted-editor-buffer.md";
+
+/** The answer for a text among the given fixture files. */
+function answerFor(doc: string, files: string[], citations?: CitationReading[]): EditorReferences {
+  return new AnsweredReferences(
+    [...fixtureSnapshots(files), extractReferences(CRAFTED, doc)],
+    [
       {
         rootPath: path.join(FIXTURE_ROOT, "ProjectA"),
         files: ["Theorems.md", "Coble_Lattice_Table.md", "Halphen_Surfaces.md"],
       },
     ],
-  };
+  ).of(CRAFTED, citations);
 }
 
 /** Today's citation rendering, exactly as production configures it. */
@@ -136,7 +131,7 @@ const NEW_SET: () => Extension[] = () => [
   configField,
   renderCitations,
   renderReferenceChips,
-  workspaceReferencesField,
+  documentReferencesField,
 ];
 
 describe("Reference chips (issue #1 Phase 4)", function () {
@@ -183,7 +178,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
   function createEditor(
     extensions: Extension[],
     doc: string,
-    payload?: EditorWorkspaceReferences,
+    answer?: EditorReferences,
   ): EditorView {
     const state = EditorState.create({
       doc,
@@ -195,8 +190,8 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       forceParsing(view, doc.length, 5000),
       "the syntax tree must be fully parsed before asserting",
     );
-    if (payload !== undefined) {
-      view.dispatch({ effects: workspaceReferencesUpdate.of(payload) });
+    if (answer !== undefined) {
+      showDocumentReferences(view, answer);
     }
     views.push(view);
     return view;
@@ -208,18 +203,18 @@ describe("Reference chips (issue #1 Phase 4)", function () {
 
   it("updates a term chip when its defining buffer changes without moving the caret", () => {
     const doc = "A @{term:def:bird/many} example.";
-    const payload = (label: string) => {
-      const state = payloadFor(doc, []);
-      const declaration = extractReferences(
-        "terms.md",
-        '::: {.definition #def:bird defines="Bird; many|' + label + '"}\nBody\n:::\n',
-      );
-      return { ...state, resolutions: resolveWorkspace([state.snapshot, declaration]) };
-    };
-    const view = createEditor(NEW_SET(), doc, payload("Birds"));
+    const answer = (label: string): EditorReferences =>
+      new AnsweredReferences([
+        extractReferences(CRAFTED, doc),
+        extractReferences(
+          "terms.md",
+          '::: {.definition #def:bird defines="Bird; many|' + label + '"}\nBody\n:::\n',
+        ),
+      ]).of(CRAFTED);
+    const view = createEditor(NEW_SET(), doc, answer("Birds"));
     assert.equal(chips(view)[0]?.dataset.referenceKey, "def:bird");
     assert.equal(chips(view)[0]?.textContent, "Birds");
-    view.dispatch({ effects: workspaceReferencesUpdate.of(payload("Flocks")) });
+    showDocumentReferences(view, answer("Flocks"));
     assert.equal(chips(view)[0]?.textContent, "Flocks");
     assert.equal(view.state.selection.main.anchor, doc.length);
   });
@@ -227,7 +222,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
   describe("resolved occurrences render as independent compact chips", function () {
     it("renders an untitled occurrence with the same principled local numbering as titled references", function () {
       const doc = "The form @eq:intersection-form computes every square.";
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
 
       const rendered = chips(view);
       assert.strictEqual(
@@ -246,7 +241,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
 
     it("renders a titled theorem occurrence as a compact editor-local number instead of inlining its title", function () {
       const doc = "By @thm:torelli the two surfaces agree.";
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
 
       const rendered = chips(view);
       assert.strictEqual(rendered.length, 1);
@@ -261,7 +256,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
 
     it("preserves authored prefixes and punctuation around independent chips in a cluster", function () {
       const doc = "Recall [see @tbl:coble-lattices; @eq:intersection-form] for the invariants.";
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
 
       const rendered = chips(view);
       assert.strictEqual(
@@ -288,7 +283,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
 
     it("preserves authored locators and suffixes after the chip", function () {
       const doc = "See [@eq:intersection-form, p. 3] for the squares.";
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
 
       const cluster = view.dom.querySelector<HTMLElement>(".reference-chip-cluster");
       assert.ok(cluster !== null, "the bracketed cluster renders as one widget");
@@ -298,7 +293,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
 
     it("renders a key in braces as a chip (#257)", function () {
       const doc = "See @{eq:intersection-form} and [see @{thm:torelli}, p. 3] here.";
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
 
       assert.deepStrictEqual(
         [...view.dom.querySelectorAll(".reference-chip-cluster")].map((cluster) => [
@@ -316,7 +311,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       // Today render-citations renders this via its textual crossref branch
       // as 'fig. root-diagram'. Under the NEW set the chips renderer owns it.
       const doc = "See [@fig:root-diagram] for the roots.";
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
 
       const rendered = chips(view);
       assert.strictEqual(rendered.length, 1);
@@ -333,7 +328,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
   describe("unresolved occurrences stay raw", function () {
     it("renders no chip for a missing key and keeps the authored source", function () {
       const doc = "The picture in @fig:nonexistent-diagram is unfinished.";
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, FULL_FILES));
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, FULL_FILES));
 
       assert.strictEqual(chips(view).length, 0, "a missing reference must not render a chip");
       assert.strictEqual(
@@ -351,7 +346,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       // thm:torelli is defined in both ProjectA/Theorems.md and
       // ProjectB/Other_Paper.md in the full fixture workspace.
       const doc = "The argument in @thm:torelli fails in characteristic two.";
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, FULL_FILES));
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, FULL_FILES));
 
       assert.strictEqual(chips(view).length, 0, "a duplicate reference must not render a chip");
       assert.strictEqual(
@@ -395,7 +390,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
     }
 
     it("keeps each chip when the caret moves through text", function () {
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
       const before = decorations(view);
       assert.strictEqual(chips(view).length, 2);
       assert.ok(before.length >= 2, "each chip is a decoration");
@@ -407,28 +402,28 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       assertSameObjects(decorations(view), before);
     });
 
-    it("keeps each chip and the presentation for a reference view with the same content", function () {
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+    it("keeps each chip and the value of the field for an answer with the same content", function () {
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
       const before = decorations(view);
-      const presentation = view.state.field(referencePresentationField);
-      assert.strictEqual(presentation.displayNumbers.get("thm:torelli"), "1.1.1");
+      const shown = view.state.field(documentReferencesField);
+      assert.strictEqual(shown.numbers.get("thm:torelli"), "1.1.1");
 
-      view.dispatch({ effects: workspaceReferencesUpdate.of(payloadFor(doc, RESOLVED_FILES)) });
+      showDocumentReferences(view, answerFor(doc, RESOLVED_FILES));
       assert.ok(
-        view.state.field(referencePresentationField) === presentation,
-        "the same content keeps the presentation object",
+        view.state.field(documentReferencesField) === shown,
+        "the same content keeps the value",
       );
       assertSameObjects(decorations(view), before);
     });
 
     it("shows the source of a reference that a new view makes a duplicate, and keeps the other chip", function () {
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
       assert.deepStrictEqual(
         chips(view).map((chip) => chip.dataset.referenceKey),
         ["thm:torelli", "eq:intersection-form"],
       );
 
-      view.dispatch({ effects: workspaceReferencesUpdate.of(payloadFor(doc, FULL_FILES)) });
+      showDocumentReferences(view, answerFor(doc, FULL_FILES));
       assert.deepStrictEqual(
         chips(view).map((chip) => chip.dataset.referenceKey),
         ["eq:intersection-form"],
@@ -443,7 +438,7 @@ describe("Reference chips (issue #1 Phase 4)", function () {
   describe("mixed bibliography/reference clusters", function () {
     it("stays raw under the new extension set", function () {
       const doc = "Combine [@thm:torelli; @Ols04, Lem. 7.1] for the argument.";
-      const view = createEditor(NEW_SET(), doc, payloadFor(doc, RESOLVED_FILES));
+      const view = createEditor(NEW_SET(), doc, answerFor(doc, RESOLVED_FILES));
 
       assert.strictEqual(chips(view).length, 0, "no chip may render inside a mixed cluster");
       assert.strictEqual(
@@ -469,11 +464,13 @@ describe("Reference chips (issue #1 Phase 4)", function () {
     for (const doc of bibliographyDocs) {
       it(`produces byte-identical citation DOM for ${JSON.stringify(doc)}`, async function () {
         const currentView = createEditor(CURRENT_SET(), doc);
-        const payload = payloadFor(doc, FULL_FILES);
-        const combinedView = createEditor(NEW_SET(), doc, payload);
+        const answer = answerFor(doc, FULL_FILES);
+        const combinedView = createEditor(NEW_SET(), doc, answer);
         assert.equal(combinedView.contentDOM.textContent, doc);
-        payload.snapshot.citations = await extractPandocCitations(doc);
-        combinedView.dispatch({ effects: workspaceReferencesUpdate.of(payload) });
+        showDocumentReferences(
+          combinedView,
+          answerFor(doc, FULL_FILES, await pandocCitationsOf(doc)),
+        );
         await Promise.all([
           settleCitationWidgets(currentView.dom),
           settleCitationWidgets(combinedView.dom),

@@ -1,18 +1,14 @@
 import { strict as assert } from "assert";
-import { extractPandocCitations } from "../source/app/service-providers/references/pandoc-citations";
+import { pandocCitationsOf } from "./pandoc-citations-of";
 
-describe("Pandoc live citation extraction", () => {
-  it("publishes exact source ranges and CSL items from a document with code and repeated keys", async () => {
+describe("The citations of a text as Pandoc reads them", () => {
+  it("gives the sources and the CSL items of a document with code and repeated keys", async () => {
     const source =
       '---\ntitle: "[@metadata]"\n---\n\n`[@code]`\n\nCompare [see @{field;notes}, pp. 23-25; -@αβ].\n\n@αβ [chap. 7] explains the result.';
-    const citations = await extractPandocCitations(source);
+    const citations = await pandocCitationsOf(source);
     assert.deepEqual(
       citations.map((citation) => citation.source),
       ["[see @{field;notes}, pp. 23-25; -@αβ]", "@αβ [chap. 7]"],
-    );
-    assert.deepEqual(
-      citations.map((citation) => source.slice(citation.from, citation.to)),
-      citations.map((citation) => citation.source),
     );
     assert.deepEqual(
       citations.map((citation) => citation.composite),
@@ -31,7 +27,7 @@ describe("Pandoc live citation extraction", () => {
   });
 
   it("keeps incomplete input bounded and extracts its valid author-in-text citation", async () => {
-    const citations = await extractPandocCitations("Compare [@alpha; unfinished");
+    const citations = await pandocCitationsOf("Compare [@alpha; unfinished");
     assert.deepEqual(
       citations.map((citation) => citation.source),
       ["@alpha"],
@@ -40,7 +36,7 @@ describe("Pandoc live citation extraction", () => {
   });
 
   it("preserves a prose suffix and leaves invalid braced identifiers as authored text", async () => {
-    const citations = await extractPandocCitations("@alpha [see discussion] and [@{field notes}].");
+    const citations = await pandocCitationsOf("@alpha [see discussion] and [@{field notes}].");
     assert.deepEqual(
       citations.map((citation) => citation.source),
       ["@alpha [see discussion]"],
@@ -49,9 +45,9 @@ describe("Pandoc live citation extraction", () => {
     assert.equal(citations[0].items[0].locator, undefined);
   });
 
-  it("retains punctuation and the complete nested-link suffix range", async () => {
+  it("keeps the punctuation and a link in the suffix of a citation", async () => {
     const source = "[@alpha, see also] and [@alpha, see [link](https://example.com)].";
-    const citations = await extractPandocCitations(source);
+    const citations = await pandocCitationsOf(source);
     assert.deepEqual(
       citations.map((citation) => citation.source),
       ["[@alpha, see also]", "[@alpha, see [link](https://example.com)]"],

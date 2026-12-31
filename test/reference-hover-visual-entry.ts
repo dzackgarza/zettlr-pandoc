@@ -8,13 +8,12 @@
  * the production hover surface.
  *
  * Scenes (body.dataset.scene):
- * - 'resolved' (default): hover on @thm:torelli without projectRoots — no
- *   status row; the theorem body is long enough that the collapsed excerpt
+ * - 'resolved' (default): hover on @thm:torelli, which is in the same
+ *   Project; the theorem body is long enough that the collapsed excerpt
  *   genuinely clips, so the capture driver's Expand click shows real
  *   additional content.
- * - 'another-project': the same workspace WITH projectRoots fed; hover on
- *   the occurrence resolving into ProjectB, so the tooltip renders its
- *   Project-status row ("Another Project").
+ * - 'another-project': hover on the occurrence resolving into ProjectB, so
+ *   the Project-status row of the tooltip shows "Another Project".
  */
 
 import "./provision-renderer-window-seams";
@@ -22,20 +21,19 @@ import { EditorState, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, showTooltip, type Tooltip } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import type { ProjectRootSpec } from "@dzack/pandoc-editor/references/types";
 import { defaultDark, defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
 import {
-  type EditorWorkspaceReferences,
-  workspaceReferencesField,
-  workspaceReferencesUpdate,
-} from "source/common/modules/markdown-editor/plugins/workspace-references-field";
+  documentReferencesField,
+  showDocumentReferences,
+} from "source/common/modules/markdown-editor/plugins/document-references-field";
 import {
   referenceTooltip,
   referenceTooltips,
 } from "source/common/modules/markdown-editor/tooltips/references";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { renderCitationsWith, renderCitedParts } from "./citation-widget-test-helper";
+import { AnsweredReferences } from "./document-references-seam";
 
 declare global {
   interface Window {
@@ -129,16 +127,10 @@ async function mount(): Promise<void> {
   const definitionsSnapshot = extractReferences("ProjectA/Theorems.md", definitions);
   const otherSnapshot = extractReferences("ProjectB/Other_Paper.md", otherPaper);
   const citingSnapshot = extractReferences("ProjectA/Halphen_Surfaces.md", doc);
-  const workspace = [definitionsSnapshot, otherSnapshot, citingSnapshot];
-  const payload: EditorWorkspaceReferences = {
-    snapshot: citingSnapshot,
-    workspaceOccurrences: workspace.flatMap((s) => s.occurrences),
-    resolutions: resolveWorkspace(workspace),
-  };
-  if (scene === "another-project") {
-    // The status row renders only while the view carries projectRoots.
-    payload.projectRoots = PROJECT_ROOTS;
-  }
+  const references = new AnsweredReferences(
+    [definitionsSnapshot, otherSnapshot, citingSnapshot],
+    PROJECT_ROOTS,
+  );
 
   const state = EditorState.create({
     doc,
@@ -149,7 +141,8 @@ async function mount(): Promise<void> {
       EditorView.lineWrapping,
       editorTheme,
       dark ? defaultDark : defaultLight,
-      workspaceReferencesField,
+      documentReferencesField,
+      references.requests(citingSnapshot.documentPath),
       referenceTooltips,
       pinnedTooltip,
     ],
@@ -161,11 +154,11 @@ async function mount(): Promise<void> {
   }
 
   const view = new EditorView({ state, parent: host });
-  view.dispatch({ effects: workspaceReferencesUpdate.of(payload) });
+  showDocumentReferences(view, references.of(citingSnapshot.documentPath));
 
   const hoverToken = scene === "another-project" ? "@lem:kodaira:embedding" : "@thm:torelli";
   const hoverPos = doc.indexOf(hoverToken) + 3;
-  const tooltip = referenceTooltip(view, hoverPos, 1);
+  const tooltip = await referenceTooltip(view, hoverPos, 1);
   if (tooltip === null) {
     throw new Error("The resolved occurrence must produce a hover tooltip");
   }

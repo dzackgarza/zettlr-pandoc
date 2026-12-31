@@ -37,13 +37,13 @@
  *                  - Export tools and templates still exclusively own the
  *                    number appearing in exported documents. The editor-local
  *                    number is a stable authoring aid, not an export preview.
- *                  - The workspace view comes exclusively from
- *                    workspaceReferencesField; while the field is null
- *                    nothing renders.
+ *                  - The numbers and the term forms come exclusively from
+ *                    documentReferencesField: the language server answers
+ *                    them for the labels that the document cites.
  *
  *                  TAKEOVER DESIGN (green step): render-citations declines a
  *                  cluster at createWidget time whenever the state carries
- *                  workspaceReferencesField AND any item is supported-family
+ *                  documentReferencesField AND any item is supported-family
  *                  (states without the field keep the legacy textual
  *                  crossref branch, which test/pandoc-quick-help.spec.ts
  *                  locks). This renderer takes exactly the all-supported,
@@ -57,11 +57,7 @@
 
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
-import {
-  citationKeyRanges,
-  NODES,
-  nodeToCiteItem,
-} from "@dzack/pandoc-editor/parser/citation-parser";
+import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
 import { semanticTerm } from "@dzack/pandoc-editor/references/semantic-term";
 import {
   type ReferenceFamily,
@@ -78,12 +74,10 @@ import {
 import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
 import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
 import { type SyntaxNodeRef } from "@lezer/common";
+import { documentReferencesField } from "../plugins/document-references-field";
 import { linkModifier } from "../plugins/link-modifier";
-import { referencePresentationField } from "../plugins/workspace-references-field";
-import {
-  followReferenceNavigationIntent,
-  resolveReferenceNavigationIntent,
-} from "../util/reference-navigation";
+import { citedKeys } from "../util/cited-labels";
+import { followReferenceAt } from "../util/reference-navigation";
 
 /**
  * One chip of a cluster widget: the authored key, its family, and the
@@ -181,14 +175,11 @@ class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
         event.target instanceof HTMLElement
           ? event.target.closest<HTMLElement>(".reference-chip")
           : null;
-      const pos = view.posAtDOM(elem);
-      const intent = resolveReferenceNavigationIntent(view, pos, chip?.dataset.referenceKey);
-      if (intent === null) {
+      if (followReferenceAt(view, view.posAtDOM(elem), chip?.dataset.referenceKey)) {
+        event.preventDefault();
+      } else {
         revealAuthoredSource(event);
-        return;
       }
-      event.preventDefault();
-      followReferenceNavigationIntent(view, intent);
     });
 
     return elem;
@@ -204,9 +195,8 @@ function shouldHandleNode(node: SyntaxNodeRef): boolean {
 }
 
 function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | undefined {
-  // No workspace view yet: there are no display numbers and nothing renders.
-  const displayNumbers = state.field(referencePresentationField, false)?.displayNumbers;
-  if (displayNumbers === undefined) {
+  const references = state.field(documentReferencesField, false);
+  if (references === undefined) {
     return undefined;
   }
 
@@ -214,23 +204,15 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
   const term = semanticTerm(rawCluster);
   if (term) {
     const family = referenceFamilyOf(term.owner);
-    const label = state
-      .field(referencePresentationField)
-      .termDisplays.get(term.owner + "/" + term.selector);
+    const label = references.terms.get(`${term.owner}/${term.selector}`);
     if (!family || !label) return undefined;
     return new ReferenceChipClusterWidget(rawCluster, [
       { key: term.owner, family, label, range: { from: 0, to: rawCluster.length } },
     ]);
   }
-  const citation = nodeToCiteItem(node.node, rawCluster, node.from);
-  if (citation.items.length === 0) {
-    return undefined;
-  }
 
-  const keyRanges = citationKeyRanges(node.node, rawCluster, node.from);
   const chips: ChipSpec[] = [];
-  for (const [index, item] of citation.items.entries()) {
-    const family = referenceFamilyOf(item.id);
+  for (const { key, family, range } of citedKeys(state, node.node)) {
     if (family === undefined) {
       // A bibliography key: this is a pure bibliography or mixed cluster,
       // and neither renders through the chips renderer.
@@ -240,22 +222,19 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): WidgetType | und
     // Only a uniquely resolved key has a display number. A missing or
     // duplicate key stays raw: diagnostics own those states, and a duplicate
     // never selects one definition silently.
-    const displayNumber = displayNumbers.get(item.id);
+    const displayNumber = references.numbers.get(key);
     if (displayNumber === undefined) {
       return undefined;
     }
     chips.push({
-      key: item.id,
+      key,
       family,
       label: `${referenceFamilyDisplayName(family)} ${displayNumber}`,
-      range: {
-        from: keyRanges[index].from - node.from,
-        to: keyRanges[index].to - node.from,
-      },
+      range: { from: range.from - node.from, to: range.to - node.from },
     });
   }
 
-  return new ReferenceChipClusterWidget(rawCluster, chips);
+  return chips.length === 0 ? undefined : new ReferenceChipClusterWidget(rawCluster, chips);
 }
 
 const sameText = (a: string, b: string): boolean => a === b;
@@ -268,21 +247,17 @@ const presentedReferences: RendererOutsideValues = {
     if (term) {
       return [`term:${term.owner}/${term.selector}`];
     }
-    return nodeToCiteItem(node.node, rawCluster, node.from).items.map(({ id }) => `number:${id}`);
+    return citedKeys(state, node.node).map(({ key }) => `number:${key}`);
   },
   changed(before, after) {
-    const previous = before.field(referencePresentationField, false);
-    const presentation = after.field(referencePresentationField, false);
-    if (previous === presentation || previous === undefined || presentation === undefined) {
+    const previous = before.field(documentReferencesField, false);
+    const references = after.field(documentReferencesField, false);
+    if (previous === references || previous === undefined || references === undefined) {
       return [];
     }
     return [
-      ...changedKeys(previous.termDisplays, presentation.termDisplays, sameText).map(
-        (key) => `term:${key}`,
-      ),
-      ...changedKeys(previous.displayNumbers, presentation.displayNumbers, sameText).map(
-        (key) => `number:${key}`,
-      ),
+      ...changedKeys(previous.terms, references.terms, sameText).map((key) => `term:${key}`),
+      ...changedKeys(previous.numbers, references.numbers, sameText).map((key) => `number:${key}`),
     ];
   },
 };

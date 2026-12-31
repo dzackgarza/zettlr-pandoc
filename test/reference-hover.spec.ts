@@ -4,17 +4,15 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { resolveWorkspace } from "@dzack/pandoc-editor/references/resolve-references";
 import { type DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import {
-  type EditorWorkspaceReferences,
-  workspaceReferencesField,
-  workspaceReferencesUpdate,
-} from "source/common/modules/markdown-editor/plugins/workspace-references-field";
+  documentReferencesField,
+  showDocumentReferences,
+} from "source/common/modules/markdown-editor/plugins/document-references-field";
 import { referenceTooltip } from "source/common/modules/markdown-editor/tooltips/references";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
@@ -23,6 +21,7 @@ import {
   renderCitationsWith,
   renderCitekeys,
 } from "./citation-widget-test-helper";
+import { AnsweredReferences } from "./document-references-seam";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const THEOREMS_PATH = path.join(FIXTURE_ROOT, "ProjectA", "Theorems.md");
@@ -67,36 +66,35 @@ describe("Reference hover tooltips (issue #1 Phase 4)", function () {
   function createHalphenEditor(): { view: EditorView; doc: string } {
     const doc = readFileSync(HALPHEN_PATH, "utf-8");
     const snapshots = workspaceSnapshots();
-    const snapshot = snapshots.find((candidate) => candidate.documentPath === HALPHEN_PATH);
-    assert.ok(snapshot !== undefined, "the workspace must contain the Halphen fixture");
-    const payload: EditorWorkspaceReferences = {
-      snapshot,
-      workspaceOccurrences: snapshots.flatMap((s) => s.occurrences),
-      resolutions: resolveWorkspace(snapshots),
-    };
+    const references = new AnsweredReferences(snapshots);
 
     const state = EditorState.create({
       doc,
       selection: { anchor: 0 },
-      extensions: [markdownParser(), configField, workspaceReferencesField],
+      extensions: [
+        markdownParser(),
+        configField,
+        documentReferencesField,
+        references.requests(HALPHEN_PATH),
+      ],
     });
     const view = new EditorView({ state, parent: document.body });
     assert.ok(
       forceParsing(view, doc.length, 5000),
       "the syntax tree must be fully parsed before asserting",
     );
-    view.dispatch({ effects: workspaceReferencesUpdate.of(payload) });
+    showDocumentReferences(view, references.of(HALPHEN_PATH));
     views.push(view);
     return { view, doc };
   }
 
-  it("answers a tooltip spanning exactly the authored @key token of a resolved occurrence", function () {
+  it("answers a tooltip spanning exactly the authored @key token of a resolved occurrence", async function () {
     const { view, doc } = createHalphenEditor();
     const token = "@thm:torelli";
     const from = doc.indexOf(token);
     assert.ok(from > 0, "the fixture must cite thm:torelli");
 
-    const tooltip = referenceTooltip(view, from + 3, 1);
+    const tooltip = await referenceTooltip(view, from + 3, 1);
     assert.ok(
       tooltip !== null,
       "a resolved supported-family occurrence must produce a hover tooltip",
@@ -105,11 +103,11 @@ describe("Reference hover tooltips (issue #1 Phase 4)", function () {
     assert.strictEqual(tooltip.end, from + token.length);
   });
 
-  it("presents type, key, path, and enclosing section of the resolved definition", function () {
+  it("presents type, key, path, and enclosing section of the resolved definition", async function () {
     const { view, doc } = createHalphenEditor();
     const from = doc.indexOf("@thm:torelli");
 
-    const tooltip = referenceTooltip(view, from + 3, 1);
+    const tooltip = await referenceTooltip(view, from + 3, 1);
     assert.ok(
       tooltip !== null,
       "a resolved supported-family occurrence must produce a hover tooltip",
@@ -134,11 +132,11 @@ describe("Reference hover tooltips (issue #1 Phase 4)", function () {
     );
   });
 
-  it("presents a bounded rendered excerpt of the definition plus an expand indicator", function () {
+  it("presents a bounded rendered excerpt of the definition plus an expand indicator", async function () {
     const { view, doc } = createHalphenEditor();
     const from = doc.indexOf("@thm:torelli");
 
-    const tooltip = referenceTooltip(view, from + 3, 1);
+    const tooltip = await referenceTooltip(view, from + 3, 1);
     assert.ok(
       tooltip !== null,
       "a resolved supported-family occurrence must produce a hover tooltip",
@@ -174,7 +172,7 @@ describe("Reference hover tooltips (issue #1 Phase 4)", function () {
     const from = doc.indexOf("@eq:intersection-form");
     assert.ok(from > 0, "the fixture must cite eq:intersection-form");
 
-    const tooltip = referenceTooltip(view, from + 3, 1);
+    const tooltip = await referenceTooltip(view, from + 3, 1);
     assert.ok(tooltip !== null, "the resolved equation occurrence must produce a hover tooltip");
     const { dom } = tooltip.create(view);
     const excerpt = dom.querySelector<HTMLElement>("[data-reference-excerpt]");
@@ -193,27 +191,27 @@ describe("Reference hover tooltips (issue #1 Phase 4)", function () {
     );
   });
 
-  it("answers null for a missing reference instead of fabricating a target", function () {
+  it("answers null for a missing reference instead of fabricating a target", async function () {
     const { view, doc } = createHalphenEditor();
     const from = doc.indexOf("@fig:nonexistent-diagram");
     assert.ok(from > 0, "the fixture must cite a missing key");
 
-    assert.strictEqual(referenceTooltip(view, from + 3, 1), null);
+    assert.strictEqual(await referenceTooltip(view, from + 3, 1), null);
   });
 
-  it("leaves bibliography citations to the citation tooltip", function () {
+  it("leaves bibliography citations to the citation tooltip", async function () {
     const { view, doc } = createHalphenEditor();
     const from = doc.indexOf("@Ols04");
     assert.ok(from > 0, "the fixture must contain a bibliography citation");
 
-    assert.strictEqual(referenceTooltip(view, from + 2, 1), null);
+    assert.strictEqual(await referenceTooltip(view, from + 2, 1), null);
   });
 
-  it("answers null over plain prose", function () {
+  it("answers null over plain prose", async function () {
     const { view, doc } = createHalphenEditor();
     const from = doc.indexOf("Restricting");
     assert.ok(from > 0);
 
-    assert.strictEqual(referenceTooltip(view, from + 2, 1), null);
+    assert.strictEqual(await referenceTooltip(view, from + 2, 1), null);
   });
 });

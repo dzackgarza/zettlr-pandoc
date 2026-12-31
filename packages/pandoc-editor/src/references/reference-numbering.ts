@@ -15,11 +15,14 @@
  * order. Thus the second figure in the first document of the first Project is
  * `Figure 1.1.2`, while the first lemma there is `Lemma 1.1.1`.
  *
+ * The first two components depend on the documents and the Projects only, so
+ * an edit inside a document changes ordinals of that document alone.
+ *
  * Renderer-safe: no Node built-ins, filesystem access, or CodeMirror imports.
  */
 
 import { containingRoot } from "./project-reference-status";
-import type { ProjectRootSpec, ReferenceDefinition, ReferenceFamily, Resolution } from "./types";
+import type { ProjectRootSpec, ReferenceDefinition, ReferenceFamily } from "./types";
 
 function normalizedPath(value: string): string {
   const slashes = value.replace(/\\/g, "/").replace(/\/+$/g, "");
@@ -32,125 +35,65 @@ function pathInRoot(rootPath: string, relativePath: string): string {
   return root === "/" ? `/${relative}` : `${root}/${relative}`;
 }
 
-function resolvedDefinitions(resolutions: ReadonlyMap<string, Resolution>): ReferenceDefinition[] {
-  const definitions: ReferenceDefinition[] = [];
-  for (const resolution of resolutions.values()) {
-    if (resolution.status === "resolved") {
-      definitions.push(resolution.definition);
-    }
-  }
-  return definitions;
-}
-
-interface NumberingGroup {
-  index: number;
-  root: ProjectRootSpec | undefined;
-  definitions: ReferenceDefinition[];
-}
-
-function projectGroups(
-  definitions: readonly ReferenceDefinition[],
-  projectRoots: readonly ProjectRootSpec[],
-): NumberingGroup[] {
-  const roots = [...projectRoots].sort((a, b) =>
-    normalizedPath(a.rootPath).localeCompare(normalizedPath(b.rootPath)),
-  );
-  const groups: NumberingGroup[] = roots.map((root, index) => ({
-    index: index + 1,
-    root,
-    definitions: [],
-  }));
-  const standalone: NumberingGroup = {
-    index: roots.length + 1,
-    root: undefined,
-    definitions: [],
-  };
-
-  for (const definition of definitions) {
-    const root = containingRoot(definition.documentPath, roots);
-    const group = groups.find((candidate) => candidate.root === root);
-    if (group === undefined) {
-      standalone.definitions.push(definition);
-    } else {
-      group.definitions.push(definition);
-    }
-  }
-
-  if (standalone.definitions.length > 0 || groups.length === 0) {
-    groups.push(standalone);
-  }
-  return groups;
-}
-
-function documentOrdinals(group: NumberingGroup): Map<string, number> {
-  const documentPaths = [
-    ...new Set(group.definitions.map((definition) => normalizedPath(definition.documentPath))),
-  ];
-  const ordinals = new Map<string, number>();
-
-  if (group.root === undefined) {
-    documentPaths.sort((a, b) => a.localeCompare(b));
-    documentPaths.forEach((documentPath, index) => ordinals.set(documentPath, index + 1));
-    return ordinals;
-  }
-
-  const root = group.root;
-  const listedPaths = root.files.map((file) => normalizedPath(pathInRoot(root.rootPath, file)));
-  listedPaths.forEach((documentPath, index) => {
-    if (documentPaths.includes(documentPath)) {
-      ordinals.set(documentPath, index + 1);
-    }
-  });
-
-  const omitted = documentPaths
-    .filter((documentPath) => !ordinals.has(documentPath))
-    .sort((a, b) => a.localeCompare(b));
-  omitted.forEach((documentPath, index) =>
-    ordinals.set(documentPath, root.files.length + index + 1),
-  );
-  return ordinals;
+/** Compares two documents or Projects by the path that `pathOf` gives. */
+function byPath<T>(pathOf: (item: T) => string): (a: T, b: T) => number {
+  return (a, b) => normalizedPath(pathOf(a)).localeCompare(normalizedPath(pathOf(b)));
 }
 
 /**
- * Computes the display number of every uniquely resolved reference key.
- * Duplicate and missing keys have no number because they have no unique
- * target to number.
+ * The first two components of the numbers of each document, as `group.document`.
+ *
+ * @param   {string[]}           documentPaths  The documents with a uniquely defined label
+ * @param   {ProjectRootSpec[]}  projectRoots   Every Project of the workspaces
  */
-export function referenceDisplayNumbers(
-  resolutions: ReadonlyMap<string, Resolution>,
-  projectRoots: readonly ProjectRootSpec[] = [],
+export function documentNumbers(
+  documentPaths: Iterable<string>,
+  projectRoots: readonly ProjectRootSpec[],
 ): Map<string, string> {
-  const numbers = new Map<string, string>();
-  const definitions = resolvedDefinitions(resolutions);
-
-  for (const group of projectGroups(definitions, projectRoots)) {
-    const docOrdinals = documentOrdinals(group);
-    const definitionsByDocument = new Map<string, ReferenceDefinition[]>();
-    for (const definition of group.definitions) {
-      const documentPath = normalizedPath(definition.documentPath);
-      const existing = definitionsByDocument.get(documentPath);
-      if (existing === undefined) {
-        definitionsByDocument.set(documentPath, [definition]);
-      } else {
-        existing.push(definition);
-      }
-    }
-
-    for (const [documentPath, documentDefinitions] of definitionsByDocument) {
-      documentDefinitions.sort((a, b) => a.range.from - b.range.from || a.key.localeCompare(b.key));
-      const familyCounts = new Map<ReferenceFamily, number>();
-      for (const definition of documentDefinitions) {
-        const priorCount = familyCounts.get(definition.family);
-        const ordinal = (priorCount === undefined ? 0 : priorCount) + 1;
-        familyCounts.set(definition.family, ordinal);
-        const documentOrdinal = docOrdinals.get(documentPath);
-        if (documentOrdinal === undefined) {
-          throw new Error(`Reference numbering has no document ordinal for ${documentPath}`);
-        }
-        numbers.set(definition.key, `${group.index}.${documentOrdinal}.${ordinal}`);
-      }
+  const roots = [...projectRoots].sort(byPath((root) => root.rootPath));
+  const documentsByRoot = new Map<ProjectRootSpec | undefined, string[]>();
+  for (const documentPath of [...documentPaths].sort(byPath((path) => path))) {
+    const root = containingRoot(documentPath, roots);
+    const documents = documentsByRoot.get(root);
+    if (documents === undefined) {
+      documentsByRoot.set(root, [documentPath]);
+    } else {
+      documents.push(documentPath);
     }
   }
 
+  const numbers = new Map<string, string>();
+  for (const [root, documents] of documentsByRoot) {
+    const group = root === undefined ? roots.length + 1 : roots.indexOf(root) + 1;
+    const listed = new Map(
+      root?.files.map((file, index) => [
+        normalizedPath(pathInRoot(root.rootPath, file)),
+        index + 1,
+      ]),
+    );
+    let last = root?.files.length ?? 0;
+    for (const documentPath of documents) {
+      const ordinal = listed.get(normalizedPath(documentPath)) ?? ++last;
+      numbers.set(documentPath, `${group}.${ordinal}`);
+    }
+  }
   return numbers;
+}
+
+/**
+ * The last component of the number of each label, from the definitions of one
+ * document that no other definition of the same label contradicts.
+ */
+export function familyOrdinals(definitions: readonly ReferenceDefinition[]): Map<string, number> {
+  const ordinals = new Map<string, number>();
+  const counts = new Map<ReferenceFamily, number>();
+  const inSourceOrder = [...definitions].sort(
+    (a, b) => a.range.from - b.range.from || a.key.localeCompare(b.key),
+  );
+  for (const { family, key } of inSourceOrder) {
+    const ordinal = (counts.get(family) ?? 0) + 1;
+    counts.set(family, ordinal);
+    ordinals.set(key, ordinal);
+  }
+  return ordinals;
 }

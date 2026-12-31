@@ -1,0 +1,71 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        AnsweredReferences
+ * CVM-Role:        TESTING
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     What the language server answers about the references of a
+ *                  document, for an editor that has no server. The answers
+ *                  come from the table that the server reads, over the
+ *                  documents that a test gives.
+ *
+ * END HEADER
+ */
+
+import type { Extension } from "@codemirror/state";
+import type { CitationReading } from "@common/language-server/document-references";
+import type { EditorReferences } from "@common/modules/language-client/document-workspace";
+import type {
+  DocumentReferenceSnapshot,
+  ProjectRootSpec,
+} from "@dzack/pandoc-editor/references/types";
+import { languageDocument } from "source/common/modules/markdown-editor/plugins/language-document";
+import { ReferenceTable } from "source/workspace-service/references/reference-table";
+
+export class AnsweredReferences {
+  private readonly table = new ReferenceTable();
+
+  constructor(documents: DocumentReferenceSnapshot[], projects: ProjectRootSpec[] = []) {
+    for (const document of documents) {
+      this.table.setDocument(document.documentPath, document);
+    }
+    for (const { rootPath, files } of projects) {
+      this.table.setProject(rootPath, files);
+    }
+  }
+
+  private snapshot(documentPath: string): DocumentReferenceSnapshot {
+    const snapshot = this.table.snapshots.get(documentPath);
+    if (snapshot === undefined) {
+      throw new Error(`The test gives no document ${documentPath}`);
+    }
+    return snapshot;
+  }
+
+  /** Without citations, the answer is the one that comes while Pandoc reads them. */
+  of(documentPath: string, citations?: CitationReading[]): EditorReferences {
+    return {
+      ...this.table.shownBy(this.snapshot(documentPath)),
+      citations: citations && new Map(citations.map((citation) => [citation.source, citation])),
+    };
+  }
+
+  /** The requests that the hover and the navigation of an editor of the document make. */
+  requests(documentPath: string): Extension {
+    return languageDocument.of(() => ({
+      completions: async () => [],
+      referenceDefinition: async (label) => {
+        const definition = this.table.definitionOf(label);
+        return definition === undefined
+          ? null
+          : {
+              definition,
+              projectStatus: this.table.projectStatus(definition.documentPath, documentPath),
+            };
+      },
+    }));
+  }
+}
