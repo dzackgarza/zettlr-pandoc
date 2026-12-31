@@ -84,7 +84,6 @@ import {
 } from "./commands/format-document";
 import { applyPandocDivOrSpan } from "./commands/markdown";
 import { moveSection } from "./commands/move-section";
-import { externalLintAgain } from "./diagnostics/external-linter-adapter";
 import { languageToolState, updateLTState } from "./diagnostics/language-tool-state";
 // Main configuration
 import {
@@ -1525,17 +1524,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    */
   setLanguageToolLanguage(language: string): void {
     this.dispatch({ effects: updateLTState.of({ overrideLanguage: language }) });
-    if (this.shown) {
-      forceLinting(this.instance);
-    }
-  }
-
-  /**
-   * Runs each linter again on the text that the editor has. The author asks
-   * for it after a lint that did not run.
-   */
-  lintAgain(): void {
-    this.dispatch({ effects: externalLintAgain.of(null) });
     if (this.shown) {
       forceLinting(this.instance);
     }

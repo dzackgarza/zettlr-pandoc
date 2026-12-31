@@ -167,7 +167,6 @@ export interface IpcBroadcastContracts {
   "tikz-edit": [event: TikzEditEvent];
   references: [];
   links: [];
-  "document-lint-retried": [];
 }
 
 type CarriedByIpc<T extends { [C in keyof T]: Cloneable<T[C]> }> = T;

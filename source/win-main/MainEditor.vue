@@ -261,8 +261,6 @@ interface PaneDocument {
   descriptor: MDFileDescriptor | CodeFileDescriptor | undefined;
   /** The configuration of the window that the editor has. */
   configuration: EditorWindowConfiguration;
-  /** True when the author started the lint again while another tab was active. */
-  lintAgain: boolean;
   latestReferenceRequestId: number;
 }
 
@@ -679,19 +677,6 @@ const stopReloads = ipcRenderer.on("reload-editors", (_e) => {
   }
 });
 
-// The author started the lint again (the Problems view). The document of
-// the active tab lints its text again; another document does it when its tab
-// becomes active.
-const stopLintRetries = ipcRenderer.on("document-lint-retried", (_e) => {
-  for (const document of documents.values()) {
-    if (document === shownDocument.value) {
-      document.editor.lintAgain();
-    } else {
-      document.lintAgain = true;
-    }
-  }
-});
-
 // MOUNTED HOOK
 onMounted(() => {
   mainEditorWrapper.value?.addEventListener(ANNOTATE_SELECTION_EVENT, requestAnnotationComposer);
@@ -706,7 +691,6 @@ onBeforeUnmount(() => {
     stopShortcuts,
     stopDocumentUpdates,
     stopReloads,
-    stopLintRetries,
   ]) {
     stop();
   }
@@ -1170,7 +1154,6 @@ function openDocument(path: string, view: EditorView): PaneDocument {
     loading: null,
     descriptor: undefined,
     configuration,
-    lintAgain: false,
     latestReferenceRequestId: 0,
   };
   documents.set(path, document);
@@ -1485,10 +1468,6 @@ function showActiveDocument(): void {
 
   documentShown(document);
   refreshShownDocument(document);
-  if (document.lintAgain) {
-    document.lintAgain = false;
-    document.editor.lintAgain();
-  }
 }
 
 /** The view shows a document with its text: the window and the caret follow it. */
