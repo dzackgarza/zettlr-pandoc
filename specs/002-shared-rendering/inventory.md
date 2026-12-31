@@ -57,7 +57,7 @@ Read at `4080d325f`. Short forms are those of [research.md](research.md). A line
 | `ME/tikz-display-size.ts:24` | Display size of a figure. No outside import. |
 | `ME/tikz-edit-client.ts:31` | Session with the visual editor. IPC :62, :135, :147 become `tikz.openEditor`, `tikz.onEditEvent`, `tikz.closeEditor`. |
 | `ME/tikz-edit-sessions.ts:21` | Range of the open sessions in the document. |
-| `ME/tikz-render-client.ts:7` | Memo of the requests in progress. IPC :19 becomes `tikz.render`. |
+| `ME/tikz-render-client.ts:7` | The figures that a window knows, and the requests to the figure owner of the workspace service, which become `tikz.render`. |
 | `ME/tooltips/citations.ts:133` | Bibliography tooltip. IPC :48 becomes `citations.bibliography`. |
 | `ME/tooltips/close-hover-outside-editor.ts:33` | Closes a hover when the pointer leaves the editor. No outside import. |
 | `ME/tooltips/file-preview.ts:219` | Wikilink preview. IPC :62, :167, :190 become `wikilinks.preview` and `wikilinks.open`; `system.avoidNewTabs` :187 becomes `wikilinks.offersNewTab`. |

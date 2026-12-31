@@ -41,6 +41,8 @@ export interface ExternalLintRequest<Context> {
 export interface ExternalLintResult<Metadata = undefined> {
   diagnostics: ExternalDiagnostic[];
   metadata?: Metadata;
+  /** The provider stopped, because it was asked about a newer text of the document. */
+  superseded?: true;
 }
 
 export interface ExternalLinter<Context = undefined, Metadata = undefined> {
@@ -59,4 +61,5 @@ export interface ExternalLinterRunRequest {
 export interface ExternalLinterRunResponse {
   diagnostics: ExternalDiagnostic[];
   metadata?: Record<string, unknown>;
+  superseded?: true;
 }

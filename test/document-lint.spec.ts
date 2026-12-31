@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 import { createDocumentLintContext, lintDocumentText } from "source/app/util/document-lint";
+import { lintTikzFigures } from "./lint-tikz-figures";
 
 describe("main-process document lint", function () {
   this.timeout(30_000);
@@ -39,7 +40,7 @@ describe("main-process document lint", function () {
       homeDirectory: home,
       env: process.env,
       flowmarkLintTimeoutMs: 60_000,
-      tikzRenderConfig: {
+      checkTikzFigure: lintTikzFigures(async () => ({
         tikzAssetDir: path.join(
           repositoryRoot,
           "packages",
@@ -61,7 +62,7 @@ describe("main-process document lint", function () {
         ),
         cacheDir,
         env: process.env,
-      },
+      })).check,
     });
     const markdown = [
       "\\begin{tikzcd}",
@@ -83,7 +84,7 @@ describe("main-process document lint", function () {
       homeDirectory: home,
       env: process.env,
       flowmarkLintTimeoutMs: 60_000,
-      tikzRenderConfig: {
+      checkTikzFigure: lintTikzFigures(async () => ({
         tikzAssetDir: path.join(
           repositoryRoot,
           "packages",
@@ -105,7 +106,7 @@ describe("main-process document lint", function () {
         ),
         cacheDir,
         env: process.env,
-      },
+      })).check,
     });
     const markdown = [
       "summand of $B\\cong U\\oplus U\\oplus\\latI_{0,7}$; then $e^{\\perp B} = \\ZZ e\\oplus",
@@ -132,7 +133,7 @@ describe("main-process document lint", function () {
       homeDirectory: home,
       env: process.env,
       flowmarkLintTimeoutMs: 60_000,
-      tikzRenderConfig: {
+      checkTikzFigure: lintTikzFigures(async () => ({
         tikzAssetDir: path.join(
           repositoryRoot,
           "packages",
@@ -154,7 +155,7 @@ describe("main-process document lint", function () {
         ),
         cacheDir,
         env: process.env,
-      },
+      })).check,
     });
     const markdown = "Let $sin x = 0$.\n";
 
@@ -175,7 +176,7 @@ describe("main-process document lint", function () {
       homeDirectory: home,
       env: process.env,
       flowmarkLintTimeoutMs: 60_000,
-      tikzRenderConfig: {
+      checkTikzFigure: lintTikzFigures(async () => ({
         tikzAssetDir: path.join(
           repositoryRoot,
           "packages",
@@ -197,7 +198,7 @@ describe("main-process document lint", function () {
         ),
         cacheDir,
         env: process.env,
-      },
+      })).check,
     });
     const markdown = "# Title\n\nA first paragraph.\n\nThen let $x cos y = 0$ hold.\n";
 
@@ -222,7 +223,7 @@ describe("main-process document lint", function () {
       homeDirectory: home,
       env: process.env,
       flowmarkLintTimeoutMs: 60_000,
-      tikzRenderConfig: {
+      checkTikzFigure: lintTikzFigures(async () => ({
         tikzAssetDir: path.join(
           repositoryRoot,
           "packages",
@@ -244,7 +245,7 @@ describe("main-process document lint", function () {
         ),
         cacheDir,
         env: process.env,
-      },
+      })).check,
     });
     const bibliography = path.join(root, "references.bib");
     await writeFile(
@@ -291,7 +292,7 @@ describe("main-process document lint", function () {
         ]),
         linkFormat: "link|title",
       },
-      tikzRenderConfig: {
+      checkTikzFigure: lintTikzFigures(async () => ({
         tikzAssetDir: path.join(
           repositoryRoot,
           "packages",
@@ -313,7 +314,7 @@ describe("main-process document lint", function () {
         ),
         cacheDir,
         env: process.env,
-      },
+      })).check,
     });
     const markdown =
       "See [[../programs/cusp-chain.md#Main result|the chain]], [[moduli]], [[nowhere]] and [[cusp-chain]].\n";

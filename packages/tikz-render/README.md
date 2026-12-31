@@ -10,13 +10,14 @@ blocks and the request and result types of a diagram from
 `@dzack/pandoc-editor/tikz/source-block` and `@dzack/pandoc-editor/tikz/types`. Import a module by its path:
 
 ```ts
-import { renderTikz } from "@dzack/tikz-render/tikz-render";
+import { TikzFigures } from "@dzack/tikz-render/figure-owner";
 import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
 ```
 
 | Module                                                  | Content                                                                                                                                                            |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tikz-render`                                           | `renderTikz`: the TeX compilation against the `dzg-tikz` template of `~/.pandoc`, the figure cache, and the template and data directory lookups. Node only.        |
+| `figure-owner`                                          | `TikzFigures`: the owner of the figures. It compiles a figure, keeps it, and tells when a file of it changed. Node only.                                            |
+| `tikz-render`                                           | The configuration and the results of a render, and the template and data directory lookups. Node only.                                                             |
 | `compiler-log`                                          | The TeX log lines that a failed compilation reports.                                                                                                               |
 | `mathjax-config`                                        | `mathJaxPackages`, the TeX packages of each renderer; `parseMathJaxMacros`, the format of the central projection. A malformed entry throws. |
 | `tex-command-declarations`                              | The commands that a TeX source declares.                                                                                                                           |
@@ -25,15 +26,35 @@ import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
 | `ui/TikzPreviewPane.vue`                                | The preview pane: figure, compiler status, rebuild, fullscreen. The `actions` slot takes controls of the application.                                              |
 | `ui/TikzCompilerPreview.vue`, `ui/TikzFigureViewer.vue` | The parts of the pane.                                                                                                                                             |
 
-`renderTikz` takes a `TikzRenderConfig` and a priority. The renders of a
-process run one at a time; a `preview` render goes before the `background`
-renders that wait. Its `timeoutMs` is the time that one render may take. A render that takes longer is stopped with each process that
-it started, and the result is `render-timeout`. A render that ends leaves no
-process and no file in the temporary directory.
+An application makes one `TikzFigures` and asks it for each figure:
+
+```ts
+const figures = new TikzFigures({
+  config: async () => config, // a TikzRenderConfig
+  enqueue, // adds a compile to the queue of the processes of the application
+  invalidated: (keys) => showAgain(keys),
+  report: (error) => log(error),
+});
+const { key, result } = await figures.figure(request, { priority: 10, signal });
+```
+
+- Requests for one figure share one compile, at the highest `priority` that a
+  caller gave. An aborted `signal` gives up the figure, and a compile that no
+  caller waits for stops.
+- The owner watches the files of each figure that it answered. After a change
+  it calls `invalidated` with the keys. A request with one of these keys
+  compiles again. Call `contextChanged` after a setting changed that `config`
+  reads.
+- `check` gives the outcome of the compile without the markup, for a lint.
+- `timeoutMs` of the configuration is the time that one compile may take. A
+  compile that takes longer is stopped with each process that it started, and
+  the result is `render-timeout`. A compile that ends leaves no process and no
+  file in the temporary directory.
+- `close` stops each compile and each watch.
 
 ## The filter and the template
 
-- **One filter.** `renderTikz` runs `filters/tikzcd.lua` of a Pandoc data
+- **One filter.** Each compile runs `filters/tikzcd.lua` of a Pandoc data
   directory through pandoc. `resolveTikzDataDir` takes the configured
   directory when the setting names one, else `~/.pandoc`; without a filter
   there it throws, and no copy of the package takes its place. The filter
@@ -54,8 +75,8 @@ process and no file in the temporary directory.
   hashes each file that the template reaches through `\usepackage`,
   `\input` and `\include` under `~/.pandoc`, by its path relative to
   `~/.pandoc` and its bytes, in sorted order. A TeX package of the system is
-  outside the graph. The hash is computed again for each render, because the
-  macro files can change while the application runs.
+  outside the graph. The owner reads the graph once and watches its files,
+  because the macro files can change while the application runs.
 - **The request.** `docPath` is the document of the figure; the empty
   string is a buffer without a file, and the filter then resolves `\input`
   from the working directory. `TikzRenderConfig.env` is the environment of
@@ -80,8 +101,8 @@ process and no file in the temporary directory.
   `read` (an input file that it read, with the SHA-1 of that content). A
   source without an `\input` has an empty record. A later request with the
   same key gets its result from the stored HTML when each step of the
-  record still has the same result: it starts no process and does not wait
-  for a render turn. The package puts no hash of its own into the record,
+  record still has the same result: it starts no process. The owner checks
+  this once and watches the paths of the record after that. The package puts no hash of its own into the record,
   so a file that changes while its figure compiles does not match it.
   `cachePolicy: 'refresh'` reads no stored render and replaces it.
 - **Scratch directories.** Each render has a temporary directory of its
@@ -96,8 +117,8 @@ The compile cases run the real toolchain with the filter of
 `pandoc-config`; its `PROVENANCE.toml` names the changes). On a machine
 without pdflatex and pdf2svg the same cases expect `missing-tools`.
 
-The application supplies a `TikzPreviewHost`: `render` runs `renderTikz` (in
-Zettlr, through IPC in the main process), `figureUrl` gives the URL of a
+The application supplies a `TikzPreviewHost`: `render` asks the owner (in
+Zettlr, through the port to the workspace service), `figureUrl` gives the URL of a
 rendered figure, and `reportError` takes an error for the application log.
 
 Run the tests of the package with `just test-file packages/tikz-render/test/<file>`.

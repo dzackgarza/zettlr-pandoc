@@ -1,30 +1,22 @@
-import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { forceParsing } from "@codemirror/language";
 import { setDiagnostics } from "@codemirror/lint";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { workspaceService } from "@common/modules/workspace-service";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import { strict as assert } from "assert";
 import { collectTikzCompilerFindings } from "source/app/util/tikz-compiler-findings";
-import { TikzInputWatches } from "source/app/util/tikz-input-watches";
 import { renderImages } from "source/common/modules/markdown-editor/renderers/render-images";
-import {
-  __resetTikzRenderMemoForTests,
-  renderTikzFigures,
-} from "source/common/modules/markdown-editor/renderers/render-tikz";
+import { renderTikzFigures } from "source/common/modules/markdown-editor/renderers/render-tikz";
 import { activeTikzBlock } from "source/common/modules/markdown-editor/tikz-block";
-import { requestTikzRender } from "source/common/modules/markdown-editor/tikz-render-client";
 import {
   configField,
   type EditorConfiguration,
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
+import { openWindowWorkspaceService } from "./window-workspace-service";
 
 const RAW_BLOCK = "\\begin{tikzcd}\nA \\arrow[r] & B\n\\end{tikzcd}";
 const FENCE_BODY = "\\documentclass[tikz]{standalone}\\begin{document}x\\end{document}";
@@ -37,78 +29,48 @@ const FIGURE_HTML = `<p><div style="text-align:center;"><span class="tikzcd">${S
 
 type SeamResponse = TikzRenderResult | ((request: TikzRenderRequest) => TikzRenderResult);
 
-function isTikzRenderRequest(value: unknown): value is TikzRenderRequest {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "source" in value &&
-    typeof value.source === "string" &&
-    "docPath" in value &&
-    typeof value.docPath === "string" &&
-    "kind" in value &&
-    (value.kind === "raw" || value.kind === "fence") &&
-    "language" in value &&
-    (value.language === "tikz" || value.language === "tikzcd")
-  );
-}
-
-function installTikzInvoke(
-  invoke: (request: TikzRenderRequest & { previewId?: string }) => Promise<TikzRenderResult>,
-  close?: (id: string) => void,
-  listen?: (notify: (id: string) => void) => () => void,
-): void {
-  const invokeHandler = (async (channel: string, message: unknown) => {
-    if (
-      channel === "application" &&
-      typeof message === "object" &&
-      message !== null &&
-      "command" in message &&
-      message.command === "tikz-preview-close" &&
-      "payload" in message &&
-      typeof message.payload === "string"
-    ) {
-      close?.(message.payload);
-      return;
-    }
-    if (
-      channel !== "application" ||
-      typeof message !== "object" ||
-      message === null ||
-      !("command" in message) ||
-      message.command !== "tikz-render" ||
-      !("payload" in message) ||
-      !isTikzRenderRequest(message.payload)
-    ) {
-      throw new Error(`unexpected IPC call in TikZ widget test: ${channel}`);
-    }
-    return await invoke(message.payload);
-  }) as typeof window.ipc.invoke;
-
-  Object.defineProperty(window, "ipc", {
-    configurable: true,
-    writable: true,
-    value: {
-      invoke: invokeHandler,
-      on: (channel: string, handler: (event: unknown, id: string) => void) => {
-        if (channel === "tikz-input-changed" && listen) return listen((id) => handler({}, id));
-        return () => {};
-      },
-      send: () => {},
-    },
-  });
-}
-
 describe("TikZ editor widgets (issue #14)", function () {
   const views: EditorView[] = [];
-  let invocations: Array<{ command: string; payload: TikzRenderRequest }> = [];
+  let invocations: Array<{ payload: TikzRenderRequest }> = [];
   let respond: SeamResponse;
   let previousIpc: PropertyDescriptor | undefined;
 
+  const service = openWindowWorkspaceService((registry) => {
+    registry.handle("tikz-figures", {
+      figure: ({ payload }) => {
+        invocations.push({ payload });
+        const result = typeof respond === "function" ? respond(payload) : respond;
+        return { key: `${payload.docPath}\0${payload.source}`, result, held: true };
+      },
+      check: () => {
+        throw new Error("A widget asked for the lint of a figure");
+      },
+      "template-hash": () => {
+        throw new Error("A widget asked for the hash of the template");
+      },
+    });
+  });
+
   before(function () {
     previousIpc = Object.getOwnPropertyDescriptor(window, "ipc");
+    Object.defineProperty(window, "ipc", {
+      configurable: true,
+      writable: true,
+      value: {
+        invoke: async (channel: string) => {
+          throw new Error(`unexpected IPC call in TikZ widget test: ${channel}`);
+        },
+        on: () => () => {},
+        send: (channel: string, nonce: string) => {
+          assert.equal(channel, "workspace-service-port");
+          service.givePort(nonce);
+        },
+      },
+    });
   });
 
   after(function () {
+    service.close();
     if (previousIpc === undefined) {
       Reflect.deleteProperty(window, "ipc");
     } else {
@@ -117,19 +79,23 @@ describe("TikZ editor widgets (issue #14)", function () {
   });
 
   beforeEach(function () {
-    __resetTikzRenderMemoForTests();
     invocations = [];
-    installTikzInvoke(async (request) => {
-      invocations.push({ command: "tikz-render", payload: request });
-      return typeof respond === "function" ? respond(request) : respond;
-    });
   });
 
-  afterEach(function () {
+  afterEach(async function () {
     for (const view of views.splice(0)) {
       view.destroy();
     }
     document.body.replaceChildren();
+    // The next spec starts with a window that has no figure.
+    const ended = new Promise<void>((resolve) => {
+      const stop = workspaceService.onEnd(() => {
+        stop();
+        resolve();
+      });
+    });
+    service.end();
+    await ended;
   });
 
   function createEditor(anchor: number = 0, config?: EditorConfiguration): EditorView {
@@ -161,7 +127,7 @@ describe("TikZ editor widgets (issue #14)", function () {
     assert.fail(`timed out waiting for ${what}`);
   }
 
-  it("renders the raw block and the tikz fence as figure widgets over the IPC seam", async function () {
+  it("renders the raw block and the tikz fence as figure widgets from the workspace service", async function () {
     respond = {
       ok: true,
       html: `<div style="text-align:center;"><span class="tikzcd">${SVG_OK}</span></div>`,
@@ -175,7 +141,7 @@ describe("TikZ editor widgets (issue #14)", function () {
       "both figures to upgrade to SVG",
     );
 
-    assert.strictEqual(invocations.length, 2, "each figure renders through one IPC request");
+    assert.strictEqual(invocations.length, 2, "each figure renders through one request");
     const kinds = invocations.map((record) => record.payload.kind).sort();
     assert.deepStrictEqual(kinds, ["fence", "raw"]);
     const raw = invocations.find((record) => record.payload.kind === "raw");
@@ -275,49 +241,6 @@ describe("TikZ editor widgets (issue #14)", function () {
       docPaths,
       [config.metadata.path, config.metadata.path],
       "both figures are authored in the configured document",
-    );
-  });
-
-  it("does not deduplicate identical in-flight source across different document roots", async function () {
-    let release!: (result: TikzRenderResult) => void;
-    const pending = new Promise<TikzRenderResult>((resolve) => {
-      release = resolve;
-    });
-    installTikzInvoke(async (request) => {
-      invocations.push({ command: "tikz-render", payload: request });
-      return await pending;
-    });
-
-    const firstConfig = getDefaultConfig();
-    firstConfig.metadata.path = "/one/notes/diagram.md";
-    const secondConfig = getDefaultConfig();
-    secondConfig.metadata.path = "/two/notes/diagram.md";
-    createEditor(0, firstConfig);
-    createEditor(0, secondConfig);
-
-    await waitFor(
-      () => invocations.length === 4,
-      "both figures in both document roots to issue their own requests",
-    );
-    assert.deepStrictEqual(
-      invocations.map((record) => record.payload.docPath).sort(),
-      [
-        firstConfig.metadata.path,
-        firstConfig.metadata.path,
-        secondConfig.metadata.path,
-        secondConfig.metadata.path,
-      ].sort(),
-    );
-    release({
-      ok: true,
-      html: FIGURE_HTML,
-      svg: SVG_OK,
-      svgPath: "/cache/x.svg",
-      texFontSizePt: 10,
-    });
-    await waitFor(
-      () => document.querySelectorAll(".tikz-figure svg").length === 4,
-      "all four figures to settle",
     );
   });
 
@@ -518,7 +441,7 @@ describe("TikZ editor widgets (issue #14)", function () {
     const diagnostics = await collectTikzCompilerFindings(
       view.state.doc.toString(),
       view.state.field(configField).metadata.path,
-      requestTikzRender,
+      async (request) => (typeof respond === "function" ? respond(request) : respond),
     );
     const compile = diagnostics[0];
     assert.ok(compile !== undefined);
@@ -824,96 +747,57 @@ describe("TikZ editor widgets (issue #14)", function () {
     );
   });
 
-  it("repairs an input error and tracks atomic replacements without moving the cursor", async function () {
-    const dir = await mkdtemp(path.join(tmpdir(), "tikz-watch-"));
-    const file = path.join(dir, "diagram.tikz");
-    const watches = new TikzInputWatches((error) => assert.fail(error.message));
-    const subscriptions = new Map<string, () => void>();
-    const listeners = new Set<(id: string) => void>();
-    const renders: string[] = [];
+  it("shows a figure that is created again at once and sends no request", async function () {
+    respond = {
+      ok: true,
+      html: FIGURE_HTML,
+      svg: SVG_OK,
+      svgPath: "/cache/x.svg",
+      texFontSizePt: 10,
+    };
+    const first = createEditor();
+    await waitFor(
+      () => first.dom.querySelectorAll(".tikz-figure svg").length === 2,
+      "both figures of the first view",
+    );
+    const second = createEditor();
+    assert.equal(second.dom.querySelectorAll(".tikz-figure svg").length, 2);
+    assert.equal(invocations.length, 2);
+  });
+
+  it("shows the new figure after an input file changed, and leaves the cursor", async function () {
     const doc = "Keep cursor here.\n\n\\input{diagram.tikz}\n";
-    try {
-      await writeFile(file, "broken");
-      installTikzInvoke(
-        async (request) => {
-          const id = request.previewId;
-          assert.ok(id);
-          const content = await readFile(file, "utf8");
-          renders.push(content);
-          subscriptions.set(
-            id,
-            watches.observe(
-              [
-                {
-                  lookup: "read",
-                  path: file,
-                  sha1: createHash("sha1").update(content).digest("hex"),
-                },
-              ],
-              () => {
-                for (const notify of listeners) notify(id);
-              },
-            ),
-          );
-          if (content === "broken")
-            return { ok: false, kind: "compile-error", errors: [], log: "bad label" };
-          const svg = SVG_OK.replace("<svg ", '<svg data-version="' + content + '" ');
-          return {
-            ok: true,
-            html: FIGURE_HTML.replace(SVG_OK, svg),
-            svg,
-            svgPath: file + ".svg",
-            texFontSizePt: 10,
-          };
-        },
-        (id) => {
-          subscriptions.get(id)?.();
-          subscriptions.delete(id);
-        },
-        (notify) => {
-          listeners.add(notify);
-          return () => {
-            listeners.delete(notify);
-          };
-        },
-      );
-      const state = EditorState.create({
-        doc,
-        extensions: [markdownParser(), configField, renderTikzFigures],
-      });
-      const view = new EditorView({ state, parent: document.body });
-      views.push(view);
-      assert.ok(forceParsing(view, doc.length, 5000));
-      await waitFor(() => Boolean(view.dom.querySelector(".tikz-error")), "initial error");
-      await sleep(130);
-      await writeFile(path.join(dir, "unrelated.tikz"), "other");
-      await writeFile(file, "broken");
-      await sleep(160);
-      assert.deepEqual(renders, ["broken"]);
-      await writeFile(file, "fixed");
+    const figure = (version: string): TikzRenderResult => {
+      const svg = SVG_OK.replace("<svg ", `<svg data-version="${version}" `);
+      return {
+        ok: true,
+        html: FIGURE_HTML.replace(SVG_OK, svg),
+        svg,
+        svgPath: "/cache/x.svg",
+        texFontSizePt: 10,
+      };
+    };
+    respond = { ok: false, kind: "compile-error", errors: [], log: "bad label" };
+    const state = EditorState.create({
+      doc,
+      extensions: [markdownParser(), configField, renderTikzFigures],
+    });
+    const view = new EditorView({ state, parent: document.body });
+    views.push(view);
+    assert.ok(forceParsing(view, doc.length, 5000));
+    await waitFor(() => view.dom.querySelector(".tikz-error") !== null, "the failure");
+
+    for (const version of ["fixed", "replaced"]) {
+      respond = figure(version);
+      service.registry.broadcast("tikz-figures-invalidated", ["\0\\input{diagram.tikz}"]);
       await waitFor(
-        () => Boolean(view.dom.querySelector('svg[data-version="fixed"]')),
-        "automatic recovery",
+        () => view.dom.querySelector(`svg[data-version="${version}"]`) !== null,
+        `the figure ${version}`,
       );
-      await sleep(130);
-      const replacement = path.join(dir, "new.tikz");
-      await writeFile(replacement, "replaced");
-      await rename(replacement, file);
-      await waitFor(
-        () => Boolean(view.dom.querySelector('svg[data-version="replaced"]')),
-        "atomic save",
-      );
-      assert.deepEqual(renders, ["broken", "fixed", "replaced"]);
-      assert.equal(view.state.selection.main.head, 0);
-      assert.equal(view.state.doc.toString(), doc);
-      view.destroy();
-      views.pop();
-      assert.equal(subscriptions.size, 0);
-      assert.equal(listeners.size, 0);
-    } finally {
-      for (const stop of subscriptions.values()) stop();
-      await rm(dir, { recursive: true, force: true });
     }
+    assert.equal(invocations.length, 3);
+    assert.equal(view.state.selection.main.head, 0);
+    assert.equal(view.state.doc.toString(), doc);
   });
 
   it("renders a centered TikZ input as one figure", async function () {
@@ -948,22 +832,21 @@ describe("TikZ editor widgets (issue #14)", function () {
     config.metadata.path = "/work/chapter.md";
     const doc = 'Introduction.\n\n~~~{#fig:square .tikzcd caption="The square."}\nA & B\n~~~\n';
     let saved = "";
+    respond = {
+      ok: true,
+      html: FIGURE_HTML,
+      svg: SVG_OK,
+      svgPath: "/cache/square.svg",
+      texFontSizePt: 10,
+    };
     Object.defineProperty(window, "ipc", {
       configurable: true,
       value: {
         ...window.ipc,
         invoke: async (_channel: string, msg: { command: string; payload: { source: string } }) => {
-          if (msg.command === "tikz-extract") {
-            saved = msg.payload.source;
-            return "figures/the square.tikz";
-          }
-          return {
-            ok: true,
-            html: FIGURE_HTML,
-            svg: SVG_OK,
-            svgPath: "/cache/square.svg",
-            texFontSizePt: 10,
-          };
+          assert.equal(msg.command, "tikz-extract");
+          saved = msg.payload.source;
+          return "figures/the square.tikz";
         },
       },
     });

@@ -34,7 +34,7 @@ import {
 
 /** What a handler gets beside the message. */
 export interface RequestContext {
-  /** Aborted when the sender cancels the request. */
+  /** Aborted when the sender cancels the request, and when its connection closes. */
   signal: AbortSignal;
 }
 
@@ -63,14 +63,6 @@ function answer<C extends ServiceChannel, K extends ServiceCommand<C>>(
   return handlers[command](message, context);
 }
 
-function signalOf(token: CancellationToken): AbortSignal {
-  const controller = new AbortController();
-  token.onCancellationRequested(() => {
-    controller.abort();
-  });
-  return controller.signal;
-}
-
 export class ServiceRegistry {
   private readonly connections = new Set<MessageConnection>();
   private readonly registrations: Array<(connection: MessageConnection) => void> = [];
@@ -81,10 +73,18 @@ export class ServiceRegistry {
       connection.onRequest(
         channel,
         async (message: ServiceMessage<C, ServiceCommand<C>>, token: CancellationToken) => {
+          const request = new AbortController();
+          const abort = (): void => {
+            request.abort();
+          };
+          token.onCancellationRequested(abort);
+          const closing = connection.onClose(abort);
           try {
-            return [await answer(channel, handlers, message, { signal: signalOf(token) })];
+            return [await answer(channel, handlers, message, { signal: request.signal })];
           } catch (failure) {
             throw responseErrorOf(failure);
+          } finally {
+            closing.dispose();
           }
         },
       );

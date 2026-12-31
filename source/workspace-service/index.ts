@@ -35,10 +35,12 @@ import type { MessageEvent, MessagePortMain } from "electron";
 import path from "path";
 import { Dictionaries } from "./dictionary";
 import { MainProcess } from "./main-process";
+import { createProcessQueue } from "./process-queue";
 import { ServiceConfig } from "./service-config";
 import type { ServiceProvider } from "./service-provider";
 import { ServiceRegistry } from "./service-registry";
 import { Statistics } from "./stats";
+import { TikzFigureService } from "./tikz";
 
 type StartMessage = Extract<ServiceProcessMessage, { type: "start" }>;
 
@@ -62,12 +64,14 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
   registry.add(connection);
   await loadData(config.get("appLang"), translationDirectories);
 
+  const processes = createProcessQueue();
   const providers: ServiceProvider[] = [
     new Statistics(main, registry, userData),
     new Dictionaries(main, config, registry, userData, home, [
       path.join(userData, "dict"),
       path.join(__dirname, "dict"),
     ]),
+    new TikzFigureService(main, config, registry, processes, userData, home, process.env),
   ];
   connection.onRequest(ShutdownRequest, async () => {
     for (const provider of providers) {

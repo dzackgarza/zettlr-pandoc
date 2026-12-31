@@ -4,14 +4,16 @@
   "type": "module",
   "license": "GPL-3.0",
   "exports": {
+    "./internal/*": null,
     "./*": "./src/*.ts",
     "./ui/*.vue": "./src/ui/*.vue"
   },
   "dependencies": {
     "viewerjs": "1.14.0",
     "vue": "^3.5.43",
-    "async-mutex": "^0.5.0",
     "@dzack/external-process": "workspace:*",
+    "lru-cache": "11.5.2",
+    "write-file-atomic": "7",
     "zod": "^4.6.5",
     "@dzack/pandoc-editor": "workspace:*"
   },

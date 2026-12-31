@@ -226,7 +226,7 @@ Review suggestions, annotations and their controls enter through feed functions 
 | math | MathJax with the macros of the Pandoc templates | `previewHtml` set-up with `Workspace.macros`, the same generated file |
 | citations | `citeproc` provider through IPC | `CitationFormatter` in a web worker |
 | documents, references | `references` provider, overlay, rename dialog | index over all decks, list of uses, rename dialog |
-| tikz | `tikz-render` in the main process, visual editor session | cached results of the diagram job, Quiver, `tikz-edit-host` |
+| tikz | figure owner in the workspace service, visual editor session | cached results of the diagram job, Quiver, `tikz-edit-host` |
 | images | `safe-file` protocol | `image-source.ts` with the workspace |
 | links, wikilinks, tags | system browser, tabs, search sidebar | Tauri opener, deck navigation, search dialog |
 | frames | setting `system.iframeWhitelist` | the same setting and the hosts of the view state |

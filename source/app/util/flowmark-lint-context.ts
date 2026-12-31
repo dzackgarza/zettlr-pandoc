@@ -17,11 +17,18 @@ import {
   type ReferenceDefinition,
   type ReferenceOccurrence,
 } from "@dzack/pandoc-editor/references/types";
+import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { SEMANTIC_DIV_CLASSES } from "@dzack/pandoc-editor/util/pandoc-div-model";
 import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { wikilinkTargetsIn } from "@dzack/pandoc-editor/util/wikilink-target";
-import { renderTikz, type TikzRenderConfig } from "@dzack/tikz-render/tikz-render";
+import type { TikzCheckResult } from "source/workspace-service/tikz/ipc-contract";
 import { collectTikzCompilerFindings } from "./tikz-compiler-findings";
+
+/** Asks the owner of the TikZ figures how a figure compiles. */
+export type CheckTikzFigure = (
+  request: TikzRenderRequest,
+  signal?: AbortSignal,
+) => Promise<TikzCheckResult>;
 
 export interface FlowmarkLintContextSource {
   homeDirectory: string;
@@ -29,7 +36,7 @@ export interface FlowmarkLintContextSource {
   macroSources: readonly string[];
   macroAliases: readonly string[];
   wikilinks?: WikilinkReading;
-  tikzRenderConfig: TikzRenderConfig;
+  checkTikzFigure: CheckTikzFigure;
 }
 
 export interface FlowmarkLintDocumentOptions {
@@ -37,6 +44,8 @@ export interface FlowmarkLintDocumentOptions {
   projectRoots?: string[];
 
   references?: FlowmarkReferenceContext;
+  /** Aborts when a newer version of the document replaces this one. */
+  signal?: AbortSignal;
 }
 
 type FlowmarkResolution =
@@ -227,7 +236,7 @@ export async function buildFlowmarkLintContext(
   const tikzCompileDiagnostics = await collectTikzCompilerFindings(
     text,
     documentPath,
-    async (request) => await renderTikz(request, source.tikzRenderConfig, "background"),
+    async (request) => await source.checkTikzFigure(request, options.signal),
   );
 
   return {

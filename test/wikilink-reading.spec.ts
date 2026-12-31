@@ -106,12 +106,8 @@ describe("The wikilinks of a document", function () {
           ),
           linkFormat,
         },
-        tikzRenderConfig: {
-          tikzAssetDir: root,
-          templatePath: path.join(root, "no-template.tex"),
-          cacheDir: root,
-          timeoutMs: 30_000,
-          env: {},
+        checkTikzFigure: () => {
+          throw new Error("This lint has no TikZ figure");
         },
       });
     }

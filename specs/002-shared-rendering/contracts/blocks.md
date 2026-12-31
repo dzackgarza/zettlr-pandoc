@@ -393,7 +393,7 @@ Sources: M/tikz-edit-client.ts, M/tikz-edit-sessions.ts, CMD/tikz-edit.ts:55-89,
 - "Copy diagnostics" copies the log or the listed errors, else the summary (:120-124, :174-180). Copy failure: log "Could not copy TikZ diagnostics" (:178).
 - "Edit source" selects the source block (:185).
 - A failed IPC call also logs "TikZ inline render IPC failed" (:255).
-- Service: command `tikz-render` in the main process (CMD/tikz-render.ts:16-30): Pandoc, the TikZ filter and TeX. Time limit 30 s (A/resolve-tikz-render-config.ts:14, 28). Cache folder `<userData>/tikz-cache` (27). Keys: `tikz.dataDir`, `tikz.figuresDir`.
+- Service: the figure owner of the workspace service (source/workspace-service/tikz/, packages/tikz-render/src/figure-owner.ts): Pandoc, the TikZ filter and TeX. Time limit 30 s (A/resolve-tikz-render-config.ts). Cache folder `<userData>/tikz-cache`. Keys: `tikz.dataDir`, `tikz.figuresDir`.
 
 ### 2.9 Live preview pane
 
@@ -426,7 +426,7 @@ Sources: M/tikz-edit-client.ts, M/tikz-edit-sessions.ts, CMD/tikz-edit.ts:55-89,
 | External editor: ranges, refusals | test/tikz-edit-sessions.spec.ts:51-118 |
 | External editor: stop limit | test/tikz-edit-process.spec.ts |
 | External editor in the app | e2e/desktop/tikz-external-editor.spec.ts:132, 191 |
-| Render service | test/tikz-compile-bound.spec.ts, packages/tikz-render/test/ (tikz-render, tikz-live-preview, tikz-compiler-log) |
+| Render service | test/tikz-figure-owner.spec.ts, packages/tikz-render/test/ (tikz-render, tikz-live-preview, tikz-compiler-log) |
 | Live preview pane | e2e/tikz-live-preview.spec.ts:73, 457, 490 |
 
 ---

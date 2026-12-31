@@ -1,6 +1,5 @@
 export type MathJaxMacro = string | readonly [string, number] | readonly [string, number, string];
 
-
 export const mathJaxPackages = [
   "base",
   "ams",
@@ -48,4 +47,3 @@ export function parseMathJaxMacros(data: unknown): Record<string, MathJaxMacro> 
   }
   return macros;
 }
-

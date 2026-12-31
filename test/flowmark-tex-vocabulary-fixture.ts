@@ -34,12 +34,8 @@ export async function flowmarkTexVocabulary(
     homeDirectory: home,
     env: process.env,
     flowmarkLintTimeoutMs: 60_000,
-    tikzRenderConfig: {
-      tikzAssetDir: path.join(home, "tikz"),
-      timeoutMs: 30_000,
-      templatePath: path.join(home, "tikz-template.tex"),
-      cacheDir: path.join(home, "tikz-cache"),
-      env: process.env,
+    checkTikzFigure: () => {
+      throw new Error("This lint has no TikZ figure");
     },
   });
   return { home, context, vocabulary: await readTexCommandVocabulary(context) };

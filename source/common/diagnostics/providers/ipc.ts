@@ -27,6 +27,7 @@ export function ipcExternalLinter<
       return {
         diagnostics: result.diagnostics,
         ...(result.metadata === undefined ? {} : { metadata: result.metadata as Metadata }),
+        ...(result.superseded === undefined ? {} : { superseded: result.superseded }),
       };
     },
   };

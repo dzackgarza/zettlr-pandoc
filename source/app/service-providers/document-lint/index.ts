@@ -62,7 +62,6 @@ import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import type { WikilinkIndex, WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
-import { tikzTemplateDependencyHash } from "@dzack/tikz-render/tikz-render";
 import type { ConfigOptions } from "@providers/config/get-config-template";
 import type FSAL from "@providers/fsal";
 import type { FSALEventPayload } from "@providers/fsal";
@@ -83,6 +82,7 @@ import {
   macroAliasPath,
 } from "../../util/document-lint";
 import {
+  type CheckTikzFigure,
   FLOWMARK_HOST_VOCABULARY,
   type FlowmarkReferenceContext,
   flowmarkReferenceContext,
@@ -92,7 +92,6 @@ import {
 } from "../../util/flowmark-lint-context";
 import { flowmarkInstallIdentity } from "../../util/flowmark-runtime";
 import { readTexCommandVocabulary } from "../../util/flowmark-tex-vocabulary";
-import { resolveTikzRenderConfig } from "../../util/resolve-tikz-render-config";
 import { workspaceLintRows } from "../../util/workspace-lint-results";
 import ProviderContract from "../provider-contract";
 import { LintResultStore } from "./lint-result-store";
@@ -150,7 +149,6 @@ export interface DocumentLintDependencies {
   config: {
     get: () => {
       export: { cslLibrary: string };
-      tikz: Pick<ConfigOptions["tikz"], "dataDir" | "figuresDir">;
       zkn: Pick<ConfigOptions["zkn"], "linkFormat">;
       editor: {
         lint: { flowmark: ConfigOptions["editor"]["lint"]["flowmark"] };
@@ -167,6 +165,8 @@ export interface DocumentLintDependencies {
   /** The workspace's wikilink index, which resolves the document's wikilinks. */
   links?: { index: WikilinkIndex };
   fsal?: Pick<FSAL, "getAnyDirectoryDescriptor" | "getAllLoadedDescriptors" | "on" | "off">;
+  /** The owner of the TikZ figures, in the workspace service. */
+  tikzFigures: { check: CheckTikzFigure; templateHash: () => Promise<string> };
   /** Shows the background queue in the status bar. */
   lrt?: Pick<LongRunningTaskProvider, "registerTask" | "settleTask">;
   homeDirectory: string;
@@ -258,7 +258,7 @@ class LintPass {
   private readonly trees = new Map<string, Promise<string[]>>();
   private readonly directories = new Map<string, Promise<DirDescriptor>>();
   private aliasStamp: Promise<string> | undefined;
-  private tikzHash: string | undefined;
+  private tikzHash: Promise<string> | undefined;
   private definitions: WorkspaceDefinitions | undefined;
 
   /** The file system layer, with one read of each directory descriptor. */
@@ -275,9 +275,9 @@ class LintPass {
     };
   }
 
-  tikzTemplate(templatePath: string): string {
-    this.tikzHash ??= tikzTemplateDependencyHash(templatePath);
-    return this.tikzHash;
+  async tikzTemplate(tikzFigures: { templateHash: () => Promise<string> }): Promise<string> {
+    this.tikzHash ??= tikzFigures.templateHash();
+    return await this.tikzHash;
   }
 
   workspaceDefinitions(references: {
@@ -356,6 +356,11 @@ class LintPass {
   }
 }
 
+/** Whether a lint stopped because an editor shows a newer text of the document. */
+export function isSuperseded(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
 export default class DocumentLintProvider extends ProviderContract {
   private readonly results: LintResultStore;
   /** The last run of each document that gave no result. Not persisted. */
@@ -363,7 +368,12 @@ export default class DocumentLintProvider extends ProviderContract {
   private readonly contentHashes = new ContentHashes();
   /** Each queued document, with the pass that found it without a current result. */
   private readonly queue = new Map<string, LintPass>();
-  private readonly inFlight = new Map<string, Promise<DocumentLintRecord>>();
+  private readonly inFlight = new Map<
+    string,
+    { record: Promise<DocumentLintRecord>; signal?: AbortSignal }
+  >();
+  /** The texts of each document that `lintVersion` works on, by their hash. */
+  private readonly versions = new Map<string, Map<string, AbortController>>();
   private activeWorkers = 0;
   /** Ends the wait of each worker that waits for the editors to be idle. */
   private readonly idleWaits = new Set<() => void>();
@@ -458,10 +468,56 @@ export default class DocumentLintProvider extends ProviderContract {
     return await this.lintIn(new LintPass(this.contentHashes), documentPath, text);
   }
 
+  /**
+   * Lints the text that an editor shows. The runs of `lintVersion` for
+   * another text of the document give up their TikZ figures and reject with
+   * an `AbortError`, because their results are for a text that no editor
+   * shows any longer.
+   */
+  async lintEditorText(documentPath: string, text: string): Promise<DocumentLintRecord> {
+    this.assertBackgroundHealthy();
+    const revision = sha256Text(text);
+    for (const [other, superseded] of this.versions.get(documentPath) ?? []) {
+      if (other !== revision) {
+        superseded.abort(
+          new DOMException(`A newer text of ${documentPath} replaces this one`, "AbortError"),
+        );
+      }
+    }
+    return await this.lintVersion(new LintPass(this.contentHashes), documentPath, text);
+  }
+
+  /** Lints one text of an open document, until an editor shows another one. */
+  private async lintVersion(
+    pass: LintPass,
+    documentPath: string,
+    text: string,
+  ): Promise<DocumentLintRecord> {
+    if (documentPath === "") {
+      return await this.lintIn(pass, documentPath, text); // All unsaved buffers have this path.
+    }
+    const revision = sha256Text(text);
+    const versions = this.versions.get(documentPath) ?? new Map<string, AbortController>();
+    this.versions.set(documentPath, versions);
+    const superseded = versions.get(revision) ?? new AbortController();
+    versions.set(revision, superseded);
+    try {
+      return await this.lintIn(pass, documentPath, text, superseded.signal);
+    } finally {
+      if (versions.get(revision) === superseded) {
+        versions.delete(revision);
+      }
+      if (versions.size === 0 && this.versions.get(documentPath) === versions) {
+        this.versions.delete(documentPath);
+      }
+    }
+  }
+
   private async lintIn(
     pass: LintPass,
     documentPath: string,
     text: string,
+    signal?: AbortSignal,
   ): Promise<DocumentLintRecord> {
     const document = await this.documentInputs(documentPath, text, pass);
     if (documentPath === "") {
@@ -473,7 +529,7 @@ export default class DocumentLintProvider extends ProviderContract {
     if (cached !== undefined && cached.revision === revision && cached.inputs === inputs) {
       return cached;
     }
-    return await this.runOnce(documentPath, text, document, revision, inputs);
+    return await this.runOnce(documentPath, text, document, revision, inputs, signal);
   }
 
   /**
@@ -541,16 +597,29 @@ export default class DocumentLintProvider extends ProviderContract {
     document: DocumentInputs,
     revision: string,
     inputs: string,
+    signal: AbortSignal | undefined,
   ): Promise<DocumentLintRecord> {
     const flightKey = `${documentPath}\0${revision}\0${inputs}`;
-    let pending = this.inFlight.get(flightKey);
-    if (pending === undefined) {
-      pending = this.run(documentPath, text, document, inputs).finally(() => {
-        this.inFlight.delete(flightKey);
-      });
-      this.inFlight.set(flightKey, pending);
+    for (;;) {
+      signal?.throwIfAborted();
+      let flight = this.inFlight.get(flightKey);
+      if (flight === undefined) {
+        const record = this.run(documentPath, text, document, inputs, signal).finally(() => {
+          this.inFlight.delete(flightKey);
+        });
+        flight = { record, signal };
+        this.inFlight.set(flightKey, flight);
+      }
+      try {
+        return await flight.record;
+      } catch (error) {
+        // Another caller started this run and its version is superseded; a
+        // caller that wants this very text runs it again.
+        if (flight.signal?.aborted !== true || flight.signal === signal) {
+          throw error;
+        }
+      }
     }
-    return await pending;
   }
 
   /**
@@ -566,7 +635,7 @@ export default class DocumentLintProvider extends ProviderContract {
       homeDirectory: this.deps.homeDirectory,
       env: this.deps.env,
       wikilinks: this.wikilinkReading(),
-      tikzRenderConfig: this.tikzRenderConfig(),
+      checkTikzFigure: this.deps.tikzFigures.check,
       flowmarkLintTimeoutMs: this.deps.config.get().editor.lint.flowmark.timeoutMs,
     });
   }
@@ -576,9 +645,10 @@ export default class DocumentLintProvider extends ProviderContract {
     text: string,
     document: DocumentInputs,
     inputs: string,
+    signal?: AbortSignal,
   ): Promise<DocumentLintRecord> {
     const context = await this.sharedContext();
-    const outcome = await lintDocumentText(text, documentPath, context, document);
+    const outcome = await lintDocumentText(text, documentPath, context, { ...document, signal });
     const record: DocumentLintRecord = {
       revision: sha256Text(text),
       inputs,
@@ -616,17 +686,6 @@ export default class DocumentLintProvider extends ProviderContract {
       return undefined;
     }
     return { index: this.deps.links.index, linkFormat: this.deps.config.get().zkn.linkFormat };
-  }
-
-  private tikzRenderConfig(): ReturnType<typeof resolveTikzRenderConfig> {
-    const config = this.deps.config.get();
-    return resolveTikzRenderConfig(
-      config.tikz.dataDir,
-      config.tikz.figuresDir,
-      this.deps.homeDirectory,
-      this.deps.userDataDirectory,
-      this.deps.env,
-    );
   }
 
   private async documentInputs(
@@ -694,7 +753,7 @@ export default class DocumentLintProvider extends ProviderContract {
       flowmark: this.flowmarkIdentity,
       macros: [...(await pass.tree(macroRoot)), await pass.stamp(mathJaxMacros)],
       macroAliases: await pass.macroAliasStamp(macroAliasPath(this.deps.homeDirectory)),
-      tikz: pass.tikzTemplate(this.tikzRenderConfig().templatePath),
+      tikz: await pass.tikzTemplate(this.deps.tikzFigures),
       texinputs: this.deps.env.TEXINPUTS ?? null,
       // The revision covers the document's own definitions and references.
       references: document.references === undefined ? null : document.references.resolutions,
@@ -1080,7 +1139,7 @@ export default class DocumentLintProvider extends ProviderContract {
     if (text === undefined) {
       return false;
     }
-    return await this.lintIn(pass, documentPath, text).then(
+    return await this.lintVersion(pass, documentPath, text).then(
       (record) => {
         if (!record.complete) {
           this.deps.log.error(
@@ -1091,6 +1150,9 @@ export default class DocumentLintProvider extends ProviderContract {
         return record.complete;
       },
       (error: unknown) => {
+        if (isSuperseded(error)) {
+          return true; // The lint of the newer text gives the result.
+        }
         const failure = error instanceof Error ? error : new Error(String(error));
         this.deps.log.error(`[Document Lint] Could not lint ${documentPath}`, failure);
         this.failures.set(documentPath, {

@@ -17,6 +17,7 @@ import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
 import { renderTikzFigures } from "source/common/modules/markdown-editor/renderers/render-tikz";
 import { activeTikzBlock } from "source/common/modules/markdown-editor/tikz-block";
+import { createTikzPreview } from "source/common/modules/markdown-editor/tikz-render-client";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { reportError } from "source/common/util/error-reporting";
 import makeValidUri from "source/common/util/make-valid-uri";
@@ -37,6 +38,7 @@ import {
   TEXTBOOK_WIDE_SCENE_DOC,
 } from "./editor-tikz-scene-doc";
 import { stacksReplicaDocument } from "./tikz-stacks-reference";
+import { openWindowWorkspaceService } from "./window-workspace-service";
 
 async function mount(): Promise<void> {
   const dark = document.body.dataset.dark === "true";
@@ -54,24 +56,39 @@ async function mount(): Promise<void> {
             : SCENE_DOC;
   window.__tikzRequests = [];
 
-  // The seam resolves from the harness-injected response map, keyed exactly
+  // The service answers from the harness-injected response map, keyed exactly
   // as the widget requests render (kind NUL language NUL source).
+  const service = openWindowWorkspaceService((registry) => {
+    registry.handle("tikz-figures", {
+      figure: ({ payload }) => {
+        window.__tikzRequests.push(payload);
+        // The driver obtains raw blocks from fixture text while CodeMirror hands
+        // this page the parser-owned paragraph range. Their only admissible
+        // difference is outer paragraph whitespace; render semantics and cache
+        // keys still use the exact production request itself.
+        const key = `${payload.kind}\0${payload.language}\0${payload.source.trim()}`;
+        const result = window.__tikzResponses[key];
+        if (result === undefined) {
+          throw new Error(`no injected render response for request: ${key.slice(0, 80)}`);
+        }
+        return { key, result, held: true };
+      },
+      check: () => {
+        throw new Error("The visual scene runs no lint");
+      },
+      "template-hash": () => {
+        throw new Error("The visual scene runs no lint");
+      },
+    });
+  });
   const ipc = {
-    invoke: async (_channel: string, message: { command: string; payload: TikzRenderRequest }) => {
-      window.__tikzRequests.push(message.payload);
-      // The driver obtains raw blocks from fixture text while CodeMirror hands
-      // this page the parser-owned paragraph range. Their only admissible
-      // difference is outer paragraph whitespace; render semantics and cache
-      // keys still use the exact production request itself.
-      const key = `${message.payload.kind}\0${message.payload.language}\0${message.payload.source.trim()}`;
-      const response = window.__tikzResponses[key];
-      if (response === undefined) {
-        throw new Error(`no injected render response for request: ${key.slice(0, 80)}`);
-      }
-      return response;
+    invoke: async (channel: string) => {
+      throw new Error(`The visual scene has no main process for the channel ${channel}`);
     },
     on: () => () => {},
-    send: () => {},
+    send: (_channel: string, nonce: string) => {
+      service.givePort(nonce);
+    },
   };
   Object.defineProperty(window, "ipc", { configurable: true, writable: true, value: ipc });
 
@@ -114,8 +131,7 @@ async function mount(): Promise<void> {
         authoredSource: view.state.sliceDoc(block.sourceFrom, block.sourceTo),
       },
       host: {
-        render: async (request: TikzRenderRequest) =>
-          await window.ipc.invoke("application", { command: "tikz-render", payload: request }),
+        createPreview: createTikzPreview,
         figureUrl: (figure: { svgPath: string }) => makeValidUri(figure.svgPath),
         reportError,
       },

@@ -4,6 +4,7 @@ import type {
   ExternalLinterRunRequest,
   ExternalLinterRunResponse,
 } from "@common/diagnostics/external-linter";
+import { isSuperseded } from "@providers/document-lint";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import {
   externalLinterPluginPath,
@@ -31,7 +32,15 @@ async function runFlowmarkBackend(
 ): Promise<ExternalLinterRunResponse> {
   const sourcePath =
     typeof request.context?.sourcePath === "string" ? request.context.sourcePath : "";
-  const { diagnostics } = await app.documentLint.lint(sourcePath, request.text);
+  let diagnostics;
+  try {
+    ({ diagnostics } = await app.documentLint.lintEditorText(sourcePath, request.text));
+  } catch (error) {
+    if (isSuperseded(error)) {
+      return { diagnostics: [], superseded: true };
+    }
+    throw error;
+  }
   return {
     diagnostics: diagnostics.map(
       (diagnostic): ExternalDiagnostic => ({

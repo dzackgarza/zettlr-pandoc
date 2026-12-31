@@ -51,6 +51,7 @@ import LogProvider from "source/app/service-providers/log";
 import { SearchProvider } from "source/app/service-providers/search";
 import { assertDeclaredResponse, parseAs } from "./agent-api-contract";
 import { userData } from "./headless-electron-harness.cjs";
+import { authorTikzFigures } from "./lint-tikz-figures";
 import { removeStoredState, writeUnreadableStateFile } from "./stored-collaboration-state";
 import { silentWorkspaceService } from "./workspace-service-double";
 
@@ -336,6 +337,7 @@ describe("Annotation Agent API (/v1/annotations)", function () {
         homeDirectory: scratch,
         env: {},
         userDataDirectory: scratch,
+        tikzFigures: authorTikzFigures(config.get().tikz, scratch, scratch),
       }),
     };
     httpProvider = new AgentHTTPProvider(new LogProvider(), provider, agentHost, {

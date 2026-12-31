@@ -85,8 +85,8 @@ export async function bootApplication(): Promise<AppServiceContainer> {
     }
     return vocabulary;
   });
-  handleBareChannel("tikz-completion-commands", () => {
-    return tikzTemplateCompletions(resolveTikzTemplatePath(app.getPath("home")));
+  handleBareChannel("tikz-completion-commands", async () => {
+    return await tikzTemplateCompletions(await resolveTikzTemplatePath(app.getPath("home")));
   });
 
   await appServiceContainer.boot();

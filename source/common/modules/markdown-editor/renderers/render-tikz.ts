@@ -18,10 +18,8 @@ import { type SyntaxNodeRef } from "@lezer/common";
 import { tikzBlockForNode } from "../tikz-block";
 import { tikzWidthEm } from "../tikz-display-size";
 import { EDIT_IN_VISUAL_TIKZ_EDITOR, editTikzInVisualEditor } from "../tikz-edit-client";
-import { createTikzPreview } from "../tikz-render-client";
+import { showTikzFigure } from "../tikz-render-client";
 import { configField } from "../util/configuration";
-
-export { __resetTikzRenderMemoForTests } from "../tikz-render-client";
 
 function figureNodes(html: string): Node[] {
   const fragment = sanitizedFragment(html, "graphic");
@@ -30,7 +28,7 @@ function figureNodes(html: string): Node[] {
     throw new Error(
       "render-tikz: the render service reported a successful figure whose markup carries no <svg> element. " +
         `Markup received (${html.length} chars): ${html.slice(0, 200)}. ` +
-        "renderTikz in packages/tikz-render/src/tikz-render.ts only returns ok after matching <svg>…</svg> in the " +
+        "compileFigure in packages/tikz-render/src/internal/compile-figure.ts only answers ok after matching <svg>…</svg> in the " +
         "pandoc output, so either that check or this widget must change.",
     );
   }
@@ -189,7 +187,7 @@ function populate(
   elem.replaceChildren(box);
 }
 
-const closePreview = new WeakMap<HTMLElement, () => void>();
+const closeFigure = new WeakMap<HTMLElement, () => void>();
 
 class TikzWidget extends WidgetType {
   constructor(
@@ -233,49 +231,6 @@ class TikzWidget extends WidgetType {
       view.focus();
       view.dispatch({ selection: { anchor: from, head: from + this.blockLength } });
     };
-    let renderVersion = 0;
-    const preview = createTikzPreview(() => render("use"));
-    closePreview.set(block, () => {
-      renderVersion++;
-      preview.dispose();
-    });
-    const render = (cachePolicy: "use" | "refresh"): void => {
-      const version = ++renderVersion;
-      elem.classList.add("tikz-pending");
-      preview
-        .render({
-          source: this.source,
-          kind: this.kind,
-          language: this.language,
-          docPath,
-          cachePolicy,
-        })
-        .then(
-          (result) => {
-            if (version !== renderVersion) {
-              return;
-            }
-            populate(elem, result, editTitle, editSource, actions);
-          },
-          (err: unknown) => {
-            if (version !== renderVersion) {
-              return;
-            }
-            reportError("TikZ inline render IPC failed", err);
-            populate(
-              elem,
-              {
-                ok: false,
-                kind: "pandoc-error",
-                log: err instanceof Error ? err.message : String(err),
-              },
-              editTitle,
-              editSource,
-              actions,
-            );
-          },
-        );
-    };
     const actions = document.createElement("div");
     actions.className = "tikz-figure-actions";
     const refresh = document.createElement("button");
@@ -287,7 +242,7 @@ class TikzWidget extends WidgetType {
     refresh.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      render("refresh");
+      figure.rebuild();
     });
     const visual = document.createElement("button");
     visual.type = "button";
@@ -370,7 +325,18 @@ class TikzWidget extends WidgetType {
       actions.append(extract);
     }
     elem.append(actions);
-    render("use");
+    const figure = showTikzFigure(
+      { source: this.source, kind: this.kind, language: this.language, docPath },
+      {
+        waiting: () => {
+          elem.classList.add("tikz-pending");
+        },
+        show: (result) => {
+          populate(elem, result, editTitle, editSource, actions);
+        },
+      },
+    );
+    closeFigure.set(block, figure.close);
 
     const isControl = ({ target }: Event): boolean =>
       target instanceof Element && target.closest("button, .tikz-error") !== null;
@@ -394,8 +360,8 @@ class TikzWidget extends WidgetType {
   }
 
   destroy(dom: HTMLElement): void {
-    closePreview.get(dom)?.();
-    closePreview.delete(dom);
+    closeFigure.get(dom)?.();
+    closeFigure.delete(dom);
   }
 
   updateDOM(_dom: HTMLElement, _view: EditorView): boolean {

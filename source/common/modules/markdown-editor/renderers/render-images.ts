@@ -13,7 +13,7 @@ import {
 import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { type SyntaxNode, type SyntaxNodeRef } from "@lezer/common";
 import { linkImageMenu } from "../context-menu/link-image-menu";
-import { createTikzPreview } from "../tikz-render-client";
+import { showTikzFigure } from "../tikz-render-client";
 import { configField } from "../util/configuration";
 
 const ipcRenderer = window.ipc;
@@ -243,11 +243,11 @@ function shouldHandleNode(node: SyntaxNodeRef): boolean {
 }
 
 class TikzImageWidget extends WidgetType {
-  private readonly previews = new WeakMap<HTMLElement, () => void>();
+  private readonly closeFigure = new WeakMap<HTMLElement, () => void>();
 
   destroy(dom: HTMLElement): void {
-    this.previews.get(dom)?.();
-    this.previews.delete(dom);
+    this.closeFigure.get(dom)?.();
+    this.closeFigure.delete(dom);
   }
 
   constructor(
@@ -272,26 +272,27 @@ class TikzImageWidget extends WidgetType {
     figure.append(img, caption);
     figure.addEventListener("mousedown", clickAndSelect(view));
     const file = this.target.replace(/(?:%[0-9a-f]{2})+/giu, (part) => decodeURIComponent(part));
-    const preview = createTikzPreview(render);
-    this.previews.set(figure, preview.dispose);
-    function render(): void {
-      void preview
-        .render({
-          docPath: view.state.field(configField).metadata.path,
-          source: "\\input{" + file + "}",
-          language: file.endsWith(".tikzcd") ? "tikzcd" : "tikz",
-          kind: "raw",
-        })
-        .then((result) => {
-          if (!result.ok) throw new Error("log" in result ? result.log : result.kind);
-          img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(result.svg);
-          figure.replaceChildren(img, caption);
-        })
-        .catch((error) => {
-          figure.replaceChildren(document.createTextNode(String(error)), caption);
-        });
-    }
-    render();
+    const { close } = showTikzFigure(
+      {
+        docPath: view.state.field(configField).metadata.path,
+        source: "\\input{" + file + "}",
+        language: file.endsWith(".tikzcd") ? "tikzcd" : "tikz",
+        kind: "raw",
+      },
+      {
+        waiting: () => {},
+        show: (result) => {
+          if (result.ok) {
+            img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(result.svg);
+            figure.replaceChildren(img, caption);
+          } else {
+            const failure = "log" in result ? result.log : result.kind;
+            figure.replaceChildren(document.createTextNode(`Error: ${failure}`), caption);
+          }
+        },
+      },
+    );
+    this.closeFigure.set(figure, close);
     return figure;
   }
 }

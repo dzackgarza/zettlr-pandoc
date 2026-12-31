@@ -177,13 +177,21 @@ export function externalLinterExtension<Context, Metadata = undefined>(
   return linter(
     async (view) => {
       adapter.onStart?.(view);
-      const run = async (): Promise<ExternalLintResult<Metadata>> =>
-        await adapter.provider.run({
-          text: view.state.doc.toString(),
+      const { doc } = view.state;
+      const run = async (): Promise<ExternalLintResult<Metadata>> => {
+        const result = await adapter.provider.run({
+          text: doc.toString(),
           context: adapter.context(view),
         });
+        // Another view of the document showed another text for a moment.
+        // CodeMirror drops the result for a text that this view does not show.
+        return result.superseded === true && view.state.doc.eq(doc) ? await run() : result;
+      };
       return await run().then(
         (result) => {
+          if (result.superseded === true) {
+            return [];
+          }
           adapter.onResult?.(view, result);
           return result.diagnostics.map((diagnostic) =>
             externalDiagnosticToCodeMirror(diagnostic, adapter),

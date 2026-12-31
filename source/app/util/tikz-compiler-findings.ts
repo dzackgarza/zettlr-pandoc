@@ -2,7 +2,7 @@ import type { TikzSourceBlock } from "@dzack/pandoc-editor/tikz/source-block";
 import { tikzSourceBlocksInMarkdown } from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { tikzCompilerLogHeadline } from "@dzack/tikz-render/compiler-log";
-import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
+import type { TikzCheckResult } from "source/workspace-service/tikz/ipc-contract";
 
 export interface TikzCompilerFinding {
   from: number;
@@ -16,7 +16,7 @@ function lineRange(block: TikzSourceBlock, lineNumber: number): { from: number; 
 }
 
 /**
- * Run the TikZ compiler and return compiler facts only.
+ * Asks for the compile of each figure and returns compiler facts only.
  *
  * This is deliberately not a linter: Flowmark's tikz/compile-error extension
  * rule owns whether and how these compiler findings become lint diagnostics.
@@ -24,11 +24,11 @@ function lineRange(block: TikzSourceBlock, lineNumber: number): { from: number; 
 export async function collectTikzCompilerFindings(
   markdown: string,
   docPath: string,
-  render: (request: TikzRenderRequest) => Promise<TikzRenderResult>,
+  check: (request: TikzRenderRequest) => Promise<TikzCheckResult>,
 ): Promise<TikzCompilerFinding[]> {
   const findings: TikzCompilerFinding[] = [];
   for (const block of tikzSourceBlocksInMarkdown(markdown)) {
-    const result = await render({
+    const result = await check({
       source: block.source,
       kind: block.kind,
       language: block.language,

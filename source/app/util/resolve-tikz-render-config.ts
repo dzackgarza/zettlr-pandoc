@@ -3,6 +3,7 @@ import {
   resolveTikzTemplatePath,
   type TikzRenderConfig,
 } from "@dzack/tikz-render/tikz-render";
+import type { ConfigOptions } from "@providers/config/get-config-template";
 import path from "path";
 import { resolveCentralFiguresDirectory } from "./central-figures-store";
 
@@ -13,17 +14,16 @@ import { resolveCentralFiguresDirectory } from "./central-figures-store";
  */
 const TIKZ_RENDER_TIMEOUT_MS = 30_000;
 
-export function resolveTikzRenderConfig(
-  configuredDataDir: string,
-  configuredFiguresDir: string,
+export async function resolveTikzRenderConfig(
+  settings: Pick<ConfigOptions["tikz"], "dataDir" | "figuresDir">,
   homeDirectory: string,
   userDataDirectory: string,
   env: NodeJS.ProcessEnv,
-): TikzRenderConfig {
+): Promise<TikzRenderConfig> {
   return {
-    tikzAssetDir: resolveTikzDataDir(configuredDataDir, homeDirectory),
-    templatePath: resolveTikzTemplatePath(homeDirectory),
-    figuresSourceDir: resolveCentralFiguresDirectory(configuredFiguresDir, homeDirectory, env),
+    tikzAssetDir: await resolveTikzDataDir(settings.dataDir, homeDirectory),
+    templatePath: await resolveTikzTemplatePath(homeDirectory),
+    figuresSourceDir: resolveCentralFiguresDirectory(settings.figuresDir, homeDirectory, env),
     cacheDir: path.join(userDataDirectory, "tikz-cache"),
     timeoutMs: TIKZ_RENDER_TIMEOUT_MS,
     env,

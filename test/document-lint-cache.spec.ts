@@ -13,6 +13,7 @@ import LogProvider from "source/app/service-providers/log";
 import { derivedStateFile } from "source/app/util/derived-state-database";
 import { isSqliteError } from "source/app/util/sqlite-database";
 import { allowWrites, refuseWrites } from "./database-lock";
+import { authorTikzFigures } from "./lint-tikz-figures";
 
 const SQLITE_BUSY = 5;
 
@@ -22,6 +23,11 @@ function databaseErrorCode(failure: unknown): number {
   assert.ok(isSqliteError(failure.cause), "the error names the error of the database");
   return failure.cause.errcode;
 }
+
+const TIKZ_SETTINGS = {
+  dataDir: path.join(__dirname, "../packages/tikz-render/test/fixtures/tikz-data"),
+  figuresDir: "",
+};
 
 describe("document lint cache", function () {
   this.timeout(120_000);
@@ -40,15 +46,12 @@ describe("document lint cache", function () {
         get: () => ({
           export: { cslLibrary: "" },
           zkn: { linkFormat: "link|title" },
-          tikz: {
-            dataDir: path.join(__dirname, "../packages/tikz-render/test/fixtures/tikz-data"),
-            figuresDir: "",
-          },
           editor: { lint: { flowmark: { timeoutMs: 60_000 } } },
         }),
       },
       buffers: { readMarkdownBufferContent: () => undefined, lastEditorInputAt: () => 0 },
       references,
+      tikzFigures: authorTikzFigures(TIKZ_SETTINGS, home, userDataDirectory),
       homeDirectory: home,
       env: {},
       userDataDirectory,

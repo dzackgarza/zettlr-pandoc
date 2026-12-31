@@ -27,6 +27,7 @@ import DocumentLintProvider from "source/app/service-providers/document-lint";
 import type DocumentManager from "source/app/service-providers/documents";
 import LogProvider from "source/app/service-providers/log";
 import { bootDocumentManager } from "./documents-provider-seam";
+import { authorTikzFigures } from "./lint-tikz-figures";
 import { invokeMain } from "./main-ipc";
 
 const ACTIVE_TEXT = "The author types in this document.\n";
@@ -37,6 +38,11 @@ const KEYSTROKE_INTERVAL_MS = 200;
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+const TIKZ_SETTINGS = {
+  dataDir: path.join(__dirname, "../packages/tikz-render/test/fixtures/tikz-data"),
+  figuresDir: "",
+};
 
 describe("Background lint queue while an editor receives input", function () {
   this.timeout(300_000);
@@ -82,14 +88,11 @@ describe("Background lint queue while an editor receives input", function () {
         get: () => ({
           export: { cslLibrary: "" },
           zkn: { linkFormat: "link|title" },
-          tikz: {
-            dataDir: path.join(__dirname, "../packages/tikz-render/test/fixtures/tikz-data"),
-            figuresDir: "",
-          },
           editor: { lint: { flowmark: { timeoutMs: 60_000 } } },
         }),
       },
       buffers: documents,
+      tikzFigures: authorTikzFigures(TIKZ_SETTINGS, home, userDataDirectory),
       homeDirectory: home,
       env: {},
       userDataDirectory,

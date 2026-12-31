@@ -8,21 +8,27 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "fs/promises";
 import { tmpdir, userInfo } from "os";
 import path from "path";
 import { setTimeout as sleep } from "timers/promises";
+import { TikzFigures } from "../src/figure-owner";
 import type { TikzRenderResult } from "../src/tikz-render";
 import {
   latexBaseFontSizePt,
-  renderTikz,
+  readTikzTemplateGraph,
   resolveTikzDataDir,
   resolveTikzTemplatePath,
   tikzTemplateCommands,
   tikzTemplateCompletions,
-  tikzTemplateDependencyHash,
+  tikzTemplateGraphHash,
 } from "../src/tikz-render";
+import { renderOnce } from "./render-once";
 
 const TIKZ_ASSET_DIR = path.join(__dirname, "fixtures", "tikz-data");
 const TIKZ_TEMPLATE = path.join(TIKZ_ASSET_DIR, "templates/standalone-tikz.tex");
 
 const NO_DOC_PATH = "";
+
+async function templateHash(template: string): Promise<string> {
+  return tikzTemplateGraphHash(template, await readTikzTemplateGraph(template));
+}
 
 function pathOfTheRun(): string {
   const value = process.env.PATH;
@@ -69,7 +75,7 @@ describe("TikZ TeX typography metadata", function () {
         "\\providecommand\\NestedMacro{nested}\n\\def\\DefinedMacro#1{#1}\n",
       );
 
-      const commands = tikzTemplateCommands(template);
+      const commands = await tikzTemplateCommands(template);
       assert.ok(commands.includes("\\TemplateOnly"));
       assert.ok(commands.includes("\\NestedMacro"));
       assert.ok(commands.includes("\\DefinedMacro"));
@@ -78,7 +84,7 @@ describe("TikZ TeX typography metadata", function () {
         "system-package commands belong to the standard LaTeX catalogue, not local template scanning",
       );
 
-      const completions = tikzTemplateCompletions(template);
+      const completions = await tikzTemplateCompletions(template);
       assert.deepEqual(
         completions.find((entry) => entry.label === "\\TemplateOnly"),
         {
@@ -90,19 +96,19 @@ describe("TikZ TeX typography metadata", function () {
       );
       assert.equal(completions.find((entry) => entry.label === "\\DefinedMacro")?.argumentCount, 1);
 
-      const before = tikzTemplateDependencyHash(template);
+      const before = await templateHash(template);
       await writeFile(
         nestedMacros,
         "\\providecommand\\NestedMacro{changed-definition}\n\\def\\DefinedMacro#1{#1}\n",
       );
-      const after = tikzTemplateDependencyHash(template);
+      const after = await templateHash(template);
       assert.notStrictEqual(
         after,
         before,
         "editing a transitive macro file changes the render-context fingerprint",
       );
       assert.strictEqual(
-        tikzTemplateDependencyHash(template),
+        await templateHash(template),
         after,
         "the dependency fingerprint is deterministic for an unchanged graph",
       );
@@ -135,7 +141,7 @@ describe("TikZ TeX typography metadata", function () {
       );
       await writeFile(path.join(styles, "retired.tex"), "\\newcommand{\\Retired}{x}\n");
 
-      const completions = tikzTemplateCompletions(template);
+      const completions = await tikzTemplateCompletions(template);
       assert.deepEqual(
         completions.map((entry) => [entry.label, entry.argumentCount]),
         [
@@ -143,7 +149,7 @@ describe("TikZ TeX typography metadata", function () {
           ["\\qty", 1],
         ],
       );
-      assert.deepEqual(tikzTemplateCommands(template), ["\\dqty", "\\qty"]);
+      assert.deepEqual(await tikzTemplateCommands(template), ["\\dqty", "\\qty"]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -285,7 +291,7 @@ describe("TikZ render service (issue #14)", function () {
     this.timeout(60000);
     const emptyBin = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-nobin-"));
     try {
-      const result = await renderTikz(
+      const result = await renderOnce(
         { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
@@ -294,7 +300,6 @@ describe("TikZ render service (issue #14)", function () {
           cacheDir,
           env: { ...process.env, PATH: emptyBin },
         },
-        "preview",
       );
       assert.strictEqual(result.ok, false);
       assert.ok(
@@ -315,7 +320,7 @@ describe("TikZ render service (issue #14)", function () {
     const binDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-noexec-"));
     try {
       await writeFile(path.join(binDir, "pandoc"), "#!/bin/sh\nexit 0\n", { mode: 0o644 });
-      const result = await renderTikz(
+      const result = await renderOnce(
         { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
@@ -324,7 +329,6 @@ describe("TikZ render service (issue #14)", function () {
           cacheDir,
           env: { ...process.env, PATH: binDir },
         },
-        "preview",
       );
       assert.ok(
         !result.ok,
@@ -350,7 +354,7 @@ describe("TikZ render service (issue #14)", function () {
 
   it("renders a tikzcd snippet to namespaced inline SVG plus a lightbox file, or reports the toolchain", async function () {
     this.timeout(120000);
-    const result: TikzRenderResult = await renderTikz(
+    const result: TikzRenderResult = await renderOnce(
       { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -359,7 +363,6 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
 
     if (!toolchainPresent) {
@@ -399,7 +402,7 @@ describe("TikZ render service (issue #14)", function () {
   it("renders a fenced tikzcd body through the owned template rather than treating it as a standalone TeX document", async function () {
     this.timeout(120000);
     const body = `A \\arrow[r, "f-${randomBytes(4).toString("hex")}"] & B`;
-    const result = await renderTikz(
+    const result = await renderOnce(
       { source: body, kind: "fence", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -408,7 +411,6 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
 
     if (!toolchainPresent) {
@@ -431,7 +433,7 @@ describe("TikZ render service (issue #14)", function () {
 
   it("serves a repeat render from the content-addressed cache", async function () {
     this.timeout(120000);
-    const first = await renderTikz(
+    const first = await renderOnce(
       { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -440,14 +442,13 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
     if (!toolchainPresent) {
       assert.ok(!first.ok && first.kind === "missing-tools");
       return;
     }
     const started = Date.now();
-    const second = await renderTikz(
+    const second = await renderOnce(
       { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -456,7 +457,6 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
     const elapsed = Date.now() - started;
     assert.ok(second.ok, "the repeat render succeeds");
@@ -478,7 +478,7 @@ describe("TikZ render service (issue #14)", function () {
       cacheDir,
       env: process.env,
     };
-    const first = await renderTikz(request, config, "preview");
+    const first = await renderOnce(request, config);
     if (!toolchainPresent) {
       assert.ok(!first.ok && first.kind === "missing-tools");
       return;
@@ -486,7 +486,7 @@ describe("TikZ render service (issue #14)", function () {
     assert.ok(first.ok, `the first render succeeds, got ${JSON.stringify(first).slice(0, 400)}`);
     const repeats: TikzRenderResult[] = [];
     const started = await startedProcesses(async () => {
-      repeats.push(await renderTikz(request, config, "preview"));
+      repeats.push(await renderOnce(request, config));
     });
     assert.deepStrictEqual(started, [], "the repeat render starts no process");
     assert.deepStrictEqual(
@@ -518,7 +518,7 @@ describe("TikZ render service (issue #14)", function () {
         inputFile,
         "\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n",
       );
-      const first = await renderTikz(request, config, "preview");
+      const first = await renderOnce(request, config);
       if (!toolchainPresent) {
         assert.ok(!first.ok && first.kind === "missing-tools");
         return;
@@ -526,7 +526,7 @@ describe("TikZ render service (issue #14)", function () {
       assert.ok(first.ok, `the first render succeeds, got ${JSON.stringify(first).slice(0, 400)}`);
       const repeats: TikzRenderResult[] = [];
       const started = await startedProcesses(async () => {
-        repeats.push(await renderTikz(request, config, "preview"));
+        repeats.push(await renderOnce(request, config));
       });
       assert.deepStrictEqual(started, [], "the repeat render starts no process");
       assert.deepStrictEqual(repeats, [first], "the repeat render gives the first result");
@@ -534,7 +534,7 @@ describe("TikZ render service (issue #14)", function () {
         inputFile,
         "\\begin{tikzpicture}\n\\draw (0,0) -- (4,1) -- (2,3);\n\\end{tikzpicture}\n",
       );
-      const changed = await renderTikz(request, config, "preview");
+      const changed = await renderOnce(request, config);
       assert.ok(
         changed.ok,
         `the render of the changed file succeeds, got ${JSON.stringify(changed).slice(0, 400)}`,
@@ -570,7 +570,7 @@ describe("TikZ render service (issue #14)", function () {
       await mkdir(path.join(centralFiguresDir, "tikz", "another-subfolder"));
       await mkdir(path.join(centralFiguresDir, "tikz", "zz-subfolder"));
       await writeFile(centralFile, picture("(0,0) -- (1,1)"));
-      const first = await renderTikz(request, config, "preview");
+      const first = await renderOnce(request, config);
       if (!toolchainPresent) {
         assert.ok(!first.ok && first.kind === "missing-tools");
         return;
@@ -578,13 +578,13 @@ describe("TikZ render service (issue #14)", function () {
       assert.ok(first.ok, `the first render succeeds, got ${JSON.stringify(first).slice(0, 400)}`);
       const repeats: TikzRenderResult[] = [];
       const started = await startedProcesses(async () => {
-        repeats.push(await renderTikz(request, config, "preview"));
+        repeats.push(await renderOnce(request, config));
       });
       assert.deepStrictEqual(started, [], "the repeat render starts no process");
       assert.deepStrictEqual(repeats, [first], "the repeat render gives the first result");
 
       await writeFile(centralFile, picture("(0,0) -- (4,1) -- (2,3)"));
-      const changed = await renderTikz(request, config, "preview");
+      const changed = await renderOnce(request, config);
       assert.ok(
         changed.ok,
         `the render of the changed file succeeds, got ${JSON.stringify(changed).slice(0, 400)}`,
@@ -592,7 +592,7 @@ describe("TikZ render service (issue #14)", function () {
       assert.notStrictEqual(changed.svg, first.svg, "the figure shows the changed central file");
 
       await writeFile(path.join(workDir, "shared-diagram.tikz"), picture("(0,0) circle (2)"));
-      const beside = await renderTikz(request, config, "preview");
+      const beside = await renderOnce(request, config);
       assert.ok(
         beside.ok,
         `the render of the file beside the document succeeds, got ${JSON.stringify(beside).slice(0, 400)}`,
@@ -630,7 +630,7 @@ describe("TikZ render service (issue #14)", function () {
         "\\begin{tikzpicture}\n\\input{inner.tex}\n\\end{tikzpicture}\n",
       );
       await writeFile(path.join(workDir, "inner.tex"), "\\draw (0,0) -- (1,1);\n");
-      const first = await renderTikz(request, config, "preview");
+      const first = await renderOnce(request, config);
       if (!toolchainPresent) {
         assert.ok(!first.ok && first.kind === "missing-tools");
         return;
@@ -638,13 +638,13 @@ describe("TikZ render service (issue #14)", function () {
       assert.ok(first.ok, `the first render succeeds, got ${JSON.stringify(first).slice(0, 400)}`);
       const repeats: TikzRenderResult[] = [];
       const started = await startedProcesses(async () => {
-        repeats.push(await renderTikz(request, config, "preview"));
+        repeats.push(await renderOnce(request, config));
       });
       assert.deepStrictEqual(started, [], "the repeat render starts no process");
       assert.deepStrictEqual(repeats, [first], "the repeat render gives the first result");
 
       await writeFile(path.join(workDir, "inner.tex"), "\\draw (0,0) -- (4,1) -- (2,3);\n");
-      const changed = await renderTikz(request, config, "preview");
+      const changed = await renderOnce(request, config);
       assert.ok(
         changed.ok,
         `the render of the changed file succeeds, got ${JSON.stringify(changed).slice(0, 400)}`,
@@ -678,7 +678,7 @@ describe("TikZ render service (issue #14)", function () {
       const started = await startedProcesses(async () => {
         for (let render = 0; render < 3; render++) {
           results.push(
-            await renderTikz(
+            await renderOnce(
               {
                 source: `\\input{diagram-${render}.tikz}`,
                 kind: "raw",
@@ -686,7 +686,6 @@ describe("TikZ render service (issue #14)", function () {
                 docPath,
               },
               config,
-              "preview",
             ),
           );
         }
@@ -744,18 +743,18 @@ describe("TikZ render service (issue #14)", function () {
         figuresSourceDir: figuresDir,
         env: { ...process.env, PATH: binDir },
       };
-      const compiled = await renderTikz(request, { ...config, env: process.env }, "preview");
+      const compiled = await renderOnce(request, { ...config, env: process.env });
       assert.ok(
         compiled.ok,
         `the figure compiles with each tool: ${JSON.stringify(compiled).slice(0, 400)}`,
       );
       await mkdir(path.join(figuresDir, "tikz", "later"));
 
-      const before = await renderTikz(request, config, "preview");
+      const before = await renderOnce(request, config);
       assert.deepEqual(before, { ok: false, kind: "missing-tools", missing: ["pdf2svg"] });
 
       await symlink(hostToolPath("pdf2svg"), path.join(binDir, "pdf2svg"));
-      const after = await renderTikz(request, config, "preview");
+      const after = await renderOnce(request, config);
       assert.ok(
         after.ok,
         `the render uses the installed tool: ${JSON.stringify(after).slice(0, 400)}`,
@@ -791,17 +790,13 @@ describe("TikZ render service (issue #14)", function () {
       const beforeFiles = new Set(
         readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name)),
       );
-      const first = await renderTikz(
-        request,
-        {
-          tikzAssetDir: TIKZ_ASSET_DIR,
-          timeoutMs: TIME_LIMIT_MS,
-          templatePath: template,
-          cacheDir,
-          env: process.env,
-        },
-        "preview",
-      );
+      const first = await renderOnce(request, {
+        tikzAssetDir: TIKZ_ASSET_DIR,
+        timeoutMs: TIME_LIMIT_MS,
+        templatePath: template,
+        cacheDir,
+        env: process.env,
+      });
       if (!toolchainPresent) {
         assert.ok(!first.ok && first.kind === "missing-tools");
         return;
@@ -810,27 +805,23 @@ describe("TikZ render service (issue #14)", function () {
         first.ok,
         `initial macro-backed render must succeed: ${JSON.stringify(first).slice(0, 400)}`,
       );
-      const firstContext = tikzTemplateDependencyHash(template);
+      const firstContext = await templateHash(template);
 
       await writeFile(packagePath, "\\ProvidesPackage{owned}\n\\newcommand{\\CacheMacro}{BBBB}\n");
-      const secondContext = tikzTemplateDependencyHash(template);
+      const secondContext = await templateHash(template);
       assert.notStrictEqual(
         secondContext,
         firstContext,
         "the package edit changes the app-side render context",
       );
 
-      const second = await renderTikz(
-        request,
-        {
-          tikzAssetDir: TIKZ_ASSET_DIR,
-          timeoutMs: TIME_LIMIT_MS,
-          templatePath: template,
-          cacheDir,
-          env: process.env,
-        },
-        "preview",
-      );
+      const second = await renderOnce(request, {
+        tikzAssetDir: TIKZ_ASSET_DIR,
+        timeoutMs: TIME_LIMIT_MS,
+        templatePath: template,
+        cacheDir,
+        env: process.env,
+      });
       assert.ok(
         second.ok,
         `same source must recompile under the changed macro graph: ${JSON.stringify(second).slice(0, 400)}`,
@@ -865,7 +856,7 @@ describe("TikZ render service (issue #14)", function () {
     this.timeout(180000);
     const source = uncachedTikzcd('A \\arrow[r, "force"] & B');
     const before = new Set(readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name)));
-    const first = await renderTikz(
+    const first = await renderOnce(
       { source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -874,7 +865,6 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
     if (!toolchainPresent) {
       assert.ok(!first.ok && first.kind === "missing-tools");
@@ -894,7 +884,7 @@ describe("TikZ render service (issue #14)", function () {
     const initialMtime = statSync(cachedSvg).mtimeMs;
 
     await new Promise((resolve) => setTimeout(resolve, 25));
-    const cached = await renderTikz(
+    const cached = await renderOnce(
       { source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -903,7 +893,6 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
     assert.ok(cached.ok, "ordinary repeat render succeeds from cache");
     assert.strictEqual(
@@ -913,7 +902,7 @@ describe("TikZ render service (issue #14)", function () {
     );
 
     await new Promise((resolve) => setTimeout(resolve, 25));
-    const forced = await renderTikz(
+    const forced = await renderOnce(
       { source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH, cachePolicy: "refresh" },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -922,7 +911,6 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
     assert.ok(forced.ok, "forced rerender succeeds");
     assert.ok(
@@ -935,7 +923,7 @@ describe("TikZ render service (issue #14)", function () {
     this.timeout(180000);
     const source = uncachedTikzcd('A \\arrow[r, "preserve"] & B');
     const before = new Set(readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name)));
-    const first = await renderTikz(
+    const first = await renderOnce(
       { source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -944,7 +932,6 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
     if (!toolchainPresent) {
       assert.ok(!first.ok && first.kind === "missing-tools");
@@ -969,7 +956,7 @@ describe("TikZ render service (issue #14)", function () {
       await writeFile(shim, '#!/bin/sh\nif [ "$1" = "--version" ]; then exit 0; fi\nexit 1\n', {
         mode: 0o755,
       });
-      const failed = await renderTikz(
+      const failed = await renderOnce(
         { source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH, cachePolicy: "refresh" },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
@@ -978,7 +965,6 @@ describe("TikZ render service (issue #14)", function () {
           cacheDir,
           env: { ...process.env, PATH: `${failingBin}:${pathOfTheRun()}` },
         },
-        "preview",
       );
       assert.ok(!failed.ok, "a forced refresh whose converter fails cannot report success");
       assert.deepStrictEqual(
@@ -993,7 +979,7 @@ describe("TikZ render service (issue #14)", function () {
 
   it("maps a figure-compile failure back to the tikz source line", async function () {
     this.timeout(120000);
-    const result = await renderTikz(
+    const result = await renderOnce(
       { source: TIKZCD_BROKEN, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -1002,7 +988,6 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
     if (!toolchainPresent) {
       assert.ok(!result.ok && result.kind === "missing-tools");
@@ -1062,9 +1047,16 @@ describe("TikZ render service (issue #14)", function () {
       cacheDir,
       env: process.env,
     };
-    const results = await Promise.all(
-      Array.from({ length: 4 }, () => renderTikz(request, options, "preview")),
-    );
+    const figures = new TikzFigures({
+      config: async () => options,
+      enqueue: (run, { signal }) => ({ result: run(signal), setPriority: () => {} }),
+      invalidated: () => {},
+      report: (error) => assert.fail(error),
+    });
+    const answers = await Promise.all(
+      Array.from({ length: 4 }, () => figures.figure(request, { priority: 0 })),
+    ).finally(() => figures.close());
+    const results = answers.map(({ result }) => result);
     for (const result of results) {
       assert.equal(result.ok, false);
       assert.equal(result.kind, "compile-error");
@@ -1089,7 +1081,7 @@ describe("TikZ render service (issue #14)", function () {
     );
     const source = uncachedTikzcd("\\input{figbody.tikz}");
 
-    const fromFirst = await renderTikz(
+    const fromFirst = await renderOnce(
       { source, kind: "raw", language: "tikzcd", docPath: path.join(firstDir, "figures.md") },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -1098,9 +1090,8 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
-    const fromSecond = await renderTikz(
+    const fromSecond = await renderOnce(
       { source, kind: "raw", language: "tikzcd", docPath: path.join(secondDir, "notes.md") },
       {
         tikzAssetDir: TIKZ_ASSET_DIR,
@@ -1109,7 +1100,6 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
     await rm(firstDir, { recursive: true, force: true });
     await rm(secondDir, { recursive: true, force: true });
@@ -1153,7 +1143,7 @@ describe("TikZ render service (issue #14)", function () {
     );
     const docPath = path.join(workDir, "test.md");
     try {
-      const res = await renderTikz(
+      const res = await renderOnce(
         { source: "\\input{diagram.tikz}", kind: "raw", language: "tikz", docPath },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
@@ -1162,7 +1152,6 @@ describe("TikZ render service (issue #14)", function () {
           cacheDir,
           env: process.env,
         },
-        "preview",
       );
       if (!toolchainPresent) {
         assert.ok(!res.ok && res.kind === "missing-tools");
@@ -1180,7 +1169,7 @@ describe("TikZ render service (issue #14)", function () {
 
   it("fails loud and immediately when a referenced \\input file is missing", async function () {
     this.timeout(10000);
-    const result = await renderTikz(
+    const result = await renderOnce(
       {
         source: "\\input{nonexistent-missing-file.tikz}",
         kind: "raw",
@@ -1194,7 +1183,6 @@ describe("TikZ render service (issue #14)", function () {
         cacheDir,
         env: process.env,
       },
-      "preview",
     );
     if (!toolchainPresent) {
       assert.ok(!result.ok && result.kind === "missing-tools");
@@ -1229,7 +1217,7 @@ describe("TikZ render service (issue #14)", function () {
       `\\begin{tikzpicture}\n\\draw (0,0) -- (2,2) node[midway] {${stamp}};\n\\end{tikzpicture}\n`,
     );
     try {
-      const res = await renderTikz(
+      const res = await renderOnce(
         {
           source: "\\input{tikz/shared-diagram.tikz}",
           kind: "raw",
@@ -1243,7 +1231,6 @@ describe("TikZ render service (issue #14)", function () {
           cacheDir,
           env: { ...process.env, FIGURES_SOURCE_DIR: centralFiguresDir },
         },
-        "preview",
       );
       if (!toolchainPresent) {
         assert.ok(!res.ok && res.kind === "missing-tools");
@@ -1266,7 +1253,7 @@ describe("TikZ render service (issue #14)", function () {
     const source = uncachedTikzcd('A \\arrow[r, "same-source"] & B');
     const before = new Set(readdirSync(cacheDir).filter((name) => /^dzgtikz-.*\.svg$/.test(name)));
     try {
-      const first = await renderTikz(
+      const first = await renderOnce(
         { source, kind: "raw", language: "tikzcd", docPath: path.join(firstDir, "notes.md") },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
@@ -1275,9 +1262,8 @@ describe("TikZ render service (issue #14)", function () {
           cacheDir,
           env: process.env,
         },
-        "preview",
       );
-      const second = await renderTikz(
+      const second = await renderOnce(
         { source, kind: "raw", language: "tikzcd", docPath: path.join(secondDir, "notes.md") },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
@@ -1286,7 +1272,6 @@ describe("TikZ render service (issue #14)", function () {
           cacheDir,
           env: process.env,
         },
-        "preview",
       );
       if (!toolchainPresent) {
         assert.ok(!first.ok && first.kind === "missing-tools");
@@ -1311,7 +1296,7 @@ describe("TikZ render service (issue #14)", function () {
   it("reports a render killed by a signal as its own outcome naming the signal, not as a pandoc diagnostic", async function () {
     this.timeout(240000);
     if (!toolchainPresent) {
-      const result = await renderTikz(
+      const result = await renderOnce(
         { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
@@ -1320,7 +1305,6 @@ describe("TikZ render service (issue #14)", function () {
           cacheDir,
           env: process.env,
         },
-        "preview",
       );
       assert.ok(
         !result.ok && result.kind === "missing-tools",
@@ -1335,7 +1319,7 @@ describe("TikZ render service (issue #14)", function () {
       // this render carry the marker.
       const marker = `ZETTLR_TIKZ_SIGNAL_PROOF=${randomBytes(8).toString("hex")}`;
       const [markerName, markerValue] = marker.split("=");
-      const pending = renderTikz(
+      const pending = renderOnce(
         {
           source: uncachedTikzcd("A \\arrow[r] & B"),
           kind: "raw",
@@ -1349,7 +1333,6 @@ describe("TikZ render service (issue #14)", function () {
           cacheDir,
           env: { ...process.env, [markerName]: markerValue },
         },
-        "preview",
       );
 
       // The first process is the one that the render started; a child of it can end with it.
@@ -1402,7 +1385,7 @@ describe("TikZ render service (issue #14)", function () {
     );
 
     assert.strictEqual(
-      resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
+      await resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
       configuredDir,
       "an explicit filter tree needs no duplicate standalone template and no other Lua file",
     );
@@ -1418,10 +1401,13 @@ describe("TikZ render service (issue #14)", function () {
       "local ZETTLR_TIKZ_RENDER_PROTOCOL\t=\t4  ",
     ]) {
       await writeFile(filter, "-- filter\r\n" + declaration + "\r\nreturn {}\r\n");
-      assert.equal(resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")), configuredDir);
+      assert.equal(
+        await resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
+        configuredDir,
+      );
       await writeFile(filter, declaration.replace(/4(\s*)$/, "5$1") + "\r\n");
-      assert.throws(
-        () => resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
+      await assert.rejects(
+        async () => await resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
         /protocol 5.*protocol 4/,
       );
     }
@@ -1442,7 +1428,7 @@ describe("TikZ render service (issue #14)", function () {
     );
 
     assert.strictEqual(
-      resolveTikzDataDir("", homeDir),
+      await resolveTikzDataDir("", homeDir),
       userPandocDir,
       "the maintained user checkout wins without copying it into the application",
     );
@@ -1451,8 +1437,8 @@ describe("TikZ render service (issue #14)", function () {
   it("requires the user-owned ~/.pandoc standalone template for live preview", async function () {
     const homeDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-template-home-"));
     try {
-      assert.throws(
-        () => resolveTikzTemplatePath(homeDir),
+      await assert.rejects(
+        async () => await resolveTikzTemplatePath(homeDir),
         /\.pandoc.*standalone-tikz\.tex/,
         "the preview does not silently substitute a bundled preamble when the owned template is absent",
       );
@@ -1460,15 +1446,15 @@ describe("TikZ render service (issue #14)", function () {
       const template = path.join(homeDir, ".pandoc", "templates", "standalone-tikz.tex");
       await mkdir(path.dirname(template), { recursive: true });
       await writeFile(template, "% owned template\n<>\n");
-      assert.strictEqual(resolveTikzTemplatePath(homeDir), template);
+      assert.strictEqual(await resolveTikzTemplatePath(homeDir), template);
     } finally {
       await rm(homeDir, { recursive: true, force: true });
     }
   });
 
-  it("fails loudly instead of substituting a bundled TikZ filter when the shared data tree is absent", function () {
-    assert.throws(
-      () => resolveTikzDataDir("", path.join(cacheDir, "home-without-pandoc")),
+  it("fails loudly instead of substituting a bundled TikZ filter when the shared data tree is absent", async function () {
+    await assert.rejects(
+      async () => await resolveTikzDataDir("", path.join(cacheDir, "home-without-pandoc")),
       /shared Pandoc data tree.*filters\/tikzcd\.lua/,
       "missing shared Pandoc machinery is a startup/configuration defect, not a cue to fork filter behavior",
     );
@@ -1514,7 +1500,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
       docPath: NO_DOC_PATH,
     } as const;
     if (!toolchainPresent) {
-      const result = await renderTikz(request, config, "preview");
+      const result = await renderOnce(request, config);
       assert.ok(
         !result.ok && result.kind === "missing-tools",
         "without the toolchain the typed missing-tools result is required",
@@ -1522,7 +1508,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
       return;
     }
 
-    const pending = renderTikz(request, config, "preview");
+    const pending = renderOnce(request, config);
     const deadline = Date.now() + 40000;
     const started = new Set<string>();
     let result: TikzRenderResult | undefined;
@@ -1565,7 +1551,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
       docPath: NO_DOC_PATH,
     } as const;
     if (!toolchainPresent) {
-      const result = await renderTikz(request, config, "preview");
+      const result = await renderOnce(request, config);
       assert.ok(
         !result.ok && result.kind === "missing-tools",
         "without the toolchain the typed missing-tools result is required",
@@ -1573,7 +1559,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
       return;
     }
 
-    const pending = renderTikz(request, config, "preview");
+    const pending = renderOnce(request, config);
     const deadline = Date.now() + 60000;
     let running = processesWithMarker(marker);
     while (!running.some((found) => found.command === "pdflatex") && Date.now() < deadline) {
@@ -1605,7 +1591,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
   it("leaves no process and no scratch file of a render that is active when the app exits", async function () {
     this.timeout(120000);
     if (!toolchainPresent) {
-      const result = await renderTikz(
+      const result = await renderOnce(
         { source: TIKZCD_OK, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH },
         {
           tikzAssetDir: TIKZ_ASSET_DIR,
@@ -1614,7 +1600,6 @@ describe("TikZ render process lifetime (issue #208)", function () {
           timeoutMs: 5000,
           env: process.env,
         },
-        "preview",
       );
       assert.ok(
         !result.ok && result.kind === "missing-tools",
@@ -1631,9 +1616,9 @@ describe("TikZ render process lifetime (issue #208)", function () {
         "--input-type=module",
         "--eval",
         [
-          `import { renderTikz } from ${JSON.stringify(path.resolve(__dirname, "../src/tikz-render.ts"))};`,
+          `import { renderOnce } from ${JSON.stringify(path.resolve(__dirname, "render-once.ts"))};`,
           "const [request, config] = process.argv.slice(-2).map((value) => JSON.parse(value));",
-          'void renderTikz(request, { ...config, env: process.env }, "preview");',
+          "void renderOnce(request, { ...config, env: process.env });",
           'process.stdin.once("end", () => {',
           "  process.exit(0);",
           "});",

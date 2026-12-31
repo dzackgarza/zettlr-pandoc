@@ -22,7 +22,7 @@ import { openScene, outputDirectory } from "./visual/scene.mjs";
 const here = import.meta.dirname;
 
 async function computeResponses() {
-  const { renderTikz } = await import("../packages/tikz-render/src/tikz-render.ts");
+  const { renderOnce } = await import("../packages/tikz-render/test/render-once.ts");
   const {
     SCENE_DOC,
     TEXTBOOK_MEDIUM_SCENE_DOC,
@@ -49,7 +49,7 @@ async function computeResponses() {
     );
   }
 
-  // The environment renders run under is an input to renderTikz, not
+  // The environment renders run under is an input to the render, not
   // something it reads for itself; the harness states the one it is asking
   // for.
   const config = {
@@ -67,11 +67,7 @@ async function computeResponses() {
     const language = /^\\begin\{tikzcd\}/.test(source) ? "tikzcd" : "tikz";
     // The scene document is not a file on disk, which the request models the
     // same way the editor configuration does: the empty path.
-    const result = await renderTikz(
-      { source, kind: "raw", language, docPath: "" },
-      config,
-      "preview",
-    );
+    const result = await renderOnce({ source, kind: "raw", language, docPath: "" }, config);
     // Keyed as the page seam looks requests up: kind, language, source.
     responses[`raw\0${language}\0${source.trim()}`] = result;
   }

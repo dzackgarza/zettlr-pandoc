@@ -10,6 +10,7 @@ import { sendIPCMessage } from "@common/util/broadcast-ipc-message";
 import enumDictFiles from "@common/util/enum-dict-files";
 import enumLangFiles from "@common/util/enum-lang-files";
 import type { LinkPreviewResult } from "@common/util/fetch-link-preview";
+import { askTikzFigures } from "@common/workspace-connection/tikz-figure-requests";
 import { COMMAND_FAILED_CHANNEL, type CommandFailedBroadcast } from "@dts/common/command-failure";
 import type { DocumentType, EditorEdits } from "@dts/common/documents";
 import type { FixAllOutcome, FixAllPlan, FixAllRequest } from "@dts/common/fix-all";
@@ -33,7 +34,7 @@ import {
 } from "@dts/common/workspace-edit";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import type { CrossReferenceSystem } from "@dzack/pandoc-editor/references/types";
-import type { TikzEditOutcome } from "@dzack/pandoc-editor/tikz/types";
+import type { TikzEditOutcome, TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import ProviderContract, { type IPCMessage } from "@providers/provider-contract";
 import { clipboard, ipcMain, nativeImage, type WebContents } from "electron";
@@ -97,7 +98,6 @@ import RunExternalLinter from "./run-external-linter";
 import type { SaveImageFromClipboardAPI } from "./save-image-from-clipboard";
 import SaveImageFromClipboard from "./save-image-from-clipboard";
 import TikzEdit, { type TikzEditOpenRequest } from "./tikz-edit";
-import TikzRender, { type PreviewRequest } from "./tikz-render";
 import TutorialOpen from "./tutorial-open";
 import UpdateProjectProperties from "./update-project-properties";
 import UpdateUserDictionary from "./update-user-dictionary";
@@ -383,12 +383,8 @@ export type ApplicationIPCContract = {
     response: TikzEditOutcome;
   };
   "tikz-render": {
-    request: { payload: PreviewRequest };
+    request: { payload: TikzRenderRequest };
     response: TikzRenderResult;
-  };
-  "tikz-preview-close": {
-    request: { payload: string };
-    response: undefined;
   };
   "undo-reference-rename": {
     request: { payload?: undefined };
@@ -475,7 +471,6 @@ export default class CommandProvider extends ProviderContract {
     const runExternalLinter = new RunExternalLinter(_app);
     const saveImageFromClipboard = new SaveImageFromClipboard(_app);
     const tikzEdit = new TikzEdit(_app);
-    const tikzRender = new TikzRender(_app);
     const tutorialOpen = new TutorialOpen(_app);
     const updateProjectProperties = new UpdateProjectProperties(_app);
     const updateUserDictionary = new UpdateUserDictionary(_app);
@@ -518,7 +513,6 @@ export default class CommandProvider extends ProviderContract {
       runExternalLinter,
       saveImageFromClipboard,
       tikzEdit,
-      tikzRender,
       tutorialOpen,
       updateProjectProperties,
       updateUserDictionary,
@@ -675,8 +669,8 @@ export default class CommandProvider extends ProviderContract {
       },
       "tikz-edit-open": async (request) => await tikzEdit.open(request),
       "tikz-extract": async (request) => await tikzEdit.extract(request),
-      "tikz-render": async (request) => await tikzRender.run(this._startedBy.getStore(), request),
-      "tikz-preview-close": (id) => tikzRender.close(this._startedBy.getStore(), id),
+      "tikz-render": async (payload) =>
+        (await askTikzFigures(_app.workspaceService, { command: "figure", payload })).result,
       "tutorial-open": async () => {
         await tutorialOpen.run("tutorial-open", undefined);
       },

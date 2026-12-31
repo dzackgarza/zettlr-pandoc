@@ -10,8 +10,36 @@ Zettlr starts it on one diagram.
   compiler log, the preview state and the preview pane
   (`src/ui/TikzPreviewPane.vue`). It must import nothing from `source/`. The
   application gives the pane a `TikzPreviewHost` (`src/host.ts`); Zettlr's host
-  is in `MainEditor.vue` (the `tikz-render` IPC). See
+  is in `MainEditor.vue`. See
   `packages/tikz-render/README.md`.
+- **One owner has every figure.** `TikzFigures`
+  (`packages/tikz-render/src/figure-owner.ts`) runs in the workspace service
+  (§31; `source/workspace-service/tikz`), and nothing else starts a compile.
+  The inline widget, the captioned image, the live pane and the lint ask it.
+  A figure has one key: source, directory of the document, settings and
+  template. Requests of one key share one compile. The one queue of
+  the workspace service (`source/workspace-service/process-queue.ts`) runs the
+  compiles, and a figure that somebody sees goes before a figure of the lint.
+  A task of that queue does not wait for a figure: it would hold the place that
+  the compile needs. A caller gives an `AbortSignal`; a compile that no
+  caller waits for leaves the queue or its process group stops. LaTeX
+  Workshop has the same rule for the builds of a document: one build runs,
+  and a newer one replaces the one that waits. A new caller asks this owner
+  and holds no queue, lock or cache of its own. Proof:
+  `test/tikz-figure-owner.spec.ts`.
+- **An answered figure is valid until a file of it changes.** The owner reads
+  the lookup record of the filter once and watches its directories, and the
+  files of the template in the same way. A repeat request hashes nothing and
+  reads no more than the stored figure. A change ends the validity of the key, and the
+  event `tikz-figures-invalidated` goes to each window. A view that shows the
+  key asks again; no view registers itself with the service. Proof:
+  `test/tikz-figure-owner.spec.ts`,
+  `test/editor-tikz-widget.spec.ts`, `e2e/tikz-input-reload.spec.ts`.
+- **A window keeps its valid figures.** `tikzFigures`
+  (`markdown-editor/tikz-render-client.ts`) has them by request, and drops a
+  key at the event and all keys when the service process ends. CodeMirror
+  creates widgets again while the author types and scrolls: a widget shows
+  the figure that the window has and sends no request.
 - **The filter states its protocol on its first line.** The filter of
   `~/.pandoc` (`filters/tikzcd.lua` of `pandoc-config`) starts with the code
   line `local ZETTLR_TIKZ_RENDER_PROTOCOL = <n>`, and the number must be
@@ -24,43 +52,24 @@ Zettlr starts it on one diagram.
   (`packages/tikz-render/README.md`, Consumer releases). `pandoc-config`
   lands first: the hosted run clones its `main`. Proof:
   `packages/tikz-render/test/tikz-render.spec.ts`.
-- **External saves update mounted previews.** The inline widget, captioned
-  image and live pane subscribe through `createTikzPreview`. The main process
-  follows the filter's lookup record on cache hits and fresh compiles,
-  including failed compiles. `TikzInputWatches` shares directory watchers,
-  rechecks the record after a save or rename and tells the requesting
-  window which preview needs another render. Each render replaces the
-  subscription. Closing the preview or losing the renderer releases it.
-  No change to the Markdown or selection is required. Proof in
-  `test/editor-tikz-widget.spec.ts`, `test/tikz-input-records.spec.ts`
-  and `e2e/tikz-input-reload.spec.ts`.
 - **A render owns its processes and its scratch files.** The pandoc process
   of a render leads a process group; the shell and the TeX that the filter
-  starts are in it. `renderTikz` stops the group at the time limit
+  starts are in it. The owner stops the group at the time limit
   (`TikzRenderConfig.timeoutMs`, result `render-timeout`), when a signal ends
-  pandoc, and when the app exits. It gives its result only when no process of
+  pandoc, when no caller waits any longer, and when the service stops. It gives its result only when no process of
   the render is left, and it removes the temporary directory of the render
   (`TMPDIR` of the filter). The app sets the limit in
   `source/app/util/resolve-tikz-render-config.ts`.
-- **One render at a time in the process.** Each `renderTikz` call waits for
-  its turn (`renderTurns`, a semaphore of one): the preview of the editor
-  (the `tikz-render` command, priority `preview`) and the compiles of the
-  lint (`buildFlowmarkLintContext`, priority `background`). No two renders
-  write one file of the cache at the same time, a figure that a second caller
-  asks for while it compiles is a cache hit for that caller, and a preview
-  goes before the lint renders that wait. A new caller gives its priority and
-  holds no lock of its own. Proof: `test/tikz-compile-bound.spec.ts`.
-- **A figure that was rendered starts no process.** `renderTikz` keeps the
-  HTML of each good render in the cache directory and answers the same
-  request from it, before the render turn. The filter owns the lookup of an
+- **A figure that was rendered starts no process.** The owner keeps the HTML
+  of each good render in the cache directory. A start of the application
+  finds it there. The filter owns the lookup of an
   `\input` file, and Zettlr holds no copy of it: the filter writes each step
   of the lookup to the file that `TIKZ_INPUT_LOOKUPS_FILE` names (each path
   that it tests, each directory that it lists, each file that it reads with
-  the SHA-1 of the content), and `renderTikz` keeps that record beside the
+  the SHA-1 of the content), and the owner keeps that record beside the
   HTML. A stored render is used only while each step still has the same
   result, so a changed file, and a new file that the filter would find
-  first, each start a render. The directory given as `FIGURES_SOURCE_DIR`
-  is part of the key. Rebuild reads no stored render. Details:
+  first, each start a render. Rebuild reads no stored render. Details:
   `packages/tikz-render/README.md`. Proof:
   `packages/tikz-render/test/tikz-render.spec.ts`.
 - **Markdown detection:** `markdown-editor/tikz-block.ts` and

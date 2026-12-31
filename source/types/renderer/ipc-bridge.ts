@@ -190,7 +190,6 @@ export interface IpcBroadcastContracts {
   "fsal-events": [events: FSALEventPayload[]];
   "fsal-ignore-rules": [sources: IgnoreRuleSources];
   "tikz-edit": [event: TikzEditEvent];
-  "tikz-input-changed": [previewId: string];
   references: [];
   links: [];
   "document-lint-changed": [];

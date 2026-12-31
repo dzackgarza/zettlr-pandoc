@@ -35,6 +35,7 @@ import LogProvider from "source/app/service-providers/log";
 import { derivedStateFile } from "source/app/util/derived-state-database";
 import { allowWrites, refuseWrites } from "./database-lock";
 import { bootFsal } from "./fsal-seam";
+import { authorTikzFigures } from "./lint-tikz-figures";
 
 const TEXT = "Residue ???\n";
 /** No Flowmark process ends in this time. */
@@ -65,6 +66,11 @@ async function writeAuthoringHome(home: string): Promise<void> {
     "\\documentclass{standalone}\n\\begin{document}\n$body$\n\\end{document}\n",
   );
 }
+
+const TIKZ_SETTINGS = {
+  dataDir: path.join(__dirname, "../packages/tikz-render/test/fixtures/tikz-data"),
+  figuresDir: "",
+};
 
 describe("a document that Flowmark cannot lint", function () {
   this.timeout(120_000);
@@ -102,14 +108,11 @@ describe("a document that Flowmark cannot lint", function () {
         get: () => ({
           export: { cslLibrary: "" },
           zkn: { linkFormat: "link|title" },
-          tikz: {
-            dataDir: path.join(__dirname, "../packages/tikz-render/test/fixtures/tikz-data"),
-            figuresDir: "",
-          },
           editor: { lint: { flowmark: { timeoutMs } } },
         }),
       },
       buffers: { readMarkdownBufferContent: () => undefined, lastEditorInputAt: () => 0 },
+      tikzFigures: authorTikzFigures(TIKZ_SETTINGS, home, userDataDirectory),
       homeDirectory: home,
       env: {},
       userDataDirectory,
@@ -240,15 +243,12 @@ describe("a workspace document whose file cannot be read", function () {
         get: () => ({
           export: { cslLibrary: "" },
           zkn: { linkFormat: "link|title" },
-          tikz: {
-            dataDir: path.join(__dirname, "../packages/tikz-render/test/fixtures/tikz-data"),
-            figuresDir: "",
-          },
           editor: { lint: { flowmark: { timeoutMs: USUAL_LIMIT_MS } } },
         }),
       },
       buffers: { readMarkdownBufferContent: () => undefined, lastEditorInputAt: () => 0 },
       fsal,
+      tikzFigures: authorTikzFigures(TIKZ_SETTINGS, home, userDataDirectory),
       homeDirectory: home,
       env: {},
       userDataDirectory,

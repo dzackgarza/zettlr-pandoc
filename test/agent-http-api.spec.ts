@@ -89,6 +89,7 @@ import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
 import { allowWrites, refuseWrites } from "./database-lock";
 import { bootFsal } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
+import { authorTikzFigures } from "./lint-tikz-figures";
 import { invokeMain } from "./main-ipc";
 import {
   removeStoredState,
@@ -587,6 +588,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
       homeDirectory: authoringHome,
       env: {},
       userDataDirectory: lintUserData,
+      tikzFigures: authorTikzFigures(config.get().tikz, authoringHome, lintUserData),
       onDrain: () => {
         lintDrains += 1;
       },

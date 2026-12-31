@@ -27,18 +27,36 @@ import type {
 } from "@dts/workspace-service/contract";
 import {
   CancellationTokenSource,
+  ConnectionError,
+  ConnectionErrors,
+  ErrorCodes,
   type MessageConnection,
   ParameterStructures,
+  ResponseError,
 } from "vscode-jsonrpc";
 import { createPortConnection } from "./port-connection";
 import type { PortEnd } from "./port-end";
+
+/**
+ * Whether a request failed because the service process ended before it
+ * answered. The next process can answer the same request.
+ */
+export function serviceEndedDuring(failure: unknown): boolean {
+  return (
+    (failure instanceof ResponseError && failure.code === ErrorCodes.PendingResponseRejected) ||
+    (failure instanceof ConnectionError && failure.code === ConnectionErrors.Closed)
+  );
+}
 
 export class WorkspaceServiceClient {
   private connection: Promise<MessageConnection> | undefined;
   private readonly listeners: { [E in ServiceEvent]: Set<ServiceEventListener<E>> } = {
     "dictionary-provider": new Set(),
     "stats-updated": new Set(),
+    "tikz-figures-invalidated": new Set(),
   };
+
+  private readonly endListeners = new Set<() => void>();
 
   /**
    * @param  {Function}  acquire  Gives a port to a running service process
@@ -95,6 +113,17 @@ export class WorkspaceServiceClient {
     };
   }
 
+  /**
+   * Calls the listener each time the service process ended. What the ended
+   * process announced is void: the next one knows nothing of it.
+   */
+  onEnd(listener: () => void): () => void {
+    this.endListeners.add(listener);
+    return () => {
+      this.endListeners.delete(listener);
+    };
+  }
+
   /** Gives each event of a connection to the listeners of this client. */
   private receive<E extends ServiceEvent>(connection: MessageConnection, event: E): void {
     connection.onNotification(event, (...args: Parameters<ServiceEventListener<E>>) => {
@@ -122,6 +151,7 @@ export class WorkspaceServiceClient {
     this.prepare(connection);
     this.receive(connection, "dictionary-provider");
     this.receive(connection, "stats-updated");
+    this.receive(connection, "tikz-figures-invalidated");
     connection.onClose(() => {
       // Rejects the requests that wait for an answer.
       connection.dispose();
@@ -130,6 +160,9 @@ export class WorkspaceServiceClient {
         this.connect().catch((failure) => {
           reportError("[Workspace service] No connection to the next process", failure);
         });
+      }
+      for (const listener of this.endListeners) {
+        listener();
       }
     });
     connection.listen();

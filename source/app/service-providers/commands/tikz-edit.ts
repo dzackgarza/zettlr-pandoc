@@ -65,9 +65,8 @@ export default class TikzEdit extends ZettlrCommand {
         : await resolveTikzInput(
             input,
             arg.docPath,
-            resolveTikzRenderConfig(
-              config.dataDir,
-              config.figuresDir,
+            await resolveTikzRenderConfig(
+              config,
               app.getPath("home"),
               app.getPath("userData"),
               process.env,

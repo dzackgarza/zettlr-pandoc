@@ -17,6 +17,7 @@ import type { StoreWriteFailureHandler } from "@common/modules/persistent-data-c
 import broadcastIPCMessage from "@common/util/broadcast-ipc-message";
 import { installedTranslationDirectories } from "@common/util/enum-lang-files";
 import { installErrorReporter } from "@common/util/error-reporting";
+import { askTikzFigures } from "@common/workspace-connection/tikz-figure-requests";
 import AgentHTTPProvider, { type AgentApiHost } from "@providers/agent-api/http-server";
 // Providers
 import AppearanceProvider from "@providers/appearance";
@@ -188,6 +189,16 @@ export class AppServiceContainer {
       references: this._referenceProvider,
       links: this._linkProvider,
       fsal: this._fsal,
+      tikzFigures: {
+        check: async (request, signal) =>
+          await askTikzFigures(
+            this._workspaceService,
+            { command: "check", payload: request },
+            signal,
+          ),
+        templateHash: async () =>
+          await askTikzFigures(this._workspaceService, { command: "template-hash" }),
+      },
       lrt: this._lrtProvider,
       homeDirectory: app.getPath("home"),
       env: process.env,

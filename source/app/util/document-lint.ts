@@ -5,9 +5,12 @@ import { Text } from "@codemirror/state";
 import type { SourceLintDiagnostic } from "@common/util/source-lint-diagnostic";
 import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
 import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
-import type { TikzRenderConfig } from "@dzack/tikz-render/tikz-render";
 import { lintMarkdownText } from "./flowmark-lint";
-import { buildFlowmarkLintContext, type FlowmarkReferenceContext } from "./flowmark-lint-context";
+import {
+  buildFlowmarkLintContext,
+  type CheckTikzFigure,
+  type FlowmarkReferenceContext,
+} from "./flowmark-lint-context";
 
 export interface DocumentLintSharedContext {
   homeDirectory: string;
@@ -16,7 +19,7 @@ export interface DocumentLintSharedContext {
   /** The files that map retired macro names to their canonical macros. */
   macroAliases: readonly string[];
   wikilinks?: WikilinkReading;
-  tikzRenderConfig: TikzRenderConfig;
+  checkTikzFigure: CheckTikzFigure;
   /** `editor.lint.flowmark.timeoutMs` from the app config. */
   flowmarkLintTimeoutMs: number;
 }
@@ -25,7 +28,7 @@ export interface CreateDocumentLintContextOptions {
   homeDirectory: string;
   env: NodeJS.ProcessEnv;
   wikilinks?: WikilinkReading;
-  tikzRenderConfig: TikzRenderConfig;
+  checkTikzFigure: CheckTikzFigure;
   flowmarkLintTimeoutMs: number;
 }
 
@@ -55,6 +58,8 @@ export interface DocumentLintDocumentOptions {
   bibliographies?: string[];
   projectRoots?: string[];
   references?: FlowmarkReferenceContext;
+  /** Aborts when a newer version of the document replaces this one. */
+  signal?: AbortSignal;
 }
 
 // The document as a CodeMirror `Text`: a line lookup by number or by offset is
@@ -112,6 +117,7 @@ export async function lintDocumentText(
 ): Promise<DocumentLintOutcome> {
   const diagnostics: DocumentLintDiagnostic[] = [];
   const flowmarkContext = await buildFlowmarkLintContext(text, documentPath, context, options);
+  options.signal?.throwIfAborted();
 
   const flowmark = await lintMarkdownText(text, {
     command: "flowmark-lint",

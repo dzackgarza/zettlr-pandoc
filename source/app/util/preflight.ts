@@ -140,7 +140,7 @@ export async function tikzFilterCompatibilityFailure(): Promise<string | null> {
   if (!resolvesToFile(filterPath)) {
     return null;
   }
-  const actual = tikzRenderProtocolVersion(pandocDir);
+  const actual = await tikzRenderProtocolVersion(pandocDir);
   if (actual === TIKZ_RENDER_PROTOCOL) {
     return null;
   }
