@@ -75,8 +75,10 @@ Order of the decision (M/plugins/default-context-menu.ts:30-80):
 
 1. No position under the pointer: no menu (35-37).
 2. A `URL`, `Link`, `Image` or `LinkReference` node: the link/image menu (41-46), section 2.6.
-3. A `Citation` node: the citation menu (48-54), section 7.7.
+3. A `ZknLink` node: the menu of section 5.7. A `Citation` node: the citation menu, section 7.7, or for cross-references that of section 8.6.
 4. Else the default menu (77-79), section 13. Its extra items come first: the annotation item, then "Create reference label…" (56-68). If each selection is empty, the word under the pointer is selected first (70-75).
+
+On a drawn element the menu is that of the text it stands for. The default menu then selects that text.
 
 ### 1.6 Hover tooltips
 
@@ -350,8 +352,7 @@ Link menu, in order (M/context-menu/link-image-menu.ts):
 
 ### 5.7 Right-click
 
-- On the source of a wikilink: the default menu. A wikilink is not a node of the link menu (M/plugins/default-context-menu.ts:41).
-- On a drawn chip: the widget has no listener for it and keeps mouse events from the editor (M/renderers/render-wikilinks.ts:63-85). The window handler acts only on inputs and text areas (source/common/modules/window-register/register-default-context.ts:36-57). So no menu opens.
+- On the source and on the drawn chip: the target (never enabled), a separator, "Open link", "Copy link", "Remove link" ([issue 299](https://github.com/dzackgarza/zettlr-pandoc/issues/299)). "Remove link" leaves the title, or the target if there is no title.
 
 ### 5.8 Edits in place
 
@@ -458,8 +459,8 @@ Menu, in order (M/context-menu/citation-menu.ts:36-94):
 
 - The menu has no fixed label for "open PDF" on Linux and Windows (80).
 - The render fails: no menu. The log gets "Could not render citation context menu" (56-59).
-- The menu opens on the drawn citation (M/renderers/render-citations.ts:266-271) and on the source (M/plugins/default-context-menu.ts:48-54). A cross-reference cluster that shows its source also gets this menu (M/plugins/default-context-menu.ts:48-54).
-- On a drawn citation with a Pandoc error, or with cross-reference text, there is no listener (M/renderers/render-citations.ts:187-194, 210-234). So no menu opens.
+- The menu opens on the drawn citation (M/renderers/render-citations.ts:266-271) and on the source (M/plugins/default-context-menu.ts:48-54). A cluster of cross-references gets the menu of section 8.6.
+- On a drawn citation with a Pandoc error: the same menu. The listener is of the text, not of the drawn citation (M/plugins/default-context-menu.ts).
 
 Opening the PDF (CMD/open-attachment.ts):
 
@@ -538,8 +539,7 @@ Opening the PDF (CMD/open-attachment.ts):
 
 ### 8.6 Right-click
 
-- On the source: the citation menu, section 7.7 (M/plugins/default-context-menu.ts:48-54).
-- On a drawn chip: no listener, and the widget keeps mouse events from the editor (M/renderers/render-reference-chips.ts:160-186). So no menu opens.
+- On the source and on the drawn chip: the source of the reference (never enabled), a separator, "Go to definition" (one item for each label of a cluster), "Copy reference", "Remove reference" ([issue 299](https://github.com/dzackgarza/zettlr-pandoc/issues/299)).
 
 ### 8.7 Edits in place
 
@@ -741,10 +741,10 @@ Opening the PDF (CMD/open-attachment.ts):
 | Inline link | caret | opens the address | 1000 ms | link menu |
 | Reference-style link | caret | nothing | 1000 ms | link menu |
 | Autolink | caret | opens the address | 1000 ms | link menu |
-| Wikilink chip | selects the source | opens the target | 100 ms | no menu |
+| Wikilink chip | selects the source | opens the target | 100 ms | link menu |
 | Tag | caret | global search | none | default menu |
 | Citation | selects the source | selects the source | 500 ms | citation menu |
-| Reference chip | selects the source | goes to the definition | 500 ms | no menu |
+| Reference chip | selects the source | goes to the definition | 500 ms | reference menu |
 | Count badge | overlay of uses | as click | none | none of its own |
 | Footnote reference | caret | goes to the body | 100 ms | default menu |
 
@@ -772,7 +772,7 @@ The packaged application settled each point that a text can show. The case of [c
 | # | Point | Result in the application | Case |
 | --- | --- | --- | --- |
 | 1 | `![[x]]` (5.1) | The source shows. No chip, no image. | `wikilinks.embed` |
-| 2 | Right-click on a drawn wikilink chip and on a drawn reference chip (5.7, 8.6) | No menu opens. | `wikilinks.menu-chip`, `references.menu-chip` |
+| 2 | Right-click on a drawn wikilink chip and on a drawn reference chip (5.7, 8.6) | The menu of the source opens on the drawn chip too ([issue 299](https://github.com/dzackgarza/zettlr-pandoc/issues/299)). | `wikilinks.menu-chip`, `references.menu-chip` |
 | 2 | Right-click on `[-@fig:]` (7.7) | It is drawn as an unknown key, so the citation menu opens: `[-@fig:]`, `fig`. | `citations.menu-type` |
 | 2 | Right-click on a citation with a Pandoc error (7.7) | No text gives this state, because Pandoc reads only the citations (source/app/service-providers/references/pandoc-citations.ts:97-133). | None |
 | 3 | "Remove link" on an autolink (4) | The text does not change. | `autolinks.remove` |

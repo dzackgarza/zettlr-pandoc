@@ -424,9 +424,10 @@ export function describeComparison(journey: Journey): void {
     async function leaveCase(page: Page): Promise<void> {
       await writeFile(addressLog, "", "utf8");
       await page.mouse.move(0, 0);
-      if ((await page.locator(MENU).count()) > 0) {
+      // Escape closes one level of a menu, the innermost submenu first.
+      for (let level = (await page.locator(MENU).count()) - 1; level >= 0; level--) {
         await page.keyboard.press("Escape");
-        await page.locator(MENU).first().waitFor({ state: "detached" });
+        await page.locator(MENU).nth(level).waitFor({ state: "detached" });
       }
       if ((await page.locator(REFERENCE_SEARCH).count()) > 0) {
         await page.keyboard.press("Escape");

@@ -1,5 +1,5 @@
 <template>
-  <div id="menubar">
+  <div id="menubar" ref="menubar">
     <span
       v-for="(item, idx) in menu"
       v-bind:key="idx"
@@ -38,6 +38,7 @@ import { onBeforeMount, onBeforeUnmount, ref, shallowRef } from "vue";
 const ipcRenderer = window.ipc;
 
 const menu = ref<SerializedSubmenu[]>([]);
+const menubar = ref<HTMLElement | null>(null);
 /** The menu that the window shows now below its name. */
 const openMenu = shallowRef<{ id: string; close: () => void } | null>(null);
 
@@ -117,6 +118,16 @@ function showSubmenu(items: AnyMenuItem[], attachTo: string): void {
     },
     () => {
       openMenu.value = null;
+    },
+    (step) => {
+      const count = menu.value.length;
+      const index = menu.value.findIndex(({ id }) => id === attachTo);
+      const next = (index + step + count) % count;
+      const name = menubar.value?.children.item(next);
+      const { id } = menu.value[next];
+      if (id !== undefined && name instanceof HTMLElement) {
+        getSubmenu(id, name);
+      }
     },
   );
   openMenu.value = { id: attachTo, close };

@@ -208,7 +208,14 @@ function select(view: EditorView, { from, to }: SourceRange): void {
 }
 
 /** Selects the definition of a label, in this view or in the tab of its document. */
-async function followLabel(view: EditorView, label: string): Promise<void> {
+export function followLabel(view: EditorView, label: string): void {
+  // The keys that the author presses from here on are for the definition.
+  holdKeys(() => selectDefinition(view, label)).catch((error: unknown) => {
+    reportError("Following the reference failed", error);
+  });
+}
+
+async function selectDefinition(view: EditorView, label: string): Promise<void> {
   const { state } = view;
   const documentPath = currentDocumentPath(view);
   const located = await state.facet(languageDocument)()?.referenceDefinition(label);
@@ -285,10 +292,7 @@ export function followReferenceAt(view: EditorView, pos: number, preferredKey?: 
     if (label === undefined) {
       return false;
     }
-    // The keys that the author presses from here on are for the definition.
-    holdKeys(() => followLabel(view, label)).catch((error: unknown) => {
-      reportError("Following the reference failed", error);
-    });
+    followLabel(view, label);
     return true;
   }
 

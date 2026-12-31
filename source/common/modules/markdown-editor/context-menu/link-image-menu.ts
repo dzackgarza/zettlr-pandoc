@@ -24,6 +24,7 @@ import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { shortenUrlVisually } from "@dzack/pandoc-editor/util/shorten-url-visually";
 import { type SyntaxNode } from "@lezer/common";
 import makeValidUri from "source/common/util/make-valid-uri";
+import { wikilinkOpener } from "../plugins/wikilink-resolutions-field";
 import { configField } from "../util/configuration";
 import { findReferenceForLinkLabel, removeMarkdownLink } from "../util/links";
 import openMarkdownLink from "../util/open-markdown-link";
@@ -75,6 +76,46 @@ function getURLForNode(node: SyntaxNode, state: EditorState): string | undefined
   return undefined;
 }
 
+/** What an author can do with a link, below its address. */
+function linkItems(link: { address: string; open: () => void; remove: () => void }): AnyMenuItem[] {
+  const isMail = link.address.startsWith("mailto:");
+  return [
+    { id: "none", label: shortenUrlVisually(link.address, 60), enabled: false, type: "normal" },
+    { type: "separator" },
+    { label: trans("Open link"), type: "normal", action: link.open },
+    {
+      label: isMail ? trans("Copy email address") : trans("Copy link"),
+      type: "normal",
+      action() {
+        navigator.clipboard.writeText(link.address).catch((err) => reportError(err));
+      },
+    },
+    { label: trans("Remove link"), type: "normal", action: link.remove },
+  ];
+}
+
+/** Shows the menu of a wikilink. Without its link, its title or its target stays as text. */
+export function wikilinkMenu(
+  view: EditorView,
+  node: SyntaxNode,
+  coords: { x: number; y: number },
+): void {
+  const textOf = (name: string): string | undefined => {
+    const child = node.getChild(name);
+    return child === null ? undefined : view.state.sliceDoc(child.from, child.to);
+  };
+  const address = textOf("ZknLinkContent") ?? "";
+  const text = textOf("ZknLinkTitle") ?? address;
+  showPopupMenu(
+    coords,
+    linkItems({
+      address,
+      open: () => view.state.facet(wikilinkOpener)?.(address),
+      remove: () => view.dispatch({ changes: { from: node.from, to: node.to, insert: text } }),
+    }),
+  );
+}
+
 /**
  * Shows a context menu appropriate for a link or image using the given node
  *
@@ -95,46 +136,19 @@ export function linkImageMenu(
     return;
   }
 
-  const linkTpl: AnyMenuItem[] = [
-    {
-      id: "none",
-      label: shortenUrlVisually(url, 60),
-      enabled: false,
-      type: "normal",
+  const linkTpl = linkItems({
+    address: url.replace(/^<|>$/g, ""), // Remove markdown characters
+    open: () => openMarkdownLink(url, view),
+    remove() {
+      if (node.type.name === "URL" && node.parent?.type.name === "Link") {
+        // Handles when user clicks on (url) node in the [text](url) type link
+        removeMarkdownLink(node.parent, view);
+      } else {
+        // Handles when user clicks on [text] part of [text](url) type link or <url> part of <url> type link
+        removeMarkdownLink(node, view);
+      }
     },
-    {
-      type: "separator",
-    },
-    {
-      label: trans("Open link"),
-      type: "normal",
-      action() {
-        openMarkdownLink(url, view);
-      },
-    },
-    {
-      // It's either "Copy Link" or "Copy Mail"
-      type: "normal",
-      label: url.indexOf("mailto:") === 0 ? trans("Copy email address") : trans("Copy link"),
-      action() {
-        const sanitizedUrl = url.replace(/^<|>$/g, ""); // Remove markdown characters
-        navigator.clipboard.writeText(sanitizedUrl).catch((err) => reportError(err));
-      },
-    },
-    {
-      type: "normal",
-      label: trans("Remove link"),
-      action() {
-        if (node.type.name === "URL" && node.parent?.type.name === "Link") {
-          // Handles when user clicks on (url) node in the [text](url) type link
-          removeMarkdownLink(node.parent, view);
-        } else {
-          // Handles when user clicks on [text] part of [text](url) type link or <url> part of <url> type link
-          removeMarkdownLink(node, view);
-        }
-      },
-    },
-  ];
+  });
 
   const validAbsoluteURI = makeValidUri(url, basePath);
   const isFileLink =

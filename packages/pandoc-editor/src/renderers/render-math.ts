@@ -83,6 +83,7 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
     elem.addEventListener("mousedown", clickToEdit(view));
     elem.addEventListener("contextmenu", (event) => {
       for (const showMenu of view.state.facet(equationMenus)) {
+        event.preventDefault();
         showMenu(view, this.equation, { x: event.clientX, y: event.clientY }, view.posAtDOM(elem));
       }
     });

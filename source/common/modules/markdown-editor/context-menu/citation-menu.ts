@@ -21,74 +21,96 @@ import { citationsOf } from "@common/util/rendered-citations";
 import { nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { SyntaxNode } from "@lezer/common";
 import { trans } from "source/common/i18n-renderer";
+import { documentReferencesField } from "../plugins/document-references-field";
+import { citedKeys } from "../util/cited-labels";
 import { configField } from "../util/configuration";
+import { followLabel } from "../util/reference-navigation";
 
 const ipcRenderer = window.ipc;
 
 /**
- * Displays a context menu appropriate for citations
+ * Displays the context menu of a citation: the definition of each label that
+ * it cites, and the PDF of each work.
  *
- * @param   {EditorView}                view    The view
- * @param   {{ x: number, y: number }}  coords  Where to display it
- * @param   {string[]}                  keys    The citation keys
- * @param   {string}                    label   An optional label
+ * @param   {EditorView}                view          The view
+ * @param   {{ x: number, y: number }}  coords        Where to display it
+ * @param   {SyntaxNode}                citationNode  The citation
  */
 export function citationMenu(
   view: EditorView,
   coords: { x: number; y: number },
   citationNode: SyntaxNode,
 ): void {
-  const { library, path: filePath } = view.state.field(configField).metadata;
-  const source = view.state.sliceDoc(citationNode.from, citationNode.to);
-  const citation = nodeToCiteItem(citationNode.node, source, citationNode.from);
-  const render = citationsOf(library);
+  const { state } = view;
+  const { from, to } = citationNode;
+  const { library, path: filePath } = state.field(configField).metadata;
+  const source = state.sliceDoc(from, to);
+  const cited = [...new Map(citedKeys(state, citationNode).map((key) => [key.key, key])).values()];
 
-  const keys = [...new Set(citation.items.map(({ id }) => id))];
+  if (cited.every(({ family }) => family !== undefined)) {
+    showPopupMenu(coords, [
+      ...titleItems(source),
+      ...cited.map(({ key }) => definitionItem(view, key, cited.length > 1)),
+      {
+        label: trans("Copy reference"),
+        type: "normal",
+        action() {
+          navigator.clipboard.writeText(source).catch((err) => reportError(err));
+        },
+      },
+      {
+        label: trans("Remove reference"),
+        type: "normal",
+        action: () => view.dispatch({ changes: { from, to } }),
+      },
+    ]);
+    return;
+  }
+
+  const citation = nodeToCiteItem(citationNode.node, source, from);
+  const render = citationsOf(library);
   Promise.all([
     render(citation.items, citation.composite),
-    ...keys.map(async (id) => ({ id, label: (await render([{ id }], true)) ?? id })),
+    ...cited.map(async ({ key, family }) =>
+      family === undefined
+        ? pdfItem(key, (await render([{ id: key }], true)) ?? key, filePath)
+        : definitionItem(view, key, true),
+    ),
   ]).then(
-    ([label, ...items]) => showCitationMenu(coords, label ?? source, items, filePath),
+    ([label, ...items]) => showPopupMenu(coords, [...titleItems(label ?? source), ...items]),
     (error: unknown) => reportError("Could not render citation context menu", error),
   );
 }
 
-/** Shows the menu of a citation: its rendered form, and its items to open. */
-function showCitationMenu(
-  coords: { x: number; y: number },
-  label: string,
-  items: Array<{ id: string; label: string }>,
-  filePath: string,
-): void {
-  const tpl: AnyMenuItem[] = [];
+/** What the citation shows, above what can be done with it. */
+function titleItems(label: string): AnyMenuItem[] {
+  return label.trim() === ""
+    ? []
+    : [{ label, type: "normal", enabled: false, id: label }, { type: "separator" }];
+}
 
-  if (label.trim() !== "") {
-    tpl.push(
-      {
-        label,
-        type: "normal",
-        enabled: false,
-        id: label,
-      },
-      { type: "separator" },
-    );
-  }
+/** Only a label with one definition has a number, and a place to go to. */
+function definitionItem(view: EditorView, key: string, named: boolean): AnyMenuItem {
+  return {
+    label: named ? trans("Go to definition of %s", key) : trans("Go to definition"),
+    type: "normal",
+    enabled: view.state.field(documentReferencesField, false)?.numbers.has(key) ?? false,
+    action: () => followLabel(view, key),
+  };
+}
 
-  for (const { id, label } of items) {
-    tpl.push({
-      label,
-      sublabel: process.platform === "darwin" ? trans("Open PDF for %s", label) : undefined,
-      type: "normal",
-      action() {
-        ipcRenderer
-          .invoke("application", {
-            command: "open-attachment",
-            payload: { citekey: id, filePath },
-          })
-          .catch((err: unknown) => reportError(err));
-      },
-    });
-  }
-
-  showPopupMenu(coords, tpl);
+function pdfItem(citekey: string, label: string, filePath: string): AnyMenuItem {
+  return {
+    label,
+    sublabel: process.platform === "darwin" ? trans("Open PDF for %s", label) : undefined,
+    type: "normal",
+    action() {
+      ipcRenderer
+        .invoke("application", {
+          command: "open-attachment",
+          payload: { citekey, filePath },
+        })
+        .catch((err: unknown) => reportError(err));
+    },
+  };
 }

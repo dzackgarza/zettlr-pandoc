@@ -40,6 +40,9 @@ import {
 const REVIEWED = "# Genus\n\nTwo lattices in one genus are isometric over each localization.\n\n";
 const PROPOSED = REVIEWED.replace("localization", "completion");
 
+const ELEMENTS =
+  "The first line.\n\nThe genus of [[localization]] is in @sec:genus.\n\n## Genus {#sec:genus}\n\nIts end.\n";
+
 /** The items of the Insert and Format menus that the context menu of the editor has. */
 const SHARED_ITEMS = [
   "menu.format_bold",
@@ -303,6 +306,58 @@ describe("The context menu of the editor (#202)", function () {
       afterMenu.slice(0, word) + table + afterMenu.slice(word + "Genus".length),
       "the two tables are one table",
     );
+  });
+
+  it("offers to open, to copy and to remove a link, a wikilink and a reference", async function () {
+    const activePage = requireInitialized(page, "The editor page must be initialized");
+    const rightClick = async (selector: string): Promise<string[]> => {
+      const element = activePage.locator(`.main-editor-wrapper .cm-content:visible ${selector}`);
+      await element.first().click({ button: "right", timeout: 10_000 });
+      return await shownLabels(activePage);
+    };
+    const choose = async (label: string): Promise<void> => {
+      await activePage.locator(".application-menu .menu-item", { hasText: label }).click();
+    };
+    // The caret is in the first line, so each of the elements is drawn.
+    const start = await editorText(activePage);
+    await select(activePage, 0, start.length, 0);
+    await activePage.keyboard.press("Delete");
+    await activePage.keyboard.insertText(ELEMENTS);
+    await select(activePage, 0, 0, 0);
+
+    assert.deepEqual(await rightClick(".wikilink-chip"), [
+      "localization",
+      "",
+      "Open link",
+      "Copy link",
+      "Remove link",
+    ]);
+    // The keys act in the menu, and not in the text.
+    await activePage.keyboard.press("ArrowDown");
+    await activePage.keyboard.press("End");
+    await activePage.keyboard.press("Enter");
+    const unlinked = ELEMENTS.replace("[[localization]]", "localization");
+    assert.equal(await textOnceChanged(activePage, ELEMENTS), unlinked);
+    assert.equal(await activePage.locator(".application-menu").count(), 0);
+
+    assert.deepEqual(await rightClick(".reference-chip"), [
+      "@sec:genus",
+      "",
+      "Go to definition",
+      "Copy reference",
+      "Remove reference",
+    ]);
+    await choose("Copy reference");
+    assert.equal(await clipboardOnceChanged(activePage, ""), "@sec:genus");
+    await rightClick(".reference-chip");
+    await choose("Go to definition");
+    await activePage.waitForFunction(
+      () => document.getSelection()?.anchorNode?.parentElement?.closest(".cm-line") !== null,
+    );
+    assert.equal(await editorText(activePage), unlinked);
+    // The next case starts from the text of this one's start.
+    await activePage.keyboard.press("ControlOrMeta+a");
+    await activePage.keyboard.insertText(start);
   });
 
   it("copies what Edit → Copy copies in a review", async function () {

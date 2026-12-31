@@ -38,7 +38,7 @@ body {
       grid-template-rows: 100%;
       grid-template-areas: "status label after";
 
-      &:not(.separator):not(.disabled):hover {
+      &.marked {
         background-color: rgb(200, 200, 200);
       }
 
@@ -87,7 +87,7 @@ body {
           background-color: #666;
         }
 
-        &:not(.separator):not(.disabled):hover {
+        &.marked {
           background-color: #999;
         }
       }

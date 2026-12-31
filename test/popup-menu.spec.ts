@@ -71,4 +71,82 @@ describe("The popup menu", function () {
       assert.equal(shown().length, name === "another menu" ? 1 : 0);
     });
   }
+
+  /** The key goes to the element that has the focus, as in the app. */
+  const key = (name: string): void => {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }),
+    );
+  };
+  const marked = (): string[] =>
+    [...document.querySelectorAll(".application-menu .marked")].map(
+      ({ textContent }) => textContent ?? "",
+    );
+
+  let field: HTMLElement;
+  let typed: string[];
+  let chosen: string[];
+  const entry = (label: string, enabled = true): AnyMenuItem => ({
+    id: label,
+    label,
+    type: "normal",
+    enabled,
+    action: () => {
+      chosen.push(`${label}, ${shown().length} menus open`);
+    },
+  });
+
+  beforeEach(function () {
+    field = document.createElement("div");
+    document.body.appendChild(field);
+    typed = [];
+    chosen = [];
+    field.addEventListener("keydown", ({ key }) => typed.push(key));
+  });
+  afterEach(function () {
+    field.remove();
+  });
+
+  it("takes the arrow keys and Enter from the text under it", function () {
+    showPopupMenu({ x: 0, y: 0 }, [
+      entry("Cut", false),
+      entry("Copy"),
+      { type: "separator" },
+      entry("Paste"),
+    ]);
+    key("ArrowDown");
+    assert.deepEqual(marked(), ["Copy"]);
+    key("ArrowDown");
+    assert.deepEqual(marked(), ["Paste"]);
+    key("ArrowDown");
+    assert.deepEqual(marked(), ["Copy"]);
+    key("End");
+    key("x");
+    key("Enter");
+    assert.deepEqual(chosen, ["Paste, 0 menus open"]);
+    assert.deepEqual(typed, []);
+
+    key("ArrowDown");
+    assert.deepEqual(typed, ["ArrowDown"]);
+  });
+
+  it("opens a submenu with Right, leaves it with Left, and closes whole on a choice", function () {
+    const items: AnyMenuItem[] = [
+      { id: "transform", label: "Transform", type: "submenu", submenu: [entry("Quotes")] },
+    ];
+    showPopupMenu({ x: 0, y: 0 }, items);
+    key("ArrowDown");
+    key("ArrowRight");
+    assert.equal(shown().length, 2);
+    assert.equal(marked().at(-1), "Quotes");
+    key("ArrowLeft");
+    assert.equal(shown().length, 1);
+    key("Enter");
+    key("Escape");
+    assert.equal(shown().length, 1);
+    key("ArrowRight");
+    key("Enter");
+    assert.deepEqual(chosen, ["Quotes, 0 menus open"]);
+    assert.deepEqual(typed, []);
+  });
 });

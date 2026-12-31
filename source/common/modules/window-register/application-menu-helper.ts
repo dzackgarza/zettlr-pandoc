@@ -70,8 +70,21 @@ export interface Point {
 
 const ipcRenderer = window.ipc;
 
-/** Closes a menu; one function for each menu that the window shows now. */
-const openMenus = new Set<() => void>();
+/** Closes the menu that the window shows now. */
+let closeOpenMenu: () => void = () => {};
+
+/** One menu on the screen: the first one, or the submenu of a row. */
+interface MenuLevel {
+  element: HTMLElement;
+  /** The rows that the author can choose, from top to bottom. */
+  rows: MenuRow[];
+  marked: MenuRow | null;
+}
+
+interface MenuRow {
+  item: InteractiveMenuItem;
+  element: HTMLElement;
+}
 
 /**
  * Recursively removes any actions found in the provided menu item.
@@ -149,20 +162,29 @@ function findItemById(items: AnyMenuItem[], id: string): AnyMenuItem | undefined
   return undefined;
 }
 
-// This function displays a custom styled popup menu at the given coordinates
+/**
+ * Shows a popup menu. An open menu owns the keyboard, as the menus of the
+ * desktop do: no key reaches what lies under it, and the keys are those of the
+ * menu pattern of the ARIA Authoring Practices
+ * (https://www.w3.org/WAI/ARIA/apg/patterns/menubar/#keyboardinteraction).
+ *
+ * @param   {Point|Rect}     position     The place of the menu
+ * @param   {AnyMenuItem[]}  items        The items
+ * @param   {Function}       callback     Gets the ID of a chosen item without an action
+ * @param   {Function}       onClose      Called one time when the menu closed
+ * @param   {Function}       toNeighbour  Shows the menu to the left or to the right in a menu bar
+ *
+ * @return  {Function}                    Closes the menu
+ */
 export default function showPopupMenu(
   position: Point | Rect,
   items: AnyMenuItem[],
   callback?: (clickedID: string) => void,
   onClose?: () => void,
-  isSubmenu = false,
+  toNeighbour?: (step: -1 | 1) => void,
 ): () => void {
   // A window shows one menu, and its submenus.
-  if (!isSubmenu) {
-    for (const closeMenu of openMenus) {
-      closeMenu();
-    }
-  }
+  closeOpenMenu();
 
   let targetRect: Rect = {
     top: 0,
@@ -232,152 +254,222 @@ export default function showPopupMenu(
     };
   } // END darwin specific code
 
-  // We have just received a serialized submenu which we should now display
-  const appMenu = document.createElement("div");
-  appMenu.classList.add("application-menu");
-  appMenu.style.zIndex = "99999"; // Ensure it always stays on top of anything
-
-  // The window listeners and the submenus of the menu live as long as the
-  // menu. Every way the menu closes goes through close(): a listener left
-  // behind would cancel every later Escape, and a dialog closes only on an
-  // Escape that no handler cancelled.
+  // The window listeners live as long as the menu. Every way the menu closes
+  // goes through close(): a listener left behind would take every later key.
   const life = new AbortController();
+  const levels: MenuLevel[] = [];
+  const deepest = (): MenuLevel => levels[levels.length - 1];
   const close = (): void => {
-    if (openMenus.delete(close)) {
-      appMenu.remove();
-      life.abort();
-      onClose?.();
+    if (closeOpenMenu !== close) {
+      return;
+    }
+    closeOpenMenu = () => {};
+    closeBelow(0);
+    life.abort();
+    onClose?.();
+  };
+
+  /** Closes the menus from this depth on; 0 is the first menu. */
+  const closeBelow = (depth: number): void => {
+    for (const level of levels.splice(depth)) {
+      level.element.remove();
     }
   };
-  openMenus.add(close);
 
-  for (const item of items) {
-    const menuItem = renderMenuItem(item);
-
-    if (item.type !== "submenu" && item.type !== "separator" && item.enabled !== false) {
-      // Trigger a click on the "real" menu item in the back
-      menuItem.addEventListener("mousedown", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (item.action !== undefined) {
-          item.action();
-        } else if (item.id !== undefined && callback !== undefined) {
-          callback(item.id);
-        } else {
-          console.warn(
-            `Registered click on menu item "${item.label}", but it had neither an action, nor an ID attached to it.`,
-          );
-        }
-        close();
-      });
-    } else if (item.type === "submenu" && item.enabled !== false) {
-      // Enable displaying the sub menu
-      let closeSubmenu: null | (() => void) = null;
-
-      appMenu.addEventListener("mousemove", (event: MouseEvent) => {
-        const point = { x: event.clientX, y: event.clientY };
-        const rect: DOMRect = menuItem.getBoundingClientRect();
-        const menuRect: DOMRect = appMenu.getBoundingClientRect();
-        if (pointInRect(point, rect) && closeSubmenu === null) {
-          // It's on the menu item, so display the submenu. We need to pass a
-          // rect for eventual moving to the other side of the menu item.
-          const target: Rect = {
-            left: rect.left,
-            top: rect.top,
-            width: rect.width,
-            height: rect.height,
-          };
-
-          const subCB = (clickedID: string): void => {
-            // Call the regular callback to basically "bubble up" the event
-            if (callback !== undefined) {
-              callback(clickedID);
-            }
-            // Furthermore, we need to close the parent menu
-            close();
-          };
-
-          const onSubmenuClose = (): void => {
-            closeSubmenu = null;
-          };
-          closeSubmenu = showPopupMenu(target, item.submenu, subCB, onSubmenuClose, true);
-          life.signal.addEventListener("abort", closeSubmenu, { once: true });
-        } else if (
-          pointInRect(point, menuRect) &&
-          !pointInRect(point, rect) &&
-          closeSubmenu !== null
-        ) {
-          // It's within the menu but not over our item, so hide again
-          closeSubmenu();
-        } // Else: Keep it open
-      });
-
-      appMenu.addEventListener("mousedown", (event: MouseEvent) => {
-        const point = { x: event.clientX, y: event.clientY };
-        const rect: DOMRect = menuItem.getBoundingClientRect();
-
-        if (pointInRect(point, rect)) {
-          // It's on the menu item, so prevent default and stop propagation so
-          // that the menu doesn't close
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      });
+  /** Marks one row, the one that Enter chooses. Another open submenu closes. */
+  const mark = (level: MenuLevel, row: MenuRow | null): void => {
+    if (level.marked === row) {
+      return;
     }
+    closeBelow(levels.indexOf(level) + 1);
+    level.marked?.element.classList.remove("marked");
+    level.marked = row;
+    if (row !== null) {
+      row.element.classList.add("marked");
+      scrollToRow(level.element, row.element);
+    }
+  };
 
-    appMenu.appendChild(menuItem);
-  }
+  /** Runs the item after the menu closed, as a choice in a native menu does. */
+  const choose = (item: CheckboxRadioItem | NormalItem): void => {
+    close();
+    if (item.action !== undefined) {
+      item.action();
+    } else if (item.id !== undefined && callback !== undefined) {
+      callback(item.id);
+    } else {
+      console.warn(
+        `Registered click on menu item "${item.label}", but it had neither an action, nor an ID attached to it.`,
+      );
+    }
+  };
+
+  const showLevel = (levelItems: AnyMenuItem[], target: Rect): MenuLevel => {
+    const element = document.createElement("div");
+    element.classList.add("application-menu");
+    element.setAttribute("role", "menu");
+    element.style.zIndex = "99999"; // Ensure it always stays on top of anything
+    const level: MenuLevel = { element, rows: [], marked: null };
+
+    for (const item of levelItems) {
+      const row = renderMenuItem(item);
+      element.appendChild(row);
+      if (item.type === "separator" || item.enabled === false) {
+        continue;
+      }
+      const menuRow: MenuRow = { item, element: row };
+      level.rows.push(menuRow);
+      row.addEventListener("mousemove", () => {
+        mark(level, menuRow);
+        if (item.type === "submenu") {
+          openSubmenu(level, item, row);
+        }
+      });
+      if (item.type !== "submenu") {
+        row.addEventListener("mousedown", () => choose(item));
+      }
+    }
+    // A press beside the menu closes it; one inside does not get that far, and
+    // it leaves the focus where it is.
+    element.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+
+    document.body.appendChild(element);
+    // Only an element of the page has a size to position it by.
+    positionMenu(element, target);
+    levels.push(level);
+    return level;
+  };
+
+  const openSubmenu = (level: MenuLevel, item: SubmenuItem, row: HTMLElement): MenuLevel => {
+    const depth = levels.indexOf(level) + 1;
+    // The submenu goes to the other side of the row where it finds no room.
+    return levels.at(depth) ?? showLevel(item.submenu, row.getBoundingClientRect());
+  };
+
+  /** Marks the next row from the marked one that fits, around the end. */
+  const markNext = (step: -1 | 1, fits: (row: MenuRow) => boolean = () => true): void => {
+    const level = deepest();
+    const { rows, marked } = level;
+    const start = marked === null ? (step === 1 ? -1 : rows.length) : rows.indexOf(marked);
+    for (let i = 1; i <= rows.length; i++) {
+      const row = rows[(start + step * i + 2 * rows.length) % rows.length];
+      if (fits(row)) {
+        mark(level, row);
+        return;
+      }
+    }
+  };
+
+  /** Enters the submenu of the marked row; false when that row has none. */
+  const enterSubmenu = (): boolean => {
+    const level = deepest();
+    if (level.marked?.item.type !== "submenu") {
+      return false;
+    }
+    const submenu = openSubmenu(level, level.marked.item, level.marked.element);
+    mark(submenu, submenu.rows.at(0) ?? null);
+    return true;
+  };
+
+  const onKey = (event: KeyboardEvent): void => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const level = deepest();
+    switch (event.key) {
+      case "ArrowDown":
+        markNext(1);
+        break;
+      case "ArrowUp":
+        markNext(-1);
+        break;
+      case "Home":
+        mark(level, level.rows.at(0) ?? null);
+        break;
+      case "End":
+        mark(level, level.rows.at(-1) ?? null);
+        break;
+      case "ArrowRight":
+        if (!enterSubmenu()) {
+          toNeighbour?.(1);
+        }
+        break;
+      case "ArrowLeft":
+        if (levels.length > 1) {
+          closeBelow(levels.length - 1);
+        } else {
+          toNeighbour?.(-1);
+        }
+        break;
+      case "Enter":
+      case " ":
+        if (!enterSubmenu() && level.marked !== null && level.marked.item.type !== "submenu") {
+          choose(level.marked.item);
+        }
+        break;
+      case "Escape":
+        if (levels.length > 1) {
+          closeBelow(levels.length - 1);
+        } else {
+          close();
+        }
+        break;
+      case "Tab":
+        close();
+        break;
+      default:
+        if (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+          const typed = event.key.toLocaleLowerCase();
+          markNext(1, ({ item }) => item.label.toLocaleLowerCase().startsWith(typed));
+        }
+    }
+  };
 
   if (window.config.get("debug") === true) {
     // In debug mode, add an "inspect element" menu item to each and every
     // context menu that is being opened.
-    const menuItem = renderMenuItem({
-      id: "inspect-element",
-      label: "Inspect Element",
-      type: "normal",
-    });
-
-    menuItem.addEventListener("mousedown", (event) => {
-      ipcRenderer.send("window-controls", {
-        command: "inspect-element",
-        payload: {
-          // If we only have a point, width and height will be 0,
-          // and 0/2 = 0 ¯\_(ツ)_/¯
-          x: targetRect.left + targetRect.width / 2,
-          y: targetRect.top + targetRect.height / 2,
+    items = [
+      ...items,
+      { type: "separator" },
+      {
+        label: "Inspect Element",
+        type: "normal",
+        action() {
+          ipcRenderer.send("window-controls", {
+            command: "inspect-element",
+            payload: {
+              // If we only have a point, width and height will be 0,
+              // and 0/2 = 0 ¯\_(ツ)_/¯
+              x: targetRect.left + targetRect.width / 2,
+              y: targetRect.top + targetRect.height / 2,
+            },
+          });
         },
-      });
-    });
-
-    appMenu.appendChild(renderMenuItem({ type: "separator" }));
-    appMenu.appendChild(menuItem);
+      },
+    ];
   }
 
-  // Now, append it to the DOM tree to display it
-  document.body.appendChild(appMenu);
-
-  // After it's added we can correctly position it
-  positionMenu(appMenu, targetRect);
-
-  // Finally, add an event listener to determine if the user clicked somewhere
-  // on the window, because this indicates that the menu should be closed.
-  // Clicks on any menu item will be handled before the event bubbles up to the
-  // window so we don't need additional checks.
+  closeOpenMenu = close;
+  showLevel(items, targetRect);
+  // The first listener of a key, before the document and the shortcuts of the window.
+  window.addEventListener("keydown", onKey, { capture: true, signal: life.signal });
+  // A press beside the menu, or another window that takes the keyboard, closes it.
   window.addEventListener("mousedown", close, { signal: life.signal });
-  // Escape closes the menu the way a click outside does.
-  window.addEventListener(
-    "keydown",
-    (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        close();
-      }
-    },
-    { signal: life.signal },
-  );
+  window.addEventListener("blur", close, { signal: life.signal });
 
   // The caller closes the menu programmatically with this function
   return close;
+}
+
+/** Scrolls a menu that is higher than the window until the row is in it. */
+function scrollToRow(menu: HTMLElement, row: HTMLElement): void {
+  if (row.offsetTop < menu.scrollTop) {
+    menu.scrollTop = row.offsetTop;
+  } else if (row.offsetTop + row.offsetHeight > menu.scrollTop + menu.clientHeight) {
+    menu.scrollTop = row.offsetTop + row.offsetHeight - menu.clientHeight;
+  }
 }
 
 /**
@@ -397,6 +489,10 @@ function renderMenuItem(item: AnyMenuItem, elementClass?: string): HTMLElement {
   }
 
   menuItem.classList.add(item.type);
+  menuItem.setAttribute("role", item.type === "separator" ? "separator" : "menuitem");
+  if (item.type === "submenu") {
+    menuItem.setAttribute("aria-haspopup", "menu");
+  }
   if ("id" in item) {
     menuItem.dataset.id = item.id;
   }
@@ -473,23 +569,6 @@ function renderMenuItem(item: AnyMenuItem, elementClass?: string): HTMLElement {
   }
 
   return menuItem;
-}
-
-/**
- * Determines if a point is within the given rect
- *
- * @param   {Point}    point  The point
- * @param   {Rect}     rect   The rect
- *
- * @return  {boolean}         True, if the point is within the rect
- */
-function pointInRect(point: Point, rect: Rect): boolean {
-  return (
-    point.x > rect.left &&
-    point.x < rect.left + rect.width &&
-    point.y > rect.top &&
-    point.y < rect.top + rect.height
-  );
 }
 
 /**

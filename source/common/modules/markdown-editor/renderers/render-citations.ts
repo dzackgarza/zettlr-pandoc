@@ -20,7 +20,6 @@ import {
   currentCitationDataRevision,
   requestRenderedCitation,
 } from "@common/util/rendered-citations";
-import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
@@ -36,7 +35,6 @@ import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
 import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { type SyntaxNodeRef } from "@lezer/common";
-import { citationMenu } from "../context-menu/citation-menu";
 import { documentReferencesField, sameReading } from "../plugins/document-references-field";
 import type { EditorDocument } from "../plugins/editor-document";
 import { configField } from "../util/configuration";
@@ -208,13 +206,6 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
       this.ask(view);
     }
     elem.addEventListener("mousedown", clickToEdit(view));
-
-    elem.addEventListener("contextmenu", (event) => {
-      const coords = { x: event.clientX, y: event.clientY };
-      let node = syntaxTree(view.state).resolveInner(view.posAtDOM(elem), 1);
-      while (node.type.name !== NODES.CITATION && node.parent !== null) node = node.parent;
-      if (node.type.name === NODES.CITATION) citationMenu(view, coords, node);
-    });
 
     return elem;
   }

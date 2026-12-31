@@ -254,7 +254,7 @@ Source: M/context-menu/link-image-menu.ts. Order for an `Image` node (181-184):
 - No size text, no "open externally" button, no native tooltip.
 - Source shows: touch rule (0.2).
 - Click, Shift-click: click-to-edit, on the whole figure (:266). Mod-click: as click.
-- Right-click: no menu of the app. There is no handler and the editor ignores the event (:245-283; default `ignoreEvent`). The platform shows none.
+- Right-click: the image menu, section 1.8 ([issue 299](https://github.com/dzackgarza/zettlr-pandoc/issues/299)).
 - Render: `\input{file}` with percent escapes decoded, language from the extension, document path from the editor (:267-273).
 - Loading: no text (an image with only its alt text) (:254-281).
 - Success: `img` gets an SVG data URL (:276).
@@ -325,7 +325,7 @@ Fence in a blockquote or an indented list item:
 | Click on a button or in the error box | not a source click (:368) |
 | Hover on a rendered figure | native tooltip "Click to edit TikZ source" (:83, :228) |
 | Hover on an error | no tooltip (:91); mouse movement does not reach the editor (:221-225) |
-| Right-click | no menu of the app: no handler, and `ignoreEvent` is true (:385-387). The platform shows none |
+| Right-click | the default menu of the text that the figure stands for ([issue 299](https://github.com/dzackgarza/zettlr-pandoc/issues/299)) |
 
 ### 2.5 Action buttons, in order
 
@@ -447,7 +447,7 @@ Renderer: M/renderers/render-mermaid.ts.
 - **Source shows:** touch rule (0.2).
 - **Click, Shift-click:** click-to-edit (:85). **Mod-click:** as click.
 - **Hover:** no tooltip.
-- **Right-click:** no menu of the app. The widget keeps mouse events (:106-111). The platform shows none. On visible source: default menu with "Create reference label…" (0.7, 0.8).
+- **Right-click:** the default menu of the text that the figure stands for ([issue 299](https://github.com/dzackgarza/zettlr-pandoc/issues/299)). On visible source: default menu with "Create reference label…" (0.7, 0.8).
 - **Edits in place:** none.
 - **Loading:** "Rendering mermaid graph …" (:77, :95).
 - **Failure:** "Could not render Graph:", an empty line, and the message of the error; class `error`; log entry (:48-52). If the failure is not an `Error` object: "Could not render Graph." (:54), no log entry.
@@ -478,7 +478,7 @@ Renderer: M/renderers/render-iframes.ts.
 - **Click, Shift-click, Mod-click on the placeholder or its border:** no handler and the editor ignores mouse events (:117-123). The source does not open by a click. It opens when the selection reaches the block by other means, for example the keyboard.
 - **Click in the frame:** goes to the framed page.
 - **Hover:** no tooltip.
-- **Right-click:** no menu of the app (:117-123). The platform shows none.
+- **Right-click:** the default menu of the text that the frame stands for ([issue 299](https://github.com/dzackgarza/zettlr-pandoc/issues/299)).
 - **Edits in place:** none in the document.
 - **Loading:** no text. **Failure of the framed page:** no text of the app. The frame is empty.
 - **Address that is not absolute or not valid:** `new URL` throws when the widget is drawn (:103). Nothing in the renderer catches it. The document does not open, and a toast says `Could not load "<file>": Failed to construct 'URL': Invalid URL`.
@@ -695,7 +695,8 @@ The packaged application settled each point. The case of [cases.json](../../../p
 | # | Point | Result in the application | Case |
 | --- | --- | --- | --- |
 | 1 | Undo grouping of the in-place writes (0.9) | Each write is one undo step of its own. Text typed at another place before it stays. | `images.caption-undo`, `front-matter.undo-outside` |
-| 2 | Right-click on a `.tikz` image, a TikZ figure, a Mermaid chart, an iframe placeholder and the YAML card (1.12, 2.4, 3, 4, 8.4) | No menu opens. | `images.tikz-file-menu`, `tikz.menu`, `mermaid.menu`, `frames.menu`, `front-matter.menu` |
+| 2 | Right-click on a `.tikz` image, a TikZ figure, a Mermaid chart and an iframe placeholder (1.12, 2.4, 3, 4) | The menu of the text that the drawn element stands for opens ([issue 299](https://github.com/dzackgarza/zettlr-pandoc/issues/299)). | `images.tikz-file-menu`, `tikz.menu`, `mermaid.menu`, `frames.menu` |
+| 2 | Right-click on the YAML card (8.4) | No menu opens. | `front-matter.menu` |
 | 3 | Image with an empty address (1.5) | It shows as an image that does not load. The caption is "Image not found: " with no address after it. | `images.empty-address` |
 | 4 | Second caption edit in a reused image widget (1.9) | It is not written. The caption shows the new text and the source keeps the first edit. | `images.caption-twice` |
 | 5 | TikZ and Mermaid fences in a blockquote (2.1, 3) | Only the first content line is drawn. A `tikzcd` body fails, also when its first line is complete. A chart with only its type on that line shows as an empty drawing. | `tikz.quoted`, `mermaid.quoted` |

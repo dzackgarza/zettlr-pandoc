@@ -6336,7 +6336,11 @@
       }
     ],
     "expect": {
-      "menu": []
+      "menu": [
+        "Copy image to clipboard",
+        "Open image",
+        "Open in File Browser"
+      ]
     }
   },
   {
@@ -6643,7 +6647,23 @@
       }
     ],
     "expect": {
-      "menu": []
+      "menu": [
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
     }
   },
   {
@@ -7082,7 +7102,24 @@
       }
     ],
     "expect": {
-      "menu": []
+      "menu": [
+        "Create reference label…",
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
     }
   },
   {
@@ -7297,7 +7334,23 @@
       }
     ],
     "expect": {
-      "menu": []
+      "menu": [
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
     }
   },
   {
@@ -9642,7 +9695,12 @@
       }
     ],
     "expect": {
-      "menu": []
+      "menu": [
+        "linked",
+        "Open link",
+        "Copy link",
+        "Remove link"
+      ]
     }
   },
   {
@@ -9664,21 +9722,10 @@
     ],
     "expect": {
       "menu": [
-        "Bold",
-        "Italic",
-        "Link",
-        "Bullet list",
-        "Numbered list",
-        "Task list",
-        "Block quote",
-        "Table",
-        "Cut",
-        "Copy",
-        "Copy as HTML",
-        "Paste",
-        "Paste without style",
-        "Select all",
-        "Transform"
+        "nowhere",
+        "Open link",
+        "Copy link",
+        "Remove link"
       ]
     }
   },
@@ -10312,7 +10359,12 @@
       }
     ],
     "expect": {
-      "menu": []
+      "menu": [
+        "@thm:finite",
+        "Go to definition",
+        "Copy reference",
+        "Remove reference"
+      ]
     }
   },
   {
@@ -10340,7 +10392,9 @@
     "expect": {
       "menu": [
         "@thm:finite",
-        "thm:finite"
+        "Go to definition",
+        "Copy reference",
+        "Remove reference"
       ]
     }
   },
