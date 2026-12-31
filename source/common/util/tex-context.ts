@@ -1,7 +1,6 @@
 import type { TexstudioCommandIndex } from "@dts/common/tex-vocabulary";
 import { texCommandDeclarationEntries } from "@dzack/tikz-render/tex-command-declarations";
-import type { Tree } from "@lezer/common";
-import { firstMetadataBlock, type MetadataBlockRange } from "./document-frontmatter";
+import type { MetadataBlockRange } from "./document-frontmatter";
 
 export type TexDocumentKind = "markdown" | "latex" | "yaml";
 
@@ -13,13 +12,6 @@ export type TexDocumentKind = "markdown" | "latex" | "yaml";
 export type TexDocument =
   | { kind: "markdown"; source: string; metadata: MetadataBlockRange | null }
   | { kind: "latex" | "yaml"; source: string };
-
-/** The TeX document of a text of `kind` and its syntax tree. */
-export function texDocument(source: string, kind: TexDocumentKind, tree: Tree): TexDocument {
-  return kind === "markdown"
-    ? { kind, source, metadata: firstMetadataBlock(tree) }
-    : { kind, source };
-}
 
 /**
  * The TeX of a document as the completion reads it: the index entries that
@@ -150,16 +142,6 @@ export function texCommandSurface(document: TexDocument): string {
     case "latex":
       return stripTexComments(document.source);
   }
-}
-
-export function texCommandMayStartAt(source: string, from: number): boolean {
-  if (from === 0) {
-    return true;
-  }
-  // Avoid treating path fragments and identifier escapes as raw TeX. A TeX
-  // control sequence in Markdown starts at a token boundary, not after a path
-  // separator, drive-colon, identifier character, or another backslash.
-  return !/[A-Za-z0-9_:/\\]/u.test(source[from - 1]);
 }
 
 /** Removes unescaped TeX comments without changing line boundaries. */

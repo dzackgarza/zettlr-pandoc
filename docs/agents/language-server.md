@@ -39,17 +39,27 @@
   ([§8](wikilinks.md)).
 - **A completion is `textDocument/completion`.** The client asks only at a
   place that the source of that completion knows (`wikilinkStart` for a link,
-  `tagStart` for a tag, `referenceStart` for a label;
+  `tagStart` for a tag, `citationStart` for a work or a label,
+  `texCommandStart` for a TeX command;
   `source/common/language-server/completion-start.ts`),
   and one time for that place: the answer holds every entry, and CodeMirror
   filters it as the author types (`validFor`). An extension reaches the
   document through the facet `languageDocument`. The answer has the default
   range and format of the list (`itemDefaults`), which
-  `language-client/completions.ts` reads; no other client reads it. The item
-  of a label holds in `data` what an insertion does to the Project of the
-  document. The excerpt of its definition comes with `completionItem/resolve`,
-  when the author selects the item. The works of the library after the same
-  `@` are a source of their own (`autocomplete/citations.ts`).
+  `language-client/completions.ts` reads; no other client reads it.
+  - After an `@` the answer holds the labels of the workspace and the works of
+    the bibliographies of the document (`citation-completion.ts`, from
+    `DocumentBibliographies`), because only the author knows which of the two
+    comes. The client makes the entries (`autocomplete/citing.ts`). The item of
+    a label holds in `data` what an insertion does to the Project of the
+    document. The excerpt of its definition comes with
+    `completionItem/resolve`, when the author selects the item.
+  - After a `\` in math or raw TeX the answer holds the commands that the lint
+    accepts in the document (`tex-completion.ts`): Flowmark's index for the
+    packages that the document loads, and the macros that it defines.
+- **The dialog that makes a label asks for the references first**
+  (`MarkdownEditor.createReferenceLabel`): the definitions of the present text
+  tell whether the target got a label while the dialog was open.
 - **The references have one owner**, `WorkspaceReferences`
   (`source/workspace-service/references`): the documents that define each
   label and those that refer to it. The text of an open document counts before

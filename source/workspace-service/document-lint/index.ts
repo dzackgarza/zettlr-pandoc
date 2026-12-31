@@ -242,7 +242,6 @@ export class DocumentLint implements ServiceProvider {
         await this.identified;
         return this.queueStopped();
       },
-      "tex-command-vocabulary": async () => await this.texCommandVocabulary(),
     });
   }
 
@@ -1100,10 +1099,10 @@ export class DocumentLint implements ServiceProvider {
   }
 
   /**
-   * The TeX vocabulary of the lint context, from which the editor completes
-   * the commands that `tex/unknown-command` accepts.
+   * The TeX vocabulary of the lint context, from which the language server
+   * completes the commands that `tex/unknown-command` accepts.
    */
-  private async texCommandVocabulary(): Promise<TexCommandVocabulary> {
+  async texCommandVocabulary(): Promise<TexCommandVocabulary> {
     return await readTexCommandVocabulary(this.deps.flowmark, this.sharedContext());
   }
 

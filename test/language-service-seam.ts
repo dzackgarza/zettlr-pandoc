@@ -20,6 +20,7 @@ import type { LanguageClient } from "@common/modules/language-client/language-cl
 import { createPortConnection } from "@common/workspace-connection/port-connection";
 import { type PortEnd, pagePortEnd } from "@common/workspace-connection/port-end";
 import type { DirDescriptor, FSALEventPayload, MDFileDescriptor } from "@dts/common/fsal";
+import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import path from "path";
 import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
 import { FlowmarkServer } from "source/workspace-service/flowmark";
@@ -180,7 +181,7 @@ export class IndexedFiles {
 }
 
 /** For a test that asks for no lint. */
-const NO_LINT: LanguageServerSources["lint"] = {
+const NO_LINT: Omit<LanguageServerSources["lint"], "texCommandVocabulary"> = {
   diagnostics: async () => {
     throw new Error("This service has no lint");
   },
@@ -190,6 +191,15 @@ const NO_LINT: LanguageServerSources["lint"] = {
   problemsOf: () => undefined,
   workspaceDocuments: async () => [],
 };
+
+/** What the server asks owners that a test does not start. */
+interface OtherOwners {
+  /** The words that no dictionary has. */
+  unknownWords?: readonly string[];
+  texVocabulary?: () => Promise<TexCommandVocabulary>;
+  /** The works of the bibliography of each document. */
+  works?: CSLItem[];
+}
 
 /** One process of the workspace service, as far as its language server goes. */
 export class LanguageService {
@@ -201,12 +211,17 @@ export class LanguageService {
   readonly ends: PortEnd[] = [];
   private readonly server: LanguageServer;
 
-  /** @param  {string[]}  unknownWords  The words that no dictionary has */
   constructor(
     indexed: IndexedFiles,
     config: ServiceConfig,
     userData: string,
-    unknownWords: readonly string[] = [],
+    {
+      unknownWords = [],
+      texVocabulary = async () => {
+        throw new Error("This service has no Flowmark.");
+      },
+      works = [],
+    }: OtherOwners = {},
   ) {
     const registry = new ServiceRegistry();
     this.references = new WorkspaceReferences(indexed, this.texts, config);
@@ -221,7 +236,6 @@ export class LanguageService {
       config,
       links: new WorkspaceLinks(indexed, this.texts, config, registry),
       flowmark: this.flowmark,
-      lint: NO_LINT,
       tags: new WorkspaceTags(
         { storeWriteFailed: unexpectedStoreWriteFailure },
         indexed,
@@ -231,7 +245,9 @@ export class LanguageService {
       references: this.references,
       rename: new ReferenceRename(indexed, this.texts, this.references, config, registry),
       citations: new CitationReadings(createProcessQueue()),
+      bibliographies: { worksOf: async () => works },
       dictionaries: { check: (word) => !unknownWords.includes(word) },
+      lint: { ...NO_LINT, texCommandVocabulary: texVocabulary },
     });
   }
 

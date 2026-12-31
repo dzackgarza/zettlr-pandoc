@@ -13,7 +13,7 @@ import { FlowmarkServer } from "source/workspace-service/flowmark";
 export interface TexVocabularyHome {
   home: string;
   context: DocumentLintSharedContext;
-  /** The answer of the `tex-command-vocabulary` command for this home. */
+  /** What `DocumentLint.texCommandVocabulary` gives for this home. */
   vocabulary: TexCommandVocabulary;
 }
 

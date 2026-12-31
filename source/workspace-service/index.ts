@@ -119,19 +119,6 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     env: process.env,
     userDataDirectory: userData,
   });
-  const languageServer = new LanguageServer({
-    main,
-    texts,
-    config,
-    links,
-    tags,
-    references,
-    rename: new ReferenceRename(index, texts, references, config, registry),
-    citations: new CitationReadings(processes),
-    dictionaries,
-    flowmark,
-    lint,
-  });
   // The lint hears of each document from the index, before the index starts, and
   // after the owners of the links and references.
   index.onEvents((events) => {
@@ -145,6 +132,28 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     home,
     ...BUNDLED_CITATION_RESOURCES,
   });
+  const bibliographies = new DocumentBibliographies(
+    main,
+    config,
+    registry,
+    index,
+    texts,
+    citations,
+  );
+  const languageServer = new LanguageServer({
+    main,
+    texts,
+    config,
+    links,
+    tags,
+    references,
+    rename: new ReferenceRename(index, texts, references, config, registry),
+    citations: new CitationReadings(processes),
+    bibliographies,
+    dictionaries,
+    flowmark,
+    lint,
+  });
   const providers: ServiceProvider[] = [
     // Before the owner of the figures at the shutdown: a run that an author
     // waits for can wait for a figure.
@@ -154,7 +163,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     new WorkspaceSearch(main, config, registry, index),
     new Statistics(main, registry, userData),
     citations,
-    new DocumentBibliographies(main, config, registry, index, texts, citations),
+    bibliographies,
     dictionaries,
     figures,
     flowmark,

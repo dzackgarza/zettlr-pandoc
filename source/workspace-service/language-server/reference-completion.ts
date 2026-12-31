@@ -15,7 +15,7 @@
  * END HEADER
  */
 
-import { referenceStart } from "@common/language-server/completion-start";
+import { citationStart, wikilinkStart } from "@common/language-server/completion-start";
 import { offsetAt, positionAt } from "@common/language-server/positions";
 import type { ReferenceCompletionData } from "@common/language-server/reference-completion";
 import type { CompletionInsertionAffordance } from "@dzack/pandoc-editor/references/project-reference-status";
@@ -38,8 +38,9 @@ export function referenceCompletion(
 ): CompletionList | null {
   const offset = offsetAt(text, position);
   const line = text.lineAt(offset);
-  const start = referenceStart(line.text.slice(0, offset - line.from));
-  if (start === null) {
+  const lineBefore = line.text.slice(0, offset - line.from);
+  const start = citationStart(lineBefore);
+  if (start === null || wikilinkStart(lineBefore) !== null) {
     return null;
   }
   const itemsOf = (documentPath: string): CompletionItem[] => {

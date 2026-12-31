@@ -1,7 +1,6 @@
 import type { FixAllPlan } from "@dts/common/fix-all";
 import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
 import type { ApplyProblemFixRequest } from "@dts/common/problems";
-import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import type { DocumentLintDiagnostic } from "source/app/util/document-lint";
 
 /** The lint of one text of a document. */
@@ -85,10 +84,5 @@ export type DocumentLintIPCContract = {
   "queue-stopped": {
     request: { payload?: undefined };
     response: string | null;
-  };
-  /** The TeX commands that the lint knows, for the completion of the editor. */
-  "tex-command-vocabulary": {
-    request: { payload?: undefined };
-    response: TexCommandVocabulary;
   };
 };

@@ -15,7 +15,7 @@
  */
 
 import "./provision-renderer-window-seams";
-import { CompletionContext } from "@codemirror/autocomplete";
+import { type Completion, CompletionContext } from "@codemirror/autocomplete";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -35,9 +35,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { autocompleteSourceFor } from "source/common/modules/markdown-editor/autocomplete";
+import { citing } from "source/common/modules/markdown-editor/autocomplete/citing";
 import { files } from "source/common/modules/markdown-editor/autocomplete/files";
 import { tags } from "source/common/modules/markdown-editor/autocomplete/tags";
 import { languageDocument } from "source/common/modules/markdown-editor/plugins/language-document";
+import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { countAll } from "source/common/util/counter";
 import { ServiceConfig } from "source/workspace-service/service-config";
 import type { DocumentSymbol } from "vscode-languageserver-protocol";
@@ -47,6 +49,24 @@ import {
   openTestDocument,
   type TestDocument,
 } from "./language-service-seam";
+
+const WORKS: CSLItem[] = [
+  { id: "ito2019", type: "book", "container-title": "Compositio" },
+  {
+    id: "lin2001",
+    type: "book",
+    author: [{ family: "Lin" }, { literal: "NSF" }],
+    title: "Lattices",
+    issued: { "date-parts": [[2001, 3]] },
+  },
+  {
+    id: "soto2020",
+    type: "book",
+    editor: [{ family: "Soto" }],
+    title: "Moduli",
+    issued: { literal: "in press" },
+  },
+];
 
 const LONG_TEXT = "A line of the text.\n".repeat(100);
 
@@ -94,7 +114,10 @@ describe("The language server", function () {
     config = new ServiceConfig(getConfigTemplate("en-US"));
     configure("link|title");
     indexed = new IndexedFiles();
-    service = new LanguageService(indexed, config, directory, ["wrod", "don’tt", "héllo"]);
+    service = new LanguageService(indexed, config, directory, {
+      unknownWords: ["wrod", "don’tt", "héllo"],
+      works: WORKS,
+    });
   });
 
   afterEach(function () {
@@ -448,7 +471,7 @@ describe("The language server", function () {
     const view = new EditorView({
       doc: document.state.doc,
       selection: { anchor: cursor },
-      extensions: languageDocument.of(() => document.languageDocument ?? null),
+      extensions: [configField, languageDocument.of(() => document.languageDocument ?? null)],
     });
     try {
       const context = new CompletionContext(view.state, cursor, false);
@@ -501,6 +524,32 @@ describe("The language server", function () {
     assert.equal(await complete(client, "a#¦", "lattice", tags), null);
     indexed.write(path.join(directory, "a.md"));
     assert.equal(await complete(client, "#¦", "lattice", tags), null);
+  });
+
+  it("completes a citation with a work of the bibliography, the most cited first", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    assert.equal(await complete(client, "See [@so¦]", "soto2020", citing), "See [@soto2020¦¦]");
+    assert.equal(await complete(client, "@so¦", "soto2020", citing), "[@soto2020¦¦]");
+    assert.equal(await complete(client, "me@so¦", "soto2020", citing), null);
+    // The target of a wikilink can name a work, and no work is a target of its own.
+    assert.equal(await complete(client, "[[@¦", "soto2020", citing), "[[@soto2020¦¦");
+    assert.equal(await complete(client, "[[@¦", "soto2020", files), null);
+
+    const written = "[@ito2019] [@soto2020; @soto2020, p. 3] @";
+    const works = await open(client, "a.md", written).languageDocument?.completions(written.length);
+    assert.deepEqual(
+      works?.map(({ label, info }) => [label, info]),
+      [
+        ["ito2019", "Compositio - Compositio"],
+        ["lin2001", "Lin, NSF (2001) - Lattices"],
+        ["soto2020", "Soto (in press) - Moduli"],
+      ],
+    );
+    const place = ({ label, sortText }: Completion): string => sortText ?? label;
+    assert.deepEqual(
+      works?.sort((a, b) => place(a).localeCompare(place(b))).map(({ label }) => label),
+      ["soto2020", "ito2019", "lin2001"],
+    );
   });
 
   it("counts the words and characters of the text", async function () {
@@ -558,7 +607,8 @@ describe("The language server", function () {
     const unsaved = open(client, "b.md", theorem);
     const citing = open(client, "a.md", "By @th and a@b");
     indexed.writeProject(directory, ["a.md"]);
-    const [option, ...others] = (await citing.languageDocument?.completions(6)) ?? [];
+    const offered = (await citing.languageDocument?.completions(6)) ?? [];
+    const [option, ...others] = offered.filter(({ item }) => item.data !== undefined);
     assert.deepEqual(others, []);
     assert.equal(option.label, "thm:main");
     assert.equal(option.detail, "Theorem — Torelli");
@@ -599,7 +649,9 @@ describe("The language server", function () {
     });
     service.ends[0].close();
     await assert.rejects(pending, LanguageServerEnded);
-    service = new LanguageService(indexed, config, directory, ["wrod", "don’tt", "héllo"]);
+    service = new LanguageService(indexed, config, directory, {
+      unknownWords: ["wrod", "don’tt", "héllo"],
+    });
     document.dispatch({ changes: { from: 3, insert: "gain" } });
     const answer = headingsOf(document);
     next.resolve(connect());

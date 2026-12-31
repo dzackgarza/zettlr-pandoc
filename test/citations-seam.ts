@@ -85,6 +85,7 @@ const FOLDERS_ON_DISK: FoldersAndBooks = {
 /** The engine, not booted, and a client that is connected to it. */
 export class CitationsUnderTest {
   readonly citations: Citations;
+  readonly bibliographies: DocumentBibliographies;
   readonly service: WorkspaceServiceClient;
   private readonly closePort: () => void;
 
@@ -105,7 +106,7 @@ export class CitationsUnderTest {
       loaderThread: DATABASE_LOADER_THREAD,
       ...environment,
     });
-    new DocumentBibliographies(
+    this.bibliographies = new DocumentBibliographies(
       new LogProvider(),
       new ServiceConfig(getConfigTemplate("en-US")),
       registry,

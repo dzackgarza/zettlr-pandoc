@@ -26,7 +26,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { defaultDark, defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
-import { autocomplete, citekeyUpdate } from "source/common/modules/markdown-editor/autocomplete";
+import { autocomplete } from "source/common/modules/markdown-editor/autocomplete";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import "@dzack/pandoc-editor/editor.css";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
@@ -51,14 +51,26 @@ declare global {
   }
 }
 
-/** The bibliography database, as MainEditor.vue would push it. */
-const CITATION_DB = [
+/** The works of the bibliography. */
+const WORKS: CSLItem[] = [
   {
-    citekey: "Ols04",
-    displayText: "Olsson — Semistable degenerations and period spaces for polarized K3 surfaces",
+    id: "Ols04",
+    type: "article-journal",
+    author: [{ family: "Olsson" }],
+    title: "Semistable degenerations and period spaces for polarized K3 surfaces",
   },
-  { citekey: "Kod63", displayText: "Kodaira — On compact analytic surfaces II" },
-  { citekey: "BHPV04", displayText: "Barth, Hulek, Peters, Van de Ven — Compact complex surfaces" },
+  {
+    id: "Kod63",
+    type: "article-journal",
+    author: [{ family: "Kodaira" }],
+    title: "On compact analytic surfaces II",
+  },
+  {
+    id: "BHPV04",
+    type: "book",
+    author: [{ family: "Barth" }, { family: "Hulek" }, { family: "Peters" }],
+    title: "Compact complex surfaces",
+  },
 ];
 
 /** ProjectA definitions: same-file/in-active-Project label entries. */
@@ -118,6 +130,7 @@ const workspace = new AnsweredReferences(
     extractReferences("ProjectB/Other_Paper.md", otherPaper),
   ],
   PROJECT_ROOTS,
+  WORKS,
 );
 
 let view: EditorView;
@@ -177,7 +190,6 @@ async function mount(): Promise<void> {
   }
 
   view = new EditorView({ state, parent: host });
-  view.dispatch({ effects: citekeyUpdate.of(CITATION_DB) });
 
   await document.fonts.ready;
   view.focus();

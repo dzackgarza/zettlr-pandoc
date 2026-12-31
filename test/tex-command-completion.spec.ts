@@ -1,40 +1,79 @@
+import "./provision-renderer-window-seams";
 import { strict as assert } from "node:assert";
 import { CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
+import { LanguageClient } from "@common/modules/language-client/language-client";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { getConfigTemplate } from "@providers/config/get-config-template";
 import { rm } from "fs/promises";
+import { completionSourceOf } from "source/common/modules/markdown-editor/autocomplete/completion-presentation";
 import {
   phraseCompletionSource,
   phraseCompletionsField,
 } from "source/common/modules/markdown-editor/autocomplete/phrases";
-import {
-  texCommandCompletionSource,
-  texDocumentKind,
-  texVocabularyField,
-} from "source/common/modules/markdown-editor/autocomplete/tex";
+import { texCommandCompletionSource } from "source/common/modules/markdown-editor/autocomplete/tex";
+import { languageDocument } from "source/common/modules/markdown-editor/plugins/language-document";
 import type { TexCommandVocabulary } from "source/types/common/tex-vocabulary";
+import { ServiceConfig } from "source/workspace-service/service-config";
 import { flowmarkTexVocabulary } from "./flowmark-tex-vocabulary-fixture";
+import {
+  IndexedFiles,
+  LanguageService,
+  openTestDocument,
+  type TestDocument,
+} from "./language-service-seam";
 
 const bs = String.fromCharCode(92);
 
-function stateFor(
+/** A text in a document of `kind`, and the vocabulary that Flowmark gives. */
+interface Written {
+  doc: string;
+  vocabulary: TexCommandVocabulary;
+  extension: string;
+}
+
+function written(
   doc: string,
-  vocabulary: TexCommandVocabulary | null,
-  kind: "markdown" | "latex" | "yaml" = "markdown",
-): EditorState {
-  const extensions = [texDocumentKind.of(kind), texVocabularyField.init(() => vocabulary)];
-  if (kind === "markdown") {
-    extensions.push(markdownParser({ zknLinkParserConfig: { format: "link|title" } }));
+  vocabulary: TexCommandVocabulary,
+  extension: "md" | "tex" | "yaml" = "md",
+): Written {
+  return { doc, vocabulary, extension };
+}
+
+/** The document at a language server whose Flowmark gives the vocabulary. */
+async function withDocument<Result>(
+  { doc, extension }: Pick<Written, "doc" | "extension">,
+  texVocabulary: () => Promise<TexCommandVocabulary>,
+  ask: (document: TestDocument) => Promise<Result>,
+): Promise<Result> {
+  const config = new ServiceConfig(getConfigTemplate("en-US"));
+  const service = new LanguageService(new IndexedFiles(), config, "", { texVocabulary });
+  const client = new LanguageClient((take) => {
+    take(service.connect());
+  });
+  try {
+    return await ask(openTestDocument(client, `/notes/typing.${extension}`, doc));
+  } finally {
+    service.close();
   }
-  return EditorState.create({ doc, extensions });
 }
 
 async function completionFor(
-  state: EditorState,
-  pos = state.doc.length,
+  { doc, vocabulary, extension }: Written,
+  pos = doc.length,
   explicit = true,
 ): Promise<CompletionResult | null> {
-  return await texCommandCompletionSource(new CompletionContext(state, pos, explicit));
+  return await withDocument(
+    { doc, extension },
+    async () => vocabulary,
+    async (document) => {
+      const state = EditorState.create({
+        doc,
+        extensions: languageDocument.of(() => document.languageDocument ?? null),
+      });
+      return await texCommandCompletionSource(new CompletionContext(state, pos, explicit));
+    },
+  );
 }
 
 function optionLabels(result: CompletionResult | null): string[] {
@@ -70,14 +109,50 @@ describe("package-aware TeX command completion", function () {
     }
   });
 
-  it("offers no TeX command before the window has the vocabulary of Flowmark", async function () {
-    assert.equal(await completionFor(stateFor("$" + bs + "xma", null)), null);
+  it("tells the author once that Flowmark gives no vocabulary", async function () {
+    let asked = 0;
+    await withDocument(
+      { doc: "$" + bs + "xma", extension: "md" },
+      async () => {
+        asked += 1;
+        throw new Error("Flowmark is not installed");
+      },
+      async ({ languageDocument }) => {
+        assert.ok(languageDocument !== undefined);
+        await assert.rejects(languageDocument.completions(5), ({ message }) =>
+          /Flowmark is not installed/.test(message),
+        );
+        assert.deepEqual(await languageDocument.completions(5), []);
+        assert.equal(asked, 1);
+      },
+    );
+  });
+
+  it("opens the list by itself after the first letter", async function () {
+    const command = written("$" + bs + "x", bare);
+    assert.equal(await completionFor(command, 2, false), null);
+    assert.notEqual(await completionFor(command, 2, true), null);
+    assert.notEqual(await completionFor(command, 3, false), null);
+  });
+
+  it("puts the macros of the document before the commands of its packages", async function () {
+    const doc = [bs + "newcommand{" + bs + "xmine}{x}", "$" + bs + "x"].join("\n");
+    const options = (await completionFor(written(doc, withMathtools)))?.options ?? [];
+    const shown = [bs + "xmine", bs + "xmapsto"].map((label) => {
+      const option = options.find((candidate) => candidate.label === label);
+      assert.ok(option !== undefined, label);
+      return [option.boost ?? 0, completionSourceOf(option), option.type];
+    });
+    assert.deepEqual(shown, [
+      [50, "Macro", "function"],
+      [0, "LaTeX", "function"],
+    ]);
   });
 
   it("offers the commands of the packages that the central macro tree loads", async function () {
     const doc = "$" + bs + "xma";
-    assert.ok(!optionLabels(await completionFor(stateFor(doc, bare))).includes(bs + "xmapsto"));
-    const option = (await completionFor(stateFor(doc, withMathtools)))?.options.find(
+    assert.ok(!optionLabels(await completionFor(written(doc, bare))).includes(bs + "xmapsto"));
+    const option = (await completionFor(written(doc, withMathtools)))?.options.find(
       (candidate) => candidate.label === bs + "xmapsto",
     );
     assert.equal(option?.detail, "[mathtools]");
@@ -92,7 +167,7 @@ describe("package-aware TeX command completion", function () {
       "",
       "$" + bs + "xma",
     ].join("\n");
-    const result = await completionFor(stateFor(doc, bare));
+    const result = await completionFor(written(doc, bare));
     const labels = optionLabels(result);
     assert.ok(labels.includes(bs + "xmapsto"));
     assert.ok(labels.includes(bs + "operatorname"));
@@ -101,25 +176,21 @@ describe("package-aware TeX command completion", function () {
 
   it("offers the commands of the class entry of a document class", async function () {
     const doc = [bs + "documentclass{amsart}", bs + "MRh"].join("\n");
+    assert.ok(optionLabels(await completionFor(written(doc, bare, "tex"))).includes(bs + "MRhref"));
     assert.ok(
-      optionLabels(await completionFor(stateFor(doc, bare, "latex"))).includes(bs + "MRhref"),
-    );
-    assert.ok(
-      !optionLabels(await completionFor(stateFor(bs + "MRh", bare, "latex"))).includes(
-        bs + "MRhref",
-      ),
+      !optionLabels(await completionFor(written(bs + "MRh", bare, "tex"))).includes(bs + "MRhref"),
     );
   });
 
   it("offers commands in raw TeX but never in ordinary code examples", async function () {
     const ordinary = ["~~~tex", bs + "usepackage{mathtools}", bs + "xma", "~~~"].join("\n");
     const ordinaryPos = ordinary.indexOf(bs + "xma") + 4;
-    assert.equal(await completionFor(stateFor(ordinary, bare), ordinaryPos), null);
+    assert.equal(await completionFor(written(ordinary, bare), ordinaryPos), null);
 
     const raw = ["~~~{=latex}", bs + "usepackage{mathtools}", bs + "xma", "~~~"].join("\n");
     const rawPos = raw.indexOf(bs + "xma") + 4;
     assert.ok(
-      optionLabels(await completionFor(stateFor(raw, bare), rawPos)).includes(bs + "xmapsto"),
+      optionLabels(await completionFor(written(raw, bare), rawPos)).includes(bs + "xmapsto"),
     );
   });
 
@@ -135,14 +206,14 @@ describe("package-aware TeX command completion", function () {
       "$" + bs + "xma",
     ].join("\n");
     const titlePos = doc.indexOf(bs + "xma") + 4;
-    assert.equal(await completionFor(stateFor(doc, bare), titlePos), null);
-    assert.ok(optionLabels(await completionFor(stateFor(doc, bare))).includes(bs + "xmapsto"));
+    assert.equal(await completionFor(written(doc, bare), titlePos), null);
+    assert.ok(optionLabels(await completionFor(written(doc, bare))).includes(bs + "xmapsto"));
   });
 
   it("works in LaTeX documents and Pandoc YAML header-includes", async function () {
     const latex = [bs + "usepackage{mathtools}", bs + "xma"].join("\n");
     assert.ok(
-      optionLabels(await completionFor(stateFor(latex, bare, "latex"))).includes(bs + "xmapsto"),
+      optionLabels(await completionFor(written(latex, bare, "tex"))).includes(bs + "xmapsto"),
     );
 
     const yaml = [
@@ -151,7 +222,7 @@ describe("package-aware TeX command completion", function () {
       "  - " + bs + "xma",
     ].join("\n");
     assert.ok(
-      optionLabels(await completionFor(stateFor(yaml, bare, "yaml"))).includes(bs + "xmapsto"),
+      optionLabels(await completionFor(written(yaml, bare, "yaml"))).includes(bs + "xmapsto"),
     );
   });
 
@@ -165,9 +236,9 @@ describe("package-aware TeX command completion", function () {
     ].join("\n");
     const otherPos = yaml.indexOf("other: ") + "other: ".length + 4;
     const headerPos = yaml.lastIndexOf(bs + "xma") + 4;
-    assert.equal(await completionFor(stateFor(yaml, bare, "yaml"), otherPos), null);
+    assert.equal(await completionFor(written(yaml, bare, "yaml"), otherPos), null);
     assert.ok(
-      optionLabels(await completionFor(stateFor(yaml, bare, "yaml"), headerPos)).includes(
+      optionLabels(await completionFor(written(yaml, bare, "yaml"), headerPos)).includes(
         bs + "xmapsto",
       ),
     );
@@ -176,7 +247,7 @@ describe("package-aware TeX command completion", function () {
   it("does not interpret path fragments as raw TeX commands in Markdown", async function () {
     const doc = "Windows path C:" + bs + "Users" + bs + "notes and prose.";
     const pos = doc.indexOf(bs + "Users") + 4;
-    assert.equal(await completionFor(stateFor(doc, bare), pos), null);
+    assert.equal(await completionFor(written(doc, bare), pos), null);
   });
 
   // The declaration forms of the central macro tree, without braces around the name (#203)
@@ -190,7 +261,7 @@ describe("package-aware TeX command completion", function () {
       bs + "newcommand{" + bs + "Rbraced}{x}",
       bs + "R",
     ].join("\n");
-    const userMacros = (await completionFor(stateFor(doc, bare, "latex")))?.options
+    const userMacros = (await completionFor(written(doc, bare, "tex")))?.options
       .filter((option) => option.detail === "[user macro]")
       .map((option) => option.label)
       .sort();

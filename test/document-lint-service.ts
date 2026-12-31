@@ -212,6 +212,7 @@ export class LintService {
         },
       },
       citations: new CitationReadings(this.queue),
+      bibliographies: { worksOf: async () => [] },
       dictionaries: { check: () => true },
       flowmark: this.flowmark,
       lint: this.lint,

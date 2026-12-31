@@ -32,19 +32,30 @@ import {
   AUTOCOMPLETE_SOURCES,
   autocomplete,
 } from "source/common/modules/markdown-editor/autocomplete";
-import { citekeyUpdate } from "source/common/modules/markdown-editor/autocomplete/citations";
 import { completionSourceOf } from "source/common/modules/markdown-editor/autocomplete/completion-presentation";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { AnsweredReferences } from "./document-references-seam";
 
-/** A representative bibliography database, as MainEditor.vue would push it. */
-const CITATION_DB = [
+/** The works of the bibliography. */
+const WORKS: CSLItem[] = [
   {
-    citekey: "Ols04",
-    displayText: "Olsson — Semistable degenerations and period spaces for polarized K3 surfaces",
+    id: "Ols04",
+    type: "article-journal",
+    author: [{ family: "Olsson" }],
+    title: "Semistable degenerations and period spaces for polarized K3 surfaces",
   },
-  { citekey: "Kod63", displayText: "Kodaira — On compact analytic surfaces II" },
-  { citekey: "BHPV04", displayText: "Barth, Hulek, Peters, Van de Ven — Compact complex surfaces" },
+  {
+    id: "Kod63",
+    type: "article-journal",
+    author: [{ family: "Kodaira" }],
+    title: "On compact analytic surfaces II",
+  },
+  {
+    id: "BHPV04",
+    type: "book",
+    author: [{ family: "Barth" }, { family: "Hulek" }, { family: "Peters" }],
+    title: "Compact complex surfaces",
+  },
 ];
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
@@ -85,12 +96,11 @@ describe("The completion after an @", function () {
           markdownParser(),
           configField,
           autocomplete,
-          new AnsweredReferences(WORKSPACE).requests(ACTIVE_PATH, () => view.state.doc),
+          new AnsweredReferences(WORKSPACE, [], WORKS).requests(ACTIVE_PATH, () => view.state.doc),
         ],
       }),
       parent: document.body,
     });
-    view.dispatch({ effects: citekeyUpdate.of(CITATION_DB) });
     views.push(view);
     return view;
   }
@@ -154,10 +164,12 @@ describe("The completion after an @", function () {
 
   it("lists the works that the text cites most first", async function () {
     const surface = await offered(createEditor("We follow [@Kod63]. See @"), "Cite");
-    assert.deepStrictEqual(
-      surface?.options.map(({ label }) => label),
-      ["Kod63", "Ols04", "BHPV04"],
+    // The list shows options with the same score in the order of their sort text.
+    const shown = [...(surface?.options ?? [])].sort((a, b) =>
+      (a.sortText ?? a.label).localeCompare(b.sortText ?? b.label),
     );
+    assert.strictEqual(shown.length, 3);
+    assert.strictEqual(shown[0].label, "Kod63");
   });
 
   it("lists every label of the workspace with its type and title", async function () {

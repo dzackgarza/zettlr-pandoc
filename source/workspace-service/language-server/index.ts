@@ -49,6 +49,7 @@ import {
   type TextDocumentIdentifier,
   TextDocumentSyncKind,
 } from "vscode-languageserver";
+import type { DocumentBibliographies } from "../citations/document-bibliographies";
 import type { Dictionaries } from "../dictionary";
 import { digest } from "../digest";
 import type { DocumentLint } from "../document-lint";
@@ -62,6 +63,7 @@ import type { ReferenceRename } from "../references/reference-rename";
 import type { ServiceConfig } from "../service-config";
 import type { WorkspaceTags } from "../tags";
 import { cancellable } from "./cancellable";
+import { citationCompletion, withWorks } from "./citation-completion";
 import { DocumentLinks } from "./document-links";
 import { DocumentReferencesAnswers } from "./document-references";
 import type { ClientDocuments, DocumentTexts } from "./document-texts";
@@ -71,11 +73,12 @@ import { followWorkspaceDiagnostics, lintDiagnostics } from "./lint-diagnostics"
 import { referenceCompletion, resolveReferenceCompletion } from "./reference-completion";
 import { misspellings } from "./spelling";
 import { tagCompletion } from "./tag-completion";
+import { TexCompletion } from "./tex-completion";
 import type { TextDocument } from "./text-document";
 
 const CAPABILITIES: InitializeResult = {
   capabilities: {
-    completionProvider: { triggerCharacters: ["[", "#", "@"], resolveProvider: true },
+    completionProvider: { triggerCharacters: ["[", "#", "\\", "@"], resolveProvider: true },
     textDocumentSync: { openClose: true, change: TextDocumentSyncKind.Incremental },
     documentFormattingProvider: true,
     documentLinkProvider: {},
@@ -104,6 +107,7 @@ export interface LanguageServerSources {
   >;
   rename: Pick<ReferenceRename, "preview">;
   citations: Pick<CitationReadings, "known" | "read">;
+  bibliographies: Pick<DocumentBibliographies, "worksOf">;
   dictionaries: Pick<Dictionaries, "check">;
   flowmark: Pick<FlowmarkServer, "format">;
   lint: Pick<
@@ -113,6 +117,7 @@ export interface LanguageServerSources {
     | "onProblemsChanged"
     | "problemState"
     | "problemsOf"
+    | "texCommandVocabulary"
     | "workspaceDocuments"
   >;
 }
@@ -127,8 +132,10 @@ interface Client {
 
 export class LanguageServer {
   private readonly clients = new Set<Client>();
+  private readonly tex: TexCompletion;
 
   constructor(private readonly sources: LanguageServerSources) {
+    this.tex = new TexCompletion(async () => await sources.lint.texCommandVocabulary());
     sources.lint.onOutdated((documentPaths) => {
       for (const { connection, documents } of this.clients) {
         if (documentPaths?.some((documentPath) => documents.texts.has(documentPath)) !== false) {
@@ -159,7 +166,18 @@ export class LanguageServer {
 
   /** Serves one client until its end of the port closes. */
   connect(end: PortEnd): void {
-    const { main, texts, config, links, tags, references, rename, citations, lint } = this.sources;
+    const {
+      main,
+      texts,
+      config,
+      links,
+      tags,
+      references,
+      rename,
+      citations,
+      bibliographies,
+      lint,
+    } = this.sources;
     const connection = createConnection(
       (logger) =>
         createProtocolConnection(new PortTextReader(end), new PortTextWriter(end), logger),
@@ -295,14 +313,17 @@ export class LanguageServer {
     );
     connection.onCompletion(async ({ textDocument, position }) => {
       const filePath = pathOfFileUri(textDocument.uri);
-      if (!hasMarkdownExt(filePath)) {
-        return null;
-      }
       const document = await documents.get(filePath);
-      return (
+      const tex = await this.tex.at(document, position, this.linkFormat);
+      if (tex !== null || !hasMarkdownExt(filePath)) {
+        return tex;
+      }
+      const works = await citationCompletion(document, position, bibliographies, this.linkFormat);
+      return withWorks(
         linkCompletion(document, position, links, config.get("zkn")) ??
-        tagCompletion(document, position, tags) ??
-        referenceCompletion(document, position, references, filePath)
+          tagCompletion(document, position, tags) ??
+          referenceCompletion(document, position, references, filePath),
+        works,
       );
     });
     // The items of the labels are the only ones with something to resolve.

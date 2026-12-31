@@ -35,9 +35,9 @@ async function flaggedByFlowmark(
   );
 }
 
-// The command `tex-command-vocabulary` answers the index and the packages that
-// Flowmark's `tex/unknown-command` reads; the completion offers the commands
-// that the rule accepts (#118).
+// The workspace service reads the index and the packages that Flowmark's
+// `tex/unknown-command` reads; the completion offers the commands that the
+// rule accepts (#118).
 describe("the TeX vocabulary of Flowmark", function () {
   this.timeout(120_000);
 

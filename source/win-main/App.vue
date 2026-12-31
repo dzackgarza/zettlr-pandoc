@@ -561,14 +561,21 @@ function describeStaleCreateOutcome(
  *
  * @param   {CreateReferenceLabelIntent}  intent  The confirmed intent
  */
-function handleCreateReferenceLabel(intent: CreateReferenceLabelIntent): void {
+async function handleCreateReferenceLabel(intent: CreateReferenceLabelIntent): Promise<void> {
   const prompt = createLabelPrompt.value;
   createLabelPrompt.value = undefined;
   if (prompt === undefined) {
     return;
   }
 
-  const outcome: ConfirmReferenceLabelOutcome = prompt.applyCreate(intent);
+  const creation = await runRecoverably(
+    async () => await prompt.applyCreate(intent),
+    trans("Create reference label"),
+  );
+  if (creation.status === "failed") {
+    return;
+  }
+  const outcome = creation.value;
   if (outcome.status === "stale") {
     showToast(describeStaleCreateOutcome(outcome), "error");
     return;

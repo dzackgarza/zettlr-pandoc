@@ -18,7 +18,6 @@ import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile
 import type { PreferenceNavigationTarget } from "@dts/common/preferences";
 import type { ApplyProblemFixRequest } from "@dts/common/problems";
 import type { CommitRenameOutcome, UndoRenameOutcome } from "@dts/common/reference-rename";
-import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import {
   WORKSPACE_EDIT_PROPOSAL_CHANNEL,
   type WorkspaceEditProposal,
@@ -211,10 +210,6 @@ export type ApplicationIPCContract = {
   "get-cross-reference-system": {
     request: { payload: string };
     response: CrossReferenceSystem;
-  };
-  "tex-command-vocabulary": {
-    request: { payload?: undefined };
-    response: TexCommandVocabulary;
   };
   "open-attachment": {
     request: { payload: { citekey: string; filePath: string } };
@@ -617,10 +612,6 @@ export default class CommandProvider extends ProviderContract {
       "set-directory-setting": async (payload) =>
         await dirSettings.run("set-directory-setting", payload),
       "sort-workspaces": async (order) => await workspaceSort.run("sort-workspaces", order),
-      "tex-command-vocabulary": async () =>
-        await askWorkspaceService(_app.workspaceService, "document-lint", {
-          command: "tex-command-vocabulary",
-        }),
       "tikz-edit-close": (sessionId) => {
         tikzEdit.close(sessionId);
       },

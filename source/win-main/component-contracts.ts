@@ -113,7 +113,7 @@ export interface PomodoroConfig {
  * performs the insertion in the invoking editor once the dialog confirms a
  * key (clipboard write and toast are App.vue's half). The closure re-resolves
  * the target against the CURRENT document at confirm time (issue #1 Phase 8:
- * confirmReferenceLabelInsertion) and returns the typed outcome — a stale
+ * MarkdownEditor.createReferenceLabel) and returns the typed outcome — a stale
  * outcome means NOTHING was inserted and App.vue surfaces it as a closable
  * toast.
  */
@@ -122,7 +122,7 @@ export interface CreateReferenceLabelDialogPrompt {
   proposedSlug: string;
   /** The document of the target: its cross-reference system decides the separator. */
   documentPath: string;
-  applyCreate: (intent: CreateReferenceLabelIntent) => ConfirmReferenceLabelOutcome;
+  applyCreate: (intent: CreateReferenceLabelIntent) => Promise<ConfirmReferenceLabelOutcome>;
 }
 
 /**

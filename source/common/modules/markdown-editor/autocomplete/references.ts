@@ -2,22 +2,20 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        Cross-reference Autocomplete
- * CVM-Role:        Autocomplete Plugin
+ * Contains:        labelEntry, ReferenceCompletion
+ * CVM-Role:        Utility
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     Completes a cross-reference with the labels of the
- *                  workspace, which the language server knows. A label of a
- *                  document outside the Project of the text stays in the list,
- *                  and the Project decides what its insertion does.
+ * Description:     The entries of the labels that an author can refer to. A
+ *                  label of a document outside the Project of the text stays in
+ *                  the list, and the Project decides what its insertion does.
  *
  * END HEADER
  */
 
 import type { EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
-import { referenceStart } from "@common/language-server/completion-start";
 import type { ReferenceCompletionData } from "@common/language-server/reference-completion";
 import type { ServerCompletion } from "@common/modules/language-client/completions";
 import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
@@ -37,7 +35,6 @@ import type { EditorRequests } from "../plugins/language-document";
 import { requestPandocQuickHelp } from "../plugins/pandoc-quick-help-effect";
 import { configField } from "../util/configuration";
 import { renderReferenceExcerpt } from "../util/reference-preview";
-import { serverCompletion } from "./server-completion";
 
 /** Puts the excerpt of the definition of an item in the panel. */
 async function showExcerpt(
@@ -158,18 +155,17 @@ export interface ReferenceCompletion extends ServerCompletion {
   referenceAffordance: CompletionInsertionAffordance;
 }
 
-/** The answer holds every label, until the label ends. */
-export const references = serverCompletion(
-  "Ref",
-  referenceStart,
-  /^[^@\s[\](){}]*$/,
-  (option, { view }, document): ReferenceCompletion => {
-    const data: ReferenceCompletionData = option.item.data;
-    return {
-      ...option,
-      info: () => (view === undefined ? null : infoPanel(option, data, document, view)),
-      apply: applyFor(option.apply, data.affordance),
-      referenceAffordance: data.affordance,
-    };
-  },
-);
+/** An entry of a label, with the panel and the insertion that its document asks for. */
+export function labelEntry(
+  option: ServerCompletion,
+  data: ReferenceCompletionData,
+  view: EditorView | undefined,
+  document: EditorRequests,
+): ReferenceCompletion {
+  return {
+    ...option,
+    info: () => (view === undefined ? null : infoPanel(option, data, document, view)),
+    apply: applyFor(option.apply, data.affordance),
+    referenceAffordance: data.affordance,
+  };
+}

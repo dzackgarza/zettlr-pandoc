@@ -40,7 +40,10 @@ import {
 // CodeMirror imports
 import { closeHoverTooltips, Decoration, EditorView } from "@codemirror/view";
 import { languageClient } from "@common/modules/language-client";
-import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
+import type {
+  EditorReferences,
+  LanguageDocument,
+} from "@common/modules/language-client/document-workspace";
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
 import type { PhraseDictionaryEntry } from "@common/util/phrase-dictionary";
 import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
@@ -50,7 +53,6 @@ import { DocumentType } from "@dts/common/documents";
 import type { QuickTexCatalogue } from "@dts/common/quicktex";
 import type { EditorCommandName } from "@dts/common/shortcut-names";
 import type { UserSnippet } from "@dts/common/snippets";
-import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import { type DocumentLocation, type SourceRange } from "@dzack/pandoc-editor/references/types";
 import { darkModeEffect, useDarkModeEditor } from "@dzack/pandoc-editor/theme/dark-mode";
 import { editorThemes } from "@dzack/pandoc-editor/theme/index";
@@ -64,12 +66,7 @@ import { emacs } from "@replit/codemirror-emacs";
  */
 import EventEmitter from "events";
 import _ from "underscore";
-import {
-  citekeyUpdate,
-  phraseCompletionsUpdate,
-  snippetsUpdate,
-  texVocabularyUpdate,
-} from "./autocomplete";
+import { phraseCompletionsUpdate, snippetsUpdate } from "./autocomplete";
 // Custom commands
 import { runEditorCommand } from "./commands/editor-commands";
 import {
@@ -95,7 +92,13 @@ import {
   collaborationControls,
   type MountCollaborationControl,
 } from "./plugins/collaboration-controls";
-import { openCreateReferenceLabelEffect } from "./plugins/create-reference-label";
+import {
+  type ConfirmReferenceLabelOutcome,
+  type CreateReferenceLabelIntent,
+  type CreateReferenceLabelRequest,
+  confirmReferenceLabelInsertion,
+  openCreateReferenceLabelEffect,
+} from "./plugins/create-reference-label";
 import {
   documentReferencesField,
   showDocumentReferences,
@@ -295,10 +298,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * @var {any}
    */
   private readonly databaseCache: {
-    citations: Array<{ citekey: string; displayText: string }>;
     snippets: UserSnippet[];
     phrases: PhraseDictionaryEntry[];
-    texVocabulary: TexCommandVocabulary | null;
     quickTex: QuickTexCatalogue;
   };
 
@@ -356,10 +357,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     // cache the autocomplete databases so that we don't have to re-fetch them
     // everytime.
     this.databaseCache = {
-      citations: [],
       snippets: [],
       phrases: [],
-      texVocabulary: null,
       quickTex: EMPTY_QUICKTEX,
     };
     this.reviewDiffCompartment = new Compartment();
@@ -719,12 +718,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     // Provide the cached databases to the state (can be overridden by the
     // caller afterwards by calling setCompletionDatabase)
     const cachedDatabases: Array<StateEffect<unknown>> = [
-      citekeyUpdate.of(this.databaseCache.citations),
       snippetsUpdate.of(this.databaseCache.snippets),
       phraseCompletionsUpdate.of(this.databaseCache.phrases),
-      ...(this.databaseCache.texVocabulary === null
-        ? []
-        : [texVocabularyUpdate.of(this.databaseCache.texVocabulary)]),
       quickTexUpdate.of(this.databaseCache.quickTex),
     ];
     this.dispatch({ effects: cachedDatabases });
@@ -787,6 +782,35 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     this.hide();
     this.closeConnections();
     this.closed = true;
+  }
+
+  /**
+   * Puts the label of the dialog into its target, unless the target is gone or
+   * has a label by now.
+   */
+  async createReferenceLabel(
+    request: CreateReferenceLabelRequest,
+    { insertText }: CreateReferenceLabelIntent,
+  ): Promise<ConfirmReferenceLabelOutcome> {
+    // The author waits for the definitions of the text that the label goes into.
+    const { languageDocument } = this;
+    let answer: EditorReferences | undefined;
+    while (answer === undefined && languageDocument !== null) {
+      answer = await languageDocument.references();
+      if (this.languageDocument !== languageDocument) {
+        break;
+      }
+    }
+    if (answer === undefined || this.languageDocument !== languageDocument) {
+      return { status: "stale", reason: "target-vanished" };
+    }
+    showDocumentReferences(this, answer);
+    const outcome = confirmReferenceLabelInsertion(this, request);
+    if (outcome.status === "applied") {
+      const { from, to, prefix, suffix } = outcome.insertion;
+      this.dispatch({ changes: { from, to, insert: prefix + insertText + suffix } });
+    }
+    return outcome;
   }
 
   /** Keeps what the state shows of the workspace the answer of the language server. */
@@ -1146,10 +1170,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * @param   {String}  type      The type of the database
    * @param   {Object}  database  The show-hint-addon compatible database
    */
-  setCompletionDatabase(
-    type: "citations",
-    database: Array<{ citekey: string; displayText: string }>,
-  ): void;
   setCompletionDatabase(type: "snippets", database: UserSnippet[]): void;
   setCompletionDatabase(type: "phrases", database: PhraseDictionaryEntry[]): void;
   setCompletionDatabase(type: string, database: unknown): void {
@@ -1158,13 +1178,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     }
 
     switch (type) {
-      case "citations":
-        if (_.isEqual(database, this.databaseCache.citations)) return;
-        this.databaseCache.citations = database as Array<{ citekey: string; displayText: string }>;
-        this.dispatch({
-          effects: citekeyUpdate.of(this.databaseCache.citations),
-        });
-        break;
       case "snippets":
         if (_.isEqual(database, this.databaseCache.snippets)) return;
         this.databaseCache.snippets = database as UserSnippet[];
@@ -1180,13 +1193,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
         });
         break;
     }
-  }
-
-  /** Gives the TeX command completion Flowmark's TeX vocabulary. */
-  setTexVocabulary(vocabulary: TexCommandVocabulary): void {
-    if (vocabulary === this.databaseCache.texVocabulary) return;
-    this.databaseCache.texVocabulary = vocabulary;
-    this.dispatch({ effects: texVocabularyUpdate.of(vocabulary) });
   }
 
   setQuickTexCatalogue(catalogue: QuickTexCatalogue): void {

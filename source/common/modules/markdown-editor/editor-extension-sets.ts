@@ -50,7 +50,7 @@ import { codeSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
 import { emacs } from "@replit/codemirror-emacs";
 import { autocomplete } from "./autocomplete";
 import { snippetsUpdateField } from "./autocomplete/snippets";
-import { texCommandAutocomplete, texKnowledgeExtensions } from "./autocomplete/tex";
+import { texCommandAutocomplete } from "./autocomplete/tex";
 import { markdownFolding } from "./code-folding/markdown";
 import { externalLinterExtension } from "./diagnostics/external-linter-adapter";
 import { markdownDiagnosticExtensions } from "./diagnostics/markdown-diagnostic-plugins";
@@ -166,6 +166,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
   }
 
   return [
+    languageDocument.of(options.languageDocument),
     diagnosticCountsField,
     EditorView.cursorScrollMargin.of({ x: 50, y: 50 }), // Corresponds to the padding set to the MainEditor.vue for now
     // Both vim and emacs modes need to be included first, before any other
@@ -297,7 +298,6 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
       },
       hostRenderers: zettlrRenderers,
     }),
-    texKnowledgeExtensions("markdown"),
     markdownDiagnosticExtensions(),
     // Some statistics we need for Markdown documents
     textStatistics.extension,
@@ -314,7 +314,6 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
     // wikilink: the state of the wikilink chips.
     wikilinkResolutionsField,
     wikilinkOpener.of(options.onWikiLink),
-    languageDocument.of(options.languageDocument),
     tagOpener.of(options.onTag),
     // The diagrams that Visual TikZ Editor has open.
     tikzEditSessionsField,
@@ -355,7 +354,6 @@ export function getTexExtensions(options: CoreExtensionOptions): Extension[] {
   return [
     ...getGenericCodeExtensions(options),
     StreamLanguage.define(stex),
-    texKnowledgeExtensions("latex"),
     texCommandAutocomplete,
   ];
 }
@@ -373,7 +371,6 @@ export function getYAMLExtensions(options: CoreExtensionOptions): Extension[] {
   return [
     ...getGenericCodeExtensions(options),
     yaml(),
-    texKnowledgeExtensions("yaml"),
     texCommandAutocomplete,
     externalLinterExtension({
       provider: yamlDiagnosticProvider,

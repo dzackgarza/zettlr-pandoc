@@ -1,7 +1,8 @@
 import { strict as assert } from "node:assert";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { rm } from "fs/promises";
-import { collectTexContext, type TexDocument, texDocument } from "source/common/util/tex-context";
+import { firstMetadataBlock } from "source/common/util/document-frontmatter";
+import { collectTexContext, type TexDocument } from "source/common/util/tex-context";
 import type { TexstudioCommandIndex } from "source/types/common/tex-vocabulary";
 import { flowmarkTexVocabulary } from "./flowmark-tex-vocabulary-fixture";
 
@@ -11,7 +12,7 @@ const markdown = markdownParser({ zknLinkParserConfig: { format: "link|title" } 
 
 /** A Markdown document with the metadata block of its syntax tree. */
 function markdownDocument(source: string): TexDocument {
-  return texDocument(source, "markdown", markdown.parse(source));
+  return { kind: "markdown", source, metadata: firstMetadataBlock(markdown.parse(source)) };
 }
 
 function latexDocument(source: string): TexDocument {

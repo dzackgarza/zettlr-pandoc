@@ -35,6 +35,11 @@ import {
   confirmReferenceLabelInsertion,
   resolveCreateReferenceLabelRequest,
 } from "source/common/modules/markdown-editor/plugins/create-reference-label";
+import {
+  documentReferencesField,
+  showDocumentReferences,
+} from "source/common/modules/markdown-editor/plugins/document-references-field";
+import { AnsweredReferences } from "./document-references-seam";
 
 const DIV_OPEN_LINE = '::: {.theorem title="Uniqueness of the model"}';
 const DOC = [
@@ -63,7 +68,10 @@ describe("Create-label confirm-time re-resolution (issue #1 Phase 8)", function 
   /** Creates a parsed editor over DOC and prepares the theorem-div request. */
   function prepare(): { view: EditorView; request: CreateReferenceLabelRequest } {
     const view = new EditorView({
-      state: EditorState.create({ doc: DOC, extensions: [markdownParser()] }),
+      state: EditorState.create({
+        doc: DOC,
+        extensions: [markdownParser(), documentReferencesField],
+      }),
       parent: document.body,
     });
     views.push(view);
@@ -167,6 +175,8 @@ describe("Create-label confirm-time re-resolution (issue #1 Phase 8)", function 
       },
     });
     reparse(view);
+    const labeled = extractReferences("scene.md", view.state.doc.toString());
+    showDocumentReferences(view, new AnsweredReferences([labeled]).of("scene.md"));
 
     assert.deepEqual(
       confirmReferenceLabelInsertion(view, request),

@@ -24,7 +24,7 @@ import { referenceExcerpt } from "@dzack/pandoc-editor/references/reference-exce
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
-import { references } from "source/common/modules/markdown-editor/autocomplete/references";
+import { citing } from "source/common/modules/markdown-editor/autocomplete/citing";
 import { openPandocQuickHelpEffect } from "source/common/modules/markdown-editor/plugins/pandoc-quick-help-effect";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { AnsweredReferences } from "./document-references-seam";
@@ -71,7 +71,7 @@ describe("Completion help link (review A2)", function () {
     views.push(view);
     // The editor gives the context its view.
     const ctx = new CompletionContext(view.state, doc.length, false, view);
-    return await references.entries(ctx, "");
+    return await citing.entries(ctx, "");
   }
 
   async function panelOf(label: Completion): Promise<HTMLElement> {

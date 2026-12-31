@@ -275,10 +275,4 @@ describe("the requests of the document lint", function () {
     const compile = diagnostics.find(({ rule }) => rule === "tikz/compile-error");
     equal(compile?.severity, "error");
   });
-
-  it("gives the vocabulary that the lint accepts", async function () {
-    service = await openLintService(at, []);
-    const vocabulary = await service.invoke({ command: "tex-command-vocabulary" });
-    ok(JSON.stringify(vocabulary).includes("ZZ"));
-  });
 });

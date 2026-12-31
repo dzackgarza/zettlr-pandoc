@@ -20,6 +20,8 @@ import { strict as assert } from "node:assert";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileUriOf } from "@common/language-server/file-uri";
+import { TextDocument } from "source/workspace-service/language-server/text-document";
 import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
 
 const entry = (key: string): string => `@book{${key},\n  title = {Lattices},\n  year = {1973}\n}\n`;
@@ -68,6 +70,16 @@ describe("The bibliographies of the loaded documents", function () {
     assert.equal(await databaseOf(), saved);
     assert.equal(await databaseOf(citing("unsaved.bib")), unsaved);
     assert.equal(await databaseOf("Text.\n"), "main");
+  });
+
+  it("gives the works of the library that the text of the window names", async function () {
+    const worksOf = async (text: string): Promise<string[]> =>
+      (await engine.bibliographies.worksOf(TextDocument.create(fileUriOf(note), 1, text))).map(
+        ({ id }) => id,
+      );
+    assert.deepEqual(await worksOf(citing("unsaved.bib")), ["unsaved"]);
+    assert.deepEqual(await worksOf(citing("absent.bib")), []);
+    assert.deepEqual(await worksOf("Text.\n"), []);
   });
 
   it("has the engine keep the libraries of the last named documents", async function () {

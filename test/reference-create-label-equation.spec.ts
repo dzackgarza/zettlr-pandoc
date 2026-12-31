@@ -28,6 +28,7 @@ import {
   type ReferenceLabelInsertion,
   resolveCreateReferenceLabelRequest,
 } from "source/common/modules/markdown-editor/plugins/create-reference-label";
+import { documentReferencesField } from "source/common/modules/markdown-editor/plugins/document-references-field";
 
 const EQUATIONS = [
   { delimiters: "$$ … $$", open: "$$", close: "$$" },
@@ -53,7 +54,7 @@ describe("The label offer of a display equation", function () {
 
   function editor(doc: string): EditorView {
     const view = new EditorView({
-      state: EditorState.create({ doc, extensions: [markdownParser()] }),
+      state: EditorState.create({ doc, extensions: [markdownParser(), documentReferencesField] }),
       parent: document.body,
     });
     views.push(view);

@@ -26,7 +26,9 @@ import type { CompletionSourceName } from "./completion-presentation";
  * @param   {CompletionSourceName}  source    The name of the entries in the list
  * @param   {Function}              startOf   Where the text to complete starts in a line before the cursor
  * @param   {RegExp}                validFor  The texts for which the answer has every entry
- * @param   {Function}              present   Gives an entry more than its item says
+ * @param   {Function}              present   Gives an entry more than its item says, or null for an
+ *                                            entry of another source: the answer in a wikilink has
+ *                                            its targets and the works to cite
  */
 export function serverCompletion(
   source: CompletionSourceName,
@@ -36,7 +38,7 @@ export function serverCompletion(
     option: ServerCompletion,
     ctx: CompletionContext,
     document: EditorRequests,
-  ) => Completion = (option) => option,
+  ) => Completion | null = (option) => (option.zettlrSource === "Cite" ? null : option),
 ): AutocompletePlugin<Promise<Completion[]>> {
   return {
     source,
@@ -49,7 +51,9 @@ export function serverCompletion(
       try {
         const document = ctx.state.facet(languageDocument)();
         const options = (await document?.completions(ctx.pos)) ?? [];
-        return document === null ? [] : options.map((option) => present(option, ctx, document));
+        return document === null
+          ? []
+          : options.flatMap((option) => present(option, ctx, document) ?? []);
       } catch (error) {
         // The author's next letter asks the next server.
         if (!(error instanceof LanguageServerEnded)) {

@@ -23,7 +23,7 @@ import {
   completeAnyWord,
 } from "@codemirror/autocomplete";
 import { type Extension } from "@codemirror/state";
-import { citations } from "./citations";
+import { citing } from "./citing";
 import { codeBlocks } from "./code-blocks";
 import {
   type CompletionSourceName,
@@ -38,10 +38,9 @@ import { files } from "./files";
 import { headings } from "./headings";
 import { phraseCompletionSource, phraseCompletionsField, phraseCompletionsUpdate } from "./phrases";
 import { proseDictionarySource } from "./prose-dictionary";
-import { references } from "./references";
 import { snippets } from "./snippets";
 import { tags } from "./tags";
-import { texCommandCompletionSource, texVocabularyUpdate } from "./tex";
+import { texCommandCompletionSource } from "./tex";
 import { texCommandSource } from "./tex-commands";
 import { texConstructionSource } from "./tex-constructions";
 
@@ -160,8 +159,7 @@ export const bufferWordSource: CompletionSource = (ctx) => {
 // NOTE: Headings has to be checked before tags
 export const AUTOCOMPLETE_PROVIDERS: AutocompleteProvider[] = [
   codeBlocks,
-  citations,
-  references,
+  citing,
   files,
   headings,
   tags,
@@ -170,8 +168,7 @@ export const AUTOCOMPLETE_PROVIDERS: AutocompleteProvider[] = [
 ];
 export const AUTOCOMPLETE_SOURCES: CompletionSource[] = [
   autocompleteSourceFor(codeBlocks, 40),
-  autocompleteSourceFor(citations, 40),
-  autocompleteSourceFor(references, 40),
+  autocompleteSourceFor(citing, 40),
   autocompleteSourceFor(files, 40),
   autocompleteSourceFor(headings, 40),
   autocompleteSourceFor(tags, 30),
@@ -218,6 +215,5 @@ export const autocomplete = [
 
 // Lastly, also re-export the effects which the main class (MarkdownEditor)
 // requires in order to provide data for these fields.
-export { citekeyUpdate } from "./citations";
 export { snippetsUpdate } from "./snippets";
-export { phraseCompletionsUpdate, texVocabularyUpdate };
+export { phraseCompletionsUpdate };

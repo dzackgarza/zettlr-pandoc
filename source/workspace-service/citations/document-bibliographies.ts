@@ -22,6 +22,7 @@
  * END HEADER
  */
 
+import { fileUriOf, pathOfFileUri } from "@common/language-server/file-uri";
 import { documentFrontmatter } from "@common/util/document-frontmatter";
 import {
   bibliographyFiles,
@@ -119,7 +120,7 @@ export class DocumentBibliographies implements ServiceProvider {
       "getAnyDirectoryDescriptor" | "quartoBibliographies"
     >,
     private readonly _texts: Pick<DocumentTexts, "get">,
-    private readonly _citations: Pick<Citations, "synchronizeDatabases">,
+    private readonly _citations: Pick<Citations, "synchronizeDatabases" | "itemsOf">,
   ) {
     registry.handle("document-bibliographies", {
       "get-database": async ({ payload }) => await this.databaseOf(payload),
@@ -134,16 +135,30 @@ export class DocumentBibliographies implements ServiceProvider {
 
   async shutdown(): Promise<void> {}
 
+  /** The works that a Markdown document can cite. */
+  async worksOf(document: TextDocument): Promise<CSLItem[]> {
+    return await this._citations.itemsOf(await this.databaseOfMarkdown(document));
+  }
+
   private async databaseOf({ documentPath, text }: DocumentOfRequest): Promise<CitationDatabase> {
     if (!hasMarkdownExt(documentPath)) {
       return CITEPROC_MAIN_DB;
     }
-    const document =
+    return await this.databaseOfMarkdown(
       text === undefined
         ? await this._texts.get(documentPath)
-        : TextDocument.create(documentPath, 0, text);
+        : TextDocument.create(fileUriOf(documentPath), 0, text),
+    );
+  }
+
+  private async databaseOfMarkdown(document: TextDocument): Promise<CitationDatabase> {
     const frontmatter = document.frontmatter(this._config.get("zkn.linkFormat"));
-    return (await documentBibliography(this._index, documentPath, frontmatter)).database;
+    const { database } = await documentBibliography(
+      this._index,
+      pathOfFileUri(document.uri),
+      frontmatter,
+    );
+    return database;
   }
 
   /**

@@ -98,8 +98,8 @@ describe("language-aware completion sources in the assembled editor", function (
   }
 
   /**
-   * The labels of the completion list after `needle`. A source that asks the
-   * main process (the macros, Flowmark's vocabulary) answers after the
+   * The labels of the completion list after `needle`. A source that asks
+   * another process (the macros, Flowmark's vocabulary) answers after the
    * sources that do not, and the open list takes its options when they
    * arrive. The answer is therefore the list that holds `awaited`, or the
    * list at the end of the wait.
@@ -270,7 +270,7 @@ describe("language-aware completion sources in the assembled editor", function (
     assert.match(macroInfo, /\\fiberprod\{\$\{1\}\}\{\$\{2\}\}\{\$\{3\}\}/u);
   });
 
-  // The window asks Flowmark for the TeX vocabulary of its lint (#118)
+  // The language server reads Flowmark's vocabulary, which is that of the lint (#118)
   it("offers a command of a package that the document loads, from Flowmark's index", async function () {
     assert.ok(page !== undefined);
     await completionLabelsAfter("Package command: $\\xmapst", "\\xmapsto");

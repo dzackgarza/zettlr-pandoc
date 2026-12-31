@@ -178,6 +178,7 @@ async function boot(
   // No engine: this workspace answers which files a document cites from.
   new DocumentBibliographies(main, serviceConfig, registry, index, texts, {
     synchronizeDatabases: async () => {},
+    itemsOf: async () => [],
   });
 
   const service = new WorkspaceServiceClient(

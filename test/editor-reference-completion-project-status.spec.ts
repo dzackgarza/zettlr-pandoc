@@ -28,7 +28,7 @@ import { type CompletionInsertionAffordance } from "@dzack/pandoc-editor/referen
 import type { AppendAndContinuePlan } from "@dzack/pandoc-editor/references/types";
 import { readFileSync } from "fs";
 import path from "path";
-import { references } from "source/common/modules/markdown-editor/autocomplete/references";
+import { citing } from "source/common/modules/markdown-editor/autocomplete/citing";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { dismissAllNotifications, notificationEntries } from "source/common/util/show-toast";
 import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
@@ -162,9 +162,9 @@ describe("Project-status completion gating (issue #1 Phase 7)", function () {
   ): Promise<{ surface: { from: number }; option: Completion }> {
     const pos = view.state.selection.main.head;
     const ctx = new CompletionContext(view.state, pos, false, view);
-    const from = references.applies(ctx);
+    const from = citing.applies(ctx);
     assert.ok(from !== false, "the labels are offered after an @");
-    const options = await references.entries(ctx, view.state.sliceDoc(from, pos));
+    const options = await citing.entries(ctx, view.state.sliceDoc(from, pos));
     const matches = options.filter((option) => option.label === key);
     assert.strictEqual(matches.length, 1, `exactly one label option for ${key}`);
     return { surface: { from }, option: matches[0] };

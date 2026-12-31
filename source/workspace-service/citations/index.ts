@@ -279,13 +279,7 @@ export class Citations implements ServiceProvider {
     // a request for it answers nothing.
     this._service.handle("citeproc-provider", {
       "get-problems": () => this.problems(),
-      "get-items": async ({ payload: { database } }) => {
-        if (!(await this.databasesAvailable(database))) {
-          return [];
-        }
-        this.selectDatabase(database);
-        return Object.values(this._items);
-      },
+      "get-items": async ({ payload: { database } }) => await this.itemsOf(database),
       "get-citation": async ({ payload: { database, citations, composite } }) => {
         if (!(await this.databasesAvailable(database))) {
           return undefined;
@@ -479,6 +473,14 @@ export class Citations implements ServiceProvider {
   public getItems(database: CitationDatabase): CSLItem[] {
     this.selectDatabase(database);
     return Object.values(this._items);
+  }
+
+  /**
+   * The items of the requested database(s) after the reads that they wait
+   * for, or none when one of them does not load.
+   */
+  public async itemsOf(database: CitationDatabase): Promise<CSLItem[]> {
+    return (await this.databasesAvailable(database)) ? this.getItems(database) : [];
   }
 
   /**

@@ -27,11 +27,11 @@
 import { syntaxTree } from "@codemirror/language";
 import { StateEffect } from "@codemirror/state";
 import { type Command, type EditorView } from "@codemirror/view";
-import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import { THEOREM_FAMILY_METADATA } from "@dzack/pandoc-editor/references/pandoc-quick-reference";
 import type { ReferenceFamily } from "@dzack/pandoc-editor/references/types";
 import { mathDisplayForOpen } from "@dzack/pandoc-editor/util/math-delimiters";
 import type { SyntaxNode } from "@lezer/common";
+import { documentReferencesField } from "./document-references-field";
 import type { EditorDocument } from "./editor-document";
 
 /**
@@ -178,6 +178,15 @@ function lineAt(document: EditorDocument, pos: number): { from: number; to: numb
   return { from: line.from, to: line.to, text: line.text };
 }
 
+/** Whether the lines of a target hold the definition of a label. */
+function isLabeled(document: EditorDocument, node: SyntaxNode): boolean {
+  const { from } = lineAt(document, node.from);
+  const { to } = lineAt(document, node.to);
+  return document.state
+    .field(documentReferencesField)
+    .definitions.some(({ range }) => range.from >= from && range.to <= to);
+}
+
 /**
  * Resolves the supported, still-unlabeled reference target at a position
  * into a create-label request, or null when the position offers none.
@@ -196,24 +205,8 @@ export function resolveCreateReferenceLabelRequest(
     return null;
   }
 
-  const request = resolveNodeRequest(document, node);
-  if (request === null) {
-    return null;
-  }
-
-  // Never offer a second label: if the real extractor already finds a
-  // definition on the target's own lines, the context is labeled.
-  const openLine = lineAt(document, node.from);
-  const closeLine = lineAt(document, node.to);
-  const definitions = extractReferences("", document.state.doc.toString()).definitions;
-  const alreadyLabeled = definitions.some(
-    (d) => d.range.from >= openLine.from && d.range.to <= closeLine.to,
-  );
-  if (alreadyLabeled) {
-    return null;
-  }
-
-  return request;
+  // Never offer a second label.
+  return isLabeled(document, node) ? null : resolveNodeRequest(document, node);
 }
 
 /**
@@ -396,8 +389,7 @@ function resolveNodeRequest(
  *   to what resolveCreateReferenceLabelRequest would prepare there now.
  *
  * - The target's own lines already carry a definition (someone labeled it
- *   while the dialog was open — the real extractor is the authority, the
- *   same alreadyLabeled gate preparation uses): the outcome is
+ *   while the dialog was open): the outcome is
  *   { status: 'stale', reason: 'already-labeled' } and NOTHING may be
  *   inserted; the host surfaces the structured staleness instead.
  *
@@ -405,6 +397,9 @@ function resolveNodeRequest(
  *   or no unique same-family target matches the anchor): the outcome is
  *   { status: 'stale', reason: 'target-vanished' } and NOTHING may be
  *   inserted.
+ *
+ * The definitions are those that the language server gave to the state, so the
+ * caller brings them up to date first.
  *
  * @param   {EditorDocument}                   document     The editor view (current document)
  * @param   {CreateReferenceLabelRequest}  request  The request prepared at dialog-open time
@@ -420,20 +415,13 @@ export function confirmReferenceLabelInsertion(
     return { status: "stale", reason: "target-vanished" };
   }
 
-  // The real extractor is the authority on the labeled state — the same
-  // alreadyLabeled gate preparation uses. A target that gained a definition
-  // while the dialog was open must never receive a second label.
+  // A target that gained a definition while the dialog was open must never
+  // receive a second label.
   const node = labelTargetAt(document, anchorPos, 0);
   if (node === null) {
     return { status: "stale", reason: "target-vanished" };
   }
-  const openLine = lineAt(document, node.from);
-  const closeLine = lineAt(document, node.to);
-  const definitions = extractReferences("", document.state.doc.toString()).definitions;
-  const alreadyLabeled = definitions.some(
-    (d) => d.range.from >= openLine.from && d.range.to <= closeLine.to,
-  );
-  if (alreadyLabeled) {
+  if (isLabeled(document, node)) {
     return { status: "stale", reason: "already-labeled" };
   }
 

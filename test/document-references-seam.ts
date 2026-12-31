@@ -17,6 +17,7 @@
 
 import { type Extension, Text } from "@codemirror/state";
 import type { CitationReading } from "@common/language-server/document-references";
+import { fileUriOf } from "@common/language-server/file-uri";
 import { positionAt } from "@common/language-server/positions";
 import { completionsOf } from "@common/modules/language-client/completions";
 import type { EditorReferences } from "@common/modules/language-client/document-workspace";
@@ -26,15 +27,25 @@ import type {
 } from "@dzack/pandoc-editor/references/types";
 import { languageDocument } from "source/common/modules/markdown-editor/plugins/language-document";
 import {
+  citationCompletion,
+  withWorks,
+} from "source/workspace-service/language-server/citation-completion";
+import {
   referenceCompletion,
   resolveReferenceCompletion,
 } from "source/workspace-service/language-server/reference-completion";
+import { TextDocument } from "source/workspace-service/language-server/text-document";
 import { ReferenceTable } from "source/workspace-service/references/reference-table";
 
 export class AnsweredReferences {
   private readonly table = new ReferenceTable();
 
-  constructor(documents: DocumentReferenceSnapshot[], projects: ProjectRootSpec[] = []) {
+  /** @param  {CSLItem[]}  works  The works of the bibliography of each document */
+  constructor(
+    documents: DocumentReferenceSnapshot[],
+    projects: ProjectRootSpec[] = [],
+    private readonly works: CSLItem[] = [],
+  ) {
     for (const document of documents) {
       this.table.setDocument(document.documentPath, document);
     }
@@ -70,17 +81,21 @@ export class AnsweredReferences {
       headings: unanswered,
       statistics: unanswered,
       tableOfContents: unanswered,
-      completions: async (position) =>
-        completionsOf(
-          referenceCompletion(
-            { text: text() },
-            positionAt(text(), position),
-            this.table,
-            documentPath,
-          ),
-          text(),
+      completions: async (offset) => {
+        const document = new TextDocument(fileUriOf(documentPath), 0, text());
+        const position = positionAt(document.text, offset);
+        const works = await citationCompletion(
+          document,
           position,
-        ),
+          { worksOf: async () => this.works },
+          "link|title",
+        );
+        return completionsOf(
+          withWorks(referenceCompletion(document, position, this.table, documentPath), works),
+          document.text,
+          offset,
+        );
+      },
       resolveCompletion: async (item) => resolveReferenceCompletion(item, this.table),
       referenceDefinition: async (label) => {
         const definition = this.table.definitionOf(label);

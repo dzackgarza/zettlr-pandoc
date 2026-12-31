@@ -122,12 +122,7 @@ import {
 } from "@common/modules/markdown-editor/plugins/active-tikz-block";
 import { ANNOTATE_SELECTION_EVENT } from "@common/modules/markdown-editor/plugins/annotate-selection";
 import type { CollaborationControl } from "@common/modules/markdown-editor/plugins/collaboration-controls";
-import {
-  type ConfirmReferenceLabelOutcome,
-  type CreateReferenceLabelIntent,
-  type CreateReferenceLabelRequest,
-  confirmReferenceLabelInsertion,
-} from "@common/modules/markdown-editor/plugins/create-reference-label";
+import { type CreateReferenceLabelRequest } from "@common/modules/markdown-editor/plugins/create-reference-label";
 import type { ReferenceKeyEditPromptIntent } from "@common/modules/markdown-editor/plugins/reference-key-edit-prompt";
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
 import { unconfirmedEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
@@ -160,8 +155,6 @@ import { DP_EVENTS, type OpenDocument } from "@dts/common/documents";
 import type { CodeFileDescriptor, DirDescriptor, MDFileDescriptor } from "@dts/common/fsal";
 import type { CommitRenameOutcome, UndoRenameOutcome } from "@dts/common/reference-rename";
 import { isEditorCommandName } from "@dts/common/shortcut-names";
-import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
-import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import type { ReferenceRenameRejection } from "@dzack/pandoc-editor/references/compute-reference-edits";
 import type { DocumentLocation, SourceRange } from "@dzack/pandoc-editor/references/types";
@@ -344,21 +337,6 @@ function stepReviewChunk(direction: 1 | -1): void {
   editorView.focus();
 }
 
-/**
- * Flowmark's TeX vocabulary (#118): the index and the packages of the lint
- * context. One request for the window; a rejected request stays, and the
- * dispatcher showed its failure one time.
- */
-let texVocabularyRequest: Promise<TexCommandVocabulary> | null = null;
-
-function giveTexVocabulary(editor: MarkdownEditor): void {
-  texVocabularyRequest ??= ipcRenderer.invoke("application", {
-    command: "tex-command-vocabulary",
-  });
-  texVocabularyRequest
-    .then((vocabulary) => editor.setTexVocabulary(vocabulary))
-    .catch((error) => reportError("Could not read the TeX vocabulary of Flowmark", error));
-}
 const activeTikzSource = shallowRef<ActiveTikzBlock | null>(null);
 
 const tikzPreview = new TikzLivePreviewController(tikzFigures, reportError);
@@ -504,13 +482,12 @@ const stopCiteprocUpdates = onCitationDataChange(() => {
   const { id } = document.descriptor;
 
   documentCitationDatabase(document.path)
-    .then(async (library) => {
-      await updateCitationKeys(document, library);
+    .then((library) => {
       document.editor.setMetadata({ path: document.path, id, library });
       document.editor.syncCitationData();
     })
     .catch((e) => {
-      reportError("Could not update citation keys", e);
+      reportError("Could not update the bibliography of the document", e);
     });
 });
 
@@ -1264,14 +1241,7 @@ function listenToEditor(document: PaneDocument): void {
       family: request.family,
       proposedSlug: request.proposedSlug,
       documentPath: path,
-      applyCreate: (intent: CreateReferenceLabelIntent): ConfirmReferenceLabelOutcome => {
-        const outcome = confirmReferenceLabelInsertion(editor, request);
-        if (outcome.status === "applied") {
-          const { from, to, prefix, suffix } = outcome.insertion;
-          editor.dispatch({ changes: { from, to, insert: prefix + intent.insertText + suffix } });
-        }
-        return outcome;
-      },
+      applyCreate: async (intent) => await editor.createReferenceLabel(request, intent),
     });
   });
 
@@ -1306,7 +1276,6 @@ async function loadDocument(document: PaneDocument): Promise<void> {
   }
 
   giveWindowValues(document);
-  giveTexVocabulary(editor);
   highlightSearchResults(document);
   await updateDescriptor(document);
   editor.projectInfo = projectInfoOf(path);
@@ -1334,12 +1303,6 @@ async function updateDescriptor(document: PaneDocument): Promise<void> {
   document.descriptor = descriptor;
 
   const library = descriptor.type === "file" ? await documentCitationDatabase(path) : undefined;
-  if (library !== undefined) {
-    updateCitationKeys(document, library).catch((e) =>
-      reportError("Could not update citation keys", e),
-    );
-  }
-
   // Provide the editor instance with updated metadata
   editor.setMetadata({
     path,
@@ -1363,12 +1326,6 @@ function refreshShownDocument(document: PaneDocument): void {
   highlightSearchResults(document);
   refreshWorkspaceState(document);
   document.editor.syncCitationData();
-
-  if (document.descriptor?.type === "file") {
-    documentCitationDatabase(document.path)
-      .then(async (library) => await updateCitationKeys(document, library))
-      .catch((err) => reportError("Could not update citation keys", err));
-  }
 }
 
 /**
@@ -1465,96 +1422,6 @@ function applyPendingJump(): void {
     pendingJumpLines.delete(document.path);
     document.editor.jtl(lineNumber);
   }
-}
-
-/** A CSL name field: persons carry family names, institutions a literal. */
-interface CSLNameField {
-  family?: unknown;
-  literal?: unknown;
-}
-
-/** Narrows a CSL item's author/editor field to a usable name list. */
-function isNameList(value: unknown): value is CSLNameField[] {
-  return (
-    Array.isArray(value) && value.every((entry) => typeof entry === "object" && entry !== null)
-  );
-}
-
-/** The year (or literal date) of a CSL item's issued field, if present. */
-function formatIssuedDate(issued: unknown): string {
-  if (typeof issued !== "object" || issued === null) {
-    return "";
-  }
-
-  const dateParts = (issued as { "date-parts"?: unknown })["date-parts"];
-  if (Array.isArray(dateParts) && Array.isArray(dateParts[0])) {
-    const year: unknown = dateParts[0][0];
-    if (typeof year === "number" || typeof year === "string") {
-      return ` (${year})`;
-    }
-  }
-
-  const literal = (issued as { literal?: unknown }).literal;
-  if (typeof literal === "string" || typeof literal === "number") {
-    return ` (${literal})`;
-  }
-
-  return "";
-}
-
-async function updateCitationKeys(
-  document: PaneDocument,
-  library: CitationDatabase,
-): Promise<void> {
-  const items = (
-    await workspaceService.invoke("citeproc-provider", {
-      command: "get-items",
-      payload: { database: library },
-    })
-  ).map((item) => {
-    // Get a rudimentary author list. Precedence are authors, then editors.
-    // Fallback: Container title.
-    let authors = "";
-    const authorSrc = isNameList(item.author)
-      ? item.author
-      : isNameList(item.editor)
-        ? item.editor
-        : [];
-
-    if (authorSrc.length > 0) {
-      authors = authorSrc
-        .map((author) => {
-          if (typeof author.family === "string") {
-            return author.family;
-          } else if (typeof author.literal === "string") {
-            return author.literal;
-          } else {
-            return undefined;
-          }
-        })
-        .filter((elem) => elem !== undefined)
-        .join(", ");
-    } else if (typeof item["container-title"] === "string") {
-      authors = item["container-title"];
-    }
-
-    let title = "";
-    if (typeof item.title === "string") {
-      title = item.title;
-    } else if (typeof item["container-title"] === "string") {
-      title = item["container-title"];
-    }
-
-    const date = formatIssuedDate(item.issued);
-
-    // This is just a very crude representation of the citations.
-    return {
-      citekey: item.id,
-      displayText: `${authors}${date} - ${title}`,
-    };
-  });
-
-  document.editor.setCompletionDatabase("citations", items);
 }
 
 /**
