@@ -3,7 +3,7 @@
     <span
       v-for="(item, idx) in menu"
       v-bind:key="idx"
-      class="top-level-item"
+      v-bind:class="['top-level-item', { open: openMenu?.id === item.id }]"
       v-on:mousedown.stop.prevent="getSubmenu(item.id!, $event.target as HTMLElement)"
       v-on:mouseenter.stop="maybeExchangeSubmenu(item.id!, $event.target as HTMLElement)"
     >
@@ -32,13 +32,13 @@ import showPopupMenu, {
 } from "@common/modules/window-register/application-menu-helper";
 import { reportError } from "@common/util/error-reporting";
 import type { SerializedSubmenu } from "@dts/common/serialized-menu";
-import { onBeforeMount, onBeforeUnmount, ref } from "vue";
+import { onBeforeMount, onBeforeUnmount, ref, shallowRef } from "vue";
 
 const ipcRenderer = window.ipc;
 
 const menu = ref<SerializedSubmenu[]>([]);
-const currentSubmenu = ref<string | null>(null);
-const menuCloseCallback = ref<null | (() => void) | null>(null);
+/** The menu that the window shows now below its name. */
+const openMenu = shallowRef<{ id: string; close: () => void } | null>(null);
 
 // Can contain a target if a submenu is right now being requested
 const targetElement = ref<HTMLElement | null>(null);
@@ -59,23 +59,13 @@ const stopMenuMessages = ipcRenderer.on("menu-provider", (event, message) => {
   }
 });
 
-/** Resets the internal state: the menu handler closes the menu itself. */
-function forgetClosedMenu(): void {
-  if (menuCloseCallback.value !== null) {
-    menuCloseCallback.value = null;
-    currentSubmenu.value = null;
-  }
-}
-
 onBeforeMount(() => {
   // Send an initial request
   ipcRenderer.send("menu-provider", { command: "get-application-menu" });
-  window.addEventListener("mousedown", forgetClosedMenu);
 });
 
 onBeforeUnmount(() => {
   stopMenuMessages();
-  window.removeEventListener("mousedown", forgetClosedMenu);
 });
 
 function getSubmenu(menuID: string, target: HTMLElement): void {
@@ -87,11 +77,7 @@ function getSubmenu(menuID: string, target: HTMLElement): void {
 }
 
 function maybeExchangeSubmenu(menuID: string, targetElement: HTMLElement): void {
-  if (currentSubmenu.value === null) {
-    return;
-  }
-
-  if (currentSubmenu.value !== menuID) {
+  if (openMenu.value !== null && openMenu.value.id !== menuID) {
     getSubmenu(menuID, targetElement);
   }
 }
@@ -112,35 +98,30 @@ function showSubmenu(items: AnyMenuItem[], attachTo: string): void {
     return reportError("Cannot show application menu: Target has not been found!");
   }
 
-  // Reset the application menu if shown
-  if (menuCloseCallback.value !== null) {
-    menuCloseCallback.value();
-    menuCloseCallback.value = null;
-  }
-
-  if (currentSubmenu.value === attachTo) {
-    // Emulate a toggle by not showing the same submenu again
-    currentSubmenu.value = null;
+  // A press on the name of the open menu closes it.
+  const shown = openMenu.value;
+  shown?.close();
+  if (shown?.id === attachTo) {
     return;
   }
 
   // Display a new menu
   const point = { x: rect.left, y: rect.top + rect.height };
-  menuCloseCallback.value = showPopupMenu(point, items, (clickedID) => {
-    // Trigger a click on the "real" menu item in the back
-    ipcRenderer.send("menu-provider", {
-      command: "click-menu-item",
-      payload: clickedID,
-    });
-
-    // Reset the menu state, since the callback indicates the menu is now
-    // closed.
-    menuCloseCallback.value = null;
-    currentSubmenu.value = null;
-  });
-
-  // Save the original ID for easy access
-  currentSubmenu.value = attachTo;
+  const close = showPopupMenu(
+    point,
+    items,
+    (clickedID) => {
+      // Trigger a click on the "real" menu item in the back
+      ipcRenderer.send("menu-provider", {
+        command: "click-menu-item",
+        payload: clickedID,
+      });
+    },
+    () => {
+      openMenu.value = null;
+    },
+  );
+  openMenu.value = { id: attachTo, close };
   targetElement.value = null; // Reset
 }
 </script>
@@ -180,7 +161,7 @@ function showSubmenu(items: AnyMenuItem[], attachTo: string): void {
     // Don't drag the top-level menubar items
     -webkit-app-region: no-drag;
 
-    &:hover {
+    &:hover, &.open {
       background-color: rgba(0, 0, 0, .2);
     }
   }

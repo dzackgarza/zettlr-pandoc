@@ -19,6 +19,8 @@ import { rangeInPreviewSuppression } from "../util/range-in-preview-suppression"
 import { renderBlockWidgets } from "./base-renderer";
 
 class RuleWidget extends WidgetType {
+  readonly rowJoin = "row";
+
   eq(_other: RuleWidget): boolean {
     return true;
   }

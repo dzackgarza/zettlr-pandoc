@@ -214,6 +214,8 @@ async function openInputFile(view: EditorView, input: string, docPath: string): 
 const closeFigure = new WeakMap<HTMLElement, () => void>();
 
 class TikzWidget extends WidgetType {
+  readonly rowJoin = "row";
+
   constructor(
     readonly source: string,
     readonly kind: TikzSourceBlock["kind"],
@@ -456,7 +458,6 @@ export const renderTikzFigures = [
   }),
   EditorView.baseTheme({
     ".tikz-figure-block": {
-      display: "block",
       padding: "0.35em 0",
     },
     ".tikz-figure-actions": {

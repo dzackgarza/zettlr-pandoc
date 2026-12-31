@@ -633,6 +633,7 @@ Renderer: M/renderers/render-yaml-frontmatter.ts.
 
 - Touch rule (0.2) of the **outer** selection on the whole block (:362-365), or raw mode.
 - A caret in the nested editor does not show the source.
+- A document that the author opens for the first time has its caret at the start of the line after the block, as in Obsidian, so the card shows from the first frame and the text does not move at the first click.
 
 ### 8.4 Click, hover, right-click
 

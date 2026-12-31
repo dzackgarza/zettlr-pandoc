@@ -62,11 +62,7 @@ describe("assembled app: the YAML front matter card", function () {
     browser = app.browser;
     getOutput = app.getOutput;
     page = await findEditorPage(app.browser, this.timeout());
-    // The card renders while the caret is outside the front matter.
-    await page
-      .locator(".cm-line", { hasText: "Body text." })
-      .first()
-      .click({ timeout: this.timeout() });
+    // A new document opens with the caret after the front matter.
     await page
       .locator(".yaml-frontmatter-card .cm-line", { hasText: "title" })
       .waitFor({ state: "visible", timeout: this.timeout() });

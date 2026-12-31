@@ -112,6 +112,8 @@ function drawList(list: LatexList, host: EditorHost, definitions: string): HTMLE
 }
 
 class LatexListWidget extends WidgetType {
+  readonly rowJoin = "row";
+
   constructor(
     readonly source: string,
     readonly list: LatexList,
@@ -139,6 +141,8 @@ class LatexListWidget extends WidgetType {
 }
 
 class DefinitionsWidget extends WidgetType {
+  readonly rowJoin = "row";
+
   constructor(readonly names: string) {
     super();
   }

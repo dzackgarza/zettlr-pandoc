@@ -88,6 +88,8 @@ function getPlaceholder(source: string, hostname: string): HTMLDivElement {
 }
 
 class IFrameWidget extends WidgetType {
+  readonly rowJoin = "row";
+
   constructor(
     readonly source: string,
     readonly node: SyntaxNode,

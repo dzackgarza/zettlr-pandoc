@@ -125,6 +125,21 @@ export function selectLocation(
   };
 }
 
+/**
+ * Where the author starts in a document that keeps no place of theirs: the
+ * line after the front matter, as in Obsidian. A caret at the start of the
+ * text shows the source of the front matter, which then turns into its card,
+ * and moves the text, at the first click.
+ */
+export function startOfBody(state: EditorState): number {
+  const block = syntaxTree(state).topNode.getChild("YAMLFrontmatter");
+  if (block?.from !== 0) {
+    return 0;
+  }
+  const last = state.doc.lineAt(block.to);
+  return last.number < state.doc.lines ? last.to + 1 : 0;
+}
+
 /** The scroll that puts the text of a location at the top of the viewport again. */
 export function scrollToLocation(
   state: EditorState,

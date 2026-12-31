@@ -70,6 +70,9 @@ export interface Point {
 
 const ipcRenderer = window.ipc;
 
+/** Closes a menu; one function for each menu that the window shows now. */
+const openMenus = new Set<() => void>();
+
 /**
  * Recursively removes any actions found in the provided menu item.
  *
@@ -151,15 +154,13 @@ export default function showPopupMenu(
   position: Point | Rect,
   items: AnyMenuItem[],
   callback?: (clickedID: string) => void,
-  cleanup = true,
+  onClose?: () => void,
+  isSubmenu = false,
 ): () => void {
-  // Before we do anything, we first must make sure any rogue old context menus
-  // are gone.
-  if (cleanup) {
-    // NOTE: we need a flag because of submenus
-    const menus = document.querySelectorAll(".application-menu");
-    for (const menu of menus) {
-      menu.parentElement?.removeChild(menu);
+  // A window shows one menu, and its submenus.
+  if (!isSubmenu) {
+    for (const closeMenu of openMenus) {
+      closeMenu();
     }
   }
 
@@ -224,7 +225,8 @@ export default function showPopupMenu(
       })
       .catch((err) => {
         reportError(err);
-      });
+      })
+      .finally(() => onClose?.());
     return () => {
       /* Noop-function, since no cleanup is required */
     };
@@ -235,15 +237,19 @@ export default function showPopupMenu(
   appMenu.classList.add("application-menu");
   appMenu.style.zIndex = "99999"; // Ensure it always stays on top of anything
 
-  // The window listeners of the menu live as long as the menu. Every way the
-  // menu closes goes through close(): a listener left behind would cancel
-  // every later Escape, and a dialog closes only on an Escape that no handler
-  // cancelled.
-  const windowListeners = new AbortController();
+  // The window listeners and the submenus of the menu live as long as the
+  // menu. Every way the menu closes goes through close(): a listener left
+  // behind would cancel every later Escape, and a dialog closes only on an
+  // Escape that no handler cancelled.
+  const life = new AbortController();
   const close = (): void => {
-    appMenu.remove();
-    windowListeners.abort();
+    if (openMenus.delete(close)) {
+      appMenu.remove();
+      life.abort();
+      onClose?.();
+    }
   };
+  openMenus.add(close);
 
   for (const item of items) {
     const menuItem = renderMenuItem(item);
@@ -291,7 +297,11 @@ export default function showPopupMenu(
             close();
           };
 
-          closeSubmenu = showPopupMenu(target, item.submenu, subCB, false); // NOTE: Prevent cleanup ONLY here!
+          const onSubmenuClose = (): void => {
+            closeSubmenu = null;
+          };
+          closeSubmenu = showPopupMenu(target, item.submenu, subCB, onSubmenuClose, true);
+          life.signal.addEventListener("abort", closeSubmenu, { once: true });
         } else if (
           pointInRect(point, menuRect) &&
           !pointInRect(point, rect) &&
@@ -299,7 +309,6 @@ export default function showPopupMenu(
         ) {
           // It's within the menu but not over our item, so hide again
           closeSubmenu();
-          closeSubmenu = null;
         } // Else: Keep it open
       });
 
@@ -354,22 +363,17 @@ export default function showPopupMenu(
   // on the window, because this indicates that the menu should be closed.
   // Clicks on any menu item will be handled before the event bubbles up to the
   // window so we don't need additional checks.
-  window.addEventListener("mousedown", close, { signal: windowListeners.signal });
-  // Escape closes the menu the way a click outside does. A menu that a newer
-  // menu removed (the cleanup above) only drops its listeners.
+  window.addEventListener("mousedown", close, { signal: life.signal });
+  // Escape closes the menu the way a click outside does.
   window.addEventListener(
     "keydown",
     (event: KeyboardEvent) => {
-      if (!appMenu.isConnected) {
-        windowListeners.abort();
-        return;
-      }
       if (event.key === "Escape") {
         event.preventDefault();
         close();
       }
     },
-    { signal: windowListeners.signal },
+    { signal: life.signal },
   );
 
   // The caller closes the menu programmatically with this function

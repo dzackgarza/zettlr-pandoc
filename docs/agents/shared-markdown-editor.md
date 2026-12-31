@@ -202,7 +202,10 @@ renderer is covered by it.
   therefore has the property `rowJoin` (`RowJoinedWidget`): `"box"` for one
   box that no row end divides (an inline equation, a wikilink chip), `"text"`
   for text with row ends of its own (a citation, a cluster of reference
-  chips), `null` for a widget that fills its row (display math). The renderer
+  chips), `"row"` for a widget that fills its row (display math, a figure, a
+  rule). A block element in such a widget breaks the row, and each of the two
+  images then has an empty row, above and below the widget; `"row"` makes the
+  widget one inline box as wide as the row. The renderer
   puts a mark (`cm-row-join`) over a joined widget and the character that
   touches it on each side; no row ends in the mark, and a space is never in
   it. The mark is inclusive: a mark that is not inclusive does not hold a

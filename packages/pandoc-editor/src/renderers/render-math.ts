@@ -57,7 +57,7 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
 
   /** A display equation fills its row, so no character is joined to it. */
   get rowJoin(): RowJoin {
-    return this.displayMode ? null : "box";
+    return this.displayMode ? "row" : "box";
   }
 
   eq(other: MathWidget): boolean {

@@ -161,6 +161,7 @@ import {
   captureDocumentLocation,
   scrollToLocation,
   selectLocation,
+  startOfBody,
 } from "./util/reference-navigation";
 import type { ToCEntry } from "./util/table-of-contents";
 
@@ -757,6 +758,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       }
     } else if (keptPlace !== undefined) {
       this.goToLocation(keptPlace);
+    } else {
+      this.dispatch({ selection: { anchor: startOfBody(state) } });
     }
 
     // Ensure the theme switcher picks the state change up; this somehow doesn't

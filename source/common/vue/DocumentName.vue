@@ -55,6 +55,8 @@ defineProps<{ label: DocumentLabel }>();
   // The file name is cut only when it does not fit by itself.
   .document-file-name { flex: 0 1 auto; }
   .document-title { flex: 0 10000 auto; }
+  // A title before a long file name keeps a few letters.
+  .document-title:not(:last-child) { min-width: 3em; }
 
   .document-name-addition {
     font-size: 0.9em;

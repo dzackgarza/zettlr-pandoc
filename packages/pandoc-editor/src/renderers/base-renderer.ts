@@ -92,11 +92,15 @@ export const WIDGET_LINE_STYLE_RESET_CLASS = "cm-widget-line-style-reset";
  * - `"box"`: the widget is one box (an equation, a pill). No row ends in it.
  * - `"text"`: the widget holds text whose rows end where the rows of text
  *   end (a citation, a cluster of chips with its authored words).
- * - `null`: no character is joined to the widget. This is the value for a
- *   widget that fills the row (display math): such a widget joined to a
- *   character is wider than the row.
+ * - `"row"`: the widget fills a row (display math, a figure, a rule). No
+ *   character is joined to it, because the two are wider than the row. The
+ *   view keeps it in the line of its source with a buffer for the caret on
+ *   each side, and a block box there breaks the row: each buffer gets an
+ *   empty row of its own, above and below the widget. The widget is therefore
+ *   an inline box as wide as the row, which holds the buffers too.
+ * - `null`: no character is joined to the widget.
  */
-export type RowJoin = "box" | "text" | null;
+export type RowJoin = "box" | "text" | "row" | null;
 
 /** A widget that states its `RowJoin`. A widget without it is not joined. */
 export interface RowJoinedWidget {
@@ -104,7 +108,8 @@ export interface RowJoinedWidget {
 }
 
 function rowJoinOf(widget: WidgetType): RowJoin {
-  return "rowJoin" in widget && (widget.rowJoin === "box" || widget.rowJoin === "text")
+  return "rowJoin" in widget &&
+    (widget.rowJoin === "box" || widget.rowJoin === "text" || widget.rowJoin === "row")
     ? widget.rowJoin
     : null;
 }
@@ -148,10 +153,19 @@ const ROW_JOIN_TEXT_CLASS = "cm-row-join-text";
  */
 export const ATOMIC_INLINE_JOINT_CLASS = "cm-atomic-inline-joint";
 
+/** The class of a widget that fills a row (`RowJoin` `"row"`). */
+const FILLS_ROW_CLASS = "cm-fills-row";
+
 // The rows of a line end only in an editor with `EditorView.lineWrapping`.
 const widgetTheme = EditorView.baseTheme({
   [`.${WIDGET_LINE_STYLE_RESET_CLASS}`]: {
     textIndent: "0",
+  },
+  [`.cm-line .${FILLS_ROW_CLASS}`]: {
+    boxSizing: "border-box",
+    display: "inline-block",
+    width: "100%",
+    verticalAlign: "top",
   },
   [`.cm-lineWrapping .${ROW_JOIN_CLASS}, .cm-lineWrapping .${ATOMIC_INLINE_JOINT_CLASS}`]: {
     textWrapMode: "nowrap",
@@ -235,7 +249,9 @@ class LineStyleResetWidget extends WidgetType {
 
   private stamp(dom: HTMLElement): void {
     dom.classList.add(WIDGET_LINE_STYLE_RESET_CLASS);
-    dom.classList.toggle(ROW_JOIN_TEXT_CLASS, rowJoinOf(this.inner) === "text");
+    const rowJoin = rowJoinOf(this.inner);
+    dom.classList.toggle(ROW_JOIN_TEXT_CLASS, rowJoin === "text");
+    dom.classList.toggle(FILLS_ROW_CLASS, rowJoin === "row");
     dom.dataset.previewSourceLength = String(this.sourceLength);
   }
 
@@ -350,7 +366,8 @@ function renderWidgets(
       if (renderedWidget === undefined) {
         continue;
       }
-      if (rowJoinOf(renderedWidget) !== null) {
+      const rowJoin = rowJoinOf(renderedWidget);
+      if (rowJoin === "box" || rowJoin === "text") {
         const join = rowJoinRange(state, node.from, node.to);
         if (join.from < node.from || join.to > node.to) {
           widgets.push(rowJoinMark.range(join.from, join.to));

@@ -56,6 +56,8 @@ function onError(err: unknown, container: HTMLElement) {
 }
 
 class MermaidWidget extends WidgetType {
+  readonly rowJoin = "row";
+
   constructor(
     readonly graph: string,
     readonly darkMode: boolean,
