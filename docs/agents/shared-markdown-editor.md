@@ -64,6 +64,20 @@ Vim puts the cursor at the start of the target too. "Find next" in the document
 selects its match, as in both CodeMirror and Visual Studio Code. Proof:
 `test/editor-jump.spec.ts`.
 
+**A jump is remembered, and "Go back" returns to the place that it left**, as in
+the jump list of Vim: a jump of `jumpTo`, "Go to line" (`goToLine`), the
+outline, a step to a match, the matching bracket, and the start or end of the
+document. A command that takes the author to another place annotates its
+transaction with `jumps`; `dispatchTransactions` then gives the place to the
+history of the pane. The history is one list for each pane, in the main process
+(`TabManager`), of at most 100 places, with one entry for places on the same
+line. Its places move with the text: the editor keeps a mark for each
+(`plugins/place-marks.ts`), and the location names the mark. A place in another
+document gets the mark when the editor hides that document. A step without an
+entry changes nothing. Proof: `test/tab-manager-history.spec.ts`,
+`test/editor-jump.spec.ts`, `test/documents-provider-navigation.spec.ts`,
+`e2e/go-back-to-place.spec.ts`.
+
 **Up and Down stop at each line of the text**, as in Vim. CodeMirror moves by
 height, and a rendered formula, figure or fence has one place there for all
 lines of its source, so the caret would pass lines of it.

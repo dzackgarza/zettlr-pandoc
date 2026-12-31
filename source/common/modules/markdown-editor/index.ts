@@ -109,8 +109,9 @@ import { type EditorDocument, editorDocument } from "./plugins/editor-document";
 import { editorMetadataFacet } from "./plugins/editor-metadata";
 import { emacsPlugin } from "./plugins/emacs-mode";
 import { formatDocumentEffect } from "./plugins/format-document-effect";
-import { jumpTo } from "./plugins/jump";
+import { jumps, jumpTo, leavesPlace } from "./plugins/jump";
 import { openPandocQuickHelpEffect } from "./plugins/pandoc-quick-help-effect";
+import { placeMarks } from "./plugins/place-marks";
 import { projectInfoField, projectInfoUpdateEffect } from "./plugins/project-info-field";
 import { openReferenceSearchEffect } from "./plugins/reference-search-effect";
 import {
@@ -161,6 +162,7 @@ import { copyAsHTML, pasteAsPlain } from "./util/copy-paste-cut";
 import { PlaceSender } from "./util/place-sender";
 import {
   captureDocumentLocation,
+  markLocation,
   scrollToLocation,
   selectLocation,
   startOfBody,
@@ -238,6 +240,15 @@ export interface DocumentAuthorityAPI {
    * Used to keep the place of the author in the document
    */
   keepPlace: (location: DocumentLocation, leafId: string) => void;
+  /**
+   * Used to give the history of the pane a place that the author leaves, by a
+   * jump inside the document or for another document
+   */
+  leavePlace: (
+    location: DocumentLocation,
+    pane: { windowId: string; leafId: string },
+    jump: boolean,
+  ) => void;
   /**
    * Used to pull new updates from the document authority
    */
@@ -494,7 +505,10 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     // A scroll position that the view has not applied yet is applied by the
     // measurement that this read of the layout causes.
     this.instance.lineBlockAtHeight(0);
-    this.sendPlace();
+    const place = this.sendPlace();
+    if (place !== undefined) {
+      this.leavePlace(place, false);
+    }
     this.hiddenScroll = this.instance.scrollSnapshot();
     this.hiddenState = this.instance.state;
     this.shown = false;
@@ -505,15 +519,21 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * it for the next editor of the document: in another pane, after the tab
    * closed and opened again, and after a restart.
    */
-  private sendPlace(): void {
+  private sendPlace(): DocumentLocation | undefined {
     this.placeSender.cancel();
     // A pane without a layout shows no text that could be at its top.
-    if (this.shown && this._documentLoaded && this.instance.scrollDOM.clientHeight > 0) {
-      this.authority.keepPlace(
-        captureDocumentLocation(this.instance, this.representedDocument),
-        this.leafId,
-      );
+    if (!this.shown || !this._documentLoaded || this.instance.scrollDOM.clientHeight === 0) {
+      return undefined;
     }
+    const place = captureDocumentLocation(this.instance, this.representedDocument);
+    this.authority.keepPlace(place, this.leafId);
+    return place;
+  }
+
+  /** Marks a place that the author leaves, and gives it to the history of the pane. */
+  private leavePlace(place: DocumentLocation, jump: boolean): void {
+    const { windowId, leafId } = this;
+    this.authority.leavePlace(markLocation(this.instance, place), { windowId, leafId }, jump);
   }
 
   /**
@@ -660,6 +680,13 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
           : collaborationControls(this.collaborationControlMount),
       ),
       editorDocument.of(this),
+      placeMarks,
+      leavesPlace.of((view) => {
+        const place = captureDocumentLocation(view, this.representedDocument);
+        return () => {
+          this.leavePlace(place, true);
+        };
+      }),
       // This particular editor type needs access to the window and leaf IDs
       editorMetadataFacet.of({ windowId: this.windowId, leafId: this.leafId }),
       EditorView.domEventObservers({
@@ -910,7 +937,10 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * @param  pattern  The global expression of the search, or none for no marks
    */
   markWorkspaceSearch(pattern: RegExp | null): void {
-    if (this.state.field(workspaceSearchField) !== pattern) {
+    // A document that is still loading has no marks: its window gives them
+    // when the text is there.
+    const marked = this.state.field(workspaceSearchField, false);
+    if (marked !== undefined && marked !== pattern) {
       this.dispatch({ effects: workspaceSearchEffect.of(pattern) });
     }
   }
@@ -939,13 +969,13 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * @param  {number} line The line to pull into view
    */
   jtl(line: number): void {
-    if (line > 0 && line <= this.state.doc.lines) {
-      const lineDesc = this.state.doc.line(line);
-      this.dispatch({
-        selection: { anchor: lineDesc.from },
-        effects: EditorView.scrollIntoView(lineDesc.from, { y: "center" }),
-      });
-    }
+    const { doc } = this.state;
+    const { from } = doc.line(Math.max(1, Math.min(line, doc.lines)));
+    this.dispatch({
+      selection: { anchor: from },
+      effects: EditorView.scrollIntoView(from, { y: "center" }),
+      annotations: jumps.of(true),
+    });
     this.focus();
   }
 

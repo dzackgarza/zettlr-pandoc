@@ -32,6 +32,7 @@ describe("MarkdownEditor review activation at readiness", function () {
       pushUpdates: async () => true,
       fetchPlace: async () => undefined,
       keepPlace: () => {},
+      leavePlace: () => {},
     };
     const view = new EditorView();
     const editor = new MarkdownEditor(view, "leaf", "window", path, authority);

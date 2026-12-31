@@ -107,12 +107,11 @@ import { cursorPageDown, cursorPageUp, selectPageDown, selectPageUp } from "../c
 import { editorCommand } from "../commands/registered-commands";
 
 import { deleteInsertedDelimiter, openLineInDelimiter } from "../plugins/inserted-brackets";
+import { jumping } from "../plugins/jump";
 import { expandQuickTexOnSpace } from "../quicktex";
-
 import { moveCaretAcrossRows } from "../table-editor/commands/caret";
 import { moveNextCell, movePrevCell } from "../table-editor/commands/columns";
 import { moveNextRow, movePrevRow } from "../table-editor/commands/rows";
-
 import { configField, type EditorConfiguration } from "../util/configuration";
 
 import { type CustomEditorShortcut, getCustomShortcut } from "./shortcuts";
@@ -228,7 +227,7 @@ export function mainEditorKeybindings(
     { key: "Shift-ArrowUp", run: selectToLineAbove },
     { key: "Shift-ArrowUp", run: selectLineUp, preventDefault: true },
     // Mac-only
-    { mac: "Cmd-ArrowUp", run: cursorDocStart },
+    { mac: "Cmd-ArrowUp", run: jumping(cursorDocStart) },
     { mac: "Cmd-Shift-ArrowUp", run: selectDocStart },
     { mac: "Ctrl-ArrowUp", run: cursorPageUp },
     { mac: "Ctrl-Shift-ArrowUp", run: selectPageUp },
@@ -273,7 +272,7 @@ export function mainEditorKeybindings(
     bind("table-add-row-after"),
     { key: "Alt-Shift-ArrowDown", run: copyLineDown },
     // Mac-only
-    { mac: "Cmd-ArrowDown", run: cursorDocEnd },
+    { mac: "Cmd-ArrowDown", run: jumping(cursorDocEnd) },
     { mac: "Cmd-Shift-ArrowDown", run: selectDocEnd },
     { mac: "Ctrl-ArrowDown", run: cursorPageDown },
     { mac: "Ctrl-Shift-ArrowDown", run: selectPageDown },
@@ -300,13 +299,13 @@ export function mainEditorKeybindings(
 
     // Home
     { key: "Home", run: cursorLineBoundaryBackward, preventDefault: true },
-    { key: "Mod-Home", run: cursorDocStart },
+    { key: "Mod-Home", run: jumping(cursorDocStart) },
     { key: "Shift-Home", run: selectLineBoundaryBackward, preventDefault: true },
     { key: "Mod-Shift-Home", run: selectDocStart },
 
     // End
     { key: "End", run: cursorLineBoundaryForward, preventDefault: true },
-    { key: "Mod-End", run: cursorDocEnd },
+    { key: "Mod-End", run: jumping(cursorDocEnd) },
     { key: "Shift-End", run: selectLineBoundaryForward, preventDefault: true },
     { key: "Mod-Shift-End", run: selectDocEnd },
 
@@ -392,7 +391,7 @@ export function mainEditorKeybindings(
 
     { key: "Shift-Mod-k", run: deleteLine },
 
-    { key: "Shift-Mod-\\", run: cursorMatchingBracket },
+    { key: "Shift-Mod-\\", run: jumping(cursorMatchingBracket) },
 
     bind("edit-toggle-comment"),
     bind("edit-toggle-block-comment"),

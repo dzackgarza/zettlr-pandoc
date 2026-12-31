@@ -33,7 +33,6 @@ import type {
  */
 export type EditorCommandData =
   | string
-  | { filePath: string; lineNumber: number }
   | { from: number; to: number }
   | { type: string; attributes: string }
   | { rows: number; cols: number }
@@ -57,18 +56,17 @@ export type EditorCommandData =
  * reactivity). Then, the editors can act based on this info.
  *
  * One example:
- * 1. The app receives a jump to line-command. It then writes the necessary info
- *    (in this case, which line to jump to) into the `data` prop. That is not
+ * 1. The app receives a move section-command. It then writes the necessary info
+ *    (in this case, which section goes where) into the `data` prop. That is not
  *    watched by the editors, but since it's part of the data structure, it will
  *    silently update in the background.
- * 2. Then, the app switches the jumpToLine-property (false->true or otherwise).
+ * 2. Then, the app switches the moveSection-property (false->true or otherwise).
  *    Since that sub-property is being watched by the editors, it will trigger
  *    the watcher that then checks the lastLeafId in the state. If that
  *    corresponds to the editor's leaf ID, the editor calls the appropriate
  *    function locally, and executes the command, providing the data.
  */
 export interface EditorCommands {
-  jumpToLine: boolean;
   moveSection: boolean;
   addKeywords: boolean;
   replaceSelection: boolean;

@@ -106,9 +106,6 @@ export type WindowControlsBroadcast = {
   payload: boolean;
 };
 
-/** A `jump-to-line` message: the main window shows this line of this file. */
-export type JumpToLineBroadcast = { filePath: string; line: number };
-
 export default class WindowProvider extends ProviderContract {
   private readonly _mainWindows: Record<string, BrowserWindow>;
   private _printWindow: BrowserWindow | null;
@@ -768,18 +765,6 @@ export default class WindowProvider extends ProviderContract {
     } else {
       this._makeVisible(windows[0]);
     }
-  }
-
-  /**
-   * Moves the editor of `windowId` that shows `filePath` to `line`, opening
-   * the file there first when it is not open.
-   */
-  jumpToLine(windowId: string, filePath: string, line: number): void {
-    const window = this._mainWindows[windowId];
-    if (window === undefined) {
-      throw new Error(`No main window ${windowId}`);
-    }
-    sendIPCMessage(window.webContents, "jump-to-line", { filePath, line });
   }
 
   /**

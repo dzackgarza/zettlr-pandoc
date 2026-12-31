@@ -52,6 +52,7 @@ describe("MarkdownEditor configuration ownership", function () {
     pushUpdates: async () => true,
     fetchPlace: async () => undefined,
     keepPlace: () => {},
+    leavePlace: () => {},
   };
   const WINDOW_ORDER = ["->", "<-->", "-->"];
   const LONGEST_KEY_FIRST = ["<-->", "-->", "->"];

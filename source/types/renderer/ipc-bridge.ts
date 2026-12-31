@@ -54,7 +54,6 @@ import type {
 } from "source/app/service-providers/updates/ipc-contract";
 import type {
   CloseAllIPCContract,
-  JumpToLineBroadcast,
   RequestDirIPCResponse,
   RequestFilesIPCContract,
   WindowControlsBroadcast,
@@ -149,7 +148,6 @@ export interface IpcBroadcastContracts {
   /** The answer to an `echo` message of the window (`mainProcessEcho`). */
   echo: [token: number];
   "window-controls": [message: WindowControlsBroadcast];
-  "jump-to-line": [target: JumpToLineBroadcast];
   "preferences-navigate": [target: PreferenceNavigationTarget];
   "step-update": [step: SplashStepBroadcast];
   [SAVE_REFUSED_CHANNEL]: [message: SaveRefusedBroadcast];

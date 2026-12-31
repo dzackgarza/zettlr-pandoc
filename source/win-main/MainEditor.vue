@@ -110,7 +110,6 @@
  * END HEADER
  */
 
-import { gotoLine } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { isEditorCommandId } from "@common/commands/command-registry";
@@ -129,6 +128,7 @@ import {
 import { ANNOTATE_SELECTION_EVENT } from "@common/modules/markdown-editor/plugins/annotate-selection";
 import type { CollaborationControl } from "@common/modules/markdown-editor/plugins/collaboration-controls";
 import { type CreateReferenceLabelRequest } from "@common/modules/markdown-editor/plugins/create-reference-label";
+import { dispatchTransactions, goToLine } from "@common/modules/markdown-editor/plugins/jump";
 import type { ReferenceKeyEditPromptIntent } from "@common/modules/markdown-editor/plugins/reference-key-edit-prompt";
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
 import { unconfirmedEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
@@ -424,25 +424,27 @@ function reloadDocument(document: PaneDocument): void {
 /**
  * The navigation payload of the last ACTIVE_FILE event for this leaf
  * (issue #1 Phase 5): either the DocumentLocation of a restored Back/Forward
- * history entry, or the definition targetRange of a cross-file reference
- * jump. Applied once the editor for that file is loaded (or immediately when
+ * history entry, or the target that the document opens at: the definition of a
+ * reference, a match, a problem, the line of a heading. Applied once the editor for that file is loaded (or immediately when
  * it already is), then cleared.
  */
 type PendingNavigation = {
   filePath: string;
   location?: DocumentLocation;
   targetRange?: SourceRange;
+  targetLine?: number;
 };
 let pendingNavigation: PendingNavigation | null = null;
 
-function carryRangeNavigation(): void {
-  const carried = documentTreeStore.pendingRangeNavigation;
+function carryTarget(): void {
+  const carried = documentTreeStore.pendingTarget;
   if (
     pendingNavigation === null &&
     carried?.leafId === props.leafId &&
     carried.filePath === activePath.value
   ) {
-    pendingNavigation = { filePath: carried.filePath, targetRange: carried.range };
+    const { filePath, targetRange, targetLine } = carried;
+    pendingNavigation = { filePath, targetRange, targetLine };
   }
 }
 
@@ -451,8 +453,8 @@ function carryRangeNavigation(): void {
  * the file it belongs to.
  */
 function applyPendingNavigation(): void {
-  carryRangeNavigation();
-  const carried = documentTreeStore.pendingRangeNavigation;
+  carryTarget();
+  const carried = documentTreeStore.pendingTarget;
   const navigation = pendingNavigation;
   const document = shownDocument.value;
   if (
@@ -464,16 +466,18 @@ function applyPendingNavigation(): void {
   ) {
     return;
   }
-  const { location, targetRange } = navigation;
+  const { location, targetRange, targetLine } = navigation;
   pendingNavigation = null;
   if (carried?.leafId === props.leafId && carried.filePath === document.path) {
-    documentTreeStore.pendingRangeNavigation = undefined;
+    documentTreeStore.pendingTarget = undefined;
   }
 
   if (location !== undefined) {
     document.editor.restoreDocumentLocation(location);
   } else if (targetRange !== undefined) {
     document.editor.goToSourceRange(targetRange);
+  } else if (targetLine !== undefined) {
+    document.editor.jtl(targetLine);
   }
 }
 
@@ -567,7 +571,7 @@ const stopShortcuts = onWindowShortcut((command) => {
       } else if (command === "search-replace") {
         openReplacePanel(editor.instance);
       } else {
-        gotoLine(editor.instance);
+        goToLine(editor.instance);
       }
     }
     return;
@@ -592,7 +596,9 @@ const stopDocumentUpdates = ipcRenderer.on("documents-update", (e, payload) => {
     event === DP_EVENTS.ACTIVE_FILE &&
     context.leafId === props.leafId &&
     context.filePath !== undefined &&
-    (context.location !== undefined || context.targetRange !== undefined)
+    (context.location !== undefined ||
+      context.targetRange !== undefined ||
+      context.targetLine !== undefined)
   ) {
     // The activation carries a navigation payload (issue #1 Phase 5): a
     // Back/Forward-restored DocumentLocation or a cross-file reference jump
@@ -603,6 +609,7 @@ const stopDocumentUpdates = ipcRenderer.on("documents-update", (e, payload) => {
       filePath: context.filePath,
       location: context.location,
       targetRange: context.targetRange,
+      targetLine: context.targetLine,
     };
     applyPendingNavigation();
   }
@@ -655,7 +662,7 @@ const stopReloads = ipcRenderer.on("reload-editors", (_e) => {
 // MOUNTED HOOK
 onMounted(() => {
   mainEditorWrapper.value?.addEventListener(ANNOTATE_SELECTION_EVENT, requestAnnotationComposer);
-  editorView = new EditorView({ parent: editorHost.value ?? undefined });
+  editorView = new EditorView({ parent: editorHost.value ?? undefined, dispatchTransactions });
   showWithKeyboard(showActiveDocument);
 });
 
@@ -718,14 +725,13 @@ watch(
       if (!open.has(document.path)) {
         document.editor.close();
         documents.delete(document.path);
-        pendingJumpLines.delete(document.path);
       }
     }
   },
 );
 
 watch(
-  () => documentTreeStore.pendingRangeNavigation,
+  () => documentTreeStore.pendingTarget,
   () => {
     void nextTick().then(applyPendingNavigation);
   },
@@ -829,18 +835,6 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
 });
 
 // External commands/"event" system
-watch(toRef(props.editorCommands, "jumpToLine"), () => {
-  const data = props.editorCommands.data;
-  if (typeof data !== "object" || data === undefined || !("lineNumber" in data)) {
-    return; // The toggled command carried no jump payload
-  }
-
-  // Execute a jtl-command if this pane has the file
-  if (props.openFiles.some((file) => file.path === data.filePath)) {
-    pendingJumpLines.set(data.filePath, data.lineNumber);
-    applyPendingJump();
-  }
-});
 
 /**
  * The document that a command of the window acts on: the shown document of
@@ -1364,7 +1358,6 @@ function documentShown(document: PaneDocument): void {
   }
   publishActiveEditorState(document);
   applyPendingNavigation();
-  applyPendingJump();
   if (!document.editor.hasFocus() && takesKeyboard()) {
     document.editor.focus();
   }
@@ -1431,28 +1424,6 @@ watch(
     }
   },
 );
-
-/**
- * The lines that the window sent for the documents of this pane. The window
- * sends the line of a `[[file#heading]]` link when the tab of the file
- * exists, and the editor gets the text of the file later: a jump in an
- * editor without that text finds no such line. The line waits here until the
- * view shows the document with its text.
- */
-const pendingJumpLines = new Map<string, number>();
-
-/** Jumps to the line that waited for the shown document. */
-function applyPendingJump(): void {
-  const document = shownDocument.value;
-  if (document === null || !isActive(document) || document.loading !== null) {
-    return;
-  }
-  const lineNumber = pendingJumpLines.get(document.path);
-  if (lineNumber !== undefined) {
-    pendingJumpLines.delete(document.path);
-    document.editor.jtl(lineNumber);
-  }
-}
 
 /**
  * Describes a typed rename rejection as closable-toast material.

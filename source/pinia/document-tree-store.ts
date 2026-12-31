@@ -164,7 +164,13 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
   const lastLeafActiveFile = computed<OpenDocument | undefined>(
     () => paneData.value.find(({ id }) => id === lastLeafId.value)?.activeFile ?? undefined,
   );
-  const pendingRangeNavigation = ref<{ leafId: string; filePath: string; range: SourceRange }>();
+  /** The place of a document that a pane goes to as soon as it shows it. */
+  const pendingTarget = ref<{
+    leafId: string;
+    filePath: string;
+    targetRange?: SourceRange;
+    targetLine?: number;
+  }>();
 
   /**
    * The pane that the author turned to, with the element that had the keyboard
@@ -182,9 +188,11 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
     focusRequest.value = { leafId, from: document.activeElement };
   }
 
-  function captureRangeNavigation({ filePath, leafId, targetRange }: DocumentsUpdateContext): void {
-    if (leafId !== undefined && filePath !== undefined && targetRange !== undefined) {
-      pendingRangeNavigation.value = { leafId, filePath, range: targetRange };
+  function captureTarget(context: DocumentsUpdateContext): void {
+    const { filePath, leafId, targetRange, targetLine } = context;
+    const hasTarget = targetRange !== undefined || targetLine !== undefined;
+    if (leafId !== undefined && filePath !== undefined && hasTarget) {
+      pendingTarget.value = { leafId, filePath, targetRange, targetLine };
     }
   }
 
@@ -238,7 +246,7 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
       leaf.activeFile = tabs.activeFile;
       leaf.openFiles = tabs.openFiles;
       if (event === DP_EVENTS.ACTIVE_FILE) {
-        captureRangeNavigation(context);
+        captureTarget(context);
         followActivePane(leaf, filePath);
         if (context.takesKeyboard === true) {
           focusPane(leaf.id);
@@ -328,7 +336,7 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
     fileEncodings,
     lastLeafId,
     lastLeafActiveFile,
-    pendingRangeNavigation,
+    pendingTarget,
     focusRequest,
     focusPane,
   };

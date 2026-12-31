@@ -26,6 +26,9 @@
  *                    ACTIVE_FILE broadcast carries the origin path plus the
  *                    exact stamped DocumentLocation, and the forward leg
  *                    restores the stamped destination location symmetrically.
+ *                  - 'leave-place' puts a place inside a document into the
+ *                    history (#312), and a step that the history does not have
+ *                    broadcasts nothing.
  *
  * END HEADER
  */
@@ -214,5 +217,49 @@ describe("Documents-provider navigation join (review C6)", function () {
       theoremsLocation,
       "Forward must carry the DocumentLocation stamped by the Back request",
     );
+  });
+
+  const theoremsAt = (line: number): DocumentLocation => ({
+    documentPath: THEOREMS,
+    selection: { anchor: { line, column: 0 }, head: { line, column: 0 } },
+    top: { position: { line, column: 0 }, margin: -4 },
+    folds: [],
+    textLength: 2400,
+  });
+  const go = async (command: "navigate-back" | "navigate-forward", line: number): Promise<void> => {
+    await invokeMain("documents-provider", {
+      command,
+      payload: { windowId, leafId, location: theoremsAt(line) },
+    });
+  };
+
+  it("returns to the place in the same document that a jump left", async function () {
+    await invokeMain("documents-provider", {
+      command: "leave-place",
+      payload: { windowId, leafId, location: theoremsAt(3), jump: true },
+    });
+    await go("navigate-back", 40);
+    const { filePath, location } = activeFileEvents[activeFileEvents.length - 1];
+    assert.equal(filePath, THEOREMS);
+    assert.deepEqual(location, theoremsAt(3));
+
+    await go("navigate-forward", 3);
+    assert.deepEqual(activeFileEvents[activeFileEvents.length - 1].location, theoremsAt(40));
+  });
+
+  it("changes nothing without a later place", async function () {
+    const before = activeFileEvents.length;
+    await go("navigate-forward", 40);
+    assert.equal(activeFileEvents.length, before, "the pane hears of no activation");
+  });
+
+  it("sends the line of a heading with the document that opens", async function () {
+    await invokeMain("documents-provider", {
+      command: "open-file",
+      payload: { windowId, leafId, path: HALPHEN, newTab: true, targetLine: 12 },
+    });
+    const { filePath, targetLine } = activeFileEvents[activeFileEvents.length - 1];
+    assert.equal(filePath, HALPHEN);
+    assert.equal(targetLine, 12);
   });
 });

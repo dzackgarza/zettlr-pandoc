@@ -7,8 +7,17 @@
  * and a match put the cursor at their start.
  */
 
-import { StateEffect } from "@codemirror/state";
+import { gotoLine } from "@codemirror/search";
 import {
+  Annotation,
+  Facet,
+  type StateCommand,
+  StateEffect,
+  type Transaction,
+  type TransactionSpec,
+} from "@codemirror/state";
+import {
+  type Command,
   Decoration,
   type DecorationSet,
   EditorView,
@@ -55,6 +64,76 @@ export const jumpTarget = ViewPlugin.fromClass(
   { decorations: ({ target }) => target },
 );
 
+/** A transaction that takes the author to another place: Back returns from it. */
+export const jumps = Annotation.define<true>();
+
+/**
+ * Gets the view before a jump, with the place that the author leaves, and
+ * returns what to do with that place after the jump.
+ */
+export const leavesPlace = Facet.define<(view: EditorView) => () => void>();
+
+/**
+ * Whether a transaction is a jump: one of the application, or a step to a
+ * match (`n` of Vim is a jump too).
+ */
+function isJump(transaction: Transaction): boolean {
+  if (transaction.selection === undefined || transaction.docChanged) {
+    return false;
+  }
+  return (
+    transaction.annotation(jumps) === true ||
+    (transaction.isUserEvent("select.search") && !transaction.isUserEvent("select.search.matches"))
+  );
+}
+
+/** Applies transactions to a view (`EditorViewConfig`), and keeps the place that a jump leaves. */
+export function dispatchTransactions(transactions: readonly Transaction[], view: EditorView): void {
+  const left = transactions.some((transaction) => isJump(transaction))
+    ? view.state.facet(leavesPlace).map((leave) => leave(view))
+    : [];
+  view.update(transactions);
+  for (const keep of left) {
+    keep();
+  }
+}
+
+/** The command of CodeMirror as a jump, as `gg` and `G` are in Vim. */
+export function jumping(command: StateCommand): StateCommand {
+  return ({ state, dispatch }) =>
+    command({
+      state,
+      dispatch: ({ newSelection }) => {
+        dispatch(
+          state.update({
+            selection: newSelection,
+            scrollIntoView: true,
+            userEvent: "select",
+            annotations: jumps.of(true),
+          }),
+        );
+      },
+    });
+}
+
+/**
+ * "Go to line" of CodeMirror as a jump. Its dialog closes before its
+ * transaction moves the caret, and that transaction has no name, so the command
+ * gets a view that names it.
+ */
+export const goToLine: Command = (view) => {
+  const named: EditorView = Object.create(view, {
+    dispatch: {
+      value: (spec: TransactionSpec) => {
+        view.dispatch(
+          spec.selection === undefined ? spec : { ...spec, annotations: jumps.of(true) },
+        );
+      },
+    },
+  });
+  return gotoLine(named);
+};
+
 /** Goes to a range: the caret at `caret`, and no text selected. */
 export function jumpTo(
   document: Pick<EditorDocument, "dispatch">,
@@ -70,5 +149,6 @@ export function jumpTo(
       ...effects,
     ],
     userEvent: "select",
+    annotations: jumps.of(true),
   });
 }

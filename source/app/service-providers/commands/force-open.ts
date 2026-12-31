@@ -53,16 +53,16 @@ export default class ForceOpen extends ZettlrCommand {
     });
 
     if (resolution.status === "resolved") {
-      await this._app.documents.openFile(windowId, leafId, resolution.path, newTab);
-      if (fragment !== undefined && fragment !== "") {
-        const line = await this._app.workspaceService.invoke("workspace-links", {
-          command: "heading-line",
-          payload: { path: resolution.path, fragment },
-        });
-        if (line !== null) {
-          this._app.windows.jumpToLine(windowId, resolution.path, line);
-        }
-      }
+      const line =
+        fragment === undefined || fragment === ""
+          ? null
+          : await this._app.workspaceService.invoke("workspace-links", {
+              command: "heading-line",
+              payload: { path: resolution.path, fragment },
+            });
+      await this._app.documents.openFile(windowId, leafId, resolution.path, newTab, {
+        targetLine: line ?? undefined,
+      });
       return;
     }
 

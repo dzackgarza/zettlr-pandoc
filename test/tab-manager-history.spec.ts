@@ -324,4 +324,97 @@ describe("TabManager per-pane navigation history (issue #1 Phase 5)", function (
       assert.equal(tabMan.activeFile?.path, FILE_B);
     });
   });
+
+  describe("places inside a file, as in the jump list of Vim", function () {
+    const place = (documentPath: string, line: number): DocumentLocation => ({
+      ...makeLocation(documentPath, 5),
+      selection: { anchor: { line, column: 0 }, head: { line, column: 0 } },
+    });
+    /** The file and the line that a step goes to. */
+    const step = (entry: HistoryEntry | null): unknown =>
+      entry === null ? null : [entry.path, entry.location?.selection.head.line];
+
+    /** Goes back or forward from a line of the active file. */
+    const from = (tabMan: TabManager, line: number, direction: "back" | "forward"): unknown => {
+      tabMan.updateCurrentHistoryLocation(place(tabMan.activeFile?.path ?? "", line));
+      return step(tabMan[direction]());
+    };
+
+    it("returns through the jumps of a file that the last session left open", function () {
+      const tabMan = new TabManager();
+      tabMan.openFile(FILE_A, false);
+      tabMan.jumped(place(FILE_A, 10));
+      tabMan.jumped(place(FILE_A, 50));
+
+      assert.deepEqual(from(tabMan, 90, "back"), [FILE_A, 50]);
+      assert.deepEqual(from(tabMan, 50, "back"), [FILE_A, 10]);
+      assert.equal(from(tabMan, 10, "back"), null, "there is no earlier place");
+      assert.deepEqual(from(tabMan, 10, "forward"), [FILE_A, 50]);
+      assert.deepEqual(from(tabMan, 50, "forward"), [FILE_A, 90]);
+    });
+
+    it("goes back to the place of a jump that started inside the history", function () {
+      const tabMan = new TabManager();
+      tabMan.openFile(FILE_A);
+      tabMan.jumped(place(FILE_A, 10));
+      assert.deepEqual(from(tabMan, 50, "back"), [FILE_A, 10]);
+      tabMan.jumped(place(FILE_A, 10));
+      assert.deepEqual(from(tabMan, 80, "back"), [FILE_A, 10]);
+      assert.deepEqual(from(tabMan, 10, "back"), [FILE_A, 50]);
+    });
+
+    it("keeps the place of a step when the author moves on and jumps from there", function () {
+      const tabMan = new TabManager();
+      tabMan.openFile(FILE_A);
+      tabMan.jumped(place(FILE_A, 10));
+      assert.deepEqual(from(tabMan, 50, "back"), [FILE_A, 10]);
+      // The author clicks line 30 and follows a link to another file.
+      tabMan.openFile(FILE_B, true, true);
+      tabMan.leftFile(place(FILE_A, 30));
+      assert.deepEqual(from(tabMan, 1, "back"), [FILE_A, 30]);
+      assert.deepEqual(from(tabMan, 30, "back"), [FILE_A, 50]);
+      assert.deepEqual(from(tabMan, 50, "back"), [FILE_A, 10]);
+    });
+
+    it("has one step for a jump that opens another file, and keeps the earlier place in it", function () {
+      const tabMan = new TabManager();
+      tabMan.openFile(FILE_A);
+      tabMan.openFile(FILE_B);
+      tabMan.leftFile(place(FILE_A, 10));
+      // A reference in B leads to line 50 of A.
+      tabMan.updateCurrentHistoryLocation(place(FILE_B, 20));
+      tabMan.openFile(FILE_A, true, true);
+      tabMan.leftFile(place(FILE_B, 20));
+      tabMan.jumped(place(FILE_A, 10));
+
+      assert.deepEqual(from(tabMan, 50, "back"), [FILE_B, 20]);
+      assert.deepEqual(from(tabMan, 20, "back"), [FILE_A, 10]);
+      assert.equal(from(tabMan, 10, "back"), null);
+    });
+
+    it("keeps the place of a file that the author left for another tab", function () {
+      const tabMan = new TabManager();
+      tabMan.openFile(FILE_A);
+      tabMan.jumped(place(FILE_A, 10));
+      assert.deepEqual(from(tabMan, 50, "back"), [FILE_A, 10]);
+      // The author moves to line 30 and clicks another tab.
+      tabMan.openFile(FILE_B);
+      tabMan.leftFile(place(FILE_A, 30));
+      assert.deepEqual(from(tabMan, 1, "back"), [FILE_A, 30]);
+      assert.deepEqual(from(tabMan, 30, "back"), [FILE_A, 50]);
+    });
+
+    it("follows a renamed file and drops a file that is gone", function () {
+      const tabMan = new TabManager();
+      tabMan.openFile(FILE_A);
+      tabMan.jumped(place(FILE_A, 10));
+      tabMan.openFile(FILE_B);
+      tabMan.openFile(FILE_C);
+      tabMan.closeFile(FILE_B);
+      tabMan.replaceFilePath(FILE_A, "/workspace/renamed.md");
+      tabMan.dropFiles((path) => path === FILE_B);
+      assert.deepEqual(from(tabMan, 1, "back"), ["/workspace/renamed.md", undefined]);
+      assert.deepEqual(from(tabMan, 50, "back"), ["/workspace/renamed.md", 10]);
+    });
+  });
 });

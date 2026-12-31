@@ -32,7 +32,6 @@ import {
 import {
   findNext,
   findPrevious,
-  gotoLine,
   openSearchPanel,
   selectNextOccurrence,
   selectSelectionMatches,
@@ -45,6 +44,7 @@ import { nextProblem, previousProblem } from "../diagnostics/problems-panel";
 import { annotateSelection } from "../plugins/annotate-selection";
 import { followLinkAtCursor } from "../plugins/click-listeners";
 import { requestFormatDocument } from "../plugins/format-document-effect";
+import { goToLine } from "../plugins/jump";
 import { openReplacePanel } from "../search-panel";
 import {
   addColAfter,
@@ -129,7 +129,7 @@ const makeTable = (): Record<EditorCommandId, Command> => ({
   "search-find": openSearchPanel,
   "search-replace": openReplacePanel,
   "search-select-matches": selectSelectionMatches,
-  "search-go-to-line": gotoLine,
+  "search-go-to-line": goToLine,
   "search-select-next": selectNextOccurrence,
   "folding-fold-at-cursor": foldCode,
   "folding-unfold-at-cursor": unfoldCode,

@@ -87,7 +87,11 @@ import {
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { IpcListener } from "@electron-toolkit/typed-ipc/main";
 import type { ConfigOptions } from "@providers/config/get-config-template";
-import type { TabManager, TabManagerJSON } from "@providers/documents/document-tree/tab-manager";
+import type {
+  HistoryEntry,
+  TabManager,
+  TabManagerJSON,
+} from "@providers/documents/document-tree/tab-manager";
 import { type DocumentFile, readDocumentFile } from "@providers/fsal/util/document-file";
 import {
   encodeFile,
@@ -272,6 +276,8 @@ export type DocumentsUpdateContext = {
    * cross-file reference jump. Only ever present on ACTIVE_FILE events.
    */
   targetRange?: SourceRange;
+  /** The line to go to, counted from 1: that of a heading, or of an outline. */
+  targetLine?: number;
   /**
    * The author opened the document or went to it, so its pane takes the
    * keyboard, as the group in which VS Code opens an editor. A document that
@@ -487,6 +493,7 @@ export type DocumentManagerIPCContract = {
         leafId?: string;
         newTab?: boolean;
         targetRange?: SourceRange;
+        targetLine?: number;
         sourceLocation?: DocumentLocation;
       };
     };
@@ -638,9 +645,15 @@ export type DocumentManagerIPCContract = {
     };
     response: undefined;
   };
+  // The author leaves a place of a document: by a command that goes to another
+  // place of it (`jump`), or because the pane shows another document.
   // location is additive (issue #1 Phase 5): the current DocumentLocation of
   // the navigating pane, stamped onto the current history entry before the
   // move so the opposite direction can restore it.
+  "leave-place": {
+    request: { payload: LeafLoc & { location: DocumentLocation; jump: boolean } };
+    response: undefined;
+  };
   "navigate-forward": {
     request: { payload: LeafLoc & { location?: DocumentLocation } };
     response: undefined;
@@ -1252,9 +1265,10 @@ export default class DocumentManager
         return this._windows[payload.windowId].toJSON();
       },
       "open-file": async (event, { payload }) => {
-        const { windowId, leafId, path, newTab, targetRange, sourceLocation } = payload;
+        const { windowId, leafId, path, newTab, targetRange, targetLine, sourceLocation } = payload;
         return await this.openFile(windowId, leafId, path, newTab, {
           targetRange,
+          targetLine,
           sourceLocation,
         }).catch((error: unknown) => {
           showRefusalInWindow(event.sender, "open-file", error);
@@ -1379,11 +1393,23 @@ export default class DocumentManager
           this.syncToConfig();
         }
       },
-      "navigate-forward": async (_event, { payload }) => {
-        return await this.navigateForward(payload.windowId, payload.leafId, payload.location);
+      "leave-place": (_event, { payload: { windowId, leafId, location, jump } }) => {
+        // The pane can have closed since.
+        const tabs = this._windows[windowId]?.findLeaf(leafId)?.tabMan;
+        if (jump) {
+          tabs?.jumped(location);
+        } else {
+          tabs?.leftFile(location);
+        }
+        return undefined;
       },
-      "navigate-back": async (_event, { payload }) => {
-        return await this.navigateBack(payload.windowId, payload.leafId, payload.location);
+      "navigate-forward": (_event, { payload }) => {
+        this.navigateForward(payload.windowId, payload.leafId, payload.location);
+        return undefined;
+      },
+      "navigate-back": (_event, { payload }) => {
+        this.navigateBack(payload.windowId, payload.leafId, payload.location);
+        return undefined;
       },
     });
 
@@ -2571,6 +2597,7 @@ current contents from the editor somewhere else, and restart the application.`,
     newTab?: boolean,
     navigation?: {
       targetRange?: SourceRange;
+      targetLine?: number;
       sourceLocation?: DocumentLocation;
     },
   ): Promise<boolean> {
@@ -2648,13 +2675,11 @@ current contents from the editor somewhere else, and restart the application.`,
     // Issue #1 Phase 5: a reference jump carries the origin location captured
     // at jump time. Stamp it onto the pane's current history entry (which
     // corresponds to the currently active file) so Back can restore it.
-    const sourceLocation = navigation?.sourceLocation;
-    if (
-      sourceLocation !== undefined &&
-      leaf.tabMan.activeFile?.path === sourceLocation.documentPath
-    ) {
-      leaf.tabMan.updateCurrentHistoryLocation(sourceLocation);
+    if (navigation?.sourceLocation !== undefined) {
+      leaf.tabMan.updateCurrentHistoryLocation(navigation.sourceLocation);
     }
+    const target = { targetRange: navigation?.targetRange, targetLine: navigation?.targetLine };
+    const atTarget = target.targetRange !== undefined || target.targetLine !== undefined;
 
     // After here, the document will in some way be opened.
     this._app.recentDocs.add(filePath);
@@ -2668,12 +2693,12 @@ current contents from the editor somewhere else, and restart the application.`,
     if (leaf.tabMan.openFiles.map((x) => x.path).includes(filePath)) {
       // File is already open -> simply set it as active
       // leaf.tabMan.activeFile = filePath
-      leaf.tabMan.openFile(filePath);
+      leaf.tabMan.openFile(filePath, true, atTarget);
       this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
         windowId,
         leafId,
         filePath,
-        targetRange: navigation?.targetRange,
+        ...target,
         takesKeyboard: true,
       });
       this.syncToConfig();
@@ -2684,7 +2709,7 @@ current contents from the editor somewhere else, and restart the application.`,
     // (previously) active file *before* opening the new one. See bug #5065 for
     // context.
     const activeFile = leaf.tabMan.activeFile;
-    const ret = leaf.tabMan.openFile(filePath);
+    const ret = leaf.tabMan.openFile(filePath, true, atTarget);
     if (ret) {
       this._broadcastTabs(DP_EVENTS.OPEN_FILE, { windowId, leafId, filePath });
     }
@@ -2711,7 +2736,7 @@ current contents from the editor somewhere else, and restart the application.`,
       windowId,
       leafId,
       filePath: leaf.tabMan.activeFile?.path,
-      targetRange: navigation?.targetRange,
+      ...target,
       takesKeyboard: true,
     });
     this.startDatabaseSynchronization();
@@ -3936,63 +3961,47 @@ current contents from the editor somewhere else, and restart the application.`,
     );
   }
 
-  public async navigateForward(
-    windowId: string,
-    leafId: string,
-    location?: DocumentLocation,
-  ): Promise<void> {
-    const leaf = this._windows[windowId].findLeaf(leafId);
-    if (leaf === undefined) {
-      return;
-    }
-
-    this._stampCurrentHistoryLocation(leaf.tabMan, location);
-    const entry = leaf.tabMan.forward();
-    this._broadcastTabs(DP_EVENTS.OPEN_FILE, { windowId, leafId });
-    this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
-      windowId,
-      leafId,
-      filePath: entry?.path,
-      location: entry?.location,
-      takesKeyboard: true,
-    });
+  public navigateForward(windowId: string, leafId: string, location?: DocumentLocation): void {
+    this._navigate(windowId, leafId, (tabs) => tabs.forward(), location);
   }
 
-  public async navigateBack(
-    windowId: string,
-    leafId: string,
-    location?: DocumentLocation,
-  ): Promise<void> {
-    const leaf = this._windows[windowId].findLeaf(leafId);
-    if (leaf === undefined) {
-      return;
-    }
-
-    this._stampCurrentHistoryLocation(leaf.tabMan, location);
-    const entry = leaf.tabMan.back();
-    this._broadcastTabs(DP_EVENTS.OPEN_FILE, { windowId, leafId });
-    this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
-      windowId,
-      leafId,
-      filePath: entry?.path,
-      location: entry?.location,
-      takesKeyboard: true,
-    });
+  public navigateBack(windowId: string, leafId: string, location?: DocumentLocation): void {
+    this._navigate(windowId, leafId, (tabs) => tabs.back(), location);
   }
 
   /**
-   * Stamps the given location onto the tab manager's current history entry
-   * (issue #1 Phase 5) when it belongs to the currently active file, so the
-   * opposite navigation direction can restore the exact selection, viewport
-   * scroll, and folds.
-   *
-   * @param   {TabManager}        tabMan    The pane's tab manager
-   * @param   {DocumentLocation}  location  The location sent by the renderer
+   * Moves a pane one step through its history. The place that the author leaves
+   * goes into it first, so that the opposite step returns there. Without an
+   * entry in that direction nothing changes.
    */
-  private _stampCurrentHistoryLocation(tabMan: TabManager, location?: DocumentLocation): void {
-    if (location !== undefined && tabMan.activeFile?.path === location.documentPath) {
-      tabMan.updateCurrentHistoryLocation(location);
+  private _navigate(
+    windowId: string,
+    leafId: string,
+    step: (tabs: TabManager) => HistoryEntry | null,
+    location?: DocumentLocation,
+  ): void {
+    const tabs = this._windows[windowId].findLeaf(leafId)?.tabMan;
+    if (tabs === undefined) {
+      return;
     }
+
+    tabs.dropFiles((path) => !isFile(path));
+    if (location !== undefined) {
+      tabs.updateCurrentHistoryLocation(location);
+    }
+    const entry = step(tabs);
+    if (entry === null) {
+      return;
+    }
+    this._broadcastTabs(DP_EVENTS.OPEN_FILE, { windowId, leafId });
+    this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
+      windowId,
+      leafId,
+      filePath: entry.path,
+      location: entry.location,
+      takesKeyboard: true,
+    });
+    this.syncToConfig();
   }
 
   /**

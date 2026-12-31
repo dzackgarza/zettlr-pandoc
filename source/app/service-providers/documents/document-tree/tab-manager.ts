@@ -23,29 +23,40 @@ export interface TabManagerJSON {
 }
 
 /**
- * One widened per-pane session history entry (issue #1 Phase 5): the file
- * path plus, optionally, the exact DocumentLocation captured at the moment
- * the pane jumped away from that file. Entries created by the plain
- * openFile() flow carry no location (`location: undefined`) and keep
- * restoring by path exactly as before the widening. Session history remains
- * in-memory only: toJSON() still serializes only { openFiles, activeFile }.
+ * One place in the history of a pane, as in the jump list of Vim: a file, and
+ * where the author was in it when they left the place. A file can have several.
+ * The current entry has no location, because the author moves; an entry of a
+ * file whose editor said none opens the file where it was left. The history
+ * lives as long as the window: toJSON() has { openFiles, activeFile } only.
  */
 export interface HistoryEntry {
   path: string;
   location?: DocumentLocation;
 }
 
+/** The number of places that a pane keeps, as the jump list of Vim. */
+const HISTORY_LIMIT = 100;
+
 export class TabManager {
   private readonly _openFiles: OpenDocument[];
   private _activeFile: OpenDocument | null;
   private readonly _sessionHistory: HistoryEntry[];
-  private _sessionPointer: number;
+  /** The entry of the active file, or null when the history does not have it yet. */
+  private _currentEntry: HistoryEntry | null;
+  /** The entries in the order in which the author was at them, the last at the end. */
+  private _visited: HistoryEntry[];
+  /** Whether the active file was opened at a target that its editor still goes to. */
+  /** The place to which the last step went, while its entry is the current one. */
+  private _steppedTo: DocumentLocation | undefined;
+  private _opensAtTarget: boolean;
 
   constructor() {
     this._openFiles = [];
     this._activeFile = null;
     this._sessionHistory = [];
-    this._sessionPointer = -1;
+    this._currentEntry = null;
+    this._visited = [];
+    this._opensAtTarget = false;
   }
 
   // GETTERS AND SETTERS
@@ -100,20 +111,20 @@ export class TabManager {
   /**
    * Whether a back() call would restore an older history entry.
    *
-   * @return  {boolean}  True when history holds an entry before the pointer
+   * @return  {boolean}  True when history holds an entry before the current one
    */
   public get canGoBack(): boolean {
-    return this._normalizedSessionPointer() > 0;
+    return this._position() > 0;
   }
 
   /**
    * Whether a forward() call would restore a newer history entry.
    *
-   * @return  {boolean}  True when history holds an entry after the pointer
+   * @return  {boolean}  True when history holds an entry after the current one
    */
   public get canGoForward(): boolean {
-    const pointer = this._normalizedSessionPointer();
-    return pointer >= 0 && pointer < this._sessionHistory.length - 1;
+    const position = this._position();
+    return position >= 0 && position < this._sessionHistory.length - 1;
   }
 
   // PUBLIC METHODS
@@ -172,30 +183,25 @@ export class TabManager {
    *
    * @param   {string}   filePath       The absolute file path
    * @param   {boolean}  modifyHistory  Optional. Only used internally.
+   * @param   {boolean}  atTarget       Whether the file opens at a place that
+   *                                    the author asked for, and not at the one
+   *                                    that they left in it
    *
    * @return  {Promise<boolean>}        True upon successful opening
    */
-  public openFile(filePath: string, modifyHistory?: boolean): boolean {
+  public openFile(filePath: string, modifyHistory = true, atTarget = false): boolean {
     if (this.activeFile?.path === filePath) {
       return false;
     }
     const openFile = this._openFiles.find((file) => file.path === filePath);
 
-    // Remove the file from the session history if applicable
-    if (modifyHistory !== false) {
-      const sessionIndex = this._sessionHistory.findIndex((entry) => entry.path === filePath);
-      if (sessionIndex > -1) {
-        this._sessionHistory.splice(sessionIndex, 1);
-      }
+    if (modifyHistory) {
+      this._enterNewPlace(filePath, atTarget);
     }
 
     // If the file is already open, we just set it as the active one and be done
     // with it, no further action needed
     if (openFile !== undefined) {
-      if (modifyHistory !== false) {
-        this._sessionHistory.push({ path: filePath });
-        this._sessionPointer = this._sessionHistory.length - 1;
-      }
       this.activeFile = openFile;
       return true;
     }
@@ -218,11 +224,6 @@ export class TabManager {
     this.movePinnedTabsLeft();
 
     this.activeFile = file;
-
-    if (modifyHistory !== false) {
-      this._sessionHistory.push({ path: filePath });
-      this._sessionPointer = this._sessionHistory.length - 1;
-    }
 
     return true;
   }
@@ -274,9 +275,12 @@ export class TabManager {
     // VS Code (`workbench.editor.focusRecentEditorAfterClose`). A tab that the
     // author did not use in this session has no place in that order: the
     // neighbour becomes active.
-    const usedLast = this._sessionHistory.findLast(({ path }) =>
+    const usedLast = this._visited.findLast(({ path }) =>
       this._openFiles.some((open) => open.path === path),
     );
+    if (usedLast !== undefined) {
+      this._goToEntry(usedLast);
+    }
     this.activeFile = usedLast?.path ?? this._openFiles.at(Math.max(0, activeFileIdx - 1)) ?? null;
 
     return true;
@@ -303,24 +307,93 @@ export class TabManager {
       this.activeFile = file;
     }
 
+    for (const entry of this._sessionHistory) {
+      if (entry.path === oldPath) {
+        entry.path = newPath;
+        if (entry.location !== undefined) {
+          entry.location = { ...entry.location, documentPath: newPath };
+        }
+      }
+    }
+
     return true;
   }
 
   /**
-   * Stamps the CURRENT session history entry with the location captured at
-   * the moment the pane is about to jump away from it (issue #1 Phase 5), so
-   * a later back()/forward() can restore the exact selection, viewport
-   * scroll, and folds. A no-op while the history is empty.
+   * Stamps the current entry with the place that the author leaves now, so that
+   * a later back() or forward() restores it.
    *
-   * @param   {DocumentLocation}  location  The captured location
+   * @param   {DocumentLocation}  location  The place in the active file
    */
   public updateCurrentHistoryLocation(location: DocumentLocation): void {
-    const pointer = this._normalizedSessionPointer();
-    if (pointer < 0) {
-      return; // Empty history: nothing to stamp
+    const current = this._current();
+    if (current?.path === location.documentPath) {
+      this._stamp(current, location);
     }
+  }
 
-    this._sessionHistory[pointer].location = location;
+  /** Gives an entry its place. The others of the same line go, as in the jump list of Vim. */
+  private _stamp(stamped: HistoryEntry, location: DocumentLocation): void {
+    stamped.location = location;
+    const { line } = location.selection.head;
+    this._forget(
+      (entry) =>
+        entry !== stamped &&
+        entry.path === stamped.path &&
+        entry.location?.selection.head.line === line,
+    );
+  }
+
+  /**
+   * A command took the author to another place of the active file. Back returns
+   * to the place that they left, as Ctrl-O of Vim does after a jump. The jump to
+   * the target at which the file opened is not one of its own: it only says
+   * where the author was in the file before.
+   *
+   * @param   {DocumentLocation}  location  The place that the author left
+   */
+  public jumped(location: DocumentLocation): void {
+    if (this._activeFile?.path !== location.documentPath) {
+      return;
+    }
+    if (this._opensAtTarget) {
+      this._opensAtTarget = false;
+      this.leftFile(location);
+      return;
+    }
+    const left = this._current();
+    this._enterNewPlace(location.documentPath, true);
+    this._opensAtTarget = false;
+    if (left !== null) {
+      this._stamp(left, location);
+    }
+  }
+
+  /**
+   * Another file became the active one: the entry of the file that the author
+   * left gets their place in it.
+   *
+   * @param   {DocumentLocation}  location  The place that the author left
+   */
+  public leftFile(location: DocumentLocation): void {
+    const left = this._visited.findLast(
+      (entry) => entry !== this._currentEntry && entry.path === location.documentPath,
+    );
+    if (left !== undefined) {
+      this._stamp(left, location);
+    }
+  }
+
+  /**
+   * Drops the entries of the files that no longer exist, as VS Code does.
+   *
+   * @param   {(path: string) => boolean}  isGone  Whether a file no longer exists
+   */
+  public dropFiles(isGone: (path: string) => boolean): void {
+    const open = new Set(this._openFiles.map(({ path }) => path));
+    const paths = new Set(this._sessionHistory.map(({ path }) => path));
+    const gone = new Set([...paths].filter((path) => !open.has(path) && isGone(path)));
+    this._forget(({ path }) => gone.has(path));
   }
 
   /**
@@ -343,19 +416,71 @@ export class TabManager {
     return this._moveThroughHistory(1);
   }
 
-  /**
-   * Returns the session pointer, normalized the same way _moveThroughHistory
-   * always normalized it: an out-of-range pointer snaps to the newest entry
-   * (which is -1 exactly when the history is empty).
-   *
-   * @return  {number}  The normalized pointer
-   */
-  private _normalizedSessionPointer(): number {
-    if (this._sessionPointer < 0 || this._sessionPointer > this._sessionHistory.length - 1) {
-      return this._sessionHistory.length - 1;
+  /** The entry of the active file. A file of the last session gets its own now. */
+  private _current(): HistoryEntry | null {
+    const path = this._activeFile?.path;
+    if (path !== undefined && this._currentEntry?.path !== path) {
+      const entry: HistoryEntry = { path };
+      this._sessionHistory.push(entry);
+      this._goToEntry(entry);
     }
+    return this._currentEntry;
+  }
 
-    return this._sessionPointer;
+  /** The index of the current entry, or -1 without one. */
+  private _position(): number {
+    const current = this._current();
+    return current === null ? -1 : this._sessionHistory.indexOf(current);
+  }
+
+  /**
+   * Makes an entry the current one. It has no location while the author is
+   * there, because they move.
+   */
+  private _goToEntry(entry: HistoryEntry): void {
+    this._visited = [...this._visited.filter((visited) => visited !== entry), entry];
+    this._currentEntry = entry;
+    this._opensAtTarget = false;
+    this._steppedTo = undefined;
+    entry.location = undefined;
+  }
+
+  private _forget(isForgotten: (entry: HistoryEntry) => boolean): void {
+    for (const entry of this._sessionHistory.filter(isForgotten)) {
+      this._sessionHistory.splice(this._sessionHistory.indexOf(entry), 1);
+      this._visited.splice(this._visited.indexOf(entry), 1);
+    }
+  }
+
+  /**
+   * The author goes to a place that is not a step in the history. The new entry
+   * is the last one, with the entry that they leave before it, as Vim does when
+   * a jump starts inside its jump list. The place to which a step went stays in
+   * the list too, if the author moved on from there. A file that opens at the
+   * place that the author left in it has that place in the new entry, and not in
+   * an older one.
+   */
+  private _enterNewPlace(path: string, atTarget: boolean): void {
+    const left = this._current();
+    if (left !== null) {
+      const { path: leftPath } = left;
+      const place = this._steppedTo;
+      const stays: HistoryEntry[] =
+        place === undefined ? [] : [{ path: leftPath, location: place }];
+      this._sessionHistory.splice(this._sessionHistory.indexOf(left), 1, ...stays);
+      this._sessionHistory.push(left);
+      this._visited.splice(this._visited.indexOf(left), 0, ...stays);
+    }
+    if (!atTarget) {
+      const same = this._visited.findLast((entry) => entry.path === path);
+      this._forget((entry) => entry === same);
+    }
+    const entry: HistoryEntry = { path };
+    this._sessionHistory.push(entry);
+    this._goToEntry(entry);
+    this._opensAtTarget = atTarget;
+    const surplus = new Set(this._sessionHistory.slice(0, -HISTORY_LIMIT));
+    this._forget((old) => surplus.has(old));
   }
 
   /**
@@ -367,25 +492,20 @@ export class TabManager {
    *                               move was out of bounds
    */
   private _moveThroughHistory(direction: number): HistoryEntry | null {
-    // Always make sure the session pointer is valid
-    this._sessionPointer = this._normalizedSessionPointer();
-
-    const targetIndex = this._sessionPointer + direction;
-
-    if (targetIndex > this._sessionHistory.length - 1 || targetIndex < 0) {
+    const position = this._position();
+    const entry = this._sessionHistory.at(Math.max(0, position + direction));
+    if (position === -1 || position + direction < 0 || entry === undefined) {
       return null;
     }
 
-    // Move the pointer
-    this._sessionPointer = targetIndex;
-    const entry = this._sessionHistory[this._sessionPointer];
-
-    // Open that file, but tell the opener explicitly not to modify the state
-    this.openFile(entry.path, false);
-
     // Return a widened { path, location } copy (both keys always present) so
     // the documents provider can broadcast the exact location to restore.
-    return { path: entry.path, location: entry.location };
+    const restored = { path: entry.path, location: entry.location };
+    this._goToEntry(entry);
+    this._steppedTo = restored.location;
+    // Open that file, but tell the opener explicitly not to modify the state
+    this.openFile(entry.path, false);
+    return restored;
   }
 
   /**

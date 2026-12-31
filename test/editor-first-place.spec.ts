@@ -38,6 +38,7 @@ describe("A document that the author opens for the first time", function () {
         pushUpdates: async () => true,
         fetchPlace: async () => undefined,
         keepPlace: () => {},
+        leavePlace: () => {},
       },
       getDefaultConfig(),
     );

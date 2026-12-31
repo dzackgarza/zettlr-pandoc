@@ -48,6 +48,7 @@ import { documentReferencesField } from "../plugins/document-references-field";
 import { editorMetadataFacet } from "../plugins/editor-metadata";
 import { jumpTo } from "../plugins/jump";
 import { languageDocument } from "../plugins/language-document";
+import { markedLocation, markOf } from "../plugins/place-marks";
 import { citedKeys } from "./cited-labels";
 import { configField } from "./configuration";
 
@@ -97,6 +98,21 @@ export function captureDocumentLocation(view: EditorView, documentPath: string):
   };
 }
 
+/**
+ * Marks a location that was captured in the present text of the view, so that
+ * Back finds it in the text of that time.
+ */
+export function markLocation(view: EditorView, captured: DocumentLocation): DocumentLocation {
+  const { state } = view;
+  const { location, transaction } = markedLocation(captured, {
+    anchor: offsetOf(state, captured.selection.anchor),
+    head: offsetOf(state, captured.selection.head),
+    top: offsetOf(state, captured.top.position),
+  });
+  view.dispatch(transaction);
+  return location;
+}
+
 /** The first position that the viewport shows, as VS Code keeps the place of an editor. */
 function viewportTop(view: EditorView): DocumentLocation["top"] {
   const { top } = view.scrollDOM.getBoundingClientRect();
@@ -111,14 +127,13 @@ function viewportTop(view: EditorView): DocumentLocation["top"] {
  * The selection and the folds of a location. The text can be another one by
  * now: folds without their text would hide another part, so they stay open.
  */
-export function selectLocation(
-  state: EditorState,
-  { selection, folds, textLength }: DocumentLocation,
-): TransactionSpec {
+export function selectLocation(state: EditorState, location: DocumentLocation): TransactionSpec {
+  const { selection, folds, textLength } = location;
+  const marked = markOf(state, location);
   return {
     selection: {
-      anchor: offsetOf(state, selection.anchor),
-      head: offsetOf(state, selection.head),
+      anchor: marked?.anchor ?? offsetOf(state, selection.anchor),
+      head: marked?.head ?? offsetOf(state, selection.head),
     },
     effects:
       textLength === state.doc.length
@@ -145,9 +160,10 @@ export function startOfBody(state: EditorState): number {
 /** The scroll that puts the text of a location at the top of the viewport again. */
 export function scrollToLocation(
   state: EditorState,
-  { top }: DocumentLocation,
+  location: DocumentLocation,
 ): StateEffect<unknown> {
-  return EditorView.scrollIntoView(offsetOf(state, top.position), {
+  const { top } = location;
+  return EditorView.scrollIntoView(markOf(state, location)?.top ?? offsetOf(state, top.position), {
     y: "start",
     yMargin: top.margin,
   });
@@ -236,7 +252,7 @@ async function goToDefinition(view: EditorView, label: string): Promise<void> {
         // A reference jump must keep the origin tab open for Back.
         newTab: true,
         targetRange: { from: definition.range.from, to: definition.range.to },
-        sourceLocation: captureDocumentLocation(view, documentPath),
+        sourceLocation: markLocation(view, captureDocumentLocation(view, documentPath)),
       },
     }),
   );
@@ -323,7 +339,7 @@ export function navigatePaneHistory(
   const location =
     view === null || documentPath === null
       ? undefined
-      : captureDocumentLocation(view, documentPath);
+      : markLocation(view, captureDocumentLocation(view, documentPath));
   void runRecoverably(
     async () =>
       await changeDocuments(() =>

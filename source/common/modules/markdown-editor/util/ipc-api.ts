@@ -101,6 +101,19 @@ function keepPlace(location: DocumentLocation, leafId: string): void {
     .catch((err) => reportError("Could not keep the place in the document", err));
 }
 
+function leavePlace(
+  location: DocumentLocation,
+  pane: { windowId: string; leafId: string },
+  jump: boolean,
+): void {
+  ipcRenderer
+    .invoke("documents-provider", {
+      command: "leave-place",
+      payload: { ...pane, location, jump },
+    })
+    .catch((err) => reportError("Could not keep the place for Back", err));
+}
+
 /**
  * This API can be passed in to an instance of MainEditor to allow it to
  * communicate with the central document authority via an IPC bridge.
@@ -111,6 +124,7 @@ export const documentAuthorityIPCAPI: DocumentAuthorityAPI = {
   fetchDoc,
   fetchPlace,
   keepPlace,
+  leavePlace,
   pushUpdates,
   pullUpdates,
 };

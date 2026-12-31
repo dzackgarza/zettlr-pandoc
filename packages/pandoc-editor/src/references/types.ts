@@ -392,6 +392,13 @@ export interface DocumentLocation {
   folds: SourceRange[];
   /** The length of the text that the folds belong to */
   textLength: number;
+  /**
+   * The mark that the editor of the document keeps at this place. It moves with
+   * the text, as a mark of Vim does, so Back goes to the text that the author
+   * left, also after lines came above it. An editor that made its state anew has
+   * no such mark, and the line and the column say the place.
+   */
+  mark?: string;
 }
 
 /**

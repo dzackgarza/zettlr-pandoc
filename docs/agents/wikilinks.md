@@ -16,7 +16,7 @@
   server answers the editor from it ([§32](language-server.md)). Each request
   that the protocol does not have is a command of the channel
   `workspace-links`: the target of a link (force-open with `#heading` →
-  `jump-to-line`, the hover preview), the related files, the graph, the
+  the `targetLine` of `open-file`, the hover preview), the related files, the graph, the
   written form of a link to a file, the map of an export, and the links that a
   move breaks. An answer waits for the first index. A resolved link is kept
   until a name of the workspace changes; `workspace-links-changed` tells a
@@ -36,11 +36,11 @@
   The server writes the link by the settings (`zkn.linkFormat`,
   `zkn.linkAddFileTitle`, `zkn.linkWithIDIfPossible`), with the title as the
   part that the author can type over.
-- **A line that arrives before the text waits for it.** The window gets the
-  line of a `[[file#heading]]` link (`jump-to-line`) when the tab of the
-  file exists; the pane gets the text of the file later. It keeps the line for
-  the document that is not loaded (`pendingJumpLines`, `MainEditor.vue`) and jumps when its load ended; a jump in an editor
-  without the text finds no such line and leaves the cursor on line 1.
+- **The line of a heading goes with the document that opens.** `force-open`
+  asks for the line of `[[file#heading]]` first, and opens the file with that
+  `targetLine`, in one message to the pane as the `targetRange` of a definition
+  is. The pane keeps it (`pendingTarget`, `document-tree-store.ts`) until its
+  editor has the text of the document, and the editor then jumps once.
   Proof: `e2e/jump-to-heading-while-loading.spec.ts` (a document of 15,000
   lines, by a Mod-click and by the key of "Follow link").
 - **One reading of a link.** A wikilink is a `ZettelkastenLink` of the Markdown

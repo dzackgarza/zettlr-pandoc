@@ -196,10 +196,10 @@ describe("The panes and the modified documents of a window", function () {
     const [leafId] = provider.leafIds(windowId);
     await provider.openFile(windowId, leafId, target, true, { targetRange });
     await assertWindowFollows();
-    assert.deepEqual(plain(store.pendingRangeNavigation), {
+    assert.deepEqual(plain(store.pendingTarget), {
       leafId,
       filePath: target,
-      range: targetRange,
+      targetRange,
     });
   });
 

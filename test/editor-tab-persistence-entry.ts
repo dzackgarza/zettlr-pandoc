@@ -28,7 +28,6 @@ declare global {
 }
 
 const editorCommands: EditorCommands = {
-  jumpToLine: false,
   moveSection: false,
   addKeywords: false,
   replaceSelection: false,

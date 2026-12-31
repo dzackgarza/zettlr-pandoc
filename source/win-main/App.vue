@@ -46,7 +46,7 @@
           <NavigationSidebar
             ref="navigationSidebar"
             :window-id="windowId"
-            @jump-to-line="jtl($event.filePath, $event.line, false)"
+            @jump-to-line="jtl($event.filePath, $event.line)"
             @jump-to-active-line="genericJtl($event)"
             @move-section="moveSection($event)"
             @open-range="openRange($event)"
@@ -630,10 +630,10 @@ function openRange(target: { path: string; from: number; to: number }): void {
     holding.at(0);
   const leafId = pane?.id ?? lastLeafId.value;
   if (leafId !== undefined) {
-    documentTreeStore.pendingRangeNavigation = {
+    documentTreeStore.pendingTarget = {
       leafId,
       filePath: target.path,
-      range: { from: target.from, to: target.to },
+      targetRange: { from: target.from, to: target.to },
     };
   }
   changeDocuments(() =>
@@ -648,8 +648,8 @@ function openRange(target: { path: string; from: number; to: number }): void {
       },
     }),
   ).catch((err) => {
-    if (documentTreeStore.pendingRangeNavigation?.filePath === target.path) {
-      documentTreeStore.pendingRangeNavigation = undefined;
+    if (documentTreeStore.pendingTarget?.filePath === target.path) {
+      documentTreeStore.pendingTarget = undefined;
     }
     reportError(err);
   });
@@ -667,7 +667,6 @@ const pomodoro = ref<PomodoroConfig>({
 
 // Editor commands state (the prop-as-event bus; see component-contracts.ts)
 const editorCommands = ref<EditorCommands>({
-  jumpToLine: false,
   moveSection: false,
   addKeywords: false,
   replaceSelection: false,
@@ -1059,11 +1058,6 @@ function navigateHistory(command: "navigate-back" | "navigate-forward"): void {
     editor === null || editor.offsetParent === null ? null : EditorView.findFromDOM(editor);
   navigatePaneHistory(windowId, leafId, command, view);
 }
-// A wikilink to `[[file#heading]]` opens the file at that heading.
-ipcRenderer.on("jump-to-line", (event, target) => {
-  jtl(target.filePath, target.line, false);
-});
-
 onMounted(() => {
   showCitationProblems();
   showQuickTexProblem();
@@ -1435,38 +1429,19 @@ function genericJtl(lineNumber: number): void {
   // contents in the first place).
   const doc = documentTreeStore.lastLeafActiveFile;
   if (doc !== undefined) {
-    editorCommands.value.data = { filePath: doc.path, lineNumber };
-    editorCommands.value.jumpToLine = !editorCommands.value.jumpToLine;
+    jtl(doc.path, lineNumber);
   }
 }
 
-function jtl(filePath: string, lineNumber: number, newTab: boolean): void {
-  // We need to make sure the given file is (a) open somewhere and (b) the
-  // active file.
-
-  // Simplest case: The file is already active somewhere
-  const activeFileLeaf = documentTreeStore.paneData.find(
-    (pane: LeafNodeJSON) => pane.activeFile?.path === filePath,
-  );
-  if (activeFileLeaf !== undefined) {
-    // There is at least one leaf with the given file being active, so we
-    // can simply emit the event
-    editorCommands.value.data = { filePath, lineNumber };
-    editorCommands.value.jumpToLine = !editorCommands.value.jumpToLine;
-    return;
-  }
-
-  // The file opens in the pane that has it, or in the pane that the author used
-  // last. Its editor keeps the line until it has its text.
-  const containingLeaf = documentTreeStore.paneData.find((pane: LeafNodeJSON) =>
-    pane.openFiles.some((doc) => doc.path === filePath),
-  );
-  holdKeys(async () => {
-    await openDocument(filePath, containingLeaf === undefined && newTab, containingLeaf?.id);
-    editorCommands.value.data = { filePath, lineNumber };
-    editorCommands.value.jumpToLine = !editorCommands.value.jumpToLine;
-    await nextTick();
-  }).catch((err) => reportError(err));
+/** Goes to a line of a file, in a pane that has it or in the one used last. */
+function jtl(filePath: string, targetLine: number): void {
+  const shows = (pane: LeafNodeJSON): boolean => pane.activeFile?.path === filePath;
+  const panes: LeafNodeJSON[] = documentTreeStore.paneData;
+  const pane =
+    panes.find((pane) => pane.id === lastLeafId.value && shows(pane)) ??
+    panes.find(shows) ??
+    panes.find((pane) => pane.openFiles.some((doc) => doc.path === filePath));
+  openDocument(filePath, false, pane?.id, targetLine).catch((err) => reportError(err));
 }
 
 /** Opens a document in a pane, and in the one that the author used last without a pane. */
@@ -1474,11 +1449,12 @@ async function openDocument(
   path: string,
   newTab: boolean,
   leafId = lastLeafId.value,
+  targetLine?: number,
 ): Promise<void> {
   await changeDocuments(() =>
     ipcRenderer.invoke("documents-provider", {
       command: "open-file",
-      payload: { path, windowId, leafId, newTab },
+      payload: { path, windowId, leafId, newTab, targetLine },
     }),
   );
 }
