@@ -25,6 +25,7 @@ import {
 import { createApp, h, nextTick, reactive, ref } from "vue";
 import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
 import editorConfig from "./fixtures/editor-config.json";
+import { provideWindowConfig } from "./window-config-double";
 
 const BENCHMARK_PATH = "/tmp/annotations-benchmark-doc.md";
 
@@ -166,9 +167,7 @@ window.benchmarkReady = (async () => {
   const annotations = generateAnnotations(100, fullText.length);
 
   // The window-state store reads the file-manager config at construction.
-  documentCollaborationIpcDouble.setSendSyncResponder((channel, message) =>
-    channel === "config-provider" && message?.command === "get-config" ? editorConfig : undefined,
-  );
+  provideWindowConfig(editorConfig);
   const pinia = createPinia();
   const documentTreeStore = useDocumentTreeStore(pinia);
   documentTreeStore.lastLeafActiveFile = { path: BENCHMARK_PATH, pinned: false };

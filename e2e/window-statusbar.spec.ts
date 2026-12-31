@@ -46,7 +46,7 @@ const LAUNCHER = "[data-command-launcher]";
 async function readConfigValue(page: Page, section: string, key: string): Promise<unknown> {
   return await page.evaluate(
     ([sectionName, keyName]) => {
-      const config: unknown = window.ipc.sendSync("config-provider", { command: "get-config" });
+      const config: unknown = window.config.get();
       if (typeof config !== "object" || config === null || !(sectionName in config)) {
         throw new Error(`The config carries no ${sectionName} section`);
       }
@@ -288,11 +288,7 @@ describe("the window status bar", function () {
     const activePage = requireInitialized(page, "The editor page must be initialized");
     const setAutoCorrect = async (active: boolean): Promise<void> => {
       await activePage.evaluate(
-        (value) =>
-          window.ipc.sendSync("config-provider", {
-            command: "set-config-single",
-            payload: { key: "editor.autoCorrect.active", val: value },
-          }),
+        (value) => window.config.submit("editor.autoCorrect.active", value),
         active,
       );
     };

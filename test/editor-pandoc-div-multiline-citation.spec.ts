@@ -5,34 +5,31 @@ import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { renderMath } from "@dzack/pandoc-editor/renderers/render-math";
 import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
-import {
-  __resetCitationRenderMemoForTests,
-  renderCitations,
-} from "source/common/modules/markdown-editor/renderers/render-citations";
+import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { renderPandoc } from "source/common/modules/markdown-editor/renderers/render-pandoc-div-span";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import { __resetCitationRenderMemoForTests } from "source/common/util/rendered-citations";
 import {
-  installCitationIpcFromCallback,
+  installCitationProvider,
+  renderCitationsWith,
+  renderCitekeys,
   settleCitationWidgets,
 } from "./citation-widget-test-helper";
 
 describe("Editor renders line-wrapped citations inside Pandoc fenced divs", function () {
   const views: EditorView[] = [];
-  const originalCitationCallback = window.getCitationCallback;
   let restoreCitationIpc: (() => void) | undefined;
 
   before(async function () {
     this.timeout(30000);
-    restoreCitationIpc = installCitationIpcFromCallback();
+    restoreCitationIpc = installCitationProvider();
     await initializeMathJax(await loadMathJaxMacros("test/fixtures/mathjax-macros.json"));
-    window.getCitationCallback = () => (citations) =>
-      citations.map((citation) => citation.id).join("; ");
+    renderCitationsWith(renderCitekeys);
   });
 
   after(function () {
     restoreCitationIpc?.();
-    window.getCitationCallback = originalCitationCallback;
   });
 
   afterEach(function () {

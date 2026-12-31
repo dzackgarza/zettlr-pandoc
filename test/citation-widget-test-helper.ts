@@ -1,58 +1,74 @@
 /**
- * Test bridge for the live citation widget's asynchronous citeproc contract.
- *
- * Legacy renderer specs already provide deterministic behavior through
- * window.getCitationCallback. Production no longer calls that callback from
- * CodeMirror; this adapter makes the async invoke path delegate to the same
- * per-spec callback without reintroducing synchronous IPC.
+ * Test double of the citation provider: it answers the `get-citation` requests
+ * of a window with the renderer that the spec gives, and leaves every other
+ * request to the bridge that was there before.
  */
 
-export function installCitationIpcFromCallback(): () => void {
-  const originalIpc = window.ipc;
-  const replacement = {
-    on: originalIpc?.on ?? (() => () => undefined),
-    send: originalIpc?.send ?? (() => undefined),
-    sendSync: originalIpc?.sendSync ?? (() => undefined),
-    invoke: async (
-      channel: string,
-      message?: {
-        command?: string;
-        payload?: {
-          database?: import("@dzack/pandoc-editor/references/citation-database").CitationDatabase;
-          citations?: CiteItem[];
-          composite?: boolean;
-        };
-      },
-    ): Promise<unknown> => {
-      if (channel === "citeproc-provider" && message?.command === "get-citation") {
-        const payload = message.payload;
-        if (payload?.database === undefined) {
-          throw new Error("citation test IPC bridge received get-citation without a database");
-        }
-        return window.getCitationCallback(payload.database)(
-          payload.citations ?? [],
-          payload.composite ?? false,
-        );
-      }
-      if (originalIpc === undefined) {
-        return undefined;
-      }
-      // This test bridge only intercepts citeproc. Other calls retain whatever
-      // seam the importing spec installed.
-      return await (originalIpc.invoke as (channel: string, message?: unknown) => Promise<unknown>)(
-        channel,
-        message,
-      );
-    },
-  };
+import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import { __resetCitationRenderMemoForTests } from "source/common/util/rendered-citations";
 
+export type CitationRenderer = (
+  items: CiteItem[],
+  composite: boolean,
+  database: CitationDatabase,
+) => string | undefined;
+
+/** A request of a window, as `window.ipc.invoke` gets it. */
+export interface CitationProviderRequest {
+  command?: string;
+  payload?: { database?: CitationDatabase; citations?: CiteItem[]; composite?: boolean };
+}
+
+export const renderCitekeys: CitationRenderer = (items) => items.map((item) => item.id).join("; ");
+
+/** Shows what the parser gave each item: its key, its locator and its suffix. */
+export const renderCitedParts: CitationRenderer = (items) =>
+  items
+    .map((item) =>
+      [item.id, item.locator, item.suffix?.trimStart()]
+        .filter((part) => part !== undefined)
+        .join(" "),
+    )
+    .join("; ");
+
+let renderer: CitationRenderer = renderCitekeys;
+
+/** Gives the double another renderer; a citation drawn before asks again. */
+export function renderCitationsWith(next: CitationRenderer): void {
+  renderer = next;
+  __resetCitationRenderMemoForTests();
+}
+
+export function isCitationRequest(channel: string, message?: CitationProviderRequest): boolean {
+  return channel === "citeproc-provider" && message?.command === "get-citation";
+}
+
+export function answerCitationRequest(message?: CitationProviderRequest): string | undefined {
+  const payload = message?.payload;
+  if (payload?.database === undefined || payload.citations === undefined) {
+    throw new Error("The citation provider double got a request without a database or items");
+  }
+  return renderer(payload.citations, payload.composite ?? false, payload.database);
+}
+
+/** Puts the double before the bridge of the window. Gives the function that takes it away. */
+export function installCitationProvider(): () => void {
+  const originalIpc = window.ipc;
+  const invoke = originalIpc.invoke as (channel: string, message?: unknown) => Promise<unknown>;
   Object.defineProperty(window, "ipc", {
     configurable: true,
     writable: true,
-    value: replacement,
+    value: {
+      ...originalIpc,
+      invoke: async (channel: string, message?: CitationProviderRequest): Promise<unknown> =>
+        isCitationRequest(channel, message)
+          ? answerCitationRequest(message)
+          : await invoke(channel, message),
+    },
   });
 
   return () => {
+    renderCitationsWith(renderCitekeys);
     Object.defineProperty(window, "ipc", {
       configurable: true,
       writable: true,

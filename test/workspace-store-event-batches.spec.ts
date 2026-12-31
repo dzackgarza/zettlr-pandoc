@@ -30,6 +30,7 @@ import type {
 } from "source/types/common/fsal";
 import { watchEffect } from "vue";
 import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
+import { provideWindowConfig } from "./window-config-double";
 
 const ROOT = "/workspace";
 const BURST = 100;
@@ -124,10 +125,7 @@ describe("The workspace store applies a batch of filesystem events", function ()
       [`${ROOT}/first.png`, figure("first.png")],
     ]);
     requests = [];
-    documentCollaborationIpcDouble.setSendSyncResponder((channel) => {
-      assert.equal(channel, "config-provider");
-      return { app: { openFiles: [], openWorkspaces: [ROOT] } };
-    });
+    provideWindowConfig({ app: { openFiles: [], openWorkspaces: [ROOT] } });
     documentCollaborationIpcDouble.setInvokeResponder(async (message) => {
       assert.equal(message.command, "fsal");
       const request = message.payload as FsalRequest;

@@ -16,6 +16,10 @@ import { syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { type EditorView, WidgetType } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
+import {
+  currentCitationDataRevision,
+  requestRenderedCitation,
+} from "@common/util/rendered-citations";
 import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
@@ -36,43 +40,11 @@ import {
 } from "../plugins/workspace-references-field";
 import { configField } from "../util/configuration";
 
-const CITATION_RENDER_CACHE_LIMIT = 256;
-const citationRenderCache = new Map<string, Promise<string | undefined>>();
-let stopCitationCacheListener: (() => void) | undefined;
-// Counts the changes of the citation database. A citation that an editor drew
-// at an earlier count shows data that the database no longer has.
-let citationDataRevision = 0;
-
-/** The cite items and the form of one citation, as the citation provider reads them. */
-export interface CitationRequest {
-  items: CiteItem[];
-  composite: boolean;
-}
-
-function citationCacheKey(library: CitationDatabase, citation: CitationRequest): string {
-  return JSON.stringify([library, citation.composite, citation.items]);
-}
-
-function ensureCitationCacheInvalidation(): void {
-  if (stopCitationCacheListener !== undefined || window.ipc === undefined) {
-    return;
-  }
-  stopCitationCacheListener = window.ipc.on("citeproc-database-updated", () => {
-    citationDatabaseChanged();
-  });
-}
-
-/** The citation database has other data: no earlier answer of the provider stands. */
-export function citationDatabaseChanged(): void {
-  citationRenderCache.clear();
-  citationDataRevision++;
-}
-
 const citationDataRevisionEffect = StateEffect.define<number>();
 
 /** The count of citation database changes at which the editor drew its citations. */
 const citationDataRevisionField = StateField.define<number>({
-  create: () => citationDataRevision,
+  create: () => currentCitationDataRevision(),
   update(value, transaction) {
     for (const effect of transaction.effects) {
       if (effect.is(citationDataRevisionEffect)) {
@@ -89,55 +61,10 @@ const citationDataRevisionField = StateField.define<number>({
  */
 export function syncCitationData(view: EditorView): void {
   const shown = view.state.field(citationDataRevisionField, false);
-  if (shown !== undefined && shown !== citationDataRevision) {
-    view.dispatch({ effects: citationDataRevisionEffect.of(citationDataRevision) });
+  const current = currentCitationDataRevision();
+  if (shown !== undefined && shown !== current) {
+    view.dispatch({ effects: citationDataRevisionEffect.of(current) });
   }
-}
-
-/**
- * Asks the citation provider for the rendered form of a citation. Equal
- * requests share one answer until the citation database changes.
- */
-export function requestRenderedCitation(
-  library: CitationDatabase,
-  citation: CitationRequest,
-): Promise<string | undefined> {
-  ensureCitationCacheInvalidation();
-  const key = citationCacheKey(library, citation);
-  const cached = citationRenderCache.get(key);
-  if (cached !== undefined) {
-    citationRenderCache.delete(key);
-    citationRenderCache.set(key, cached);
-    return cached;
-  }
-
-  const pending = window.ipc.invoke("citeproc-provider", {
-    command: "get-citation",
-    payload: {
-      database: library,
-      citations: citation.items,
-      composite: citation.composite,
-    },
-  });
-  citationRenderCache.set(key, pending);
-  if (citationRenderCache.size > CITATION_RENDER_CACHE_LIMIT) {
-    const oldest = citationRenderCache.keys().next().value;
-    if (oldest !== undefined) {
-      citationRenderCache.delete(oldest);
-    }
-  }
-  void pending.catch(() => {
-    if (citationRenderCache.get(key) === pending) {
-      citationRenderCache.delete(key);
-    }
-  });
-  return pending;
-}
-
-export function __resetCitationRenderMemoForTests(): void {
-  citationRenderCache.clear();
-  stopCitationCacheListener?.();
-  stopCitationCacheListener = undefined;
 }
 
 function applyRenderedCitation(
@@ -240,28 +167,17 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
     elem.classList.add("citeproc-citation");
     elem.textContent = this.rawCitation;
 
-    // Production renderers always carry the async preload IPC bridge. A few
-    // isolated headless renderer tests intentionally provide only the legacy
-    // synchronous citation seam; keep that test-only boundary deterministic.
-    if (window.ipc === undefined) {
-      applyRenderedCitation(
-        elem,
-        this.rawCitation,
-        window.getCitationCallback(library)(this.citation.items, this.citation.composite),
-      );
-    } else {
-      elem.classList.add("citeproc-pending");
-      void requestRenderedCitation(library, this.citation).then(
-        (rendered) => {
-          applyRenderedCitation(elem, this.rawCitation, rendered);
-        },
-        (err: unknown) => {
-          reportError("Citation preview IPC failed", err);
-          applyRenderedCitation(elem, this.rawCitation, undefined);
-          elem.title = err instanceof Error ? err.message : String(err);
-        },
-      );
-    }
+    elem.classList.add("citeproc-pending");
+    void requestRenderedCitation(library, this.citation).then(
+      (rendered) => {
+        applyRenderedCitation(elem, this.rawCitation, rendered);
+      },
+      (err: unknown) => {
+        reportError("Citation preview IPC failed", err);
+        applyRenderedCitation(elem, this.rawCitation, undefined);
+        elem.title = err instanceof Error ? err.message : String(err);
+      },
+    );
     elem.addEventListener("mousedown", clickAndSelect(view));
 
     elem.addEventListener("contextmenu", (event) => {

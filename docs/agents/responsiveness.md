@@ -126,7 +126,16 @@ of an isolated instance are in the first comment of #132.
   draws the citations of an editor again when the count moved. The identity of
   the `metadata` configuration object is not a signal: it changes with each
   configuration update.
-- **No `ipcRenderer.sendSync` in the path of a transaction.**
+- **No request makes a window wait for the main process.** The bridge of a
+  window has no `sendSync`; a request is `window.ipc.invoke`. A window reads
+  its settings from a copy that the preload script keeps
+  (`source/common/modules/preload/config-replica.ts`): `windowRegister` waits
+  for the first copy, each `config-provider` update brings the next one, and
+  a setting that the window writes shows at once. `window.config.set` rejects
+  and `window.config.submit` answers with the reason when the main process
+  refuses the value; the window then shows the old value again. A renderer of
+  Markdown asks for its citations first and converts then (`md2html`,
+  `citationsOf` in `source/common/util/rendered-citations.ts`).
 - **FSAL events are batches.** FSAL publishes `fsal-events`: the events of
   50 ms in one array, to the main-process listeners and to the windows. A
   consumer does its work once for each batch and broadcasts only a changed

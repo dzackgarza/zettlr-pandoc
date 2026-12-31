@@ -74,7 +74,7 @@ async function measuredWidth(
 
 async function readUiConfig(page: Page): Promise<Record<string, unknown>> {
   return await page.evaluate(() => {
-    const config: unknown = window.ipc.sendSync("config-provider", { command: "get-config" });
+    const config: unknown = window.config.get();
     if (typeof config !== "object" || config === null) {
       throw new Error("The config provider returned no config object");
     }

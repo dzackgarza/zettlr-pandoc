@@ -6,12 +6,10 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { strict as assert } from "assert";
-import {
-  __resetCitationRenderMemoForTests,
-  renderCitations,
-} from "source/common/modules/markdown-editor/renderers/render-citations";
+import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { citationTooltip } from "source/common/modules/markdown-editor/tooltips/citations";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
+import { __resetCitationRenderMemoForTests } from "source/common/util/rendered-citations";
 
 async function nextTurn(): Promise<void> {
   await Promise.resolve();
@@ -82,7 +80,6 @@ describe("async citation widget rendering", function () {
     let invokes = 0;
     const ipcDouble = {
       send: () => undefined,
-      sendSync: () => undefined,
       on: () => () => undefined,
       invoke: async (channel: string, message: { command?: string }) => {
         if (channel === "citeproc-provider" && message.command === "get-citation") {
@@ -129,7 +126,6 @@ describe("async citation widget rendering", function () {
     let invokes = 0;
     const ipcDouble = {
       send: () => undefined,
-      sendSync: () => undefined,
       on: () => () => undefined,
       invoke: async (channel: string, message: { command?: string }) => {
         if (channel === "citeproc-provider" && message.command === "get-citation") {

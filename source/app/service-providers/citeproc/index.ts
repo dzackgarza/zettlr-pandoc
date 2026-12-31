@@ -19,7 +19,7 @@ import CSL from "citeproc";
 import { app } from "electron";
 import { constants as FS_CONSTANTS, promises as fs, readFileSync } from "fs";
 import path from "path";
-import { handleInvokeChannel, onSendSyncChannel } from "../../util/handle-ipc-channel";
+import { handleInvokeChannel } from "../../util/handle-ipc-channel";
 import type LogProvider from "../log";
 import ProviderContract from "../provider-contract";
 
@@ -87,25 +87,6 @@ export type CiteprocIPCContract = {
   "get-problems": {
     request: { payload?: undefined };
     response: CitationResourceProblem[];
-  };
-};
-
-// get-citation-sync is a sendSync command (onSendSyncChannel), not invoke, so it is not part
-// of the invoke contract above.
-export type CiteprocSyncCitationResponse =
-  { ok: true; value: string | undefined } | { ok: false; error: string };
-
-/**
- * The `citeproc-provider` command that a window sends and waits for
- * (`window.ipc.sendSync`): the citation renderer of the editor cannot wait
- * for a promise.
- */
-export type CiteprocSyncContract = {
-  "get-citation-sync": {
-    request: {
-      payload: { database: CitationDatabase; citations: CiteItem[]; composite: boolean };
-    };
-    response: CiteprocSyncCitationResponse;
   };
 };
 
@@ -324,32 +305,8 @@ export default class CiteprocProvider extends ProviderContract {
     });
 
     /**
-     * Listen for events coming from the citation renderer of the MarkdownEditor
-     */
-    onSendSyncChannel("citeproc-provider", {
-      "get-citation-sync": (_event, { payload }): CiteprocSyncCitationResponse => {
-        const { database, citations, composite } = payload;
-        // This call cannot wait for a read. A window can ask before the
-        // documents provider named the bibliography of a new document; the
-        // read starts here, and the window draws again when it ends.
-        this.startMissingLoads(database);
-        try {
-          return { ok: true, value: this.getCitation(database, citations, composite) };
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          this._logger.error(
-            `[Citeproc Provider] Synchronous citation rendering failed: ${message}`,
-            error,
-          );
-          return { ok: false, error: message };
-        }
-      },
-    });
-
-    /**
      * Listen to renderer requests
      */
-    // get-citation-sync is sent synchronously above; it is no invoke command.
     // A database that does not load is a problem that the windows show, and
     // a request for it answers nothing.
     handleInvokeChannel("citeproc-provider", {
@@ -765,20 +722,6 @@ export default class CiteprocProvider extends ProviderContract {
     }
     const running = this.loading.get(databasePath);
     await (running !== undefined ? running.ended : this.startLoad(databasePath, true));
-  }
-
-  /** Starts the first read of each database of a request that the provider does not know. */
-  private startMissingLoads(database: CitationDatabase): void {
-    for (const databasePath of Array.isArray(database) ? database : [database]) {
-      if (
-        databasePath !== CITEPROC_MAIN_DB &&
-        !this.databases.has(databasePath) &&
-        !this.databaseProblems.has(databasePath) &&
-        !this.loading.has(databasePath)
-      ) {
-        this.startLoadInBackground(databasePath);
-      }
-    }
   }
 
   /** Starts a read that no caller waits for. */

@@ -131,12 +131,7 @@ describe("assembled app: an export item that the author adds in the Preferences 
       .waitFor({ state: "visible", timeout: 10_000 });
     screenshots.set("item-added.png", await preferences.screenshot());
     assert.deepEqual(
-      await editorPage.evaluate(() =>
-        window.ipc.sendSync("config-provider", {
-          command: "get-config",
-          payload: { key: "export.items" },
-        }),
-      ),
+      await editorPage.evaluate(() => window.config.get("export.items")),
       [{ name: ITEM, base: "", command: scriptPath, extension: "" }],
       "the settings have the item with its two empty cells",
     );

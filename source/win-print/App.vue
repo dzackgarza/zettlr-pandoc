@@ -36,6 +36,7 @@ import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri } from "@common/util/image-source-uri";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { citationsOf } from "@common/util/rendered-citations";
 import { showRefusal } from "@common/util/show-refusal";
 import WindowChrome from "@common/vue/window/WindowChrome.vue";
 import { type ToolbarControl } from "@common/vue/window/WindowToolbar.vue";
@@ -101,7 +102,7 @@ function render(fileContents: string, library: CitationDatabase): void {
   const base = pathDirname(filePath);
   md2html(fileContents, {
     referenceSectionTitle: trans("References"),
-    onCitation: window.getCitationCallback(library),
+    onCitation: citationsOf(library),
     mathToHTML: mathJaxToHTML,
     onBibliography: async (citations) => {
       return await ipcRenderer.invoke("citeproc-provider", {

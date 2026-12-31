@@ -95,10 +95,7 @@ describe("the Magic Quotes fields of the Preferences", function () {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
     const running = requireInitialized(browser, "The application must be running");
     await editorPage.evaluate(() => {
-      window.ipc.sendSync("config-provider", {
-        command: "set-config-single",
-        payload: { key: "editor.autoCorrect.active", val: false },
-      });
+      window.config.submit("editor.autoCorrect.active", false);
     });
     await editorPage.evaluate(
       async (target) => {
@@ -123,10 +120,7 @@ describe("the Magic Quotes fields of the Preferences", function () {
     );
 
     await editorPage.evaluate(() => {
-      window.ipc.sendSync("config-provider", {
-        command: "set-config-single",
-        payload: { key: "editor.autoCorrect.active", val: true },
-      });
+      window.config.submit("editor.autoCorrect.active", true);
     });
     await preferences.waitForFunction(
       (title) => !document.querySelector(`[data-form-fieldset-title="${title}"] select:disabled`),

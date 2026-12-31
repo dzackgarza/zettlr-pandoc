@@ -46,11 +46,6 @@ window.ipc = {
   }),
 } as unknown as typeof window.ipc;
 
-// AnnotationCreateDialog renders its excerpt through md2html, which calls
-// this for every citation node — the capture excerpt has none, but the
-// callback must exist before md2html runs.
-window.getCitationCallback = () => () => undefined;
-
 window.annotationComposerProbeMount = async (): Promise<void> => {
   const editorContainer = document.createElement("div");
   editorContainer.id = "editor-backdrop";

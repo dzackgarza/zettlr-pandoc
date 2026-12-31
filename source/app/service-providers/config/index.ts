@@ -31,7 +31,7 @@ import EventEmitter from "events";
 import { realpathSync } from "fs";
 import { DateTime } from "luxon";
 import path from "path";
-import { handleBareChannel, onSendSyncChannel } from "source/app/util/handle-ipc-channel";
+import { handleBareChannel, handleInvokeChannel } from "source/app/util/handle-ipc-channel";
 import type LogProvider from "../log";
 import ProviderContract from "../provider-contract";
 import { type ConfigJsonValue, type ValidationRule, validationRules } from "./config-validation";
@@ -101,21 +101,23 @@ const guardOptions = {
 
 /**
  * A `config-provider` message to the windows: the path of the option that
- * changed, or undefined when the whole configuration changed.
+ * changed, or undefined when the whole configuration changed, and the
+ * configuration after the change, which each window keeps a copy of
+ * (`source/common/modules/preload/config-replica.ts`).
  */
-export type ConfigProviderBroadcast = { command: "update"; payload: string | undefined };
+export type ConfigProviderBroadcast = {
+  command: "update";
+  payload: string | undefined;
+  config: ConfigOptions;
+};
 
 /**
- * The `config-provider` commands that a window sends and waits for
- * (`window.ipc.sendSync`). `get-config` without a payload gives the whole
- * configuration, and with a key the value at that dotted path.
- * `set-config-single` gives null for a saved value, else the reason of the
- * refusal.
+ * The `config-provider` commands of a window. `set-config-single` gives null
+ * for a saved value, else the reason of the refusal. The broadcast of a saved
+ * value goes out before the answer.
  */
-export type ConfigProviderSyncContract = {
-  "get-config":
-    | { request: { payload?: undefined }; response: ConfigOptions }
-    | { request: { payload: { key: string } }; response: ConfigJsonValue };
+export type ConfigProviderIPCContract = {
+  "get-config": { request: { payload?: undefined }; response: ConfigOptions };
   "set-config-single": {
     request: { payload: { key: string; val: ConfigJsonValue } };
     response: string | null;
@@ -193,23 +195,14 @@ export default class ConfigProvider extends ProviderContract {
 
     handleBareChannel("i18n", () => loadedTranslations());
 
-    // Listen for renderer events. These must be synchronous.
-    onSendSyncChannel("config-provider", {
-      "get-config": (_event, { payload }) => {
-        if (payload === undefined) {
-          return this.get();
-        }
-        const key: string = payload.key;
-        assertConfigPath(this.config, key);
-        return this.get(key);
-      },
-      "set-config-single": (_event, { payload }) => {
-        // A synchronous sender waits for a return value, so a refusal goes
-        // back to it as the reason instead of as an exception in this process.
+    handleInvokeChannel("config-provider", {
+      "get-config": () => this.get(),
+      "set-config-single": (_event, { payload: { key, val } }) => {
+        // A refusal goes back to the window as the reason: the author entered
+        // the value, and its field shows why it is not saved.
         try {
-          const key: string = payload.key;
           assertConfigPath(this.config, key);
-          this.setValue(key, payload.val, false);
+          this.setValue(key, val, false);
           return null;
         } catch (err) {
           if (!(err instanceof Error)) {
@@ -466,7 +459,7 @@ export default class ConfigProvider extends ProviderContract {
       this.sortPaths();
       this._container.set(this.config);
       this._emitter.emit("update", "openPaths");
-      broadcastIpcMessage("config-provider", { command: "update", payload: "openPaths" });
+      this.broadcastUpdate("openPaths");
       return true;
     }
 
@@ -493,7 +486,7 @@ export default class ConfigProvider extends ProviderContract {
       }
       this._container.set(this.config);
       this._emitter.emit("update", "openPaths");
-      broadcastIpcMessage("config-provider", { command: "update", payload: "openPaths" });
+      this.broadcastUpdate("openPaths");
       return true;
     }
 
@@ -556,12 +549,6 @@ export default class ConfigProvider extends ProviderContract {
 
     holder[key] = value;
     this._container.set(this.config);
-    this._emitter.emit("update", option);
-    broadcastIpcMessage("config-provider", { command: "update", payload: option });
-    if (skipChecks) {
-      return;
-    }
-    this.checkOptionForGuard(option);
     // This option affects the order that the provider itself keeps.
     if (
       option === "fileManager.sortWorkspacesManually" &&
@@ -569,6 +556,21 @@ export default class ConfigProvider extends ProviderContract {
     ) {
       this.sortPaths();
     }
+    this._emitter.emit("update", option);
+    this.broadcastUpdate(option);
+    if (skipChecks) {
+      return;
+    }
+    this.checkOptionForGuard(option);
+  }
+
+  /** Sends the windows the configuration after a change of `option`. */
+  private broadcastUpdate(option: string | undefined): void {
+    broadcastIpcMessage("config-provider", {
+      command: "update",
+      payload: option,
+      config: this.config,
+    });
   }
 
   /**
@@ -631,7 +633,7 @@ export default class ConfigProvider extends ProviderContract {
     this.config = safeAssign(newcfg, this.config);
     this._emitter.emit("update"); // Emit an event to all listeners
     // Broadcast to all open windows
-    broadcastIpcMessage("config-provider", { command: "update", payload: undefined });
+    this.broadcastUpdate(undefined);
     this._container.set(this.config);
   }
 }

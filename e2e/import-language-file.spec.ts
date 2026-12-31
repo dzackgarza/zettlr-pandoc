@@ -146,11 +146,7 @@ describe("The language file import", function () {
 
     await page.locator(".cm-content").waitFor({ state: "visible", timeout: this.timeout() });
     const refusal: unknown = await page.evaluate(
-      (askFileDialog) =>
-        window.ipc.sendSync("config-provider", {
-          command: "set-config-single",
-          payload: { key: "dialogPaths.askFileDialog", val: askFileDialog },
-        }),
+      (askFileDialog) => window.config.submit("dialogPaths.askFileDialog", askFileDialog),
       sources,
     );
     assert.equal(refusal, null, "the file dialog opens in the folder of the translations");

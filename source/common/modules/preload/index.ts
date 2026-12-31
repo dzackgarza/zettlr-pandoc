@@ -15,10 +15,12 @@
  */
 
 import type { IpcValue } from "@dts/common/ipc";
-import type { IpcSend, IpcSendSync } from "@dts/renderer/ipc-bridge";
-import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
+import type { IpcSend } from "@dts/renderer/ipc-bridge";
+import type { ConfigProviderBroadcast } from "@providers/config";
 import type { ConfigJsonValue } from "@providers/config/config-validation";
+import type { ConfigOptions } from "@providers/config/get-config-template";
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
+import { ConfigReplica } from "./config-replica";
 
 // PREPARATION: Since we have multiple editor panes and all of them need to
 // listen to a few events, we need to ramp up some of the channels' max
@@ -27,13 +29,26 @@ import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "ele
 // listeners across all windows
 ipcRenderer.setMaxListeners(100);
 
-// The channels of send and sendSync and their messages are those of the send
-// tables of source/types/renderer/ipc-bridge.ts (IpcSendContracts,
-// IpcSendSyncContracts, IpcSendSyncBareContracts). Electron types the answer
-// of sendSync as `any`; the table states it.
+// The channels of send and their messages are those of IpcSendContracts
+// (source/types/renderer/ipc-bridge.ts).
 const send: IpcSend = (channel, ...message) => ipcRenderer.send(channel, ...message);
-const sendSync: IpcSendSync = (channel: string, ...message: unknown[]) =>
-  ipcRenderer.sendSync(channel, ...message);
+
+// The listener of the copy is the first of its channel, so a listener of the
+// page finds the new value in the copy.
+const configReplica = new ConfigReplica({
+  read: async (): Promise<ConfigOptions> =>
+    await ipcRenderer.invoke("config-provider", { command: "get-config" }),
+  write: async (key, val): Promise<string | null> =>
+    await ipcRenderer.invoke("config-provider", {
+      command: "set-config-single",
+      payload: { key, val },
+    }),
+  onUpdate: (listener) => {
+    ipcRenderer.on("config-provider", (_event, message: ConfigProviderBroadcast) =>
+      listener(message),
+    );
+  },
+});
 
 // The main process answers a request for a port to the workspace service
 // (@common/modules/workspace-service) with the nonce of the request and the
@@ -46,7 +61,6 @@ ipcRenderer.on("workspace-service-port", (event, nonce: string) => {
 // We need a few ipc methods
 contextBridge.exposeInMainWorld("ipc", {
   send,
-  sendSync,
   // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
   invoke: async (channel: string, ...args: IpcValue[]) =>
     await ipcRenderer.invoke(channel, ...args),
@@ -66,37 +80,16 @@ contextBridge.exposeInMainWorld("ipc", {
 });
 
 contextBridge.exposeInMainWorld("config", {
-  get: function (property?: string) {
-    if (property === undefined) {
-      return sendSync("config-provider", { command: "get-config" });
-    }
-    return sendSync("config-provider", { command: "get-config", payload: { key: property } });
-  },
-  set: function (property: string, value: ConfigJsonValue) {
-    const refusal = sendSync("config-provider", {
-      command: "set-config-single",
-      payload: { key: property, val: value },
-    });
+  loaded: async () => await configReplica.loaded(),
+  get: (property?: string) => configReplica.get(property),
+  set: async (property: string, value: ConfigJsonValue) => {
+    const refusal = await configReplica.submit(property, value);
     if (refusal !== null) {
       throw new Error(refusal);
     }
   },
-});
-
-contextBridge.exposeInMainWorld("getCitationCallback", function (database: CitationDatabase): (
-  citations: CiteItem[],
-  composite: boolean,
-) => string | undefined {
-  return function (citations: CiteItem[], composite: boolean): string | undefined {
-    const response = sendSync("citeproc-provider", {
-      command: "get-citation-sync",
-      payload: { database, citations, composite },
-    });
-    if (!response.ok) {
-      throw new Error(response.error);
-    }
-    return response.value;
-  };
+  submit: async (property: string, value: ConfigJsonValue) =>
+    await configReplica.submit(property, value),
 });
 
 // Expose the subset of process properties we need

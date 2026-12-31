@@ -72,7 +72,7 @@ describe("A refused Open workspace", function () {
   /** The workspaces of the configuration of the running app. */
   function openWorkspaces(editorPage: Page): Promise<string[]> {
     return editorPage.evaluate(() => {
-      const config: unknown = window.ipc.sendSync("config-provider", { command: "get-config" });
+      const config: unknown = window.config.get();
       if (
         typeof config !== "object" ||
         config === null ||
@@ -95,11 +95,7 @@ describe("A refused Open workspace", function () {
   async function chooseWorkspace(folder: string, capture: string): Promise<void> {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
     const refusal: unknown = await editorPage.evaluate(
-      (askDirDialog) =>
-        window.ipc.sendSync("config-provider", {
-          command: "set-config-single",
-          payload: { key: "dialogPaths.askDirDialog", val: askDirDialog },
-        }),
+      (askDirDialog) => window.config.submit("dialogPaths.askDirDialog", askDirDialog),
       folder,
     );
     assert.equal(refusal, null, "the dialog opens in the folder");

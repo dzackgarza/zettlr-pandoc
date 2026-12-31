@@ -42,13 +42,7 @@ async function clickMenuItem(page: Page, id: string): Promise<void> {
 
 /** The setting as the main process holds it. */
 async function savedFontSize(page: Page): Promise<number> {
-  return await page.evaluate(
-    () =>
-      window.ipc.sendSync("config-provider", {
-        command: "get-config",
-        payload: { key: "editor.fontSize" },
-      }) as number,
-  );
+  return await page.evaluate(() => window.config.get("editor.fontSize") as number);
 }
 
 /** The font size of the text of the editor, in pixels. */

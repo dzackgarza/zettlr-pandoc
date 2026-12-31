@@ -18,6 +18,7 @@ import { type EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { citationsOf } from "@common/util/rendered-citations";
 import showToast from "@common/util/show-toast";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
 import { configField } from "./configuration";
@@ -40,7 +41,7 @@ export function copyAsHTML(view: EditorView): void {
 
   const plainText = selections.join("\n");
   md2html(plainText, {
-    onCitation: window.getCitationCallback(library),
+    onCitation: citationsOf(library),
     mathToHTML: mathJaxToHTML,
     zknLinkFormat,
   })

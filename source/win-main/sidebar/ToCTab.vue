@@ -53,6 +53,7 @@ import { trans } from "@common/i18n-renderer";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { citationsOf } from "@common/util/rendered-citations";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
 import {
   CITEPROC_MAIN_DB,
@@ -147,7 +148,7 @@ function updateToCHTML() {
   const promises = tableOfContents.value.map(
     async (entry) =>
       await md2html(entry.text, {
-        onCitation: window.getCitationCallback(library.value),
+        onCitation: citationsOf(library.value),
         mathToHTML: mathJaxToHTML,
         zknLinkFormat: configStore.config.zkn.linkFormat,
       }).then(

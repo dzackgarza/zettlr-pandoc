@@ -166,10 +166,7 @@ describe("shortcuts that the author binds", function () {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
     const xWindow = await windowOfPage(editorPage);
     await editorPage.evaluate(() => {
-      window.ipc.sendSync("config-provider", {
-        command: "set-config-single",
-        payload: { key: "shortcuts.editor.md-bold", val: "Mod-Shift-b" },
-      });
+      window.config.submit("shortcuts.editor.md-bold", "Mod-Shift-b");
     });
     await delay(500);
 

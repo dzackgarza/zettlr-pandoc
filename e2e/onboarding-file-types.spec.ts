@@ -34,9 +34,7 @@ describe("assembled app: first-start onboarding and the file type filters", func
 
   function readFileTypes(page: Page): Promise<{ images: FileTypeSetting; pdf: FileTypeSetting }> {
     return page.evaluate(() => {
-      const config = window.ipc.sendSync("config-provider", {
-        command: "get-config",
-      });
+      const config = window.config.get();
       return { images: config.files.images, pdf: config.files.pdf };
     });
   }
@@ -87,17 +85,13 @@ describe("assembled app: first-start onboarding and the file type filters", func
     // PDF included, as the File filters window includes them, the file
     // manager lists both, whatever the author chose for the previews.
     const main = await findEditorPage(browser, this.timeout());
-    await main.evaluate(() => {
-      const config = window.ipc.sendSync("config-provider", {
-        command: "get-config",
-      });
-      window.ipc.sendSync("config-provider", {
-        command: "set-config-single",
-        payload: {
-          key: "fileManager.filters.include",
-          val: [...config.fileManager.filters.include, ".png", ".pdf"],
-        },
-      });
+    await main.evaluate(async () => {
+      const config = window.config.get();
+      await window.config.set("fileManager.filters.include", [
+        ...config.fileManager.filters.include,
+        ".png",
+        ".pdf",
+      ]);
     });
     const row = (name: string) =>
       main.locator(

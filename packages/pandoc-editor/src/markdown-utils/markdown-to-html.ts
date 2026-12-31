@@ -102,6 +102,17 @@ export interface MD2HTMLOptions {
 }
 
 /**
+ * The options of `md2html`. The citations of the source are rendered before
+ * the conversion, so their callback can wait for the citation provider.
+ */
+export type MarkdownConversionOptions = Omit<MD2HTMLOptions, "onCitation"> & {
+  onCitation: (
+    citations: CiteItem[],
+    composite: boolean,
+  ) => string | undefined | Promise<string | undefined>;
+};
+
+/**
  * This function looks at a GenericNode and returns information regarding the
  * tag that the node should result in.
  *
@@ -435,16 +446,30 @@ function footnotesToHTML(fn: FootnoteRef[], options: MD2HTMLOptions): string {
  * will be used to resolve citations.
  *
  * @param   {string}           markdown   The Markdown source
- * @param   {MD2HTMLOptions}   options    Options for the conversion
+ * @param   {MarkdownConversionOptions}  options  Options for the conversion
  *
  * @return  {string}                      The resulting HTML
  */
-export async function md2html(markdown: string, options: MD2HTMLOptions): Promise<string> {
-  const ast = markdownToAST(markdown, null, options.zknLinkFormat);
+export async function md2html(
+  markdown: string,
+  { onCitation, ...conversion }: MarkdownConversionOptions,
+): Promise<string> {
+  const ast = markdownToAST(markdown, null, conversion.zknLinkFormat);
 
   if (ast.type !== "Document") {
     throw new Error("Could not turn Markdown to HTML: No Document top node returned from parser.");
   }
+
+  const citations = extractASTNodes(ast, "Citation") as CitationNode[];
+  const rendered = new Map<CiteItem[], string | undefined>(
+    await Promise.all(
+      citations.map(async ({ parsedCitation }) => {
+        const { items, composite } = parsedCitation;
+        return [items, await onCitation(items, composite)] as const;
+      }),
+    ),
+  );
+  const options: MD2HTMLOptions = { ...conversion, onCitation: (items) => rendered.get(items) };
 
   const noFootnotes = ast.children.filter((node) => node.type !== "FootnoteRef");
   const onlyFootnotes = ast.children.filter((node) => node.type === "FootnoteRef");
@@ -458,9 +483,7 @@ export async function md2html(markdown: string, options: MD2HTMLOptions): Promis
 
   // Prepare and include a bibliography at the end.
   // We replicate what the fsal file parser does.
-  const keys = (extractASTNodes(ast, "Citation") as CitationNode[]).flatMap((node) =>
-    node.parsedCitation.items.map((item) => item.id),
-  );
+  const keys = citations.flatMap((node) => node.parsedCitation.items.map((item) => item.id));
 
   const bibHTML = await options.onBibliography([...new Set(keys)]);
   if (bibHTML !== undefined) {

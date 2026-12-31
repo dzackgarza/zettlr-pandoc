@@ -7,11 +7,9 @@
  * License:         GNU GPL v3
  *
  * Description:     The parse of a BibLaTeX library of some thousand entries
- *                  takes seconds. Every window waits for the main process, so
- *                  the parse must not stop its event loop: not when the
- *                  setting names a library, not when Better BibTeX writes the
- *                  library again, and not at the start of the provider. No
- *                  open of a document and no start of the documents provider
+ *                  takes seconds and runs on a thread of its own. The items of
+ *                  a library before a change stay available until the changed
+ *                  library is read. No open of a document and no start of the documents provider
  *                  waits for a library, and a library that does not load
  *                  stops no other library. The REAL CiteprocProvider reads a
  *                  REAL .bib file of invented entries, each with the fields
@@ -29,26 +27,20 @@ import { strict as assert } from "assert";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
-import { monitorEventLoopDelay } from "perf_hooks";
-import CiteprocProvider, {
-  type CiteprocConfig,
-  type CiteprocSyncCitationResponse,
-} from "source/app/service-providers/citeproc";
+import CiteprocProvider, { type CiteprocConfig } from "source/app/service-providers/citeproc";
 import type DocumentManager from "source/app/service-providers/documents";
 import LogProvider from "source/app/service-providers/log";
 import { setTimeout as sleep } from "timers/promises";
 import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { bootFsal } from "./fsal-seam";
-import { ipcMainListeners, userData } from "./headless-electron-harness.cjs";
+import { userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
 
 const CHICAGO_STYLE = path.resolve("static", "csl-styles", "chicago-author-date.csl");
 
 /** The parse of this many entries takes about a second on one thread. */
 const ENTRY_COUNT = 1500;
-/** The longest stop of the event loop that #138 accepts, in milliseconds. */
-const LONGEST_STOP_MS = 100;
 
 function key(index: number): string {
   return `Inv${String(index).padStart(4, "0")}`;
@@ -108,30 +100,6 @@ class Settings implements CiteprocConfig {
   }
 }
 
-/**
- * The longest stop of the event loop, in milliseconds, while `work` runs.
- * The monitor measures the time between two of its samples, so it takes
- * samples before the work starts and after the work ends.
- */
-async function longestStopDuring(work: () => Promise<void>): Promise<number> {
-  const delay = monitorEventLoopDelay({ resolution: 10 });
-  delay.enable();
-  await sleep(100);
-  await work();
-  await sleep(100);
-  delay.disable();
-  return delay.max / 1e6;
-}
-
-/** The synchronous request of a window for a rendered citation (`ipcRenderer.sendSync`). */
-type SyncCitationListener = (
-  event: { returnValue?: CiteprocSyncCitationResponse },
-  message: {
-    command: "get-citation-sync";
-    payload: { database: string; citations: CiteItem[]; composite: boolean };
-  },
-) => void;
-
 /** Whether the provider has the database now or within `timeoutMs`. */
 async function becomesLoaded(
   citeproc: CiteprocProvider,
@@ -189,22 +157,16 @@ describe("The parse of a large citation library (#138)", function () {
       await citeproc.boot();
     });
 
-    it("does not stop the event loop while the library of a new setting loads", async function () {
-      const longestStop = await longestStopDuring(async () => {
-        settings.setLibrary(libraryPath);
-        assert.equal(await citeproc.awaitMainLibraryItem(key(ENTRY_COUNT), 30000), true);
-      });
+    it("loads the library of a new setting", async function () {
+      settings.setLibrary(libraryPath);
+      assert.equal(await citeproc.awaitMainLibraryItem(key(ENTRY_COUNT), 30000), true);
 
       assert.equal(citeproc.getItems("main").length, ENTRY_COUNT);
       assert.equal(citeproc.getItem("main", key(ENTRY_COUNT))?.title, title(ENTRY_COUNT));
       assert.deepEqual(citeproc.problems(), []);
-      assert.ok(
-        longestStop < LONGEST_STOP_MS,
-        `the event loop stopped for ${Math.round(longestStop)} ms`,
-      );
     });
 
-    it("does not stop the event loop while a changed library loads again", async function () {
+    it("keeps the items of a library while its changed file loads", async function () {
       // The items of the library before the change stay available until the
       // library after the change is read: a window that draws a citation
       // during the load does not find an empty library.
@@ -213,18 +175,12 @@ describe("The parse of a large citation library (#138)", function () {
         firstItemPresent.push(citeproc.mainLibraryHas(key(1)));
       }, 5);
 
-      const longestStop = await longestStopDuring(async () => {
-        writeFileSync(libraryPath, library(ENTRY_COUNT + 1));
-        assert.equal(await citeproc.awaitMainLibraryItem(key(ENTRY_COUNT + 1), 30000), true);
-      });
+      writeFileSync(libraryPath, library(ENTRY_COUNT + 1));
+      assert.equal(await citeproc.awaitMainLibraryItem(key(ENTRY_COUNT + 1), 30000), true);
       clearInterval(watch);
 
       assert.equal(citeproc.getItems("main").length, ENTRY_COUNT + 1);
       assert.equal(citeproc.getItem("main", key(ENTRY_COUNT + 1))?.title, title(ENTRY_COUNT + 1));
-      assert.ok(
-        longestStop < LONGEST_STOP_MS,
-        `the event loop stopped for ${Math.round(longestStop)} ms`,
-      );
       assert.ok(firstItemPresent.length > 100, "the library was read during the whole load");
       assert.deepEqual(
         firstItemPresent.filter((present) => !present),
@@ -325,19 +281,16 @@ describe("The parse of a large citation library (#138)", function () {
       assert.equal(citeproc.getCitation(read, citation, false), "(Author and Writer 1957)");
     });
 
-    it("starts the read of a library that a window renders from before a document named it", async function () {
+    it("reads the library that a window renders from before a document named it", async function () {
       const early = path.join(directory, "early.bib");
       writeFileSync(early, library(3));
-      const listener = ipcMainListeners.get("citeproc-provider") as SyncCitationListener;
-      const event: { returnValue?: CiteprocSyncCitationResponse } = {};
 
-      listener(event, {
-        command: "get-citation-sync",
+      const rendered = await invokeMain("citeproc-provider", {
+        command: "get-citation",
         payload: { database: early, citations: [{ id: key(1) }], composite: false },
       });
 
-      assert.deepEqual(event.returnValue, { ok: true, value: undefined });
-      assert.equal(await becomesLoaded(citeproc, early, 30000), true);
+      assert.equal(rendered, "(Author and Writer 1951)");
       assert.deepEqual(citeproc.problems(), []);
     });
 

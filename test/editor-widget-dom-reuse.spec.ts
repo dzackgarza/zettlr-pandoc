@@ -7,20 +7,22 @@ import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import { installCitationProvider, renderCitationsWith } from "./citation-widget-test-helper";
 
 const DOC = "We refer to [@Ols04]$x^2 = y$ afterwards.\n";
 
 describe("Editor keeps renderer widgets in their own DOM", function () {
   const views: EditorView[] = [];
-  const originalCitationCallback = window.getCitationCallback;
+  let removeCitationProvider: () => void;
 
   before(async function () {
     this.timeout(30000);
+    removeCitationProvider = installCitationProvider();
     await initializeMathJax(await loadMathJaxMacros("test/fixtures/mathjax-macros.json"));
   });
 
   after(function () {
-    window.getCitationCallback = originalCitationCallback;
+    removeCitationProvider();
   });
 
   afterEach(function () {
@@ -31,7 +33,7 @@ describe("Editor keeps renderer widgets in their own DOM", function () {
   });
 
   it("does not give the math widget the citation widget element", function () {
-    window.getCitationCallback = () => () => "(Olsson 2004)";
+    renderCitationsWith(() => "(Olsson 2004)");
     const state = EditorState.create({
       doc: DOC,
       selection: { anchor: DOC.length - 1 },

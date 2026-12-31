@@ -3,7 +3,7 @@ export type TraySupport = { supported: true } | { supported: false; reason: stri
 
 /**
  * What the main process found about the system it runs on. The main process
- * owns it; renderers read it through the synchronous `environment-info`
+ * owns it; windows read it through the `environment-info`
  * channel. Pandoc is required; an optional program has no version when absent.
  */
 export interface EnvironmentInfo {

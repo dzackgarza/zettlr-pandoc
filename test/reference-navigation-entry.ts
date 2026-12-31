@@ -50,6 +50,11 @@ import {
   type ReferenceNavigationIntent,
   resolveReferenceNavigationIntent,
 } from "source/common/modules/markdown-editor/util/reference-navigation";
+import {
+  installCitationProvider,
+  renderCitationsWith,
+  renderCitedParts,
+} from "./citation-widget-test-helper";
 
 interface ProbeDocument {
   path: string;
@@ -114,14 +119,8 @@ function requireView(): EditorView {
   return view;
 }
 
-window.getCitationCallback = () => (citations) =>
-  citations
-    .map((citation) => {
-      return [citation.id, citation.locator, citation.suffix?.trimStart()]
-        .filter((part) => part !== undefined)
-        .join(" ");
-    })
-    .join("; ");
+installCitationProvider();
+renderCitationsWith(renderCitedParts);
 
 function payloadFor(documents: ProbeDocument[], documentPath: string): EditorWorkspaceReferences {
   const workspace = documents.map((document) => extractReferences(document.path, document.content));

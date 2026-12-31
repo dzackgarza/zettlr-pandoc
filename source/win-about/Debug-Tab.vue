@@ -27,10 +27,10 @@
       <li>OpenSSL <strong>v{{ versions.openssl }}</strong></li>
     </ul>
     <h2>Helper programs</h2>
-    <ul>
+    <ul v-if="programVersions !== undefined">
       <li>Pandoc: <strong>{{ programVersions.pandoc }}</strong></li>
-      <li>Quarto: <strong>{{ programVersions.quarto }}</strong></li>
-      <li>Git SVN: <strong>{{ programVersions.git }}</strong></li>
+      <li>Quarto: <strong>{{ programVersions.quarto ?? "not available" }}</strong></li>
+      <li>Git SVN: <strong>{{ programVersions.git ?? "not available" }}</strong></li>
     </ul>
     <h2>Renderer flags</h2>
     <ul>
@@ -48,8 +48,11 @@
 </template>
 
 <script setup lang="ts">
+import { reportError } from "@common/util/error-reporting";
+import type { EnvironmentInfo } from "@dts/common/environment";
 import { DateTime } from "luxon";
 import { useConfigStore } from "source/pinia";
+import { ref } from "vue";
 
 /**
  * @ignore
@@ -77,12 +80,13 @@ const buildDate = DateTime.fromISO(__BUILD_DATE__).toLocaleString({ dateStyle: "
 // DEBUG: getSystemVersion is a simple property in the renderer, not a function
 const platformVersion = process.getSystemVersion as unknown as string;
 // Add version strings for external helper programs Zettlr can use
-const environment = window.ipc.sendSync("environment-info");
-const programVersions = {
-  pandoc: environment.programVersions.pandoc,
-  quarto: environment.programVersions.quarto ?? "not available",
-  git: environment.programVersions.git ?? "not available",
-};
+const programVersions = ref<EnvironmentInfo["programVersions"] | undefined>(undefined);
+window.ipc
+  .invoke("environment-info")
+  .then((environment) => {
+    programVersions.value = environment.programVersions;
+  })
+  .catch((err) => reportError(err));
 </script>
 
 <style lang="less">

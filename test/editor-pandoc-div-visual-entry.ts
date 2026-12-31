@@ -1,3 +1,4 @@
+import "./provision-renderer-window-seams";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
@@ -9,6 +10,7 @@ import { renderCitations } from "source/common/modules/markdown-editor/renderers
 import { renderPandoc } from "source/common/modules/markdown-editor/renderers/render-pandoc-div-span";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import { renderCitationsWith, renderCitedParts } from "./citation-widget-test-helper";
 
 declare global {
   interface Window {
@@ -125,14 +127,7 @@ The map $gG_x\\mapsto g\\cdot x$ is a bijection.
 
 async function mount(): Promise<void> {
   await initializeMathJax({ RR: "\\mathbb{R}" });
-  window.getCitationCallback = () => (citations) =>
-    citations
-      .map((citation) => {
-        return [citation.id, citation.locator, citation.suffix?.trimStart()]
-          .filter((part) => part !== undefined)
-          .join(" ");
-      })
-      .join("; ");
+  renderCitationsWith(renderCitedParts);
 
   const scene = document.body.dataset.scene ?? "overview";
   const dark = document.body.dataset.dark === "true";

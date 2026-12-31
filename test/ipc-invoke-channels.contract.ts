@@ -18,8 +18,10 @@
  * END HEADER
  */
 
+import type { ConfigOptions } from "@providers/config/get-config-template";
 import type CommandProvider from "source/app/service-providers/commands";
 import type { ApplicationPayload } from "source/app/service-providers/commands";
+import type { EnvironmentInfo } from "source/types/common/environment";
 
 declare const invoke: ZettlrIpcInvoke;
 declare const commands: CommandProvider;
@@ -38,14 +40,6 @@ export const duplicateWithTheOldField: ApplicationPayload<"file-duplicate"> = {
   // @ts-expect-error The window is named by windowId; windowNumber is no field.
   windowNumber: 1,
 };
-
-export async function rendersSyncCitationOverInvoke(): Promise<void> {
-  // @ts-expect-error get-citation-sync is sent synchronously; invoke has no such command.
-  await invoke("citeproc-provider", {
-    command: "get-citation-sync",
-    payload: { database: "main", citations: [], composite: false },
-  });
-}
 
 export async function abortsATaskOverInvoke(): Promise<void> {
   // @ts-expect-error abort-task is sent; invoke has no such command.
@@ -81,4 +75,25 @@ export async function runsFileNewWithoutAPayloadInMain(): Promise<void> {
 export async function runsACommandOutsideTheContract(): Promise<void> {
   // @ts-expect-error A command that the contract does not name cannot run.
   await commands.run("file-new-everywhere", {});
+}
+
+/** The answer of a request has the type of the response of its command. */
+export async function readsTheConfiguration(): Promise<void> {
+  const whole: ConfigOptions = await invoke("config-provider", { command: "get-config" });
+  const refusal: string | null = await invoke("config-provider", {
+    command: "set-config-single",
+    payload: { key: "zkn.idGen", val: "%Y" },
+  });
+  const environment: EnvironmentInfo = await invoke("environment-info");
+  return void [whole, refusal, environment];
+}
+
+export async function asksWithAnUnknownCommand(): Promise<void> {
+  // @ts-expect-error config-provider has no command of this name.
+  await invoke("config-provider", { command: "get-config-all" });
+}
+
+export async function asksTheEnvironmentWithAMessage(): Promise<void> {
+  // @ts-expect-error environment-info takes no message.
+  await invoke("environment-info", { command: "get" });
 }

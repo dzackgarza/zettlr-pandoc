@@ -46,6 +46,11 @@ import {
 } from "source/common/modules/markdown-editor/plugins/workspace-references-field";
 import { referenceTooltip } from "source/common/modules/markdown-editor/tooltips/references";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
+import {
+  installCitationProvider,
+  renderCitationsWith,
+  renderCitekeys,
+} from "./citation-widget-test-helper";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const PROJECT_A = path.join(FIXTURE_ROOT, "ProjectA");
@@ -74,18 +79,19 @@ function workspaceSnapshots(): DocumentReferenceSnapshot[] {
 
 describe("Reference hover Project status (issue #1 Phase 7)", function () {
   const views: EditorView[] = [];
-  const originalCitationCallback = window.getCitationCallback;
+  let removeCitationProvider: () => void;
 
   before(function () {
+    removeCitationProvider = installCitationProvider();
     // The production preload bridge exists in every renderer window, so the
     // tooltip renders its excerpt through it unconditionally (review B9);
     // the harness provisions the same seam with a deterministic renderer
     // (the established chips-spec pattern).
-    window.getCitationCallback = () => (citations) => citations.map((item) => item.id).join("; ");
+    renderCitationsWith(renderCitekeys);
   });
 
   after(function () {
-    window.getCitationCallback = originalCitationCallback;
+    removeCitationProvider();
   });
 
   afterEach(function () {

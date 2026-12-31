@@ -19,7 +19,7 @@ import { attachAppNavigationHandlers } from "./util/attach-app-navigation-handle
 import registerCustomProtocols from "./util/custom-protocols";
 import environmentCheck, { checkedEnvironment } from "./util/environment-check";
 import { updateFlowmark } from "./util/flowmark-update";
-import { handleBareChannel, onSendSyncBareChannel } from "./util/handle-ipc-channel";
+import { handleBareChannel } from "./util/handle-ipc-channel";
 import {
   loadCanonicalMathJaxMacros,
   loadCanonicalTexMacroCommands,
@@ -103,7 +103,7 @@ export async function bootApplication(): Promise<AppServiceContainer> {
     },
     tray: environment.tray,
   };
-  onSendSyncBareChannel("environment-info", () => environmentInfo);
+  handleBareChannel("environment-info", () => environmentInfo);
 
   return appServiceContainer;
 }

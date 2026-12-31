@@ -48,13 +48,4 @@ describe("responsiveness ownership regressions", function () {
     assert.match(source, /triggerRef\(descriptorMap\)/);
     assert.doesNotMatch(source, /watch\(descriptorMap/);
   });
-
-  it("keeps live citation rendering off synchronous IPC", function () {
-    const source = readFileSync(
-      "source/common/modules/markdown-editor/renderers/render-citations.ts",
-      "utf8",
-    );
-    assert.match(source, /window\.ipc\.invoke\(["']citeproc-provider["']/);
-    assert.doesNotMatch(source, /sendSync\(/);
-  });
 });

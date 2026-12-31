@@ -3,6 +3,7 @@ import { documentCitationDatabase } from "@common/util/document-citation-databas
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri } from "@common/util/image-source-uri";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { citationsOf } from "@common/util/rendered-citations";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import type { ReferenceDefinition } from "@dzack/pandoc-editor/references/types";
 import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -58,7 +59,7 @@ export function renderReferencePreview(
       async (library) =>
         await md2html(source, {
           zknLinkFormat,
-          onCitation: window.getCitationCallback(library),
+          onCitation: citationsOf(library),
           mathToHTML: mathJaxToHTML,
           onImageSrc: (src) => imageSourceUri(src, pathDirname(definition.documentPath)),
         }),

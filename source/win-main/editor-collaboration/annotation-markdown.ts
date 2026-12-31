@@ -2,6 +2,7 @@ import { trans } from "@common/i18n-renderer";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { citationsOf } from "@common/util/rendered-citations";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
@@ -20,7 +21,7 @@ async function renderAnnotationMarkdown({
   const library = await documentCitationDatabase(documentPath);
   return await md2html(text, {
     zknLinkFormat: "link|title",
-    onCitation: window.getCitationCallback(library),
+    onCitation: citationsOf(library),
     mathToHTML: mathJaxToHTML,
   });
 }

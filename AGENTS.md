@@ -210,7 +210,8 @@ Desktop entry → wrapper → splash → boot script:
   `sendIPCMessage`, `replyIPCMessage` or `tellMainWindows`, not
   `webContents.send` ([§17](docs/agents/renderer-recovery.md),
   [§26](docs/agents/commands-keys-menus.md)).
-- No `ipcRenderer.sendSync` in the path of a transaction
+- No request makes a window wait for the main process: `window.ipc.invoke`
+  for a request, `window.config` for a setting
   ([§9](docs/agents/responsiveness.md)).
 - An e2e run and a `just package` build each need most of the memory of this
   workstation. Run one at a time ([§13](docs/agents/e2e-runs.md)).

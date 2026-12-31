@@ -138,6 +138,7 @@ import { documentCitationDatabase } from "@common/util/document-citation-databas
 import { reportError } from "@common/util/error-reporting";
 import { remoteErrorMessage } from "@common/util/ipc-rejection";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { citationsOf } from "@common/util/rendered-citations";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
 import type {
   AnnotationAnchor,
@@ -266,7 +267,7 @@ onMounted(() => {
       async (library) =>
         await md2html(props.quotedText, {
           zknLinkFormat: "link|title",
-          onCitation: window.getCitationCallback(library),
+          onCitation: citationsOf(library),
           mathToHTML: mathJaxToHTML,
         }),
     )

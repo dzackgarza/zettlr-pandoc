@@ -13,6 +13,7 @@ export default async function windowRegister(): Promise<void> {
   window.ipc.on(COMMAND_FAILED_CHANNEL, (_event, failure) => {
     showToast(failure.message, "error", 12000);
   });
+  await window.config.loaded();
   await loadData();
   await loadIcons();
 

@@ -43,14 +43,13 @@ import {
   workspaceReferencesField,
   workspaceReferencesUpdate,
 } from "source/common/modules/markdown-editor/plugins/workspace-references-field";
-import {
-  __resetCitationRenderMemoForTests,
-  renderCitations,
-} from "source/common/modules/markdown-editor/renderers/render-citations";
+import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
+import { __resetCitationRenderMemoForTests } from "source/common/util/rendered-citations";
 import {
-  installCitationIpcFromCallback,
+  installCitationProvider,
+  renderCitationsWith,
   settleCitationWidgets,
 } from "./citation-widget-test-helper";
 
@@ -142,11 +141,10 @@ const NEW_SET: () => Extension[] = () => [
 
 describe("Reference chips (issue #1 Phase 4)", function () {
   const views: EditorView[] = [];
-  const originalCitationCallback = window.getCitationCallback;
   let restoreCitationIpc: (() => void) | undefined;
 
   before(function () {
-    restoreCitationIpc = installCitationIpcFromCallback();
+    restoreCitationIpc = installCitationProvider();
   });
 
   beforeEach(function () {
@@ -164,16 +162,15 @@ describe("Reference chips (issue #1 Phase 4)", function () {
       "en-US",
       true,
     );
-    window.getCitationCallback = () => (citationItems, composite) => {
+    renderCitationsWith((citationItems, composite) => {
       const mode: EngineCitation["properties"]["mode"] = composite ? "composite" : undefined;
       const citation: EngineCitation = { citationItems, properties: { noteIndex: 0, mode } };
       return engine.previewCitationCluster(citation, [], [], "html");
-    };
+    });
   });
 
   after(function () {
     restoreCitationIpc?.();
-    window.getCitationCallback = originalCitationCallback;
   });
 
   afterEach(function () {

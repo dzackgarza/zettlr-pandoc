@@ -127,11 +127,6 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
       return () => set.delete(listener);
     },
     send() {},
-    sendSync(channel, message) {
-      if (channel === 'config-provider' && message?.command === 'get-config') return window.__TAB_CONFIG;
-      if (channel === 'config-provider' && message?.command === 'set-config-single') return true;
-      return undefined;
-    },
     async invoke(channel, message) {
       const command = message?.command;
       const payload = message?.payload;

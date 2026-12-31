@@ -85,15 +85,20 @@ function mockBrowser() {
   // we copy it here in order for those tests not to fail.
   window.path = path;
 
-  // Mock the window.config get() and set()
+  // The copy of the configuration that the preload script keeps for a window
   window.config = {
     _data: new Map(),
     get(key) {
       if (key === undefined) return this._data;
       return this._data.get(key);
     },
-    set(key, value) {
+    async loaded() {},
+    async set(key, value) {
       this._data.set(key, value);
+    },
+    async submit(key, value) {
+      this._data.set(key, value);
+      return null;
     },
   };
 

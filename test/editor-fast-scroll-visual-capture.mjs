@@ -12,9 +12,8 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
   .cm-scroller { overflow-y: auto; overflow-x: hidden; }
 </style></head><body><main id="editor"></main>
 <script>
-window.ipc = { on: () => () => {}, invoke: async () => undefined, send: () => {}, sendSync: () => undefined }
+window.ipc = { on: () => () => {}, invoke: async (channel, message) => message?.command === 'get-citation' ? message.payload.citations.map(citation => citation.id).join('; ') : undefined, send: () => {} }
 window.config = { get: () => undefined, set: () => {} }
-window.getCitationCallback = () => citations => citations.map(citation => citation.id).join('; ')
 </script>
 <script src="./fast-scroll-visual-bundle.js"></script></body></html>`;
 

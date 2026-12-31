@@ -15,6 +15,7 @@
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { UPDATE_CHECKS_BUILT_IN } from "@common/util/setting-choices";
+import type { TraySupport } from "@dts/common/environment";
 import type { ConfigOptions } from "source/app/service-providers/config/get-config-template";
 import { PreferencesGroups } from "./_preferences-groups";
 import { type PreferencesFieldset } from "./types";
@@ -26,8 +27,10 @@ import { type PreferencesFieldset } from "./types";
  *
  * @return  {Fieldset[]}  The fields
  */
-export function getAdvancedFields(config: ConfigOptions): PreferencesFieldset[] {
-  const { tray } = window.ipc.sendSync("environment-info");
+export function getAdvancedFields(
+  config: ConfigOptions,
+  tray: TraySupport | undefined,
+): PreferencesFieldset[] {
   const betaReleaseItem: PreferencesFieldset = {
     title: trans("Beta releases"),
     group: PreferencesGroups.Advanced,
@@ -97,8 +100,8 @@ export function getAdvancedFields(config: ConfigOptions): PreferencesFieldset[] 
               ? trans("Show app in the notification area")
               : trans("Leave app running in the notification area"),
           model: "system.leaveAppRunning",
-          disabled: !tray.supported,
-          info: tray.supported ? undefined : tray.reason,
+          disabled: tray?.supported !== true,
+          info: tray === undefined || tray.supported ? undefined : tray.reason,
         },
         { type: "separator" },
         {

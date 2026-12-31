@@ -225,11 +225,7 @@ async function statusBarCountsErrors(page: Page, errors: number): Promise<void> 
 
 async function setFlowmarkTimeLimit(page: Page, timeoutMs: number): Promise<void> {
   await page.evaluate(
-    (val) =>
-      window.ipc.sendSync("config-provider", {
-        command: "set-config-single",
-        payload: { key: "editor.lint.flowmark.timeoutMs", val },
-      }),
+    (val) => window.config.submit("editor.lint.flowmark.timeoutMs", val),
     timeoutMs,
   );
 }

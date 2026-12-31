@@ -97,12 +97,7 @@ describe("a change of a setting that the disk refuses", function () {
     await mkdir(configFile);
 
     // The call that a field of the Preferences window makes.
-    const refusal = await editorPage.evaluate(() =>
-      window.ipc.sendSync("config-provider", {
-        command: "set-config-single",
-        payload: { key: "editor.fontSize", val: 19 },
-      }),
-    );
+    const refusal = await editorPage.evaluate(() => window.config.submit("editor.fontSize", 19));
     assert.equal(refusal, null, "the application takes the new value");
 
     const deadline = Date.now() + 30_000;

@@ -17,6 +17,7 @@
  *   Project-status row ("Another Project").
  */
 
+import "./provision-renderer-window-seams";
 import { EditorState, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, showTooltip, type Tooltip } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
@@ -34,6 +35,7 @@ import {
   referenceTooltips,
 } from "source/common/modules/markdown-editor/tooltips/references";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
+import { renderCitationsWith, renderCitedParts } from "./citation-widget-test-helper";
 
 declare global {
   interface Window {
@@ -118,14 +120,7 @@ const pinnedTooltip = StateField.define<Tooltip | null>({
 });
 
 async function mount(): Promise<void> {
-  window.getCitationCallback = () => (citations) =>
-    citations
-      .map((citation) => {
-        return [citation.id, citation.locator, citation.suffix?.trimStart()]
-          .filter((part) => part !== undefined)
-          .join(" ");
-      })
-      .join("; ");
+  renderCitationsWith(renderCitedParts);
 
   const dark = document.body.dataset.dark === "true";
   const scene = document.body.dataset.scene ?? "resolved";

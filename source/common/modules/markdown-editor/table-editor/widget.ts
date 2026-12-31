@@ -19,6 +19,7 @@ import type { Rect } from "@codemirror/view";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
+import { type CitationRequest, requestRenderedCitation } from "@common/util/rendered-citations";
 import type {
   Table,
   TableCell,
@@ -33,7 +34,6 @@ import { previewSuppressionChangedRanges } from "@dzack/pandoc-editor/util/range
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { SyntaxNode } from "@lezer/common";
 import { reviewSuggestionsInRange } from "../plugins/review-chunks";
-import { type CitationRequest, requestRenderedCitation } from "../renderers/render-citations";
 import { configField } from "../util/configuration";
 import { documentText } from "../util/document-text";
 import openMarkdownLink from "../util/open-markdown-link";

@@ -94,7 +94,6 @@ function installTikzInvoke(
         return () => {};
       },
       send: () => {},
-      sendSync: () => undefined,
     },
   });
 }

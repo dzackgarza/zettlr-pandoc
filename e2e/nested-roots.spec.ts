@@ -181,9 +181,7 @@ describe("a book inside a book, and a file beside the workspace", function () {
     );
     screenshots.set("file-beside-workspace.png", await activePage.screenshot());
     const roots = await activePage.evaluate(() => {
-      const { app: appConfig } = window.ipc.sendSync("config-provider", {
-        command: "get-config",
-      });
+      const { app: appConfig } = window.config.get();
       return { openFiles: appConfig.openFiles, openWorkspaces: appConfig.openWorkspaces };
     });
     assert.deepEqual(roots, { openFiles: [beside()], openWorkspaces: [workspace()] });

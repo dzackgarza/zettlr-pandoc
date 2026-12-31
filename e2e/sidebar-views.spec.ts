@@ -47,9 +47,7 @@ const SECTION_HEADER = (id: string): string => `${SECTION(id)} .chrome-section-t
 
 function readConfig(page: Page): Promise<Record<string, unknown>> {
   return page.evaluate(() => {
-    const config: unknown = window.ipc.sendSync("config-provider", {
-      command: "get-config",
-    });
+    const config: unknown = window.config.get();
     if (typeof config !== "object" || config === null) {
       throw new Error("The config provider returned no config object");
     }

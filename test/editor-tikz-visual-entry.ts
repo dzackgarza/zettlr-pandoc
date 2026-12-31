@@ -72,7 +72,6 @@ async function mount(): Promise<void> {
     },
     on: () => () => {},
     send: () => {},
-    sendSync: () => undefined,
   };
   Object.defineProperty(window, "ipc", { configurable: true, writable: true, value: ipc });
 

@@ -15,6 +15,7 @@ import {
   comparisonSet,
 } from "../../packages/pandoc-editor/comparison/schema";
 import type { ConfigJsonValue } from "../../source/app/service-providers/config/config-validation";
+import type { ConfigPath } from "../../source/app/service-providers/config/get-config-template";
 import { hoverText } from "./editor-hover";
 import {
   assertCleanExit,
@@ -202,15 +203,9 @@ async function perform(page: Page, step: ComparisonStep): Promise<void> {
 
 async function setOption(page: Page, key: string, value: SettingValue): Promise<SettingValue> {
   const change = await page.evaluate(
-    ([name, next]) => ({
-      previous: window.ipc.sendSync("config-provider", {
-        command: "get-config",
-        payload: { key: name },
-      }),
-      refusal: window.ipc.sendSync("config-provider", {
-        command: "set-config-single",
-        payload: { key: name, val: JSON.parse(next) as SettingValue },
-      }),
+    async ([name, next]) => ({
+      previous: window.config.get(name as ConfigPath),
+      refusal: await window.config.submit(name, JSON.parse(next) as SettingValue),
     }),
     [key, JSON.stringify(value)],
   );

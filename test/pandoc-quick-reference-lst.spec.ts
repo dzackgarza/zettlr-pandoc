@@ -50,6 +50,11 @@ import {
 import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
+import {
+  installCitationProvider,
+  renderCitationsWith,
+  renderCitekeys,
+} from "./citation-widget-test-helper";
 
 const COBLE_PATH = path.join(
   "test",
@@ -61,19 +66,20 @@ const COBLE_PATH = path.join(
 
 describe("lst crossref family (issue #1 Phase 8)", function () {
   const views: EditorView[] = [];
-  const originalCitationCallback = window.getCitationCallback;
+  let removeCitationProvider: () => void;
 
   before(function () {
+    removeCitationProvider = installCitationProvider();
     // The deterministic bibliography rendering stub of the citation canary
     // (test/editor-citation-locator-prefix.spec.ts): while lst is missing
     // from the crossref registry, the field-less textual branch mistakes
     // @lst references for bibliography citations and routes them here —
     // the assertions below fail on the resulting content, not on a crash.
-    window.getCitationCallback = () => (citations) => citations.map((item) => item.id).join("; ");
+    renderCitationsWith(renderCitekeys);
   });
 
   after(function () {
-    window.getCitationCallback = originalCitationCallback;
+    removeCitationProvider();
   });
 
   afterEach(function () {

@@ -957,9 +957,4 @@ async function mount(): Promise<void> {
 }
 
 window.annotationsSceneWorkingText = SCENE_WORKING_TEXT;
-// The rows and the messages render their Markdown through md2html, which
-// asks the preload bridge for this callback. The scene has no citation
-// library, so no citation gets a rendering.
-window.getCitationCallback = () => () => undefined;
-
 window.captureReady = mount();

@@ -208,12 +208,7 @@ describe("assembled app: Problems view", function () {
       .locator(".problems-group")
       .filter({ hasText: "fix.md" })
       .waitFor({ state: "detached", timeout: 90_000 });
-    await page.evaluate(() =>
-      window.ipc.sendSync("config-provider", {
-        command: "set-config-single",
-        payload: { key: "darkMode", val: true },
-      }),
-    );
+    await page.evaluate(() => window.config.submit("darkMode", true));
     await page.locator("body.dark").waitFor({ state: "visible" });
     screenshots.set("problems-dark.png", await page.screenshot());
   });

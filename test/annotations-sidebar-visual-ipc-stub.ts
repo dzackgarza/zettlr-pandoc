@@ -21,6 +21,7 @@ import type { LeafNodeJSON } from "@dts/common/documents";
 import { SCENE_DOCUMENT_PATH } from "./annotations-sidebar-scene-fixture";
 import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
 import editorConfig from "./fixtures/editor-config.json";
+import { provideWindowConfig } from "./window-config-double";
 
 /**
  * One request the page raised, as it reached the preload bridge: the
@@ -86,9 +87,7 @@ documentCollaborationIpcDouble.setInvokeResponder(async (message) => {
 // The window-state and config stores read the config at construction, as
 // they do in a real window; the capture serves the same snapshot the tab
 // persistence harness uses.
-documentCollaborationIpcDouble.setSendSyncResponder((channel, message) =>
-  channel === "config-provider" && message?.command === "get-config" ? editorConfig : undefined,
-);
+provideWindowConfig(editorConfig);
 
 export function setAnnotationsSceneSession(session: DocumentCollaborationSession): void {
   sceneSession = session;

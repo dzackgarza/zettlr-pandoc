@@ -23,8 +23,6 @@ import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { markdownSyntaxHighlighter } from "@dzack/pandoc-editor/theme/syntax";
 import { strict as assert } from "assert";
 import {
-  __resetCitationRenderMemoForTests,
-  citationDatabaseChanged,
   renderCitations,
   syncCitationData,
 } from "source/common/modules/markdown-editor/renderers/render-citations";
@@ -34,7 +32,13 @@ import {
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
 import {
-  installCitationIpcFromCallback,
+  __resetCitationRenderMemoForTests,
+  citationDatabaseChanged,
+} from "source/common/util/rendered-citations";
+import {
+  installCitationProvider,
+  renderCitationsWith,
+  renderCitedParts,
   settleCitationWidgets,
 } from "./citation-widget-test-helper";
 
@@ -49,16 +53,14 @@ function parseCitationItem(source: string): CiteItem {
 
 describe("Editor preserves citation suffixes beginning with Roman-numeral letters", function () {
   const views: EditorView[] = [];
-  const originalCitationCallback = window.getCitationCallback;
   let restoreCitationIpc: (() => void) | undefined;
 
   before(function () {
-    restoreCitationIpc = installCitationIpcFromCallback();
+    restoreCitationIpc = installCitationProvider();
   });
 
   after(function () {
     restoreCitationIpc?.();
-    window.getCitationCallback = originalCitationCallback;
   });
 
   afterEach(function () {
@@ -101,14 +103,7 @@ describe("Editor preserves citation suffixes beginning with Roman-numeral letter
   });
 
   it("renders the lemma suffix without an artificial gap", async function () {
-    window.getCitationCallback = () => (citations) =>
-      citations
-        .map((item) => {
-          return [item.id, item.locator, item.suffix?.trimStart()]
-            .filter((part) => part !== undefined)
-            .join(" ");
-        })
-        .join("; ");
+    renderCitationsWith(renderCitedParts);
     const doc = "::: theorem\nBy [@Ols04 Lem. 7.1, 7.2], some result follows.\n:::";
     const view = createEditor(doc, doc.indexOf("some result"));
     await settleCitationWidgets(view.dom);
@@ -119,7 +114,7 @@ describe("Editor preserves citation suffixes beginning with Roman-numeral letter
   });
 
   it("redraws an open citation after its bibliography becomes available", async function () {
-    window.getCitationCallback = () => () => undefined;
+    renderCitationsWith(() => undefined);
     const config = getDefaultConfig();
     config.renderingMode = "preview";
     const doc = "See [@Ols04] for the classification.";
@@ -133,7 +128,7 @@ describe("Editor preserves citation suffixes beginning with Roman-numeral letter
     await settleCitationWidgets(view.dom);
     assert.equal(view.dom.querySelector(".citeproc-citation")?.classList.contains("error"), true);
 
-    window.getCitationCallback = () => () => "(Olsson 2004)";
+    renderCitationsWith(() => "(Olsson 2004)");
     citationDatabaseChanged();
     syncCitationData(view);
     await settleCitationWidgets(view.dom);
@@ -142,7 +137,7 @@ describe("Editor preserves citation suffixes beginning with Roman-numeral letter
   });
 
   it("styles the complete lemma reference as suffix text while editing", function () {
-    window.getCitationCallback = () => () => "unused";
+    renderCitationsWith(() => "unused");
     const doc = "::: theorem\nBy [@Ols04 Lem. 7.1, 7.2], some result follows.\n:::";
     const view = createEditor(doc, doc.indexOf("Lem.") + 1);
     const suffix = view.dom.querySelector<HTMLElement>(".cm-citation-suffix");

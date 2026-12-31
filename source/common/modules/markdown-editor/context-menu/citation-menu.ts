@@ -17,8 +17,8 @@ import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
 import { reportError } from "@common/util/error-reporting";
+import { citationsOf } from "@common/util/rendered-citations";
 import { nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
-import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import type { SyntaxNode } from "@lezer/common";
 import { trans } from "source/common/i18n-renderer";
 import { configField } from "../util/configuration";
@@ -38,26 +38,28 @@ export function citationMenu(
   coords: { x: number; y: number },
   citationNode: SyntaxNode,
 ): void {
-  // Calculate the relevant state
-  const config = view.state.field(configField).metadata.library;
-  const callback = window.getCitationCallback(config === "" ? CITEPROC_MAIN_DB : config);
+  const { library, path: filePath } = view.state.field(configField).metadata;
   const citation = nodeToCiteItem(citationNode.node, view.state.sliceDoc());
-  let items: Record<string, string>;
-  let label: string;
-  try {
-    items = Object.fromEntries(
-      citation.items.map(({ id }) => {
-        return [id, callback([{ id }], true) ?? id];
-      }),
-    );
-    label =
-      callback(citation.items, citation.composite) ??
-      view.state.sliceDoc(citationNode.from, citationNode.to);
-  } catch (error) {
-    reportError("Could not render citation context menu", error);
-    return;
-  }
+  const source = view.state.sliceDoc(citationNode.from, citationNode.to);
+  const render = citationsOf(library);
 
+  const keys = [...new Set(citation.items.map(({ id }) => id))];
+  Promise.all([
+    render(citation.items, citation.composite),
+    ...keys.map(async (id) => ({ id, label: (await render([{ id }], true)) ?? id })),
+  ]).then(
+    ([label, ...items]) => showCitationMenu(coords, label ?? source, items, filePath),
+    (error: unknown) => reportError("Could not render citation context menu", error),
+  );
+}
+
+/** Shows the menu of a citation: its rendered form, and its items to open. */
+function showCitationMenu(
+  coords: { x: number; y: number },
+  label: string,
+  items: Array<{ id: string; label: string }>,
+  filePath: string,
+): void {
   const tpl: AnyMenuItem[] = [];
 
   if (label.trim() !== "") {
@@ -72,9 +74,7 @@ export function citationMenu(
     );
   }
 
-  const filePath = view.state.field(configField).metadata.path;
-
-  for (const [key, label] of Object.entries(items)) {
+  for (const { id, label } of items) {
     tpl.push({
       label,
       sublabel: process.platform === "darwin" ? trans("Open PDF for %s", label) : undefined,
@@ -83,7 +83,7 @@ export function citationMenu(
         ipcRenderer
           .invoke("application", {
             command: "open-attachment",
-            payload: { citekey: key, filePath },
+            payload: { citekey: id, filePath },
           })
           .catch((err: unknown) => reportError(err));
       },

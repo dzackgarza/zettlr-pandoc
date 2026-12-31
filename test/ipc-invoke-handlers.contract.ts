@@ -22,6 +22,7 @@
  * END HEADER
  */
 
+import type { ConfigOptions } from "@providers/config/get-config-template";
 import type { ApplicationHandlers } from "source/app/service-providers/commands";
 import type {
   handleBareChannel,
@@ -96,6 +97,20 @@ export function answersAFixedChannelWithTheWrongResponse(): void {
 export function answersABareChannelWithTheWrongResponse(): void {
   // @ts-expect-error request-dir answers a list of paths, not one path.
   handleBare("request-dir", async () => "/notes");
+}
+
+export function answersTheEnvironmentWithAnotherValue(): void {
+  // @ts-expect-error environment-info answers the environment, not its tray flag.
+  handleBare("environment-info", async () => true);
+}
+
+/** A refused value has its reason; a saved value has null. */
+export function answersTheConfigurationWithAnotherResponse(config: ConfigOptions): void {
+  handleInvoke("config-provider", {
+    "get-config": () => config,
+    // @ts-expect-error set-config-single answers null or the reason, not a boolean.
+    "set-config-single": () => true,
+  });
 }
 
 export function handlesAChannelOutsideTheTables(): void {

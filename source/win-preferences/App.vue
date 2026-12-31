@@ -69,11 +69,15 @@ import TextControl from "@common/vue/form/elements/TextControl.vue";
 import FormBuilder from "@common/vue/form/FormBuilder.vue";
 import ListDetailSplit from "@common/vue/window/ListDetailSplit.vue";
 import WindowChrome from "@common/vue/window/WindowChrome.vue";
+import type { TraySupport } from "@dts/common/environment";
 import { type PreferenceNavigationTarget, PreferencesGroups } from "@dts/common/preferences";
 import type { QuickTexProblem } from "@dts/common/quicktex";
 import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
+import type { ConfigJsonValue } from "@providers/config/config-validation";
+import type { ConfigOptions } from "@providers/config/get-config-template";
+import { locateOption } from "@providers/config/locate-option";
 import { useConfigStore } from "source/pinia";
-import { computed, nextTick, onBeforeMount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeMount, onMounted, ref, toRaw, watch } from "vue";
 import KeyboardShortcutsEditor from "./KeyboardShortcutsEditor.vue";
 import { getPreferenceFieldsets, getPreferenceGroups } from "./schema";
 
@@ -144,11 +148,16 @@ const showKeyboardShortcutsEditor = computed(
 // The files of the citation settings that the citation provider could not load
 const citationProblems = ref<CitationResourceProblem[]>([]);
 const quickTexProblem = ref<QuickTexProblem | undefined>(undefined);
+const tray = ref<TraySupport | undefined>(undefined);
 
 // For each setting whose last value from its field the main process refused,
 // the reason. The setting keeps its old value until the field gives one that
 // its rule accepts.
 const refusals = ref<Record<string, string>>({});
+// The values that the author entered and that are not the saved ones: the main
+// process has not answered yet, or it refused the value. A field shows its
+// entered value.
+const entered = ref<Record<string, ConfigJsonValue>>({});
 
 const fieldsets = computed(() => {
   return getPreferenceFieldsets(
@@ -156,6 +165,7 @@ const fieldsets = computed(() => {
     appLangOptions.value,
     citationProblems.value,
     quickTexProblem.value,
+    tray.value,
   );
 });
 
@@ -219,10 +229,15 @@ const model = computed(() => {
   // and the configuration object. This way we can safely change some of
   // these values without risking to overwrite the model (which we have
   // done in a previous iteration of the preferences ...)
+  const shown: ConfigOptions = JSON.parse(JSON.stringify(config.value));
+  for (const [option, value] of Object.entries(entered.value)) {
+    const { holder, key } = locateOption(shown, option);
+    holder[key] = value;
+  }
   return {
     userDictionaryContents: userDictionaryContents.value,
     availableDictionaries: availableDictionaries.value,
-    ...config.value,
+    ...shown,
   };
 });
 
@@ -367,12 +382,22 @@ function handleInput(prop: string, val: unknown): void {
     // do it the brute-force-way and stringify it. This will basically read
     // out every value from the proxy and store it in vanilla objects/arrays
     // again.
-    const refusal = configStore.submitFormValue(prop, JSON.parse(JSON.stringify(val)));
-    if (refusal === null) {
-      delete refusals.value[prop];
-    } else {
-      refusals.value[prop] = refusal;
-    }
+    const value: ConfigJsonValue = JSON.parse(JSON.stringify(val));
+    entered.value[prop] = value;
+    configStore.submitFormValue(prop, value).then(
+      (refusal) => {
+        if (toRaw(entered.value[prop]) !== value) {
+          return; // The author entered a later value, which has its own answer.
+        }
+        if (refusal === null) {
+          delete entered.value[prop];
+          delete refusals.value[prop];
+        } else {
+          refusals.value[prop] = refusal;
+        }
+      },
+      (failure: Error) => reportError(`Could not set ${prop}`, failure),
+    );
   }
 }
 
@@ -404,6 +429,13 @@ function populateDynamicValues(): void {
         return null;
       });
       appLangOptions.value = options;
+    })
+    .catch((err) => reportError(err));
+
+  ipcRenderer
+    .invoke("environment-info")
+    .then((environment) => {
+      tray.value = environment.tray;
     })
     .catch((err) => reportError(err));
 

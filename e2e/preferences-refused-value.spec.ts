@@ -89,12 +89,7 @@ describe("a Preferences value that the rule of its setting refuses", function ()
   /** The ID pattern that the main process holds. */
   async function savedPattern(): Promise<string> {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
-    const pattern = await editorPage.evaluate(() =>
-      window.ipc.sendSync("config-provider", {
-        command: "get-config",
-        payload: { key: "zkn.idGen" },
-      }),
-    );
+    const pattern = await editorPage.evaluate(() => window.config.get("zkn.idGen"));
     if (typeof pattern !== "string") {
       throw new Error(`The saved ID pattern is no string: ${JSON.stringify(pattern)}`);
     }

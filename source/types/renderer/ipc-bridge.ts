@@ -14,10 +14,7 @@ import type {
   AssetsProviderBroadcast,
   AssetsProviderIPCContract,
 } from "source/app/service-providers/assets";
-import type {
-  CiteprocIPCContract,
-  CiteprocSyncContract,
-} from "source/app/service-providers/citeproc";
+import type { CiteprocIPCContract } from "source/app/service-providers/citeproc";
 import type { ApplicationIPCContract } from "source/app/service-providers/commands";
 import type {
   PasteImageRetrieveDataIPCResponse,
@@ -25,7 +22,7 @@ import type {
 } from "source/app/service-providers/commands/save-image-from-clipboard";
 import type {
   ConfigProviderBroadcast,
-  ConfigProviderSyncContract,
+  ConfigProviderIPCContract,
 } from "source/app/service-providers/config";
 import type {
   OnboardingIPCCloseMessage,
@@ -116,6 +113,7 @@ export interface IpcInvokeContracts {
   "documents-authority": DocumentAuthorityIPCContract;
   "reference-provider": ReferenceProviderIPCContract;
   "citeproc-provider": CiteprocIPCContract;
+  "config-provider": ConfigProviderIPCContract;
   "assets-provider": AssetsProviderIPCContract;
   "search-provider": SearchProviderIPCContract;
   "lrt-provider": LRTIPCContract;
@@ -137,6 +135,7 @@ export interface IpcFixedChannelContracts {
 }
 
 export interface IpcBareChannelContracts {
+  "environment-info": EnvironmentInfo;
   i18n: I18nIPCResponse;
   "mathjax-macros": MathJaxMacrosIPCResponse;
   "tex-macro-commands": TexMacroCommandsIPCResponse;
@@ -233,59 +232,10 @@ export interface IpcSend {
   <C extends keyof IpcSendContracts>(channel: C, ...message: IpcSendArgs<C>): void;
 }
 
-/**
- * The channels on which a window sends the main process a command and blocks
- * until it answers (`window.ipc.sendSync`). A command names its request and
- * its response as an invoke command does; a command with more than one
- * request names each request with its response. The listener registers
- * through `onSendSyncChannel`.
- */
-export interface IpcSendSyncContracts {
-  "config-provider": ConfigProviderSyncContract;
-  "citeproc-provider": CiteprocSyncContract;
-}
-
-/** The channels of `window.ipc.sendSync` that take no message. */
-export interface IpcSendSyncBareContracts {
-  "environment-info": EnvironmentInfo;
-}
-
-/** One call signature for each request of the command K of the channel C. */
-type IpcSendSyncCall<C, K, E> = E extends { request: infer R; response: infer A }
-  ? (channel: C, message: { command: K } & R) => A
-  : never;
-
-/** The call signatures of the commands of the channel C. */
-type IpcSendSyncCalls<C extends keyof IpcSendSyncContracts> = {
-  [K in keyof IpcSendSyncContracts[C] & string]: IpcSendSyncCall<C, K, IpcSendSyncContracts[C][K]>;
-}[keyof IpcSendSyncContracts[C] & string];
-
-/** The call signature of a channel without a message. */
-type IpcSendSyncBareCalls = {
-  [C in keyof IpcSendSyncBareContracts]: (channel: C) => IpcSendSyncBareContracts[C];
-}[keyof IpcSendSyncBareContracts];
-
-/** The overloads that a union of call signatures states. */
-type Overloads<U> = (U extends unknown ? (call: U) => void : never) extends (call: infer I) => void
-  ? I
-  : never;
-
-/**
- * `window.ipc.sendSync`: one overload for each request of each command, and
- * one for each channel without a message. The answer of a call has the type
- * of the response of its request.
- */
-export type IpcSendSync = Overloads<
-  { [C in keyof IpcSendSyncContracts]: IpcSendSyncCalls<C> }[keyof IpcSendSyncContracts]
-> &
-  Overloads<IpcSendSyncBareCalls>;
-
 declare global {
   type ZettlrIpcOn = IpcOn;
 
   type ZettlrIpcSend = IpcSend;
-
-  type ZettlrIpcSendSync = IpcSendSync;
 
   type ZettlrIpcInvoke = IpcEmitter<DocumentIpcHandlers>["invoke"] & IpcInvoke;
 }

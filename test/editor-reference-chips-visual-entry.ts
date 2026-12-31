@@ -4,6 +4,7 @@
  * editor-pandoc-div-visual-entry.ts pattern.
  */
 
+import "./provision-renderer-window-seams";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
@@ -23,6 +24,7 @@ import { renderPandocAttributes } from "source/common/modules/markdown-editor/re
 import { renderReferenceChips } from "source/common/modules/markdown-editor/renderers/render-reference-chips";
 import { renderReferenceDefinitions } from "source/common/modules/markdown-editor/renderers/render-reference-definitions";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
+import { renderCitationsWith, renderCitedParts } from "./citation-widget-test-helper";
 
 declare global {
   interface Window {
@@ -163,14 +165,7 @@ function payloadFor(documentPath: string): EditorWorkspaceReferences {
 }
 
 async function mount(): Promise<void> {
-  window.getCitationCallback = () => (citations) =>
-    citations
-      .map((citation) => {
-        return [citation.id, citation.locator, citation.suffix?.trimStart()]
-          .filter((part) => part !== undefined)
-          .join(" ");
-      })
-      .join("; ");
+  renderCitationsWith(renderCitedParts);
 
   const scene = document.body.dataset.scene ?? "occurrences";
   const dark = document.body.dataset.dark === "true";

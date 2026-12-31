@@ -183,10 +183,7 @@ function getPreviewElement(
   excerpt.dataset.referenceExcerpt = "true";
 
   // The excerpt is available synchronously as fence-stripped source text and
-  // upgrades in place to fully rendered markdown. window.getCitationCallback
-  // is the production preload bridge, present in every renderer window
-  // (review B9: no existence probe — the headless specs provision the same
-  // seam).
+  // upgrades in place to fully rendered markdown.
   renderReferencePreview(excerpt, definition, view.state.field(configField).zknLinkFormat);
 
   const expand = document.createElement("button");

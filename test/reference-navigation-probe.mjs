@@ -55,8 +55,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
         return Promise.resolve(undefined)
       },
       on: () => {},
-      send: () => {},
-      sendSync: () => { throw new Error('sendSync is unavailable in the navigation probe') }
+      send: () => {}
     }
   </script><script src="./reference-navigation-bundle.js"></script></body></html>`;
 

@@ -86,7 +86,7 @@ async function findPreferencesPage(browser: Browser, timeoutMs = 20_000): Promis
 
 function readConfig(page: Page): Promise<{ fileManagerVisible: boolean }> {
   return page.evaluate(() => {
-    const config: unknown = window.ipc.sendSync("config-provider", { command: "get-config" });
+    const config: unknown = window.config.get();
     if (typeof config !== "object" || config === null || !("window" in config)) {
       throw new Error("The config provider returned no window section");
     }

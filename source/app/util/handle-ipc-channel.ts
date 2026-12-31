@@ -3,8 +3,7 @@
  * BEGIN HEADER
  *
  * Contains:        handleInvokeChannel, handleFixedChannel, handleBareChannel,
- *                  handleBareChannelOnce, onSendChannel, onceSendChannel,
- *                  onSendSyncChannel, onSendSyncBareChannel
+ *                  handleBareChannelOnce, onSendChannel, onceSendChannel
  * CVM-Role:        Utility Function
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
@@ -17,9 +16,8 @@
  *                  has one handler for each command of the contract, and
  *                  each handler returns the response that the contract
  *                  declares for its command. The functions for
- *                  window.ipc.send and window.ipc.sendSync register a
- *                  listener with the types of the send tables of the same
- *                  file.
+ *                  window.ipc.send register a listener with the types of
+ *                  the send table of the same file.
  *
  * END HEADER
  */
@@ -31,8 +29,6 @@ import type {
   IpcRequestOf,
   IpcResponseOf,
   IpcSendContracts,
-  IpcSendSyncBareContracts,
-  IpcSendSyncContracts,
 } from "@dts/renderer/ipc-bridge";
 import { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain } from "electron";
 
@@ -193,78 +189,4 @@ export function onceSendChannel<C extends SendChannel>(
   return () => {
     ipcMain.off(channel, receive);
   };
-}
-
-/** A channel on which a window sends a command and blocks until the answer. */
-export type SendSyncChannel = keyof IpcSendSyncContracts;
-
-/** A command of a sendSync channel. */
-export type SendSyncCommand<C extends SendSyncChannel> = keyof IpcSendSyncContracts[C] & string;
-
-/** The message of one command: the command and the fields of its request. */
-export type SendSyncMessage<C extends SendSyncChannel, K extends SendSyncCommand<C>> = {
-  command: K;
-} & IpcRequestOf<IpcSendSyncContracts[C][K]>;
-
-/** The response that the contract declares for one command. */
-export type SendSyncResponse<
-  C extends SendSyncChannel,
-  K extends SendSyncCommand<C>,
-> = IpcResponseOf<IpcSendSyncContracts[C][K]>;
-
-/**
- * The handlers of a sendSync channel: one for each command of its contract.
- * A handler returns the response of its command; the window that sent the
- * command gets it as the return value of window.ipc.sendSync.
- */
-export type SendSyncHandlers<C extends SendSyncChannel> = {
-  [K in SendSyncCommand<C>]: (
-    event: IpcMainEvent,
-    message: SendSyncMessage<C, K>,
-  ) => SendSyncResponse<C, K>;
-};
-
-function answerSync<C extends SendSyncChannel, K extends SendSyncCommand<C>>(
-  channel: C,
-  handlers: SendSyncHandlers<C>,
-  event: IpcMainEvent,
-  message: SendSyncMessage<C, K>,
-): SendSyncResponse<C, K> {
-  if (typeof message !== "object" || message === null) {
-    throw new Error(`The channel ${channel} received a message without a command.`);
-  }
-  const command: K = message.command;
-  if (!Object.hasOwn(handlers, command)) {
-    throw new Error(`The channel ${channel} has no command ${String(command)}.`);
-  }
-  return handlers[command](event, message);
-}
-
-/**
- * Registers the handlers of a channel of window.ipc.sendSync. A message
- * whose command has no handler is an error that names the channel and the
- * command.
- */
-export function onSendSyncChannel<C extends SendSyncChannel>(
-  channel: C,
-  handlers: SendSyncHandlers<C>,
-): void {
-  // Electron types the message of a window as `any`; the call of the window
-  // is typed by IpcSendSyncContracts, and `answerSync` examines the command.
-  ipcMain.on(channel, (event, message: SendSyncMessage<C, SendSyncCommand<C>>) => {
-    event.returnValue = answerSync(channel, handlers, event, message);
-  });
-}
-
-/** A channel of window.ipc.sendSync that takes no message. */
-export type SendSyncBareChannel = keyof IpcSendSyncBareContracts;
-
-/** Registers the handler of a channel of window.ipc.sendSync without a message. */
-export function onSendSyncBareChannel<C extends SendSyncBareChannel>(
-  channel: C,
-  handler: (event: IpcMainEvent) => IpcSendSyncBareContracts[C],
-): void {
-  ipcMain.on(channel, (event) => {
-    event.returnValue = handler(event);
-  });
 }

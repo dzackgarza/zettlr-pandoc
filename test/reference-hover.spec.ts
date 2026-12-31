@@ -18,6 +18,11 @@ import {
 import { referenceTooltip } from "source/common/modules/markdown-editor/tooltips/references";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
+import {
+  installCitationProvider,
+  renderCitationsWith,
+  renderCitekeys,
+} from "./citation-widget-test-helper";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const THEOREMS_PATH = path.join(FIXTURE_ROOT, "ProjectA", "Theorems.md");
@@ -39,16 +44,17 @@ function workspaceSnapshots(): DocumentReferenceSnapshot[] {
 
 describe("Reference hover tooltips (issue #1 Phase 4)", function () {
   const views: EditorView[] = [];
-  const originalCitationCallback = window.getCitationCallback;
+  let removeCitationProvider: () => void;
 
   before(async function () {
     this.timeout(30000);
+    removeCitationProvider = installCitationProvider();
     await initializeMathJax(await loadMathJaxMacros("test/fixtures/mathjax-macros.json"));
-    window.getCitationCallback = () => (citations) => citations.map((item) => item.id).join("; ");
+    renderCitationsWith(renderCitekeys);
   });
 
   after(function () {
-    window.getCitationCallback = originalCitationCallback;
+    removeCitationProvider();
   });
 
   afterEach(function () {

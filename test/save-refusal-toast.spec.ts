@@ -39,6 +39,7 @@ import type { SaveFileResult } from "source/types/common/documents";
 import { surfaceDocumentLoadFailure } from "source/win-main/util/surface-document-load-error";
 import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
 import editorConfig from "./fixtures/editor-config.json";
+import { provideWindowConfig } from "./window-config-double";
 
 const FILE = "/notes/lattices.md";
 
@@ -118,14 +119,8 @@ describe("A save or a reload that the window asked for and that did not happen",
     // The window stores read the configuration of the window, whose
     // Annotations view is closed; the config provider saves each setting.
     const settings: unknown[] = [];
-    documentCollaborationIpcDouble.setSendSyncResponder((channel, request) => {
-      if (channel !== "config-provider") {
-        return undefined;
-      }
-      if (request?.command === "get-config") {
-        return editorConfig;
-      }
-      settings.push(request?.payload);
+    provideWindowConfig(editorConfig, (key, val) => {
+      settings.push({ key, val });
       return null;
     });
     setActivePinia(createPinia());

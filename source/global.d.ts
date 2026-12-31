@@ -114,12 +114,15 @@ declare const __UPDATES_DISABLED__: "1" | "0";
 
 declare interface Window {
   /**
-   * The config API provides methods to read and set configuration values
+   * The copy of the configuration that this window keeps
+   * (source/common/modules/preload/config-replica.ts)
    */
   config: {
+    /** Settles when the window has its copy; no `get` works before. */
+    loaded: () => Promise<void>;
     /**
      * Returns the config value at the dotted path key. Without a key, returns
-     * the full configuration.
+     * the full configuration. A value that this window sets shows at once.
      */
     get: {
       (): import("@providers/config/get-config-template").ConfigOptions;
@@ -128,27 +131,23 @@ declare interface Window {
       ): import("@providers/config/get-config-template").ConfigValue<P>;
     };
     /**
-     * Sets the configuration value at the dotted path key to value.
-     *
-     * @throws {Error} If the main process refuses the value.
+     * Sets the configuration value at the dotted path key to value. The
+     * promise rejects with the reason when the main process refuses it.
      */
     set: <P extends import("@providers/config/get-config-template").ConfigPath>(
       key: P,
       value: import("@providers/config/get-config-template").ConfigValue<P>,
-    ) => void;
+    ) => Promise<void>;
+    /**
+     * Sets the value of a path that the caller builds at runtime: a value
+     * that the author entered. Gives the reason of a refusal, or null for a
+     * saved value.
+     */
+    submit: (
+      key: string,
+      value: import("@providers/config/config-validation").ConfigJsonValue,
+    ) => Promise<string | null>;
   };
-  /**
-   * Takes citation items and returns a rendered citation from main
-   *
-   * @param   {string}      database   The database to request from
-   * @param   {CiteItem[]}  citations  The cite items (as CSL JSON)
-   * @param   {boolean}     composite  Whether the citation is composite
-   *
-   * @return  {string|undefined}       The rendered citation, or undefined
-   */
-  getCitationCallback: (
-    database: string | string[],
-  ) => (citations: CiteItem[], composite: boolean) => string | undefined;
   ipc: {
     /**
      * Sends a message to main and waits for no answer. Each channel and the
@@ -158,14 +157,6 @@ declare interface Window {
      * a compile error at the call site.
      */
     send: ZettlrIpcSend;
-    /**
-     * Sends a command to main and blocks until main answers. Each channel,
-     * its commands and their responses are declared in IpcSendSyncContracts
-     * and IpcSendSyncBareContracts (source/types/renderer/ipc-bridge.ts); an
-     * unknown channel, command or payload is a compile error at the call
-     * site, and the response has the type that the table declares.
-     */
-    sendSync: ZettlrIpcSendSync;
     /**
      * Sends a message to main and returns a promise which fulfills with the
      * response from main. Every channel's request and response type lives

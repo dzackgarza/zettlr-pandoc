@@ -121,10 +121,7 @@ async function typeAndWaitForHighlight (page: Page, query: string, label: string
 /** Flips the app's own dark-mode setting and waits for the body class. */
 async function setDarkMode (page: Page, dark: boolean): Promise<void> {
   await page.evaluate(value => {
-    window.ipc.sendSync('config-provider', {
-      command: 'set-config-single',
-      payload: { key: 'darkMode', val: value }
-    })
+    window.config.submit('darkMode', value)
   }, dark)
   await page.waitForFunction(
     value => document.body.classList.contains('dark') === value,
@@ -138,10 +135,7 @@ const FILE_LIST = '#file-manager #file-list'
 /** Switches the Project module's tree mode through its config value. */
 async function setFileManagerMode (page: Page, mode: 'thin' | 'combined' | 'expanded'): Promise<void> {
   await page.evaluate(value => {
-    window.ipc.sendSync('config-provider', {
-      command: 'set-config-single',
-      payload: { key: 'fileManagerMode', val: value }
-    })
+    window.config.submit('fileManagerMode', value)
   }, mode)
 }
 

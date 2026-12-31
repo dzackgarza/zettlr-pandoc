@@ -17,6 +17,7 @@
 
 import { trans } from "@common/i18n-renderer";
 import type { Fieldset, FormField } from "@common/vue/form/FormBuilder.vue";
+import type { TraySupport } from "@dts/common/environment";
 import { type PreferenceNavigationTarget, PreferencesGroups } from "@dts/common/preferences";
 import type { QuickTexProblem } from "@dts/common/quicktex";
 import type { CitationResourceProblem } from "@dzack/pandoc-editor/references/citation-database";
@@ -79,15 +80,18 @@ export function getPreferenceGroups(): PreferenceGroupDescriptor[] {
  *                           their fields; the launcher index has no use for them.
  * @param  quickTexProblem   The setting of the QuickTeX configuration that the
  *                           assets provider could not use. The form flags its field.
+ * @param  tray              Whether this desktop shows a tray icon. The launcher
+ *                           index has no use for it.
  */
 export function getPreferenceFieldsets(
   config: ConfigOptions,
   appLangOptions: Record<string, string> = {},
   citationProblems: CitationResourceProblem[] = [],
   quickTexProblem: QuickTexProblem | undefined = undefined,
+  tray: TraySupport | undefined = undefined,
 ): PreferencesFieldset[] {
   return [
-    ...getAdvancedFields(config),
+    ...getAdvancedFields(config, tray),
     ...getAppearanceFields(config),
     ...getAutocorrectFields(config),
     ...getCitationFields(config, citationProblems),

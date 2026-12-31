@@ -32,10 +32,7 @@ import path from "path";
 import CiteprocProvider, { type CiteprocConfig } from "source/app/service-providers/citeproc";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
 import LogProvider from "source/app/service-providers/log";
-import {
-  __resetCitationRenderMemoForTests,
-  renderCitations,
-} from "source/common/modules/markdown-editor/renderers/render-citations";
+import { renderCitations } from "source/common/modules/markdown-editor/renderers/render-citations";
 import {
   configField,
   configUpdateEffect,
@@ -46,9 +43,11 @@ import {
   resolveProjectForDescriptor,
   resolveProjectForDescriptorSync,
 } from "source/common/util/get-bibliography-for-descriptor";
+import { __resetCitationRenderMemoForTests } from "source/common/util/rendered-citations";
 import type { AnyDescriptor, MDFileDescriptor } from "source/types/common/fsal";
 import {
-  installCitationIpcFromCallback,
+  installCitationProvider,
+  renderCitationsWith,
   settleCitationWidgets,
 } from "./citation-widget-test-helper";
 import { DATABASE_LOADER_THREAD } from "./citeproc-loader-thread";
@@ -59,7 +58,6 @@ describe("Quarto editor citation resolution and startup race", function () {
   const ROOT = path.resolve("test", "fixtures", "quarto-book");
   const views: EditorView[] = [];
   let citeproc: CiteprocProvider;
-  const originalCitationCallback = window.getCitationCallback;
   let restoreCitationIpc: (() => void) | undefined;
 
   const chapterDescriptor: MDFileDescriptor = {
@@ -111,12 +109,10 @@ describe("Quarto editor citation resolution and startup race", function () {
       path.join(ROOT, "web.bib"),
     ]);
 
-    window.getCitationCallback = (database: CitationDatabase) => {
-      return (citations: CiteItem[], composite: boolean) => {
-        return citeproc.getCitation(database, citations, composite);
-      };
-    };
-    restoreCitationIpc = installCitationIpcFromCallback();
+    renderCitationsWith((citations, composite, database) =>
+      citeproc.getCitation(database, citations, composite),
+    );
+    restoreCitationIpc = installCitationProvider();
   });
 
   after(async function () {
@@ -124,7 +120,6 @@ describe("Quarto editor citation resolution and startup race", function () {
       await citeproc.shutdown();
     }
     restoreCitationIpc?.();
-    window.getCitationCallback = originalCitationCallback;
   });
 
   afterEach(function () {

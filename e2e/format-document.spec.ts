@@ -190,10 +190,7 @@ describe("assembled app: the format of a document (#47)", function () {
     const activePage = requireInitialized(page, "The editor page must be initialized");
     // The write of the Preferences for the setting "format on save".
     const refusal = await activePage.evaluate(() =>
-      window.ipc.sendSync("config-provider", {
-        command: "set-config-single",
-        payload: { key: "editor.formatOnSave", val: true },
-      }),
+      window.config.submit("editor.formatOnSave", true),
     );
     assert.equal(refusal, null, "the setting is saved");
     await activePage.locator(".cm-content").click();
