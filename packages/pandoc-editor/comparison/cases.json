@@ -3418,7 +3418,7 @@
       }
     ],
     "expect": {
-      "source": "Links.\n\nThe [label text](https://example.org/genus) is inline.\n\nThe [named form][table] is a reference, and [](empty) has no text.\n\nThe file is [the lemma](linked.md) and the heading is [below](#sec-target).\n\nx\n\ngenus\n\n[table]: https://example.org/table\n"
+      "source": "Links.\n\nThe [label text](https://example.org/genus) is inline.\n\nThe [named form][table] is a reference, and [](empty) has no text.\n\nThe file is [the lemma](linked.md) and the heading is [below](#sec-target).\n\nx# Target {#sec-target}\n\ngenus\n\n[table]: https://example.org/table\n"
     }
   },
   {
@@ -3768,14 +3768,14 @@
           "role": "button",
           "name": "Edit"
         }
+      },
+      {
+        "do": "type",
+        "text": "x"
       }
     ],
     "expect": {
-      "shows": [
-        {
-          "text": "[^one]: The proof is short."
-        }
-      ]
+      "source": "Footnotes.\n\nA claim[^one] and a gap[^none] and an inline^[Set here] note.\n\n[^one]: xThe proof is short.\n\nAfter the note.\n"
     }
   },
   {
@@ -3793,14 +3793,14 @@
         "target": {
           "css": ".footnote:has-text(\"one\")"
         }
+      },
+      {
+        "do": "type",
+        "text": "x"
       }
     ],
     "expect": {
-      "shows": [
-        {
-          "text": "[^one]: The proof is short."
-        }
-      ]
+      "source": "Footnotes.\n\nA claim[^one] and a gap[^none] and an inline^[Set here] note.\n\n[^one]: xThe proof is short.\n\nAfter the note.\n"
     }
   },
   {
@@ -10229,7 +10229,7 @@
       }
     ],
     "expect": {
-      "source": "References.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma x}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nBy @thm:finite the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @thm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds.\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
+      "source": "References.\n\n::: {.theorem #thm:finite title=\"Finite genus\"}\nThe genus is finite.\n:::\n\n::: {.lemma x#lem:small}\nA small lemma.\n:::\n\n::: {.definition #def:unused title=\"Unused term\"}\nA term.\n:::\n\nBy @thm:finite the claim holds.\n\nBoth [see @thm:finite, p. 2; -@lem:small] hold.\n\nAbsent @thm:absent and twice @lem:twice and mixed [@thm:finite; @artin71].\n\nElsewhere @thm:elsewhere holds.\n\n::: {.lemma #lem:twice}\nFirst.\n:::\n\n::: {.lemma #lem:twice}\nSecond.\n:::\n\nEnd of the references.\n"
     }
   },
   {
@@ -10547,7 +10547,7 @@
       }
     ],
     "expect": {
-      "source": "References in braces.\n\n::: {.remark x}\nThe remark.\n:::\n\nBy @{rmk:braced} here.\n\nTwo in [see @{rmk:braced}, p. 2; @rmk:braced] here.\n"
+      "source": "References in braces.\n\n::: {.remark x#rmk:braced}\nThe remark.\n:::\n\nBy @{rmk:braced} here.\n\nTwo in [see @{rmk:braced}, p. 2; @rmk:braced] here.\n"
     }
   },
   {
@@ -11109,7 +11109,7 @@
       }
     ],
     "expect": {
-      "source": "Repeated headings.\n\nGo to [the second](#same-1) or to [none](#nowhere).\n\n# Same\n\nOne.\n\nx\n\nTwo.\n"
+      "source": "Repeated headings.\n\nGo to [the second](#same-1) or to [none](#nowhere).\n\n# Same\n\nOne.\n\nx# Same\n\nTwo.\n"
     }
   },
   {
@@ -11280,7 +11280,7 @@
       }
     ],
     "expect": {
-      "source": "Notes.\n\nA claim[^1] and a gap here.\n\nA second[^2] claim.\n\nx\n\n[^2]: The second note\n    with a second line.\n"
+      "source": "Notes.\n\nA claim[^1] and a gap here.\n\nA second[^2] claim.\n\n[^1]: xThe first note.\n\n[^2]: The second note\n    with a second line.\n"
     }
   },
   {

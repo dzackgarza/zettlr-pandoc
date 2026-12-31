@@ -309,14 +309,14 @@ describe("opening a Markdown document", function () {
     screenshots.set("reference-badge-citing-location.png", await page.screenshot());
     await locations.first().click();
     await referenceSearch.waitFor({ state: "hidden", timeout: 20_000 });
-    const selectedSource = await page.locator(".cm-content").evaluate((content) => {
+    const caret = await page.locator(".cm-content").evaluate((content) => {
       const tile = (
         content as HTMLElement & {
           cmTile?: {
             root?: {
               view?: {
                 state?: {
-                  doc?: { sliceString(from: number, to: number): string };
+                  doc?: { sliceString(from: number): string };
                   selection?: { main?: { from: number; to: number } };
                 };
               };
@@ -329,11 +329,16 @@ describe("opening a Markdown document", function () {
       if (state?.doc === undefined || selection === undefined) {
         throw new Error("Could not read the active CodeMirror selection");
       }
-      return state.doc.sliceString(selection.from, selection.to);
+      return {
+        selected: selection.to - selection.from,
+        source: state.doc.sliceString(selection.from),
+      };
     });
-    assert.equal(
-      selectedSource,
-      "@sec:terminology",
+    // The caret is before the occurrence and nothing is selected, so that the
+    // next letter replaces nothing (#298).
+    assert.equal(caret.selected, 0);
+    assert.ok(
+      caret.source.startsWith("@sec:terminology"),
       "Selecting the citing location must navigate to the exact authored occurrence.",
     );
   });

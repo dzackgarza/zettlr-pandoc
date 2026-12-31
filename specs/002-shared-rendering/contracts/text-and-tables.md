@@ -78,7 +78,7 @@ Path prefixes used below:
 - mousedown with Mod follows the link at the position. With no link there, the handler does nothing (M/plugins/click-listeners.ts:59-110,126-142).
 - Targets: URL; wikilink; tag (opened with its text after the mark); reference and footnote navigation; URL of the enclosing link (M/plugins/click-listeners.ts:59-110).
 - F12 (`nav-follow-link`) does the same at the cursor (M/plugins/click-listeners.ts:117-120; source/common/commands/command-registry.ts:286-291).
-- `#id`: finds the heading, without regard to case, selects its whole line, and scrolls it to the centre. No match: nothing (M/util/open-markdown-link.ts:36-60).
+- `#id`: finds the heading, without regard to case, puts the caret at the start of its line, and centres it. Nothing is selected. No match: nothing (M/util/open-markdown-link.ts:36-60).
 - Local file: opens in the app (M/util/open-markdown-link.ts:84-90). Other addresses: `window.location.assign`, which the main process stops and opens outside (M/util/open-markdown-link.ts:93; source/app/util/attach-app-navigation-handlers.ts:96-110). `#page=N` on a file starts `okular --page N path` (source/app/util/attach-app-navigation-handlers.ts:39-48).
 - Failure text: `Could not open %s: %s.` (source/app/util/attach-app-navigation-handlers.ts:39-61; source/app/util/open-path.ts:134-143). Causes: "error in command line syntax", "the item does not exist", "a required tool could not be found", "the action failed", "xdg-open ended with the exit code %s", "xdg-open ended with the signal %s" (source/app/util/open-path.ts:30-43,76).
 - Contract: docs/agents/commands-keys-menus.md:45-66. Tests: e2e/follow-link-key.spec.ts:174-208; e2e/follow-link-refused.spec.ts:150,157.
@@ -511,8 +511,8 @@ The commands read the syntax tree and act as LibreOffice Writer does ([#305](htt
 - Rendered: `[^` and `]` are hidden; the label shows raised and small (P/renderers/render-emphasis.ts:140-146). In a definition `[^` and `]:` are hidden (140-146). The definition has a background (M/plugins/footnote-background.ts:31-57).
 - Source shows: config-adjacent rule on each reference or label.
 - Mod-click or F12 on a reference: goes to its definition (M/plugins/click-listeners.ts:59-110).
-- Gutter at a definition: an arrow icon, title `Go to footnote reference`. Click selects the first text `[^id]` in the document, whose source then shows; the editor does not get the focus (M/plugins/footnote-gutter.ts:25-84).
-- Hover on a reference, after 100 ms: the rendered text of the definition, then the button `Edit`, which selects the definition and scrolls to it (M/tooltips/footnotes.ts:75-138). No definition: `No footnote text found.` and no button (105,118-120). Render failure: the unrendered text, and `Could not render the footnote` is reported (112-115). Inline footnotes have no tooltip (75-138).
+- Gutter at a definition: an arrow icon, title `Go to footnote reference`. Click puts the caret behind the first text `[^id]` in the document, whose source then shows. Nothing is selected (M/plugins/footnote-gutter.ts).
+- Hover on a reference, after 100 ms: the rendered text of the definition, then the button `Edit`, which puts the caret at the start of the text of the definition and scrolls to it (M/tooltips/footnotes.ts). No definition: `No footnote text found.` and no button (105,118-120). Render failure: the unrendered text, and `Could not render the footnote` is reported (112-115). Inline footnotes have no tooltip (75-138).
 - Right-click: 24.
 - Key: `display.renderEmphasis`.
 - Tests: test/pandoc-core-syntax-differential-oracle.spec.ts:136; test/editor-footnote-background.spec.ts:55-84; test/editor-footnote-ref-label.spec.ts:41-49; e2e/preview-citation-failure.spec.ts:156.

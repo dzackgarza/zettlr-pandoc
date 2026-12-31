@@ -522,7 +522,7 @@ Opening the PDF (CMD/open-attachment.ts):
 - No target: a Mod-click selects the source (M/renderers/render-reference-chips.ts:173-176).
 - Mod-click or follow key on the source: goes to the definition of the key at that place (M/plugins/click-listeners.ts:91-95; M/util/reference-navigation.ts:178-208). A missing or duplicate key has no target.
 - An unsaved document without a path has no target (M/util/reference-navigation.ts:295-298).
-- Definition in the same file: its range is selected and scrolled to the centre (M/util/reference-navigation.ts:323-329).
+- Definition in the same file: the caret goes to its start, the view centres it, and its range has the color of a search match for a moment. Nothing is selected (M/plugins/jump.ts, `jumpTo`).
 - Definition in another file: IPC `documents-provider` / `open-file` with `newTab: true` (M/util/reference-navigation.ts:331-347). The caret, the scroll position and the folds of the source are stored for "Go back" (M/util/reference-navigation.ts:110-129).
 
 ### 8.5 Hover
@@ -603,7 +603,7 @@ Opening the PDF (CMD/open-attachment.ts):
 
 - Click on the count badge: opens the overlay "Reference uses" (M/renderers/render-reference-definitions.ts:258-265; M/index.ts:459-461; source/win-main/MainEditor.vue:1309-1311; source/win-main/launcher/ReferenceSearchView.vue:239).
   - No use: "No uses of this reference were found" (source/win-main/launcher/ReferenceSearchView.vue:60).
-  - A selected use opens its file with `newTab: false` and selects its range (source/win-main/App.vue:601-614).
+  - A selected use opens its file with `newTab: false` and puts the caret at the start of its range. Nothing is selected (M/plugins/jump.ts).
 - Click on the key badge: the badge takes no pointer events (M/renderers/render-reference-definitions.ts:567-608).
 - Shift-click, Mod-click: no code of their own (M/renderers/render-reference-definitions.ts:243-265).
 - Hover: no tooltip. Right-click: no menu of its own (M/renderers/render-reference-definitions.ts:243-265).
@@ -693,14 +693,14 @@ Opening the PDF (CMD/open-attachment.ts):
 ### 10.4 Gestures
 
 - Click, Shift-click on the text: no footnote code handles them (M/plugins/click-listeners.ts:122-125).
-- Mod-click or follow key on `[^label]`: selects the whole body and scrolls it to the centre (M/util/reference-navigation.ts:230-276, 323-329).
+- Mod-click or follow key on `[^label]`: the caret goes to the start of the text of the body, and the view centres it. The body has the color of a search match for a moment. Nothing is selected (M/util/reference-navigation.ts, `jumpTo` in M/plugins/jump.ts).
 - No body, or an inline note: nothing happens. No message (M/util/reference-navigation.ts:236-238, 262-264).
-- Click on the gutter icon: selects the first text `[^label]` in the document (M/plugins/footnote-gutter.ts:63-82). That can be the body itself, if the body comes before the reference.
+- Click on the gutter icon: the caret goes behind the first text `[^label]` in the document. Nothing is selected (M/plugins/footnote-gutter.ts). That can be the body itself, if the body comes before the reference.
 
 ### 10.5 Hover (M/tooltips/footnotes.ts)
 
 - Delay 100 ms (138). Only on `[^label]` (77-85). Above (94-97).
-- Content: the rendered body with its label (104-111). Then the button "Edit" (122-124). "Edit" selects the body and scrolls to it (126-131).
+- Content: the rendered body with its label (104-111). Then the button "Edit" (122-124). "Edit" goes to the body as the follow key does (section 10.4).
 - No body: "No footnote text found." and no button (104-105, 118-120).
 - The body cannot be rendered: its source, then "This preview could not be rendered: %s" (112-115; source/common/util/unrendered-preview.ts:23-33). The log gets "Could not render the footnote".
 - If two bodies have the same label, the last one shows (36-69).
