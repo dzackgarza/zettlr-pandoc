@@ -132,13 +132,17 @@ each block costs little.
     block. A div has no upper size: until the author has written its closing
     fence, or while a held Delete has taken it out, all that follows is in the
     div. For the same reason the model of a div (`pandoc-div-model.ts`) reads
-    its first nodes and its last one, not all that it holds. *Proof.*
+    its first nodes and its last one, not all that it holds. And a block that
+    comes into a div or goes out of it, because a fence was written or deleted,
+    stays the block that it was: the lines of a div have no markup of it, so the
+    parser reads the block as it did before, and does not read it again
+    (`endsOpen` in `vendor/lezer-markdown-pandoc`). *Proof.*
     `test/incremental-block-reuse.spec.ts` (#270).
   - A key gives the parser a slice of time, and a held key may start the next
     parse before the last one has ended. What the parser did in a slice stays:
-    the next parse takes it over. A key that takes out the closing fence of a
-    div has the most to parse, because all that follows is then in the div.
-    Two things kept the result of a slice from the next one. The languages in a
+    the next parse takes it over. A long paste, or a
+    fence that begins or ends a block of code, leaves the most to parse. Two
+    things kept the result of a slice from the next one. The languages in a
     document (YAML, formulas, TikZ, code, HTML) were found by one `parseMixed`
     each, one around the other, and a `parseMixed` has no result until the parse
     inside it is through all of the text; so one `parseMixed` now asks for all

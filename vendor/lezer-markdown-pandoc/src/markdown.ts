@@ -5,12 +5,23 @@ import {Lookahead} from "./pandoc/input-lines"
 
 class CompositeBlock {
   static create(type: number, value: number, from: number, parentHash: number, end: number) {
-    let hash = (parentHash + (parentHash << 8) + type + (value << 4)) | 0
-    return new CompositeBlock(type, value, from, hash, end, [], [])
+    let hash = addHash(parentHash, type, value)
+    return new CompositeBlock(type, value, from, hash, addHash(hash, 0, 1), false, end, [], [])
   }
 
+  /// A block in another one. The lines in an `open` block have no markup of
+  /// it, so the blocks in it are read as those around it. Only a block that
+  /// is `bound` to its place depends on whether an open block is around it.
   /// @internal
-  hashProp: [NodeProp<any>, any][]
+  static createIn(parent: CompositeBlock, type: number, value: number, from: number, end: number, open: boolean) {
+    // Inside an open block in an open block is inside an open block
+    let bound = !open ? addHash(parent.boundHash, type, value) : parent.open ? parent.boundHash : addHash(parent.boundHash, type, 0)
+    return new CompositeBlock(type, value, from, open ? parent.hash : addHash(parent.hash, type, value), bound, open, end, [], [])
+  }
+
+  /// Whether the parse of this block, or of a block in it, depends on the
+  /// open blocks around it. @internal
+  bound = false
   /// Pandoc list items have two continuation phases. Before a blank line,
   /// unindented physical lines may remain in the current raw list item. After a
   /// blank line, `listContinuation` requires the continuation indent before
@@ -24,22 +35,36 @@ class CompositeBlock {
               // Used for indentation in list items, markup character in lists
               readonly value: number,
               readonly from: number,
+              /// The `NodeProp.contextHash` of the blocks in this one: which
+              /// markup the lines have before the text of the block. @internal
               readonly hash: number,
+              /// The `NodeProp.contextHash` of the bound blocks in this one,
+              /// which also holds whether there is an open block. @internal
+              readonly boundHash: number,
+              /// @internal
+              readonly open: boolean,
               public end: number,
               readonly children: (Tree | TreeBuffer)[],
-              readonly positions: number[]) {
-    this.hashProp = [[NodeProp.contextHash, hash]]
+              readonly positions: number[]) {}
+
+  /// Whether a node of an earlier tree was read as it would be read here.
+  /// @internal
+  takes(node: Tree) {
+    let hash = node.prop(NodeProp.contextHash)
+    return hash == this.hash || hash == this.boundHash
   }
 
   /// Add a child node. `lookedTo` is the position up to which its parse
   /// looked. A reused node has its own `NodeProp.lookAhead` already.
-  addChild(child: Tree, pos: number, lookedTo = 0) {
+  addChild(child: Tree, pos: number, lookedTo = 0, bound = false) {
     let end = this.from + pos + child.length
     let lookAhead = Math.max(lookedTo - end, child.prop(NodeProp.lookAhead) || 0)
-    if (child.prop(NodeProp.contextHash) != this.hash || lookAhead != (child.prop(NodeProp.lookAhead) || 0))
-      child = new Tree(child.type, child.children, child.positions, child.length,
-                       lookAhead ? [...this.hashProp, [NodeProp.lookAhead, lookAhead]] : this.hashProp)
+    let hash = bound ? this.boundHash : this.hash
+    if (child.prop(NodeProp.contextHash) != hash || lookAhead != (child.prop(NodeProp.lookAhead) || 0))
+      child = new Tree(child.type, child.children, child.positions, child.length, blockProps(hash, lookAhead))
     this.lookedTo = Math.max(this.lookedTo, end + lookAhead)
+    // Whatever is around an open block, the blocks in it are in an open block
+    if (bound && !this.open) this.bound = true
     this.children.push(child)
     this.positions.push(pos)
   }
@@ -49,18 +74,28 @@ class CompositeBlock {
     if (last >= 0) end = Math.max(end, this.positions[last] + this.children[last].length + this.from)
     return new Tree(nodeSet.types[this.type], this.children, this.positions, end - this.from).balance({
       makeTree: (children, positions, length) => {
-        // A group looked as far as the farthest of its blocks, so that it
-        // can be reused without looking into it
-        let lookAhead = 0
+        // A group looked as far as the farthest of its blocks, and is bound
+        // when one of them is, so that it can be reused without looking into it
+        let lookAhead = 0, hash = this.hash
         for (let i = 0; i < children.length; i++) {
           let child = children[i], childLookAhead = child instanceof Tree && child.prop(NodeProp.lookAhead)
           if (childLookAhead) lookAhead = Math.max(lookAhead, positions[i] + child.length + childLookAhead - length)
+          if (child instanceof Tree && child.prop(NodeProp.contextHash) == this.boundHash) hash = this.boundHash
         }
-        return new Tree(NodeType.none, children, positions, length,
-                        lookAhead ? [...this.hashProp, [NodeProp.lookAhead, lookAhead]] : this.hashProp)
+        return new Tree(NodeType.none, children, positions, length, blockProps(hash, lookAhead))
       }
     })
   }
+}
+
+function addHash(hash: number, type: number, value: number) {
+  return (hash + (hash << 8) + type + (value << 4)) | 0
+}
+
+function blockProps(contextHash: number, lookAhead: number): [NodeProp<any>, any][] {
+  let props: [NodeProp<any>, any][] = [[NodeProp.contextHash, contextHash]]
+  if (lookAhead) props.push([NodeProp.lookAhead, lookAhead])
+  return props
 }
 
 export enum Type {
@@ -765,6 +800,9 @@ export class BlockContext implements PartialParse {
   reusePlaceholders: Map<Tree, Tree> = new Map
   stoppedAt: number | null = null
   private opaqueBlockDepth = 0
+  /// Whether the parse of the current block depends on the open blocks
+  /// around it. @internal
+  bound = false
   /// The position up to which the rules looked for the current block
   private lookedTo = 0
 
@@ -833,6 +871,7 @@ export class BlockContext implements PartialParse {
     }
 
     this.lookedTo = 0
+    this.bound = this.parser.endsOpenBlock(line.text)
     if (this.fragments && this.reuseFragment(line.basePos)) return null
 
     start: for (;;) {
@@ -874,7 +913,7 @@ export class BlockContext implements PartialParse {
 
   private reuseFragment(start: number) {
     if (!this.fragments!.moveTo(this.absoluteLineStart + start, this.absoluteLineStart) ||
-        !this.fragments!.matches(this.block.hash)) return false
+        !this.fragments!.matches(this.block)) return false
     let taken = this.fragments!.takeNodes(this)
     if (!taken) return false
     this.absoluteLineStart += taken
@@ -891,14 +930,19 @@ export class BlockContext implements PartialParse {
     return true
   }
 
-  /// The number of parent blocks surrounding the current block.
+  /// The number of parent blocks surrounding the current block. A block
+  /// whose parser asks for this or for the [type](#BlockContext.parentType)
+  /// of a parent is not reused where another [open](#NodeSpec.endsOpen)
+  /// block is around it, so test the text first and ask only then.
   get depth() {
+    this.bound = true
     return this.stack.length
   }
 
   /// Get the type of the parent block at the given depth. When no
   /// depth is passed, return the type of the innermost parent.
-  parentType(depth = this.depth - 1) {
+  parentType(depth = this.stack.length - 1) {
+    this.bound = true
     return this.parser.nodeSet.types[this.stack[depth].type]
   }
 
@@ -981,6 +1025,12 @@ export class BlockContext implements PartialParse {
     let {line} = this, {text, end} = this.scanLine(this.absoluteLineStart)
     this.absoluteLineEnd = end
     line.reset(text)
+    if (!this.inOpaqueBlock && this.parser.endsOpenBlock(text)) {
+      // Whether the blocks being read go on depends on whether they are in
+      // an open block
+      this.bound = true
+      for (let cx of this.stack) cx.bound = !cx.open
+    }
     for (; line.depth < this.stack.length; line.depth++) {
       let cx = this.stack[line.depth], handler = this.parser.skipContextMarkup[cx.type]
       if (!handler) throw new Error("Unhandled block context " + Type[cx.type])
@@ -1012,7 +1062,9 @@ export class BlockContext implements PartialParse {
 
   /// @internal
   startContext(type: Type, start: number, value = 0) {
-    this.block = CompositeBlock.create(type, value, this.lineStart + start, this.block.hash, this.lineStart + this.line.text.length)
+    this.block = CompositeBlock.createIn(this.block, type, value, this.lineStart + start, this.lineStart + this.line.text.length,
+                                         !!this.parser.endsOpen[type])
+    this.block.bound = this.bound && !this.block.open
     this.stack.push(this.block)
   }
 
@@ -1025,13 +1077,18 @@ export class BlockContext implements PartialParse {
   /// @internal
   addNode(block: Type | Tree, from: number, to?: number) {
     if (typeof block == "number") block = new Tree(this.parser.nodeSet.types[block], none, none, (to ?? this.prevLineEnd()) - from)
-    this.block.addChild(block, from - this.block.from, this.lookedTo)
+    this.block.addChild(block, from - this.block.from, this.lookedTo, this.bound)
+  }
+
+  /// @internal
+  addReused(node: Tree, from: number) {
+    this.block.addChild(node, from - this.block.from, 0, node.prop(NodeProp.contextHash) == this.block.boundHash)
   }
 
   /// Add a block element. Can be called by [block
   /// parsers](#BlockParser.parse).
   addElement(elt: Element) {
-    this.block.addChild(elt.toTree(this.parser.nodeSet), elt.from - this.block.from, this.lookedTo)
+    this.block.addChild(elt.toTree(this.parser.nodeSet), elt.from - this.block.from, this.lookedTo, this.bound)
   }
 
   /// Add a block element from a [leaf parser](#LeafBlockParser). This
@@ -1047,7 +1104,7 @@ export class BlockContext implements PartialParse {
   finishContext() {
     let cx = this.stack.pop()!
     let top = this.stack[this.stack.length - 1]
-    top.addChild(cx.toTree(this.parser.nodeSet), cx.from - top.from, cx.lookedTo)
+    top.addChild(cx.toTree(this.parser.nodeSet), cx.from - top.from, cx.lookedTo, cx.bound)
     this.block = top
   }
 
@@ -1139,6 +1196,13 @@ export interface NodeSpec {
   /// and [registers](#Line.addMarker) nodes for any markers involved
   /// in the block's syntax.
   composite?(cx: BlockContext, line: Line, value: number): boolean
+  /// Makes a composite block an open one, such as a fenced div: a pair of
+  /// lines around blocks, with no markup on the lines between them. This
+  /// tells whether a line ends such a block. The blocks in it are read as
+  /// they would be read beside it. So when the first or the last line of an
+  /// open block comes or goes, an incremental parse uses the blocks that are
+  /// now inside or outside again, all but those that such a line ended.
+  endsOpen?(line: string): boolean
   /// Add highlighting tag information for this node. The value of
   /// this property may either by a tag or array of tags to assign
   /// directly to this node, or an object in the style of
@@ -1306,6 +1370,9 @@ export class MarkdownParser extends Parser {
   /// @internal
   readonly wrapNested: ParseWrapper | null
 
+  /// Whether a line ends an open block. @internal
+  readonly endsOpenBlock: (line: string) => boolean
+
   /// @internal
   constructor(
     /// The parser's syntax [node
@@ -1321,6 +1388,8 @@ export class MarkdownParser extends Parser {
     readonly endLeafBlock: readonly ((cx: BlockContext, line: Line, leaf: LeafBlock) => boolean)[],
     /// @internal
     readonly skipContextMarkup: {readonly [type: number]: (bl: CompositeBlock, cx: BlockContext, line: Line) => boolean},
+    /// @internal
+    readonly endsOpen: {readonly [type: number]: (line: string) => boolean},
     /// @internal
     readonly inlineParsers: readonly (((cx: InlineContext, next: number, pos: number) => number) | undefined)[],
     /// @internal
@@ -1338,6 +1407,8 @@ export class MarkdownParser extends Parser {
   ) {
     super()
     for (let t of nodeSet.types) this.nodeTypes[t.name] = t.id
+    let ends = Object.values(endsOpen)
+    this.endsOpenBlock = line => ends.some(end => end(line))
     this.wrapNested = !nested.length ? null : parseMixed((node, input) => {
       for (let nest of nested) {
         let found = nest(node, input)
@@ -1358,7 +1429,7 @@ export class MarkdownParser extends Parser {
   configure(spec: MarkdownExtension) {
     let config = resolveConfig(spec)
     if (!config) return this
-    let {nodeSet, skipContextMarkup} = this
+    let {nodeSet, skipContextMarkup, endsOpen} = this
     let blockParsers = this.blockParsers.slice(), leafBlockParsers = this.leafBlockParsers.slice(),
         blockNames = this.blockNames.slice(), inlineParsers = this.inlineParsers.slice(),
         inlineNames = this.inlineNames.slice(), endLeafBlock = this.endLeafBlock.slice(),
@@ -1369,12 +1440,14 @@ export class MarkdownParser extends Parser {
 
     if (nonEmpty(config.defineNodes)) {
       skipContextMarkup = Object.assign({}, skipContextMarkup)
+      endsOpen = Object.assign({}, endsOpen)
       let nodeTypes = nodeSet.types.slice(), styles: {[selector: string]: Tag | readonly Tag[]} | undefined
       for (let s of config.defineNodes) {
-        let {name, block, composite, style} = typeof s == "string" ? {name: s} as NodeSpec : s
+        let {name, block, composite, endsOpen: ends, style} = typeof s == "string" ? {name: s} as NodeSpec : s
         if (nodeTypes.some(t => t.name == name)) continue
         if (composite) (skipContextMarkup as any)[nodeTypes.length] =
           (bl: CompositeBlock, cx: BlockContext, line: Line) => composite!(cx, line, bl.value)
+        if (ends) (endsOpen as any)[nodeTypes.length] = ends
         let id = nodeTypes.length
         let group = composite ? ["Block", "BlockContext"] : !block ? undefined
           : name == "ATXHeading" || name == "SetextHeading1" || name == "SetextHeading2"
@@ -1447,7 +1520,7 @@ export class MarkdownParser extends Parser {
 
     return new MarkdownParser(nodeSet,
                               blockParsers, leafBlockParsers, blockNames,
-                              endLeafBlock, skipContextMarkup,
+                              endLeafBlock, skipContextMarkup, endsOpen,
                               inlineParsers, inlineNames, referenceLabelBlockers,
                               lazyBlockquotes, pandocParagraphContinuation, wrappers, nested)
   }
@@ -2215,10 +2288,10 @@ class FragmentCursor {
     }
   }
 
-  matches(hash: number) {
+  matches(block: CompositeBlock) {
     let tree = this.cursor!.tree
     while (tree && tree.type.isAnonymous && tree.children[0] instanceof Tree) tree = tree.children[0]
-    return tree && tree.prop(NodeProp.contextHash) == hash
+    return tree && block.takes(tree)
   }
 
   // Take the nodes of the old tree that are still valid. A long run of
@@ -2240,18 +2313,19 @@ class FragmentCursor {
     scan: for (;;) {
       let lookAhead = cur.tree?.prop(NodeProp.lookAhead) || 0, group = cur.type.isAnonymous
       let last = lastBlock(cur, off)
-      if (cur.to - off > fragEnd || cur.to - off + lookAhead > lookEnd ||
+      if (cur.to - off > fragEnd || cur.to - off + lookAhead > lookEnd || !(cur.tree && cx.block.takes(cur.tree)) ||
           group && !(last && NotLast.indexOf(last.type.id) < 0 && this.resumeAfter(cx, last.from, last.to) > -1)) {
         if (group && cur.firstChild()) continue
         break
       }
       let pos = toRelative(cur.from - off, cx.ranges)
       if (cur.to - off <= cx.ranges[cx.rangeI].to) { // Fits in current range
-        cx.addNode(cur.tree!, pos)
+        cx.addReused(cur.tree, pos)
       } else {
-        let dummy = new Tree(cx.parser.nodeSet.types[Type.Paragraph], [], [], 0, cx.block.hashProp)
-        cx.reusePlaceholders.set(dummy, cur.tree!)
-        cx.addNode(dummy, pos)
+        let dummy = new Tree(cx.parser.nodeSet.types[Type.Paragraph], [], [], 0,
+                             blockProps(cur.tree.prop(NodeProp.contextHash)!, 0))
+        cx.reusePlaceholders.set(dummy, cur.tree)
+        cx.addReused(dummy, pos)
         cx.block.lookedTo = Math.max(cx.block.lookedTo, cur.to - off + lookAhead)
       }
       if (last) taken.push({...last, count: cx.block.children.length})
@@ -2351,6 +2425,7 @@ export const parser = new MarkdownParser(
   Object.keys(DefaultBlockParsers),
   DefaultEndLeaf,
   DefaultSkipMarkup,
+  {},
   Object.keys(DefaultInline).map(n => DefaultInline[n]),
   Object.keys(DefaultInline),
   [],

@@ -153,10 +153,8 @@ export const footnoteRefParser: BlockParser = {
   parse (ctx, line) {
     // This prevents footnotes from nesting into footnotes
     // and it prevents infinite recursion and OOM errors.
-    if (ctx.depth > 1) { return false }
-
     const match = footnoteRefRe.exec(line.text)
-    if (!match) { return false }
+    if (!match || ctx.depth > 1) { return false }
 
     ctx.startComposite('FootnoteRef', 0)
     ctx.addElement(ctx.elt('FootnoteRefLabel', ctx.lineStart, ctx.lineStart + match[1].length))
@@ -170,11 +168,7 @@ export const footnoteRefParser: BlockParser = {
   // so in order for stacked footnotes, we have to be able to interrupt paragraph blocks.
   // But we only need to do this for paragraphs which are direct children of a `FootnoteRef`
   endLeaf (ctx, line, _leaf) {
-    if (ctx.parentType().name === 'FootnoteRef') {
-      return footnoteRefRe.test(line.text)
-    }
-
-    return false
+    return footnoteRefRe.test(line.text) && ctx.parentType().name === 'FootnoteRef'
   }
 }
 

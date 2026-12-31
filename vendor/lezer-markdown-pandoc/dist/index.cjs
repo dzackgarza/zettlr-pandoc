@@ -101,19 +101,51 @@ class Lookahead {
 
 class CompositeBlock {
     static create(type, value, from, parentHash, end) {
-        let hash = (parentHash + (parentHash << 8) + type + (value << 4)) | 0;
-        return new CompositeBlock(type, value, from, hash, end, [], []);
+        let hash = addHash(parentHash, type, value);
+        return new CompositeBlock(type, value, from, hash, addHash(hash, 0, 1), false, end, [], []);
+    }
+    /**
+    A block in another one. The lines in an `open` block have no markup of
+    it, so the blocks in it are read as those around it. Only a block that
+    is `bound` to its place depends on whether an open block is around it.
+    @internal
+    */
+    static createIn(parent, type, value, from, end, open) {
+        // Inside an open block in an open block is inside an open block
+        let bound = !open ? addHash(parent.boundHash, type, value) : parent.open ? parent.boundHash : addHash(parent.boundHash, type, 0);
+        return new CompositeBlock(type, value, from, open ? parent.hash : addHash(parent.hash, type, value), bound, open, end, [], []);
     }
     constructor(type, 
     // Used for indentation in list items, markup character in lists
-    value, from, hash, end, children, positions) {
+    value, from, 
+    /**
+    The `NodeProp.contextHash` of the blocks in this one: which
+    markup the lines have before the text of the block. @internal
+    */
+    hash, 
+    /**
+    The `NodeProp.contextHash` of the bound blocks in this one,
+    which also holds whether there is an open block. @internal
+    */
+    boundHash, 
+    /**
+    @internal
+    */
+    open, end, children, positions) {
         this.type = type;
         this.value = value;
         this.from = from;
         this.hash = hash;
+        this.boundHash = boundHash;
+        this.open = open;
         this.end = end;
         this.children = children;
         this.positions = positions;
+        /**
+        Whether the parse of this block, or of a block in it, depends on the
+        open blocks around it. @internal
+        */
+        this.bound = false;
         /**
         Pandoc list items have two continuation phases. Before a blank line,
         unindented physical lines may remain in the current raw list item. After a
@@ -126,18 +158,29 @@ class CompositeBlock {
         looked. @internal
         */
         this.lookedTo = 0;
-        this.hashProp = [[common.NodeProp.contextHash, hash]];
+    }
+    /**
+    Whether a node of an earlier tree was read as it would be read here.
+    @internal
+    */
+    takes(node) {
+        let hash = node.prop(common.NodeProp.contextHash);
+        return hash == this.hash || hash == this.boundHash;
     }
     /**
     Add a child node. `lookedTo` is the position up to which its parse
     looked. A reused node has its own `NodeProp.lookAhead` already.
     */
-    addChild(child, pos, lookedTo = 0) {
+    addChild(child, pos, lookedTo = 0, bound = false) {
         let end = this.from + pos + child.length;
         let lookAhead = Math.max(lookedTo - end, child.prop(common.NodeProp.lookAhead) || 0);
-        if (child.prop(common.NodeProp.contextHash) != this.hash || lookAhead != (child.prop(common.NodeProp.lookAhead) || 0))
-            child = new common.Tree(child.type, child.children, child.positions, child.length, lookAhead ? [...this.hashProp, [common.NodeProp.lookAhead, lookAhead]] : this.hashProp);
+        let hash = bound ? this.boundHash : this.hash;
+        if (child.prop(common.NodeProp.contextHash) != hash || lookAhead != (child.prop(common.NodeProp.lookAhead) || 0))
+            child = new common.Tree(child.type, child.children, child.positions, child.length, blockProps(hash, lookAhead));
         this.lookedTo = Math.max(this.lookedTo, end + lookAhead);
+        // Whatever is around an open block, the blocks in it are in an open block
+        if (bound && !this.open)
+            this.bound = true;
         this.children.push(child);
         this.positions.push(pos);
     }
@@ -147,18 +190,29 @@ class CompositeBlock {
             end = Math.max(end, this.positions[last] + this.children[last].length + this.from);
         return new common.Tree(nodeSet.types[this.type], this.children, this.positions, end - this.from).balance({
             makeTree: (children, positions, length) => {
-                // A group looked as far as the farthest of its blocks, so that it
-                // can be reused without looking into it
-                let lookAhead = 0;
+                // A group looked as far as the farthest of its blocks, and is bound
+                // when one of them is, so that it can be reused without looking into it
+                let lookAhead = 0, hash = this.hash;
                 for (let i = 0; i < children.length; i++) {
                     let child = children[i], childLookAhead = child instanceof common.Tree && child.prop(common.NodeProp.lookAhead);
                     if (childLookAhead)
                         lookAhead = Math.max(lookAhead, positions[i] + child.length + childLookAhead - length);
+                    if (child instanceof common.Tree && child.prop(common.NodeProp.contextHash) == this.boundHash)
+                        hash = this.boundHash;
                 }
-                return new common.Tree(common.NodeType.none, children, positions, length, lookAhead ? [...this.hashProp, [common.NodeProp.lookAhead, lookAhead]] : this.hashProp);
+                return new common.Tree(common.NodeType.none, children, positions, length, blockProps(hash, lookAhead));
             }
         });
     }
+}
+function addHash(hash, type, value) {
+    return (hash + (hash << 8) + type + (value << 4)) | 0;
+}
+function blockProps(contextHash, lookAhead) {
+    let props = [[common.NodeProp.contextHash, contextHash]];
+    if (lookAhead)
+        props.push([common.NodeProp.lookAhead, lookAhead]);
+    return props;
 }
 var Type;
 (function (Type) {
@@ -955,6 +1009,11 @@ class BlockContext {
         this.stoppedAt = null;
         this.opaqueBlockDepth = 0;
         /**
+        Whether the parse of the current block depends on the open blocks
+        around it. @internal
+        */
+        this.bound = false;
+        /**
         The position up to which the rules looked for the current block
         */
         this.lookedTo = 0;
@@ -1010,6 +1069,7 @@ class BlockContext {
                 return this.finish();
         }
         this.lookedTo = 0;
+        this.bound = this.parser.endsOpenBlock(line.text);
         if (this.fragments && this.reuseFragment(line.basePos))
             return null;
         start: for (;;) {
@@ -1059,7 +1119,7 @@ class BlockContext {
     }
     reuseFragment(start) {
         if (!this.fragments.moveTo(this.absoluteLineStart + start, this.absoluteLineStart) ||
-            !this.fragments.matches(this.block.hash))
+            !this.fragments.matches(this.block))
             return false;
         let taken = this.fragments.takeNodes(this);
         if (!taken)
@@ -1079,16 +1139,21 @@ class BlockContext {
         return true;
     }
     /**
-    The number of parent blocks surrounding the current block.
+    The number of parent blocks surrounding the current block. A block
+    whose parser asks for this or for the [type](#BlockContext.parentType)
+    of a parent is not reused where another [open](#NodeSpec.endsOpen)
+    block is around it, so test the text first and ask only then.
     */
     get depth() {
+        this.bound = true;
         return this.stack.length;
     }
     /**
     Get the type of the parent block at the given depth. When no
     depth is passed, return the type of the innermost parent.
     */
-    parentType(depth = this.depth - 1) {
+    parentType(depth = this.stack.length - 1) {
+        this.bound = true;
         return this.parser.nodeSet.types[this.stack[depth].type];
     }
     /**
@@ -1178,6 +1243,13 @@ class BlockContext {
         let { line } = this, { text, end } = this.scanLine(this.absoluteLineStart);
         this.absoluteLineEnd = end;
         line.reset(text);
+        if (!this.inOpaqueBlock && this.parser.endsOpenBlock(text)) {
+            // Whether the blocks being read go on depends on whether they are in
+            // an open block
+            this.bound = true;
+            for (let cx of this.stack)
+                cx.bound = !cx.open;
+        }
         for (; line.depth < this.stack.length; line.depth++) {
             let cx = this.stack[line.depth], handler = this.parser.skipContextMarkup[cx.type];
             if (!handler)
@@ -1212,7 +1284,8 @@ class BlockContext {
     @internal
     */
     startContext(type, start, value = 0) {
-        this.block = CompositeBlock.create(type, value, this.lineStart + start, this.block.hash, this.lineStart + this.line.text.length);
+        this.block = CompositeBlock.createIn(this.block, type, value, this.lineStart + start, this.lineStart + this.line.text.length, !!this.parser.endsOpen[type]);
+        this.block.bound = this.bound && !this.block.open;
         this.stack.push(this.block);
     }
     /**
@@ -1228,14 +1301,20 @@ class BlockContext {
     addNode(block, from, to) {
         if (typeof block == "number")
             block = new common.Tree(this.parser.nodeSet.types[block], none, none, (to !== null && to !== void 0 ? to : this.prevLineEnd()) - from);
-        this.block.addChild(block, from - this.block.from, this.lookedTo);
+        this.block.addChild(block, from - this.block.from, this.lookedTo, this.bound);
+    }
+    /**
+    @internal
+    */
+    addReused(node, from) {
+        this.block.addChild(node, from - this.block.from, 0, node.prop(common.NodeProp.contextHash) == this.block.boundHash);
     }
     /**
     Add a block element. Can be called by [block
     parsers](#BlockParser.parse).
     */
     addElement(elt) {
-        this.block.addChild(elt.toTree(this.parser.nodeSet), elt.from - this.block.from, this.lookedTo);
+        this.block.addChild(elt.toTree(this.parser.nodeSet), elt.from - this.block.from, this.lookedTo, this.bound);
     }
     /**
     Add a block element from a [leaf parser](#LeafBlockParser). This
@@ -1253,7 +1332,7 @@ class BlockContext {
     finishContext() {
         let cx = this.stack.pop();
         let top = this.stack[this.stack.length - 1];
-        top.addChild(cx.toTree(this.parser.nodeSet), cx.from - top.from, cx.lookedTo);
+        top.addChild(cx.toTree(this.parser.nodeSet), cx.from - top.from, cx.lookedTo, cx.bound);
         this.block = top;
     }
     // The open contexts from `depth` on end because of the current line,
@@ -1361,6 +1440,10 @@ class MarkdownParser extends common.Parser {
     /**
     @internal
     */
+    endsOpen, 
+    /**
+    @internal
+    */
     inlineParsers, 
     /**
     @internal
@@ -1393,6 +1476,7 @@ class MarkdownParser extends common.Parser {
         this.blockNames = blockNames;
         this.endLeafBlock = endLeafBlock;
         this.skipContextMarkup = skipContextMarkup;
+        this.endsOpen = endsOpen;
         this.inlineParsers = inlineParsers;
         this.inlineNames = inlineNames;
         this.referenceLabelBlockers = referenceLabelBlockers;
@@ -1406,6 +1490,8 @@ class MarkdownParser extends common.Parser {
         this.nodeTypes = Object.create(null);
         for (let t of nodeSet.types)
             this.nodeTypes[t.name] = t.id;
+        let ends = Object.values(endsOpen);
+        this.endsOpenBlock = line => ends.some(end => end(line));
         this.wrapNested = !nested.length ? null : common.parseMixed((node, input) => {
             for (let nest of nested) {
                 let found = nest(node, input);
@@ -1430,18 +1516,21 @@ class MarkdownParser extends common.Parser {
         let config = resolveConfig(spec);
         if (!config)
             return this;
-        let { nodeSet, skipContextMarkup } = this;
+        let { nodeSet, skipContextMarkup, endsOpen } = this;
         let blockParsers = this.blockParsers.slice(), leafBlockParsers = this.leafBlockParsers.slice(), blockNames = this.blockNames.slice(), inlineParsers = this.inlineParsers.slice(), inlineNames = this.inlineNames.slice(), endLeafBlock = this.endLeafBlock.slice(), referenceLabelBlockers = this.referenceLabelBlockers.slice(), lazyBlockquotes = this.lazyBlockquotes || config.lazyBlockquotes === true, pandocParagraphContinuation = this.pandocParagraphContinuation || config.pandocParagraphContinuation === true, wrappers = this.wrappers, nested = this.nested;
         if (nonEmpty(config.defineNodes)) {
             skipContextMarkup = Object.assign({}, skipContextMarkup);
+            endsOpen = Object.assign({}, endsOpen);
             let nodeTypes = nodeSet.types.slice(), styles;
             for (let s of config.defineNodes) {
-                let { name, block, composite, style } = typeof s == "string" ? { name: s } : s;
+                let { name, block, composite, endsOpen: ends, style } = typeof s == "string" ? { name: s } : s;
                 if (nodeTypes.some(t => t.name == name))
                     continue;
                 if (composite)
                     skipContextMarkup[nodeTypes.length] =
                         (bl, cx, line) => composite(cx, line, bl.value);
+                if (ends)
+                    endsOpen[nodeTypes.length] = ends;
                 let id = nodeTypes.length;
                 let group = composite ? ["Block", "BlockContext"] : !block ? undefined
                     : name == "ATXHeading" || name == "SetextHeading1" || name == "SetextHeading2"
@@ -1518,7 +1607,7 @@ class MarkdownParser extends common.Parser {
             wrappers = wrappers.concat(config.wrap);
         if (nonEmpty(config.nest))
             nested = nested.concat(config.nest);
-        return new MarkdownParser(nodeSet, blockParsers, leafBlockParsers, blockNames, endLeafBlock, skipContextMarkup, inlineParsers, inlineNames, referenceLabelBlockers, lazyBlockquotes, pandocParagraphContinuation, wrappers, nested);
+        return new MarkdownParser(nodeSet, blockParsers, leafBlockParsers, blockNames, endLeafBlock, skipContextMarkup, endsOpen, inlineParsers, inlineNames, referenceLabelBlockers, lazyBlockquotes, pandocParagraphContinuation, wrappers, nested);
     }
     /**
     @internal
@@ -2359,11 +2448,11 @@ class FragmentCursor {
                 return false;
         }
     }
-    matches(hash) {
+    matches(block) {
         let tree = this.cursor.tree;
         while (tree && tree.type.isAnonymous && tree.children[0] instanceof common.Tree)
             tree = tree.children[0];
-        return tree && tree.prop(common.NodeProp.contextHash) == hash;
+        return tree && block.takes(tree);
     }
     // Take the nodes of the old tree that are still valid. A long run of
     // blocks is stored as balanced groups, which are anonymous nodes. A group
@@ -2385,7 +2474,7 @@ class FragmentCursor {
         scan: for (;;) {
             let lookAhead = ((_a = cur.tree) === null || _a === void 0 ? void 0 : _a.prop(common.NodeProp.lookAhead)) || 0, group = cur.type.isAnonymous;
             let last = lastBlock(cur, off);
-            if (cur.to - off > fragEnd || cur.to - off + lookAhead > lookEnd ||
+            if (cur.to - off > fragEnd || cur.to - off + lookAhead > lookEnd || !(cur.tree && cx.block.takes(cur.tree)) ||
                 group && !(last && NotLast.indexOf(last.type.id) < 0 && this.resumeAfter(cx, last.from, last.to) > -1)) {
                 if (group && cur.firstChild())
                     continue;
@@ -2393,12 +2482,12 @@ class FragmentCursor {
             }
             let pos = toRelative(cur.from - off, cx.ranges);
             if (cur.to - off <= cx.ranges[cx.rangeI].to) { // Fits in current range
-                cx.addNode(cur.tree, pos);
+                cx.addReused(cur.tree, pos);
             }
             else {
-                let dummy = new common.Tree(cx.parser.nodeSet.types[Type.Paragraph], [], [], 0, cx.block.hashProp);
+                let dummy = new common.Tree(cx.parser.nodeSet.types[Type.Paragraph], [], [], 0, blockProps(cur.tree.prop(common.NodeProp.contextHash), 0));
                 cx.reusePlaceholders.set(dummy, cur.tree);
-                cx.addNode(dummy, pos);
+                cx.addReused(dummy, pos);
                 cx.block.lookedTo = Math.max(cx.block.lookedTo, cur.to - off + lookAhead);
             }
             if (last)
@@ -2500,7 +2589,7 @@ const markdownHighlighting = highlight.styleTags({
 /**
 The default CommonMark parser.
 */
-const parser = new MarkdownParser(new common.NodeSet(nodeTypes).extend(markdownHighlighting), Object.keys(DefaultBlockParsers).map(n => DefaultBlockParsers[n]), Object.keys(DefaultBlockParsers).map(n => DefaultLeafBlocks[n]), Object.keys(DefaultBlockParsers), DefaultEndLeaf, DefaultSkipMarkup, Object.keys(DefaultInline).map(n => DefaultInline[n]), Object.keys(DefaultInline), [], false, false, [], []);
+const parser = new MarkdownParser(new common.NodeSet(nodeTypes).extend(markdownHighlighting), Object.keys(DefaultBlockParsers).map(n => DefaultBlockParsers[n]), Object.keys(DefaultBlockParsers).map(n => DefaultLeafBlocks[n]), Object.keys(DefaultBlockParsers), DefaultEndLeaf, DefaultSkipMarkup, {}, Object.keys(DefaultInline).map(n => DefaultInline[n]), Object.keys(DefaultInline), [], false, false, [], []);
 
 const StrikethroughDelim = { resolve: "Strikethrough", mark: "StrikethroughMark" };
 /**
@@ -4048,15 +4137,16 @@ const pandocDivParser = {
         return null;
     },
     endLeaf: (ctx, line, _leaf) => {
-        if (ctx.parentType().name === 'PandocDiv') {
-            return pandocDivClosingRe.test(line.text);
-        }
         // Pandoc's paragraph `endline` only tests `notFollowedByDivCloser` while
         // already inside a fenced div. At top level, and for nested div OPENERS,
         // `:::` is ordinary paragraph text unless a blank line ended the leaf.
-        return false;
+        return endsPandocDiv(line.text) && ctx.parentType().name === 'PandocDiv';
     },
 };
+/** Whether a line closes a fenced div that it is in. */
+function endsPandocDiv(line) {
+    return pandocDivClosingRe.test(line);
+}
 // This function is used in the node [composite](https://github.com/lezer-parser/markdown?tab=readme-ov-file#user-content-nodespec.composite) method:
 //
 // If this is a composite block, this should hold a function that,
@@ -4074,14 +4164,14 @@ function pandocDivComposite(ctx, line, value) {
     if (ctx.inOpaqueBlock) {
         return true;
     }
+    const match = pandocDivClosingRe.exec(line.text);
+    if (!((_a = match === null || match === void 0 ? void 0 : match.indices) === null || _a === void 0 ? void 0 : _a.groups)) {
+        return true;
+    }
     // We only want to end the block if the nesting level, `value`,
     // matches the number of parent PandocDivs so that other parent
     // blocks are not ended early.
     if (value !== getNestingLevel(ctx)) {
-        return true;
-    }
-    const match = pandocDivClosingRe.exec(line.text);
-    if (!((_a = match === null || match === void 0 ? void 0 : match.indices) === null || _a === void 0 ? void 0 : _a.groups)) {
         return true;
     }
     const [markFrom, markTo] = match.indices.groups.mark;
@@ -4240,11 +4330,8 @@ const footnoteRefParser = {
     parse(ctx, line) {
         // This prevents footnotes from nesting into footnotes
         // and it prevents infinite recursion and OOM errors.
-        if (ctx.depth > 1) {
-            return false;
-        }
         const match = footnoteRefRe.exec(line.text);
-        if (!match) {
+        if (!match || ctx.depth > 1) {
             return false;
         }
         ctx.startComposite('FootnoteRef', 0);
@@ -4256,10 +4343,7 @@ const footnoteRefParser = {
     // so in order for stacked footnotes, we have to be able to interrupt paragraph blocks.
     // But we only need to do this for paragraphs which are direct children of a `FootnoteRef`
     endLeaf(ctx, line, _leaf) {
-        if (ctx.parentType().name === 'FootnoteRef') {
-            return footnoteRefRe.test(line.text);
-        }
-        return false;
+        return footnoteRefRe.test(line.text) && ctx.parentType().name === 'FootnoteRef';
     }
 };
 function footnoteComposite(ctx, line, _value) {
@@ -7314,6 +7398,7 @@ const pandocNodes = {
             name: 'PandocDiv',
             block: true,
             composite: pandocDivComposite,
+            endsOpen: endsPandocDiv,
         },
         'PandocDivInfo',
         'PandocDivMark',

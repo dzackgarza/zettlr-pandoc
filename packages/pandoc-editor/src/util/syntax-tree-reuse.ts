@@ -40,7 +40,8 @@ function holdsBlocks(node: Tree | TreeBuffer): node is Tree {
 /**
  * Whether a tree holds this very node at a position, at any level. The parser
  * takes a block over only into containers of the same kinds
- * (`NodeProp.contextHash`), so such a block is at the same level in both trees.
+ * (`NodeProp.contextHash`), but for a fenced div, which holds the blocks that it
+ * would have beside it. So the level of the block can differ.
  */
 function holdsNode(tree: Tree, node: Tree | TreeBuffer, pos: number): boolean {
   let group = tree;

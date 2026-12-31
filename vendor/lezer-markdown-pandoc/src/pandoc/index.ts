@@ -11,7 +11,7 @@ import type { MarkdownExtension } from '../markdown'
 import { tags as t } from '@lezer/highlight'
 import { pandocAttributesParser } from './attributes-parser'
 import { citationParser } from './citations'
-import { pandocDivComposite, pandocDivParser, pandocSpanParser } from './div-span'
+import { endsPandocDiv, pandocDivComposite, pandocDivParser, pandocSpanParser } from './div-span'
 import { footnoteComposite, footnoteParser, footnoteRefParser } from './footnotes'
 import { frontmatterParser } from './frontmatter'
 import { pandocLinkParser } from './link'
@@ -61,6 +61,7 @@ const pandocNodes: MarkdownExtension = {
       name: 'PandocDiv',
       block: true,
       composite: pandocDivComposite,
+      endsOpen: endsPandocDiv,
     },
     'PandocDivInfo',
     'PandocDivMark',

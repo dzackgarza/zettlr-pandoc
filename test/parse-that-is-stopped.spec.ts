@@ -51,19 +51,18 @@ function stop(parse: PartialParse): { tree: Tree; parsed: number } {
 
 describe("A parse that is stopped", function () {
   it("keeps the languages nested in the text before the change", function () {
-    // The key takes out the closing fence of a div: all that follows is in it.
+    // The author pastes the second half of the text.
     const from = TEXT.indexOf(":::\n\n```", TEXT.length / 2);
-    const text = TEXT.slice(0, from) + TEXT.slice(from + 3);
     const fragments = TreeFragment.applyChanges(TreeFragment.addTree(parser.parse(TEXT)), [
-      { fromA: from, toA: from + 3, fromB: from, toB: from },
+      { fromA: from, toA: TEXT.length, fromB: from, toB: TEXT.length },
     ]);
-    const parse = parser.startParse(text, fragments);
+    const parse = parser.startParse(TEXT, fragments);
     // The blocks before the change come from the tree before. The parser is
     // stopped among the blocks after it.
     for (let step = 0; step < 20; step += 1) assert.equal(parse.advance(), null);
     const { tree, parsed } = stop(parse);
     assert.ok(parsed > from - SECTION.length, `parsed to ${parsed}, the change is at ${from}`);
-    assert.equal(nodes(tree, parsed), nodes(parser.parse(text), parsed));
+    assert.equal(nodes(tree, parsed), nodes(parser.parse(TEXT), parsed));
   });
 
   it("is gone on with where it was stopped", function () {

@@ -106,6 +106,46 @@ describe("The syntax tree of a long document", function () {
     assert.ok(writing.tree.children.at(-1) === before.children.at(-1), "the last group");
   });
 
+  it("keeps the blocks that come into a div, and those that go out of it", function () {
+    // The key takes out or puts back a line of a div, and all that follows is
+    // then inside or outside. The document has other divs, also nested ones.
+    const nested = ":::: {.remark}\n::: proof\nBy a theorem of Nikulin.\n:::\n\n[^n]\n::::\n\n";
+    const writing = new Writing(document.replaceAll("| a | b |", `${nested}| a | b |`));
+    const size = writing.tree.length;
+    const closing = writing.middle(":::\n\n> A");
+    const opening = writing.middle("::: {.theorem}");
+    for (const [at, remove, insert] of [
+      [closing, 3, ""],
+      [closing, 0, ":::"],
+      [opening, 1, ""],
+      [opening, 0, ":"],
+      [closing, 0, ":"], // ":::: " closes it too.
+      [closing, 4, "::: proof"], // The theorem holds a proof with no end.
+    ] as const) {
+      const drawnAgain = writing.edit(at, remove, insert).join("").length;
+      assert.ok(drawnAgain < size / 50, `${drawnAgain} of ${size} after ${JSON.stringify(insert)}`);
+    }
+  });
+
+  it("reads a block again when a line that ends a div is in it or after it", function () {
+    // Outside of a div, ":::" is text, and a paragraph, an item or a quotation
+    // goes on with it. A footnote has its text only outside of a div.
+    const blocks = [
+      "Two forms\n:::\nin one genus.\n",
+      "- The genus.\n:::\n",
+      "> A quotation.\n:::\n",
+      "```\n:::\n```\n",
+      "| a |\n|---|\n| 1 |\n:::\n",
+      "[^n]: A footnote.\n",
+    ];
+    for (const block of blocks) {
+      const writing = new Writing(`A line.\n\n${block}\n${document}`);
+      writing.edit(7, 0, "\n\n::: {.theorem}");
+      writing.edit(7, 1, "");
+      writing.edit(8, 15, "");
+    }
+  });
+
   it("draws again only the block with a typed letter in a div that has no end yet", function () {
     // Until its closing fence is there, a div holds all that follows.
     const writing = new Writing(`::: {.example}\n\n${document}`);

@@ -166,14 +166,16 @@ export const pandocDivParser: BlockParser = {
   },
 
   endLeaf: (ctx, line, _leaf) => {
-    if (ctx.parentType().name === 'PandocDiv') {
-      return pandocDivClosingRe.test(line.text)
-    }
     // Pandoc's paragraph `endline` only tests `notFollowedByDivCloser` while
     // already inside a fenced div. At top level, and for nested div OPENERS,
     // `:::` is ordinary paragraph text unless a blank line ended the leaf.
-    return false
+    return endsPandocDiv(line.text) && ctx.parentType().name === 'PandocDiv'
   },
+}
+
+/** Whether a line closes a fenced div that it is in. */
+export function endsPandocDiv (line: string): boolean {
+  return pandocDivClosingRe.test(line)
 }
 
 // This function is used in the node [composite](https://github.com/lezer-parser/markdown?tab=readme-ov-file#user-content-nodespec.composite) method:
@@ -194,15 +196,15 @@ export function pandocDivComposite (ctx: BlockContext, line: Line, value: number
     return true
   }
 
+  const match = pandocDivClosingRe.exec(line.text)
+  if (!match?.indices?.groups) {
+    return true
+  }
+
   // We only want to end the block if the nesting level, `value`,
   // matches the number of parent PandocDivs so that other parent
   // blocks are not ended early.
   if (value !== getNestingLevel(ctx)) {
-    return true
-  }
-
-  const match = pandocDivClosingRe.exec(line.text)
-  if (!match?.indices?.groups) {
     return true
   }
 

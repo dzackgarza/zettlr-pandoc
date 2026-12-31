@@ -88,6 +88,17 @@ the next tree (#270).
 - Upstream limits the size of a group that it takes. This fork does not:
   `Tree.balance` divides a group again that is too large for its place, as it
   does for `@lezer/lr`.
+- A fenced div has no markup on the lines between its fences, so a block in it
+  is read as it is read beside it. Upstream has no such container: each of its
+  containers is part of the context hash, and a block is not reused in another
+  one. With that rule for a div, a key that takes out a closing fence made each
+  block of the rest of the document again. So a composite block with `endsOpen`
+  in its `NodeSpec` (the div) is not part of the context hash of its blocks. A
+  block whose parse did depend on the div has another hash, in which the div is
+  (`CompositeBlock.boundHash`). There are two ways to depend on it: a line that
+  closes a div was read during the parse, or a rule asked for the containers
+  (`BlockContext.depth`, `parentType`). A rule therefore tests the text of the
+  line first and asks only when the answer matters.
 - *Proof.* `test/incremental-block-reuse.spec.ts`: after each of a series of
   edits the tree is the tree of a full parse, and the blocks away from the edit
   are the same objects.

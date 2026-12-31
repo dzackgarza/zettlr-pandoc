@@ -162,7 +162,11 @@ each cause of a change:
   so a block with the same node object has the same decorations. The field
   computes again the ranges between those blocks. What a renderer draws for a
   node may therefore depend on the kinds of the containers around it, which
-  the parser compares before it keeps a block, and not on their text. The anonymous nodes that balance a long list of
+  the parser compares before it keeps a block, and not on their text. The one
+  container that it does not compare is a fenced div: a block stays the same
+  object when a fence puts it into a div or takes it out, so no drawing of a
+  block may depend on the divs around it. What a div shows on its blocks comes
+  from the wrappers of the div (`render-pandoc-div-span.ts`). The anonymous nodes that balance a long list of
   blocks are made again for each parse, so they are no blocks. The list of
   blocks of a tree is made once and lives as long as the tree.
 - A transaction changed a range whose decorations depend on more than their

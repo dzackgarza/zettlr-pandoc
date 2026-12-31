@@ -183,7 +183,10 @@ declare class BlockContext implements PartialParse {
     stopAt(pos: number): void;
     private reuseFragment;
     /**
-    The number of parent blocks surrounding the current block.
+    The number of parent blocks surrounding the current block. A block
+    whose parser asks for this or for the [type](#BlockContext.parentType)
+    of a parent is not reused where another [open](#NodeSpec.endsOpen)
+    block is around it, so test the text first and ask only then.
     */
     get depth(): number;
     /**
@@ -269,6 +272,15 @@ interface NodeSpec {
     in the block's syntax.
     */
     composite?(cx: BlockContext, line: Line, value: number): boolean;
+    /**
+    Makes a composite block an open one, such as a fenced div: a pair of
+    lines around blocks, with no markup on the lines between them. This
+    tells whether a line ends such a block. The blocks in it are read as
+    they would be read beside it. So when the first or the last line of an
+    open block comes or goes, an incremental parse uses the blocks that are
+    now inside or outside again, all but those that such a line ended.
+    */
+    endsOpen?(line: string): boolean;
     /**
     Add highlighting tag information for this node. The value of
     this property may either by a tag or array of tags to assign
