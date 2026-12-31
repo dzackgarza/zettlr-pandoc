@@ -116,7 +116,7 @@
  *                  maps it; this component is the only thing that does,
  *                  for as long as it stays mounted. It does this by
  *                  appending its own EditorView.updateListener onto the
- *                  live view via a runtime Compartment (the standard CM6
+ *                  live state via a runtime Compartment (the standard CM6
  *                  pattern for a feature scoped to one component's
  *                  lifetime), and removing it again on unmount — it never
  *                  touches the annotation decoration plugin or its
@@ -133,6 +133,7 @@
 import { Compartment, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import type { EditorDocument } from "@common/modules/markdown-editor/plugins/editor-document";
 import { unconfirmedEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
@@ -153,8 +154,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 const MAX_INSTRUCTION_LENGTH = 500;
 
 const props = defineProps<{
-  /** The live CodeMirror view the selection was taken from. */
-  editorView: EditorView;
+  /** The document in the editor that the selection was taken from. */
+  editor: EditorDocument;
   /** The document the annotation belongs to. */
   documentPath: string;
   from: number;
@@ -204,7 +205,7 @@ function currentPlacement(): AnnotationPlacement {
   return {
     from: anchor.from,
     to: anchor.to,
-    edits: unconfirmedEdits(props.editorView.state, props.documentPath),
+    edits: unconfirmedEdits(props.editor.state, props.documentPath),
   };
 }
 
@@ -255,7 +256,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
 }
 
 onMounted(() => {
-  props.editorView.dispatch({
+  props.editor.dispatch({
     effects: StateEffect.appendConfig.of(
       draftTrackerCompartment.of(
         EditorView.updateListener.of((update) => {
@@ -292,7 +293,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  props.editorView.dispatch({ effects: draftTrackerCompartment.reconfigure([]) });
+  props.editor.dispatch({ effects: draftTrackerCompartment.reconfigure([]) });
 });
 </script>
 

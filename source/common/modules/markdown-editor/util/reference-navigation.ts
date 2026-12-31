@@ -123,7 +123,7 @@ export function captureDocumentLocation(view: EditorView, documentPath: string):
     scrollTop: view.scrollDOM.scrollTop,
     folds,
     // Each editor of a document has the collab field of its document
-    // authority (`hookDocumentAuthority`).
+    // authority (`DocumentConnection`).
     sourceGeneration: getSyncedVersion(view.state),
   };
 }

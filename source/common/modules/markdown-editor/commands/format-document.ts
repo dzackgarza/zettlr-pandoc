@@ -21,6 +21,7 @@
 
 import { EditorSelection } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
+import { documentOf } from "../plugins/editor-document";
 
 /**
  * The typed outcome of a format attempt. `ok: false` is a real domain state
@@ -113,7 +114,8 @@ export async function formatDocument(
   view: EditorView,
   format: MarkdownFormatter,
 ): Promise<FormatResult> {
-  const original = view.state.doc.toString();
+  const document = documentOf(view);
+  const original = document.state.doc.toString();
   const result = await format(original);
 
   if (!result.ok) {
@@ -124,10 +126,10 @@ export async function formatDocument(
     return result;
   }
 
-  const caret = view.state.selection.main.head;
+  const caret = document.state.selection.main.head;
   const mapped = mapCaretThroughReflow(original, result.formatted, caret);
 
-  view.dispatch({
+  document.dispatch({
     changes: { from: 0, to: original.length, insert: result.formatted },
     selection: EditorSelection.single(mapped),
   });

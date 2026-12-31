@@ -1,21 +1,29 @@
+import { foldedRanges, foldEffect } from "@codemirror/language";
+import { undo } from "@codemirror/commands";
+import { EditorView } from "@codemirror/view";
 import { createPinia } from "pinia";
 import type { EditorCommands } from "source/win-main/component-contracts";
 import { type Component, createApp, nextTick } from "vue";
+
+/** What the author has made of the tab of the shown document. */
+export interface TabState {
+  activePath: string | null;
+  text: string;
+  scrollTop: number;
+  selection: { anchor: number; head: number };
+  folds: Array<[number, number]>;
+}
 
 declare global {
   interface Window {
     tabPersistenceReady: Promise<void>;
     tabPersistenceNext: () => void;
     tabPersistencePrevious: () => void;
-    tabPersistenceState: () => {
-      activePath: string | null;
-      editorCount: number;
-      activeEditorProbeId: string | null;
-      activeScrollTop: number | null;
-      fetchCounts: Record<string, number>;
-    };
+    /** Types a word, selects a range, folds a section and scrolls, as the author does. */
+    tabPersistenceEdit: () => void;
+    tabPersistenceUndo: () => void;
+    tabPersistenceState: () => TabState;
     __tabProbeEmit: (channel: string, ...args: unknown[]) => void;
-    __tabProbeFetchCounts: Record<string, number>;
   }
 }
 
@@ -44,12 +52,13 @@ function editorPaneComponent(): Component {
   return paneModule.default as Component;
 }
 
-function visibleEditorWrapper(): HTMLElement | null {
-  return (
-    Array.from(document.querySelectorAll<HTMLElement>(".main-editor-wrapper")).find(
-      (wrapper) => getComputedStyle(wrapper).display !== "none",
-    ) ?? null
-  );
+function shownEditor(): EditorView {
+  const content = document.querySelector<HTMLElement>(".main-editor-wrapper .cm-content");
+  const view = content === null ? null : EditorView.findFromDOM(content);
+  if (view === null) {
+    throw new Error("The pane has no editor");
+  }
+  return view;
 }
 
 async function mount(): Promise<void> {
@@ -73,12 +82,8 @@ async function mount(): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const started = performance.now();
     const poll = (): void => {
-      const editor = visibleEditorWrapper()?.querySelector<HTMLElement>(".cm-editor");
-      if (
-        editor !== undefined &&
-        editor !== null &&
-        editor.querySelectorAll(".cm-line").length > 0
-      ) {
+      const lines = document.querySelectorAll(".main-editor-wrapper .cm-line");
+      if (Array.from(lines).some((line) => line.textContent?.includes("Alpha"))) {
         resolve();
         return;
       }
@@ -100,16 +105,38 @@ window.tabPersistencePrevious = () => {
   window.__tabProbeEmit("shortcut", "previous-tab");
 };
 
+window.tabPersistenceEdit = () => {
+  const view = shownEditor();
+  const at = view.state.doc.line(4).to;
+  view.dispatch({ changes: { from: at, insert: " typed" }, userEvent: "input.type" });
+  const section = view.state.doc.toString().indexOf("## Section");
+  view.dispatch({
+    selection: { anchor: at, head: at + " typed".length },
+    effects: foldEffect.of({
+      from: view.state.doc.lineAt(section).to,
+      to: view.state.doc.length,
+    }),
+  });
+  view.scrollDOM.scrollTop = 600;
+};
+
+window.tabPersistenceUndo = () => {
+  undo(shownEditor());
+};
+
 window.tabPersistenceState = () => {
-  const wrapper = visibleEditorWrapper();
-  const editor = wrapper?.querySelector<HTMLElement>(".cm-editor") ?? null;
-  const scroller = wrapper?.querySelector<HTMLElement>(".cm-scroller") ?? null;
+  const view = shownEditor();
+  const folds: Array<[number, number]> = [];
+  foldedRanges(view.state).between(0, view.state.doc.length, (from, to) => {
+    folds.push([from, to]);
+  });
+  const { anchor, head } = view.state.selection.main;
   return {
     activePath: document.querySelector<HTMLElement>(".tab-container .active")?.dataset.path ?? null,
-    editorCount: document.querySelectorAll(".cm-editor").length,
-    activeEditorProbeId: editor?.dataset.tabPersistenceProbe ?? null,
-    activeScrollTop: scroller?.scrollTop ?? null,
-    fetchCounts: { ...window.__tabProbeFetchCounts },
+    text: view.state.doc.toString(),
+    scrollTop: view.scrollDOM.scrollTop,
+    selection: { anchor, head },
+    folds,
   };
 };
 

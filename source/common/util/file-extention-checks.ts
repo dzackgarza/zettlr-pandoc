@@ -82,6 +82,18 @@ export function hasPDFExt(filePath: string): boolean {
 }
 
 /**
+ * Whether the window opens the file in the editor. It opens an image and a
+ * PDF in a viewer.
+ *
+ * @param   {string}  filePath  The path to check
+ *
+ * @return  {boolean}           True if the editor shows the file
+ */
+export function isTextFile(filePath: string): boolean {
+  return !hasImageExt(filePath) && !hasPDFExt(filePath);
+}
+
+/**
  * Has the given path a valid MS Office file extension?
  *
  * @param   {string}   filePath  The path to check

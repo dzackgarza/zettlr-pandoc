@@ -17,6 +17,7 @@ import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { tikzBlockForNode } from "../tikz-block";
 import { tikzWidthEm } from "../tikz-display-size";
+import { documentOf } from "../plugins/editor-document";
 import { EDIT_IN_VISUAL_TIKZ_EDITOR, editTikzInVisualEditor } from "../tikz-edit-client";
 import { showTikzFigure } from "../tikz-render-client";
 import { configField } from "../util/configuration";
@@ -260,7 +261,7 @@ class TikzWidget extends WidgetType {
         event.preventDefault();
         event.stopPropagation();
         const from = view.posAtDOM(block) + authored.offset;
-        editTikzInVisualEditor(view, {
+        editTikzInVisualEditor(documentOf(view), {
           from,
           to: from + authored.length,
           language: this.language,
@@ -278,6 +279,7 @@ class TikzWidget extends WidgetType {
       extract.textContent = "Extract for reuse";
       extract.onclick = async () => {
         extract.disabled = true;
+        const diagramDocument = documentOf(view);
         try {
           const from = view.posAtDOM(block);
           const original = view.state.sliceDoc(from, from + this.blockLength);
@@ -290,10 +292,10 @@ class TikzWidget extends WidgetType {
             payload: { docPath, source },
           });
           if (file === null) return;
-          if (!block.isConnected)
-            throw new Error("The diagram changed while the file was being saved: " + file);
-          const start = view.posAtDOM(block);
-          if (view.state.sliceDoc(start, start + original.length) !== original)
+          // The view can show another document by now; the text of a document
+          // that is not shown is then the one that the diagram was taken from.
+          const start = block.isConnected ? view.posAtDOM(block) : from;
+          if (diagramDocument.state.sliceDoc(start, start + original.length) !== original)
             throw new Error("The diagram changed while saving " + file);
           const info =
             this.kind === "fence"
@@ -314,7 +316,7 @@ class TikzWidget extends WidgetType {
             caption || metadata || /[{}\n%]/u.test(file)
               ? "![" + caption + "](" + target + ")" + (metadata ? "{" + metadata + "}" : "")
               : "\\input{" + file + "}";
-          view.dispatch({ changes: { from: start, to: start + original.length, insert } });
+          diagramDocument.dispatch({ changes: { from: start, to: start + original.length, insert } });
         } catch (error) {
           reportError("Could not extract TikZ figure", error);
           showToast(String(error), "error", 12000);

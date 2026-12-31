@@ -38,6 +38,7 @@ import {
   type CitationReading,
   referencePresentationField,
 } from "../plugins/workspace-references-field";
+import type { EditorDocument } from "../plugins/editor-document";
 import { configField } from "../util/configuration";
 
 const citationDataRevisionEffect = StateEffect.define<number>();
@@ -59,11 +60,11 @@ const citationDataRevisionField = StateField.define<number>({
  * Draws the citations of an editor again when the citation database changed
  * after the editor drew them.
  */
-export function syncCitationData(view: EditorView): void {
-  const shown = view.state.field(citationDataRevisionField, false);
+export function syncCitationData(document: EditorDocument): void {
+  const shown = document.state.field(citationDataRevisionField, false);
   const current = currentCitationDataRevision();
   if (shown !== undefined && shown !== current) {
-    view.dispatch({ effects: citationDataRevisionEffect.of(current) });
+    document.dispatch({ effects: citationDataRevisionEffect.of(current) });
   }
 }
 

@@ -49,6 +49,7 @@
     ></ProposalActionCard>
 
     <AnnotationComposer
+      v-model:draft="replyDraft"
       v-on:submit="emit('reply', $event)"
     ></AnnotationComposer>
 
@@ -175,6 +176,9 @@ const props = defineProps<{
   /** The document of the annotation; its citations use its bibliography. */
   documentPath: string;
 }>();
+
+/** The unsent text of the reply. */
+const replyDraft = defineModel<string>("replyDraft", { default: "" });
 
 const emit = defineEmits<{
   (e: "close"): void;

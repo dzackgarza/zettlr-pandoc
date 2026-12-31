@@ -20,12 +20,12 @@
 
 import { getSyncedVersion } from "@codemirror/collab";
 import { type EditorState, StateEffect, StateField } from "@codemirror/state";
-import type { EditorView, ViewUpdate } from "@codemirror/view";
 import type { AnnotationSet, TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
 import type {
   ReviewDiffSession,
   ReviewSuggestionView,
 } from "@dzack/pandoc-editor/types/review-diff";
+import type { EditorDocument } from "./editor-document";
 import { getReviewChunks, getReviewChunksState } from "./review-chunks";
 import { getTextAnnotationsState } from "./text-annotations";
 
@@ -50,8 +50,11 @@ export const placedRecordsField = StateField.define<PlacedRecords>({
   },
 });
 
-/** The editors of this window that have an authority, with the document of each. */
-export const connectedEditors = new Map<EditorView, string>();
+/**
+ * The open documents of this window that have an authority, with the path of
+ * each. A document that is behind another tab of its pane takes each edit too.
+ */
+export const connectedEditors = new Map<EditorDocument, string>();
 
 type ShownDocumentListener = (filePath: string) => void;
 const shownDocumentListeners = new Set<ShownDocumentListener>();
@@ -71,8 +74,12 @@ export function announceShownDocument(filePath: string): void {
   }
 }
 
-/** Announces an update of a connected editor when it changed text or records. */
-export function announceUpdate(filePath: string, { startState, state }: ViewUpdate): void {
+/** Announces a new state of a connected document when its text or its records changed. */
+export function announceUpdate(
+  filePath: string,
+  startState: EditorState,
+  state: EditorState,
+): void {
   if (
     startState.doc !== state.doc ||
     getTextAnnotationsState(startState) !== getTextAnnotationsState(state) ||
@@ -83,9 +90,9 @@ export function announceUpdate(filePath: string, { startState, state }: ViewUpda
 }
 
 function shownState(filePath: string): EditorState | undefined {
-  for (const [view, shown] of connectedEditors) {
+  for (const [document, shown] of connectedEditors) {
     if (shown === filePath) {
-      return view.state;
+      return document.state;
     }
   }
   return undefined;

@@ -32,6 +32,7 @@ import { THEOREM_FAMILY_METADATA } from "@dzack/pandoc-editor/references/pandoc-
 import type { ReferenceFamily } from "@dzack/pandoc-editor/references/types";
 import { mathDisplayForOpen } from "@dzack/pandoc-editor/util/math-delimiters";
 import type { SyntaxNode } from "@lezer/common";
+import type { EditorDocument } from "./editor-document";
 
 /**
  * The single intent the CreateReferenceLabelDialog emits on confirmation:
@@ -105,12 +106,12 @@ const TARGET_NODES = [
  * math (`$$`, `\[`). The grammar makes a display equation an `InlineCode`
  * node, as Pandoc reads it as an inline `Math` element.
  */
-function isDisplayEquation(view: EditorView, node: SyntaxNode): boolean {
+function isDisplayEquation(document: EditorDocument, node: SyntaxNode): boolean {
   if (node.name !== "InlineCode" && node.name !== "FencedCode") {
     return false;
   }
   const mark = node.getChild("CodeMark");
-  return mark !== null && mathDisplayForOpen(view.state.sliceDoc(mark.from, mark.to)) === true;
+  return mark !== null && mathDisplayForOpen(document.state.sliceDoc(mark.from, mark.to)) === true;
 }
 
 /**
@@ -118,13 +119,13 @@ function isDisplayEquation(view: EditorView, node: SyntaxNode): boolean {
  * `resolveInner`: -1 also takes a target that ends at the position, 1 a
  * target that starts at it, 0 only a target that holds it.
  */
-function labelTargetAt(view: EditorView, pos: number, side: -1 | 0 | 1): SyntaxNode | null {
+function labelTargetAt(document: EditorDocument, pos: number, side: -1 | 0 | 1): SyntaxNode | null {
   for (
-    let node: SyntaxNode | null = syntaxTree(view.state).resolveInner(pos, side);
+    let node: SyntaxNode | null = syntaxTree(document.state).resolveInner(pos, side);
     node !== null;
     node = node.parent
   ) {
-    if (TARGET_NODES.includes(node.name) || isDisplayEquation(view, node)) {
+    if (TARGET_NODES.includes(node.name) || isDisplayEquation(document, node)) {
       return node;
     }
   }
@@ -136,9 +137,9 @@ function labelTargetAt(view: EditorView, pos: number, side: -1 | 0 | 1): SyntaxN
  * holds it, else one that starts at it (the start of a drawn figure or
  * equation), else one that ends at it (a click right of a heading).
  */
-function labelTargetAround(view: EditorView, pos: number): SyntaxNode | null {
+function labelTargetAround(document: EditorDocument, pos: number): SyntaxNode | null {
   for (const side of [0, 1, -1] as const) {
-    const node = labelTargetAt(view, pos, side);
+    const node = labelTargetAt(document, pos, side);
     if (node !== null) {
       return node;
     }
@@ -172,8 +173,8 @@ function proposeSlug(text: string): string {
 /**
  * Returns the complete line of the document containing pos.
  */
-function lineAt(view: EditorView, pos: number): { from: number; to: number; text: string } {
-  const line = view.state.doc.lineAt(pos);
+function lineAt(document: EditorDocument, pos: number): { from: number; to: number; text: string } {
+  const line = document.state.doc.lineAt(pos);
   return { from: line.from, to: line.to, text: line.text };
 }
 
@@ -181,30 +182,30 @@ function lineAt(view: EditorView, pos: number): { from: number; to: number; text
  * Resolves the supported, still-unlabeled reference target at a position
  * into a create-label request, or null when the position offers none.
  *
- * @param   {EditorView}  view  The editor view
+ * @param   {EditorDocument}  document  The editor view
  * @param   {number}      pos   The invoking position
  *
  * @return  {CreateReferenceLabelRequest|null}  The typed request, if any
  */
 export function resolveCreateReferenceLabelRequest(
-  view: EditorView,
+  document: EditorDocument,
   pos: number,
 ): CreateReferenceLabelRequest | null {
-  const node = labelTargetAround(view, pos);
+  const node = labelTargetAround(document, pos);
   if (node === null) {
     return null;
   }
 
-  const request = resolveNodeRequest(view, node);
+  const request = resolveNodeRequest(document, node);
   if (request === null) {
     return null;
   }
 
   // Never offer a second label: if the real extractor already finds a
   // definition on the target's own lines, the context is labeled.
-  const openLine = lineAt(view, node.from);
-  const closeLine = lineAt(view, node.to);
-  const definitions = extractReferences("", view.state.doc.toString()).definitions;
+  const openLine = lineAt(document, node.from);
+  const closeLine = lineAt(document, node.to);
+  const definitions = extractReferences("", document.state.doc.toString()).definitions;
   const alreadyLabeled = definitions.some(
     (d) => d.range.from >= openLine.from && d.range.to <= closeLine.to,
   );
@@ -221,10 +222,10 @@ export function resolveCreateReferenceLabelRequest(
  * div or a non-theorem div class).
  */
 function resolveNodeRequest(
-  view: EditorView,
+  document: EditorDocument,
   node: SyntaxNode,
 ): CreateReferenceLabelRequest | null {
-  const openLine = lineAt(view, node.from);
+  const openLine = lineAt(document, node.from);
 
   if (node.name === "PandocDiv") {
     // The class registry decides the family; proof-like and unknown div
@@ -309,7 +310,7 @@ function resolveNodeRequest(
   if (node.name === "Image") {
     // pandoc-crossref figure attributes attach directly after the closing
     // parenthesis, without a space.
-    const altMatch = view.state.sliceDoc(node.from, node.to).match(/^!\[([^\]]*)\]/);
+    const altMatch = document.state.sliceDoc(node.from, node.to).match(/^!\[([^\]]*)\]/);
     if (altMatch === null) {
       throw new Error(`The Image node at ${node.from} does not start with an alt text.`);
     }
@@ -321,7 +322,7 @@ function resolveNodeRequest(
     };
   }
 
-  if (isDisplayEquation(view, node)) {
+  if (isDisplayEquation(document, node)) {
     // The equation attribute follows the closing delimiter (pandoc-crossref)
     return {
       family: "eq",
@@ -405,16 +406,16 @@ function resolveNodeRequest(
  *   { status: 'stale', reason: 'target-vanished' } and NOTHING may be
  *   inserted.
  *
- * @param   {EditorView}                   view     The editor view (current document)
+ * @param   {EditorDocument}                   document     The editor view (current document)
  * @param   {CreateReferenceLabelRequest}  request  The request prepared at dialog-open time
  *
  * @return  {ConfirmReferenceLabelOutcome}          The recomputed insertion or a typed stale result
  */
 export function confirmReferenceLabelInsertion(
-  view: EditorView,
+  document: EditorDocument,
   request: CreateReferenceLabelRequest,
 ): ConfirmReferenceLabelOutcome {
-  const anchorPos = locateConfirmAnchor(view, request);
+  const anchorPos = locateConfirmAnchor(document, request);
   if (anchorPos === null) {
     return { status: "stale", reason: "target-vanished" };
   }
@@ -422,13 +423,13 @@ export function confirmReferenceLabelInsertion(
   // The real extractor is the authority on the labeled state — the same
   // alreadyLabeled gate preparation uses. A target that gained a definition
   // while the dialog was open must never receive a second label.
-  const node = labelTargetAt(view, anchorPos, 0);
+  const node = labelTargetAt(document, anchorPos, 0);
   if (node === null) {
     return { status: "stale", reason: "target-vanished" };
   }
-  const openLine = lineAt(view, node.from);
-  const closeLine = lineAt(view, node.to);
-  const definitions = extractReferences("", view.state.doc.toString()).definitions;
+  const openLine = lineAt(document, node.from);
+  const closeLine = lineAt(document, node.to);
+  const definitions = extractReferences("", document.state.doc.toString()).definitions;
   const alreadyLabeled = definitions.some(
     (d) => d.range.from >= openLine.from && d.range.to <= closeLine.to,
   );
@@ -439,7 +440,7 @@ export function confirmReferenceLabelInsertion(
   // Fresh preparation against the CURRENT document: byte-identical to what
   // resolveCreateReferenceLabelRequest computes there now. A vanished or
   // family-changed target is structurally stale.
-  const fresh = resolveCreateReferenceLabelRequest(view, anchorPos);
+  const fresh = resolveCreateReferenceLabelRequest(document, anchorPos);
   if (fresh === null || fresh.family !== request.family) {
     return { status: "stale", reason: "target-vanished" };
   }
@@ -459,15 +460,15 @@ export function confirmReferenceLabelInsertion(
  * equation), so the preferred lookup also takes a target that ends there.
  */
 function locateConfirmAnchor(
-  view: EditorView,
+  document: EditorDocument,
   request: CreateReferenceLabelRequest,
 ): number | null {
-  const doc = view.state.doc;
+  const doc = document.state.doc;
   const sameFamily = (node: SyntaxNode | null): node is SyntaxNode =>
-    node !== null && resolveNodeRequest(view, node)?.family === request.family;
+    node !== null && resolveNodeRequest(document, node)?.family === request.family;
 
   // Preferred: the original offset still sits in or at the end of a same-family target.
-  const anchoredNode = labelTargetAt(view, Math.min(request.insertion.from, doc.length), -1);
+  const anchoredNode = labelTargetAt(document, Math.min(request.insertion.from, doc.length), -1);
   if (sameFamily(anchoredNode)) {
     return anchoredNode.from + 1;
   }
@@ -479,7 +480,7 @@ function locateConfirmAnchor(
     if (line.text !== request.targetLine) {
       continue;
     }
-    const node = labelTargetAt(view, line.from, 1);
+    const node = labelTargetAt(document, line.from, 1);
     if (!sameFamily(node) || doc.lineAt(node.from).from !== line.from) {
       continue;
     }

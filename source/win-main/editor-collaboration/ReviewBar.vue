@@ -81,7 +81,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 
 const props = defineProps<{
   pendingCount: number;
@@ -95,7 +95,8 @@ const emit = defineEmits<{
   (e: "step", direction: 1 | -1): void;
 }>();
 
-const reviewComment = ref("");
+/** The unsent text of the review comment. */
+const reviewComment = defineModel<string>("commentDraft", { default: "" });
 
 const pendingLabel = computed(() =>
   props.pendingCount === 1

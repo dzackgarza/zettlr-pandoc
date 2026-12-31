@@ -651,6 +651,9 @@ function updateRow(
       // widget's updateDOM function will be called), so we must wait until that
       // update is complete before we do anything.
       requestAnimationFrame(() => {
+        if (!view.dom.contains(contentWrapper)) {
+          return; // The view drew the table again, or shows another document
+        }
         if (newFrom !== sel.from || newTo !== sel.to) {
           view.dispatch({ selection: { anchor: newFrom, head: newTo } });
         }

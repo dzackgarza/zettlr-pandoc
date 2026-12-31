@@ -20,16 +20,12 @@
  */
 
 import { sendableUpdates } from "@codemirror/collab";
-import { ChangeSet, EditorState, Text } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { ChangeSet, Text } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { strict as assert } from "assert";
-import { hookDocumentAuthority } from "source/common/modules/markdown-editor/plugins/remote-doc";
-import {
-  configField,
-  getDefaultConfig,
-} from "source/common/modules/markdown-editor/util/configuration";
 import { dismissAllNotifications, notificationEntries } from "source/common/util/show-toast";
 import type { EditorEdits, SerializedUpdate } from "source/types/common/documents";
+import { connectedEditor } from "./connected-editor";
 
 const FILE = "/notes/lattices.md";
 const SOURCE = "An even unimodular lattice has a rank that 8 divides.";
@@ -87,17 +83,7 @@ describe("An editor whose update the document authority rejected", function () {
   beforeEach(function () {
     dismissAllNotifications();
     authority = new Authority();
-    const config = getDefaultConfig();
-    view = new EditorView({
-      parent: document.body,
-      state: EditorState.create({
-        doc: SOURCE,
-        extensions: [
-          configField.init(() => ({ ...config, metadata: { ...config.metadata, path: FILE } })),
-          hookDocumentAuthority(FILE, 0, authority.pull, authority.push),
-        ],
-      }),
-    });
+    view = connectedEditor(FILE, SOURCE, 0, authority.pull, authority.push);
   });
 
   afterEach(function () {

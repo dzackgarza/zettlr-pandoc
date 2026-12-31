@@ -67,7 +67,7 @@ window.annotationComposerProbeMount = async (): Promise<void> => {
   document.getElementById("app")?.appendChild(dialogContainer);
 
   createApp(AnnotationCreateDialog, {
-    editorView,
+    editor: editorView,
     documentPath: "/capture/ai-product-strategy.md",
     from,
     to,

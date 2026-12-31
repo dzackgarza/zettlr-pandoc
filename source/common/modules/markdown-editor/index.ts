@@ -34,9 +34,11 @@ import {
   type SelectionRange,
   type StateEffect,
   Text,
+  Transaction,
+  type TransactionSpec,
 } from "@codemirror/state";
 // CodeMirror imports
-import { closeHoverTooltips, Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import { closeHoverTooltips, Decoration, EditorView } from "@codemirror/view";
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
 import type { PhraseDictionaryEntry } from "@common/util/phrase-dictionary";
 import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
@@ -101,6 +103,7 @@ import {
 } from "./plugins/collaboration-controls";
 import { openCreateReferenceLabelEffect } from "./plugins/create-reference-label";
 import { changesSinceVersion } from "./plugins/document-version";
+import { type EditorDocument, editorDocument } from "./plugins/editor-document";
 import { editorMetadataFacet } from "./plugins/editor-metadata";
 import { formatDocumentEffect } from "./plugins/format-document-effect";
 import { highlightRangesEffect } from "./plugins/highlight-ranges";
@@ -112,6 +115,7 @@ import {
 } from "./plugins/project-info-field";
 import { openReferenceSearchEffect } from "./plugins/reference-search-effect";
 import {
+  DocumentConnection,
   type PullUpdateCallback,
   type PushUpdateCallback,
   reloadStateEffect,
@@ -146,6 +150,8 @@ import {
 import { EMPTY_QUICKTEX, quickTexUpdate } from "./quicktex";
 import { syncCitationData } from "./renderers/render-citations";
 import { countDiagnostics, type DiagnosticCounts } from "./statusbar/diagnostics";
+import { TikzEditConnection } from "./tikz-edit-client";
+import { tikzEditSessionsField } from "./tikz-edit-sessions";
 import {
   cloneEditorConfiguration,
   configField,
@@ -157,12 +163,6 @@ import {
 // Utilities
 import { copyAsHTML, pasteAsPlain } from "./util/copy-paste-cut";
 import { countRange } from "./util/word-count";
-
-export interface DocumentWrapper {
-  path: string;
-  state: EditorState;
-  type: DocumentType;
-}
 
 /**
  * This is basically the old Codemirror 5 way of representing positions. While
@@ -230,40 +230,29 @@ export interface DocumentAuthorityAPI {
 }
 
 /**
- * This interface describes a persistent state for the EditorView, meaning some
- * state that should survive destruction and re-instantiation of the same
- * EditorView. It holds information that should be restored during, e.g.,
- * switching tabs, which includes a scroll snapshot and the selection(s). By
- * passing this information to a new MarkdownEditor instance, the editor can
- * restore this quickly. The caller/manager of a set of MarkdownEditor instances
- * should keep track of these, and extract them from the MarkdownEditor instance
- * before unmounting it, e.g., via a Map.
+ * One open document of a pane, with everything the editor knows about it: the
+ * text, the undo history, the selection, the folds, the review and the
+ * annotations are fields of its editor state.
+ *
+ * A pane has one editor view and gives it to each of its documents. The
+ * document that the view shows (`show`) has its state in the view. Each other
+ * document has its state here (`hide`), with the scroll position, and stays
+ * connected to the document authority: an update that another editor or
+ * another program makes goes into the state, and no view does work for it.
  */
-export interface EditorViewPersistentState {
-  /**
-   * A scroll snapshot from the editor. Used to properly restore the scroll
-   * position.
-   */
-  scrollSnapshot: StateEffect<unknown>;
-  /**
-   * A selection object. Used to properly restore the cursor position and any
-   * selections within the editor.
-   */
-  selection: EditorSelection;
-
-  /**
-   * A decoration set containing currently folded ranges.
-   */
-  foldedRanges: DecorationSet;
-}
-
-export default class MarkdownEditor extends EventEmitter {
-  /**
-   * The underlying CodeMirror view
-   *
-   * @var {EditorView}
-   */
-  private readonly _instance: EditorView;
+export default class MarkdownEditor extends EventEmitter implements EditorDocument {
+  /** Whether the view of the pane shows this document. */
+  private shown = false;
+  /** The state of the document while the view does not show it. */
+  private hiddenState: EditorState = EditorState.create();
+  /** The scroll position of the document while the view does not show it. */
+  private hiddenScroll: StateEffect<unknown> | null = null;
+  /** Whether the pane closed the document. */
+  private closed = false;
+  /** The link to the document authority, for the state that is loaded. */
+  private connection: DocumentConnection | null = null;
+  /** The link to the external editors of the diagrams of the document. */
+  private tikzEdits: TikzEditConnection | null = null;
   /**
    * The absolute path to the document represented by this MainEditor instance.
    *
@@ -292,7 +281,7 @@ export default class MarkdownEditor extends EventEmitter {
 
   /**
    * Whether the editor holds its document. Before the first load ends, the
-   * view holds an empty state without a language and without a syntax tree.
+   * state is empty, without a language and without a syntax tree.
    */
   private _documentLoaded = false;
 
@@ -341,19 +330,11 @@ export default class MarkdownEditor extends EventEmitter {
   private collaborationControlMount: MountCollaborationControl | null = null;
 
   /**
-   * Creates a new MarkdownEditor instance associated with the given leafId and
-   * the representedDocument. Immediately after instantiation the editor will
-   * pull the document from the given authorityAPI and set it up.
+   * Opens a document in a pane. Immediately after instantiation the editor will
+   * pull the document from the given authorityAPI and set it up. The view shows
+   * the document after a call of `show`.
    *
-   * NOTE that you will have to append the resulting editor DOM element onto the
-   * DOM tree yourself in order for the editor to actually show up. Example:
-   *
-   * ```ts
-   * const editor = new MarkdownEditor(leafId, filePath, api)
-   * const container = document.getElementById('container')
-   * container.appendChild(editor.dom)
-   * ```
-   *
+   * @param  {EditorView}            instance             The view of the pane
    * @param  {string}                leafId               The ID of the leaf
    *                                                      this editor is part of
    * @param  {string}                windowId             The window's ID
@@ -366,12 +347,12 @@ export default class MarkdownEditor extends EventEmitter {
    *                                                      IPC authority.
    */
   constructor(
+    readonly instance: EditorView,
     readonly leafId: string,
     readonly windowId: string,
     representedDocument: string,
     authorityAPI: DocumentAuthorityAPI,
     windowConfiguration?: EditorWindowConfiguration,
-    persistentState?: EditorViewPersistentState,
   ) {
     super(); // Set up the event emitter
 
@@ -398,8 +379,8 @@ export default class MarkdownEditor extends EventEmitter {
     // actual configuration, not from the defaults followed by an asynchronous
     // correction: the extension set (in particular the light/dark theme
     // compartment) is built during loadDocument(). Calling
-    // setWindowConfiguration() here would also be invalid because _instance
-    // does not exist yet.
+    // setWindowConfiguration() here would also be invalid because the state has
+    // no configuration yet.
     const initialConfig = getDefaultConfig();
     // TODO: This is bad style imho
     initialConfig.metadata.path = representedDocument;
@@ -407,16 +388,116 @@ export default class MarkdownEditor extends EventEmitter {
     // configuration of the caller stays as the caller made it.
     this.pendingConfig = cloneEditorConfiguration({ ...initialConfig, ...windowConfiguration });
 
-    // Create the editor ...
-    this._instance = new EditorView({
-      state: undefined,
-      parent: undefined,
-    });
+    // Immediately begin loading the document. The owning renderer awaits this
+    // promise so initialization failures cannot disappear into a console-only
+    // catch while an empty view remains visible.
+    this.ready = this.loadDocument();
+  }
 
-    // ... and immediately begin loading the document. The owning renderer
-    // awaits this promise so initialization failures cannot disappear into a
-    // console-only catch while an empty EditorView remains visible.
-    this.ready = this.loadDocument(persistentState);
+  /** The state of the document, in the view or behind another document. */
+  get state(): EditorState {
+    return this.shown ? this.instance.state : this.hiddenState;
+  }
+
+  /** Changes the state of the document, in the view or behind another one. */
+  dispatch(transactions: readonly Transaction[]): void;
+  dispatch(...specs: TransactionSpec[]): void;
+  dispatch(...input: TransactionSpec[] | [readonly Transaction[]]): void {
+    const [first] = input;
+    const transactions: readonly Transaction[] = Array.isArray(first)
+      ? first
+      : first instanceof Transaction
+        ? [first]
+        : [this.state.update(...(input as TransactionSpec[]))];
+    if (this.shown) {
+      this.instance.dispatch(transactions);
+      return;
+    }
+
+    const startState = this.hiddenState;
+    for (const { state, docChanged, changes } of transactions) {
+      this.hiddenState = state;
+      if (docChanged) {
+        this.hiddenScroll = this.hiddenScroll?.map(changes) ?? null;
+      }
+    }
+    this.transactionsApplied(startState, transactions);
+  }
+
+  /** What each change of the state causes outside of the state. */
+  private transactionsApplied(
+    startState: EditorState,
+    transactions: readonly Transaction[],
+  ): void {
+    this.connection?.stateChanged(startState);
+    if (this.recordsWait) {
+      // The transactions can hold the version that the records are in. A view
+      // takes no transaction while it updates.
+      queueMicrotask(() => this.placeRecords());
+    }
+    if (
+      transactions.some((transaction) =>
+        transaction.effects.some((effect) => effect.is(reloadStateEffect)),
+      )
+    ) {
+      // ATTENTION: The document state is out of sync with the document
+      // authority, so we must reload it.
+      this.reload().catch((error) => this.emit("document-load-error", error));
+    }
+  }
+
+  /**
+   * Shows the document in the view of the pane. The document that the view
+   * shows until then must be hidden first.
+   */
+  show(): void {
+    if (this.shown || this.closed) {
+      return;
+    }
+    this.shown = true;
+    this.instance.setState(this.hiddenState);
+    if (this.hiddenScroll !== null) {
+      this.instance.dispatch({ effects: this.hiddenScroll });
+    }
+  }
+
+  /**
+   * Takes the document out of the view, with the place of the author in it.
+   * The view keeps the old state until it gets another one.
+   */
+  hide(): void {
+    if (!this.shown) {
+      return;
+    }
+    // A field inside the document (the YAML header, a table cell) gives its
+    // text to the document when it loses the focus.
+    const focused = this.instance.root.activeElement;
+    if (
+      focused instanceof HTMLElement &&
+      focused !== this.instance.contentDOM &&
+      this.instance.dom.contains(focused)
+    ) {
+      focused.blur();
+    }
+    this.closeTransientPanels();
+    // A scroll position that the view has not applied yet is applied by the
+    // measurement that this read of the layout causes.
+    this.instance.lineBlockAtHeight(0);
+    this.hiddenScroll = this.instance.scrollSnapshot();
+    this.hiddenState = this.instance.state;
+    this.shown = false;
+  }
+
+  /**
+   * The list of completions and a hover of the shown text have a place in that
+   * text. CodeMirror keeps a measurement that their plugin asked for across
+   * `setState` and runs it against the new text, where the place can lie
+   * beyond the end ("Invalid position"). They close before the view gets
+   * another state, so that measurement has nothing to place.
+   */
+  private closeTransientPanels(): void {
+    closeCompletion(this.instance);
+    this.instance.dispatch({ effects: closeHoverTooltips });
   }
 
   /**
@@ -433,24 +514,15 @@ export default class MarkdownEditor extends EventEmitter {
 
     const options: CoreExtensionOptions = {
       initialConfig: cloneEditorConfiguration(this.currentConfiguration()),
-      remoteConfig: {
-        filePath,
-        startVersion,
-        pullUpdates: this.authority.pullUpdates,
-        pushUpdates: this.authority.pushUpdates,
-      },
+      filePath,
+      startVersion,
       updateListener: (update) => {
         // Listen for changes and emit events appropriately
         if (update.docChanged) {
           this.emit("change");
         }
-        if (this.recordsWait) {
-          // The update can hold the version that the records are in. A view
-          // takes no transaction while it updates.
-          queueMicrotask(() => this.placeRecords());
-        }
 
-        if (update.focusChanged && this._instance.hasFocus) {
+        if (update.focusChanged && update.view.hasFocus) {
           this.emit("focus");
         }
 
@@ -508,20 +580,10 @@ export default class MarkdownEditor extends EventEmitter {
             if (effect.is(formatDocumentEffect)) {
               this.emit("format-document");
             }
-
-            // Listen for config updates, and parse them into the internal cache. We
-            // do it this way, because the editor itself is also capable of changing
-            // its configuration (e.g., via the statusbar). This way we ensure that
-            // both external updates (via setOptions) as well as internal updates
-            // both end up in our cache.
-            if (effect.is(reloadStateEffect)) {
-              // ATTENTION: The document state is out of sync with the document
-              // authority, so we must reload it.
-              this.reload().catch((error) => this.emit("document-load-error", error));
-              return;
-            }
           }
         }
+
+        this.transactionsApplied(update.startState, update.transactions);
       },
       onWikiLink(url) {
         editorInstance.emit("zettelkasten-link", url);
@@ -563,7 +625,14 @@ export default class MarkdownEditor extends EventEmitter {
           ? []
           : collaborationControls(this.collaborationControlMount),
       ),
+      editorDocument.of(this),
+      // This particular editor type needs access to the window and leaf IDs
+      editorMetadataFacet.of({ windowId: this.windowId, leafId: this.leafId }),
     );
+    // The window styles a code file by a class of its content.
+    if (type !== DocumentType.Markdown) {
+      extensions.push(EditorView.contentAttributes.of({ class: "code" }));
+    }
     return extensions;
   }
 
@@ -574,8 +643,8 @@ export default class MarkdownEditor extends EventEmitter {
    */
   setCollaborationControls(mount: MountCollaborationControl): void {
     this.collaborationControlMount = mount;
-    if (this.collaborationControlsCompartment.get(this._instance.state) !== undefined) {
-      this._instance.dispatch({
+    if (this.collaborationControlsCompartment.get(this.state) !== undefined) {
+      this.dispatch({
         effects: this.collaborationControlsCompartment.reconfigure(collaborationControls(mount)),
       });
     }
@@ -587,72 +656,57 @@ export default class MarkdownEditor extends EventEmitter {
    * author keeps their place (the caret, the scroll position, the folds) and
    * the focus stays where it is.
    */
-  async loadDocument(persistentState?: EditorViewPersistentState): Promise<void> {
+  async loadDocument(): Promise<void> {
     this.documentLoads = true;
     const { content, type, startVersion } = await this.authority.fetchDoc(this.representedDocument);
+    if (this.closed) {
+      return; // The author closed the document before its text arrived
+    }
     const isReload = this._documentLoaded;
-    const place = isReload ? this.placeIn(content) : persistentState;
+    const place = isReload ? this.placeIn(content) : null;
 
     // The documents contents have changed, so we must recreate the state
-    const extensions = this._getExtensions(this.representedDocument, type, startVersion);
-    // This particular editor type needs access to the window and leaf IDs
-    extensions.push(editorMetadataFacet.of({ windowId: this.windowId, leafId: this.leafId }));
-
     const state = EditorState.create({
       doc: Text.of(content.split("\n")),
-      extensions,
+      extensions: this._getExtensions(this.representedDocument, type, startVersion),
     });
 
-    if (isReload) {
-      // The list of completions and a hover of the shown text have a place
-      // in that text. CodeMirror keeps a measurement that their plugin asked
-      // for across `setState` and runs it against the new text, where the
-      // place can lie beyond the end ("Invalid position"). A reload closes
-      // them first, so that measurement has nothing to place.
-      closeCompletion(this._instance);
-      this._instance.dispatch({ effects: closeHoverTooltips });
+    // The connections belong to the state that goes: they send its last
+    // updates and end its external editors.
+    this.closeConnections();
+    if (this.shown) {
+      if (isReload) {
+        this.closeTransientPanels();
+      }
+      this.instance.setState(state);
+    } else {
+      this.hiddenState = state;
+    }
+    this.connection = new DocumentConnection(
+      this,
+      this.representedDocument,
+      this.authority.pullUpdates,
+      this.authority.pushUpdates,
+    );
+    if (state.field(tikzEditSessionsField, false) !== undefined) {
+      this.tikzEdits = new TikzEditConnection(this);
     }
 
-    this._instance.setState(state);
-
-    if (place !== undefined) {
-      // Now that the correct document has been loaded, there will be content
-      // and we can restore the persisted information.
-      //
-      // The persisted positions describe the BUFFER as this pane last had it,
-      // which is not necessarily what the authority hands back: a buffer whose
-      // last edits were never acknowledged is longer than the document loaded
-      // here. CodeMirror rejects a selection or a fold that points past the
-      // end, and the throw would land as a document-load error — the file
-      // would simply refuse to open, over a cursor. So bring the positions
-      // into this document instead of trusting them.
-      const { scrollSnapshot, selection, foldedRanges } = place;
-      const end = this._instance.state.doc.length;
-
-      const effects: StateEffect<unknown>[] = [scrollSnapshot];
-
-      const cursor = foldedRanges.iter();
-      while (cursor.value) {
-        if (cursor.to <= end) {
-          effects.push(foldEffect.of({ from: cursor.from, to: cursor.to }));
-        }
-        cursor.next();
-      }
-
-      this._instance.dispatch({
-        selection: EditorSelection.create(
-          selection.ranges.map((range) =>
-            EditorSelection.range(Math.min(range.anchor, end), Math.min(range.head, end)),
-          ),
-          selection.mainIndex,
-        ),
-        effects,
+    if (place !== null) {
+      this.dispatch({
+        selection: place.selection,
+        effects: place.folds.map((fold) => foldEffect.of(fold)),
       });
+      if (this.shown) {
+        this.dispatch({ effects: place.scroll });
+      } else {
+        this.hiddenScroll = place.scroll;
+      }
     }
 
     // Ensure the theme switcher picks the state change up; this somehow doesn't
     // properly work after the document has been mounted to the DOM.
-    this._instance.dispatch({ effects: configUpdateEffect.of(this.currentConfiguration()) });
+    this.dispatch({ effects: configUpdateEffect.of(this.currentConfiguration()) });
 
     // Provide the cached databases to the state (can be overridden by the
     // caller afterwards by calling setCompletionDatabase)
@@ -671,13 +725,7 @@ export default class MarkdownEditor extends EventEmitter {
     if (this.workspaceReferencesCache !== null) {
       cachedDatabases.push(workspaceReferencesUpdate.of(this.workspaceReferencesCache));
     }
-    this._instance.dispatch({ effects: cachedDatabases });
-
-    // Determine if this is a code doc and add the corresponding class to the
-    // outer content DOM so that we can style it.
-    if (type !== DocumentType.Markdown) {
-      this._instance.contentDOM.classList.add("code");
-    }
+    this.dispatch({ effects: cachedDatabases });
 
     // The records can arrive before the text, and the new state has none of
     // those that the editor showed before.
@@ -686,7 +734,7 @@ export default class MarkdownEditor extends EventEmitter {
 
     // A reload can come while the author types in another field of the window.
     if (!isReload) {
-      this._instance.focus();
+      this.focus();
     }
 
     this._documentLoaded = true;
@@ -694,37 +742,28 @@ export default class MarkdownEditor extends EventEmitter {
   }
 
   /**
-   * The place of the author in the text that the editor shows, as a place in
-   * `content`: each position goes through the changes from the shown text to
+   * The place of the author in the text of the document, as a place in
+   * `content`: each position goes through the changes from the present text to
    * `content`.
    */
-  private placeIn(content: string): EditorViewPersistentState {
-    const { scrollSnapshot, selection, foldedRanges } = this.persistentState;
-    const changes = boundedChangesBetween(this._instance.state.doc.toString(), content);
-    const mappedSnapshot = scrollSnapshot.map(changes);
-    if (mappedSnapshot === undefined) {
-      throw new Error("The scroll position of the editor has no place in the new text.");
-    }
+  private placeIn(content: string): {
+    scroll: StateEffect<unknown>;
+    selection: EditorSelection;
+    folds: Array<{ from: number; to: number }>;
+  } {
+    const { state } = this;
+    const changes = boundedChangesBetween(state.doc.toString(), content);
+    const scroll = (this.shown ? this.instance.scrollSnapshot() : this.hiddenScroll)?.map(changes);
+    const folds: Array<{ from: number; to: number }> = [];
+    (state.field(foldState, false) ?? Decoration.none)
+      .map(changes)
+      .between(0, content.length, (from, to) => {
+        folds.push({ from, to });
+      });
     return {
-      scrollSnapshot: mappedSnapshot,
-      selection: selection.map(changes),
-      foldedRanges: foldedRanges.map(changes),
-    };
-  }
-
-  /**
-   * Returns an object containing information needed to refresh the entire
-   * editor instance after it being unmounted. Request this once before
-   * unmounting this instance, and provide it back to a new instance when you
-   * re-instantiate the same document again.
-   *
-   * @return  {EditorViewPersistentState}  The persistent state object.
-   */
-  public get persistentState(): EditorViewPersistentState {
-    return {
-      scrollSnapshot: this._instance.scrollSnapshot(),
-      selection: this._instance.state.selection,
-      foldedRanges: this._instance.state.field(foldState, false) ?? Decoration.set([]),
+      scroll: scroll ?? EditorView.scrollIntoView(0),
+      selection: state.selection.map(changes),
+      folds,
     };
   }
 
@@ -738,11 +777,21 @@ export default class MarkdownEditor extends EventEmitter {
   }
 
   /**
-   * Unmount the editor instance entirely. NOTE: After calling this, DO NO
-   * LONGER USE THIS CLASS INSTANCE! Instantiate it anew!
+   * Closes the document: its last updates go to the document authority, and
+   * the view can take another document. NOTE: After calling this, DO NO LONGER
+   * USE THIS CLASS INSTANCE! Instantiate it anew!
    */
-  public unmount(): void {
-    this.instance.destroy();
+  close(): void {
+    this.hide();
+    this.closeConnections();
+    this.closed = true;
+  }
+
+  private closeConnections(): void {
+    this.connection?.close();
+    this.connection = null;
+    this.tikzEdits?.close();
+    this.tikzEdits = null;
   }
 
   /**
@@ -751,7 +800,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @param  {SelectionRange[]}  ranges  The ranges to highlight
    */
   highlightRanges(ranges: SelectionRange[]): void {
-    this._instance.dispatch({ effects: highlightRangesEffect.of(ranges) });
+    this.dispatch({ effects: highlightRangesEffect.of(ranges) });
   }
 
   /**
@@ -759,14 +808,14 @@ export default class MarkdownEditor extends EventEmitter {
    * text present.
    */
   pasteAsPlainText(): void {
-    pasteAsPlain(this._instance);
+    pasteAsPlain(this.instance);
   }
 
   /**
    * Copies the current editor contents into the clipboard as HTML
    */
   copyAsHTML(): void {
-    copyAsHTML(this._instance);
+    copyAsHTML(this.instance);
   }
 
   /**
@@ -778,14 +827,14 @@ export default class MarkdownEditor extends EventEmitter {
    * @param  {number} line The line to pull into view
    */
   jtl(line: number): void {
-    if (line > 0 && line <= this._instance.state.doc.lines) {
-      const lineDesc = this._instance.state.doc.line(line);
-      this._instance.dispatch({
+    if (line > 0 && line <= this.state.doc.lines) {
+      const lineDesc = this.state.doc.line(line);
+      this.dispatch({
         selection: { anchor: lineDesc.from },
         effects: EditorView.scrollIntoView(lineDesc.from, { y: "center" }),
       });
     }
-    this._instance.focus();
+    this.focus();
   }
 
   /**
@@ -797,20 +846,20 @@ export default class MarkdownEditor extends EventEmitter {
    * @param   {DocumentLocation}  location  The location to restore
    */
   restoreDocumentLocation(location: DocumentLocation): void {
-    const docLength = this._instance.state.doc.length;
+    const docLength = this.state.doc.length;
     const { anchor, head } = location.selection;
     const effects = location.folds
       .filter((fold) => fold.from >= 0 && fold.to <= docLength && fold.from < fold.to)
       .map((fold) => foldEffect.of({ from: fold.from, to: fold.to }));
 
     if (anchor >= 0 && anchor <= docLength && head >= 0 && head <= docLength) {
-      this._instance.dispatch({ selection: { anchor, head }, effects });
+      this.dispatch({ selection: { anchor, head }, effects });
     } else if (effects.length > 0) {
-      this._instance.dispatch({ effects });
+      this.dispatch({ effects });
     }
 
-    this._instance.scrollDOM.scrollTop = location.scrollTop;
-    this._instance.focus();
+    this.instance.scrollDOM.scrollTop = location.scrollTop;
+    this.focus();
   }
 
   /**
@@ -821,16 +870,16 @@ export default class MarkdownEditor extends EventEmitter {
    * @param   {SourceRange}  range  The range to select
    */
   selectSourceRange(range: SourceRange): void {
-    const docLength = this._instance.state.doc.length;
+    const docLength = this.state.doc.length;
     if (range.from < 0 || range.to > docLength || range.from > range.to) {
       return; // The document changed since the range was computed.
     }
 
-    this._instance.dispatch({
+    this.dispatch({
       selection: { anchor: range.from, head: range.to },
       effects: EditorView.scrollIntoView(range.from, { y: "center" }),
     });
-    this._instance.focus();
+    this.focus();
   }
 
   /**
@@ -841,9 +890,9 @@ export default class MarkdownEditor extends EventEmitter {
    * @param   {number}  to    The target line for the section (is -1 if it should be moved to the end)
    */
   moveSection(from: number, to: number): void {
-    const toc = this._instance.state.field(tocField);
-    const toLineNumber = to !== -1 ? to : this._instance.state.doc.lines;
-    moveSection(toc, from, toLineNumber)(this._instance);
+    const toc = this.state.field(tocField);
+    const toLineNumber = to !== -1 ? to : this.state.doc.lines;
+    moveSection(toc, from, toLineNumber)(this.instance);
   }
 
   /**
@@ -882,7 +931,7 @@ export default class MarkdownEditor extends EventEmitter {
    * no other copy may be read once the state exists.
    */
   private currentConfiguration(): EditorConfiguration {
-    const field = this._instance.state.field(configField, false);
+    const field = this.state.field(configField, false);
     return field === undefined ? this.pendingConfig : field;
   }
 
@@ -895,11 +944,11 @@ export default class MarkdownEditor extends EventEmitter {
   private applyConfiguration(newConfig: EditorConfiguration): void {
     this.onConfigUpdate(newConfig, this.currentConfiguration());
     const config = cloneEditorConfiguration(newConfig);
-    if (this._instance.state.field(configField, false) === undefined) {
+    if (this.state.field(configField, false) === undefined) {
       this.pendingConfig = config;
       return;
     }
-    this._instance.dispatch({ effects: configUpdateEffect.of(config) });
+    this.dispatch({ effects: configUpdateEffect.of(config) });
   }
 
   /**
@@ -917,7 +966,7 @@ export default class MarkdownEditor extends EventEmitter {
     // Third: The input mode, if applicable
     if (inputModeChanged) {
       if (newConfig.inputMode === "emacs") {
-        this._instance.dispatch({
+        this.dispatch({
           effects: inputModeCompartment.reconfigure(emacs()),
         });
       } else if (newConfig.inputMode === "vim") {
@@ -926,11 +975,11 @@ export default class MarkdownEditor extends EventEmitter {
           throw new TypeError("The Vim editor extension factory is unavailable.");
         }
         const createVimExtension = vimFactory as () => Extension;
-        this._instance.dispatch({
+        this.dispatch({
           effects: inputModeCompartment.reconfigure(createVimExtension()),
         });
       } else {
-        this._instance.dispatch({
+        this.dispatch({
           effects: inputModeCompartment.reconfigure([]),
         });
       }
@@ -938,7 +987,7 @@ export default class MarkdownEditor extends EventEmitter {
 
     // Fourth: Switch theme, if applicable
     if (darkModeChanged || editorModeChanged || themeChanged) {
-      this._instance.dispatch({
+      this.dispatch({
         effects: darkModeEffect.of({
           darkMode: useDarkModeEditor(newConfig.darkMode, newConfig.darkModeEditor),
           ...editorThemes[newConfig.theme],
@@ -955,7 +1004,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @return  {any}           The value of the key
    */
   getOption(name: string) {
-    const config = this._instance.state.field(configField);
+    const config = this.state.field(configField);
     if (name in config) {
       return config[name as keyof EditorConfiguration];
     }
@@ -969,7 +1018,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @param   {EditorCommandName}  cmd  The command to run
    */
   runCommand(cmd: EditorCommandName): void {
-    runEditorCommand(this._instance, cmd);
+    runEditorCommand(this.instance, cmd);
   }
 
   /**
@@ -978,9 +1027,9 @@ export default class MarkdownEditor extends EventEmitter {
    * @param   {string}  text  The text to replace the selection with
    */
   replaceSelection(text: string): void {
-    const transaction = this._instance.state.replaceSelection(text);
-    this._instance.dispatch(transaction);
-    this._instance.focus();
+    const transaction = this.state.replaceSelection(text);
+    this.dispatch(transaction);
+    this.focus();
   }
 
   /**
@@ -994,14 +1043,16 @@ export default class MarkdownEditor extends EventEmitter {
    * @param   {string}  attributes  Key=Value attributes.
    */
   insertPandocDivOrSpan(type: "div" | "span", attributes: string): void {
-    applyPandocDivOrSpan(this._instance, type, parsePandocAttributes(attributes));
+    applyPandocDivOrSpan(this.instance, type, parsePandocAttributes(attributes));
   }
 
   /**
    * Issues a focus command to the underlying instance
    */
   focus(): void {
-    this._instance.focus();
+    if (this.shown) {
+      this.instance.focus();
+    }
   }
 
   /**
@@ -1010,7 +1061,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @return  {boolean} The focus status
    */
   hasFocus(): boolean {
-    return this._instance.hasFocus;
+    return this.shown && this.instance.hasFocus;
   }
 
   /**
@@ -1020,7 +1071,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @return  {boolean} The focus status
    */
   hasFocusWithin(): boolean {
-    return this._instance.dom.contains(document.activeElement);
+    return this.shown && this.instance.dom.contains(document.activeElement);
   }
 
   /* Sets the project info field of the editor state to the provided value.
@@ -1029,14 +1080,14 @@ export default class MarkdownEditor extends EventEmitter {
    */
   set projectInfo(info: ProjectInfo | null) {
     if (!_.isEqual(info, this.projectInfo)) {
-      this._instance.dispatch({ effects: projectInfoUpdateEffect.of(info) });
+      this.dispatch({ effects: projectInfoUpdateEffect.of(info) });
     }
   }
 
   get projectInfo(): ProjectInfo | null {
     // Only the Markdown extension set carries the field; another editor has
     // no project.
-    const info = this._instance.state.field(projectInfoField, false);
+    const info = this.state.field(projectInfoField, false);
     return info === undefined ? null : info;
   }
 
@@ -1068,28 +1119,28 @@ export default class MarkdownEditor extends EventEmitter {
       case "tags":
         if (_.isEqual(database, this.databaseCache.tags)) return;
         this.databaseCache.tags = database as TagRecord[];
-        this._instance.dispatch({
+        this.dispatch({
           effects: tagsUpdate.of(this.databaseCache.tags),
         });
         break;
       case "citations":
         if (_.isEqual(database, this.databaseCache.citations)) return;
         this.databaseCache.citations = database as Array<{ citekey: string; displayText: string }>;
-        this._instance.dispatch({
+        this.dispatch({
           effects: citekeyUpdate.of(this.databaseCache.citations),
         });
         break;
       case "snippets":
         if (_.isEqual(database, this.databaseCache.snippets)) return;
         this.databaseCache.snippets = database as UserSnippet[];
-        this._instance.dispatch({
+        this.dispatch({
           effects: snippetsUpdate.of(this.databaseCache.snippets),
         });
         break;
       case "phrases":
         if (_.isEqual(database, this.databaseCache.phrases)) return;
         this.databaseCache.phrases = database as PhraseDictionaryEntry[];
-        this._instance.dispatch({
+        this.dispatch({
           effects: phraseCompletionsUpdate.of(this.databaseCache.phrases),
         });
         break;
@@ -1100,14 +1151,14 @@ export default class MarkdownEditor extends EventEmitter {
           displayName: string;
           id: string;
         }>;
-        this._instance.dispatch({
+        this.dispatch({
           effects: filesUpdate.of(this.databaseCache.files),
         });
         break;
       case "references":
         if (_.isEqual(database, this.databaseCache.references)) return;
         this.databaseCache.references = database as ReferenceCompletionEntry[];
-        this._instance.dispatch({
+        this.dispatch({
           effects: referencesUpdate.of(this.databaseCache.references),
         });
         break;
@@ -1118,12 +1169,13 @@ export default class MarkdownEditor extends EventEmitter {
   setTexVocabulary(vocabulary: TexCommandVocabulary): void {
     if (vocabulary === this.databaseCache.texVocabulary) return;
     this.databaseCache.texVocabulary = vocabulary;
-    this._instance.dispatch({ effects: texVocabularyUpdate.of(vocabulary) });
+    this.dispatch({ effects: texVocabularyUpdate.of(vocabulary) });
   }
 
   setQuickTexCatalogue(catalogue: QuickTexCatalogue): void {
+    if (catalogue === this.databaseCache.quickTex) return;
     this.databaseCache.quickTex = catalogue;
-    this._instance.dispatch({ effects: quickTexUpdate.of(catalogue) });
+    this.dispatch({ effects: quickTexUpdate.of(catalogue) });
   }
 
   /**
@@ -1146,7 +1198,7 @@ export default class MarkdownEditor extends EventEmitter {
       this.databaseCache.references = completions;
       effects.push(referencesUpdate.of(completions));
     }
-    this._instance.dispatch({ effects });
+    this.dispatch({ effects });
   }
 
   /**
@@ -1154,7 +1206,7 @@ export default class MarkdownEditor extends EventEmitter {
    * editor drew them.
    */
   syncCitationData(): void {
-    syncCitationData(this._instance);
+    syncCitationData(this);
   }
 
   /**
@@ -1162,9 +1214,9 @@ export default class MarkdownEditor extends EventEmitter {
    * wikilink target of the document, which the wikilink chips render.
    */
   setWikilinkResolutions(resolutions: WikilinkResolutions): void {
-    const shown = this._instance.state.field(wikilinkResolutionsField, false);
+    const shown = this.state.field(wikilinkResolutionsField, false);
     if (shown === undefined || shown === null || !sameResolutions(shown, resolutions)) {
-      this._instance.dispatch({
+      this.dispatch({
         effects: wikilinkResolutionsUpdate.of(resolutions),
       });
     }
@@ -1204,13 +1256,13 @@ export default class MarkdownEditor extends EventEmitter {
     if (this.documentLoads) {
       return; // The end of the load places the records.
     }
-    const placed = this._instance.state.field(placedRecordsField);
+    const placed = this.state.field(placedRecordsField);
 
     this.recordsWait = false;
     if (annotations !== null && placed.annotations !== annotations) {
       const changes = this.changesSince(annotations.documentVersion);
       if (changes !== undefined) {
-        this._instance.dispatch({
+        this.dispatch({
           effects: [
             recordsPlacedEffect.of({ annotations }),
             setAnnotationSessionEffect.of({
@@ -1245,7 +1297,7 @@ export default class MarkdownEditor extends EventEmitter {
     const changes =
       documentVersion === null
         ? undefined
-        : changesSinceVersion(this._instance.state, documentVersion);
+        : changesSinceVersion(this.state, documentVersion);
     this.recordsWait ||= changes === undefined;
     return changes;
   }
@@ -1268,8 +1320,8 @@ export default class MarkdownEditor extends EventEmitter {
     // the same review is an effect on the installed field: each chunk that
     // the broadcast does not change keeps its decorations and its control,
     // so a broadcast costs work for the chunks that it changed (#57).
-    const isInstalled = getReviewChunksState(this._instance.state) !== undefined;
-    this._instance.dispatch({
+    const isInstalled = getReviewChunksState(this.state) !== undefined;
+    this.dispatch({
       effects: [
         recordsPlacedEffect.of({ review }),
         isInstalled
@@ -1282,7 +1334,7 @@ export default class MarkdownEditor extends EventEmitter {
     // note or reply field the owner is typing in.
     if (this.focusedReviewId !== review.id) {
       this.focusedReviewId = review.id;
-      this._instance.focus();
+      this.focus();
     }
   }
 
@@ -1295,8 +1347,8 @@ export default class MarkdownEditor extends EventEmitter {
     }
     this.reviewDiffSession = null;
     this.focusedReviewId = null;
-    if (getReviewChunksState(this._instance.state) !== undefined) {
-      this._instance.dispatch({
+    if (getReviewChunksState(this.state) !== undefined) {
+      this.dispatch({
         effects: [
           recordsPlacedEffect.of({ review: undefined }),
           this.reviewDiffCompartment.reconfigure([]),
@@ -1317,22 +1369,22 @@ export default class MarkdownEditor extends EventEmitter {
 
   /** Gives one annotation's marker and highlight the stronger "active" treatment; `null` clears it. */
   setActiveAnnotation(annotationId: string | null): void {
-    this._instance.dispatch({ effects: setActiveAnnotationEffect.of(annotationId) });
+    this.dispatch({ effects: setActiveAnnotationEffect.of(annotationId) });
   }
 
   /** Shows the transient drafting treatment over a range the creation composer is drafting. */
   setAnnotationDraft(range: { from: number; to: number }): void {
-    this._instance.dispatch({ effects: setAnnotationDraftEffect.of(range) });
+    this.dispatch({ effects: setAnnotationDraftEffect.of(range) });
   }
 
   /** Clears the drafting treatment — the composer saved or was cancelled. */
   clearAnnotationDraft(): void {
-    this._instance.dispatch({ effects: clearAnnotationDraftEffect.of(null) });
+    this.dispatch({ effects: clearAnnotationDraftEffect.of(null) });
   }
 
   /** Toggles whether resolved annotations render at all. */
   setShowResolvedAnnotations(show: boolean): void {
-    this._instance.dispatch({ effects: showResolvedAnnotationsEffect.of(show) });
+    this.dispatch({ effects: showResolvedAnnotationsEffect.of(show) });
   }
 
   /* * * * * * * * * * * *
@@ -1345,7 +1397,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @return {Array} An array containing objects with all headings
    */
   get tableOfContents(): ToCEntry[] | undefined {
-    return this._instance.state.field(tocField, false);
+    return this.state.field(tocField, false);
   }
 
   /**
@@ -1357,29 +1409,29 @@ export default class MarkdownEditor extends EventEmitter {
     // First, we need the main selection's main offset in the document and
     // compute the correct line number for that offset, in order to arrive at
     // a cursor position.
-    const mainOffset = this._instance.state.selection.main.head;
-    const line = this._instance.state.doc.lineAt(mainOffset);
-    const locale = this._instance.state.field(configField).appLang;
-    const project = this._instance.state.field(projectInfoField, false);
+    const mainOffset = this.state.selection.main.head;
+    const line = this.state.doc.lineAt(mainOffset);
+    const locale = this.state.field(configField).appLang;
+    const project = this.state.field(projectInfoField, false);
     return {
       words: this.wordCount ?? 0,
       chars: this.charCount ?? 0,
       cursor: { line: line.number, ch: mainOffset - line.from + 1 }, // Chars are still zero-based
       offset: mainOffset,
       readabilityMode: this.readabilityMode,
-      diagnostics: countDiagnostics(this._instance.state),
+      diagnostics: countDiagnostics(this.state),
       languageTool: this.languageToolStatus,
       project: project === null || project === undefined ? undefined : project,
-      selections: this._instance.state.selection.ranges
+      selections: this.state.selection.ranges
         // Remove cursor-only positions
         .filter((sel) => !sel.empty)
         // Then map to user readable ranges
         .map((sel) => {
           // Analogous to how we determine the cursor position we do it here for
           // each selection present.
-          const anchorLine = this._instance.state.doc.lineAt(sel.anchor);
-          const headLine = this._instance.state.doc.lineAt(sel.head);
-          const { words, chars } = countRange(this._instance.state, locale, sel.from, sel.to);
+          const anchorLine = this.state.doc.lineAt(sel.anchor);
+          const headLine = this.state.doc.lineAt(sel.head);
+          const { words, chars } = countRange(this.state, locale, sel.from, sel.to);
           return {
             anchor: {
               line: anchorLine.number,
@@ -1417,7 +1469,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @return  {boolean}  True or false
    */
   get distractionFree(): boolean {
-    return this._instance.state.field(configField).distractionFree;
+    return this.state.field(configField).distractionFree;
   }
 
   /**
@@ -1438,7 +1490,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @return  {boolean}  True if the readability mode is active
    */
   get readabilityMode(): boolean {
-    return this._instance.state.field(configField).readabilityMode;
+    return this.state.field(configField).readabilityMode;
   }
 
   /**
@@ -1455,7 +1507,7 @@ export default class MarkdownEditor extends EventEmitter {
 
   /** What the LanguageTool linter is doing right now, from its state field. */
   get languageToolStatus(): LanguageToolStatus {
-    const state = this._instance.state;
+    const state = this.state;
     const ltState = state.field(languageToolState, false);
     if (!state.field(configField).lintLanguageTool || ltState === undefined) {
       return { state: "off" };
@@ -1484,8 +1536,10 @@ export default class MarkdownEditor extends EventEmitter {
    * @param   {string}  language  A language code, or 'auto'
    */
   setLanguageToolLanguage(language: string): void {
-    this._instance.dispatch({ effects: updateLTState.of({ overrideLanguage: language }) });
-    forceLinting(this._instance);
+    this.dispatch({ effects: updateLTState.of({ overrideLanguage: language }) });
+    if (this.shown) {
+      forceLinting(this.instance);
+    }
   }
 
   /**
@@ -1493,8 +1547,10 @@ export default class MarkdownEditor extends EventEmitter {
    * for it after a lint that did not run.
    */
   lintAgain(): void {
-    this._instance.dispatch({ effects: externalLintAgain.of(null) });
-    forceLinting(this._instance);
+    this.dispatch({ effects: externalLintAgain.of(null) });
+    if (this.shown) {
+      forceLinting(this.instance);
+    }
   }
 
   /**
@@ -1503,7 +1559,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @return  {String}  The editor contents
    */
   get value(): string {
-    return [...this._instance.state.doc.iterLines()].join("\n");
+    return [...this.state.doc.iterLines()].join("\n");
   }
 
   /** Whether the editor holds its document (the event `loaded` was sent). */
@@ -1523,16 +1579,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @return  {Promise<FormatResult>}             The typed format result.
    */
   async runFormatter(formatter: MarkdownFormatter): Promise<FormatResult> {
-    return formatDocument(this._instance, formatter);
-  }
-
-  /**
-   * Returns the outer DOM element for the editor instance
-   *
-   * @return  {HTMLElement}The editor wrapper
-   */
-  get dom(): HTMLElement {
-    return this._instance.dom;
+    return formatDocument(this.instance, formatter);
   }
 
   /**
@@ -1541,7 +1588,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @return  {Number}  The word count
    */
   get wordCount(): number | undefined {
-    return this._instance.state.field(countField, false)?.words;
+    return this.state.field(countField, false)?.words;
   }
 
   /**
@@ -1550,16 +1597,7 @@ export default class MarkdownEditor extends EventEmitter {
    * @return  {Number}  The number of characters
    */
   get charCount(): number | undefined {
-    return this._instance.state.field(countField, false)?.chars;
-  }
-
-  /**
-   * Returns the underlying Codemirror instance
-   *
-   * @return  {EditorView}  The instance
-   */
-  get instance(): EditorView {
-    return this._instance;
+    return this.state.field(countField, false)?.chars;
   }
 
   /**

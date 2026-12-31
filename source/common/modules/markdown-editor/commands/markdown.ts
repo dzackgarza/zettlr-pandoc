@@ -21,6 +21,7 @@ import {
   formatPandocAttributes,
   type ParsedPandocAttributes,
 } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
+import { documentOf } from "../plugins/editor-document";
 import { configField, configUpdateEffect } from "../util/configuration";
 import { nodeInSelection } from "../util/node-in-selection";
 
@@ -50,14 +51,15 @@ const urlRE =
  */
 function insertLinkOrImage(target: EditorView, type: "link" | "image"): void {
   const pre = type === "image" ? "!" : "";
+  const document = documentOf(target);
 
   navigator.clipboard
     .readText()
     .then((contents) => {
       const url = urlRE.test(contents) ? contents : "";
 
-      const transaction = target.state.changeByRange(({ from, to }) => {
-        const title = target.state.sliceDoc(from, to);
+      const transaction = document.state.changeByRange(({ from, to }) => {
+        const title = document.state.sliceDoc(from, to);
         // Where do we need to put the cursor?
         let offset = 1;
         if (title.length > 0 && url.length > 0) {
@@ -76,7 +78,7 @@ function insertLinkOrImage(target: EditorView, type: "link" | "image"): void {
         };
       });
 
-      target.dispatch(transaction);
+      document.dispatch(transaction);
     })
     .catch((err) => reportError(err));
 }

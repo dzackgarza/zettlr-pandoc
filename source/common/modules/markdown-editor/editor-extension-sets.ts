@@ -69,11 +69,7 @@ import { readabilityMode } from "./plugins/readability";
 import referenceKeyEditPrompt, {
   type ReferenceKeyEditPromptIntent,
 } from "./plugins/reference-key-edit-prompt";
-import {
-  hookDocumentAuthority,
-  type PullUpdateCallback,
-  type PushUpdateCallback,
-} from "./plugins/remote-doc";
+import { documentAuthority } from "./plugins/remote-doc";
 import { countField, countPlugin } from "./plugins/statistics-fields";
 import { tagClasses } from "./plugins/tag-classes";
 import { textAnnotationsExtension } from "./plugins/text-annotations";
@@ -84,7 +80,7 @@ import { wikilinkOpener, wikilinkResolutionsField } from "./plugins/wikilink-res
 import { workspaceReferencesField } from "./plugins/workspace-references-field";
 import { quickTexField } from "./quicktex";
 import { zettlrRenderers } from "./renderers";
-import { tikzEditSessions } from "./tikz-edit-client";
+import { tikzEditSessionsField } from "./tikz-edit-sessions";
 import { filePreview, footnoteHover, urlHover } from "./tooltips";
 import { citationTooltips } from "./tooltips/citations";
 import { closeHoverOutsideEditor } from "./tooltips/close-hover-outside-editor";
@@ -99,12 +95,10 @@ import { zettlrHost } from "./zettlr-host";
  */
 export interface CoreExtensionOptions {
   initialConfig: EditorConfiguration;
-  remoteConfig: {
-    filePath: string;
-    startVersion: number;
-    pullUpdates: PullUpdateCallback;
-    pushUpdates: PushUpdateCallback;
-  };
+  /** The path of the document. */
+  filePath: string;
+  /** The version at which the document authority gave the text. */
+  startVersion: number;
   updateListener: (update: ViewUpdate) => void;
   domEventsListeners: DOMEventHandlers<unknown>;
   /**
@@ -206,13 +200,9 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     // able to emit events from this main class based on change events.
     EditorView.updateListener.of(options.updateListener),
 
-    // Enables the editor to fetch updates to the document from main
-    hookDocumentAuthority(
-      options.remoteConfig.filePath,
-      options.remoteConfig.startVersion,
-      options.remoteConfig.pullUpdates,
-      options.remoteConfig.pushUpdates,
-    ),
+    // The `DocumentConnection` of the document sends and receives the updates
+    // that this counts.
+    documentAuthority(options.startVersion),
     highlightRanges,
   ];
 }
@@ -319,12 +309,12 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
     wikilinkResolutionsField,
     wikilinkOpener.of(options.onWikiLink),
     tagOpener.of(options.onTag),
-    // The diagrams that Visual TikZ Editor has open, and their saves.
-    tikzEditSessions,
+    // The diagrams that Visual TikZ Editor has open.
+    tikzEditSessionsField,
     // Prompts for the workspace rename after the selection leaves a
     // directly edited definition-id token (issue #1 Phase 6).
     referenceKeyEditPrompt({
-      documentPath: options.remoteConfig.filePath,
+      documentPath: options.filePath,
       onPrompt: options.referenceKeyEditListener,
     }),
     markdownFolding, // Should be before footnoteGutter

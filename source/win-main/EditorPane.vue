@@ -19,48 +19,48 @@
       class="editor-container"
       @drop="handleDrop($event, 'editor')"
     >
-      <template
-        v-for="file in openFiles"
-        :key="file.path"
+      <!--
+        Teleport the file of the active tab outside the DOM structure in
+        distraction free mode, to have it render on top of everything else.
+      -->
+      <Teleport
+        to="div#window-content"
+        :disabled="!distractionFree"
       >
-        <!--
-          Teleport the correct editor that needs to be in distraction free
-          outside the DOM structure to have it render on top of everything else.
-        -->
-        <Teleport
-          to="div#window-content"
-          :disabled="!distractionFree || activeFile?.path !== file.path"
-        >
-          <!-- The image viewer displays one file; it holds no leaf, window or
-               editor-command state, so the pane hands it only the file. -->
-          <ImageViewer
-            v-if="activeFile?.path === file.path && hasImageExt(file.path)"
-            :file="file"
-          />
-          <PDFViewer
-            v-else-if="activeFile?.path === file.path && hasPDFExt(file.path)"
-            :file="file"
-            :leaf-id="leafId"
-            :active-file="activeFile"
-            :window-id="windowId"
-            :editor-commands="editorCommands"
-          />
-          <MainEditor
-            v-else-if="!hasImageExt(file.path) && !hasPDFExt(file.path)"
-            v-show="activeFile?.path === file.path"
-            :file="file"
-            :distraction-free="distractionFree && activeFile?.path === file.path"
-            :leaf-id="leafId"
-            :active-file="activeFile"
-            :window-id="windowId"
-            :editor-commands="editorCommands"
-            @global-search="emit('globalSearch', $event)"
-            @reference-search="emit('referenceSearch', $event)"
-            @create-reference-label="emit('createReferenceLabel', $event)"
-            @open-pandoc-quick-help="emit('openPandocQuickHelp')"
-          />
-        </Teleport>
-      </template>
+        <!-- The image viewer displays one file; it holds no leaf, window or
+             editor-command state, so the pane hands it only the file. -->
+        <ImageViewer
+          v-if="activeFile !== null && hasImageExt(activeFile.path)"
+          :key="activeFile.path"
+          :file="activeFile"
+        />
+        <PDFViewer
+          v-else-if="activeFile !== null && hasPDFExt(activeFile.path)"
+          :key="activeFile.path"
+          :file="activeFile"
+          :leaf-id="leafId"
+          :active-file="activeFile"
+          :window-id="windowId"
+          :editor-commands="editorCommands"
+        />
+        <!-- The pane has one editor for all of its tabs with text. It stays
+             while a tab with an image or a PDF is active, because it holds
+             the state of each document. -->
+        <MainEditor
+          v-if="openFiles.some(file => isTextFile(file.path))"
+          v-show="activeFile !== null && isTextFile(activeFile.path)"
+          :open-files="openFiles"
+          :active-file="activeFile"
+          :distraction-free="distractionFree"
+          :leaf-id="leafId"
+          :window-id="windowId"
+          :editor-commands="editorCommands"
+          @global-search="emit('globalSearch', $event)"
+          @reference-search="emit('referenceSearch', $event)"
+          @create-reference-label="emit('createReferenceLabel', $event)"
+          @open-pandoc-quick-help="emit('openPandocQuickHelp')"
+        />
+      </Teleport>
 
       <!-- Show empty pane if there are no files -->
       <div
@@ -148,7 +148,7 @@
 <script setup lang="ts">
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
 import { reportError } from "@common/util/error-reporting";
-import { hasImageExt, hasPDFExt } from "@common/util/file-extention-checks";
+import { hasImageExt, hasPDFExt, isTextFile } from "@common/util/file-extention-checks";
 import { type LeafNodeJSON, type OpenDocument } from "@dts/common/documents";
 import { useDocumentTreeStore, useWindowStateStore } from "source/pinia";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";

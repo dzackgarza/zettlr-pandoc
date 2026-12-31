@@ -21,6 +21,7 @@ import { reportError } from "@common/util/error-reporting";
 import { type CodeMirror, type ExParams, Vim, vim } from "@replit/codemirror-vim";
 import { configField } from "../util/configuration";
 import { saveBuffer } from "../util/save-buffer";
+import { documentOf, type EditorDocument } from "./editor-document";
 import { editorMetadataFacet } from "./editor-metadata";
 import { windowEdits } from "./remote-doc";
 
@@ -47,21 +48,20 @@ async function write(cm: CodeMirror, _params: ExParams): Promise<boolean> {
 
   // `:w` is a save request like any other: it goes through the same path as
   // the Save shortcut in MainEditor.
-  return await saveBuffer(cm.cm6, filePath);
+  return await saveBuffer(documentOf(cm.cm6), filePath);
 }
 
 /**
  * Sends a close-file command to the main process.
  *
- * @param   {CodeMirror}       cm       Replit's CodeMirror object
- * @param   {ExParams}         _params  Any params to the command
+ * @param   {EditorDocument}  document  The document to close
  *
  * @return  {Promise<void>}             Returns the IPC promise
  */
-async function quit(cm: CodeMirror, _params: ExParams): Promise<void> {
+async function quit(document: EditorDocument): Promise<void> {
   // Grab the required information from the editor state
-  const filePath = cm.cm6.state.field(configField).metadata.path;
-  const { leafId, windowId } = cm.cm6.state.facet(editorMetadataFacet);
+  const filePath = document.state.field(configField).metadata.path;
+  const { leafId, windowId } = document.state.facet(editorMetadataFacet);
 
   if (leafId === undefined || windowId === undefined) {
     throw new Error("Cannot close file: Leaf or Window ID were empty!");
@@ -85,8 +85,8 @@ async function quit(cm: CodeMirror, _params: ExParams): Promise<void> {
 // this is because they also need to support older CM5 setups.
 // defineEx expects a void-returning command, so the promise is explicitly
 // discarded here: both functions already surface their own failures.
-Vim.defineEx("quit", "q", (cm: CodeMirror, params: ExParams) => {
-  void quit(cm, params);
+Vim.defineEx("quit", "q", (cm: CodeMirror) => {
+  void quit(documentOf(cm.cm6));
 });
 Vim.defineEx("write", "w", (cm: CodeMirror, params: ExParams) => {
   void write(cm, params);
@@ -99,12 +99,13 @@ Vim.defineEx("wq", "wq", (cm: CodeMirror, params: ExParams) => {
   // delivered, or an external edit — in every one of those states, closing the
   // file is how the unsaved buffer gets lost. `write` has already surfaced the
   // reason on a toast, so the user sees why `:wq` stopped at `:w`.
+  const document = documentOf(cm.cm6);
   write(cm, params)
     .then((saved) => {
       if (!saved) {
         return;
       }
-      quit(cm, params).catch((err) => reportError(err));
+      quit(document).catch((err) => reportError(err));
     })
     .catch((err) => reportError(err));
 });

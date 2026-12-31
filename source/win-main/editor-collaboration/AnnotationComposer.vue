@@ -62,7 +62,7 @@
 import { trans } from "@common/i18n-renderer";
 import { explodeAccelerator } from "@common/util/shortcuts";
 import ShortcutDisplay from "@common/vue/ShortcutDisplay.vue";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { composerSubmission } from "../sidebar/annotations/annotation-presentation";
 
 const props = defineProps<{
@@ -77,7 +77,8 @@ const sendLabel = trans("Send");
 // Cmd on macOS, Ctrl elsewhere — the same pair onKeydown accepts.
 const sendShortcut = explodeAccelerator("CmdOrCtrl+Enter");
 
-const draft = ref("");
+/** The unsent text. A caller that binds it keeps it while the composer is not shown. */
+const draft = defineModel<string>("draft", { default: "" });
 const submission = computed(() => composerSubmission(draft.value));
 const contextLabel = computed(() =>
   props.documentName === undefined ? undefined : trans("Context: %s", props.documentName),

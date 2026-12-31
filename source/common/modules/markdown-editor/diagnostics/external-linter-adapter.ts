@@ -28,6 +28,7 @@ import type {
 } from "@common/diagnostics/external-linter";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
+import { documentOf, type EditorDocument } from "../plugins/editor-document";
 
 /**
  * A transaction with this effect makes each external linter run again on
@@ -47,10 +48,10 @@ export interface ExternalLinterAdapter<Context, Metadata = undefined> {
   provider: ExternalLinter<Context, Metadata>;
   context: (view: EditorView) => Context;
   config?: ExternalLinterPresentationConfig;
-  onStart?: (view: EditorView) => void;
-  onResult?: (view: EditorView, result: ExternalLintResult<Metadata>) => void;
+  onStart?: (document: EditorDocument) => void;
+  onResult?: (document: EditorDocument, result: ExternalLintResult<Metadata>) => void;
   /** The provider rejected: the run gave no result. */
-  onFailure?: (view: EditorView, cause: string) => void;
+  onFailure?: (document: EditorDocument, cause: string) => void;
   onCommand?: (
     view: EditorView,
     action: Extract<ExternalDiagnosticAction, { kind: "command" }>,
@@ -176,7 +177,8 @@ export function externalLinterExtension<Context, Metadata = undefined>(
   const needsRefresh = adapter.config?.needsRefresh;
   return linter(
     async (view) => {
-      adapter.onStart?.(view);
+      const document = documentOf(view);
+      adapter.onStart?.(document);
       const { doc } = view.state;
       const run = async (): Promise<ExternalLintResult<Metadata>> => {
         const result = await adapter.provider.run({
@@ -192,14 +194,14 @@ export function externalLinterExtension<Context, Metadata = undefined>(
           if (result.superseded === true) {
             return [];
           }
-          adapter.onResult?.(view, result);
+          adapter.onResult?.(document, result);
           return result.diagnostics.map((diagnostic) =>
             externalDiagnosticToCodeMirror(diagnostic, adapter),
           );
         },
         (failure: Error) => {
           reportError(`The check ${adapter.provider.id} did not run`, failure);
-          adapter.onFailure?.(view, failure.message);
+          adapter.onFailure?.(document, failure.message);
           return [checkDidNotRun(view, adapter.provider.id, failure.message)];
         },
       );

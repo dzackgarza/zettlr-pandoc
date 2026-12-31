@@ -5,6 +5,7 @@
  */
 
 import "./provision-renderer-window-seams";
+import { EditorView } from "@codemirror/view";
 import { DocumentType } from "@dts/common/documents";
 import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
 import { strict as assert } from "assert";
@@ -30,7 +31,9 @@ describe("MarkdownEditor review activation at readiness", function () {
       pullUpdates: async () => await never,
       pushUpdates: async () => true,
     };
-    const editor = new MarkdownEditor("leaf", "window", path, authority);
+    const view = new EditorView();
+    const editor = new MarkdownEditor(view, "leaf", "window", path, authority);
+    editor.show();
     const start = workingText.indexOf("PROPOSED");
     const review: ReviewDiffSession = {
       id: "review-ready",
@@ -69,6 +72,7 @@ describe("MarkdownEditor review activation at readiness", function () {
     });
     assert.equal(editor.instance.dom.classList.contains("review-diff-active"), false);
     assert.equal(editor.instance.dom.querySelectorAll(".cm-changedText").length, 0);
-    editor.unmount();
+    editor.close();
+    view.destroy();
   });
 });

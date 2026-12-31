@@ -2,15 +2,15 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        Persistent editor tab lifecycle integration spec
+ * Contains:        The return to an editor tab
  * CVM-Role:        TESTING
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
  * Description:     Drives the real EditorPane/MainEditor component tree in
- *                  Chromium and proves that revisiting an initialized tab
- *                  reuses its existing CodeMirror view rather than fetching
- *                  and rebuilding the document again.
+ *                  Chromium. The author edits a document, goes to another tab
+ *                  and comes back: the document has the scroll position, the
+ *                  selection, the folds and the undo history that it had.
  *
  * END HEADER
  */
@@ -21,24 +21,20 @@ import { mkdtemp, readFile, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import { promisify } from "util";
+import type { TabState } from "./editor-tab-persistence-entry";
 import { runProbe } from "./visual/display-probe";
 
 const execFileAsync = promisify(execFile);
 
-interface ProbeState {
-  activePath: string | null;
-  editorCount: number;
-  activeEditorProbeId: string | null;
-  activeScrollTop: number | null;
-  fetchCounts: Record<string, number>;
-}
-
 interface ProbeReport {
-  initial: ProbeState;
-  restored: ProbeState;
+  original: TabState;
+  left: TabState;
+  other: TabState;
+  returned: TabState;
+  undone: TabState;
 }
 
-describe("persistent editor tabs", function () {
+describe("a tab that the author comes back to", function () {
   let outputDirectory: string;
   let report: ProbeReport;
 
@@ -71,25 +67,18 @@ describe("persistent editor tabs", function () {
     }
   });
 
-  it("reuses the same CodeMirror view when returning to an initialized tab", function () {
-    assert.equal(report.initial.activeEditorProbeId, "alpha-editor");
-    assert.equal(report.restored.activeEditorProbeId, "alpha-editor");
-    assert.equal(report.initial.fetchCounts["/tmp/tab-persistence-a.md"], 1);
-    assert.equal(report.restored.fetchCounts["/tmp/tab-persistence-a.md"], 1);
-  });
+  it("has its text, scroll position, selection and folds, and its undo history", function () {
+    const { original, left, other, returned, undone } = report;
+    assert.ok(left.text.includes(" typed"), "the author typed in the document");
+    assert.equal(left.folds.length, 1, "the author folded a section");
+    assert.equal(left.scrollTop, 600, "the author scrolled");
+    assert.ok(other.text.startsWith("# Beta"), "the pane showed the other document");
+    assert.deepEqual(other.folds, [], "the other document has no fold");
 
-  it("preserves the tab viewport while another tab is active", function () {
-    assert.equal(report.initial.activeScrollTop, 600);
-    assert.ok(
-      report.restored.activeScrollTop !== null &&
-        Math.abs(report.restored.activeScrollTop - 600) <= 2,
-      `expected the retained viewport near 600px, got ${String(report.restored.activeScrollTop)}`,
+    assert.deepEqual(
+      { ...returned, scrollTop: Math.round(returned.scrollTop) },
+      { ...left, scrollTop: Math.round(left.scrollTop) },
     );
-  });
-
-  it("lazy-loads each visited tab once and keeps both initialized editors alive", function () {
-    assert.equal(report.initial.editorCount, 1);
-    assert.equal(report.restored.editorCount, 2);
-    assert.equal(report.restored.fetchCounts["/tmp/tab-persistence-b.md"], 1);
+    assert.equal(undone.text, original.text, "one undo removes the typed text");
   });
 });

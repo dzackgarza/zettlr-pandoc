@@ -21,6 +21,7 @@ import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { citationsOf } from "@common/util/rendered-citations";
 import showToast from "@common/util/show-toast";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
+import { documentOf } from "../plugins/editor-document";
 import { configField } from "./configuration";
 
 /**
@@ -67,11 +68,12 @@ export function copyAsHTML(view: EditorView): void {
  * @param   {EditorView}  view  The view
  */
 export function pasteAsPlain(view: EditorView): void {
+  const document = documentOf(view);
   navigator.clipboard
     .readText()
     .then((text) => {
       if (text !== "") {
-        view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true });
+        document.dispatch(document.state.replaceSelection(text), { scrollIntoView: true });
       }
     })
     .catch((err) => reportError(err));

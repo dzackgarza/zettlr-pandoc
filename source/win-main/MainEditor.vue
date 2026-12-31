@@ -4,7 +4,7 @@
     class="main-editor-wrapper"
     :data-leaf-id="props.leafId"
     role="region"
-    :aria-label="`Editing ${pathBasename(props.file.path)}`"
+    :aria-label="activePath === null ? undefined : `Editing ${pathBasename(activePath)}`"
     :style="{ 'font-size': `${fontSize}px` }"
     :class="{
       'code-file': !isMarkdown,
@@ -65,8 +65,8 @@
     </WorkspaceEditPreviewDialog>
     <AnnotationCreateDialog
       v-if="annotationComposerRequest !== null"
-      :editor-view="annotationComposerRequest.editorView"
-      :document-path="props.file.path"
+      :editor="annotationComposerRequest.document.editor"
+      :document-path="annotationComposerRequest.document.path"
       :from="annotationComposerRequest.from"
       :to="annotationComposerRequest.to"
       :quoted-text="annotationComposerRequest.quotedText"
@@ -74,7 +74,8 @@
       @close="closeAnnotationComposer()"
     />
     <InlineCollaborationControls
-      :document-path="props.file.path"
+      v-if="shownDocument !== null"
+      :document-path="shownDocument.path"
       :blocks="collaborationBlocks"
       @reveal-range="revealRange($event)"
       @reattach="reattachAnnotation($event)"
@@ -93,15 +94,21 @@
  * Maintainer:      Hendrik Erz
  * License:         GNU GPL v3
  *
- * Description:     This displays the main editor for the app. It uses the
- *                  MarkdownEditor class to implement the full CodeMirror editor.
+ * Description:     This displays the main editor for the app. A pane has one
+ *                  editor view, and this component gives it the document of
+ *                  the active tab. Each document that the pane showed has a
+ *                  MarkdownEditor, which holds its state (undo history,
+ *                  selection, scroll position, folds, review, annotations)
+ *                  until its tab closes. The values that come from the
+ *                  window and the workspace go to the document that the view
+ *                  shows, and to another document when its tab becomes active.
  *
  * END HEADER
  */
 
 import { ensureSyntaxTree } from "@codemirror/language";
-import { EditorSelection } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { EditorSelection, EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { isCommandId, runRegisteredEditorCommand } from "@common/commands/command-registry";
 import { trans } from "@common/i18n-renderer";
 import MarkdownEditor from "@common/modules/markdown-editor";
@@ -140,6 +147,7 @@ import { workspaceService } from "@common/modules/workspace-service";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { documentTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
+import { isTextFile } from "@common/util/file-extention-checks";
 import makeValidUri from "@common/util/make-valid-uri";
 import { runRecoverably } from "@common/util/run-recoverably";
 import showToast from "@common/util/show-toast";
@@ -172,7 +180,6 @@ import {
   tikzBlockHasContiguousSource,
 } from "@dzack/pandoc-editor/tikz/source-block";
 import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
-import type { ReviewDiffSession } from "@dzack/pandoc-editor/types/review-diff";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import {
   pathBasename,
@@ -221,10 +228,12 @@ const ipcRenderer = window.ipc;
 const props = defineProps<{
   leafId: string;
   windowId: string;
+  /** The files that the pane has open. */
+  openFiles: OpenDocument[];
+  /** The file of the active tab. The editor shows it when it holds text. */
   activeFile: OpenDocument | null;
   editorCommands: EditorCommands;
   distractionFree: boolean;
-  file: OpenDocument;
 }>();
 
 const emit = defineEmits<{
@@ -241,16 +250,44 @@ const configStore = useConfigStore();
 const tagStore = useTagsStore();
 const collaborationStore = useDocumentCollaborationStore();
 
+/** The path of the document of the active tab, if the tab holds text. */
+const activePath = computed(() =>
+  props.activeFile !== null && isTextFile(props.activeFile.path) ? props.activeFile.path : null,
+);
+
+/** One document of the pane, from the first time that its tab is active until its tab closes. */
+interface PaneDocument {
+  readonly path: string;
+  readonly editor: MarkdownEditor;
+  /** The first load of the document with everything that the editor shows of it. */
+  loading: Promise<void> | null;
+  descriptor: MDFileDescriptor | CodeFileDescriptor | undefined;
+  /** The configuration of the window that the editor has. */
+  configuration: EditorWindowConfiguration;
+  /** True when the author started the lint again while another tab was active. */
+  lintAgain: boolean;
+  /** The targets whose resolutions the editor last asked for */
+  wikilinkTargets: string;
+  latestReferenceRequestId: number;
+}
+
+/** The documents of the pane, by path. */
+const documents = new Map<string, PaneDocument>();
+/** The one editor view of the pane. */
+let editorView: EditorView | null = null;
+/** The document whose state the view has. */
+const shownDocument = shallowRef<PaneDocument | null>(null);
+
 /**
  * This pane's own slice of the one cached DocumentCollaborationSession for
- * its file — the only collaboration state this component reads. Every
- * other pane on the same document, and the annotations panel, read the same
- * store entry; nothing here pulls the sidecar or a session of its own.
+ * the document of the active tab — the only collaboration state this
+ * component reads. Every other pane on the same document, and the annotations
+ * panel, read the same store entry; nothing here pulls the sidecar or a
+ * session of its own.
  */
-const collaborationSession = computed(
-  () => collaborationStore.sessionsByDocumentPath[props.file.path],
+const collaborationSession = computed(() =>
+  activePath.value === null ? undefined : collaborationStore.sessionsByDocumentPath[activePath.value],
 );
-const isActiveTab = computed(() => props.activeFile?.path === props.file.path);
 
 /**
  * The open selection-creation composer request (M6), or null when none is
@@ -261,22 +298,23 @@ const isActiveTab = computed(() => props.activeFile?.path === props.file.path);
  * change to the editor core or the annotation decoration plugin.
  */
 const annotationComposerRequest = shallowRef<{
-  editorView: EditorView;
+  document: PaneDocument;
   from: number;
   to: number;
   quotedText: string;
 } | null>(null);
 
 function requestAnnotationComposer(event: Event): void {
-  if (currentEditor === null) {
+  const document = shownDocument.value;
+  if (document === null) {
     return;
   }
   const { from, to } = (event as CustomEvent<{ from: number; to: number }>).detail;
   annotationComposerRequest.value = {
-    editorView: currentEditor.instance,
+    document,
     from,
     to,
-    quotedText: currentEditor.instance.state.sliceDoc(from, to),
+    quotedText: document.editor.state.sliceDoc(from, to),
   };
 }
 
@@ -308,24 +346,20 @@ function mountCollaborationControl(dom: HTMLElement, control: CollaborationContr
 }
 
 function revealRange(range: SourceRange): void {
-  currentEditor?.selectSourceRange(range);
+  shownDocument.value?.editor.selectSourceRange(range);
 }
 
 function stepReviewChunk(direction: 1 | -1): void {
-  if (currentEditor === null) {
+  if (editorView === null) {
     return;
   }
-  const view = currentEditor.instance;
   if (direction === 1) {
-    selectNextReviewChunk(view);
+    selectNextReviewChunk(editorView);
   } else {
-    selectPreviousReviewChunk(view);
+    selectPreviousReviewChunk(editorView);
   }
-  view.focus();
+  editorView.focus();
 }
-
-// UNREFFED STUFF
-let currentEditor: MarkdownEditor | null = null;
 
 /**
  * Flowmark's TeX vocabulary (#118): the index and the packages of the lint
@@ -342,9 +376,7 @@ function giveTexVocabulary(editor: MarkdownEditor): void {
     .then((vocabulary) => editor.setTexVocabulary(vocabulary))
     .catch((error) => reportError("Could not read the TeX vocabulary of Flowmark", error));
 }
-let editorLoadPromise: Promise<void> | null = null;
 const activeTikzSource = shallowRef<TikzSourceBlock | null>(null);
-const activeEditorView = shallowRef<EditorView | null>(null);
 
 /** The main process compiles; the window shows the figure file that it wrote. */
 const tikzPreviewHost: TikzPreviewHost = {
@@ -357,71 +389,72 @@ const tikzPreviewHost: TikzPreviewHost = {
 
 function editActiveTikzExternally(): void {
   const block = activeTikzSource.value;
-  const view = activeEditorView.value;
-  if (block === null || view === null) {
+  const document = shownDocument.value;
+  if (block === null || document === null) {
     return;
   }
-  editTikzInVisualEditor(view, {
+  editTikzInVisualEditor(document.editor, {
     from: block.sourceFrom,
     to: block.sourceTo,
     language: block.language,
-    docPath: props.file.path,
+    docPath: document.path,
   }).catch((error: unknown) => {
     reportError("Could not open Visual TikZ Editor", error);
   });
 }
 
-function ownsWindowActiveState(
-  editor: MarkdownEditor | null = currentEditor,
-): editor is MarkdownEditor {
-  return (
-    editor !== null &&
-    editor === currentEditor &&
-    isActiveTab.value &&
-    documentTreeStore.lastLeafId === props.leafId
-  );
+/** Whether the document is the one that the author sees in this pane. */
+function isActive(document: PaneDocument): boolean {
+  return document === shownDocument.value && document.path === activePath.value;
 }
 
-function updateActiveTikzSource(editor: MarkdownEditor): void {
-  if (!ownsWindowActiveState(editor) || !hasMarkdownExt(editor.documentPath)) {
+function ownsWindowActiveState(document: PaneDocument): boolean {
+  return isActive(document) && documentTreeStore.lastLeafId === props.leafId;
+}
+
+function updateActiveTikzSource(document: PaneDocument): void {
+  if (!ownsWindowActiveState(document) || !hasMarkdownExt(document.path)) {
     return;
   }
-  activeTikzSource.value = findActiveTikzBlock(editor.instance.state);
+  activeTikzSource.value = findActiveTikzBlock(document.editor.state);
 }
 
-function publishActiveEditorState(editor: MarkdownEditor): void {
-  if (!ownsWindowActiveState(editor)) {
+function publishActiveEditorState(document: PaneDocument): void {
+  if (!ownsWindowActiveState(document)) {
     return;
   }
-  windowStateStore.activeDocumentInfo = editor.documentInfo;
-  windowStateStore.tableOfContents = editor.tableOfContents;
-  updateActiveTikzSource(editor);
+  windowStateStore.activeDocumentInfo = document.editor.documentInfo;
+  windowStateStore.tableOfContents = document.editor.tableOfContents;
+  updateActiveTikzSource(document);
 }
 
-function reportDocumentLoadError(error: unknown): void {
-  surfaceDocumentLoadError(props.file.path, error, loadAgain);
+function reportDocumentLoadError(path: string, error: unknown): void {
+  surfaceDocumentLoadError(path, error, () => loadAgain(path));
 }
-
-/** True after the tab of this pane closed: the pane has no place for an editor. */
-let paneClosed = false;
 
 /**
- * The action of the message of a failed load. A pane without an editor
- * loads its document, a pane with an editor loads the text again, and for a
- * pane that closed the window opens the file.
+ * The action of the message of a failed load. A document that has its text
+ * loads it again, the document of the active tab loads now, and for another
+ * document the window opens the file.
  */
-function loadAgain(): void {
-  if (paneClosed) {
+function loadAgain(path: string): void {
+  const document = documents.get(path);
+  if (document !== undefined) {
+    reloadDocument(document);
+  } else if (editorView !== null && path === activePath.value) {
+    showActiveDocument();
+  } else {
     ipcRenderer
       .invoke("documents-provider", {
         command: "open-file",
-        payload: { path: props.file.path, windowId: props.windowId },
+        payload: { path, windowId: props.windowId },
       })
       .catch((error: unknown) => reportError(error));
-    return;
   }
-  const load = currentEditor === null ? activateTab() : currentEditor.reload();
-  load.catch(reportDocumentLoadError);
+}
+
+function reloadDocument(document: PaneDocument): void {
+  document.editor.reload().catch((error) => reportDocumentLoadError(document.path, error));
 }
 
 /**
@@ -437,91 +470,63 @@ type PendingNavigation = {
   targetRange?: SourceRange;
 };
 let pendingNavigation: PendingNavigation | null = null;
-let pendingReviewDiffSession: ReviewDiffSession | null = null;
 
 function carryRangeNavigation(): void {
   const carried = documentTreeStore.pendingRangeNavigation;
   if (
     pendingNavigation === null &&
     carried?.leafId === props.leafId &&
-    carried.filePath === props.file.path
+    carried.filePath === activePath.value
   ) {
     pendingNavigation = { filePath: carried.filePath, targetRange: carried.range };
   }
 }
 
-function navigationReady(navigation: PendingNavigation, editor: MarkdownEditor): boolean {
-  return (
-    editorLoadPromise === null &&
-    documentTreeStore.pendingTreeUpdates === 0 &&
-    navigation.filePath === editor.documentPath &&
-    isActiveTab.value
-  );
-}
-
 /**
- * Applies (and clears) the pending navigation payload when the currently
- * loaded editor shows the file it belongs to.
+ * Applies (and clears) the pending navigation payload when the view shows
+ * the file it belongs to.
  */
 function applyPendingNavigation(): void {
   carryRangeNavigation();
   const carried = documentTreeStore.pendingRangeNavigation;
   const navigation = pendingNavigation;
-  const editor = currentEditor;
-  if (navigation === null || editor === null || !navigationReady(navigation, editor)) {
+  const document = shownDocument.value;
+  if (
+    navigation === null ||
+    document === null ||
+    !isActive(document) ||
+    document.loading !== null ||
+    documentTreeStore.pendingTreeUpdates !== 0 ||
+    navigation.filePath !== document.path
+  ) {
     return;
   }
   const { location, targetRange } = navigation;
   pendingNavigation = null;
-  if (carried?.leafId === props.leafId && carried.filePath === props.file.path) {
+  if (carried?.leafId === props.leafId && carried.filePath === document.path) {
     documentTreeStore.pendingRangeNavigation = undefined;
   }
 
   if (location !== undefined) {
-    editor.restoreDocumentLocation(location);
+    document.editor.restoreDocumentLocation(location);
   } else if (targetRange !== undefined) {
-    editor.selectSourceRange(targetRange);
+    document.editor.selectSourceRange(targetRange);
   }
-}
-
-function applyReviewDiffSession(session: ReviewDiffSession): void {
-  if (session.documentPath !== props.file.path) {
-    return;
-  }
-
-  if (currentEditor === null) {
-    pendingReviewDiffSession = session;
-    return;
-  }
-
-  pendingReviewDiffSession = null;
-  currentEditor.startReviewDiffSession(session);
 }
 
 // EVENT LISTENERS
 const stopCiteprocUpdates = ipcRenderer.on("citeproc-database-updated", (_event, _dbPath) => {
-  if (!isActiveTab.value) {
-    return;
-  }
-  const descriptor = activeFileDescriptor.value;
-
-  if (descriptor === undefined || descriptor.type !== "file") {
+  const document = shownDocument.value;
+  if (document?.descriptor?.type !== "file") {
     return; // Nothing to do
   }
+  const { id } = document.descriptor;
 
-  documentCitationDatabase(descriptor.path)
+  documentCitationDatabase(document.path)
     .then(async (library) => {
-      await updateCitationKeys(library);
-      if (activeFileDescriptor.value?.path !== descriptor.path) {
-        return;
-      }
-
-      currentEditor?.setMetadata({
-        path: descriptor.path,
-        id: descriptor.id,
-        library,
-      });
-      currentEditor?.syncCitationData();
+      await updateCitationKeys(document, library);
+      document.editor.setMetadata({ path: document.path, id, library });
+      document.editor.syncCitationData();
     })
     .catch((e) => {
       reportError("Could not update citation keys", e);
@@ -535,10 +540,10 @@ const stopCiteprocUpdates = ipcRenderer.on("citeproc-database-updated", (_event,
 // recoverable-error boundary (closable toast, typed outcome); this catch
 // only guards against unexpected renderer-side faults.
 const stopReferenceUpdates = ipcRenderer.on("references", (_event) => {
-  if (!isActiveTab.value) {
+  if (shownDocument.value === null) {
     return;
   }
-  updateReferenceEntries().catch((e) => {
+  updateReferenceEntries(shownDocument.value).catch((e) => {
     reportError("Could not update workspace reference entries", e);
   });
 });
@@ -550,26 +555,27 @@ const stopReferenceUpdates = ipcRenderer.on("references", (_event) => {
  * document of the pane that the author used last: a save never does nothing
  * while a document is open.
  */
-function savesThisDocument(editor: MarkdownEditor): boolean {
-  if (editor.hasFocusWithin()) {
+function savesThisDocument(document: PaneDocument): boolean {
+  if (document.editor.hasFocusWithin()) {
     return true;
   }
-  const focusInAnEditor = document.activeElement?.closest(".cm-editor") != null;
-  return !focusInAnEditor && isActiveTab.value && documentTreeStore.lastLeafId === props.leafId;
+  const focusInAnEditor = window.document.activeElement?.closest(".cm-editor") != null;
+  return !focusInAnEditor && ownsWindowActiveState(document);
 }
 
 const stopShortcuts = ipcRenderer.on("shortcut", (event, command) => {
-  if (currentEditor === null) {
+  const document = shownDocument.value;
+  if (document === null) {
     return;
   }
+  const { editor, path } = document;
 
   if (command === "save-file") {
-    if (!savesThisDocument(currentEditor)) {
+    if (!savesThisDocument(document)) {
       return; // The save is for another editor
     }
-    const editor = currentEditor;
     const doSave = (): void => {
-      void saveBuffer(editor.instance, props.file.path);
+      void saveBuffer(editor, path);
     };
 
     // Format-on-save (issue #26): when enabled for a Markdown file, run flowmark
@@ -580,22 +586,22 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, command) => {
     // A formatter that reports a typed failure (flowmark absent, bad exit) left
     // the buffer untouched, surfaceFormatResult tells the author why, and the
     // save proceeds on the unchanged text.
-    if (configStore.config.editor.formatOnSave && isMarkdown.value) {
+    if (configStore.config.editor.formatOnSave && hasMarkdownExt(path)) {
       editor
-        .runFormatter(ipcMarkdownFormatter(props.file.path))
+        .runFormatter(ipcMarkdownFormatter(path))
         .then((result) => {
           surfaceFormatResult(result);
           doSave();
         })
         .catch((e) => {
           reportError(
-            `[MainEditor] Format-on-save for ${props.file.path} did not complete; the file was NOT saved`,
+            `[MainEditor] Format-on-save for ${path} did not complete; the file was NOT saved`,
             e,
           );
           showToast(
             trans(
               'Could not save "%s": format-on-save did not complete, so nothing was written. Press save again.',
-              pathBasename(props.file.path),
+              pathBasename(path),
             ),
             "error",
             12000,
@@ -607,18 +613,18 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, command) => {
     return;
   }
 
-  if (!currentEditor.hasFocusWithin()) {
+  if (!editor.hasFocusWithin()) {
     return; // The other shortcuts act on the editor that holds the focus
   }
 
   if (command === "search") {
-    currentEditor.toggleSearchPanel();
+    editor.toggleSearchPanel();
   } else if (command === "toggle-typewriter-mode") {
-    currentEditor.hasTypewriterMode = !currentEditor.hasTypewriterMode;
+    editor.hasTypewriterMode = !editor.hasTypewriterMode;
   } else if (command === "copy-as-html") {
-    currentEditor.copyAsHTML();
+    editor.copyAsHTML();
   } else if (command === "paste-as-plain") {
-    currentEditor.pasteAsPlainText();
+    editor.pasteAsPlainText();
   }
 });
 
@@ -643,8 +649,13 @@ const stopDocumentUpdates = ipcRenderer.on("documents-update", (e, payload) => {
     applyPendingNavigation();
   }
 
-  if (event === DP_EVENTS.FILE_REMOTELY_CHANGED && context.filePath === props.file.path) {
-    // The currently loaded document has been changed remotely. This event indicates
+  const document = context.filePath === undefined ? undefined : documents.get(context.filePath);
+  if (document === undefined) {
+    return;
+  }
+
+  if (event === DP_EVENTS.FILE_REMOTELY_CHANGED) {
+    // A document of this pane has been changed remotely. This event indicates
     // that the document provider has already reloaded the document and we only
     // need to tell the main editor to reload it as well.
     //
@@ -655,35 +666,12 @@ const stopDocumentUpdates = ipcRenderer.on("documents-update", (e, payload) => {
     // reinstate the stale review reference, and with the provider's review gone
     // the save gate would not stop that text being written over the external
     // edit.
-    currentEditor?.clearReviewDiffSession();
-    currentEditor?.reload().catch(reportDocumentLoadError);
-  } else if (event === DP_EVENTS.FILE_SAVED && context.filePath === props.file.path) {
+    document.editor.clearReviewDiffSession();
+    reloadDocument(document);
+  } else if (event === DP_EVENTS.FILE_SAVED) {
     // The file has been saved to disk. This means we should probably update the
     // descriptor to know of, e.g., library changes.
-    workspaceService
-      .invoke("workspace-index", { command: "get-descriptor", payload: props.file.path })
-      .then(async (descriptor) => {
-        if (descriptor.type !== "file" && descriptor.type !== "code") {
-          throw new Error(`${props.file.path} is not a Markdown or code file`);
-        }
-
-        activeFileDescriptor.value = descriptor;
-        const library =
-          descriptor.type === "file" ? await documentCitationDatabase(descriptor.path) : undefined;
-        if (library !== undefined) {
-          updateCitationKeys(library).catch((e) =>
-            reportError("Could not update citation keys", e),
-          );
-        }
-
-        // Provide the editor instance with updated metadata
-        currentEditor?.setMetadata({
-          path: props.file.path,
-          id: descriptor.type === "file" ? descriptor.id : "",
-          library: library ?? CITEPROC_MAIN_DB,
-        });
-      })
-      .catch((err) => reportError(err));
+    updateDescriptor(document).catch((err) => reportError(err));
   }
   // Collaboration state (annotations, review) is not handled here: it
   // reaches this pane through the document-collaboration store and the
@@ -691,39 +679,39 @@ const stopDocumentUpdates = ipcRenderer.on("documents-update", (e, payload) => {
 });
 
 const stopReloads = ipcRenderer.on("reload-editors", (_e) => {
-  currentEditor?.reload().catch(reportDocumentLoadError);
+  for (const document of documents.values()) {
+    reloadDocument(document);
+  }
 });
 
 // Update the file database whenever links have been updated
 const stopLinkUpdates = ipcRenderer.on("links", (_e) => {
-  if (!isActiveTab.value) {
-    return;
+  if (shownDocument.value !== null) {
+    refreshFileDatabase(shownDocument.value);
   }
-  updateFileDatabase().catch((err) => reportError("Could not update file database", err));
 });
 
-// The author started the lint again (the Problems view). The editor of
-// the active tab lints its text again; an editor in a background tab does
-// it when its tab becomes active.
-let lintAgainOnActivation = false;
+// The author started the lint again (the Problems view). The document of
+// the active tab lints its text again; another document does it when its tab
+// becomes active.
 const stopLintRetries = ipcRenderer.on("document-lint-retried", (_e) => {
-  if (!isActiveTab.value) {
-    lintAgainOnActivation = true;
-    return;
+  for (const document of documents.values()) {
+    if (document === shownDocument.value) {
+      document.editor.lintAgain();
+    } else {
+      document.lintAgain = true;
+    }
   }
-  currentEditor?.lintAgain();
 });
 
 // MOUNTED HOOK
 onMounted(() => {
   mainEditorWrapper.value?.addEventListener(ANNOTATE_SELECTION_EVENT, requestAnnotationComposer);
-  if (isActiveTab.value) {
-    activateTab().catch(reportDocumentLoadError);
-  }
+  editorView = new EditorView({ parent: editorHost.value ?? undefined });
+  showActiveDocument();
 });
 
 onBeforeUnmount(() => {
-  paneClosed = true;
   for (const stop of [
     stopCiteprocUpdates,
     stopReferenceUpdates,
@@ -735,28 +723,42 @@ onBeforeUnmount(() => {
   ]) {
     stop();
   }
-  latestReferenceRequestId++;
   refreshDocumentRequests.cancel();
-  activeTikzSource.value = null;
-  activeEditorView.value = null;
   mainEditorWrapper.value?.removeEventListener(ANNOTATE_SELECTION_EVENT, requestAnnotationComposer);
-  if (currentEditor !== null) {
-    currentEditor.unmount();
+  for (const document of documents.values()) {
+    document.editor.close();
   }
+  documents.clear();
+  editorView?.destroy();
+  editorView = null;
 });
 
-watch(isActiveTab, (active) => {
-  if (!active) {
-    activeTikzSource.value = null;
-    annotationComposerRequest.value = null;
-    return;
-  }
-  nextTick()
-    .then(async () => {
-      await activateTab();
-    })
-    .catch(reportDocumentLoadError);
+// Another tab is active. The document that the view shows leaves it while
+// the pane still has its layout, because the document keeps its scroll
+// position. The document of the new tab comes into the view after the pane
+// changed: an image or a PDF takes the place of the editor, and an editor
+// without a place cannot scroll.
+watch(activePath, () => {
+  activeTikzSource.value = null;
+  annotationComposerRequest.value = null;
+  shownDocument.value?.editor.hide();
+  void nextTick().then(showActiveDocument);
 });
+
+// A document whose tab closed leaves the pane.
+watch(
+  () => props.openFiles,
+  (files) => {
+    const open = new Set(files.map((file) => file.path));
+    for (const document of documents.values()) {
+      if (!open.has(document.path)) {
+        document.editor.close();
+        documents.delete(document.path);
+        pendingJumpLines.delete(document.path);
+      }
+    }
+  },
+);
 
 watch(
   () => documentTreeStore.pendingRangeNavigation,
@@ -779,8 +781,8 @@ watch(
 watch(
   () => documentTreeStore.lastLeafId,
   (leafId) => {
-    if (leafId === props.leafId && currentEditor !== null) {
-      publishActiveEditorState(currentEditor);
+    if (leafId === props.leafId && shownDocument.value !== null) {
+      publishActiveEditorState(shownDocument.value);
       applyPendingNavigation();
     }
   },
@@ -799,24 +801,22 @@ const snippets = computed(() => windowStateStore.snippets);
 const quickTex = computed(() => windowStateStore.quickTex);
 const phraseCompletions = computed(() => windowStateStore.phraseCompletions);
 const tags = computed(() => tagStore.tags);
-const isMarkdown = computed(() => hasMarkdownExt(props.file.path));
+const isMarkdown = computed(() => activePath.value !== null && hasMarkdownExt(activePath.value));
 const tikzPreviewEditable = computed(
   () => activeTikzSource.value !== null && tikzBlockHasContiguousSource(activeTikzSource.value),
 );
 const tikzPreviewTarget = computed<TikzLivePreviewTarget | null>(() =>
-  activeTikzSource.value === null || activeEditorView.value === null
+  activeTikzSource.value === null || shownDocument.value === null
     ? null
     : {
         ...activeTikzSource.value,
-        docPath: props.file.path,
-        authoredSource: activeEditorView.value.state.sliceDoc(
+        docPath: shownDocument.value.path,
+        authoredSource: shownDocument.value.editor.state.sliceDoc(
           activeTikzSource.value.sourceFrom,
           activeTikzSource.value.sourceTo,
         ),
       },
 );
-
-const activeFileDescriptor = ref<undefined | MDFileDescriptor | CodeFileDescriptor>(undefined);
 
 const editorConfiguration = computed<EditorWindowConfiguration>(() => {
   // We update everything, because not so many values are actually updated
@@ -857,7 +857,7 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
     inputMode: editor.inputMode,
     // The editor only needs to know if it should use languageTool
     lintLanguageTool: editor.lint.languageTool.active,
-    distractionFree: props.distractionFree.valueOf(),
+    distractionFree: props.distractionFree,
     darkMode,
     darkModeEditor,
     highlightWhitespace: editor.showWhitespace,
@@ -870,10 +870,10 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
 });
 
 // BEGIN: PROJECT INFO
-function updateProjectInfo(): ProjectInfo | null {
+function projectInfoOf(path: string): ProjectInfo | null {
   // If this file is part of a project, the project must be defined in any
   // containing folder -> traverse up the file tree until we have found one.
-  let dir = workspaceStore.descriptorMap.get(pathDirname(props.file.path)) as
+  let dir = workspaceStore.descriptorMap.get(pathDirname(path)) as
     | DirDescriptor
     | undefined;
 
@@ -887,7 +887,7 @@ function updateProjectInfo(): ProjectInfo | null {
 
   // Check if this file is part of the project.
   const absPaths = dir.settings.project.files.map((p) => resolvePath(dir.path, p));
-  if (!absPaths.includes(props.file.path)) {
+  if (!absPaths.includes(path)) {
     return null;
   }
 
@@ -961,56 +961,45 @@ watch(toRef(props.editorCommands, "jumpToLine"), () => {
     return; // The toggled command carried no jump payload
   }
 
-  // Execute a jtl-command if the current displayed file is the correct one
-  if (data.filePath === props.file.path) {
-    jtl(data.lineNumber);
+  // Execute a jtl-command if this pane has the file
+  if (props.openFiles.some((file) => file.path === data.filePath)) {
+    pendingJumpLines.set(data.filePath, data.lineNumber);
+    applyPendingJump();
   }
 });
+
+/**
+ * The document that a command of the window acts on: the shown document of
+ * the pane that the author used last. This pane, even though it may be
+ * focused, can be another one.
+ * See https://github.com/Zettlr/Zettlr/issues/4361
+ */
+function commandTarget(): MarkdownEditor | null {
+  const document = shownDocument.value;
+  return document !== null && ownsWindowActiveState(document) ? document.editor : null;
+}
 
 watch(toRef(props.editorCommands, "moveSection"), () => {
-  if (props.activeFile?.path !== props.file.path || documentTreeStore.lastLeafId !== props.leafId) {
-    return;
-  }
-
   const data = props.editorCommands.data;
   if (typeof data === "object" && data !== undefined && "from" in data) {
-    currentEditor?.moveSection(data.from, data.to);
-  }
-});
-
-watch(toRef(props, "distractionFree"), () => {
-  if (
-    currentEditor !== null &&
-    props.activeFile?.path === props.file.path &&
-    documentTreeStore.lastLeafId === props.leafId
-  ) {
-    currentEditor.distractionFree = props.distractionFree;
+    commandTarget()?.moveSection(data.from, data.to);
   }
 });
 
 watch(toRef(props.editorCommands, "executeCommand"), () => {
-  if (props.activeFile?.path !== props.file.path || currentEditor === null) {
-    return;
-  }
-
-  if (documentTreeStore.lastLeafId !== props.leafId) {
-    // This editor, even though it may be focused, was not the last focused
-    // See https://github.com/Zettlr/Zettlr/issues/4361
-    return;
-  }
-
+  const editor = commandTarget();
   const data = props.editorCommands.data;
-  if (typeof data !== "string") {
+  if (editor === null || typeof data !== "string") {
     return; // The toggled command carried no editor command name
   }
   if (isEditorCommandName(data)) {
-    currentEditor.runCommand(data);
+    editor.runCommand(data);
   } else if (isCommandId(data)) {
-    runRegisteredEditorCommand(data, currentEditor.instance);
+    runRegisteredEditorCommand(data, editor.instance);
   } else {
     throw new Error(`The editor received an unknown command: ${data}`);
   }
-  currentEditor.focus();
+  editor.focus();
 });
 
 /**
@@ -1022,10 +1011,11 @@ watch(toRef(props.editorCommands, "executeCommand"), () => {
  * nothing or fabricating a point range.
  */
 function reattachAnnotation(annotationId: string): void {
-  if (currentEditor === null) {
+  const document = shownDocument.value;
+  if (document === null) {
     return;
   }
-  const selection = resolveReattachSelection(currentEditor.instance);
+  const selection = resolveReattachSelection(document.editor);
   if (!selection.ok) {
     showToast(
       trans("Select the new location for this annotation, then click Reattach again."),
@@ -1033,11 +1023,11 @@ function reattachAnnotation(annotationId: string): void {
     );
     return;
   }
-  const view = currentEditor.instance;
   collaborationStore
-    .reattachAnnotation(props.file.path, annotationId, () => {
-      const { from, to } = view.state.selection.main;
-      return { from, to, edits: unconfirmedEdits(view.state, props.file.path) };
+    .reattachAnnotation(document.path, annotationId, () => {
+      const { state } = document.editor;
+      const { from, to } = state.selection.main;
+      return { from, to, edits: unconfirmedEdits(state, document.path) };
     })
     .then((result) => {
       if ("ok" in result && !result.ok) {
@@ -1048,49 +1038,21 @@ function reattachAnnotation(annotationId: string): void {
 }
 
 watch(toRef(props.editorCommands, "replaceSelection"), () => {
-  if (props.activeFile?.path !== props.file.path) {
-    return;
-  }
-
-  if (documentTreeStore.lastLeafId !== props.leafId) {
-    // This editor, even though it may be focused, was not the last focused
-    // See https://github.com/Zettlr/Zettlr/issues/4361
-    return;
-  }
-
   const data = props.editorCommands.data;
-  if (typeof data !== "string") {
-    return; // The toggled command carried no text payload
+  if (typeof data === "string") {
+    commandTarget()?.replaceSelection(data);
   }
-  currentEditor?.replaceSelection(data);
 });
 
 // The status bar's LanguageTool language choice, for the last focused pane.
 watch(toRef(props.editorCommands, "setLanguageToolLanguage"), () => {
-  if (props.activeFile?.path !== props.file.path || currentEditor === null) {
-    return;
-  }
-  if (documentTreeStore.lastLeafId !== props.leafId) {
-    return;
-  }
   const data = props.editorCommands.data;
-  if (typeof data !== "string") {
-    return; // The toggle carried no language code
+  if (typeof data === "string") {
+    commandTarget()?.setLanguageToolLanguage(data);
   }
-  currentEditor.setLanguageToolLanguage(data);
 });
 
 watch(toRef(props.editorCommands, "insertPandoc"), () => {
-  if (props.activeFile?.path !== props.file.path || currentEditor === null) {
-    return;
-  }
-
-  if (documentTreeStore.lastLeafId !== props.leafId) {
-    // This editor, even though it may be focused, was not the last focused
-    // See https://github.com/Zettlr/Zettlr/issues/4361
-    return;
-  }
-
   const data = props.editorCommands.data;
   if (
     typeof data === "object" &&
@@ -1098,136 +1060,164 @@ watch(toRef(props.editorCommands, "insertPandoc"), () => {
     "type" in data &&
     (data.type === "div" || data.type === "span")
   ) {
-    currentEditor?.insertPandocDivOrSpan(data.type, data.attributes);
-    currentEditor?.focus();
+    const editor = commandTarget();
+    editor?.insertPandocDivOrSpan(data.type, data.attributes);
+    editor?.focus();
   }
 });
 
 // WATCHERS
-watch(useH1, () => {
-  if (isActiveTab.value) {
-    updateFileDatabase().catch((err) => reportError("Could not update file database", err));
+// How the window names a file changed, or the workspace changed: the shown
+// document reads again what it shows of the workspace.
+watch([useH1, useTitle], () => {
+  if (shownDocument.value !== null) {
+    refreshFileDatabase(shownDocument.value);
   }
 });
-watch(useTitle, () => {
-  if (isActiveTab.value) {
-    updateFileDatabase().catch((err) => reportError("Could not update file database", err));
-  }
-});
-// The workspace changed: the active editor reads again what it shows of the
-// workspace. An editor in a background tab does that when its tab becomes
-// active.
 watch(storeToRefs(workspaceStore).descriptorMap, () => {
-  if (isActiveTab.value) {
-    refreshWorkspaceState();
+  if (shownDocument.value !== null) {
+    refreshWorkspaceState(shownDocument.value);
   }
 });
 
-watch(editorConfiguration, (newValue, oldValue) => {
-  if (!_.isEqual(newValue, oldValue)) {
-    currentEditor?.setWindowConfiguration(newValue);
+watch([editorConfiguration, snippets, quickTex, phraseCompletions, tags], () => {
+  if (shownDocument.value !== null) {
+    giveWindowValues(shownDocument.value);
   }
 });
 
 watch(globalSearchResults, () => {
-  if (!isActiveTab.value) {
-    return;
-  }
   // TODO: I don't like that we need a timeout here.
-  setTimeout(maybeHighlightSearchResults, 200);
-});
-
-watch(snippets, (newValue) => {
-  currentEditor?.setCompletionDatabase("snippets", newValue);
-});
-
-watch(quickTex, (newValue) => {
-  currentEditor?.setQuickTexCatalogue(newValue);
-});
-
-watch(phraseCompletions, (newValue) => {
-  currentEditor?.setCompletionDatabase("phrases", newValue);
-});
-
-watch(tags, (newValue) => {
-  currentEditor?.setCompletionDatabase("tags", newValue);
+  setTimeout(() => {
+    if (shownDocument.value !== null) {
+      highlightSearchResults(shownDocument.value);
+    }
+  }, 200);
 });
 
 // The store is the only thing that moves review state in this pane: a
 // session appearing starts (or re-syncs) the review-diff widgets, and a
-// session disappearing clears them. `immediate` covers the pane that mounts
-// onto a document another pane already cached the session for, where the
-// store never changes again to re-fire this watcher on its own.
+// session disappearing clears them.
 watch(
   () => collaborationSession.value?.review,
-  (nextReview, previousReview) => {
-    if (nextReview !== undefined) {
-      applyReviewDiffSession(nextReview);
-    } else if (previousReview !== undefined) {
-      currentEditor?.clearReviewDiffSession(previousReview.id);
+  () => {
+    if (shownDocument.value !== null && isActive(shownDocument.value)) {
+      giveReview(shownDocument.value);
     }
   },
-  { immediate: true },
 );
 
 const EMPTY_ANNOTATION_SET: AnnotationSet = { generation: 0, items: [] };
 
 // Annotations are never absent on a session (unlike review), so this just
 // forwards the current set — the editor's own field only distinguishes and
-// re-renders locators, never mutates them. `immediate` covers the pane that
-// mounts onto a document another pane already cached the session for.
+// re-renders locators, never mutates them.
 // The store gives a new set object only for a changed set, so the editor
 // draws its locators again only then. The selection and the resolved switch
 // each have a watcher of their own: a change of one is one effect in the
-// editor. A document swap builds a fresh editor state, and loadDocument
-// gives that state all three values.
+// editor.
 watch(
   () => collaborationSession.value?.annotations,
-  (annotations) => {
-    currentEditor?.setAnnotations(annotations ?? EMPTY_ANNOTATION_SET);
+  () => {
+    if (shownDocument.value !== null && isActive(shownDocument.value)) {
+      giveAnnotations(shownDocument.value);
+    }
   },
-  { immediate: true },
 );
 
 watch(
   () => collaborationStore.selectedAnnotationId,
   (selectedAnnotationId) => {
-    currentEditor?.setActiveAnnotation(selectedAnnotationId);
+    shownDocument.value?.editor.setActiveAnnotation(selectedAnnotationId);
   },
-  { immediate: true },
 );
 
 watch(
   () => collaborationStore.showResolved,
   (showResolved) => {
-    currentEditor?.setShowResolvedAnnotations(showResolved);
+    shownDocument.value?.editor.setShowResolvedAnnotations(showResolved);
   },
-  { immediate: true },
 );
 
 // METHODS
-/**
- * Returns a MarkdownEditor for the provided path.
- *
- * @param   {string}          doc  The document to load
- *
- * @return  {MarkdownEditor}       The requested editor
- */
-async function getEditorFor(doc: string): Promise<MarkdownEditor> {
+/** Gives the document the values of the window that it shows or completes from. */
+function giveWindowValues(document: PaneDocument): void {
+  const { editor } = document;
+  if (!_.isEqual(editorConfiguration.value, document.configuration)) {
+    document.configuration = editorConfiguration.value;
+    editor.setWindowConfiguration(editorConfiguration.value);
+  }
+  editor.setCompletionDatabase("tags", tags.value);
+  editor.setCompletionDatabase("snippets", snippets.value);
+  editor.setCompletionDatabase("phrases", phraseCompletions.value);
+  editor.setQuickTexCatalogue(quickTex.value);
+}
+
+function giveReview({ editor, path }: PaneDocument): void {
+  const review = collaborationStore.sessionsByDocumentPath[path]?.review;
+  if (review === undefined) {
+    editor.clearReviewDiffSession();
+  } else {
+    editor.startReviewDiffSession(review);
+  }
+}
+
+function giveAnnotations({ editor, path }: PaneDocument): void {
+  editor.setAnnotations(
+    collaborationStore.sessionsByDocumentPath[path]?.annotations ?? EMPTY_ANNOTATION_SET,
+  );
+}
+
+function giveCollaborationState(document: PaneDocument): void {
+  giveReview(document);
+  giveAnnotations(document);
+  document.editor.setActiveAnnotation(collaborationStore.selectedAnnotationId);
+  document.editor.setShowResolvedAnnotations(collaborationStore.showResolved);
+}
+
+/** Opens a document in the view of the pane and starts its load. */
+function openDocument(path: string, view: EditorView): PaneDocument {
+  const configuration = editorConfiguration.value;
   const editor = new MarkdownEditor(
+    view,
     props.leafId,
     props.windowId,
-    doc,
+    path,
     documentAuthorityIPCAPI,
-    editorConfiguration.value,
+    configuration,
   );
+  const document: PaneDocument = {
+    path,
+    editor,
+    loading: null,
+    descriptor: undefined,
+    configuration,
+    lintAgain: false,
+    wikilinkTargets: "",
+    latestReferenceRequestId: 0,
+  };
+  documents.set(path, document);
+  listenToEditor(document);
+  document.loading = loadDocument(document)
+    .catch((error) => reportDocumentLoadError(path, error))
+    .finally(() => {
+      document.loading = null;
+    });
+  return document;
+}
 
-  editor.on("document-load-error", reportDocumentLoadError);
+/** Connects the events of a document to the window. */
+function listenToEditor(document: PaneDocument): void {
+  const { editor, path } = document;
+
+  editor.on("document-load-error", (error) => reportDocumentLoadError(path, error));
 
   // Update the document info on corresponding events
   editor.on("loaded", () => {
-    if (ownsWindowActiveState(editor)) {
-      publishActiveEditorState(editor);
+    // The state of a load holds no annotations and no review.
+    giveCollaborationState(document);
+    if (ownsWindowActiveState(document)) {
+      publishActiveEditorState(document);
       // A pane navigation may have arrived before this editor finished
       // loading its document (issue #1 Phase 5); restore it now.
       applyPendingNavigation();
@@ -1236,20 +1226,20 @@ async function getEditorFor(doc: string): Promise<MarkdownEditor> {
 
   editor.on("change", () => {
     refreshDocumentRequests();
-    if (ownsWindowActiveState(editor)) {
+    if (ownsWindowActiveState(document)) {
       windowStateStore.tableOfContents = editor.tableOfContents;
-      updateActiveTikzSource(editor);
+      updateActiveTikzSource(document);
     }
   });
 
   editor.on("cursorActivity", () => {
-    if (ownsWindowActiveState(editor)) {
-      updateActiveTikzSource(editor);
+    if (ownsWindowActiveState(document)) {
+      updateActiveTikzSource(document);
     }
   });
 
   editor.on("docUpdate", () => {
-    if (ownsWindowActiveState(editor)) {
+    if (ownsWindowActiveState(document)) {
       windowStateStore.activeDocumentInfo = editor.documentInfo;
     }
   });
@@ -1268,7 +1258,7 @@ async function getEditorFor(doc: string): Promise<MarkdownEditor> {
     // NOTE: The lastLeafId will be changed in the documentTreeStore in response
     // to an event from main (DP_EVENTS.ACTIVE_FILE) which will be emitted as a
     // result of our focus-leaf event above.
-    if (ownsWindowActiveState(editor)) {
+    if (ownsWindowActiveState(document)) {
       windowStateStore.tableOfContents = editor.tableOfContents;
     }
   });
@@ -1279,7 +1269,7 @@ async function getEditorFor(doc: string): Promise<MarkdownEditor> {
         command: "force-open",
         payload: {
           linkContents,
-          sourcePath: props.file.path,
+          sourcePath: path,
           newTab: undefined, // let open-file command decide based on preferences
           leafId: props.leafId,
           windowId: props.windowId,
@@ -1325,7 +1315,7 @@ async function getEditorFor(doc: string): Promise<MarkdownEditor> {
   // IPC format here in the renderer and surface any absence/error as a toast.
   editor.on("format-document", () => {
     editor
-      .runFormatter(ipcMarkdownFormatter(props.file.path))
+      .runFormatter(ipcMarkdownFormatter(path))
       .then(surfaceFormatResult)
       .catch((e) => {
         reportError("Format document failed", e);
@@ -1343,16 +1333,12 @@ async function getEditorFor(doc: string): Promise<MarkdownEditor> {
     emit("createReferenceLabel", {
       family: request.family,
       proposedSlug: request.proposedSlug,
-      documentPath: editor.documentPath,
+      documentPath: path,
       applyCreate: (intent: CreateReferenceLabelIntent): ConfirmReferenceLabelOutcome => {
-        const view = currentEditor?.instance;
-        if (view === undefined) {
-          return { status: "stale", reason: "target-vanished" };
-        }
-        const outcome = confirmReferenceLabelInsertion(view, request);
+        const outcome = confirmReferenceLabelInsertion(editor, request);
         if (outcome.status === "applied") {
           const { from, to, prefix, suffix } = outcome.insertion;
-          view.dispatch({ changes: { from, to, insert: prefix + intent.insertText + suffix } });
+          editor.dispatch({ changes: { from, to, insert: prefix + intent.insertText + suffix } });
         }
         return outcome;
       },
@@ -1363,117 +1349,104 @@ async function getEditorFor(doc: string): Promise<MarkdownEditor> {
   // Phase 6): offer the workspace rename. Declining does nothing further —
   // the local edit stays and the reference diagnostics flag the stale uses.
   editor.on("reference-key-edit-prompt", (intent: ReferenceKeyEditPromptIntent) => {
-    promptWorkspaceRename(intent);
+    promptWorkspaceRename(document, intent);
   });
-
-  return editor;
 }
 
 /**
- * Loads the document for this editor instance.
+ * Loads a document, and everything that the editor shows of it.
  */
-async function loadDocument(): Promise<void> {
-  activeTikzSource.value = null;
-  activeEditorView.value = null;
-  const newEditor = await getEditorFor(props.file.path);
-
-  editorHost.value?.appendChild(newEditor.dom);
-  currentEditor = newEditor;
-  activeEditorView.value = newEditor.instance;
+async function loadDocument(document: PaneDocument): Promise<void> {
+  const { editor, path } = document;
   try {
-    await newEditor.ready;
+    await editor.ready;
   } catch (error) {
-    newEditor.unmount();
-    if (currentEditor === newEditor) {
-      currentEditor = null;
-      activeEditorView.value = null;
+    // The pane has no text for the tab, and the next activation loads again.
+    editor.close();
+    if (documents.get(path) === document) {
+      documents.delete(path);
+    }
+    if (shownDocument.value === document) {
+      showNoDocument();
     }
     throw error;
   }
-
-  currentEditor.setCompletionDatabase("tags", tags.value);
-  currentEditor.setCompletionDatabase("snippets", snippets.value);
-  currentEditor.setCompletionDatabase("phrases", phraseCompletions.value);
-  currentEditor.setQuickTexCatalogue(quickTex.value);
-  giveTexVocabulary(currentEditor);
-
-  maybeHighlightSearchResults();
-
-  const descriptor = await workspaceService.invoke("workspace-index", {
-    command: "get-descriptor",
-    payload: props.file.path,
-  });
-  if (descriptor.type !== "file" && descriptor.type !== "code") {
-    throw new Error(`${props.file.path} is not a Markdown or code file`);
+  if (documents.get(path) !== document) {
+    return; // The tab closed
   }
 
-  activeFileDescriptor.value = descriptor;
+  giveWindowValues(document);
+  giveTexVocabulary(editor);
+  highlightSearchResults(document);
+  await updateDescriptor(document);
+  refreshFileDatabase(document);
+  editor.projectInfo = projectInfoOf(path);
+  await updateReferenceEntries(document);
 
-  const library =
-    descriptor.type === "file" ? await documentCitationDatabase(descriptor.path) : undefined;
-  if (library !== undefined) {
-    updateCitationKeys(library).catch((e) => reportError("Could not update citation keys", e));
-  }
-
-  updateFileDatabase().catch((err) => reportError("Could not update file database", err));
-
-  // Provide the editor instance with metadata for the new file
-  currentEditor.setMetadata({
-    path: props.file.path,
-    id: descriptor.type === "file" ? descriptor.id : "",
-    library: library ?? CITEPROC_MAIN_DB,
-  });
-  currentEditor.projectInfo = updateProjectInfo();
-  await updateReferenceEntries();
-
-  // A review that arrived (via the store watcher above) before this editor
-  // was ready is buffered here; apply it now that it is. Otherwise, pull
-  // this pane's collaboration session: a no-op if another pane already
-  // cached it, a single IPC read if this is the first pane to ask.
-  if (pendingReviewDiffSession !== null) {
-    applyReviewDiffSession(pendingReviewDiffSession);
-  }
-  currentEditor.setAnnotations(collaborationSession.value?.annotations ?? EMPTY_ANNOTATION_SET);
-  currentEditor.setActiveAnnotation(collaborationStore.selectedAnnotationId);
-  currentEditor.setShowResolvedAnnotations(collaborationStore.showResolved);
+  // Pull this document's collaboration session: a no-op if another pane
+  // already cached it, a single IPC read if this is the first pane to ask.
   collaborationStore
-    .ensureSession(props.file.path)
+    .ensureSession(path)
     .catch((err) => reportError("Could not fetch the collaboration session", err));
 }
 
-async function ensureEditorLoaded(): Promise<boolean> {
-  if (currentEditor !== null) {
-    return false;
+/**
+ * Reads the descriptor of the document, which names its bibliography, and
+ * gives the editor what it uses of both.
+ */
+async function updateDescriptor(document: PaneDocument): Promise<void> {
+  const { editor, path } = document;
+  const descriptor = await workspaceService.invoke("workspace-index", {
+    command: "get-descriptor",
+    payload: path,
+  });
+  if (descriptor.type !== "file" && descriptor.type !== "code") {
+    throw new Error(`${path} is not a Markdown or code file`);
   }
-  if (editorLoadPromise === null) {
-    editorLoadPromise = loadDocument().finally(() => {
-      editorLoadPromise = null;
-    });
+  document.descriptor = descriptor;
+
+  const library = descriptor.type === "file" ? await documentCitationDatabase(path) : undefined;
+  if (library !== undefined) {
+    updateCitationKeys(document, library).catch((e) =>
+      reportError("Could not update citation keys", e),
+    );
   }
-  await editorLoadPromise;
-  return true;
+
+  // Provide the editor instance with updated metadata
+  editor.setMetadata({
+    path,
+    id: descriptor.type === "file" ? descriptor.id : "",
+    library: library ?? CITEPROC_MAIN_DB,
+  });
+}
+
+function refreshFileDatabase(document: PaneDocument): void {
+  updateFileDatabase(document).catch((err) => reportError("Could not update file database", err));
 }
 
 /** Reads again the values that the editor derives from the workspace descriptors. */
-function refreshWorkspaceState(): void {
-  if (currentEditor !== null) {
-    currentEditor.projectInfo = updateProjectInfo();
-  }
-  updateFileDatabase().catch((err) => reportError("Could not update file database", err));
+function refreshWorkspaceState(document: PaneDocument): void {
+  document.editor.projectInfo = projectInfoOf(document.path);
+  refreshFileDatabase(document);
 }
 
-function refreshActiveEditorAuxiliaryState(): void {
-  maybeHighlightSearchResults();
-  refreshWorkspaceState();
-  currentEditor?.syncCitationData();
-  updateReferenceEntries().catch((err) =>
+/**
+ * Gives a document whose tab became active again what the window and the
+ * workspace changed while the tab was not active.
+ */
+function refreshShownDocument(document: PaneDocument): void {
+  giveWindowValues(document);
+  giveCollaborationState(document);
+  highlightSearchResults(document);
+  refreshWorkspaceState(document);
+  document.editor.syncCitationData();
+  updateReferenceEntries(document).catch((err) =>
     reportError("Could not update workspace reference entries", err),
   );
 
-  const descriptor = activeFileDescriptor.value;
-  if (descriptor?.type === "file") {
-    documentCitationDatabase(descriptor.path)
-      .then(updateCitationKeys)
+  if (document.descriptor?.type === "file") {
+    documentCitationDatabase(document.path)
+      .then(async (library) => await updateCitationKeys(document, library))
       .catch((err) => reportError("Could not update citation keys", err));
   }
 }
@@ -1485,7 +1458,7 @@ function refreshActiveEditorAuxiliaryState(): void {
  * such as a sidebar filter or the editor of another pane.
  */
 function isTypingOutsideLeaf(): boolean {
-  const active = document.activeElement;
+  const active = window.document.activeElement;
   if (!(active instanceof HTMLElement)) {
     return false;
   }
@@ -1501,55 +1474,74 @@ function isTypingOutsideLeaf(): boolean {
   return leaf?.dataset.leafId !== props.leafId;
 }
 
-async function activateTab(): Promise<void> {
-  const loadedNow = await ensureEditorLoaded();
-  const editor = currentEditor;
-  if (editor === null || !isActiveTab.value) {
+/** Empties the view: the active tab holds no text, or its load failed. */
+function showNoDocument(): void {
+  shownDocument.value = null;
+  editorView?.setState(EditorState.create());
+}
+
+/** Gives the view the document of the active tab. */
+function showActiveDocument(): void {
+  if (editorView === null) {
+    return;
+  }
+  const path = activePath.value;
+  if (path === null) {
+    showNoDocument();
     return;
   }
 
-  publishActiveEditorState(editor);
+  const document = documents.get(path) ?? openDocument(path, editorView);
+  document.editor.show();
+  shownDocument.value = document;
+  if (document.loading !== null) {
+    void document.loading.then(() => {
+      documentShown(document);
+    });
+    return;
+  }
+
+  documentShown(document);
+  refreshShownDocument(document);
+  if (document.lintAgain) {
+    document.lintAgain = false;
+    document.editor.lintAgain();
+  }
+}
+
+/** The view shows a document with its text: the window and the caret follow it. */
+function documentShown(document: PaneDocument): void {
+  if (!isActive(document)) {
+    return; // Another tab became active before the load ended
+  }
+  publishActiveEditorState(document);
   applyPendingNavigation();
-  applyPendingJump(editor);
-  if (!editor.hasFocus() && !isTypingOutsideLeaf()) {
-    editor.focus();
-  }
-  // An editor that loaded now lints its text on its own.
-  const lintAgain = lintAgainOnActivation && !loadedNow;
-  lintAgainOnActivation = false;
-  if (!loadedNow) {
-    refreshActiveEditorAuxiliaryState();
-  }
-  if (lintAgain) {
-    editor.lintAgain();
+  applyPendingJump();
+  if (!document.editor.hasFocus() && !isTypingOutsideLeaf()) {
+    document.editor.focus();
   }
 }
 
 /**
- * A line that the window sent while this editor had no document. The window
+ * The lines that the window sent for the documents of this pane. The window
  * sends the line of a `[[file#heading]]` link when the tab of the file
- * exists, and the editor of the tab gets the text of the file later: a jump
- * in an editor without that text finds no such line. The line waits here
- * until the load of the document ended.
+ * exists, and the editor gets the text of the file later: a jump in an
+ * editor without that text finds no such line. The line waits here until the
+ * view shows the document with its text.
  */
-let pendingJumpLine: number | null = null;
+const pendingJumpLines = new Map<string, number>();
 
-function jtl(lineNumber: number): void {
-  if (currentEditor === null || editorLoadPromise !== null) {
-    pendingJumpLine = lineNumber;
+/** Jumps to the line that waited for the shown document. */
+function applyPendingJump(): void {
+  const document = shownDocument.value;
+  if (document === null || !isActive(document) || document.loading !== null) {
     return;
   }
-  currentEditor.jtl(lineNumber);
-}
-
-/** Jumps to the line that waited for the document of this editor. */
-function applyPendingJump(editor: MarkdownEditor): void {
-  if (pendingJumpLine === null) {
-    return;
+  const lineNumber = pendingJumpLines.get(document.path);
+  if (lineNumber !== undefined) {
+    pendingJumpLines.delete(document.path);
+    document.editor.jtl(lineNumber);
   }
-  const lineNumber = pendingJumpLine;
-  pendingJumpLine = null;
-  editor.jtl(lineNumber);
 }
 
 /** A CSL name field: persons carry family names, institutions a literal. */
@@ -1587,7 +1579,10 @@ function formatIssuedDate(issued: unknown): string {
   return "";
 }
 
-async function updateCitationKeys(library: CitationDatabase): Promise<void> {
+async function updateCitationKeys(
+  document: PaneDocument,
+  library: CitationDatabase,
+): Promise<void> {
   const items = (
     await ipcRenderer.invoke("citeproc-provider", {
       command: "get-items",
@@ -1636,7 +1631,7 @@ async function updateCitationKeys(library: CitationDatabase): Promise<void> {
     };
   });
 
-  currentEditor?.setCompletionDatabase("citations", items);
+  document.editor.setCompletionDatabase("citations", items);
 }
 
 /**
@@ -1657,10 +1652,8 @@ function collectProjectRoots(): ProjectRootSpec[] {
   }));
 }
 
-let latestReferenceRequestId = 0;
-
-async function updateReferenceEntries(): Promise<void> {
-  const requestId = ++latestReferenceRequestId;
+async function updateReferenceEntries(document: PaneDocument): Promise<void> {
+  const requestId = ++document.latestReferenceRequestId;
   // Routed through the recoverable-error boundary (issue #1 Phase 8): a
   // failed fetch surfaces one closable toast and the editor keeps its last
   // known reference state — never a fabricated fallback, never an
@@ -1670,7 +1663,7 @@ async function updateReferenceEntries(): Promise<void> {
     { command: "get-snapshot" },
     trans("Loading workspace references"),
   );
-  if (outcome.status === "failed" || requestId !== latestReferenceRequestId) {
+  if (outcome.status === "failed" || requestId !== document.latestReferenceRequestId) {
     return;
   }
   const state = outcome.value;
@@ -1691,24 +1684,20 @@ async function updateReferenceEntries(): Promise<void> {
       sourceKind: definition.sourceKind,
       previewSource: definition.previewSource,
     }));
-  const entries = annotateCompletionEntries(rawEntries, props.file.path, projectRoots);
-
-  if (currentEditor === null) {
-    return;
-  }
+  const entries = annotateCompletionEntries(rawEntries, document.path, projectRoots);
 
   // The main-process reference provider owns the live buffer overlay. Do not
   // extract a parallel snapshot from the renderer: that would let an editor
   // pane diverge from the authority used by citing and rename operations.
   const liveSnapshot = state.snapshots.find(
-    (candidate) => candidate.documentPath === props.file.path,
+    (candidate) => candidate.documentPath === document.path,
   );
   if (liveSnapshot === undefined) {
-    currentEditor.setCompletionDatabase("references", entries);
+    document.editor.setCompletionDatabase("references", entries);
     return;
   }
   const workspace = state.snapshots;
-  currentEditor.setWorkspaceReferences(
+  document.editor.setWorkspaceReferences(
     {
       snapshot: liveSnapshot,
       workspaceOccurrences: workspace.flatMap((candidate) => candidate.occurrences),
@@ -1752,15 +1741,16 @@ function describeRenameRejection(reason: ReferenceRenameRejection): string {
  * non-blocking popup anchored at the edited token. Declining does nothing:
  * the local edit stays and the diagnostics flag the stale uses.
  *
- * @param   {ReferenceKeyEditPromptIntent}  intent  The prompt intent
+ * @param   {PaneDocument}                  document  The document of the definition
+ * @param   {ReferenceKeyEditPromptIntent}  intent    The prompt intent
  */
-function promptWorkspaceRename(intent: ReferenceKeyEditPromptIntent): void {
-  const view = currentEditor?.instance;
-  if (view === undefined || intent.documentPath !== props.file.path) {
+function promptWorkspaceRename(document: PaneDocument, intent: ReferenceKeyEditPromptIntent): void {
+  const { state, instance } = document.editor;
+  if (!isActive(document) || intent.documentPath !== document.path) {
     return;
   }
 
-  const coords = view.coordsAtPos(Math.min(intent.range.from, view.state.doc.length));
+  const coords = instance.coordsAtPos(Math.min(intent.range.from, state.doc.length));
   const items: AnyMenuItem[] = [
     {
       label: trans('Rename "%s" to "%s" across the workspace…', intent.oldKey, intent.newKey),
@@ -1771,7 +1761,7 @@ function promptWorkspaceRename(intent: ReferenceKeyEditPromptIntent): void {
         // boundary (review B8): one closable error toast, never a silent
         // console-only line.
         void runRecoverably(async () => {
-          await runWorkspaceRename(intent);
+          await runWorkspaceRename(document, intent);
         }, trans("Workspace rename"));
       },
     },
@@ -1795,6 +1785,7 @@ function promptWorkspaceRename(intent: ReferenceKeyEditPromptIntent): void {
  * local edit.
  */
 interface RenamePreviewPrompt {
+  document: PaneDocument;
   intent: ReferenceKeyEditPromptIntent;
   id: string;
   documents: WorkspaceEditDocumentPreview[];
@@ -1811,17 +1802,18 @@ const renamePreviewPrompt = shallowRef<RenamePreviewPrompt | undefined>(undefine
  * failed preview restore the authored edit too; a rejection shows its
  * reason in a message, a failure rejects to the caller, which shows it.
  *
- * @param   {ReferenceKeyEditPromptIntent}  intent  The confirmed intent
+ * @param   {PaneDocument}                  document  The document of the definition
+ * @param   {ReferenceKeyEditPromptIntent}  intent    The confirmed intent
  */
-async function runWorkspaceRename(intent: ReferenceKeyEditPromptIntent): Promise<void> {
-  const view = currentEditor?.instance;
-  if (view === undefined) {
-    return;
-  }
+async function runWorkspaceRename(
+  document: PaneDocument,
+  intent: ReferenceKeyEditPromptIntent,
+): Promise<void> {
+  const { editor, path } = document;
 
   // Withdraw the local definition edit so the previewed rename computes
   // and applies the complete, consistent workspace edit set.
-  view.dispatch({
+  editor.dispatch({
     changes: { from: intent.range.from, to: intent.range.to, insert: "#" + intent.oldKey },
   });
   // The preview reads the text of the document authority, so the request
@@ -1832,32 +1824,32 @@ async function runWorkspaceRename(intent: ReferenceKeyEditPromptIntent): Promise
       payload: {
         oldKey: intent.oldKey,
         newKey: intent.newKey,
-        edits: unconfirmedEdits(view.state, props.file.path),
+        edits: unconfirmedEdits(editor.state, path),
       },
     })
     .catch((error: Error) => {
-      restoreAuthoredKey(view, intent);
+      restoreAuthoredKey(editor, intent);
       throw error;
     });
 
   if (preview.status === "rejected") {
-    restoreAuthoredKey(view, intent);
+    restoreAuthoredKey(editor, intent);
     showToast(describeRenameRejection(preview.reason), "error");
     return;
   }
 
-  renamePreviewPrompt.value = { intent, id: preview.id, documents: preview.documents };
+  renamePreviewPrompt.value = { document, intent, id: preview.id, documents: preview.documents };
 }
 
 /**
  * Puts the key that the author wrote back in place of the withdrawn one,
  * when the definition still holds the withdrawn key.
  */
-function restoreAuthoredKey(view: EditorView, intent: ReferenceKeyEditPromptIntent): void {
+function restoreAuthoredKey(editor: MarkdownEditor, intent: ReferenceKeyEditPromptIntent): void {
   const from = intent.range.from;
   const to = from + ("#" + intent.oldKey).length;
-  if (view.state.doc.sliceString(from, to) === "#" + intent.oldKey) {
-    view.dispatch({ changes: { from, to, insert: "#" + intent.newKey } });
+  if (editor.state.doc.sliceString(from, to) === "#" + intent.oldKey) {
+    editor.dispatch({ changes: { from, to, insert: "#" + intent.newKey } });
   }
 }
 
@@ -1869,11 +1861,9 @@ function restoreAuthoredKey(view: EditorView, intent: ReferenceKeyEditPromptInte
 function cancelWorkspaceRename(): void {
   const prompt = renamePreviewPrompt.value;
   renamePreviewPrompt.value = undefined;
-  const view = currentEditor?.instance;
-  if (prompt === undefined || view === undefined) {
-    return;
+  if (prompt !== undefined) {
+    restoreAuthoredKey(prompt.document.editor, prompt.intent);
   }
-  restoreAuthoredKey(view, prompt.intent);
 }
 
 /**
@@ -1887,8 +1877,7 @@ function cancelWorkspaceRename(): void {
 async function applyWorkspaceRename(): Promise<void> {
   const prompt = renamePreviewPrompt.value;
   renamePreviewPrompt.value = undefined;
-  const view = currentEditor?.instance;
-  if (prompt === undefined || view === undefined) {
+  if (prompt === undefined) {
     return;
   }
   const { intent, id, documents } = prompt;
@@ -1954,7 +1943,7 @@ async function undoWorkspaceRename(): Promise<void> {
   showToast(trans("Workspace rename undone."));
 }
 
-async function updateFileDatabase(): Promise<void> {
+async function updateFileDatabase(document: PaneDocument): Promise<void> {
   // Get all our files ...
   const fileDatabase: Array<{ filename: string; displayName: string; id: string }> = [];
 
@@ -1988,67 +1977,54 @@ async function updateFileDatabase(): Promise<void> {
     fileDatabase.push({ filename: target, displayName: target, id: "" });
   }
 
-  currentEditor?.setCompletionDatabase("files", fileDatabase);
-  await updateWikilinkResolutions(true);
+  document.editor.setCompletionDatabase("files", fileDatabase);
+  await updateWikilinkResolutions(document, true);
 }
 
 // The requests that follow from the text of the document. Each reads the
 // whole document, so they wait until the author stops typing.
 const refreshDocumentRequests = _.debounce(() => {
-  updateWikilinkResolutions(false).catch((error) =>
-    reportError("Could not resolve the wikilinks", error),
-  );
+  if (shownDocument.value !== null) {
+    updateWikilinkResolutions(shownDocument.value, false).catch((error) =>
+      reportError("Could not resolve the wikilinks", error),
+    );
+  }
 }, 200);
-
-// The targets whose resolutions the editor last asked for
-let requestedWikilinkTargets = "";
 
 /**
  * Asks the link provider how the wikilink targets of the document resolve,
  * for the wikilink chips. Without `force`, it asks only when the set of
  * targets changed; with it (the workspace changed), always.
  */
-async function updateWikilinkResolutions(force: boolean): Promise<void> {
-  const editor = currentEditor;
-  if (editor === null) {
-    return;
-  }
+async function updateWikilinkResolutions(document: PaneDocument, force: boolean): Promise<void> {
+  const { editor, path } = document;
   // The links of the syntax tree of the editor, which reads them with the
   // link format of the settings. The request waits for the whole tree.
-  const state = editor.instance.state;
+  const { state } = editor;
   const tree = ensureSyntaxTree(state, state.doc.length, Number.POSITIVE_INFINITY);
   if (tree === null) {
-    throw new Error(`The editor of ${props.file.path} has no Markdown syntax tree`);
+    throw new Error(`The editor of ${path} has no Markdown syntax tree`);
   }
   const targets = wikilinkTargetsIn(markdownToAST(state.doc.toString(), tree));
   const key = targets.join("\n");
-  if (!force && key === requestedWikilinkTargets) {
+  if (!force && key === document.wikilinkTargets) {
     return;
   }
-  requestedWikilinkTargets = key;
+  document.wikilinkTargets = key;
   const resolutions = await ipcRenderer.invoke("link-provider", {
     command: "resolve-wikilinks",
-    payload: { sourcePath: props.file.path, targets },
+    payload: { sourcePath: path, targets },
   });
-  if (editor === currentEditor) {
-    editor.setWikilinkResolutions(new Map(Object.entries(resolutions)));
-  }
+  editor.setWikilinkResolutions(new Map(Object.entries(resolutions)));
 }
 
-function maybeHighlightSearchResults(): void {
-  if (currentEditor === null) {
-    return;
-  }
-
-  const result = globalSearchResults.value.find((r) => r.documentPath === props.file.path);
-  if (result === undefined) {
-    currentEditor.highlightRanges([]);
-    return;
-  }
-
+function highlightSearchResults({ editor, path }: PaneDocument): void {
+  const result = globalSearchResults.value.find((r) => r.documentPath === path);
   // The provider reports every match as offsets into the whole document.
-  currentEditor.highlightRanges(
-    result.matches.map((match) => EditorSelection.range(match.range.from, match.range.to)),
+  editor.highlightRanges(
+    result === undefined
+      ? []
+      : result.matches.map((match) => EditorSelection.range(match.range.from, match.range.to)),
   );
 }
 </script>

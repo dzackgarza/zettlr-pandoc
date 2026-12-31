@@ -20,8 +20,7 @@
 // The harness must load before provider modules, which import Electron.
 import "./headless-electron-harness.cjs";
 import { getSyncedVersion, sendableUpdates } from "@codemirror/collab";
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import type { EditorView } from "@codemirror/view";
 import { strict as assert } from "assert";
 import { readFileSync, writeFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
@@ -29,16 +28,12 @@ import { tmpdir } from "os";
 import path from "path";
 import type DocumentManager from "source/app/service-providers/documents";
 import {
-  hookDocumentAuthority,
   type PushUpdateCallback,
   unconfirmedEdits,
   windowEdits,
 } from "source/common/modules/markdown-editor/plugins/remote-doc";
-import {
-  configField,
-  getDefaultConfig,
-} from "source/common/modules/markdown-editor/util/configuration";
 import type { EditorEdits, SaveFileResult } from "source/types/common/documents";
+import { connectedEditor } from "./connected-editor";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { appListeners, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
@@ -73,35 +68,26 @@ describe("Editors of one document and the document authority", function () {
 
   async function openEditor(pushUpdates: PushUpdateCallback = push): Promise<EditorView> {
     const { content, startVersion } = await provider.getDocument(filePath);
-    const config = getDefaultConfig();
     let open = true;
-    const view = new EditorView({
-      parent: document.body,
-      state: EditorState.create({
-        doc: content,
-        extensions: [
-          configField.init(() => ({ ...config, metadata: { ...config.metadata, path: filePath } })),
-          hookDocumentAuthority(
-            filePath,
-            startVersion,
-            async (_path, version) => {
-              while (open) {
-                const updates = await invokeMain("documents-authority", {
-                  command: "pull-updates",
-                  payload: { filePath, version },
-                });
-                if (updates === false || updates.length > 0) {
-                  return updates;
-                }
-                await pause(5);
-              }
-              return [];
-            },
-            pushUpdates,
-          ),
-        ],
-      }),
-    });
+    const view = connectedEditor(
+      filePath,
+      content,
+      startVersion,
+      async (_path, version) => {
+        while (open) {
+          const updates = await invokeMain("documents-authority", {
+            command: "pull-updates",
+            payload: { filePath, version },
+          });
+          if (updates === false || updates.length > 0) {
+            return updates;
+          }
+          await pause(5);
+        }
+        return [];
+      },
+      pushUpdates,
+    );
     const destroy = view.destroy.bind(view);
     view.destroy = () => {
       open = false;

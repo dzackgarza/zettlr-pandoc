@@ -98,7 +98,7 @@ import {
   unresolvedCollaborationCount,
 } from "source/win-main/sidebar/annotations/annotation-panel-model";
 import _ from "underscore";
-import { computed, markRaw, ref, shallowReactive } from "vue";
+import { computed, markRaw, reactive, ref, shallowReactive } from "vue";
 
 const ipcRenderer = window.ipc;
 
@@ -143,6 +143,14 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
   >();
   const selectedAnnotationId = ref<string | null>(null);
   const showResolved = ref(false);
+  /**
+   * The text that the author typed and did not send yet: the replies by the
+   * id of their annotation, the review comments by the path of their
+   * document. A pane shows one document at a time, so the fields that hold
+   * this text go away with a change of the tab and come back with it.
+   */
+  const replyDrafts = reactive<Record<string, string>>({});
+  const reviewCommentDrafts = reactive<Record<string, string>>({});
   const workspaceDocumentPaths = ref<string[]>([]);
   /** The files of collaboration state that the application could not read. */
   const unreadableFiles = ref<UnreadableCollaborationFile[]>([]);
@@ -1015,6 +1023,8 @@ export const useDocumentCollaborationStore = defineStore("document-collaboration
     setAsideCollaborationState,
     selectedAnnotationId,
     showResolved,
+    replyDrafts,
+    reviewCommentDrafts,
     ensureSession,
     refreshWorkspaceSessions,
     getSession,

@@ -29,7 +29,10 @@ config.shortcuts.ui = config.shortcuts.ui ?? {};
 const A = "/tmp/tab-persistence-a.md";
 const B = "/tmp/tab-persistence-b.md";
 const contents = {
-  [A]: "# Alpha\n\n" + Array.from({ length: 120 }, (_, i) => `Alpha line ${i}`).join("\n"),
+  [A]:
+    "# Alpha\n\n" +
+    Array.from({ length: 120 }, (_, i) => `Alpha line ${i}`).join("\n") +
+    "\n\n## Section\n\nThe text of the section.\n",
   [B]: "# Beta\n\n" + Array.from({ length: 120 }, (_, i) => `Beta line ${i}`).join("\n"),
 };
 
@@ -83,7 +86,6 @@ const tree = {
   ],
   activeFile: { path: A, pinned: false },
 };
-const fetchCounts = { [A]: 0, [B]: 0 };
 
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>
   html, body, #window-content, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; }
@@ -103,7 +105,6 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
   window.__TAB_CONFIG = ${JSON.stringify(config)};
   window.__TAB_TREE = ${JSON.stringify(tree)};
   window.__TAB_CONTENTS = ${JSON.stringify(contents)};
-  window.__tabProbeFetchCounts = ${JSON.stringify(fetchCounts)};
   window.config = {
     get(key) {
       if (key === undefined) return window.__TAB_CONFIG;
@@ -141,7 +142,6 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
       }
       if (channel === 'documents-provider' && command === 'focus-leaf') return undefined;
       if (channel === 'documents-authority' && command === 'get-document') {
-        window.__tabProbeFetchCounts[payload.filePath]++;
         return { content: window.__TAB_CONTENTS[payload.filePath], type: 1, startVersion: 0 };
       }
       if (channel === 'documents-authority' && command === 'pull-updates') return await new Promise(() => {});
@@ -173,76 +173,43 @@ try {
     if (message.type() === "error") console.error("[tab-persistence console]", message.text());
   });
   await scene.open("editor-tab-persistence.html", html, { window_id: "probe-window" });
-  try {
-    await scene.page.evaluate(() => window.tabPersistenceReady);
-  } catch (error) {
-    const diagnostics = await scene.page.evaluate(() => ({
-      body: document.body.innerText,
-      tabs: Array.from(document.querySelectorAll("[data-path]")).map((node) => ({
-        path: node.getAttribute("data-path"),
-        className: node.className,
-      })),
-      editors: document.querySelectorAll(".cm-editor").length,
-      wrappers: Array.from(document.querySelectorAll(".main-editor-wrapper")).map((node) => ({
-        display: getComputedStyle(node).display,
-        text: node.textContent,
-      })),
-      fetchCounts: window.__tabProbeFetchCounts,
-      tree: window.__TAB_TREE,
-    }));
-    console.error("[tab-persistence diagnostics]", JSON.stringify(diagnostics, null, 2));
-    throw error;
-  }
+  await scene.page.evaluate(() => window.tabPersistenceReady);
 
-  const initial = await scene.page.evaluate(() => {
-    const wrapper = Array.from(document.querySelectorAll(".main-editor-wrapper")).find(
-      (el) => getComputedStyle(el).display !== "none",
+  const frames = () =>
+    scene.page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
-    const editor = wrapper?.querySelector(".cm-editor");
-    const scroller = wrapper?.querySelector(".cm-scroller");
-    editor.dataset.tabPersistenceProbe = "alpha-editor";
-    scroller.scrollTop = 600;
-    return window.tabPersistenceState();
-  });
+  const shows = (path, start) =>
+    scene.page.waitForFunction(
+      ([shownPath, shownStart]) => {
+        const state = window.tabPersistenceState();
+        return state.activePath === shownPath && state.text.startsWith(shownStart);
+      },
+      [path, start],
+    );
+
+  const original = await scene.page.evaluate(() => window.tabPersistenceState());
+  await scene.page.evaluate(() => window.tabPersistenceEdit());
+  await frames();
+  const left = await scene.page.evaluate(() => window.tabPersistenceState());
 
   await scene.page.evaluate(() => window.tabPersistenceNext());
-  await scene.page.waitForFunction(
-    (path) =>
-      window.tabPersistenceState().activePath === path &&
-      window.tabPersistenceState().fetchCounts[path] === 1,
-    B,
-  );
-  await scene.page.evaluate(() => window.tabPersistencePrevious());
-  await scene.page.waitForFunction((path) => window.tabPersistenceState().activePath === path, A);
-  await scene.page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  const restored = await scene.page.evaluate(() => window.tabPersistenceState());
+  await shows(B, "# Beta");
+  await frames();
+  const other = await scene.page.evaluate(() => window.tabPersistenceState());
 
-  if (initial.fetchCounts[A] !== 1 || restored.fetchCounts[A] !== 1) {
-    throw new Error(
-      `Tab A was refetched instead of retained: ${JSON.stringify({ initial, restored })}`,
-    );
-  }
-  if (restored.activeEditorProbeId !== "alpha-editor") {
-    throw new Error(
-      `Tab A returned with a different CodeMirror DOM node: ${JSON.stringify(restored)}`,
-    );
-  }
-  if (Math.abs((restored.activeScrollTop ?? 0) - 600) > 2) {
-    throw new Error(`Tab A lost its viewport: ${JSON.stringify(restored)}`);
-  }
-  if (restored.editorCount !== 2) {
-    throw new Error(
-      `Both initialized tab editors should remain alive: ${JSON.stringify(restored)}`,
-    );
-  }
+  await scene.page.evaluate(() => window.tabPersistencePrevious());
+  await shows(A, "# Alpha");
+  await frames();
+  const returned = await scene.page.evaluate(() => window.tabPersistenceState());
+  await scene.page.evaluate(() => window.tabPersistenceUndo());
+  const undone = await scene.page.evaluate(() => window.tabPersistenceState());
 
   // A file, not stdout: Ubuntu's xvfb-run merges the driver's stderr (page
   // console errors) into stdout.
   await writeFile(
     path.join(outputDirectory, "report.json"),
-    JSON.stringify({ initial, restored }, null, 2),
+    JSON.stringify({ original, left, other, returned, undone }, null, 2),
   );
 } finally {
   await scene.close();

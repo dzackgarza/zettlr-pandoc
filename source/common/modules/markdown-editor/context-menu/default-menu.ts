@@ -29,6 +29,7 @@ import {
   extractLTSpellcheckSuggestionsFrom,
   isLanguageToolMisspelling,
 } from "../diagnostics/language-tool-state";
+import { documentOf } from "../plugins/editor-document";
 import { copyAsHTML, pasteAsPlain } from "../util/copy-paste-cut";
 import { editorCommandItem, roleItem, tableSubmenu, viewItem } from "./menu-accelerator";
 import { getTransformSubmenu } from "./transform-items";
@@ -224,21 +225,26 @@ export async function defaultMenu(
         if (misspelledWord === undefined) {
           return; // The context menu was built without a word under the cursor
         }
+        const document = documentOf(view);
         workspaceService
           .invoke("dictionary-provider", { command: "add", terms: [misspelledWord] })
           .then(() => {
             // After we've added the word to the dictionary, we have to invalidate
             // the external spelling diagnostics that mark this word as wrong.
             const filteredDiagnostics: Diagnostic[] = [];
-            forEachDiagnostic(view.state, (d, from, to) => {
+            forEachDiagnostic(document.state, (d, from, to) => {
               if (d.source !== "spellcheck" && !isLanguageToolMisspelling(d)) {
                 filteredDiagnostics.push(d);
-              } else if (view.state.sliceDoc(from, to) !== misspelledWord) {
+              } else if (document.state.sliceDoc(from, to) !== misspelledWord) {
                 filteredDiagnostics.push(d);
               }
             });
-            view.dispatch(setDiagnostics(view.state, filteredDiagnostics));
-            forceLinting(view);
+            document.dispatch(setDiagnostics(document.state, filteredDiagnostics));
+            // A document that the view does not show any more is linted when
+            // the view shows it again.
+            if (documentOf(view) === document) {
+              forceLinting(view);
+            }
           })
           .catch((e) => reportError(e));
       },

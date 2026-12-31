@@ -21,6 +21,7 @@ import {
 } from "@common/diagnostics/providers/language-tool";
 import { reportError } from "@common/util/error-reporting";
 import extractYamlFrontmatter from "source/common/util/extract-yaml-frontmatter";
+import type { EditorDocument } from "../plugins/editor-document";
 import { configField } from "../util/configuration";
 import type { ExternalLinterPresentationConfig } from "./external-linter-adapter";
 
@@ -120,18 +121,18 @@ export function languageToolContext(view: EditorView): LanguageToolDiagnosticCon
   };
 }
 
-export function languageToolRunStarted(view: EditorView): void {
-  if (view.state.field(configField).lintLanguageTool) {
-    view.dispatch({ effects: updateLTState.of({ running: true, lastError: undefined }) });
+export function languageToolRunStarted(document: EditorDocument): void {
+  if (document.state.field(configField).lintLanguageTool) {
+    document.dispatch({ effects: updateLTState.of({ running: true, lastError: undefined }) });
   }
 }
 
 export function languageToolRunFinished(
-  view: EditorView,
+  document: EditorDocument,
   result: ExternalLintResult<LanguageToolDiagnosticMetadata>,
 ): void {
   const metadata = result.metadata;
-  view.dispatch({
+  document.dispatch({
     effects: updateLTState.of({
       running: false,
       lastError: metadata?.lastError,
@@ -142,8 +143,8 @@ export function languageToolRunFinished(
 }
 
 /** A run that gave no result ends the running state with its cause. */
-export function languageToolRunFailed(view: EditorView, cause: string): void {
-  view.dispatch({ effects: updateLTState.of({ running: false, lastError: cause }) });
+export function languageToolRunFailed(document: EditorDocument, cause: string): void {
+  document.dispatch({ effects: updateLTState.of({ running: false, lastError: cause }) });
 }
 
 export function languageToolCommand(

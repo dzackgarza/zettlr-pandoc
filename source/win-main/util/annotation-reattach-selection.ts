@@ -20,20 +20,20 @@
  * END HEADER
  */
 
-import type { EditorView } from "@codemirror/view";
+import type { EditorDocument } from "@common/modules/markdown-editor/plugins/editor-document";
 
 export type ReattachSelection =
   | { ok: true; from: number; to: number }
   | { ok: false; reason: "empty-selection" };
 
 /**
- * The owner's current selection in `view`, as a Reattach replacement range
+ * The owner's current selection in `document`, as a Reattach replacement range
  * — or a refusal when nothing is selected. Never fabricates a point range:
  * I6 forbids a background guess, and a collapsed cursor is not a range the
  * owner picked.
  */
-export function resolveReattachSelection(view: EditorView): ReattachSelection {
-  const { from, to } = view.state.selection.main;
+export function resolveReattachSelection(document: EditorDocument): ReattachSelection {
+  const { from, to } = document.state.selection.main;
   if (from === to) {
     return { ok: false, reason: "empty-selection" };
   }

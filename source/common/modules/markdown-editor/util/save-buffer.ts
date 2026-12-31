@@ -14,13 +14,13 @@
  */
 
 import { getClientID } from "@codemirror/collab";
-import type { EditorView } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { saveRefusalActions } from "@common/util/save-refusal-action";
 import showToast from "@common/util/show-toast";
 import type { SaveFileResult } from "@dts/common/documents";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import type { EditorDocument } from "../plugins/editor-document";
 import { reloadStateEffect, unconfirmedEdits } from "../plugins/remote-doc";
 
 /**
@@ -39,16 +39,16 @@ import { reloadStateEffect, unconfirmedEdits } from "../plugins/remote-doc";
  * A request that fails is shown with its error. When the authority has no
  * history for the edits any more, the editor loads the document again.
  *
- * @param   {EditorView}  view      The editor that shows the document.
- * @param   {string}      filePath  The document to save.
+ * @param   {EditorDocument}  document  The open document.
+ * @param   {string}          filePath  The path of the document to save.
  *
  * @return  {Promise<boolean>}      Whether the save landed.
  */
-export async function saveBuffer(view: EditorView, filePath: string): Promise<boolean> {
-  const session = getClientID(view.state);
+export async function saveBuffer(document: EditorDocument, filePath: string): Promise<boolean> {
+  const session = getClientID(document.state);
   let result: SaveFileResult;
   try {
-    result = await window.ipc.invoke("documents:save-file", unconfirmedEdits(view.state, filePath));
+    result = await window.ipc.invoke("documents:save-file", unconfirmedEdits(document.state, filePath));
   } catch (error) {
     reportError(`[saveBuffer] The save request for ${filePath} failed`, error);
     showToast(
@@ -69,8 +69,8 @@ export async function saveBuffer(view: EditorView, filePath: string): Promise<bo
   reportError(
     `[saveBuffer] Main refused to save ${filePath} (${refusal.reason}): ${refusal.message}`,
   );
-  if (refusal.reason === "session-lost" && getClientID(view.state) === session) {
-    view.dispatch({ effects: reloadStateEffect.of(true) });
+  if (refusal.reason === "session-lost" && getClientID(document.state) === session) {
+    document.dispatch({ effects: reloadStateEffect.of(true) });
   }
   showToast(refusal.message, "error", 12000, ...saveRefusalActions(filePath, refusal));
   return false;

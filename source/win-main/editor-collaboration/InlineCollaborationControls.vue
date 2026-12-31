@@ -13,6 +13,7 @@
     ></ReviewChunkControls>
     <ReviewBar
       v-else-if="block.control.kind === 'review-bar' && review !== undefined"
+      v-model:comment-draft="collaborationStore.reviewCommentDrafts[documentPath]"
       v-bind:pending-count="review.suggestions.length"
       v-bind:busy="reviewBusy"
       v-on:accept-all="runReviewAction(path => collaborationStore.acceptAllReviewChunks(path))"
@@ -22,6 +23,7 @@
     ></ReviewBar>
     <InlineAnnotationThread
       v-else-if="block.control.kind === 'annotation-thread' && annotationCards.has(block.control.annotationId)"
+      v-model:reply-draft="collaborationStore.replyDrafts[block.control.annotationId]"
       v-bind:card="annotationCards.get(block.control.annotationId)!"
       v-bind:now="now"
       v-bind:document-path="documentPath"

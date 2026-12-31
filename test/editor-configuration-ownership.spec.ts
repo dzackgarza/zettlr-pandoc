@@ -16,6 +16,7 @@
  */
 
 import "./provision-renderer-window-seams";
+import { EditorView } from "@codemirror/view";
 import { DocumentType } from "@dts/common/documents";
 import { strict as assert } from "assert";
 import MarkdownEditor, { type DocumentAuthorityAPI } from "source/common/modules/markdown-editor";
@@ -30,6 +31,16 @@ import { reactive, watchEffect } from "vue";
 import arrowReplacements from "./fixtures/autocorrect-arrow-replacements.json";
 
 describe("MarkdownEditor configuration ownership", function () {
+  let view: EditorView;
+
+  beforeEach(function () {
+    view = new EditorView();
+  });
+
+  afterEach(function () {
+    view.destroy();
+  });
+
   const never = new Promise<never>(() => {});
   const authority: DocumentAuthorityAPI = {
     fetchDoc: async () => ({
@@ -81,6 +92,7 @@ describe("MarkdownEditor configuration ownership", function () {
   it("sorts its own copy of the replacements it starts with and leaves the list of the window in its order", async function () {
     const fromWindow = windowConfiguration();
     const editor = new MarkdownEditor(
+      view,
       "leaf",
       "window",
       "/tmp/configuration-ownership.md",
@@ -88,6 +100,7 @@ describe("MarkdownEditor configuration ownership", function () {
       fromWindow.configuration,
     );
     await editor.ready;
+    editor.show();
 
     assert.deepEqual(
       editor.instance.state.field(configField).autocorrect.replacements.map((item) => item.key),
@@ -95,17 +108,19 @@ describe("MarkdownEditor configuration ownership", function () {
     );
     assert.deepEqual(fromWindow.keys(), WINDOW_ORDER);
     assert.equal(fromWindow.listChanges(), 0);
-    editor.unmount();
+    editor.close();
   });
 
   it("sorts its own copy of the replacements of an update and leaves the list of the window in its order", async function () {
     const editor = new MarkdownEditor(
+      view,
       "leaf",
       "window",
       "/tmp/configuration-ownership.md",
       authority,
     );
     await editor.ready;
+    editor.show();
     assert.deepEqual(editor.instance.state.field(configField).autocorrect.replacements, []);
 
     const fromWindow = windowConfiguration();
@@ -117,17 +132,19 @@ describe("MarkdownEditor configuration ownership", function () {
     );
     assert.deepEqual(fromWindow.keys(), WINDOW_ORDER);
     assert.equal(fromWindow.listChanges(), 0);
-    editor.unmount();
+    editor.close();
   });
 
   it("keeps a mode that a command toggled in the editor when the window sends its configuration", async function () {
     const editor = new MarkdownEditor(
+      view,
       "leaf",
       "window",
       "/tmp/configuration-ownership.md",
       authority,
     );
     await editor.ready;
+    editor.show();
     assert.equal(editor.instance.state.field(configField).readabilityMode, false);
 
     toggleReadability(editor.instance);
@@ -135,6 +152,6 @@ describe("MarkdownEditor configuration ownership", function () {
 
     assert.equal(editor.instance.state.field(configField).readabilityMode, true);
     assert.equal(editor.readabilityMode, true);
-    editor.unmount();
+    editor.close();
   });
 });

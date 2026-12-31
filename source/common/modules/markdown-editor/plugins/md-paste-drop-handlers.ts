@@ -26,6 +26,7 @@ import {
 } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { configField } from "../util/configuration";
 import { normalizePathForInsertion, saveClipboardImage } from "../util/save-clipboard-image";
+import { documentOf } from "./editor-document";
 
 const ipcRenderer = window.ipc;
 
@@ -64,6 +65,7 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
     const textIntention = data.types.includes("text/plain");
     const basePath = pathDirname(view.state.field(configField).metadata.path);
 
+    const document = documentOf(view);
     const insertions: string[] = [];
     const allPromises: Array<Promise<void>> = [];
     if (textIntention && data.types.includes("text/html")) {
@@ -124,8 +126,8 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
       .then(() => {
         // After all promises have been resolved or rejected, the
         // insertions array will contain everything we have to paste.
-        const transaction = view.state.replaceSelection(insertions.join("\n"));
-        view.dispatch(transaction);
+        const transaction = document.state.replaceSelection(insertions.join("\n"));
+        document.dispatch(transaction);
       })
       .catch((err) => reportError(err));
 
@@ -156,6 +158,7 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
     event.preventDefault();
     event.stopPropagation();
 
+    const document = documentOf(view);
     const cwd = pathDirname(view.state.field(configField).metadata.path);
 
     // First: Do we have a fileList of files to drop here?
@@ -205,7 +208,7 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
 
       Promise.allSettled(allPromises)
         .then(() => {
-          view.dispatch({ changes: { from: pos, insert: insertions.join("\n") } });
+          document.dispatch({ changes: { from: pos, insert: insertions.join("\n") } });
         })
         .catch((err) => reportError(err));
 
@@ -228,7 +231,7 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
           .then((targets: Record<string, string>) => {
             const target = targets[data.path];
             const insert = target === undefined ? `[${name}](${pathToInsert})` : `[[${target}]]`;
-            view.dispatch({ changes: { from: pos, insert } });
+            document.dispatch({ changes: { from: pos, insert } });
           })
           .catch((err) => reportError(err));
       } else if (data.type === "code") {

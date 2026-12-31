@@ -954,9 +954,8 @@ const lastLeafId = computed(() => documentTreeStore.lastLeafId);
 
 /**
  * Moves the pane that the author used last one step through its session
- * history, with the place of the caret in the editor that the pane shows
- * (the visible editor of the pane: the editors of the other tabs are
- * hidden). Without such a pane there is no history to move in.
+ * history, with the place of the caret in the editor of the pane, if
+ * the active tab has text. Without such a pane there is no history to move in.
  *
  * @param   {'navigate-back'|'navigate-forward'}  command  The direction
  */
@@ -966,12 +965,11 @@ function navigateHistory(command: "navigate-back" | "navigate-forward"): void {
     return;
   }
 
-  const shownEditor = Array.from(
-    document.querySelectorAll<HTMLElement>(
-      `.main-editor-wrapper[data-leaf-id="${CSS.escape(leafId)}"] .cm-editor`,
-    ),
-  ).find((editor) => editor.offsetParent !== null);
-  const view = shownEditor === undefined ? null : EditorView.findFromDOM(shownEditor);
+  const editor = document.querySelector<HTMLElement>(
+    `.main-editor-wrapper[data-leaf-id="${CSS.escape(leafId)}"] .cm-editor`,
+  );
+  const view =
+    editor === null || editor.offsetParent === null ? null : EditorView.findFromDOM(editor);
   navigatePaneHistory(windowId, leafId, command, view);
 }
 // A wikilink to `[[file#heading]]` opens the file at that heading.
