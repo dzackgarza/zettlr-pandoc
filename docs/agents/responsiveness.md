@@ -125,6 +125,15 @@ each block costs little.
     (`changedBlockRanges`, `util/syntax-tree-reuse.ts`) and the folding of
     sections. Code that visits the children of the document for a key breaks
     this, also when it does nothing with them.
+  - A container of blocks (a fenced div, a list, a quote) keeps its blocks in
+    the same way, and the same rule holds in it. A key makes the containers
+    around it and the block that it changed again, so `changedBlockRanges`
+    goes into those containers and gives only their marks and the changed
+    block. A div has no upper size: until the author has written its closing
+    fence, or while a held Delete has taken it out, all that follows is in the
+    div. For the same reason the model of a div (`pandoc-div-model.ts`) reads
+    its first nodes and its last one, not all that it holds. *Proof.*
+    `test/incremental-block-reuse.spec.ts` (#270).
   - `incrementalNodeDecorations` decorates again only the blocks that the
     parser made again and the ranges that the source names
     ([Shared Markdown editor](shared-markdown-editor.md)).

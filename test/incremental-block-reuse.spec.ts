@@ -14,6 +14,7 @@
  */
 
 import { strict as assert } from "node:assert";
+import { changedBlockRanges } from "@dzack/pandoc-editor/util/syntax-tree-reuse";
 import { Tree, TreeFragment } from "@lezer/common";
 import { createPandocParser } from "@lezer/markdown";
 
@@ -43,14 +44,20 @@ class Writing {
     this.tree = this.parser.parse(text);
   }
 
-  /** One edit of the author. The tree after it has to be that of the whole text. */
-  edit(from: number, remove: number, insert: string): void {
-    const fragments = TreeFragment.applyChanges(TreeFragment.addTree(this.tree), [
-      { fromA: from, toA: from + remove, fromB: from, toB: from + insert.length },
-    ]);
+  /**
+   * One edit of the author. The tree after it has to be that of the whole text.
+   * Returns the texts of the blocks that are drawn again after the edit.
+   */
+  edit(from: number, remove: number, insert: string): string[] {
+    const change = { fromA: from, toA: from + remove, fromB: from, toB: from + insert.length };
+    const before = TreeFragment.addTree(this.tree);
+    const fragments = TreeFragment.applyChanges(before, [change]);
     this.text = this.text.slice(0, from) + insert + this.text.slice(from + remove);
     this.tree = this.parser.parse(this.text, fragments);
     assert.equal(nodes(this.tree), nodes(this.parser.parse(this.text)), JSON.stringify(insert));
+    return changedBlockRanges(this.tree, TreeFragment.applyChanges(before, [change], 1)).map(
+      (range) => this.text.slice(range.from, range.to),
+    );
   }
 
   /** The position of the text near the middle of the document. */
@@ -97,5 +104,17 @@ describe("The syntax tree of a long document", function () {
     writing.edit(writing.middle("Let $L$"), 0, "x");
     assert.ok(writing.tree.children[0] === before.children[0], "the first group");
     assert.ok(writing.tree.children.at(-1) === before.children.at(-1), "the last group");
+  });
+
+  it("draws again only the block with a typed letter in a div that has no end yet", function () {
+    // Until its closing fence is there, a div holds all that follows.
+    const writing = new Writing(`::: {.example}\n\n${document}`);
+    writing.edit(writing.middle(":::\n\n> A"), 3, "");
+    const drawnAgain = writing.edit(writing.middle("Let $L$"), 0, "x");
+    assert.ok(drawnAgain.some((text) => text.includes("xLet $L$")));
+    assert.ok(
+      drawnAgain.join("").length < SECTION.join("\n").length,
+      `drawn again: ${JSON.stringify(drawnAgain)}`,
+    );
   });
 });

@@ -152,15 +152,17 @@ or a tag. Proof: `e2e/follow-link-key.spec.ts`.
 
 **Decorations from syntax nodes** go through `incrementalNodeDecorations`
 (`packages/pandoc-editor/src/util/incremental-node-decorations.ts`). A
-transaction computes again only the top-level blocks that the parser made
-again and the ranges that the selection left or entered. `renderBlockWidgets`
+transaction computes again only the blocks that the parser made again and the
+ranges that the selection left or entered. `renderBlockWidgets`
 (`renderers/base-renderer.ts`) is built on it. The field has one rule for
 each cause of a change:
 
-- The tree changed. The Markdown parser keeps the node object of each
-  top-level block that it did not parse again, so a block with the same
-  node object has the same decorations. The field computes again the ranges
-  between those blocks. The anonymous nodes that balance a long list of
+- The tree changed. The Markdown parser keeps the node object of each block
+  that it did not parse again, also of one in a fenced div, a list or a quote,
+  so a block with the same node object has the same decorations. The field
+  computes again the ranges between those blocks. What a renderer draws for a
+  node may therefore depend on the kinds of the containers around it, which
+  the parser compares before it keeps a block, and not on their text. The anonymous nodes that balance a long list of
   blocks are made again for each parse, so they are no blocks. The list of
   blocks of a tree is made once and lives as long as the tree.
 - A transaction changed a range whose decorations depend on more than their

@@ -165,6 +165,39 @@ export function safeProperties(
   );
 }
 
+interface DivFences {
+  openMark: SyntaxNode;
+  attributes: SyntaxNode | undefined;
+  info: SyntaxNode | undefined;
+  /** Undefined when the author gave the div no closing fence. */
+  closeMark: SyntaxNode | undefined;
+}
+
+/**
+ * The fences of a div. They are its first nodes and its last one, so the
+ * blocks between them are not read: a div can hold most of a document.
+ */
+function divFences(node: SyntaxNode): DivFences | undefined {
+  const openMark = node.firstChild;
+  if (openMark?.name !== "PandocDivMark") {
+    return undefined;
+  }
+  let attributes: SyntaxNode | undefined;
+  let info: SyntaxNode | undefined;
+  for (let next = openMark.nextSibling; next !== null; next = next.nextSibling) {
+    if (next.name === "PandocAttribute") {
+      attributes ??= next;
+    } else if (next.name === "PandocDivInfo") {
+      info ??= next;
+    } else {
+      break;
+    }
+  }
+  const last = node.lastChild;
+  const isClosed = last?.name === "PandocDivMark" && last.from !== openMark.from;
+  return { openMark, attributes, info, closeMark: isClosed ? last : undefined };
+}
+
 /**
  * Whether the author gave the div no closing fence. Pandoc closes such a div
  * at the end of its container and warns; Flowmark shows that warning
@@ -172,23 +205,25 @@ export function safeProperties(
  * visible, which shows the author where the fence is absent.
  */
 export function divIsUnclosed(node: SyntaxNode): boolean {
-  return node.getChildren("PandocDivMark").length === 1;
+  const fences = divFences(node);
+  return fences !== undefined && fences.closeMark === undefined;
 }
 
 export function divModelFromNode(
   doc: DivSourceDocument,
   node: SyntaxNode,
 ): PandocDivModel | undefined {
-  const marks = node.getChildren("PandocDivMark");
-  const attrs = node.getChild("PandocAttribute");
-  const info = node.getChild("PandocDivInfo");
-
-  if ((!attrs && !info) || marks.length !== 2) {
+  const fences = divFences(node);
+  if (fences?.closeMark === undefined) {
+    return undefined;
+  }
+  const { openMark, attributes: attrs, info } = fences;
+  if (attrs === undefined && info === undefined) {
     return undefined;
   }
 
   const openingLine = doc.lineAt(node.from);
-  const openingSyntaxTo = Math.max(marks[0].to, attrs?.to ?? marks[0].to, info?.to ?? marks[0].to);
+  const openingSyntaxTo = Math.max(openMark.to, attrs?.to ?? openMark.to, info?.to ?? openMark.to);
   // Pandoc permits fenced-div attributes to span physical lines. The opening
   // shell ends on the line containing the final parsed attribute token, not
   // necessarily on the colon fence's first line.

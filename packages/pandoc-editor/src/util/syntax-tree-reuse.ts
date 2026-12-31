@@ -11,10 +11,16 @@
  *                  An incremental parse puts the parts of the old tree that
  *                  did not change into the new tree as they are, whole groups
  *                  of blocks at a time. The groups are the anonymous nodes
- *                  that keep a long run of blocks balanced. The comparison
- *                  stops at each group that both trees hold, as the nested
- *                  parses of Lezer do, so that its cost follows the size of
- *                  the change and not the number of blocks of the document.
+ *                  that keep a long run of blocks balanced. The parser does
+ *                  this at each level: a fenced div, a list or a quote around
+ *                  a change is a new node, and the blocks in it that did not
+ *                  change are the old ones. The comparison goes into such a
+ *                  container and stops at each node that both trees hold, so
+ *                  that its cost follows the size of the change. Neither the
+ *                  number of blocks of the document nor the size of the
+ *                  containers around the change is in it. Until the author
+ *                  has written the closing fence of a div, all that follows
+ *                  is in the div.
  *
  * END HEADER
  */
@@ -26,7 +32,16 @@ export interface BlockRange {
   to: number;
 }
 
-/** Whether a tree holds this very node at a position, as a block or a group. */
+/** Whether a node has blocks for children: a group, or a container of blocks. */
+function holdsBlocks(node: Tree | TreeBuffer): node is Tree {
+  return node instanceof Tree && (node.type.isAnonymous || node.type.is("BlockContext"));
+}
+
+/**
+ * Whether a tree holds this very node at a position, at any level. The parser
+ * takes a block over only into containers of the same kinds
+ * (`NodeProp.contextHash`), so such a block is at the same level in both trees.
+ */
 function holdsNode(tree: Tree, node: Tree | TreeBuffer, pos: number): boolean {
   let group = tree;
   let offset = 0;
@@ -42,7 +57,7 @@ function holdsNode(tree: Tree, node: Tree | TreeBuffer, pos: number): boolean {
         return true;
       }
       if (from + child.length > pos) {
-        if (!(child instanceof Tree) || !child.type.isAnonymous) {
+        if (!holdsBlocks(child)) {
           return false;
         }
         next = child;
@@ -58,9 +73,9 @@ function holdsNode(tree: Tree, node: Tree | TreeBuffer, pos: number): boolean {
 }
 
 /**
- * The ranges of a tree whose top-level blocks differ from those of earlier
- * trees: each range lies between two blocks that did not change, and holds a
- * new block or a place where the text changed.
+ * The ranges of a tree whose blocks differ from those of earlier trees: each
+ * range lies between two blocks that did not change, and holds a new block, the
+ * marks of a new container or a place where the text changed.
  *
  * @param   {Tree}            tree       The new tree
  * @param   {TreeFragment[]}  fragments  The unchanged parts of earlier trees,
@@ -101,10 +116,11 @@ export function changedBlockRanges(tree: Tree, fragments: readonly TreeFragment[
         end = to;
         last = fragment;
         blockIsNew = false;
-      } else if (child instanceof Tree && child.type.isAnonymous) {
-        visit(child, from);
       } else {
-        blockIsNew = true;
+        blockIsNew ||= !(child instanceof Tree && child.type.isAnonymous);
+        if (holdsBlocks(child)) {
+          visit(child, from);
+        }
       }
     }
   };

@@ -373,6 +373,38 @@ describe("The production renderers", function () {
         }),
       ],
       [
+        "a quotation in the div without an end changed",
+        (state) => ({ changes: { from: at("**strong**", state), insert: "$y$ and " } }),
+      ],
+      [
+        "a list item in the div without an end taken out of the list",
+        (state) => ({
+          changes: { from: at("- [x] a done", state), to: at("[x] a done", state), insert: "\n" },
+        }),
+      ],
+      [
+        "the list item written again",
+        (state) => ({
+          changes: {
+            from: at("\n[x] a done", state),
+            to: at("[x] a done", state),
+            insert: "- ",
+          },
+        }),
+      ],
+      [
+        "the class of the div without an end changed",
+        (state) => ({
+          changes: { from: at(".theorem", state), to: at(" #thm:main", state), insert: ".lemma" },
+        }),
+      ],
+      [
+        "the class written again",
+        (state) => ({
+          changes: { from: at(".lemma", state), to: at(" #thm:main", state), insert: ".theorem" },
+        }),
+      ],
+      [
         "the closing fence written again",
         (state) => ({ changes: { from: at("$$\n\n\n| Lattice", state) + 3, insert: ":::" } }),
       ],
