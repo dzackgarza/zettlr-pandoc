@@ -923,6 +923,13 @@ describe("assembled app: the operations of the Agent API", function () {
       `.main-editor-wrapper .cm-collaborationControl-annotation-thread [data-annotation-detail][data-annotation-id="${annotationId}"]`,
     );
     await thread.waitFor({ state: "visible", timeout: 30_000 });
+    // The window renders the Markdown of a message after it shows the thread.
+    await thread
+      .locator(".annotation-message-text", { hasText: AGENT_REPLY })
+      .waitFor({ state: "visible", timeout: 30_000 });
+    await thread
+      .locator(".annotation-message-text", { hasText: INSTRUCTION })
+      .waitFor({ state: "visible", timeout: 30_000 });
     assert.deepEqual(await thread.locator(".annotation-message-text").allInnerTexts(), [
       INSTRUCTION,
       AGENT_REPLY,

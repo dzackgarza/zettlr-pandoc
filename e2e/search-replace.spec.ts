@@ -530,9 +530,10 @@ describe("the Search view", function () {
     await searchAgainUntil(
       activePage,
       IN_BOTH_FILES,
-      async () => /2 results in 2 files/.test(await activePage.locator(MESSAGE).innerText()),
-      "the search to find the files of the folder again",
+      async () =>
+        /2 results in 2 files/.test(await activePage.locator(MESSAGE).innerText()) &&
+        (await activePage.locator(NOT_SEARCHED).count()) === 0,
+      "the search to find the files of the folder again, with no folder left out",
     );
-    assert.equal(await activePage.locator(NOT_SEARCHED).count(), 0, "each file was searched");
   });
 });
