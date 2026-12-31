@@ -12,7 +12,7 @@
  * END HEADER
  */
 
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { yaml } from "@codemirror/lang-yaml";
 import { EditorState, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
@@ -30,6 +30,7 @@ import {
 import type { SyntaxNode } from "@lezer/common";
 import YAML from "yaml";
 import { configField } from "../util/configuration";
+import { undoHistory } from "../util/undo-history";
 
 // Interaction model adapted from two existing editor implementations rather
 // than inventing another front-matter editor:
@@ -206,7 +207,7 @@ class YamlFrontmatterWidget extends WidgetType {
   private nestedEditorExtensions(card: HTMLElement): Extension {
     return [
       yaml(),
-      history(),
+      undoHistory(),
       codeSyntaxHighlighter(),
       keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
       EditorView.lineWrapping,

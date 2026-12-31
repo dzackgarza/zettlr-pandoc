@@ -17,7 +17,6 @@
  */
 
 import { closeBrackets } from "@codemirror/autocomplete";
-import { history } from "@codemirror/commands";
 import { json } from "@codemirror/lang-json";
 import { yaml } from "@codemirror/lang-yaml";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
@@ -73,6 +72,7 @@ import referenceKeyEditPrompt, {
   type ReferenceKeyEditPromptIntent,
 } from "./plugins/reference-key-edit-prompt";
 import { documentAuthority } from "./plugins/remote-doc";
+import { revealUndoneChange } from "./plugins/reveal-undone-change";
 import { textStatistics } from "./plugins/statistics-fields";
 import { tagClasses } from "./plugins/tag-classes";
 import { textAnnotationsExtension } from "./plugins/text-annotations";
@@ -90,6 +90,7 @@ import { citationTooltips } from "./tooltips/citations";
 import { closeHoverOutsideEditor } from "./tooltips/close-hover-outside-editor";
 import { referenceTooltips } from "./tooltips/references";
 import { configField, type EditorConfiguration, editorSettingsOf } from "./util/configuration";
+import { undoHistory } from "./util/undo-history";
 import { zettlrHost } from "./zettlr-host";
 
 /**
@@ -179,7 +180,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     codeFolding(),
     Prec.low(foldGutter()), // The fold gutter should appear next to the text content
     // HISTORY
-    history(),
+    undoHistory(),
     // SELECTIONS
     // Overrides the default browser selection drawing, allows styling
     drawSelection({ drawRangeCursor: false, cursorBlinkRate: 1200 }),
@@ -213,6 +214,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     // that this counts.
     documentAuthority(options.startVersion),
     highlightRanges,
+    revealUndoneChange,
   ];
 }
 

@@ -24,7 +24,6 @@
 // import { trans } from '@common/i18n-renderer'
 
 import { autocompletion, closeBrackets } from "@codemirror/autocomplete";
-import { history } from "@codemirror/commands";
 import { css } from "@codemirror/lang-css";
 import { json } from "@codemirror/lang-json";
 import { yaml } from "@codemirror/lang-yaml";
@@ -47,6 +46,7 @@ import {
 import { externalLinterExtension } from "@common/modules/markdown-editor/diagnostics/external-linter-adapter";
 import { documentSearch } from "@common/modules/markdown-editor/search-panel";
 import { showStatusbarEffect, statusbar } from "@common/modules/markdown-editor/statusbar";
+import { undoHistory } from "@common/modules/markdown-editor/util/undo-history";
 import { plainLinkHighlighter } from "@common/modules/markdown-utils/plain-link-highlighter";
 import { darkMode, darkModeEffect } from "@dzack/pandoc-editor/theme/dark-mode";
 import { defaultDark, defaultLight } from "@dzack/pandoc-editor/theme/editor";
@@ -106,7 +106,7 @@ function getExtensions(mode: SupportedLanguage): Extension[] {
     documentSearch(),
     codeFolding(),
     foldGutter(),
-    history(),
+    undoHistory(),
     highlightWhitespace(editor.showWhitespace),
     drawSelection({ drawRangeCursor: false, cursorBlinkRate: 1000 }),
     dropCursor(),
