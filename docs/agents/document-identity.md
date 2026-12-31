@@ -194,8 +194,8 @@
 - **A restored session goes out after the buffer has its text.**
   `reattachCollaboration` broadcasts nothing. `_reattachCollaborationSidecar`
   applies the working text of the stored state and then broadcasts the state. The
-  window keeps the session that it gets for a document, and an editor shows a
-  review only while its text is the working text of that session.
+  session names the version of the document that its positions are in, and an
+  editor draws its records once it has that version.
 - **A late removal closes no other document.** A rename over a file moves
   that file to the trash and then renames; when more than 100 ms pass
   between the two, the watcher reports `unlink` for the replaced path

@@ -91,6 +91,20 @@ of an isolated instance are in the first comment of #132.
   its list of paths has a new member or lost one (#126). Proof:
   `test/annotations-sidebar.spec.ts`,
   `test/annotations-panel-animation.spec.ts`.
+- **A text edit sends no collaboration message.** The windows have each
+  edit through the update protocol. The main process sends a session when a
+  record changes, or when an edit ends a record. The session has no text: it
+  names the document version (`documentVersion`) that its positions are in,
+  with the line of each record for a window without the document. An editor
+  moves the records through the changes since that version
+  (`changesSinceVersion` in `plugins/document-version.ts`); a session of a
+  version that the editor has not got yet waits for it. A list of a window
+  reads the places of the records from the editor that shows the document
+  (`plugins/shown-documents.ts`). A command on a record names the version
+  that the window has, or carries the unconfirmed edits of its editor. No
+  code compares or hashes the text of the document for this (#243). Proof:
+  `test/editor-review-ready.spec.ts`,
+  `test/document-annotation-ipc.spec.ts`.
 - **A review with many chunks costs work for the chunks that change.**
   The review field (`plugins/review-chunks.ts`) keeps each chunk in a
   range set by its extent with its decorations. A typed character maps the
@@ -102,8 +116,7 @@ of an isolated instance are in the first comment of #132.
   `incrementalNodeDecorations` (`changedReach`) compute only that again. A
   new consumer of the review state reads the delta; it does not walk
   `getReviewChunks` for each transaction. The provider still maps each
-  suggestion for each pushed update, and a broadcast still compares the
-  text of the document with the working text. Proof:
+  suggestion for each pushed update. Proof:
   `test/editor-review-chunk-cost.spec.ts`.
 - **The editor takes one new width for one slide of a side pane.** A side
   pane of the main window slides for 180 ms. `paneSlide`
