@@ -13,7 +13,7 @@
  * END HEADER
  */
 
-import { type Diagnostic, forceLinting, forEachDiagnostic, setDiagnostics } from "@codemirror/lint";
+import { type Diagnostic, forEachDiagnostic, setDiagnostics } from "@codemirror/lint";
 import { type EditorView } from "@codemirror/view";
 import { editMenuItems, editorCommandMenuItems } from "@common/commands/editing-menu-items";
 import { trans } from "@common/i18n-renderer";
@@ -25,6 +25,7 @@ import { reportError } from "@common/util/error-reporting";
 import { showRefusal } from "@common/util/show-refusal";
 import { type SyntaxNode } from "@lezer/common";
 import { isProseCompletionPosition } from "../autocomplete/prose-dictionary";
+import { currentDiagnostics, lintNow } from "../diagnostics/external-linter-adapter";
 import {
   extractLTSpellcheckSuggestionsFrom,
   isLanguageToolMisspelling,
@@ -231,19 +232,16 @@ export async function defaultMenu(
           .then(() => {
             // After we've added the word to the dictionary, we have to invalidate
             // the external spelling diagnostics that mark this word as wrong.
-            const filteredDiagnostics: Diagnostic[] = [];
-            forEachDiagnostic(document.state, (d, from, to) => {
-              if (d.source !== "spellcheck" && !isLanguageToolMisspelling(d)) {
-                filteredDiagnostics.push(d);
-              } else if (document.state.sliceDoc(from, to) !== misspelledWord) {
-                filteredDiagnostics.push(d);
-              }
-            });
+            const filteredDiagnostics = currentDiagnostics(document.state).filter(
+              (d) =>
+                (d.source !== "spellcheck" && !isLanguageToolMisspelling(d)) ||
+                document.state.sliceDoc(d.from, d.to) !== misspelledWord,
+            );
             document.dispatch(setDiagnostics(document.state, filteredDiagnostics));
             // A document that the view does not show any more is linted when
             // the view shows it again.
             if (documentOf(view) === document) {
-              forceLinting(view);
+              lintNow(view);
             }
           })
           .catch((e) => reportError(e));

@@ -23,13 +23,14 @@
  */
 
 import assert from "node:assert/strict";
-import { forceLinting, setDiagnosticsEffect } from "@codemirror/lint";
+import { setDiagnosticsEffect } from "@codemirror/lint";
 import { EditorState, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { ExternalDiagnostic, ExternalLinter } from "@common/diagnostics/external-linter";
 import {
   externalLinterExtension,
   keepsDiagnosticsOf,
+  lintNow,
   lintTooltipHideOn,
 } from "source/common/modules/markdown-editor/diagnostics/external-linter-adapter";
 
@@ -116,8 +117,8 @@ describe("The tooltip of a lint mark and a late linter", function () {
   });
 
   it("keeps the tooltip of a diagnostic when the late linter of the same run answers", async function () {
-    forceLinting(view);
-    // The late linter did not answer: CodeMirror sets what it has.
+    lintNow(view);
+    // The late linter did not answer yet.
     await publishes(1);
     late.answer([
       { from: 11, to: 15, severity: "warning", message: "A late finding", source: "late" },
@@ -134,7 +135,7 @@ describe("The tooltip of a lint mark and a late linter", function () {
   });
 
   it("lets the tooltip go away when the late linter gives a diagnostic for its range", async function () {
-    forceLinting(view);
+    lintNow(view);
     await publishes(1);
     late.answer([{ from: 0, to: 1, severity: "warning", message: "Also here", source: "late" }]);
     await publishes(2);
@@ -147,13 +148,13 @@ describe("The tooltip of a lint mark and a late linter", function () {
   });
 
   it("lets the tooltip go away when a new run sets its diagnostics", async function () {
-    forceLinting(view);
+    lintNow(view);
     await publishes(1);
     late.answer([]);
     await publishes(2);
     // A change of the document starts a new run; its diagnostics are new objects.
     view.dispatch({ changes: { from: view.state.doc.length, insert: "More.\n" } });
-    forceLinting(view);
+    lintNow(view);
     await publishes(3);
 
     assert.equal(keepsDiagnosticsOf(published[2], 0, 1), false, "the diagnostic is a new object");
@@ -161,7 +162,7 @@ describe("The tooltip of a lint mark and a late linter", function () {
   });
 
   it("obeys a linter that asks for the tooltip to go away", async function () {
-    forceLinting(view);
+    lintNow(view);
     await publishes(1);
     late.answer([]);
     await publishes(2);

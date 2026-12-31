@@ -5,10 +5,16 @@
  * those diagnostics and their generic actions onto CodeMirror's presentation
  * surface. No lint rule semantics belong here.
  *
- * A provider that rejects gave no result. CodeMirror writes the rejection
- * of a lint source to the console and keeps the diagnostics of the run
- * before, so the adapter turns a rejection into one error diagnostic that
- * carries the cause.
+ * Each provider has its own runs, its own delay and its own diagnostics in the
+ * editor, as each `DiagnosticCollection` of Visual Studio Code has. An answer
+ * of one provider replaces the diagnostics of that provider only. CodeMirror's
+ * own runner (`linter` with a source) has one run and one delay for all
+ * sources, and an answer of a run replaces the diagnostics of each source, also
+ * of one that did not answer yet. So this adapter uses the diagnostics,
+ * the marks and the tooltips of CodeMirror, and not its runner.
+ *
+ * A provider that rejects gave no result. The adapter turns the rejection into
+ * one error diagnostic that carries the cause.
  */
 
 import {
@@ -16,10 +22,17 @@ import {
   type Diagnostic,
   forEachDiagnostic,
   linter,
+  setDiagnostics,
   setDiagnosticsEffect,
 } from "@codemirror/lint";
-import { type EditorState, type Extension, StateEffect, type Transaction } from "@codemirror/state";
-import type { EditorView, ViewUpdate } from "@codemirror/view";
+import {
+  type EditorState,
+  type Extension,
+  Facet,
+  StateEffect,
+  type Transaction,
+} from "@codemirror/state";
+import { type EditorView, type PluginValue, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import type {
   ExternalDiagnostic,
   ExternalDiagnosticAction,
@@ -117,12 +130,9 @@ function diagnosticsOver(state: EditorState, from: number, to: number): Set<Diag
  * lint tooltip as they are: the tooltip between `from` and `to` shows the
  * same diagnostic objects before and after it.
  *
- * CodeMirror runs each linter of the editor in one run and sets the
- * diagnostics when the last one answers. It does not wait for a late one:
- * 200 ms after an answer it sets the diagnostics that it has, and sets them
- * again when the next linter answers (`batchResults` of @codemirror/lint).
- * The diagnostics of a linter that answered are the same objects in each of
- * these sets. A diagnostic of a new run is a new object.
+ * An answer of one linter sets the diagnostics of all linters again. The
+ * diagnostics of the others stay the same objects (`currentDiagnostics`). A
+ * diagnostic of a new run is a new object.
  */
 export function keepsDiagnosticsOf(transaction: Transaction, from: number, to: number): boolean {
   if (transaction.docChanged) {
@@ -171,43 +181,166 @@ export function lintTooltipHideOn(ofLinter: HideLintTooltip | undefined): HideLi
   };
 }
 
+/** A diagnostic in the editor, with the linter that found it. */
+interface OwnedDiagnostic extends Diagnostic {
+  linter?: string;
+}
+
+/**
+ * The diagnostics of a state, each at the place where the edits since its run
+ * moved it. A diagnostic that did not move is the same object.
+ */
+export function currentDiagnostics(state: EditorState): Diagnostic[] {
+  const found: Diagnostic[] = [];
+  forEachDiagnostic(state, (diagnostic, from, to) => {
+    found.push(
+      diagnostic.from === from && diagnostic.to === to ? diagnostic : { ...diagnostic, from, to },
+    );
+  });
+  return found;
+}
+
+/** The pause after an edit before a linter runs, if the linter names none. */
+const DEFAULT_DELAY = 750;
+
+interface InstalledLinter {
+  id: string;
+  runs: ViewPlugin<LinterRuns>;
+}
+
+/** The linters of an editor. */
+const installedLinters = Facet.define<InstalledLinter>();
+
+/**
+ * Runs one linter: when the editor shows the document, and after a pause in the
+ * edits. Only the answer of the last run for the shown text counts.
+ */
+class LinterRuns implements PluginValue {
+  private timer: number | undefined;
+  private lastRun = 0;
+
+  constructor(
+    private readonly view: EditorView,
+    private readonly id: string,
+    private readonly delay: number,
+    private readonly lint: (view: EditorView) => Promise<Diagnostic[]>,
+    private readonly needsRefresh: (update: ViewUpdate) => boolean,
+  ) {
+    this.schedule();
+  }
+
+  update(update: ViewUpdate): void {
+    if (update.docChanged || this.needsRefresh(update)) {
+      this.schedule();
+    }
+  }
+
+  destroy(): void {
+    window.clearTimeout(this.timer);
+    this.lastRun = -1;
+  }
+
+  /** Runs the linter now if a run waits. */
+  runPending(): void {
+    if (this.timer !== undefined) {
+      this.run();
+    }
+  }
+
+  private schedule(): void {
+    window.clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => {
+      this.run();
+    }, this.delay);
+  }
+
+  private run(): void {
+    window.clearTimeout(this.timer);
+    this.timer = undefined;
+    const run = ++this.lastRun;
+    const { doc } = this.view.state;
+    this.lint(this.view)
+      .then((diagnostics) => {
+        if (run === this.lastRun && this.view.state.doc === doc) {
+          this.publish(diagnostics);
+        }
+      })
+      .catch((err: unknown) => {
+        reportError(`The diagnostics of ${this.id} cannot be shown`, err);
+      });
+  }
+
+  /** Replaces the diagnostics of this linter and keeps those of the others. */
+  private publish(diagnostics: Diagnostic[]): void {
+    const { state } = this.view;
+    const others = new Set(state.facet(installedLinters).map((linter) => linter.id));
+    others.delete(this.id);
+    const kept = currentDiagnostics(state).filter(({ linter }: OwnedDiagnostic) => {
+      return linter !== undefined && others.has(linter);
+    });
+    const own = diagnostics.map(
+      (diagnostic): OwnedDiagnostic => ({
+        ...diagnostic,
+        linter: this.id,
+      }),
+    );
+    this.view.dispatch(setDiagnostics(state, [...kept, ...own]));
+  }
+}
+
+/** Runs each linter of a view now that waits for a pause in the edits. */
+export function lintNow(view: EditorView): void {
+  for (const { runs } of view.state.facet(installedLinters)) {
+    view.plugin(runs)?.runPending();
+  }
+}
+
 export function externalLinterExtension<Context, Metadata = undefined>(
   adapter: ExternalLinterAdapter<Context, Metadata>,
 ): Extension {
-  const needsRefresh = adapter.config?.needsRefresh;
-  return linter(
-    async (view) => {
-      const document = documentOf(view);
-      adapter.onStart?.(document);
-      const { doc } = view.state;
-      const run = async (): Promise<ExternalLintResult<Metadata>> =>
-        await adapter.provider.run({
-          // A linter in a process that has the document does not read this.
-          get text() {
-            return doc.toString();
-          },
-          context: adapter.context(view),
-        });
-      return await run().then(
-        (result) => {
-          adapter.onResult?.(document, result);
-          return result.diagnostics.map((diagnostic) =>
-            externalDiagnosticToCodeMirror(diagnostic, adapter),
-          );
+  const { delay = DEFAULT_DELAY, needsRefresh, ...presentation } = adapter.config ?? {};
+  const lint = async (view: EditorView): Promise<Diagnostic[]> => {
+    const document = documentOf(view);
+    adapter.onStart?.(document);
+    const { doc } = view.state;
+    const run = async (): Promise<ExternalLintResult<Metadata>> =>
+      await adapter.provider.run({
+        // A linter in a process that has the document does not read this.
+        get text() {
+          return doc.toString();
         },
-        (failure: Error) => {
-          reportError(`The check ${adapter.provider.id} did not run`, failure);
-          adapter.onFailure?.(document, failure.message);
-          return [checkDidNotRun(view, adapter.provider.id, failure.message)];
-        },
-      );
-    },
-    {
-      ...adapter.config,
-      needsRefresh: (update) => asksForLint(update) || needsRefresh?.(update) === true,
-      hideOn: lintTooltipHideOn(adapter.config?.hideOn),
-    },
+        context: adapter.context(view),
+      });
+    return await run().then(
+      (result) => {
+        adapter.onResult?.(document, result);
+        return result.diagnostics.map((diagnostic) =>
+          externalDiagnosticToCodeMirror(diagnostic, adapter),
+        );
+      },
+      (failure: Error) => {
+        reportError(`The check ${adapter.provider.id} did not run`, failure);
+        adapter.onFailure?.(document, failure.message);
+        return [checkDidNotRun(view, adapter.provider.id, failure.message)];
+      },
+    );
+  };
+  const { id } = adapter.provider;
+  const runs = ViewPlugin.define(
+    (view) =>
+      new LinterRuns(
+        view,
+        id,
+        delay,
+        lint,
+        (update) => asksForLint(update) || needsRefresh?.(update) === true,
+      ),
   );
+  return [
+    installedLinters.of({ id, runs }),
+    runs,
+    linter(null, { ...presentation, hideOn: lintTooltipHideOn(presentation.hideOn) }),
+  ];
 }
 
 /** The diagnostic of a run that gave no result, at the start of the document. */

@@ -22,7 +22,7 @@
 import "@dzack/pandoc-editor/editor.css";
 
 import { closeCompletion } from "@codemirror/autocomplete";
-import { forceLinting, setDiagnosticsEffect } from "@codemirror/lint";
+import { setDiagnosticsEffect } from "@codemirror/lint";
 import { closeSearchPanel, openSearchPanel, searchPanelOpen } from "@codemirror/search";
 import {
   type ChangeDesc,
@@ -77,7 +77,7 @@ import {
 } from "./commands/format-document";
 import { applyPandocDivOrSpan } from "./commands/markdown";
 import { moveSection } from "./commands/move-section";
-import { externalLintAgain } from "./diagnostics/external-linter-adapter";
+import { externalLintAgain, lintNow } from "./diagnostics/external-linter-adapter";
 import { languageToolState, updateLTState } from "./diagnostics/language-tool-state";
 // Main configuration
 import {
@@ -1516,7 +1516,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   setLanguageToolLanguage(language: string): void {
     this.dispatch({ effects: updateLTState.of({ overrideLanguage: language }) });
     if (this.shown) {
-      forceLinting(this.instance);
+      lintNow(this.instance);
     }
   }
 

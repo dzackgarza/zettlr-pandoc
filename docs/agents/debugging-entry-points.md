@@ -85,20 +85,19 @@
     editor and gives the document no mark.
   - *Proof:* `test/language-tool.spec.ts`, with the installed LanguageTool
     and with a server that has the same API and fixed findings.
-- **Lint tooltip and a late linter:** the linters of the editor (Flowmark,
-  spellcheck, LanguageTool) answer one run at different times. CodeMirror
-  does not wait for a late one: 200 ms after an answer it sets the
-  diagnostics that it has, and sets them again when the next linter answers
-  (`batchResults` of `@codemirror/lint`), and it hides the tooltip of a lint
-  mark on each transaction that sets diagnostics. A pointer that rests gets
-  no tooltip again. `lintTooltipHideOn` of `external-linter-adapter.ts` is
-  the `hideOn` of each linter: the tooltip stays when the diagnostics of its
-  range are the same objects before and after the transaction, and goes away
-  as CodeMirror decides for each other transaction (a new run gives new
-  objects). Do not wait for all linters before the first marks, and do not
-  copy diagnostics between the sets of one run: the actions of a tooltip
-  find their diagnostic by its object. Proof:
-  `test/editor-lint-tooltip.spec.ts`, `e2e/lint-tooltip-late-linter.spec.ts`
+- **Lint tooltip and a late linter:** each linter of the editor (Flowmark,
+  spellcheck, LanguageTool) has its own runs (`LinterRuns` of
+  `external-linter-adapter.ts`), and its answer replaces its own diagnostics
+  only. The answer is still a transaction that sets the diagnostics of the
+  editor, and CodeMirror hides the tooltip of a lint mark on each of these. A
+  pointer that rests gets no tooltip again. `lintTooltipHideOn` is the `hideOn`
+  of each linter: the tooltip stays when the diagnostics of its range are the
+  same objects before and after the transaction, and goes away as CodeMirror
+  decides for each other transaction. So `currentDiagnostics` copies only a
+  diagnostic that an edit moved: the actions of a tooltip find their
+  diagnostic by its object. Do not wait for all linters before the first
+  marks. Proof: `test/editor-lint-tooltip.spec.ts`,
+  `test/external-linter-adapter.spec.ts`, `e2e/lint-tooltip-late-linter.spec.ts`
   (a LanguageTool server of the spec that keeps its answer).
 - **Document lint:** every Flowmark lint, from an editor, the Problems view,
   Fix All or the agent API, goes through `DocumentLint` of the workspace

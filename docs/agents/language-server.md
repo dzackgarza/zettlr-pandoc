@@ -116,8 +116,13 @@
   `flowmark` and `language-tool`. The client has no dynamic registration, so both sides read the
   sources from that file. In the editor each source is one linter
   (`common/diagnostics/providers/language-server.ts` and `language-tool.ts`):
-  CodeMirror runs it when the document shows and after each pause. The edits
-  that repair a finding are in its `data`.
+  it runs when the document shows and after each pause in the edits, with a
+  pause of its own. An answer replaces the findings of its source only, as a
+  `DiagnosticCollection` of Visual Studio Code does; the findings of the other
+  sources stay and move with the text (`diagnostics/external-linter-adapter.ts`).
+  CodeMirror's own runner replaces the findings of all sources with each
+  answer, so the editor uses only its marks and tooltips. The edits that repair
+  a finding are in its `data`.
   - *Spelling.* The server finds the words in the text of the document
     (`source/workspace-service/language-server/spelling.ts`) and looks them up
     in the dictionaries of its own process (`Dictionaries.check`, which keeps
