@@ -98,122 +98,98 @@
       >
         No problems
       </p>
-      <div v-if="grouping === 'document'">
-        <details
-          v-for="document in visibleDocuments"
-          :key="document.path"
-          :open="visibleDocuments.length <= 30"
-          class="problems-group"
-        >
-          <summary>{{ document.name }} <span>{{ document.counts.error }} errors · {{ document.counts.warning }} warnings · {{ document.counts.info }} info</span><span v-if="document.state === 'stale'"> · Stale</span></summary>
-          <div
-            v-for="finding in filtered(document.diagnostics)"
-            :key="`${finding.rule}:${finding.from}:${finding.to}:${finding.message}`"
-            class="problems-finding"
-            :data-severity="finding.severity"
-          >
-            <button
-              type="button"
-              class="problems-jump"
-              @click="emit('navigate', { path: document.path, from: finding.from, to: finding.to })"
-            >
-              <strong>{{ finding.severity }}</strong> {{ finding.message }}
-              <small>{{ finding.rule }} · {{ finding.line }}:{{ finding.column }}</small>
-            </button>
-            <button
-              v-if="finding.fix !== null && document.state === 'current'"
-              type="button"
-              class="problems-fix"
-              :title="finding.fix.title"
-              @click="applyFix(document, finding)"
-            >
-              Fix
-            </button>
-          </div>
-        </details>
-      </div>
-      <div v-else>
-        <details
-          v-for="group in ruleGroups"
-          :key="group.rule"
-          open
-          class="problems-group"
-        >
-          <summary>{{ group.rule }} <span>{{ group.findings.length }}</span></summary>
-          <div
-            v-for="entry in group.findings"
-            :key="`${entry.document.path}:${entry.finding.from}:${entry.finding.message}`"
-            class="problems-finding"
-            :data-severity="entry.finding.severity"
-          >
-            <button
-              type="button"
-              class="problems-jump"
-              @click="emit('navigate', { path: entry.document.path, from: entry.finding.from, to: entry.finding.to })"
-            >
-              <strong>{{ entry.finding.severity }}</strong> {{ entry.finding.message }}
-              <small>{{ entry.document.name }} · {{ entry.finding.line }}:{{ entry.finding.column }}<span v-if="entry.document.state === 'stale'"> · Stale</span></small>
-            </button>
-            <button
-              v-if="entry.finding.fix !== null && entry.document.state === 'current'"
-              type="button"
-              class="problems-fix"
-              :title="entry.finding.fix.title"
-              @click="applyFix(entry.document, entry.finding)"
-            >
-              Fix
-            </button>
-          </div>
-        </details>
-      </div>
-      <details
-        v-if="failed.length"
-        open
-        class="problems-group"
-        data-problems-failed
+      <div
+        ref="scroller"
+        class="problems-list"
       >
-        <summary>{{ failed.length }} not linted</summary>
-        <div class="problems-not-run">
-          <button
-            type="button"
-            data-problems-retry
-            @click="retry"
-          >
-            Try again
-          </button>
-        </div>
         <div
-          v-for="document in failed"
-          :key="document.path"
-          class="problems-finding"
+          class="problems-rows"
+          :style="{ height: `${virtualizer.getTotalSize()}px` }"
         >
-          <button
-            type="button"
-            class="problems-jump problems-unlinted"
-            :title="document.path"
-            @click="emit('navigate', { path: document.path, from: 0, to: 0 })"
+          <div
+            v-for="{ row, index, start } in visibleRows"
+            :key="row.key"
+            :ref="measure"
+            class="problems-row"
+            :data-index="index"
+            :style="{ transform: `translateY(${start}px)` }"
           >
-            {{ document.name }}
-            <small>{{ document.cause }}</small>
-          </button>
+            <button
+              v-if="row.kind === 'group'"
+              type="button"
+              class="problems-group"
+              :aria-expanded="row.open"
+              :data-problems-failed="row.group === 'failed' ? '' : undefined"
+              :data-problems-pending="row.group === 'pending' ? '' : undefined"
+              @click="toggle(row.key)"
+            >
+              <cds-icon
+                shape="angle"
+                :direction="row.open ? 'down' : 'right'"
+              />
+              {{ row.title }} <span>{{ row.detail }}</span>
+            </button>
+            <div
+              v-else-if="row.kind === 'finding'"
+              class="problems-finding"
+              :data-severity="row.finding.severity"
+              :data-group="row.group"
+            >
+              <button
+                type="button"
+                class="problems-jump"
+                @click="emit('navigate', { path: row.document.path, from: row.finding.from, to: row.finding.to })"
+              >
+                <strong>{{ row.finding.severity }}</strong> {{ row.finding.message }}
+                <small v-if="grouping === 'document'">{{ row.finding.rule }} · {{ row.finding.line }}:{{ row.finding.column }}</small>
+                <small v-else>{{ row.document.name }} · {{ row.finding.line }}:{{ row.finding.column }}<span v-if="row.document.state === 'stale'"> · Stale</span></small>
+              </button>
+              <button
+                v-if="row.finding.fix !== null && row.document.state === 'current'"
+                type="button"
+                class="problems-fix"
+                :title="row.finding.fix.title"
+                @click="applyFix(row.document, row.finding)"
+              >
+                Fix
+              </button>
+            </div>
+            <div
+              v-else-if="row.kind === 'retry'"
+              class="problems-not-run"
+            >
+              <button
+                type="button"
+                data-problems-retry
+                @click="retry"
+              >
+                Try again
+              </button>
+            </div>
+            <div
+              v-else-if="row.kind === 'failed'"
+              class="problems-finding"
+            >
+              <button
+                type="button"
+                class="problems-jump problems-unlinted"
+                :title="row.document.path"
+                @click="emit('navigate', { path: row.document.path, from: 0, to: 0 })"
+              >
+                {{ row.document.name }}
+                <small>{{ row.document.cause }}</small>
+              </button>
+            </div>
+            <div
+              v-else
+              class="problems-state"
+              :title="row.document.path"
+            >
+              {{ row.document.name }}
+            </div>
+          </div>
         </div>
-      </details>
-      <details
-        v-if="pending.length"
-        open
-        class="problems-group"
-        data-problems-pending
-      >
-        <summary>{{ pending.length }} pending</summary>
-        <div
-          v-for="document in pending"
-          :key="document.path"
-          class="problems-state"
-          :title="document.path"
-        >
-          {{ document.name }}
-        </div>
-      </details>
+      </div>
     </template>
   </div>
 </template>
@@ -235,8 +211,24 @@ import type {
   ProblemSeverity,
 } from "@dts/common/problems";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { useVirtualizer } from "@tanstack/vue-virtual";
 import { useDocumentTreeStore, useWorkspaceStore } from "source/pinia";
-import { computed, onMounted, onUnmounted, ref, shallowReactive, watch } from "vue";
+import {
+  type ComponentPublicInstance,
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowReactive,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from "vue";
+import { problemList } from "./problem-list";
+
+/** The height of a row before it is drawn: one line and its padding. */
+const ROW_HEIGHT = 24;
 
 const emit = defineEmits<{
   (event: "navigate", target: { path: string; from: number; to: number }): void;
@@ -248,6 +240,8 @@ const documentTreeStore = useDocumentTreeStore();
 const scope = ref<ProblemScope>("workspace");
 const minimumSeverity = ref<ProblemSeverity>("info");
 const grouping = ref<"document" | "rule">("document");
+/** The groups that the author opened or closed. */
+const toggled = shallowReactive(new Set<string>());
 /** Each Markdown document of the open workspaces, by path. */
 const rows = shallowReactive(new Map<string, ProblemRow>());
 /** The result that the view has of each document, by its URI. */
@@ -288,34 +282,67 @@ const pending = computed(() =>
   rowsInScope.value.filter(({ document, cause }) => document === null && cause === null),
 );
 
-const weight: Record<ProblemSeverity, number> = { info: 0, warning: 1, error: 2 };
-function filtered(findings: ProblemFinding[]): ProblemFinding[] {
-  return findings.filter((finding) => weight[finding.severity] >= weight[minimumSeverity.value]);
-}
-const visibleDocuments = computed(() =>
-  documents.value.filter((document) => filtered(document.diagnostics).length > 0),
+const list = computed(() =>
+  problemList({
+    documents: documents.value,
+    failed: failed.value,
+    pending: pending.value,
+    grouping: grouping.value,
+    minimumSeverity: minimumSeverity.value,
+    toggled,
+  }),
 );
-/** A workspace with a document that was not linted is not without problems. */
-const nothingToReport = computed(
-  () =>
-    visibleDocuments.value.length === 0 &&
-    pending.value.length === 0 &&
-    failed.value.length === 0 &&
-    queueStopped.value === null,
+/** The rows that the view shows: `list`, once the place of the author is known. */
+const shown = shallowRef(list.value);
+const scroller = useTemplateRef<HTMLElement>("scroller");
+const virtualizer = useVirtualizer(
+  computed(() => {
+    const rowsShown = shown.value;
+    return {
+      count: rowsShown.length,
+      getScrollElement: () => scroller.value,
+      getItemKey: (index: number) => rowsShown[index].key,
+      estimateSize: () => ROW_HEIGHT,
+      overscan: 10,
+      // A measured height that moves other rows in the same frame is a
+      // ResizeObserver loop, which the browser reports as an error.
+      useAnimationFrameWithResizeObserver: true,
+    };
+  }),
 );
-const ruleGroups = computed(() => {
-  const groups = new Map<string, { document: ProblemDocument; finding: ProblemFinding }[]>();
-  for (const document of visibleDocuments.value) {
-    for (const finding of filtered(document.diagnostics)) {
-      const list = groups.get(finding.rule) ?? [];
-      list.push({ document, finding });
-      groups.set(finding.rule, list);
-    }
+const visibleRows = computed(() =>
+  virtualizer.value
+    .getVirtualItems()
+    .map(({ index, start }) => ({ row: shown.value[index], index, start })),
+);
+function measure(element: Element | ComponentPublicInstance | null): void {
+  if (element instanceof Element) {
+    virtualizer.value.measureElement(element);
   }
-  return [...groups]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([rule, findings]) => ({ rule, findings }));
+}
+// The row at the top of the view stays there when results arrive above it. An
+// author who has not scrolled sees the start of the list.
+watch(list, async (next) => {
+  const offset = scroller.value?.scrollTop ?? 0;
+  const top = offset > 0 ? virtualizer.value.getVirtualItemForOffset(offset) : undefined;
+  shown.value = next;
+  if (top === undefined) {
+    return;
+  }
+  await nextTick();
+  const index = next.findIndex(({ key }) => key === top.key);
+  const start = virtualizer.value.getOffsetForIndex(index, "start")?.[0];
+  if (index !== -1 && start !== undefined) {
+    virtualizer.value.scrollToOffset(start + offset - top.start);
+  }
 });
+/** A workspace with a document that was not linted is not without problems. */
+const nothingToReport = computed(() => list.value.length === 0 && queueStopped.value === null);
+function toggle(group: string): void {
+  if (!toggled.delete(group)) {
+    toggled.add(group);
+  }
+}
 const count = computed(() =>
   documents.value.reduce((total, document) => total + document.diagnostics.length, 0),
 );
@@ -424,16 +451,18 @@ onUnmounted(() => {
 </script>
 
 <style lang="less" scoped>
-#problems-view { height: 100%; overflow: auto; color: var(--chrome-text); }
+#problems-view { display: flex; flex-direction: column; height: 100%; overflow: hidden; color: var(--chrome-text); }
+.problems-list { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; }
+.problems-rows { position: relative; }
+.problems-row { position: absolute; top: 0; left: 0; width: 100%; }
 .problems-controls { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; }
 .problems-controls select, .problems-controls button { max-width: 100%; font: inherit; }
 .problems-state { padding: 8px; color: var(--chrome-text-muted); }
 .problems-not-run { padding: 8px; }
 .problems-not-run p { margin: 4px 0 8px; color: var(--chrome-text-muted); overflow-wrap: anywhere; }
 .problems-not-run button { font: inherit; }
-.problems-group { border-top: 1px solid var(--chrome-border); }
-.problems-group summary { padding: 7px 8px; cursor: pointer; overflow-wrap: anywhere; }
-.problems-group summary span { color: var(--chrome-text-muted); }
+.problems-group { display: block; width: 100%; padding: 7px 8px; text-align: left; font: inherit; border: 0; border-top: 1px solid var(--chrome-border); background: none; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.problems-group span { color: var(--chrome-text-muted); }
 .problems-finding { display: flex; align-items: start; gap: 4px; padding: 3px 8px 3px 16px; }
 .problems-jump { flex: 1; min-width: 0; text-align: left; border: 0; background: none; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
 .problems-jump small { display: block; color: var(--chrome-text-muted); }

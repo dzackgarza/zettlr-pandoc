@@ -81,12 +81,8 @@ describe("assembled app: the diagnostics of labels and references (#47)", functi
 
   /** The findings that the Problems view lists under one document, once one has a part. */
   async function findingsOf(activePage: Page, documentName: string, part: string) {
-    // The group of a document has its name in its summary; the text of a
-    // finding can name another document.
-    const findings = activePage
-      .locator(".problems-group")
-      .filter({ has: activePage.locator("summary", { hasText: documentName }) })
-      .locator(".problems-finding");
+    // A finding has the path of its document; its text can name another one.
+    const findings = activePage.locator(`.problems-finding[data-group$="/${documentName}"]`);
     await findings.filter({ hasText: part }).first().waitFor({ state: "visible", timeout: 90_000 });
     return await findings.evaluateAll((rows) =>
       rows.map((row) => {

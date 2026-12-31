@@ -8,7 +8,7 @@
  * License:         GNU GPL v3
  *
  * Description:     Three causes stop a lint, and the author gets each one
- *                  with the action that starts the lint again. Each cause
+ *                  with what starts the lint again. Each cause
  *                  has its own start of the app. A case waits for the line
  *                  of the cause in the app log and then reads the text of
  *                  the Problems view.
@@ -232,9 +232,7 @@ async function setFlowmarkTimeLimit(page: Page, timeoutMs: number): Promise<void
 
 function finding(page: Page, documentName: string): ReturnType<Page["locator"]> {
   return page
-    .locator(".problems-group")
-    .filter({ hasText: documentName })
-    .locator(".problems-finding")
+    .locator(`.problems-finding[data-group$="/${documentName}"]`)
     .filter({ hasText: "document/authorial-residue" });
 }
 
@@ -311,10 +309,9 @@ describe("a lint that did not run", function () {
       assert.ok(shown.includes(TIME_LIMIT_CAUSE), `the view gives the cause: ${shown}`);
       assert.ok(shown.includes("Try again"), `the view offers the retry: ${shown}`);
 
-      const notLinted = page.locator(NOT_LINTED);
-      await notLinted.waitFor({ state: "visible", timeout: 90_000 });
+      await page.locator(NOT_LINTED).waitFor({ state: "visible", timeout: 90_000 });
       for (const name of ["index.md", "problem.md"]) {
-        const row = notLinted.locator(".problems-unlinted").filter({ hasText: name });
+        const row = page.locator(".problems-unlinted").filter({ hasText: name });
         await row.waitFor({ state: "visible", timeout: 90_000 });
         assert.match(
           await row.innerText(),
@@ -328,7 +325,7 @@ describe("a lint that did not run", function () {
         0,
         "a workspace that was not linted is not a workspace without problems",
       );
-      assert.equal(await notLinted.locator(RETRY).count(), 1, "the view offers the retry");
+      assert.equal(await page.locator(RETRY).count(), 1, "the view offers the retry");
       assert.match(
         await editorErrorMessage(page),
         new RegExp(TIME_LIMIT_CAUSE),
@@ -338,15 +335,16 @@ describe("a lint that did not run", function () {
       screenshots.set("not-linted.png", await page.screenshot());
     });
 
-    it("lints the documents again when the author asks for it", async function () {
+    it("lints the documents again when the time limit that stopped them changes", async () => {
       await setFlowmarkTimeLimit(page, USUAL_LIMIT_MS);
-      await page.locator(NOT_LINTED).locator(RETRY).click();
-
-      await finding(page, "problem.md").waitFor({ state: "visible", timeout: 90_000 });
+      await finding(page, "problem.md").waitFor({
+        state: "visible",
+        timeout: 90_000,
+      });
       await page.locator(NOT_LINTED).waitFor({ state: "detached", timeout: 30_000 });
       await page.locator(EDITOR_ERROR).waitFor({ state: "detached", timeout: 60_000 });
       await statusBarCountsErrors(page, 0);
-      screenshots.set("linted-after-retry.png", await page.screenshot());
+      screenshots.set("linted-again.png", await page.screenshot());
     });
   });
 

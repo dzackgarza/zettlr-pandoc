@@ -148,7 +148,7 @@ describe("assembled app: Problems view", function () {
     await page.locator('[aria-label="Minimum severity"]').selectOption("info");
     await page.locator('[aria-label="Group problems"]').selectOption("rule");
     await page
-      .locator(".problems-group summary")
+      .locator(".problems-group")
       .filter({ hasText: "math/bare-operator" })
       .waitFor({ state: "visible" });
     const [{ record }] = await invokeWorkspaceService(page, "document-lint", {
@@ -159,8 +159,7 @@ describe("assembled app: Problems view", function () {
     const fix = record.diagnostics.find(({ rule }) => rule === "math/bare-operator");
     assert.ok(fix?.fix, "Flowmark must provide the machine edit");
     await page
-      .locator(".problems-group")
-      .filter({ hasText: "math/bare-operator" })
+      .locator('.problems-finding[data-group="rule:math/bare-operator"]')
       .locator(".problems-fix")
       .click();
     const expected = "Let $\\sin x = 0$.\n";

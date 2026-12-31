@@ -171,7 +171,10 @@
   it has one request `workspace/diagnostic` at the language server, which
   sends each document one time and then each document that changed, as
   partial results. The view filters by the active
-  workspace, and shows pending and stale documents. Clicking a finding opens
+  workspace, and shows pending and stale documents. `problem-list.ts` makes
+  one flat list of groups and findings, and the view draws the rows in its
+  visible part only (`@tanstack/vue-virtual`): a long document can have tens of
+  thousands of findings. Clicking a finding opens
   its document and selects its source range. A finding with a current
   machine `fix` uses `apply-lint-fix`, which checks the kept finding and
   applies its edit through the guarded Fix All transaction.
