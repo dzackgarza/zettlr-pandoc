@@ -46,6 +46,7 @@ In one section, a bare `:N` is a line of the renderer file that the section name
 - The source shows when any selection range touches the node (P/util/range-in-selection.ts:32-43).
 - `display.previewModeShowSyntaxWhenCursorIsAdjacent` true (default, get-config-template.ts:554): touch means `range.to >= from && range.from <= to`. A caret at either edge counts.
 - The same key false: touch means `range.to > from && range.from < to`. A caret at an edge does not count.
+- While a press of the pointer makes the selection, the selection before the press decides; the release brings the new one (`revealingSelection`, P/util/revealing-selection.ts). Otherwise the text would move under the pointer. Obsidian does the same. The keyboard shows the source at once.
 - The source also shows while pending review text covers the node (P/util/range-in-preview-suppression.ts:108-119; P/renderers/base-renderer.ts:304, 322).
 - Exceptions are stated in the sections on divs and attributes.
 

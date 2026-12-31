@@ -1,5 +1,5 @@
 <template>
-  <div class="outline-entries">
+  <div ref="entries" class="outline-entries">
     <div
       v-for="(entry, idx) of tableOfContents"
       v-bind:key="idx"
@@ -8,9 +8,10 @@
         'chrome-row': true,
         'toc-entry-container': true,
         ['toc-heading-' + entry.level]: true,
-        'chrome-row-active': tocEntryIsActive(entry.line, idx)
+        'chrome-row-active': idx === activeEntry
       }"
       v-bind:style="{ 'padding-left': `calc(${entry.level - 1} * var(--chrome-indent) + var(--chrome-inset))` }"
+      v-bind:title="entry.text"
       draggable="true"
       v-on:click="emit('jump-to-line', entry.line)"
       v-on:dragstart="startDragging"
@@ -21,7 +22,7 @@
         {{ entry.renderedLevel }}
       </span>
       <span
-        v-bind:class="{ 'chrome-row-label': true, 'toc-entry': true, 'toc-entry-active': tocEntryIsActive(entry.line, idx) }"
+        v-bind:class="{ 'chrome-row-label': true, 'toc-entry': true, 'toc-entry-active': idx === activeEntry }"
         v-bind:data-line="entry.line"
       >
         <!-- eslint-disable-next-line vue/no-v-html NOTE we can only disable this error here since the entries are run through DOMPurify. -->
@@ -116,31 +117,39 @@ watch(
   { immediate: true },
 );
 
-/**
- * Whether the cursor is within the corresponding document section
- *
- * @param   {number}  tocEntryLine          Line number of section heading
- * @param   {number}  tocEntryIdx           Index of heading in ToC
- */
-function tocEntryIsActive(tocEntryLine: number, tocEntryIdx: number): boolean {
-  if (tableOfContents.value === undefined || windowStateStore.activeDocumentInfo === undefined) {
-    return false;
-  }
+/** The entry of the section that holds the cursor; -1 above the first one. */
+const activeEntry = computed(() => {
+  const line = windowStateStore.activeDocumentInfo?.cursor.line;
+  return line === undefined
+    ? -1
+    : (tableOfContents.value?.findLastIndex((entry) => entry.line <= line) ?? -1);
+});
 
-  const cursorLine = windowStateStore.activeDocumentInfo.cursor.line;
+const entries = ref<HTMLElement>();
 
-  // Determine index of next heading in ToC list
-  const nextTocEntryIdx = Math.min(tocEntryIdx + 1, tableOfContents.value.length - 1);
-
-  // Now, determine the next heading's line number
-  let nextTocEntryLine = Infinity;
-  if (tocEntryIdx !== nextTocEntryIdx) {
-    nextTocEntryLine = tableOfContents.value[nextTocEntryIdx].line;
-  }
-
-  // True, when cursor lies between current and next heading
-  return cursorLine >= tocEntryLine && cursorLine < nextTocEntryLine;
-}
+// The outline follows the cursor from section to section and from document to
+// document, as the outline of VS Code does with "Follow Cursor": an entry out
+// of view comes to the middle. A scroll by the author stays until then.
+watch(
+  [activeEntry, () => activeFile.value?.path, entries],
+  ([index]) => {
+    const list = entries.value;
+    if (list === undefined) {
+      return;
+    }
+    const entry = index === -1 ? undefined : list.children[index];
+    if (entry === undefined) {
+      list.scrollTop = 0;
+      return;
+    }
+    const seen = list.getBoundingClientRect();
+    const box = entry.getBoundingClientRect();
+    if (box.top < seen.top || box.bottom > seen.bottom) {
+      list.scrollTop += box.top - seen.top - (seen.height - box.height) / 2;
+    }
+  },
+  { flush: "post" },
+);
 
 /**
  * Converts the ToC entries's texts to (safe) HTML.

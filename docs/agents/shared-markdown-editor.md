@@ -19,6 +19,17 @@ renderer records no application error for it (`divIsUnclosed`,
 `packages/pandoc-editor/src/util/pandoc-div-model.ts`). Proof:
 `test/editor-pandoc-div-widget.spec.ts`.
 
+A renderer asks `rangeInPreviewSuppression` whether a node shows its source, and
+`previewSuppressionChanged(update)` whether that can have changed. Neither
+reads `state.selection`: while a press of the pointer makes the selection, the
+nodes under it stay drawn, and the release shows their source
+(`revealingSelection`, `util/revealing-selection.ts`). A node that turned into
+its source in the middle of a drag moves the text that the author selects.
+A display equation that shows its source is also drawn below it
+(`equationPreviewField`, `renderers/render-math.ts`), after the frame of the
+key, so that no key waits for MathJax. Proof:
+`test/editor-math-widget.spec.ts`.
+
 A click on a rendered widget shows its source and puts the caret into it, as a
 click in text does: at the character that is now under the pointer, or at the
 closest one of the source. It selects nothing, so the next key adds a

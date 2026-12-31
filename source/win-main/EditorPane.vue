@@ -415,10 +415,13 @@ body {
         width: 100%;
         height: 100%;
         // If the editor is empty, display a nice background image
-        background-position: center center;
+        // The tail of the letter runs out of its tile (see the window icon), so
+        // the letter stands on the lower edge of the pane; the view ends where
+        // the letter does.
+        background-position: center bottom;
         background-size: contain;
         background-repeat: no-repeat;
-        background-image: url(../common/img/logo.svg);
+        background-image: url("../common/img/logo.svg#svgView(viewBox(0,0,512,411))");
         background-color: white;
         padding-top: 5em;
       }

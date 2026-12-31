@@ -22,8 +22,8 @@ import {
 } from "@codemirror/view";
 import { previewConfiguration } from "../util/configuration";
 import {
+  previewSuppressionChanged,
   rangeInPreviewSuppression,
-  reviewSuppressionChanged,
 } from "../util/range-in-preview-suppression";
 import { syntaxTreeChanged, visitVisibleSyntaxNodes } from "../util/visible-syntax-nodes";
 
@@ -86,9 +86,8 @@ export const renderLinks = ViewPlugin.fromClass(
       if (
         update.docChanged ||
         update.viewportChanged ||
-        update.selectionSet ||
         syntaxTreeChanged(update) ||
-        reviewSuppressionChanged(update)
+        previewSuppressionChanged(update)
       ) {
         this.decorations = hideLinkMarkers(update.view);
       }

@@ -30,8 +30,8 @@ import {
 } from "@codemirror/view";
 import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import {
+  previewSuppressionChanged,
   rangeInPreviewSuppression,
-  reviewSuppressionChanged,
 } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
 import {
   syntaxTreeChanged,
@@ -116,9 +116,8 @@ export const renderPandocAttributes = ViewPlugin.fromClass(
       if (
         update.docChanged ||
         update.viewportChanged ||
-        update.selectionSet ||
         syntaxTreeChanged(update) ||
-        reviewSuppressionChanged(update)
+        previewSuppressionChanged(update)
       ) {
         this.decorations = hideAttributeBlocks(update.view);
       }

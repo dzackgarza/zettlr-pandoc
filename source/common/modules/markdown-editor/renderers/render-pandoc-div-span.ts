@@ -58,10 +58,11 @@ import {
 import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import {
   caretReachChanged,
+  previewSuppressionChanged,
   rangeInPreviewSuppression,
-  reviewSuppressionChanged,
 } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
 import { rangeInSelection } from "@dzack/pandoc-editor/util/range-in-selection";
+import { revealingSelection } from "@dzack/pandoc-editor/util/revealing-selection";
 import { visitVisibleSyntaxNodes } from "@dzack/pandoc-editor/util/visible-syntax-nodes";
 import { reportError } from "source/common/util/error-reporting";
 import { mathJaxToElem } from "source/common/util/mathtex-to-html";
@@ -455,7 +456,7 @@ function divHeaderDecorations(state: EditorState, from: number, to: number): Nod
         }
         return;
       }
-      if (!rangeInSelection(state.selection, div.from, div.to, includeAdjacent)) {
+      if (!rangeInSelection(revealingSelection(state), div.from, div.to, includeAdjacent)) {
         const { title } = div.properties;
         if (title !== undefined) {
           shownValues.push(
@@ -505,19 +506,18 @@ const pandocDivHeaderField = incrementalNodeDecorations({
   changedValues: (before, after) => new Set(changedTexCommands(before, after)),
   // The start of each div that the old or the new selection touches.
   changedReach: (transaction) => {
-    if (
-      !transaction.docChanged &&
-      transaction.startState.selection === transaction.state.selection &&
-      !caretReachChanged(transaction)
-    ) {
+    const selected = revealingSelection(transaction.startState);
+    const selects = revealingSelection(transaction.state);
+    if (!transaction.docChanged && selected === selects && !caretReachChanged(transaction)) {
       return [];
     }
     const changes = transaction.changes;
     return [
-      ...divHeaderReach(transaction.startState, transaction.startState.selection.ranges).map(
-        (start) => ({ from: changes.mapPos(start.from, -1), to: changes.mapPos(start.to, 1) }),
-      ),
-      ...divHeaderReach(transaction.state, transaction.state.selection.ranges),
+      ...divHeaderReach(transaction.startState, selected.ranges).map((start) => ({
+        from: changes.mapPos(start.from, -1),
+        to: changes.mapPos(start.to, 1),
+      })),
+      ...divHeaderReach(transaction.state, selects.ranges),
     ];
   },
 });
@@ -526,7 +526,7 @@ function createDivDecorations(view: EditorView): RangeSet<BlockWrapper> {
   const ranges: Range<BlockWrapper>[] = [];
   const includeAdjacent = view.state.field(configField).previewModeShowSyntaxWhenCursorIsAdjacent;
   const divs = collectVisibleDivs(view);
-  const active = activeDivs(divs, view.state.selection, includeAdjacent);
+  const active = activeDivs(divs, revealingSelection(view.state), includeAdjacent);
 
   for (const div of divs) {
     const state = stateForDiv(div, active);
@@ -626,8 +626,7 @@ const pandocDivSpanPlugin = ViewPlugin.fromClass(
       if (
         update.docChanged ||
         update.viewportChanged ||
-        update.selectionSet ||
-        reviewSuppressionChanged(update) ||
+        previewSuppressionChanged(update) ||
         syntaxTree(update.state) !== syntaxTree(update.startState)
       ) {
         this.spanDecorations = createSpanDecorations(update.view);

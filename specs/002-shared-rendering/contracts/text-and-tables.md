@@ -268,6 +268,7 @@ The commands find the table at the head of each selection range (M/table-editor/
 
 - Config-adjacent rule on the whole equation with its delimiters (P/renderers/render-math.ts:141-146).
 - The source has TeX highlighting (P/parser/math-parser.ts).
+- A display equation whose source shows is also drawn below its last line (`div.equation-preview`), for a selection inside the equation. A key draws it again after the frame of the key. A press on the drawing does nothing.
 
 ### 3.4 Click, hover, menu
 

@@ -39,9 +39,9 @@ import {
   ShownValues,
 } from "../util/incremental-node-decorations";
 import {
+  previewSuppressionChanged,
   previewSuppressionChangedRanges,
   rangeInPreviewSuppression,
-  reviewSuppressionChanged,
 } from "../util/range-in-preview-suppression";
 import { syntaxTreeChanged, visitVisibleSyntaxNodes } from "../util/visible-syntax-nodes";
 
@@ -422,9 +422,8 @@ export function renderInlineWidgets(
         if (
           update.docChanged ||
           update.viewportChanged ||
-          update.selectionSet ||
           syntaxTreeChanged(update) ||
-          reviewSuppressionChanged(update)
+          previewSuppressionChanged(update)
         ) {
           this.decorations = Decoration.set(
             renderWidgets(update.view.state, update.view.visibleRanges, [spec], update.view)

@@ -1,6 +1,12 @@
-import { EditorSelection, type Extension } from "@codemirror/state";
+import { EditorSelection, type EditorState, type Extension } from "@codemirror/state";
 import { EditorView, layer, RectangleMarker } from "@codemirror/view";
+import { stripMathDelimiters } from "../util/math-delimiters";
 import { syntaxTreeChanged, visitVisibleSyntaxNodes } from "../util/visible-syntax-nodes";
+
+/** Whether a code node is an equation, in any of the delimiters of TeX. */
+function isEquation(state: EditorState, { from, to }: { from: number; to: number }): boolean {
+  return stripMathDelimiters(state.sliceDoc(from, to)) !== null;
+}
 
 /**
  * A layer that renders a code background for both code blocks and block comments
@@ -21,9 +27,10 @@ export const codeblockBackground = layer({
         return;
       }
 
-      // The Pandoc grammar gives inline math a CodeText payload; only block
-      // code owns a line background.
-      if (node.name === "CodeText" && node.node.parent?.name === "InlineCode") {
+      // The Pandoc grammar gives an equation the nodes of code; only block
+      // code has a line background.
+      const parent = node.name === "CodeText" ? node.node.parent : null;
+      if (parent?.name === "InlineCode" || (parent !== null && isEquation(view.state, parent))) {
         return false;
       }
 
@@ -94,10 +101,7 @@ export const inlineCodeBackground = layer({
         return;
       }
 
-      // Additional check: Rendering of anything messes with the code
-      // backgrounds, so we want to disable them in those cases. Here: inline
-      // math.
-      if (view.state.sliceDoc(node.from, node.from + 1) === "$") {
+      if (isEquation(view.state, node)) {
         return false;
       }
 

@@ -19,6 +19,7 @@ import { type ChangeSpec, EditorState, type Extension } from "@codemirror/state"
 import { EditorView } from "@codemirror/view";
 import type { ReviewSuggestionView } from "@dzack/pandoc-editor/types/review-diff";
 import { rangeInPreviewSuppression } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
+import { revealingSelectionField } from "@dzack/pandoc-editor/util/revealing-selection";
 import { strict as assert } from "assert";
 import { collaborationControls } from "source/common/modules/markdown-editor/plugins/collaboration-controls";
 import {
@@ -93,7 +94,11 @@ describe("A review after a sequence of edits", function () {
   }
 
   function extensions(review: ReviewSuggestionView[]): Extension[] {
-    return [reviewChunksExtension({ suggestions: review }), collaborationControls(noHost)];
+    return [
+      revealingSelectionField,
+      reviewChunksExtension({ suggestions: review }),
+      collaborationControls(noHost),
+    ];
   }
 
   function shown(state: EditorState): unknown {

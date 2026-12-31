@@ -227,3 +227,96 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
     view.destroy();
   });
 });
+
+/** What a page shows once the frame of the last change is on the screen. */
+async function nextFrame(): Promise<void> {
+  await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+  await new Promise((resolve) => setTimeout(resolve));
+}
+
+describe("The formula that the author selects or edits", function () {
+  before(async function () {
+    this.timeout(30000);
+    await initializeMathJax(await loadMathJaxMacros("test/fixtures/mathjax-macros.json"));
+  });
+
+  let view: EditorView;
+
+  function open(doc: string, anchor: number): void {
+    view = new EditorView({
+      state: EditorState.create({
+        doc,
+        selection: { anchor },
+        extensions: [markdownParser(), configField, renderMath],
+      }),
+      parent: document.body,
+    });
+  }
+
+  afterEach(() => view.destroy());
+
+  const drawn = (): number => view.dom.querySelectorAll(".preview-math").length;
+  const previews = (): string[] =>
+    [...view.dom.querySelectorAll(".equation-preview mjx-container")].map(
+      (element) => element.textContent ?? "",
+    );
+
+  it("stays drawn while the pointer selects across it, and shows its source on the release", function () {
+    const doc = "one $a$ two $b$ three";
+    open(doc, 0);
+    assert.equal(drawn(), 2);
+    view.dispatch({ selection: { anchor: 1, head: 10 }, userEvent: "select.pointer" });
+    assert.equal(drawn(), 2);
+    view.dispatch({ selection: { anchor: 1, head: 18 }, userEvent: "select.pointer" });
+    assert.equal(drawn(), 2);
+    window.dispatchEvent(new window.MouseEvent("mouseup"));
+    assert.equal(drawn(), 0);
+  });
+
+  it("shows its source on the next move without a button after a release outside the window", function () {
+    open("one $a$ two", 0);
+    view.dispatch({ selection: { anchor: 1, head: 9 }, userEvent: "select.pointer" });
+    window.dispatchEvent(new window.MouseEvent("mousemove", { buttons: 1 }));
+    assert.equal(drawn(), 1);
+    window.dispatchEvent(new window.MouseEvent("mousemove", { buttons: 0 }));
+    assert.equal(drawn(), 0);
+  });
+
+  it("shows its source at once under a selection from the keyboard", function () {
+    open("one $a$ two", 0);
+    view.dispatch({ selection: { anchor: 0, head: 6 }, userEvent: "select" });
+    assert.equal(drawn(), 0);
+  });
+
+  for (const [open_, close] of [
+    ["$$", "$$"],
+    ["\\[", "\\]"],
+    ["\\begin{align*}", "\\end{align*}"],
+  ]) {
+    it(`is drawn below its source while the author writes it in ${open_}`, async function () {
+      const doc = `before\n\n${open_}\nx\n${close}\n\nafter`;
+      const at = doc.indexOf("x") + 1;
+      open(doc, at);
+      await nextFrame();
+      assert.equal(drawn(), 0);
+      assert.equal(previews().length, 1);
+      view.dispatch({ changes: { from: at, insert: "+y" }, selection: { anchor: at + 2 } });
+      await nextFrame();
+      assert.equal(previews().length, 1);
+      assert.match(previews()[0], /𝑦/u);
+      view.dispatch({ selection: { anchor: 0 } });
+      assert.deepEqual(previews(), []);
+      assert.equal(drawn(), 1);
+    });
+  }
+
+  it("has no second drawing for an inline formula or a selection beyond the formula", async function () {
+    const doc = "text $a$\n\n$$\nx\n$$\n\nafter";
+    open(doc, 7);
+    await nextFrame();
+    assert.deepEqual(previews(), []);
+    view.dispatch({ selection: { anchor: 12, head: doc.length } });
+    await nextFrame();
+    assert.deepEqual(previews(), []);
+  });
+});

@@ -5,6 +5,7 @@ import {
   type RenderingConfiguration,
   renderingConfiguration,
 } from "../settings";
+import { revealingSelectionField } from "./revealing-selection";
 
 export const renderingUpdateEffect = StateEffect.define<RenderingConfiguration>();
 
@@ -19,6 +20,7 @@ export const renderingField = StateField.define<RenderingConfiguration>({
     }
     return value;
   },
+  provide: () => revealingSelectionField,
 });
 
 /** The rendering configuration of an editor. An editor without one is an error. */

@@ -19,8 +19,8 @@ import type { SyntaxNode } from "@lezer/common";
 import { VISUAL_INDENT_EXEMPT_CLASS } from "../plugins/visual-indent";
 import { previewConfiguration } from "../util/configuration";
 import {
+  previewSuppressionChanged,
   rangeInPreviewSuppression,
-  reviewSuppressionChanged,
 } from "../util/range-in-preview-suppression";
 import { syntaxTreeChanged, visitVisibleSyntaxNodes } from "../util/visible-syntax-nodes";
 
@@ -82,9 +82,8 @@ const blockquotePlugin = ViewPlugin.fromClass(
       if (
         update.docChanged ||
         update.viewportChanged ||
-        update.selectionSet ||
         syntaxTreeChanged(update) ||
-        reviewSuppressionChanged(update)
+        previewSuppressionChanged(update)
       ) {
         this.blockWrappers = showBlockquoteWrappers(update.view);
       }

@@ -12,8 +12,9 @@
  * END HEADER
  */
 
-import { type EditorState, Facet } from "@codemirror/state";
-import { EditorView, WidgetType } from "@codemirror/view";
+import { type EditorState, Facet, type Range, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import {
   type RowJoin,
   type RowJoinedWidget,
@@ -28,7 +29,8 @@ import {
 } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { stripMathDelimiters } from "@dzack/pandoc-editor/util/math-delimiters";
 import { rangeInPreviewSuppression } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
-import { type SyntaxNodeRef } from "@lezer/common";
+import { revealingSelection } from "@dzack/pandoc-editor/util/revealing-selection";
+import { type SyntaxNode, type SyntaxNodeRef } from "@lezer/common";
 import { pandocLatexMathEnvironmentAtStart } from "@lezer/markdown";
 import { type EditorHost, requireEditorHost } from "../host";
 import { previewConfiguration } from "../util/configuration";
@@ -172,6 +174,103 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): MathWidget | und
       );
 }
 
+/**
+ * The drawing of a display equation below its source, while the author edits
+ * the source. It draws after the frame that shows the key, so that no key waits
+ * for MathJax; until then the drawing before it stays.
+ */
+class EquationPreview extends WidgetType {
+  constructor(
+    readonly equation: string,
+    /** The document's definitions of the commands in the equation, as TeX. */
+    readonly definitions: string,
+  ) {
+    super();
+  }
+
+  eq(other: EquationPreview): boolean {
+    return other.equation === this.equation && other.definitions === this.definitions;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const elem = document.createElement("div");
+    elem.classList.add("equation-preview");
+    // A press on the drawing leaves the caret and the focus in the source.
+    elem.addEventListener("mousedown", (event) => event.preventDefault());
+    this.updateDOM(elem, view);
+    return elem;
+  }
+
+  updateDOM(dom: HTMLElement, view: EditorView): boolean {
+    dom.dataset.equation = this.equation;
+    dom.dataset.definitions = this.definitions;
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        // A later key has its own drawing.
+        const { equation, definitions } = dom.dataset;
+        if (equation === this.equation && definitions === this.definitions && dom.isConnected) {
+          requireEditorHost(view.state).math.render(equation, dom, "display", definitions);
+          view.requestMeasure();
+        }
+      }),
+    );
+    return true;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** The display equation around or beside the position whose source shows. */
+function editedDisplayEquation(
+  state: EditorState,
+  position: number,
+): { node: SyntaxNode; equation: string } | null {
+  const includeAdjacent = previewConfiguration(state).previewModeShowSyntaxWhenCursorIsAdjacent;
+  for (const side of [-1, 1] as const) {
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(position, side);
+    for (; node !== null; node = node.parent) {
+      const math = shouldHandleNode(node) ? equationOf(state, node) : null;
+      if (math?.display === true) {
+        if (rangeInPreviewSuppression(state, node.from, node.to, includeAdjacent)) {
+          return { node, equation: math.equation };
+        }
+        break;
+      }
+    }
+  }
+  return null;
+}
+
+/** A selection that leaves the equation is about more than the equation. */
+function equationPreviews(state: EditorState): DecorationSet {
+  const previews = new Map<number, Range<Decoration>>();
+  for (const range of revealingSelection(state).ranges) {
+    const edited = editedDisplayEquation(state, range.head);
+    if (edited === null || range.from < edited.node.from || range.to > edited.node.to) {
+      continue;
+    }
+    const { equation, node } = edited;
+    const definitions = texCommandsAt(state, node.from).usedBy(equation);
+    previews.set(
+      node.from,
+      Decoration.widget({
+        widget: new EquationPreview(equation, definitions),
+        block: true,
+        side: 1,
+      }).range(state.doc.lineAt(node.to).to),
+    );
+  }
+  return Decoration.set([...previews.values()], true);
+}
+
+const equationPreviewField = StateField.define<DecorationSet>({
+  create: equationPreviews,
+  update: (_previews, transaction) => equationPreviews(transaction.state),
+  provide: (field) => EditorView.decorations.from(field),
+});
+
 export const renderMath = [
   documentTexCommands,
   renderBlockWidgets(["InlineCode", "FencedCode", "RawInline"], shouldHandleNode, createWidget, {
@@ -181,6 +280,7 @@ export const renderMath = [
     },
     changed: changedTexCommands,
   }),
+  equationPreviewField,
   EditorView.baseTheme({
     // MathJax CommonHTML overrides
     "mjx-container": {

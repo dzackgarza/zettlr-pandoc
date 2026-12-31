@@ -29,8 +29,8 @@ import {
 import { syntaxTree } from "../language";
 import { markdownHeadingLevel } from "../util/heading-level";
 import {
+  previewSuppressionChanged,
   rangeInPreviewSuppression,
-  reviewSuppressionChanged,
 } from "../util/range-in-preview-suppression";
 import { syntaxTreeChanged, visitVisibleSyntaxNodes } from "../util/visible-syntax-nodes";
 
@@ -123,9 +123,8 @@ export const renderHeadings = ViewPlugin.fromClass(
       if (
         update.docChanged ||
         update.viewportChanged ||
-        update.selectionSet ||
         syntaxTreeChanged(update) ||
-        reviewSuppressionChanged(update)
+        previewSuppressionChanged(update)
       ) {
         this.decorations = hideHeadingMarks(update.view);
       }

@@ -24,6 +24,7 @@ import { type ChangeDesc, type EditorState, Facet, type Transaction } from "@cod
 import type { ViewUpdate } from "@codemirror/view";
 import { previewConfiguration } from "./configuration";
 import { rangeInSelection } from "./range-in-selection";
+import { revealingSelection } from "./revealing-selection";
 
 export interface SourceRange {
   from: number;
@@ -64,8 +65,12 @@ export const previewSuppression = Facet.define<PreviewSuppression, PreviewSuppre
   },
 });
 
-export function reviewSuppressionChanged(update: ViewUpdate): boolean {
-  return update.startState.facet(previewSuppression) !== update.state.facet(previewSuppression);
+/** Whether other ranges than before can show their source. */
+export function previewSuppressionChanged({ startState, state }: ViewUpdate): boolean {
+  return (
+    revealingSelection(startState) !== revealingSelection(state) ||
+    startState.facet(previewSuppression) !== state.facet(previewSuppression)
+  );
 }
 
 /** Whether a transaction changed how far from its source the caret shows it. */
@@ -89,15 +94,13 @@ function mapped(range: SourceRange, changes: ChangeDesc): SourceRange {
 export function previewSuppressionChangedRanges(transaction: Transaction): SourceRange[] {
   const { startState, state, changes } = transaction;
   const ranges: SourceRange[] = [];
-  if (
-    transaction.docChanged ||
-    startState.selection !== state.selection ||
-    caretReachChanged(transaction)
-  ) {
-    for (const range of startState.selection.ranges) {
+  const selected = revealingSelection(startState);
+  const selects = revealingSelection(state);
+  if (transaction.docChanged || selected !== selects || caretReachChanged(transaction)) {
+    for (const range of selected.ranges) {
       ranges.push(mapped(range, changes));
     }
-    ranges.push(...state.selection.ranges);
+    ranges.push(...selects.ranges);
   }
   const before = startState.facet(previewSuppression);
   const after = state.facet(previewSuppression);
@@ -125,7 +128,7 @@ export function rangeInPreviewSuppression(
   rangeTo: number,
   includeAdjacent = false,
 ): boolean {
-  if (rangeInSelection(state.selection, rangeFrom, rangeTo, includeAdjacent)) {
+  if (rangeInSelection(revealingSelection(state), rangeFrom, rangeTo, includeAdjacent)) {
     return true;
   }
   const suppression = state.facet(previewSuppression);
