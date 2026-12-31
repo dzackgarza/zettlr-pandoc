@@ -119,6 +119,12 @@ interface BadgeMeasure {
   rooms: Map<HTMLElement, AnchorRoom>;
 }
 
+/** The places of the groups that are on an anchor, and the room that each anchor needs. */
+interface AnchorMeasure {
+  positions: Map<BadgeGroup, NonNullable<BadgePlacement["position"]>>;
+  rooms: Map<HTMLElement, AnchorRoom>;
+}
+
 /** The space between the end of a line and its badge group, in pixels. */
 const BADGE_GAP = 8;
 
@@ -391,11 +397,10 @@ class ReferenceDefinitionBadges {
   }
 
   /**
-   * Measure phase: the badge groups of a line are on the anchor of the line,
-   * one after the other. A line whose anchor is not drawn has its groups
-   * after its end. Lines without layout (outside the viewport) yield null.
+   * The badge groups of a line are on the anchor of the line, one after the
+   * other. Reads the DOM only, so the write phase can call it.
    */
-  private measurePositions(): BadgeMeasure {
+  private measureAnchors(): AnchorMeasure {
     const base = this.container.getBoundingClientRect();
     const { doc } = this.view.state;
     const { from, to } = this.view.viewport;
@@ -430,34 +435,63 @@ class ReferenceDefinitionBadges {
       });
     }
 
+    const positions: AnchorMeasure["positions"] = new Map();
+    for (const group of this.groups) {
+      if (group.range.to < from || group.range.to > to) {
+        continue;
+      }
+      const anchor = anchors.get(doc.lineAt(group.range.to).from);
+      if (anchor === undefined) {
+        continue;
+      }
+      const size = group.dom.getBoundingClientRect();
+      const place = anchor.element.getBoundingClientRect();
+      const width = Math.ceil(size.width) + BADGE_GAP;
+      if (anchor.rowWidth > 0 && anchor.rowWidth + width > anchor.room) {
+        anchor.rowTop += anchor.rowHeight;
+        anchor.rowWidth = 0;
+        anchor.rowHeight = 0;
+      }
+      // Text before the anchor gets a space; the edge of a row does not.
+      const gap = startsRow(anchor.element, place) ? 0 : BADGE_GAP;
+      positions.set(group, {
+        left: place.left - base.left + anchor.rowWidth + gap,
+        top: place.top - base.top + anchor.rowTop,
+        maxWidth: Math.max(0, anchor.room - BADGE_GAP),
+      });
+      anchor.keys.push(group.key);
+      anchor.rowWidth += width;
+      anchor.rowHeight = Math.max(anchor.rowHeight, Math.ceil(size.height));
+      anchor.width = Math.max(anchor.width, anchor.rowWidth);
+      anchor.height = anchor.rowTop + anchor.rowHeight;
+    }
+    // The anchors that hold a group, with the room of their groups.
+    const rooms = new Map<HTMLElement, AnchorRoom>();
+    for (const { element, keys, width, height } of anchors.values()) {
+      if (keys.length > 0) {
+        rooms.set(element, { keys: lineKeys(keys), width, height });
+      }
+    }
+    return { positions, rooms };
+  }
+
+  /**
+   * Measure phase: the groups on an anchor have the place of the anchor. A
+   * line whose anchor is not drawn has its groups after its end. Lines
+   * without layout (outside the viewport) yield null.
+   */
+  private measurePositions(): BadgeMeasure {
+    const base = this.container.getBoundingClientRect();
+    const { doc } = this.view.state;
+    const { from, to } = this.view.viewport;
+    const { positions, rooms } = this.measureAnchors();
+
     const placements = this.groups.map((group) => {
       if (group.range.to < from || group.range.to > to) {
         return { group, position: null };
       }
-
-      const line = doc.lineAt(group.range.to);
-      const size = group.dom.getBoundingClientRect();
-      const anchor = anchors.get(line.from);
-      if (anchor !== undefined) {
-        const place = anchor.element.getBoundingClientRect();
-        const width = Math.ceil(size.width) + BADGE_GAP;
-        if (anchor.rowWidth > 0 && anchor.rowWidth + width > anchor.room) {
-          anchor.rowTop += anchor.rowHeight;
-          anchor.rowWidth = 0;
-          anchor.rowHeight = 0;
-        }
-        // Text before the anchor gets a space; the edge of a row does not.
-        const gap = startsRow(anchor.element, place) ? 0 : BADGE_GAP;
-        const position = {
-          left: place.left - base.left + anchor.rowWidth + gap,
-          top: place.top - base.top + anchor.rowTop,
-          maxWidth: Math.max(0, anchor.room - BADGE_GAP),
-        };
-        anchor.keys.push(group.key);
-        anchor.rowWidth += width;
-        anchor.rowHeight = Math.max(anchor.rowHeight, Math.ceil(size.height));
-        anchor.width = Math.max(anchor.width, anchor.rowWidth);
-        anchor.height = anchor.rowTop + anchor.rowHeight;
+      const position = positions.get(group);
+      if (position !== undefined) {
         return { group, position };
       }
 
@@ -467,6 +501,8 @@ class ReferenceDefinitionBadges {
         return { group, position: null };
       }
 
+      const line = doc.lineAt(group.range.to);
+      const size = group.dom.getBoundingClientRect();
       const coords = this.view.coordsAtPos(line.to, -1);
       if (coords === null) {
         return { group, position: null };
@@ -480,13 +516,6 @@ class ReferenceDefinitionBadges {
         position: { left: Math.max(0, left), top: coords.top - base.top, maxWidth: base.width },
       };
     });
-    // The anchors that hold a group, with the room of their groups.
-    const rooms = new Map<HTMLElement, AnchorRoom>();
-    for (const { element, keys, width, height } of anchors.values()) {
-      if (keys.length > 0) {
-        rooms.set(element, { keys: lineKeys(keys), width, height });
-      }
-    }
     return { placements, rooms };
   }
 
@@ -502,19 +531,35 @@ class ReferenceDefinitionBadges {
   }
 
   /**
-   * Write phase: gives each anchor the room of its badge group, positions
-   * every badge group, and hides the groups whose line has no layout. A
-   * change of an anchor moves the text around it, so the places are measured
-   * again after it.
+   * Write phase: gives each group its greatest width and each anchor the room
+   * of its groups, positions every badge group, and hides the groups whose
+   * line has no layout. New rooms move the text around them, so the places
+   * are measured again after it. The editor measures a limited number of
+   * times for one change of the view, so one write settles all the sizes: a
+   * new greatest width can wrap the badges of a group, and the rooms are read
+   * after it.
    */
-  private applyPositions({ placements, rooms }: BadgeMeasure): void {
-    // A new room of an anchor or a new width of a group moves text or
-    // badges; the places are measured again after it.
-    let anchorChanged = false;
+  private applyPositions(measure: BadgeMeasure): void {
+    let { placements, rooms } = measure;
+    let settled = true;
+    if (this.limitWidths(placements)) {
+      const anchored = this.measureAnchors();
+      rooms = anchored.rooms;
+      // The place of a group without an anchor needs the layout of the editor,
+      // which the write phase cannot read.
+      settled = placements.every(
+        ({ group, position }) => position === null || anchored.positions.has(group),
+      );
+      placements = placements.map(({ group, position }) => ({
+        group,
+        position: anchored.positions.get(group) ?? position,
+      }));
+    }
+
     for (const [anchor, room] of rooms) {
       this.rooms.set(room.keys, { width: room.width, height: room.height });
       if (setAnchorRoom(anchor, room)) {
-        anchorChanged = true;
+        settled = false;
       }
     }
 
@@ -531,16 +576,27 @@ class ReferenceDefinitionBadges {
       group.dom.classList.add("positioned");
       group.dom.style.left = `${position.left}px`;
       group.dom.style.top = `${position.top}px`;
+    }
+
+    if (!settled) {
+      this.view.requestMeasure(this.measureReq);
+    }
+  }
+
+  /** Gives each placed group its greatest width. Whether one of them changed. */
+  private limitWidths(placements: BadgePlacement[]): boolean {
+    let changed = false;
+    for (const { group, position } of placements) {
+      if (position === null) {
+        continue;
+      }
       const maxWidth = `${position.maxWidth}px`;
       if (group.dom.style.maxWidth !== maxWidth) {
         group.dom.style.maxWidth = maxWidth;
-        anchorChanged = true;
+        changed = true;
       }
     }
-
-    if (anchorChanged) {
-      this.view.requestMeasure(this.measureReq);
-    }
+    return changed;
   }
 }
 

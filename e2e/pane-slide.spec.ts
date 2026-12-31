@@ -146,10 +146,8 @@ describe("assembled app: the slide of a side pane", function () {
         },
       ],
     });
-    await page
-      .locator("input.suggestion-chunk-comment")
-      .first()
-      .waitFor({ state: "visible", timeout: 30_000 });
+    // The controls of the change itself stand below its long text, out of view.
+    await page.locator(".suggestion-review-bar").waitFor({ state: "visible", timeout: 30_000 });
   });
 
   after(async function () {
