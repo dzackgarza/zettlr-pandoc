@@ -41,8 +41,6 @@ import {
   cursorLineStart,
   cursorLineUp,
   cursorMatchingBracket,
-  cursorPageDown,
-  cursorPageUp,
   cursorSyntaxLeft,
   cursorSyntaxRight,
   deleteCharBackward,
@@ -78,8 +76,6 @@ import {
   selectLineEnd,
   selectLineStart,
   selectLineUp,
-  selectPageDown,
-  selectPageUp,
   selectParentSyntax,
   selectSyntaxLeft,
   selectSyntaxRight,
@@ -133,6 +129,7 @@ import {
   insertLink,
   insertTabOrSpace,
 } from "../commands/markdown";
+import { cursorPageDown, cursorPageUp, selectPageDown, selectPageUp } from "../commands/page-moves";
 import { addSpacesAroundEmdashes } from "../commands/transforms/add-spaces-around-emdashes";
 import { curlQuotes } from "../commands/transforms/curl-quotes";
 import { doubleQuotesToSingle } from "../commands/transforms/double-quotes-to-single-quotes";

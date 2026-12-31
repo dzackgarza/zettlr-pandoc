@@ -1,0 +1,154 @@
+/**
+ * Page Up and Page Down, one movement for each picture.
+ *
+ * A held key comes again and again, also while the page of the last one is
+ * still being drawn. The browser handles waiting keys before it paints. So if
+ * a page takes about as long as the next key, the editor turns page after page
+ * and the author sees none of them, and it goes on after the key is released.
+ *
+ * Chromium has solved this for the wheel and the mouse: it gives a page the
+ * events that came since the last frame as one, with the sum of their
+ * distances, in the frame that shows them. A page of the text is as much
+ * movement as that. A press turns the page at once. The presses of a held key
+ * that come before the next frame turn their pages together in that frame.
+ */
+import { EditorSelection, type SelectionRange, type StateEffect } from "@codemirror/state";
+import { type Command, EditorView, ViewPlugin } from "@codemirror/view";
+
+/** What a page is for this view: its height, and the free place around it. */
+function pageOf(view: EditorView): { height: number; top: number; bottom: number } {
+  const { top, bottom } = view.scrollDOM.getBoundingClientRect();
+  const margins = view.state.facet(EditorView.scrollMargins).map((margins) => margins(view));
+  const above = Math.max(0, ...margins.map((margin) => margin?.top ?? 0));
+  const below = Math.max(0, ...margins.map((margin) => margin?.bottom ?? 0));
+  const height = view.scrollDOM.clientHeight - above - below;
+  return {
+    // Two lines of the last page stay in sight at its edge.
+    height: Math.max(view.defaultLineHeight, height - 5),
+    top: top + above,
+    bottom: bottom - below,
+  };
+}
+
+/** Moves the caret, or the end of the selection, by so many pages (up: < 0). */
+function turnPages(view: EditorView, pages: number, extend: boolean): void {
+  const { state } = view;
+  const forward = pages > 0;
+  const page = pageOf(view);
+  const move = (range: SelectionRange): SelectionRange => {
+    if (!extend && !range.empty) {
+      return EditorSelection.cursor(forward ? range.to : range.from);
+    }
+    // A selection made without a direction gets the one of the first movement.
+    const turned =
+      extend && range.undirectional && range.head >= range.anchor !== forward
+        ? EditorSelection.range(range.head, range.anchor)
+        : range;
+    const head = view.moveVertically(turned, forward, page.height * Math.abs(pages));
+    return extend
+      ? EditorSelection.range(
+          turned.anchor,
+          head.head,
+          head.goalColumn,
+          head.bidiLevel ?? undefined,
+          head.assoc,
+        )
+      : head;
+  };
+  const selection = EditorSelection.create(
+    state.selection.ranges.map(move),
+    state.selection.mainIndex,
+  );
+  if (selection.eq(state.selection)) {
+    return;
+  }
+  // The caret keeps its height in the window, as in Vim and CodeMirror.
+  const effects: StateEffect<unknown>[] = [];
+  const caret = extend ? null : view.coordsAtPos(state.selection.main.head);
+  if (caret !== null && caret.top > page.top && caret.bottom < page.bottom) {
+    const { head } = selection.main;
+    effects.push(EditorView.scrollIntoView(head, { y: "start", yMargin: caret.top - page.top }));
+  }
+  view.dispatch({ selection, effects, scrollIntoView: true, userEvent: "select" });
+}
+
+class PageMoves {
+  /** The pages that the next frame turns, and the frame if one is asked for. */
+  private pages = 0;
+  private extend = false;
+  private frame: number | null = null;
+  /** The key that is down now came again without a release. */
+  private held = false;
+
+  constructor(private readonly view: EditorView) {}
+
+  press(forward: boolean, extend: boolean): void {
+    if (extend !== this.extend) {
+      this.turn();
+    }
+    this.extend = extend;
+    this.pages += forward ? 1 : -1;
+    if (!this.held || this.frame === null) {
+      this.turn();
+      this.nextFrame();
+    }
+  }
+
+  /** A key goes down. All but the next press of a held key need the new place. */
+  key(event: KeyboardEvent): void {
+    this.held = event.repeat;
+    if (!event.repeat) {
+      this.turn();
+    }
+  }
+
+  /** Turns the pages that wait, before anything that needs the new place. */
+  turn(): void {
+    const { pages } = this;
+    this.pages = 0;
+    if (pages !== 0) {
+      turnPages(this.view, pages, this.extend);
+    }
+  }
+
+  destroy(): void {
+    if (this.frame !== null) {
+      cancelAnimationFrame(this.frame);
+    }
+  }
+
+  private nextFrame(): void {
+    this.frame ??= requestAnimationFrame(() => {
+      this.frame = null;
+      if (this.pages !== 0) {
+        this.turn();
+        this.nextFrame();
+      }
+    });
+  }
+}
+
+const pageMoves = ViewPlugin.fromClass(PageMoves, {
+  eventObservers: {
+    keydown(event) {
+      this.key(event);
+    },
+    mousedown() {
+      this.turn();
+    },
+  },
+});
+
+export const pageMovesExtension = pageMoves.extension;
+
+const pageCommand =
+  (forward: boolean, extend: boolean): Command =>
+  (view) => {
+    view.plugin(pageMoves)?.press(forward, extend);
+    return true;
+  };
+
+export const cursorPageUp = pageCommand(false, false);
+export const cursorPageDown = pageCommand(true, false);
+export const selectPageUp = pageCommand(false, true);
+export const selectPageDown = pageCommand(true, true);

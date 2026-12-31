@@ -16,6 +16,7 @@ import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { registeredEditorKeybindings } from "@common/commands/command-registry";
 import _ from "underscore";
+import { pageMovesExtension } from "../commands/page-moves";
 import { configField, configUpdateEffect, type EditorConfiguration } from "../util/configuration";
 import { mainEditorKeybindings } from "./default";
 import { type CustomEditorShortcut } from "./shortcuts";
@@ -58,6 +59,7 @@ export function zettlrKeymap(
 ): Extension {
   return [
     keybindingsTransactionExtender,
+    pageMovesExtension,
     keymapCompartment.of(
       keymap.of([
         ...registeredEditorKeybindings(customShortcutMap),

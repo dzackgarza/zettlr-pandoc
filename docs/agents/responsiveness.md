@@ -169,6 +169,14 @@ each block costs little.
     and draws the lines in the same frame. *Check.* An offscreen window does not
     show the difference: pull the scroll bar of the packaged application on a
     display and look at each picture.
+  - A held Page Up or Page Down turns its pages once for each picture
+    (`commands/page-moves.ts`). The browser handles waiting keys before it
+    paints, so an editor that draws a page for each press shows none of them
+    when a page takes as long as the next press, and goes on after the release.
+    Chromium gives a page the wheel and mouse events since the last frame as one
+    event with their sum, in the frame that shows them; the presses of a held
+    page key are the same kind of movement. The first press has no frame to wait
+    for. *Proof.* `test/editor-page-moves.spec.ts` (#290).
   - A line is painted by itself (`isolation`), so that a letter does not paint
     the formulas of the whole page again.
   - The marks in the margin of a line (the fold arrow, the level of a heading,
