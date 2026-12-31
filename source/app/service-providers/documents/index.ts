@@ -153,9 +153,7 @@ type DocumentWindowsJSON = Record<string, BranchNodeJSON | LeafNodeJSON>;
 
 interface DocumentWatchdog {
   on(event: "change", listener: (event: unknown, filePath: unknown) => void): void;
-  getWatched(): Record<string, string[]>;
-  watchPath(filePath: string): void;
-  unwatchPath(filePath: string): void;
+  watchOnly(filePaths: ReadonlySet<string>): void;
   shutdown(): Promise<void>;
 }
 
@@ -996,38 +994,8 @@ export default class DocumentManager
 
       if (changeEvent === "unlink") {
         this._handleRemoval(changedPath);
-      } else if (!this.documents.some((doc) => doc.filePath === changedPath)) {
-        // Every open tab is watched so that its tab shows a removal, but only
-        // a tab an editor has shown has a loaded document. An unloaded tab has
-        // no buffer to reconcile: it reads the file from disk when shown.
-        this._setDiskState(changedPath, undefined);
-        this._app.log.info(`[DocumentManager] ${changedPath} is not loaded; nothing to reload`);
       } else {
-        this.handleRemoteChange(changedPath).catch((err: unknown) => {
-          if (this._remoteChangeErrorShownFor.includes(changedPath)) {
-            return;
-          }
-          this._remoteChangeErrorShownFor.push(changedPath);
-          setTimeout(() => {
-            const index = this._remoteChangeErrorShownFor.indexOf(changedPath);
-            if (index >= 0) {
-              this._remoteChangeErrorShownFor.splice(index, 1);
-            }
-          }, 1000);
-
-          const diagnostic = errorToString(err);
-          this._app.log.error(
-            `[DocumentManager] Could not reload changed file ${changedPath}`,
-            err,
-          );
-          this.broadcastEvent(DP_EVENTS.FILE_REMOTE_CHANGE_ERROR, {
-            filePath: changedPath,
-            documentLoadError: {
-              message: err instanceof Error ? err.message : diagnostic,
-              diagnostic,
-            },
-          });
-        });
+        this._handleFileOnDisk(changedPath);
       }
     });
 
@@ -1918,15 +1886,27 @@ export default class DocumentManager
   /**
    * A removal that the index reports ends the id of each path at or inside
    * it whose file is absent. A path that a loaded document or a tab holds
-   * keeps its id until it closes: the document can outlive its file (§14).
+   * keeps its id until it closes: the document can outlive its file (§14),
+   * and its tab shows that the file is gone until the index lists it again.
    * A path that a rule hides is a removal for the index; its file is on
    * disk and keeps its id.
    */
-  private readonly _onListingChanged = ({ removed }: { removed: string[] }): void => {
+  private readonly _onListingChanged = (change: { added: string[]; removed: string[] }): void => {
+    const { added, removed } = change;
+    for (const filePath of added) {
+      if (this._diskStates.get(filePath) === "removed") {
+        this._handleFileOnDisk(filePath);
+      }
+    }
     if (removed.length === 0) {
       return;
     }
     const held = this._heldPaths();
+    for (const filePath of held) {
+      if (removed.some((removedPath) => isAtOrInsideRoot(filePath, removedPath))) {
+        this._handleRemoval(filePath);
+      }
+    }
     for (const filePath of [...this._documentIdByPath.keys()]) {
       if (!removed.some((removedPath) => isAtOrInsideRoot(filePath, removedPath))) {
         continue;
@@ -3223,7 +3203,46 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /**
-   * The watcher reports that a file is gone from its path.
+   * The file of a tab or of a document changed, or it is back at its path
+   * after a removal.
+   */
+  private _handleFileOnDisk(filePath: string): void {
+    if (!this.documents.some((doc) => doc.filePath === filePath)) {
+      // Every open tab is watched so that its tab shows a removal, but only
+      // a tab an editor has shown has a loaded document. An unloaded tab has
+      // no buffer to reconcile: it reads the file from disk when shown.
+      this._setDiskState(filePath, undefined);
+      this._app.log.info(`[DocumentManager] ${filePath} is not loaded; nothing to reload`);
+    } else {
+      this.handleRemoteChange(filePath).catch((err: unknown) => {
+        if (this._remoteChangeErrorShownFor.includes(filePath)) {
+          return;
+        }
+        this._remoteChangeErrorShownFor.push(filePath);
+        setTimeout(() => {
+          const index = this._remoteChangeErrorShownFor.indexOf(filePath);
+          if (index >= 0) {
+            this._remoteChangeErrorShownFor.splice(index, 1);
+          }
+        }, 1000);
+
+        const diagnostic = errorToString(err);
+        this._app.log.error(`[DocumentManager] Could not reload changed file ${filePath}`, err);
+        this.broadcastEvent(DP_EVENTS.FILE_REMOTE_CHANGE_ERROR, {
+          filePath: filePath,
+          documentLoadError: {
+            message: err instanceof Error ? err.message : diagnostic,
+            diagnostic,
+          },
+        });
+      });
+    }
+  }
+
+  /**
+   * The watcher or the workspace index reports that a file is gone from its
+   * path. The index sees the removal or the rename of a folder above it, of
+   * which a watcher of the file hears nothing.
    */
   private _handleRemoval(filePath: string): void {
     const moves = [...this._runningMoves].filter((move) => isAtOrInsideRoot(filePath, move.from));
@@ -3232,7 +3251,11 @@ current contents from the editor somewhere else, and restart the application.`,
       for (const move of moves) {
         move.removed.add(filePath);
       }
-    } else if (!existsSync(filePath) && this._heldPaths().has(filePath)) {
+    } else if (
+      this._diskStates.get(filePath) !== "removed" &&
+      this._heldPaths().has(filePath) &&
+      !existsSync(filePath)
+    ) {
       // Another program removed or renamed the file. Its tabs and its text
       // stay, as in VS Code: the tab and the pane show that the file is gone,
       // a save writes it again, and a close is the author's. A program that
@@ -3433,52 +3456,23 @@ current contents from the editor somewhere else, and restart the application.`,
    * This function ensures that our watcher keeps watching the correct files
    */
   private syncWatchedFilePaths(): void {
-    // First, get the files currently watched
-    const watchedFiles: string[] = [];
-    const watched = this._watcher.getWatched();
-    for (const dir in watched) {
-      for (const filename of watched[dir]) {
-        watchedFiles.push(path.join(dir, filename));
-      }
-    }
-
-    // Second, get the paths of the tabs of each pane and of each loaded
-    // document. A review loads a document that no tab shows; its buffer
-    // must learn of a change of its file as the buffer of a tab does.
-    let openFiles: string[] = this.documents.map((doc) => doc.filePath);
-    for (const windowId in this._windows) {
-      for (const leaf of this._windows[windowId].getAllLeafs()) {
-        openFiles.push(...leaf.tabMan.openFiles.map((f) => f.path));
-      }
-    }
-
-    openFiles = [...new Set(openFiles)]; // Remove duplicates
-
-    // Third, remove those watched files which are no longer open
-    for (const watchedFile of watchedFiles) {
-      if (!openFiles.includes(watchedFile)) {
-        this._watcher.unwatchPath(watchedFile);
-      }
-    }
-
-    // Fourth, add those open files not yet watched
-    for (const openFile of openFiles) {
-      if (!watchedFiles.includes(openFile)) {
-        this._watcher.watchPath(openFile);
-      }
-    }
+    // The paths of the tabs of each pane and of each loaded document. A
+    // review loads a document that no tab shows; its buffer must learn of a
+    // change of its file as the buffer of a tab does.
+    const held = this._heldPaths();
+    this._watcher.watchOnly(held);
 
     // Nobody has to know about a file that nothing holds.
     for (const filePath of [...this._diskStates.keys()]) {
-      if (!openFiles.includes(filePath)) {
+      if (!held.has(filePath)) {
         this._setDiskState(filePath, undefined);
       }
     }
 
-    // Fifth, a removed file that nothing holds now has no id (#57). A file
+    // A removed file that nothing holds now has no id (#57). A file
     // that a save wrote again keeps its id.
     for (const removedPath of [...this._removedHeldPaths]) {
-      if (openFiles.includes(removedPath)) {
+      if (held.has(removedPath)) {
         continue;
       }
       if (existsSync(removedPath)) {

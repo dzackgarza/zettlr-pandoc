@@ -50,7 +50,12 @@ import {
   type SaveRefusedBroadcast,
 } from "source/types/common/documents";
 import { allowWrites, refuseWrites } from "./database-lock";
-import { bootDocumentManager, emitWatchdogEvent } from "./documents-provider-seam";
+import {
+  bootDocumentManager,
+  emitWatchdogEvent,
+  publishAddedPaths,
+  publishRemovedPaths,
+} from "./documents-provider-seam";
 import { messageBoxes, sentMessagesFor, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
 import { removeStoredState, STATE_DATABASE } from "./stored-collaboration-state";
@@ -155,6 +160,23 @@ describe("Documents-provider removed file", function () {
       [{ filePath, unsavedChanges: false, frozenReview: false }],
       "the window hears of the change of the new file",
     );
+  });
+
+  it("shows a removed file after a rename of its folder, until the folder is back", async function () {
+    // The watcher of the file hears nothing of a rename of the folder; the
+    // workspace index lists the folder and reports it.
+    const elsewhere = `${root}-renamed`;
+    renameSync(root, elsewhere);
+    publishRemovedPaths([root]);
+    await settle();
+    assert.deepEqual(await diskStates(), { [filePath]: "removed" });
+    assert.deepEqual(closedFiles, [], "no tab of the document closes");
+
+    renameSync(elsewhere, root);
+    publishAddedPaths([root, filePath]);
+    await settle();
+    assert.deepEqual(await diskStates(), {});
+    assert.equal(provider.readMarkdownBufferContent(filePath), SOURCE);
   });
 
   it("keeps a document with a review, whose save is refused", async function () {

@@ -65,6 +65,14 @@ export function publishRemovedPaths(removed: string[]): void {
   service.emit("listing-changed", { added: [], removed });
 }
 
+/** Tells the booted manager that paths joined the listing, as the workspace index does. */
+export function publishAddedPaths(added: string[]): void {
+  if (service === undefined) {
+    throw new Error("No DocumentManager listens to the workspace index");
+  }
+  service.emit("listing-changed", { added, removed: [] });
+}
+
 /** The main window of each window id of a provider, while the window is open. */
 const mainWindows = new Map<string, BrowserWindow>();
 
@@ -103,9 +111,7 @@ export async function bootDocumentManager(
     on: (_name: string, listener: WatchdogListener) => {
       watchdogListener = listener;
     },
-    getWatched: () => ({}),
-    watchPath: (_filePath: string) => {},
-    unwatchPath: (_filePath: string) => {},
+    watchOnly: () => {},
     shutdown: async () => {},
   };
   const log = new LogProvider();

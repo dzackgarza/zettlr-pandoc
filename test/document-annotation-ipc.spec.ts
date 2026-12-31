@@ -84,9 +84,7 @@ describe("Document annotation IPC (M6, WU-14)", function () {
   async function createProvider(): Promise<DocumentManager> {
     const watcherSeam = {
       on: () => {},
-      getWatched: () => ({}),
-      watchPath: (_path: string) => {},
-      unwatchPath: (_path: string) => {},
+      watchOnly: () => {},
       shutdown: async () => {},
     };
     const appSeam = {

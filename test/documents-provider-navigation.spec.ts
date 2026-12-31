@@ -77,9 +77,7 @@ describe("Documents-provider navigation join (review C6)", function () {
     // real filesystem underneath (the fixture files are real files).
     const watcherSeam = {
       on: () => {},
-      getWatched: () => ({}),
-      watchPath: (_path: string) => {},
-      unwatchPath: (_path: string) => {},
+      watchOnly: () => {},
       shutdown: async () => {},
     };
     const appSeam = {

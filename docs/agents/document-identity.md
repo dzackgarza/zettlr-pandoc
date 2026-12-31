@@ -291,7 +291,12 @@
   "Save a copy…". The close of such a document is the author's, and asks only
   about unsaved text. The watcher follows the path through the removal: a
   file that is written again arrives as `add`, which the provider handles
-  as a change. "Delete" in the application still closes the tabs.
+  as a change. A rename of a folder above the file gives that watcher no
+  event; the workspace index lists the folder, and its `listing-changed`
+  message shows the removal and the return of each file that a tab or a
+  loaded document holds. "Delete" in the application still closes the tabs.
+  Proof: `test/documents-removed-file.spec.ts`,
+  `test/fsal-watcher-events.spec.ts`.
 - **Unsaved text of the author stays when its file changes.** The stored
   state holds the text that the author typed, or accepted from a review of a
   document that is closed now, and did not save. When another program changed
@@ -311,7 +316,10 @@
   `e2e/accepted-text-of-closed-document.spec.ts`.
 - **The provider watches the file of each loaded document.** The watcher of
   the documents provider follows the paths of the tabs and of each loaded
-  document (`syncWatchedFilePaths`, called at each load and unload). A
+  document (`syncWatchedFilePaths`, called at each load and unload). It
+  states the whole list (`FSALWatchdog.watchOnly`), and the watchdog holds
+  that list itself: the `getWatched` of chokidar gives the entries of
+  chokidar, folders among them, and is no answer to what was asked for. A
   review loads a document that no tab shows, and a change of its file
   freezes the review and sends the message of a kept change as for a
   document in a tab. Proof: `e2e/accepted-text-of-closed-document.spec.ts`.

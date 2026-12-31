@@ -167,6 +167,56 @@ describe("FSAL watcher events", function () {
     assert.deepEqual(removals(), [source], "the source is reported as removed, the target is not");
   });
 
+  it("follows the named files of a folder after one of them went, and hears it return", async function () {
+    // The tabs of three files of one folder. Another program renames them
+    // one after the other; the provider states its list after each event.
+    const folder = path.join(root, "followed");
+    await mkdir(folder);
+    const files = ["a.md", "b.md", "c.md"].map((name) => path.join(folder, name));
+    for (const file of files) {
+      await writeFile(file, "# File\n");
+    }
+    const watchdog = booted.fsal.getWatchdog();
+    const reported: Array<[string, string]> = [];
+    watchdog.on("change", (event, reportedPath) => {
+      reported.push([event, reportedPath]);
+      watchdog.watchOnly(new Set(files));
+    });
+    watchdog.watchOnly(new Set(files));
+
+    async function waitFor(event: string, file: string, act: () => Promise<void>): Promise<void> {
+      reported.length = 0;
+      const deadline = Date.now() + 10_000;
+      await act();
+      while (!reported.some(([name, at]) => name === event && at === file)) {
+        assert.ok(Date.now() < deadline, `no "${event}" for ${path.basename(file)}`);
+        await sleep(50);
+      }
+    }
+
+    try {
+      // The watcher reports nothing before its first scan ends.
+      await sleep(1_000);
+      for (const file of files) {
+        await waitFor("unlink", file, async () => await rename(file, `${file}.away`));
+      }
+      for (const file of files) {
+        await waitFor("add", file, async () => await rename(`${file}.away`, file));
+      }
+      await waitFor("change", files[1], async () => await writeFile(files[1], "# Changed\n"));
+      await waitFor("unlink", files[1], async () => await rename(files[1], `${files[1]}.away`));
+
+      // A file that left the list is not reported.
+      watchdog.watchOnly(new Set([files[0]]));
+      reported.length = 0;
+      await writeFile(files[2], "# Not followed\n");
+      await sleep(500);
+      assert.deepEqual(reported, []);
+    } finally {
+      await watchdog.shutdown();
+    }
+  });
+
   it("gives the text of the second of two writes that follow each other at once", async function () {
     // A workspace edit that fails writes a file and then writes its old
     // text back (#6). The watcher reports one change of a path in 50 ms and

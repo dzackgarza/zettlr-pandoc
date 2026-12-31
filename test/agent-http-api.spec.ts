@@ -247,9 +247,7 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
 
     const watcherSeam = {
       on: () => {},
-      getWatched: () => ({}),
-      watchPath: (_path: string) => {},
-      unwatchPath: (_path: string) => {},
+      watchOnly: () => {},
       shutdown: async () => {},
     };
     let activeWindowId = "";

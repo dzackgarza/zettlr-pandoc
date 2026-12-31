@@ -74,9 +74,7 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
 
   const watcher = {
     on: () => {},
-    getWatched: () => ({}),
-    watchPath: (_filePath: string) => {},
-    unwatchPath: (_filePath: string) => {},
+    watchOnly: () => {},
     shutdown: async () => {},
   };
   const app = {

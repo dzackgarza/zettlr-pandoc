@@ -61,9 +61,7 @@ describe("Documents-provider remote changes", function () {
       on: (_name: string, listener: WatchdogListener) => {
         watchdogListener = listener;
       },
-      getWatched: () => ({}),
-      watchPath: (_path: string) => {},
-      unwatchPath: (_path: string) => {},
+      watchOnly: () => {},
       shutdown: async () => {},
     };
     const appSeam = {

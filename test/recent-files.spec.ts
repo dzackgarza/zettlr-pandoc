@@ -83,9 +83,7 @@ describe("Recent files", function () {
 
     const watcher = {
       on: () => {},
-      getWatched: () => ({}),
-      watchPath: (_filePath: string) => {},
-      unwatchPath: (_filePath: string) => {},
+      watchOnly: () => {},
       shutdown: async () => {},
     };
     recentDocs = await bootRecentDocs();

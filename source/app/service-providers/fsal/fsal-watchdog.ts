@@ -32,6 +32,12 @@ export interface WatchdogEvent {
 
 export default class FSALWatchdog {
   private readonly process: FSWatcher;
+  /**
+   * The paths that the owner of this watchdog asked for. The watcher process
+   * has no such list: `FSWatcher.getWatched` gives the entries that it holds
+   * itself, and after a removal the folder of the file is one of them.
+   */
+  private readonly watched = new Set<string>();
   private readonly _logger: ServiceLogger;
   private readonly _config: Pick<ServiceConfig, "get">;
 
@@ -100,6 +106,16 @@ export default class FSALWatchdog {
 
       this._logger.info(`[WATCHDOG] Emitting event: ${event}:${p}`);
       report(event, p, stats);
+
+      if (event === "unlink" && this.watched.has(p)) {
+        // The watcher forgets a removed file. Asked for it again, it reports
+        // the file when it is back. The removal ends after this event.
+        queueMicrotask(() => {
+          if (this.watched.has(p)) {
+            this.process.add(p);
+          }
+        });
+      }
     });
   }
 
@@ -108,6 +124,7 @@ export default class FSALWatchdog {
    * @return {void} No return.
    */
   async shutdown(): Promise<void> {
+    this.watched.clear();
     this.process.removeAllListeners();
     // We MUST under all circumstances properly call the close() function on
     // every chokidar process we utilize. Otherwise, the fsevents dylib will
@@ -123,25 +140,26 @@ export default class FSALWatchdog {
    */
   public watchPath(path: string): void {
     this._logger.verbose(`Starting to watch path ${path}`);
+    this.watched.add(path);
     this.process.add(path);
   }
 
   /**
-   * Removes a path from the watcher.
+   * Watches these paths and no other one.
    *
-   * @param  {string}  path  The path to unwatch.
+   * @param  {ReadonlySet<string>}  paths  The paths to watch.
    */
-  public unwatchPath(path: string): void {
-    this.process.unwatch(path);
-  }
-
-  /**
-   * Return all currently watched paths; the return value maps diretories to
-   * filenames.
-   *
-   * @return  {Record<string, string[]>}  The watched paths
-   */
-  public getWatched(): Record<string, string[]> {
-    return this.process.getWatched();
+  public watchOnly(paths: ReadonlySet<string>): void {
+    for (const path of this.watched) {
+      if (!paths.has(path)) {
+        this.watched.delete(path);
+        this.process.unwatch(path);
+      }
+    }
+    for (const path of paths) {
+      if (!this.watched.has(path)) {
+        this.watchPath(path);
+      }
+    }
   }
 }
