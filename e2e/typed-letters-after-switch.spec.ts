@@ -196,5 +196,10 @@ describe("letters typed right after a switch (#297)", function () {
     await pressAndType(xWindow, "F12", "gg6");
     assert.equal(await firstLineBecomes(editorPage, "aa0cc2ee4gg6"), "aa0cc2ee4gg6");
     assert.equal(await query.inputValue(), "first");
+    // Both documents are saved, so that the application asks nothing at the end.
+    await pressKey(xWindow, "ctrl+s");
+    await pressKey(xWindow, "ctrl+Tab");
+    await pressKey(xWindow, "ctrl+s");
+    await editorPage.locator('[role="tab"].modified').first().waitFor({ state: "detached" });
   });
 });

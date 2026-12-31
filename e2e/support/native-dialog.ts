@@ -156,11 +156,16 @@ export async function pressKey(window: string, key: string): Promise<void> {
 
 /** The X window of a page of the app: the one window whose title is the page title. */
 export async function windowOfPage(page: Page): Promise<string> {
-  const title = await page.title();
-  const windows = await searchWindows([
-    "--name",
-    `^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
-  ]);
+  let title = "";
+  let windows: string[] = [];
+  // The X server hears of a new title a moment after the page has it.
+  for (let turn = 0; turn < 50 && windows.length === 0; turn++) {
+    title = await page.title();
+    windows = await searchWindows(["--name", `^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`]);
+    if (windows.length === 0) {
+      await delay(100);
+    }
+  }
   assert.equal(windows.length, 1, `one X window has the title "${title}"`);
   return windows[0];
 }
