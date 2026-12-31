@@ -177,7 +177,11 @@ describe("the annotation review panel pane", function () {
     const editorPage = await findEditorPage(browser, this.timeout());
 
     await editorPage.locator(".cm-content").waitFor({ state: "visible", timeout: this.timeout() });
-    await editorPage.locator(SECTION("files")).waitFor({ timeout: 60_000 });
+    // The tree is complete with the folder of the open document: until then its
+    // rows get other places, and a click on one of them finds another.
+    await editorPage
+      .locator(`${SECTION("files")} .tree-item.file[data-path$="/forms.md"]`)
+      .waitFor({ timeout: 60_000 });
     // A working-size window: the modules share the pane's height, and the
     // tree rows this spec clicks need room below the Project module's filter.
     await editorPage.setViewportSize({ width: 1500, height: 950 });
