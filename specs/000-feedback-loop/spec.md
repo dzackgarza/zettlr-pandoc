@@ -16,7 +16,7 @@ This is the repository's one feedback-loop specification (constitution E2). It i
 | `test-commit` / `test-push` | private | `ai-review-ci local-check --scope staged` / `--scope push`. |
 | `test-ci` | private | Frozen install, Electron sandbox setup, the shared `bun.just` CI tier. |
 | `test`, `test-e2e`, `test-e2e-desktop`, `test-references`, `test-reference-ui`, `test-pandoc-config-integration` | private | Full or multi-file suites and milestones. |
-| `test-annotations-animation`, `test-flowmark-integration`, `test-zotero-integration` | **public** | One spec file each with Mocha timeouts of 240 s, 180 s and 240 s; the last two need installed Flowmark or a running Zotero with its add-ons. |
+| `test-flowmark-integration`, `test-zotero-integration` | **public** | One spec file each with Mocha timeouts of 180 s and 240 s; they need installed Flowmark or a running Zotero with its add-ons. |
 
 Retained evidence of the loop's own repair (red and green runs, timings) is tabled in §13.
 
@@ -46,7 +46,7 @@ The complete unit suite, packaged build and e2e shards run in CI. *Current state
 
 ## Requirements
 
-- **FR-001** `just --list` MUST expose only genuine focused checks with a 60 s default bound (justfile skill in `dzackgarza/ai`; global default *Feedback cadence*). *Current state: not met — `test-annotations-animation`, `test-flowmark-integration` and `test-zotero-integration` are public with 180–240 s timeouts, and the last two depend on externally running or installed services.*
+- **FR-001** `just --list` MUST expose only genuine focused checks with a 60 s default bound (justfile skill in `dzackgarza/ai`; global default *Feedback cadence*). *Current state: not met — `test-flowmark-integration` and `test-zotero-integration` are public with 180–240 s timeouts, and they depend on externally running or installed services.*
 - **FR-002** Focused recipes MUST NOT install, build or start services; preparation stays in `test-prepare` (constitution E3). *Current state: met.*
 - **FR-003** A focused selector MUST reject a missing file, a directory, several files and a selection of zero cases. *Current state: met for unit files through `ai-test-focus`; for `test-e2e-file` the lanes runner's handling of a zero-case selection is not stated in §13.*
 - **FR-004** A focused run MUST be killed with its descendants when the invoking `just` is killed. *Current state: met (`setpriv --pdeathsig KILL`, §13 lifetime evidence).*
@@ -60,6 +60,6 @@ The complete unit suite, packaged build and e2e shards run in CI. *Current state
 
 ## Open decisions
 
-- The three public integration recipes (FR-001): the justfile skill requires each to be either private or a focused 60 s selector; this spec records the unmet requirement and does not change the recipes.
+- The two public integration recipes (FR-001): the justfile skill requires each to be either private or a focused 60 s selector; this spec records the unmet requirement and does not change the recipes.
 - Timing location: [dzackgarza/ai#84](https://github.com/dzackgarza/ai/issues/84).
 - Full-suite latency: issue #70.

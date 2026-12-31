@@ -50,8 +50,8 @@ of `startsWith` (§11); workspace listing through the FSAL (§10); authored text
 writes through `writeTextFile`/`createTextFile` (§16); external tools through
 `runProcess`/`probeTool` (§25); failing commands throw an `Error` naming the
 file and the cause (§15); main-process messages through the IPC helpers
-(§17, §26); no `ipcRenderer.sendSync` in a transaction (§9). A violation is a
-defect even when tests pass.
+(§17, §26); no request makes a window wait for the main process (§9). A
+violation is a defect even when tests pass.
 
 ### Z4. Fail loudly and visibly
 
@@ -138,4 +138,4 @@ a version bump: MAJOR when a principle is removed or reversed, MINOR when a
 principle or default is added or materially expanded, PATCH for clarifications.
 Review checks compliance with Z1–Z8 and the review guidelines in [AG].
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
+**Version**: 1.0.1 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-31

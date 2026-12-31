@@ -69,6 +69,14 @@
   came or went (`listing-changed`) and that a project changed
   (`projects-changed`). A notification carries no descriptor: the window reads
   again what it shows ([§24](missing-workspace.md)).
+- **A file that the watcher reported as changed is read again.** chokidar
+  reports one `change` of a path in 50 ms and drops the others
+  (`FSWatcher._emit`), so a second write of a file in that time has no event
+  of its own. The index reads the modification time of each changed file
+  100 ms after the change (`recheckAfterChangeWindow`) and handles a file
+  that has another modification time as a new change. A failed workspace
+  edit writes a file and writes its old text back at once. Proof:
+  `test/fsal-watcher-events.spec.ts`.
 - **What another process gets of a file is its descriptor**, which has the
   facts that a row, a title or a sort needs. The links, the references and the
   parser of a file stay in the service (`IndexedMarkdownFile`, `describe` in

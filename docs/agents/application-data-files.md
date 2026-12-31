@@ -29,6 +29,15 @@
   reason, and `FormBuilder` shows it under the field (`refusals`) until the
   field gives a value that the rule accepts. Code that writes a setting it
   built itself calls `setConfigValue` or `setConfigFromForm`, which throw.
+- **A window reads its settings from its own copy.** The preload script keeps
+  it (`source/common/modules/preload/config-replica.ts`): `windowRegister`
+  waits for the first copy, each `config-provider` update brings the next one,
+  and a setting that the window writes shows at once. Electron delivers the
+  answer of an `invoke` and a message of `webContents.send` in no fixed order,
+  so each copy has a revision, and the window shows its own write until the
+  revision with it arrives. `window.config.set` rejects and
+  `window.config.submit` answers with the reason when the main process refuses
+  the value; the window then shows the old value again.
 - **A setting that a window writes is plain data.** An item of the
   configuration store (`useConfigStore().config`) is a reactive proxy, and
   the IPC of the setting cannot clone a proxy ("An object could not be

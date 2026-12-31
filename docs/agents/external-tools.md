@@ -1,7 +1,8 @@
 # 25. Runs of external tools
 
 - **One owner.** `packages/external-process` (`@dzack/external-process`)
-  runs each external tool of the main process: `runProcess`
+  runs each external tool, in the main process and in the workspace
+  service: `runProcess`
   (`src/run-process.ts`) and `probeTool` (`src/probe-tool.ts`). It imports
   nothing from `source/`. See `packages/external-process/README.md`.
 - **Each run has the same rules.** A run leads a process group of its own. A

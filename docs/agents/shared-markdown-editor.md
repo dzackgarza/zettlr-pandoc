@@ -30,6 +30,50 @@ default mousedown puts the caret at the edge of the widget, the renderer then
 shows the source, and the click of a button that a person holds arrives at
 that source text (#131). Proof: `e2e/shift-click-widgets.spec.ts`.
 
+**Decorations from syntax nodes** go through `incrementalNodeDecorations`
+(`packages/pandoc-editor/src/util/incremental-node-decorations.ts`). A
+transaction computes again only the top-level blocks that the parser made
+again and the ranges that the selection left or entered. `renderBlockWidgets`
+(`renderers/base-renderer.ts`) is built on it. The field has one rule for
+each cause of a change:
+
+- The tree changed. The Markdown parser keeps the node object of each
+  top-level block that it did not parse again, so a block with the same
+  node object has the same decorations. The field computes again the ranges
+  between those blocks. The anonymous nodes that balance a long list of
+  blocks are made again for each parse, so they are no blocks. The list of
+  blocks of a tree is made once and lives as long as the tree.
+- A transaction changed a range whose decorations depend on more than their
+  own nodes (the selection, a pending review change). The source names the
+  ranges that changed (`changedReach`), not each such range, and the field
+  computes them again, one position wider on each side, with the
+  decorations that touch them.
+- A value from outside the document changed: a reference number, a
+  citation reading, the resolution of a wikilink, a setting. The field
+  keeps, beside the decorations, the keys of the values that each construct
+  shows (`ShownValues`), also for a construct that has no widget because it
+  waits for its value. The source gives the keys that changed
+  (`changedValues`; a block renderer states both sides in
+  `RendererOutsideValues`), and the field computes again only the
+  constructs with such a key. The other decorations keep their objects. A
+  widget of a construct that stays takes the new value into its element
+  (`updateDOM`). A value without a key leaves stale widgets. The document,
+  the tree and the selection are no such values.
+- The set of renderers changed, because the author switched one on or off.
+  Only this and the creation of a state decorate the whole document.
+
+`decorate(state, from, to)` gives the decorations of the nodes that touch
+the range; the field keeps those that belong to it. A decoration that only
+meets a region at one end belongs to the block on that side; an empty
+decoration at such an end is what is left of a deleted block and belongs to
+the region (`inRegion`). A decoration that the field computes again and
+that is equal to the old one keeps the old object, so the element of a
+widget belongs to one widget object until another widget takes its place.
+
+**A code language loads with its first code block.** The languages of
+`parser/markdown-parser.ts` are `LanguageDescription`s with a `load` function,
+except those that the parser of the document itself uses.
+
 **The syntax tree can end before the document does.** The parser works for
 a set time after a change and goes on in the background, so on a machine
 under load the tree of a state is shorter than its text, and the rest
@@ -68,11 +112,7 @@ Proof: `test/editor-incremental-rendering.spec.ts`. `withParserTimePassed`
 of `test/parser-clock.ts` sets the clock of the parser, so the parser stops after one
 step; "... when the parser is behind after each edit" compares an edited
 editor with a new one for each renderer of the production set, and a new
-renderer is covered by it. A spec that counts the work of an edit makes
-the edit in the first 3000 characters of a state without a view: a nested
-parser (the TeX of an `InlineCode`) skips the text outside the viewport of
-the parse, which a state without a view does not move, and the full parse
-of `ensureSyntaxTree` then makes the edited block again.
+renderer is covered by it.
 
 **What the editor closes itself, because CodeMirror does not.**
 
@@ -100,3 +140,69 @@ of `ensureSyntaxTree` then makes the edited block again.
   It shows each tab as spaces, because the width of a tab changes with the
   indent and would make the line jump. Proof:
   `test/editor-visual-indent-measure.spec.ts`.
+
+**What a widget shows and where it stands.**
+
+- **A widget holds no document position.** The field keeps a widget outside a
+  changed block, so a stored position goes stale. A handler reads the position
+  from `view.posAtDOM`. The `eq` of a widget compares what the widget shows.
+  The widget decorations of `base-renderer.ts` have `Prec.high`, so a widget
+  owns the whole source of its node and `view.posAtDOM` gives the start of
+  that source. A replacement of lower precedence that starts at the same
+  position (the hidden `$` code mark of an equation) is not drawn.
+- **An inline widget states how it stays on its row.** The view puts an
+  image of no width (`cm-widgetBuffer`) on each side of a widget, and a
+  browser can end a row beside an image. A widget of `base-renderer.ts`
+  therefore has the property `rowJoin` (`RowJoinedWidget`): `"box"` for one
+  box that no row end divides (an inline equation, a wikilink chip), `"text"`
+  for text with row ends of its own (a citation, a cluster of reference
+  chips), `null` for a widget that fills its row (display math). The renderer
+  puts a mark (`cm-row-join`) over a joined widget and the character that
+  touches it on each side; no row ends in the mark, and a space is never in
+  it. The mark is inclusive: a mark that is not inclusive does not hold a
+  widget that starts or ends at its edge. A pill inside a widget with text
+  around it goes into an element with `ATOMIC_INLINE_JOINT_CLASS`. A widget
+  without `rowJoin` (an image, a task marker) is not joined. Proof:
+  `e2e/inline-widget-line-breaks.spec.ts`.
+- **The badges of a definition have room in the flow of its line.** The
+  reference badges are an overlay (`render-reference-definitions.ts`). The
+  layer puts an anchor, a widget without text, at the end of each line of a
+  definition in the viewport. It gives the anchor the size of the badge
+  groups of that line and puts the groups on it. An anchor without room after
+  the text goes to a row of its own, so no badge covers text. A badge group
+  takes at most the width of its line: a group that does not fit after
+  another starts a new row on the anchor, and a long key breaks in its
+  badge. A widget that replaces the line of a definition (the header of a fenced div) puts
+  `referenceBadgeAnchor(view)` in its DOM and calls
+  `referenceBadgeAnchorsRemoved(dom)` in its `destroy`; the layer uses that
+  anchor. A line whose end another renderer replaced has no anchor: its
+  badges are after the end of the line, kept inside the layer, so they add no
+  horizontal scroll. Proof: `e2e/titled-fenced-divs.spec.ts`,
+  `test/editor-reference-badges.spec.ts`.
+- **A widget measures only in `view.requestMeasure`.**
+
+**The editor takes one new width for one slide of a side pane.** A side pane of
+the main window slides for 180 ms. `paneSlide` (`win-main/util/pane-slide.ts`)
+gives the panes their final sizes in one step and plays the slide as an
+animation of `flex-grow` from the old sizes. For the time of the slide the
+frame of the editor (`.editor-frame`) has the width of the end state and is
+anchored to the side that does not move, so the document wraps one time. On an
+open, the part of the editor pane that the side pane did not reach yet is
+empty; on a close, the editor pane clips its frame. A new pane that slides
+beside the editor goes through `paneSlide`; no CSS transition changes the width
+of the editor. Proof: `e2e/pane-slide.spec.ts`.
+
+**A review in the editor.** The review field (`plugins/review-chunks.ts`)
+keeps each chunk in a range set by its extent, with its decorations, so a
+transaction maps the chunks. A broadcast of the installed review is the
+effect `reviewChunksBroadcast`, and a suggestion that it does not change
+keeps its decorations and its control. The field states what a transaction
+changed (`delta`, and `changed` of `PreviewSuppression`), and the chunk
+controls and `incrementalNodeDecorations` (`changedReach`) read that. Proof:
+`test/editor-review-edits.spec.ts`, `test/editor-review-diff.spec.ts`.
+
+**`@codemirror/collab` is patched** (`patches/@codemirror%2Fcollab@6.1.1.patch`): a local update holds no
+transaction. Without the patch the `origin` of each unconfirmed update keeps
+one transaction and two editor states alive for each typed character. A
+version update of the package must keep the patch until the package has the
+change.

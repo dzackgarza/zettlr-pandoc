@@ -201,6 +201,25 @@
   text, the proposals and the anchors that it had before the edit. Proof:
   `test/documents-edit-collaboration.spec.ts`,
   `test/reference-rename-atomicity.spec.ts`.
+- **A text edit sends no collaboration message.** The windows have each edit
+  through the update protocol. The main process sends a session when a record
+  changes, or when an edit ends a record. The session has no text: it names
+  the document version (`documentVersion`) that its positions are in, with the
+  line of each record for a window without the document. An editor moves the
+  records through the changes since that version (`changesSinceVersion` in
+  `plugins/document-version.ts`); a session of a version that the editor has
+  not got yet waits for it. A list of a window reads the places of the records
+  from the editor that shows the document (`plugins/shown-documents.ts`). A
+  command on a record names the version that the window has, or carries the
+  unconfirmed edits of its editor. Proof: `test/editor-review-ready.spec.ts`,
+  `test/document-annotation-ipc.spec.ts`.
+- **A window replaces a session and does not change it.** The store of a
+  window (`pinia/document-collaboration-store.ts`) holds each session as the
+  object that the main process sent (`markRaw`), and `setSession` puts a new
+  one in its place. The cards and the review rows are made from one session
+  object. A session with an equal set of annotations keeps the shown
+  `annotations` object, which the editor watches by identity. Proof:
+  `test/annotations-sidebar.spec.ts`.
 - **A restored session goes out after the buffer has its text.**
   `reattachCollaboration` broadcasts nothing. `_reattachCollaborationSidecar`
   applies the working text of the stored state and then broadcasts the state. The

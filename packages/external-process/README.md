@@ -1,6 +1,6 @@
 # External process
 
-Runs the external tools of the main process. Each run has the same time limit
+Runs the external tools of the main process and of the workspace service. Each run has the same time limit
 rules, the same stop of its processes and the same causes of a failure. The
 package imports nothing from the application and runs in Node only.
 

@@ -77,7 +77,10 @@
   as the status of the file in the Projects.
 - **Pandoc reads the citations of a text in a process of its own.** The answer
   comes without them while a process runs, and the server tells the client when
-  it ended. A later text ends a process whose citations it does not have.
+  it ended. A later text ends a process whose citations it does not have. The
+  reading of a citation is kept by its source text
+  (`references/pandoc-citations.ts`), so an edit that changes no citation
+  starts no process.
 - **The rename of a label is `zettlr/renameReference`** (`ReferenceRename`).
   The answer is the preview, with the lines of closed files, or the reason of a
   refusal; `textDocument/rename` has neither. The service keeps the edit of

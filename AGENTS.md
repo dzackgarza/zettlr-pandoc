@@ -220,6 +220,23 @@ Desktop entry → wrapper → splash → boot script:
   run with its log kept is read for the cause
   ([§13](docs/agents/e2e-runs.md)).
 
+## Tests
+
+A test states what an author sees in the application, or a request of an
+interface and its answer.
+
+A test that matches the source text of the application, counts the calls of an
+internal function, waits on a clock or compares durations is not written for a
+responsiveness property. Such a test passes for each design that keeps the
+asserted mechanism, a defective one too, and it fails when a better design
+replaces the mechanism, so it protects the defect. The structures that
+[§9](docs/agents/responsiveness.md) names hold these properties; a reader
+confirms them in the code. A passing suite or a timing is no evidence for
+them.
+
+A time limit that is the feature itself (an external program that is stopped
+after its limit) is behaviour and has its test.
+
 ## Subsystem contracts
 
 Each subsystem of the fork has a contract in `docs/agents/`. Read the file of
@@ -238,7 +255,7 @@ of row N.
 | 6 | the Agent API, `openapi.yaml`, its token, the MCP endpoints, or the tunnels | [agent-api.md](docs/agents/agent-api.md) |
 | 7 | the TikZ render, `packages/tikz-render`, or the Visual TikZ Editor sessions | [tikz.md](docs/agents/tikz.md) |
 | 8 | wikilink resolution, chips, lint context, or the export map | [wikilinks.md](docs/agents/wikilinks.md) |
-| 9 | editor decorations, widgets, background work, or anything whose cost could follow the document or workspace size | [responsiveness.md](docs/agents/responsiveness.md) |
+| 9 | the process or the owner of a piece of work: what a window computes or holds, an editor transaction, work of an external program, a store, a save | [responsiveness.md](docs/agents/responsiveness.md) |
 | 10 | ignore rules, file types, `.zettlrignore`, or the File filters window | [file-filters.md](docs/agents/file-filters.md) |
 | 11 | a decision whether a path is in a directory, or real-path resolution | [path-containment.md](docs/agents/path-containment.md) |
 | 12 | bibliographies, citeproc, CSL locales, the library thread, or attachments | [citations.md](docs/agents/citations.md) |
