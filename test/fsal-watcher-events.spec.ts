@@ -16,7 +16,7 @@
 
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "node:assert";
-import { mkdir, mkdtemp, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -255,6 +255,52 @@ describe("FSAL watcher events with the file filters on", function () {
     assert.ok(
       publishedSorting().includes("name-down"),
       "the FSAL publishes the folder with the sort that was written",
+    );
+  });
+
+  it("keeps a folder whose content the filesystem refuses, with the cause, and lists its files again", async function () {
+    const untilIndexed = async (holds: () => Promise<boolean>, what: string): Promise<void> => {
+      const deadline = Date.now() + 20_000;
+      while (!(await holds())) {
+        assert.ok(Date.now() < deadline, what);
+        await sleep(100);
+      }
+    };
+    const indexedPaths = async (): Promise<string[]> =>
+      (await booted.indexed()).map((descriptor) => descriptor.path);
+    const lemma = path.join(chapter, "lemma.md");
+    await writeFile(lemma, "# Lemma\n");
+    await untilIndexed(
+      async () => (await indexedPaths()).includes(lemma),
+      "the index lists the file of the folder",
+    );
+
+    await chmod(chapter, 0o000);
+    try {
+      await untilIndexed(
+        async () => !(await indexedPaths()).includes(lemma),
+        "the index drops the file that nothing can reach",
+      );
+      const refused = await booted.descriptorOf(chapter);
+      assert.ok((await indexedPaths()).includes(chapter), "the folder is still there");
+      assert.deepEqual(
+        refused.type === "directory" ? refused.metadataProblems.map(({ source }) => source) : null,
+        ["directory"],
+        "its descriptor names the refusal",
+      );
+    } finally {
+      await chmod(chapter, 0o755);
+    }
+    await untilIndexed(
+      async () =>
+        (await indexedPaths()).includes(lemma) &&
+        (await booted.indexed()).some(
+          (descriptor) =>
+            descriptor.path === chapter &&
+            descriptor.type === "directory" &&
+            descriptor.metadataProblems.length === 0,
+        ),
+      "the index lists the folder and its file again",
     );
   });
 });

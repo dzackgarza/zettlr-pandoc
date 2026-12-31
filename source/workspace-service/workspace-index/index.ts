@@ -421,6 +421,13 @@ export class WorkspaceIndex implements ServiceProvider {
       return;
     }
 
+    // The watcher reports a folder whose content the filesystem refuses as
+    // removed. The folder is still there: its descriptor names the cause.
+    if (event === "unlinkDir" && this.isStillDirectory(absPath)) {
+      this.publishDirectory(absPath);
+      return;
+    }
+
     // In unlink-events, there won't be a descriptor.
     if (event === "unlink" || event === "unlinkDir") {
       this.unreadableFiles.delete(absPath);
@@ -1077,6 +1084,12 @@ export class WorkspaceIndex implements ServiceProvider {
 
   private isDir(absPath: string): boolean {
     return statPath(absPath, true)?.isDirectory() === true;
+  }
+
+  /** Whether a directory that the watcher reports as removed is still there. */
+  private isStillDirectory(absPath: string): boolean {
+    const examination = examinePath(absPath, false);
+    return examination.examined && examination.stats?.isDirectory() === true;
   }
 
   private isFile(absPath: string): boolean {
