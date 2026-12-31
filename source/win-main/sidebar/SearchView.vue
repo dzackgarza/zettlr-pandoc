@@ -606,8 +606,6 @@ let debounce: ReturnType<typeof setTimeout> | undefined;
 
 /** The search that runs; a newer one, or the end of the view, aborts it. */
 let running: AbortController | undefined;
-/** The query that found the results on show. A replace expands against it. */
-let resultsQuery: SearchQuery = { ...query };
 
 /** The unsaved texts of the documents, which their files do not have. */
 async function unsavedTexts(): Promise<UnsavedTexts> {
@@ -623,7 +621,8 @@ function runSearch(): void {
   clearTimeout(debounce);
   running?.abort();
   running = undefined;
-  windowStateStore.clearSearchResults();
+  const resultsQuery = { ...query };
+  windowStateStore.clearSearchResults(resultsQuery);
   dismissedFiles.clear();
   dismissedMatches.clear();
   collapsed.clear();
@@ -639,7 +638,6 @@ function runSearch(): void {
 
   searched.value = true;
   searching.value = true;
-  resultsQuery = { ...query };
   const search = new AbortController();
   running = search;
   searchFor(resultsQuery, search.signal)
@@ -726,10 +724,15 @@ function targetFor(file: FileSearchResult, matches: SearchMatch[]): ReplaceTarge
 
 /** Asks what a replace of the targets changes; nothing changes yet. */
 async function planReplace(targets: ReplaceTarget[]): Promise<ReplacePlan> {
+  // The replacement expands against the query that found the targets.
+  const resultsQuery = windowStateStore.searchResultsQuery;
+  if (resultsQuery === null) {
+    throw new Error("A replace has targets, but no search ran");
+  }
   return await workspaceService.invoke("search", {
     command: "plan-replace",
     payload: {
-      query: resultsQuery,
+      query: { ...resultsQuery },
       targets,
       replacement: replacement.value,
       preserveCase: preserveCase.value,

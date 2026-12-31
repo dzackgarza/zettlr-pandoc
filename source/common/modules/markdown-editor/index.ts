@@ -30,7 +30,6 @@ import {
   EditorSelection,
   EditorState,
   type Extension,
-  type SelectionRange,
   type StateEffect,
   Text,
   Transaction,
@@ -110,7 +109,6 @@ import { changesSinceVersion } from "./plugins/document-version";
 import { type EditorDocument, editorDocument } from "./plugins/editor-document";
 import { editorMetadataFacet } from "./plugins/editor-metadata";
 import { formatDocumentEffect } from "./plugins/format-document-effect";
-import { highlightRangesEffect } from "./plugins/highlight-ranges";
 import { jumpTo } from "./plugins/jump";
 import { openPandocQuickHelpEffect } from "./plugins/pandoc-quick-help-effect";
 import { projectInfoField, projectInfoUpdateEffect } from "./plugins/project-info-field";
@@ -143,6 +141,7 @@ import {
   showWikilinkResolutions,
   wikilinkResolutionsField,
 } from "./plugins/wikilink-resolutions-field";
+import { workspaceSearchEffect, workspaceSearchField } from "./plugins/workspace-search-matches";
 import { EMPTY_QUICKTEX, quickTexUpdate } from "./quicktex";
 import { syncCitationData } from "./renderers/render-citations";
 import { type DiagnosticCounts, diagnosticCounts } from "./statusbar/diagnostics";
@@ -905,12 +904,14 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   }
 
   /**
-   * Allows highlighting of arbitrary ranges independent of a search
+   * Marks the matches of the workspace search in the text.
    *
-   * @param  {SelectionRange[]}  ranges  The ranges to highlight
+   * @param  pattern  The global expression of the search, or none for no marks
    */
-  highlightRanges(ranges: SelectionRange[]): void {
-    this.dispatch({ effects: highlightRangesEffect.of(ranges) });
+  markWorkspaceSearch(pattern: RegExp | null): void {
+    if (this.state.field(workspaceSearchField) !== pattern) {
+      this.dispatch({ effects: workspaceSearchEffect.of(pattern) });
+    }
   }
 
   /**

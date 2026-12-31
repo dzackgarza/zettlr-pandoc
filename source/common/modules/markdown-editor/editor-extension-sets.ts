@@ -60,7 +60,6 @@ import { distractionFree } from "./plugins/distraction-free";
 import { documentReferencesField } from "./plugins/document-references-field";
 import { footnoteBackground } from "./plugins/footnote-background";
 import { footnoteGutter } from "./plugins/footnote-gutter";
-import { highlightRanges } from "./plugins/highlight-ranges";
 import { highlightWhitespace } from "./plugins/highlight-whitespace";
 import { bracketsOfText, insertedBrackets } from "./plugins/inserted-brackets";
 import { jumpTarget } from "./plugins/jump";
@@ -83,6 +82,7 @@ import { tableOfContents } from "./plugins/toc-field";
 import { typewriter } from "./plugins/typewriter";
 import { vimPlugin } from "./plugins/vim-mode";
 import { wikilinkOpener, wikilinkResolutionsField } from "./plugins/wikilink-resolutions-field";
+import { workspaceSearchMatches } from "./plugins/workspace-search-matches";
 import { quickTexField } from "./quicktex";
 import { zettlrRenderers } from "./renderers";
 import { documentSearch } from "./search-panel";
@@ -216,7 +216,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     // The `DocumentConnection` of the document sends and receives the updates
     // that this counts.
     documentAuthority(options.startVersion),
-    highlightRanges,
+    workspaceSearchMatches,
     jumpTarget,
     revealUndoneChange,
     pressBesideText,

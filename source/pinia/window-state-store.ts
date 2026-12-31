@@ -22,7 +22,7 @@ import { defineStore } from "pinia";
 import type { DocumentInfo } from "source/common/modules/markdown-editor";
 import type { ToCEntry } from "source/common/modules/markdown-editor/util/table-of-contents";
 import type { PhraseDictionaryEntry } from "source/common/util/phrase-dictionary";
-import type { FileSearchResult } from "source/workspace-service/search/ipc-contract";
+import type { FileSearchResult, SearchQuery } from "source/workspace-service/search/ipc-contract";
 import { computed, type Ref, ref, shallowRef, watch } from "vue";
 import { useConfigStore } from "./config";
 
@@ -117,10 +117,11 @@ export const useWindowStateStore = defineStore("window-state", () => {
   /**
    * The workspace search's results, one entry per file that matched, in the
    * order the provider read them. The Search view fills this and draws from
-   * it; the editor reads it to highlight the matches in the document it
-   * shows.
+   * it. The editor marks the matches of the query in a document of the results.
    */
   const searchResults = shallowRef<FileSearchResult[]>([]);
+  /** The query that found the results, or finds them now. */
+  const searchResultsQuery = shallowRef<SearchQuery | null>(null);
   let pendingSearchResults: FileSearchResult[] = [];
   let searchPublishFrame: number | undefined;
 
@@ -150,13 +151,15 @@ export const useWindowStateStore = defineStore("window-state", () => {
     }
   }
 
-  function clearSearchResults(): void {
+  /** Drops the results of the last search, for those of another query. */
+  function clearSearchResults(query: SearchQuery): void {
     if (searchPublishFrame !== undefined) {
       cancelAnimationFrame(searchPublishFrame);
       searchPublishFrame = undefined;
     }
     pendingSearchResults = [];
     searchResults.value = [];
+    searchResultsQuery.value = query;
   }
 
   // Snippets
@@ -191,6 +194,7 @@ export const useWindowStateStore = defineStore("window-state", () => {
     desktopFocusPath,
     tableOfContents,
     searchResults,
+    searchResultsQuery,
     addSearchResult,
     flushSearchResults,
     clearSearchResults,

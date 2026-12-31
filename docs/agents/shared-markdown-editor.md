@@ -125,6 +125,19 @@ changed lines after an edit, because an author can type with the panel open. A
 match out of view comes to the middle of the editor, as in VS Code. Do not add
 `search()` to an editor directly. Proof: `test/document-search.spec.ts`.
 
+**The marks of the workspace search** (`plugins/workspace-search-matches.ts`)
+come from the expression and the text of the editor, as in Visual Studio Code
+(`FileMatch.bindModel`). The positions in the results belong to the text that
+the search read. A mark at a position from outside the editor can be past the
+end of the document, and then CodeMirror refuses every later change: the
+letters show on the screen and are not in the text. Proof:
+`test/workspace-search-matches.spec.ts`.
+
+**A Mod-click follows the link under the pointer** (`plugins/click-listeners.ts`),
+in the text, in a drawn table cell and in the editor of a cell. The editor of
+the document follows it in all three, because only that one can open a wikilink
+or a tag. Proof: `e2e/follow-link-key.spec.ts`.
+
 **Decorations from syntax nodes** go through `incrementalNodeDecorations`
 (`packages/pandoc-editor/src/util/incremental-node-decorations.ts`). A
 transaction computes again only the top-level blocks that the parser made

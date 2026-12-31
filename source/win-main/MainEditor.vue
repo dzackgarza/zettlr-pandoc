@@ -110,7 +110,7 @@
  * END HEADER
  */
 
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { isCommandId, runRegisteredEditorCommand } from "@common/commands/command-registry";
 import { trans } from "@common/i18n-renderer";
@@ -185,6 +185,7 @@ import {
   useDocumentTreeStore,
   useWindowStateStore,
 } from "source/pinia";
+import { compileQuery } from "source/workspace-service/search/search-query";
 import _ from "underscore";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRef, watch } from "vue";
 import AnnotationCreateDialog from "./AnnotationCreateDialog.vue";
@@ -740,7 +741,12 @@ const editorHost = ref<HTMLDivElement | null>(null);
 
 // COMPUTED PROPERTIES
 const fontSize = computed<number>(() => configStore.config.editor.fontSize);
-const globalSearchResults = computed(() => windowStateStore.searchResults);
+/** The expression of the workspace search. */
+const workspaceSearch = computed(() => {
+  const query = windowStateStore.searchResultsQuery;
+  const compiled = query === null ? undefined : compileQuery(query);
+  return compiled?.status === "ready" ? compiled.pattern : null;
+});
 const snippets = computed(() => windowStateStore.snippets);
 const quickTex = computed(() => windowStateStore.quickTex);
 const phraseCompletions = computed(() => windowStateStore.phraseCompletions);
@@ -941,13 +947,10 @@ watch([editorConfiguration, snippets, quickTex, phraseCompletions], () => {
   }
 });
 
-watch(globalSearchResults, () => {
-  // TODO: I don't like that we need a timeout here.
-  setTimeout(() => {
-    if (shownDocument.value !== null) {
-      highlightSearchResults(shownDocument.value);
-    }
-  }, 200);
+watch([() => windowStateStore.searchResults, workspaceSearch], () => {
+  if (shownDocument.value !== null) {
+    markWorkspaceSearch(shownDocument.value);
+  }
 });
 
 // The store is the only thing that moves review state in this pane: a
@@ -1219,7 +1222,7 @@ async function loadDocument(document: PaneDocument): Promise<void> {
   }
 
   giveWindowValues(document);
-  highlightSearchResults(document);
+  markWorkspaceSearch(document);
   updateDescriptor(document).catch((error) => reportDocumentLoadError(path, error));
   updateProjectInfo(document);
 
@@ -1277,7 +1280,7 @@ function updateProjectInfo(document: PaneDocument): void {
 function refreshShownDocument(document: PaneDocument): void {
   giveWindowValues(document);
   giveCollaborationState(document);
-  highlightSearchResults(document);
+  markWorkspaceSearch(document);
   updateProjectInfo(document);
   document.editor.syncCitationData();
 }
@@ -1666,14 +1669,10 @@ async function undoWorkspaceRename(): Promise<void> {
   showToast(trans("Workspace rename undone."));
 }
 
-function highlightSearchResults({ editor, path }: PaneDocument): void {
-  const result = globalSearchResults.value.find((r) => r.documentPath === path);
-  // The provider reports every match as offsets into the whole document.
-  editor.highlightRanges(
-    result === undefined
-      ? []
-      : result.matches.map((match) => EditorSelection.range(match.range.from, match.range.to)),
-  );
+/** Marks the matches of the workspace search in a document of its results. */
+function markWorkspaceSearch({ editor, path }: PaneDocument): void {
+  const found = windowStateStore.searchResults.some(({ documentPath }) => documentPath === path);
+  editor.markWorkspaceSearch(found ? workspaceSearch.value : null);
 }
 </script>
 
