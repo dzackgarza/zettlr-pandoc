@@ -54,11 +54,22 @@ export function placeCursorInRenderedSource(
 /**
  * The text between the marks of a construct, such as the dollar signs of a
  * formula. A caret outside of the marks edits the text beside the construct.
+ * A block has its text on the lines between its first and its last line, which
+ * hold the marks: a letter there would break the fence or the environment.
  */
 function contentOf(state: EditorState, from: number, to: number): [number, number] {
   let node = syntaxTree(state).resolveInner(from, 1);
   while (node.to < to && node.parent !== null) {
     node = node.parent;
+  }
+  if (node.name === "FencedCode" || node.name === "RawBlock") {
+    const first = state.doc.lineAt(from).number + 1;
+    const last = state.doc.lineAt(to).number - 1;
+    if (first <= last) {
+      const { from: start, text } = state.doc.line(first);
+      const prefix = /^[\s>]*/.exec(text)?.[0].length ?? 0;
+      return [start + prefix, Math.max(start + prefix, state.doc.line(last).to)];
+    }
   }
   const { firstChild, lastChild } = node;
   const isMark = (name: string): boolean => name.endsWith("Mark");
