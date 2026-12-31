@@ -23,6 +23,7 @@ import {
 import type { EditorView } from "@codemirror/view";
 import {
   dispatchWithCaretInCell,
+  emptyPipeRow,
   findColumnIndexByRange,
   findRowIndexByRange,
   getColIndicesByRanges,
@@ -65,16 +66,13 @@ export function moveNextCell(target: EditorView): boolean {
 
           // First, get the current line ...
           const line = target.state.doc.lineAt(range.from);
-          // ... and prepare to insert a duplicate below the table, moving the
+          // ... and prepare to insert an empty one below the table, moving the
           // cursor to the first cell of the new row.
+          const { text, carets } = emptyPipeRow(line, ctx.offsets.outer[rowIdx]);
           return {
-            changes: {
-              from: line.to,
-              // Taken from rows.ts
-              insert: "\n" + line.text.replace(/[^\s\|]/g, ""),
-            },
-            // Move the new cursor to the beginning of the new line.
-            selection: { anchor: line.to + 2 },
+            changes: { from: line.to, insert: "\n" + text },
+            // Move the new cursor to the first cell of the new line.
+            selection: { anchor: line.to + 1 + carets[0] },
           };
         }
 

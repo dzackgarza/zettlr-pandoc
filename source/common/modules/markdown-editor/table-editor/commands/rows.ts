@@ -14,16 +14,23 @@
  * END HEADER
  */
 
-import { EditorSelection, type SelectionRange, type TransactionSpec } from "@codemirror/state";
+import {
+  EditorSelection,
+  type Line,
+  type SelectionRange,
+  type TransactionSpec,
+} from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import {
   dispatchWithCaretInCell,
+  emptyPipeRow,
   findColumnIndexByRange,
   findRowIndexByRange,
   getRowIndicesByRanges,
   isGridTableDelimRow,
   isPipeTableDelimRow,
   mapSelectionsWithTables,
+  type SelectionTableContext,
 } from "./util";
 
 /**
@@ -234,6 +241,29 @@ export function swapPrevRow(target: EditorView): boolean {
 }
 
 /**
+ * The empty row that goes beside a row of a pipe table.
+ *
+ * @param   {Line}                   line   The line of that row
+ * @param   {SelectionRange}         range  The selection in the table
+ * @param   {SelectionTableContext}  ctx    The table
+ *
+ * @return  {{ text: string, caret: number }|undefined}  The row, and the place
+ *                                  in it of the column with the caret
+ */
+function emptyRowFor(
+  line: Line,
+  range: SelectionRange,
+  ctx: SelectionTableContext,
+): { text: string; caret: number } | undefined {
+  const cells = ctx.offsets.outer.find(([[from]]) => from >= line.from && from <= line.to);
+  if (cells === undefined) {
+    return undefined;
+  }
+  const { text, carets } = emptyPipeRow(line, cells);
+  return { text, caret: carets[findColumnIndexByRange(range, ctx.offsets.outer) ?? 0] };
+}
+
+/**
  * Adds a row to a table after the one the cursor is in.
  *
  * @param   {EditorView}  target  The target EditorView
@@ -251,32 +281,21 @@ export function addRowAfter(target: EditorView): boolean {
         return undefined;
       }
 
-      // Places the selection to the same column in the next line (does not yet exist)
-      let selectionOffset = thisLine.length;
-
-      const lineCount = target.state.doc.lines;
-      let isHeader = false;
-      let nextLine =
-        thisLine.number < lineCount ? target.state.doc.line(thisLine.number + 1) : undefined;
-      if (
-        nextLine !== undefined &&
-        isPipeTableDelimRow(nextLine.text) &&
-        nextLine.number < lineCount
-      ) {
-        // Next line is the header, so we have to add a line thereafter
-        isHeader = true;
-        selectionOffset += nextLine.length + 1;
+      const newRow = emptyRowFor(thisLine, focusRange, ctx);
+      if (newRow === undefined) {
+        return undefined;
       }
 
+      const lineCount = target.state.doc.lines;
+      const nextLine =
+        thisLine.number < lineCount ? target.state.doc.line(thisLine.number + 1) : undefined;
+      // Below the header row comes the row of dashes, so the line goes after it.
+      const isHeader = nextLine !== undefined && isPipeTableDelimRow(nextLine.text);
+      const from = isHeader ? nextLine.to : thisLine.to;
+
       return {
-        selection: {
-          anchor: focusRange.anchor + selectionOffset,
-          head: focusRange.head + selectionOffset,
-        },
-        changes: {
-          from: isHeader && nextLine !== undefined ? nextLine.to : thisLine.to,
-          insert: "\n" + thisLine.text.replace(/[^\s\|]/g, ""),
-        },
+        selection: { anchor: from + 1 + newRow.caret },
+        changes: { from, insert: "\n" + newRow.text },
       };
     } else {
       // Grid table
@@ -331,13 +350,13 @@ export function addRowBefore(target: EditorView): boolean {
         return undefined; // Seems like a malformed table that ends with the delim
       }
 
+      const newRow = emptyRowFor(thisLine, focusRange, ctx);
+      if (newRow === undefined) {
+        return undefined;
+      }
       return {
-        // Keep the cursor which will end up at the correct position
-        selection: { anchor: focusRange.anchor, head: focusRange.head },
-        changes: {
-          from: thisLine.from,
-          insert: thisLine.text.replace(/[^\s\|]/g, "") + "\n",
-        },
+        selection: { anchor: thisLine.from + newRow.caret },
+        changes: { from: thisLine.from, insert: newRow.text + "\n" },
       };
     } else {
       // Grid table
@@ -402,10 +421,8 @@ export function deleteRow(target: EditorView): boolean {
             const nextLine = target.state.doc.line(line.number + 1); // The delimiter would not be in the AST
             if (isPipeTableDelimRow(nextLine.text)) {
               const thirdLine = target.state.doc.line(line.number + 2);
-              changes.push(
-                { from: nextLine.from, to: nextLine.to + 1, insert: "" },
-                { from: thirdLine.to + 1, to: thirdLine.to + 1, insert: nextLine.text + "\n" },
-              );
+              const insert = thirdLine.text + "\n" + nextLine.text;
+              return { changes: { from: line.from, to: thirdLine.to, insert } };
             }
           }
 

@@ -13,7 +13,7 @@
  * END HEADER
  */
 
-import type { SelectionRange, TransactionSpec } from "@codemirror/state";
+import type { Line, SelectionRange, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type { Table } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
@@ -327,6 +327,30 @@ export function mapSelectionsWithTables<T>(
       return callback({ ranges, tableNode, tableAST, offsets });
     })
     .filter((sel) => sel !== undefined); // Filter out undefineds
+}
+
+/**
+ * Makes an empty row for a pipe table, with the delimiters of a row that it has.
+ * The cells tell what a delimiter is: a `|` in a formula or in code is not one.
+ *
+ * @param   {Line}                line   The line of that row
+ * @param   {[number, number][]}  cells  The outer offsets of its cells
+ *
+ * @return  {{ text: string, carets: number[] }}  The row, and the place of the
+ *                                                caret in each of its cells
+ */
+export function emptyPipeRow(
+  line: Line,
+  cells: Array<[number, number]>,
+): { text: string; carets: number[] } {
+  let text = "";
+  let end = line.from;
+  const carets = cells.map(([from, to]) => {
+    text += line.text.slice(end - line.from, from - line.from) + "  ";
+    end = to;
+    return text.length - 1;
+  });
+  return { text: text + line.text.slice(end - line.from), carets };
 }
 
 /**

@@ -188,6 +188,17 @@ describe("The keys of a table cell", function () {
     assert.match(text(), /sky \| +\| ash \|\n\| red \| +\| tan \|/);
   });
 
+  it("opens the same column of a new row, whatever the cells hold", async function () {
+    const doc = "| a | b | c |\n|---|---|---|\n| a long cell | `x|y` | z |\n";
+    const [headerRow, dashes, row] = doc.split("\n");
+    await open("x|y", 1, doc);
+    await press("ArrowDown", 40, { altKey: true, shiftKey: true });
+    assert.equal(place(), `${headerRow}\n${dashes}\n${row}\n|  | ^ |  |\n`);
+    await press("z", 90, { ctrlKey: true });
+    await press("ArrowUp", 38, { altKey: true, shiftKey: true });
+    assert.equal(text(), `${headerRow}\n${dashes}\n|  |  |  |\n${row}\n`);
+  });
+
   it("types into the next cell after an undo took a row away", async function () {
     await open("ash", 3);
     await press("Tab", 9);
