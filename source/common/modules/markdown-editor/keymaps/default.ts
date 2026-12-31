@@ -20,10 +20,8 @@ import {
   clearSnippet,
   closeCompletion,
   deleteBracketPair,
-  moveCompletionSelection,
   nextSnippetField,
   prevSnippetField,
-  startCompletion,
 } from "@codemirror/autocomplete";
 import {
   copyLineDown,
@@ -106,6 +104,12 @@ import {
 } from "@codemirror/search";
 import { type Command, type KeyBinding } from "@codemirror/view";
 import { foldAll, foldCode, unfoldAll, unfoldCode } from "@dzack/pandoc-editor/language";
+import {
+  acceptFocusedCompletion,
+  askForCompletions,
+  isInTable,
+  moveInCompletions,
+} from "../autocomplete/completion-focus";
 import {
   handleAutocorrectEnter,
   handleAutocorrectSpace,
@@ -191,14 +195,14 @@ export function mainEditorKeybindings(
   const acceptCompletionWithTab: Command = (view) => {
     return (
       (view.state.field(configField, false)?.autocompleteWithTab ?? config.autocompleteWithTab) &&
-      acceptCompletion(view)
+      acceptFocusedCompletion(view)
     );
   };
   const acceptCompletionWithEnter: Command = (view) => {
     return (
       (view.state.field(configField, false)?.autocompleteWithEnter ??
         config.autocompleteWithEnter) &&
-      acceptCompletion(view)
+      acceptFocusedCompletion(view)
     );
   };
 
@@ -254,9 +258,12 @@ export function mainEditorKeybindings(
     { key: "Escape", run: clearSnippet },
     { key: "Escape", run: closeSearchPanel, scope: "editor search-panel" },
     { key: "Escape", run: simplifySelection },
+    // CodeMirror gives the first Tab after an Escape that nothing handled to the
+    // next control of the window. In a table Tab moves between the cells.
+    { key: "Escape", run: (view) => isInTable(view.state) },
 
     // Arrow Up
-    { key: "ArrowUp", run: moveCompletionSelection(false) },
+    { key: "ArrowUp", run: moveInCompletions(false) },
     { key: "ArrowUp", run: cursorLineUp, preventDefault: true },
     { key: sc("table-swap-prev-row"), run: swapPrevRow },
     { key: "Alt-ArrowUp", run: customMoveLineUp },
@@ -298,7 +305,7 @@ export function mainEditorKeybindings(
     { mac: "Cmd-Shift-ArrowRight", run: selectLineBoundaryRight, preventDefault: true },
 
     // Arrow Down
-    { key: "ArrowDown", run: moveCompletionSelection(true) },
+    { key: "ArrowDown", run: moveInCompletions(true) },
     { key: "ArrowDown", run: cursorLineDown, preventDefault: true },
     { key: sc("table-swap-next-row"), run: swapNextRow },
     { key: "Alt-ArrowDown", run: customMoveLineDown },
@@ -345,12 +352,12 @@ export function mainEditorKeybindings(
     { key: "Mod-Shift-End", run: selectDocEnd },
 
     // Page down
-    { key: "PageDown", run: moveCompletionSelection(true, "page") },
+    { key: "PageDown", run: moveInCompletions(true, "page") },
     { key: "PageDown", run: cursorPageDown },
     { key: "Shift-PageDown", run: selectPageDown },
 
     // Page up
-    { key: "PageUp", run: moveCompletionSelection(false, "page") },
+    { key: "PageUp", run: moveInCompletions(false, "page") },
     { key: "PageUp", run: cursorPageUp },
     { key: "Shift-PageUp", run: selectPageUp },
 
@@ -404,7 +411,7 @@ export function mainEditorKeybindings(
       run: (view) => toTitleCase(String(window.config.get("appLang")))(view),
     },
 
-    { key: sc("autocomplete-invoke"), run: startCompletion },
+    { key: sc("autocomplete-invoke"), run: askForCompletions },
     { key: sc("autocomplete-accept"), run: acceptCompletion },
 
     { key: sc("md-bold"), run: applyBold },

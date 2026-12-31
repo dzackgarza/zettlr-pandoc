@@ -16,15 +16,15 @@
  * END HEADER
  */
 
-import {
-  acceptCompletion,
-  closeCompletion,
-  moveCompletionSelection,
-  startCompletion,
-} from "@codemirror/autocomplete";
+import { acceptCompletion, closeCompletion } from "@codemirror/autocomplete";
 import { redo, undo } from "@codemirror/commands";
 import { type Extension } from "@codemirror/state";
 import { type EditorView, keymap } from "@codemirror/view";
+import {
+  acceptFocusedCompletion,
+  askForCompletions,
+  moveInCompletions,
+} from "../autocomplete/completion-focus";
 import {
   addColAfter,
   addColBefore,
@@ -95,14 +95,14 @@ export function tableEditorKeymap(
   // The main view shows the completions of a cell, so it also gets their keys.
   // Without an open list these commands leave the key to the next binding.
   const completionKeymap = keymap.of([
-    { key: "Enter", run: () => config.autocompleteWithEnter && acceptCompletion(mainView) },
-    { key: "Tab", run: () => config.autocompleteWithTab && acceptCompletion(mainView) },
+    { key: "Enter", run: () => config.autocompleteWithEnter && acceptFocusedCompletion(mainView) },
+    { key: "Tab", run: () => config.autocompleteWithTab && acceptFocusedCompletion(mainView) },
     { key: "Escape", run: () => closeCompletion(mainView) },
-    { key: "ArrowUp", run: () => moveCompletionSelection(false)(mainView) },
-    { key: "ArrowDown", run: () => moveCompletionSelection(true)(mainView) },
-    { key: "PageUp", run: () => moveCompletionSelection(false, "page")(mainView) },
-    { key: "PageDown", run: () => moveCompletionSelection(true, "page")(mainView) },
-    { key: sc("autocomplete-invoke"), run: () => startCompletion(mainView) },
+    { key: "ArrowUp", run: () => moveInCompletions(false)(mainView) },
+    { key: "ArrowDown", run: () => moveInCompletions(true)(mainView) },
+    { key: "PageUp", run: () => moveInCompletions(false, "page")(mainView) },
+    { key: "PageDown", run: () => moveInCompletions(true, "page")(mainView) },
+    { key: sc("autocomplete-invoke"), run: () => askForCompletions(mainView) },
     { key: sc("autocomplete-accept"), run: () => acceptCompletion(mainView) },
   ]);
 
@@ -166,5 +166,8 @@ export function tableEditorKeymap(
     // Also include the sharedKeymap. The subview transaction filter will
     // automatically ensure that nothing spanning multiple lines will be executed.
     zettlrKeymap(customShortcutMap, config),
+    // CodeMirror gives the first Tab after an Escape that nothing handled to the
+    // next control of the window. In a table Tab moves between the cells.
+    keymap.of([{ key: "Escape", run: () => true }]),
   ];
 }

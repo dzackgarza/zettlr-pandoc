@@ -190,6 +190,12 @@
       border-radius: 0;
     }
 
+    /* A list that does not take Tab or Enter shows no chosen row. */
+    &.zettlr-completion-unfocused li.zettlr-completion-option[aria-selected="true"] {
+      background: transparent;
+      color: inherit;
+    }
+
     .zettlr-completion-icon {
       grid-column: 1;
       display: inline-flex;
@@ -239,7 +245,7 @@
       white-space: nowrap;
     }
 
-    li.zettlr-completion-option[aria-selected="true"] {
+    &:not(.zettlr-completion-unfocused) li.zettlr-completion-option[aria-selected="true"] {
       background: #e3e6ea;
       color: #15171a;
 
@@ -516,7 +522,7 @@ body.dark {
       color: #a8adb6;
     }
 
-    li.zettlr-completion-option[aria-selected="true"] {
+    &:not(.zettlr-completion-unfocused) li.zettlr-completion-option[aria-selected="true"] {
       background: #414650;
       color: #f6f7f9;
 

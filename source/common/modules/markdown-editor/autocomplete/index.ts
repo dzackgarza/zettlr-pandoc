@@ -24,6 +24,7 @@ import {
 import { type Extension } from "@codemirror/state";
 import { citing } from "./citing";
 import { codeBlocks } from "./code-blocks";
+import { completionAttention, hasFocusedCompletion } from "./completion-focus";
 import {
   type CompletionSourceName,
   completionOptionClass,
@@ -179,6 +180,7 @@ export const autocomplete = [
     // content hooks to add a compact icon and aligned `[Source]` column.
     icons: false,
     optionClass: completionOptionClass,
+    tooltipClass: (state) => (hasFocusedCompletion(state) ? "" : "zettlr-completion-unfocused"),
     addToOptions: [
       { position: 20, render: renderCompletionIcon },
       { position: 90, render: renderCompletionSource },
@@ -195,6 +197,7 @@ export const autocomplete = [
   // export them here.
   AUTOCOMPLETE_PROVIDERS.flatMap((provider) => provider.fields),
   phraseCompletionsField,
+  completionAttention,
 ];
 
 // Lastly, also re-export the effects which the main class (MarkdownEditor)
