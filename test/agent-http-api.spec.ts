@@ -1620,8 +1620,8 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   });
 
   it("POST /v1/documents/{id}/search stops a pattern that does not end, and the server answers the next request (#57)", async function () {
-    // The pattern backtracks 2^40 times on this line. The search runs on the
-    // thread of the main process, so only its own deadline ends it.
+    // The pattern backtracks 2^40 times on this line, so only the deadline of
+    // the search ends it.
     const docId = await openFile(path.join(scratch, "stall-document.md"), `${"a".repeat(40)}!\n`);
     const stalled = await httpRequest("POST", `/v1/documents/${docId}/search`, {
       body: JSON.stringify({ literal: "/(a+)+$/", context: 0 }),

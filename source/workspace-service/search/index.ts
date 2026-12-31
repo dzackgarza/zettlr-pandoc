@@ -32,6 +32,7 @@ import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill"
 import { readDocumentFile } from "@providers/fsal/util/document-file";
 import { promises as fs } from "fs";
 import path from "path";
+import makeSearchRegex from "source/common/util/make-search-regex";
 import _ from "underscore";
 import vm from "vm";
 import type { MainProcess } from "../main-process";
@@ -44,6 +45,7 @@ import type {
   ReplaceTarget,
   SearchOutcome,
   SearchProgress,
+  TextSearchOutcome,
   UnsearchedFile,
 } from "./ipc-contract";
 import { compilePathFilter } from "./search-globs";
@@ -54,13 +56,14 @@ import {
   type SearchMatch,
   type SearchQuery,
 } from "./search-query";
+import { searchText } from "./search-text";
 
 /**
- * The time for the matches of one file. The expression comes from the author
+ * The time for the matches of one text. The expression comes from the author
  * or from an agent, and one that backtracks without end would keep the
  * service from every other request, a cancellation among them.
  */
-const FILE_DEADLINE_MS = 1000;
+const TEXT_DEADLINE_MS = 1000;
 
 /** The time in which a search collects what it found for one message. */
 const PROGRESS_INTERVAL_MS = 50;
@@ -72,17 +75,18 @@ type SearchSource =
   | { kind: "gone" };
 
 /**
- * Matches one text after another under the deadline. Node interrupts the
- * script, and the regular expression inside it, once the time passes.
+ * Applies an expression to one text after another under the deadline. Node
+ * interrupts the script, and the regular expression inside it, once the time
+ * passes.
  */
-function createMatcher(pattern: RegExp): (source: string) => SearchMatch[] | "timeout" {
-  const sandbox = { matchDocument, pattern, source: "" };
+function underDeadline<T>(apply: (source: string) => T): (source: string) => T | "timeout" {
+  const sandbox = { apply, source: "" };
   const context = vm.createContext(sandbox);
-  const script = new vm.Script("matchDocument(source, pattern)");
+  const script = new vm.Script("apply(source)");
   return (source) => {
     sandbox.source = source;
     try {
-      return script.runInContext(context, { timeout: FILE_DEADLINE_MS }) as SearchMatch[];
+      return script.runInContext(context, { timeout: TEXT_DEADLINE_MS }) as T;
     } catch (failure: unknown) {
       if ((failure as NodeJS.ErrnoException).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") {
         return "timeout";
@@ -145,12 +149,32 @@ export class WorkspaceSearch implements ServiceProvider {
           payload.preserveCase,
           payload.unsavedTexts,
         ),
+      "search-text": async ({ payload }) =>
+        this.searchText(payload.text, payload.pattern, payload.contextSize, payload.maxHits),
     });
   }
 
   async boot(): Promise<void> {}
 
   async shutdown(): Promise<void> {}
+
+  private searchText(
+    text: string,
+    pattern: string,
+    contextSize: number,
+    maxHits: number,
+  ): TextSearchOutcome {
+    let expression: RegExp;
+    try {
+      expression = makeSearchRegex(pattern, "g");
+    } catch {
+      return { status: "invalid-pattern" };
+    }
+    const found = underDeadline((source) => searchText(source, expression, contextSize, maxHits))(
+      text,
+    );
+    return found === "timeout" ? { status: "timeout" } : { status: "ok", ...found };
+  }
 
   /** Runs a query over each file that it admits, until `context` aborts it. */
   private async search(
@@ -175,7 +199,7 @@ export class WorkspaceSearch implements ServiceProvider {
     };
     const sendSoon = _.throttle(send, PROGRESS_INTERVAL_MS);
 
-    const matchesOf = createMatcher(compiled.pattern);
+    const matchesOf = underDeadline((source) => matchDocument(source, compiled.pattern));
     let matchCount = 0;
     try {
       for (const [position, absPath] of files.entries()) {

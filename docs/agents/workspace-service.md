@@ -95,10 +95,12 @@
 - **A request whose answer is the same from each process** goes through
   `askWorkspaceService`: when the process ends before it answers, the next
   one gets the request.
-- **An explicit request can carry a text.** The main process sends no text of
-  a document to the service, except for the lint that an agent asks for
-  (`lint-text`) and the texts of the open documents of a Fix All plan
-  (`plan-fixes`).
+- **A request can carry a text.** The service has the text of a document that
+  a window has open. The document authority alone can have an unsaved text that
+  no window and no file has, so a request that depends on it brings it: a
+  search, the bibliography of a document, the links that a move changes, the
+  lint and the search in one document that an agent asks for (`lint-text`,
+  `search-text`), and a Fix All plan (`plan-fixes`).
 - **Proof:** `test/workspace-service-connection.spec.ts`,
   `test/fsal-reindex.spec.ts`, `test/fsal-watcher-events.spec.ts`,
   `e2e/user-dictionary-write-refused.spec.ts`,

@@ -94,6 +94,9 @@ describe("The connection to the workspace service", function () {
         "plan-replace": () => {
           throw new Error("This spec replaces nothing");
         },
+        "search-text": () => {
+          throw new Error("This spec searches no single text");
+        },
       });
       return end;
     });

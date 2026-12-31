@@ -19,6 +19,7 @@ import type { UnsavedTexts } from "@dts/common/documents";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import type { SearchMatch, SearchQuery } from "./search-query";
+import type { TextHit } from "./search-text";
 
 export type { SearchMatch, SearchQuery } from "./search-query";
 
@@ -88,6 +89,13 @@ export type ReplacePlan =
   | { status: "plan"; replace: ReplaceEdits; documents: WorkspaceEditDocumentPreview[] }
   | { status: "conflict"; documentPath: string };
 
+/** What a search in one text found. */
+export type TextSearchOutcome =
+  | { status: "ok"; hits: TextHit[]; truncated: boolean }
+  | { status: "invalid-pattern" }
+  /** The expression did not finish within the deadline. */
+  | { status: "timeout" };
+
 export type SearchIPCContract = {
   "full-text-search": {
     request: { payload: { query: SearchQuery; unsavedTexts: UnsavedTexts; maxMatches?: number } };
@@ -107,5 +115,19 @@ export type SearchIPCContract = {
       };
     };
     response: ReplacePlan;
+  };
+  /** Searches one text of the caller, line by line. */
+  "search-text": {
+    request: {
+      payload: {
+        text: string;
+        /** The words to find, or an expression as `/expression/flags`. */
+        pattern: string;
+        /** The number of lines before and after each hit. */
+        contextSize: number;
+        maxHits: number;
+      };
+    };
+    response: TextSearchOutcome;
   };
 };

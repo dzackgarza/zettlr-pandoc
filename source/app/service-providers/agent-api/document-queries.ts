@@ -57,11 +57,8 @@ import type WorkspaceServiceProvider from "@providers/workspace-service";
 import fs from "fs";
 import path from "path";
 import { canonicalPath } from "source/app/util/real-path";
-import makeSearchRegex from "source/common/util/make-search-regex";
-import vm from "vm";
 
 const SEARCH_CONTEXT_DEFAULT = 3;
-export const SEARCH_DEADLINE_MS = 1000;
 export const MAX_SEARCH_HITS = 1000;
 
 /**
@@ -76,8 +73,8 @@ export class DocumentUnreadableError extends Error {
 }
 
 export class SearchPatternError extends Error {
-  constructor(cause?: unknown) {
-    super("Invalid search pattern", { cause });
+  constructor() {
+    super("Invalid search pattern");
   }
 }
 
@@ -85,45 +82,6 @@ export class SearchTimeoutError extends Error {
   constructor() {
     super("Search timed out");
   }
-}
-
-function collectSearchHits(
-  lines: string[],
-  searchRegex: RegExp,
-  contextSize: number,
-  maxHits: number,
-): { hits: SearchDocumentResponse["hits"]; truncated: boolean } {
-  const hits: SearchDocumentResponse["hits"] = [];
-  let truncated = false;
-  for (let i = 0; i < lines.length; i++) {
-    searchRegex.lastIndex = 0;
-    let match: RegExpExecArray | null = searchRegex.exec(lines[i]);
-    while (match !== null) {
-      const found = match.index;
-      const hitLength = match[0].length;
-      if (hitLength === 0) {
-        searchRegex.lastIndex += 1;
-        match = searchRegex.exec(lines[i]);
-        continue;
-      }
-      if (hits.length >= maxHits) {
-        truncated = true;
-        return { hits, truncated };
-      }
-      hits.push({
-        line: i + 1,
-        column: found + 1,
-        length: hitLength,
-        contextBefore: lines.slice(Math.max(0, i - contextSize), i).join("\n"),
-        contextAfter: lines.slice(i + 1, Math.min(lines.length, i + 1 + contextSize)).join("\n"),
-      });
-      if (searchRegex.lastIndex >= lines[i].length) {
-        break;
-      }
-      match = searchRegex.exec(lines[i]);
-    }
-  }
-  return { hits, truncated };
 }
 
 export interface AgentDocumentQueryHost {
@@ -847,43 +805,27 @@ export default class AgentDocumentQueries {
     if (resolved === undefined || resolved === "OUTSIDE_WORKSPACE") {
       return resolved;
     }
-    let searchRegex: RegExp | undefined;
-    let patternFailure: unknown;
-    try {
-      searchRegex = makeSearchRegex(request.literal, "g");
-    } catch (error) {
-      patternFailure = error;
-    }
-    if (searchRegex === undefined) {
-      throw new SearchPatternError(patternFailure);
-    }
     const content = resolved.working;
-    const lines = content.split("\n");
-    const contextSize = request.context ?? SEARCH_CONTEXT_DEFAULT;
-    let collected: ReturnType<typeof collectSearchHits>;
-    try {
-      collected = vm.runInNewContext(
-        "collectSearchHits(lines, searchRegex, contextSize, maxHits)",
-        {
-          collectSearchHits,
-          lines,
-          searchRegex,
-          contextSize,
-          maxHits: MAX_SEARCH_HITS,
-        },
-        { timeout: SEARCH_DEADLINE_MS },
-      ) as ReturnType<typeof collectSearchHits>;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") {
-        throw new SearchTimeoutError();
-      }
-      throw error;
+    const found = await this.app.workspaceService.invoke("search", {
+      command: "search-text",
+      payload: {
+        text: content,
+        pattern: request.literal,
+        contextSize: request.context ?? SEARCH_CONTEXT_DEFAULT,
+        maxHits: MAX_SEARCH_HITS,
+      },
+    });
+    if (found.status === "invalid-pattern") {
+      throw new SearchPatternError();
+    }
+    if (found.status === "timeout") {
+      throw new SearchTimeoutError();
     }
     return {
       documentId,
       revision: { sha256: sha256Text(content) },
-      hits: collected.hits,
-      truncated: collected.truncated,
+      hits: found.hits,
+      truncated: found.truncated,
     };
   }
 
