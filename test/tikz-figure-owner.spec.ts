@@ -182,24 +182,27 @@ describe("The owner of the TikZ figures", function () {
     assert.deepEqual(await runs(), ["start figure-a", "end figure-a"]);
   });
 
-  it("compiles a figure that somebody sees before the figures of the lint", async function () {
+  it("compiles a figure that somebody sees while the lint has all of its places", async function () {
     await input("a", "hold");
     for (const name of ["b", "c", "d"]) await input(name, "drawn");
     const running = figures.check(figure("a"), { priority: PROCESS_PRIORITY.workspace });
     await started("a");
-    const others = [
-      figures.check(figure("b"), { priority: PROCESS_PRIORITY.workspace }),
-      figures.check(figure("c"), { priority: PROCESS_PRIORITY.workspace }),
+    const last = figures.check(figure("b"), { priority: PROCESS_PRIORITY.workspace });
+    const waiting = figures.check(figure("c"), { priority: PROCESS_PRIORITY.workspace });
+    await Promise.all([
       figures.figure(figure("d"), { priority: PROCESS_PRIORITY.visible }),
       // A view asks for a figure that the lint already waits for.
       figures.figure(figure("c"), { priority: PROCESS_PRIORITY.visible }),
-    ];
-    await sleep(100);
+    ]);
+    const starts = async () => (await runs()).filter((line) => line.startsWith("start"));
+    assert.deepEqual((await starts()).sort(), [
+      "start figure-a",
+      "start figure-c",
+      "start figure-d",
+    ]);
     await writeFile(path.join(root, "release"), "");
-    await Promise.all([running, ...others]);
-    const starts = (await runs()).filter((line) => line.startsWith("start"));
-    assert.equal(starts.at(-1), "start figure-b", `the lint figure is last: ${starts.join()}`);
-    assert.equal(starts.length, 4);
+    await Promise.all([running, waiting, last]);
+    assert.equal((await starts()).length, 4);
   });
 
   it("answers from memory until an input file changes, also for a figure that fails", async function () {
