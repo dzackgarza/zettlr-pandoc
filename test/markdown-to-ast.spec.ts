@@ -14,7 +14,7 @@
 
 import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import { ASTNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
-import { deepStrictEqual } from "assert";
+import { deepStrictEqual, notEqual, strictEqual } from "assert";
 
 const TESTERS: Array<{ description: string; input: string; output: ASTNode }> = [
   {
@@ -446,4 +446,15 @@ describe("MarkdownAST#markdownToAST()", function () {
       deepStrictEqual(test.output, markdownToAST(test.input));
     });
   }
+
+  it("should: give each reader of one text the same AST, and a new AST for a changed text", () => {
+    const text = "A paragraph.\n\n\\medskip\n\nAnother one.\n";
+    const first = markdownToAST(text);
+    strictEqual(markdownToAST(text), first);
+
+    const changed = markdownToAST(text + "\nA new paragraph.\n");
+    notEqual(changed, first);
+    strictEqual(changed.to, text.length + "\nA new paragraph.\n".length);
+    strictEqual(markdownToAST(text), first);
+  });
 });
