@@ -14,73 +14,17 @@
  * END HEADER
  */
 
-import { angular } from "@codemirror/lang-angular";
-import { cpp } from "@codemirror/lang-cpp";
-import { css } from "@codemirror/lang-css";
-import { go } from "@codemirror/lang-go";
-import { html } from "@codemirror/lang-html";
-import { java } from "@codemirror/lang-java";
-import { javascript } from "@codemirror/lang-javascript";
-import { jinja } from "@codemirror/lang-jinja";
-import { json } from "@codemirror/lang-json";
-import { less } from "@codemirror/lang-less";
-import { lezer } from "@codemirror/lang-lezer";
-import { liquid } from "@codemirror/lang-liquid";
-// Import all the languages, first the "new" ones
 import { commonmarkLanguage, markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { php } from "@codemirror/lang-php";
-import { python } from "@codemirror/lang-python";
-import { rust } from "@codemirror/lang-rust";
-import { sass } from "@codemirror/lang-sass";
-import { sql } from "@codemirror/lang-sql";
-import { vue } from "@codemirror/lang-vue";
-import { wast } from "@codemirror/lang-wast";
-import { xml } from "@codemirror/lang-xml";
-import { yaml } from "@codemirror/lang-yaml";
 import {
   foldNodeProp,
   type Language,
-  type LanguageDescription,
-  type LanguageSupport,
+  LanguageDescription,
+  LanguageSupport,
   StreamLanguage,
+  type StreamParser,
 } from "@codemirror/language";
-// Now from the legacy modes package
-import { c, csharp, dart, kotlin, objectiveC, scala } from "@codemirror/legacy-modes/mode/clike";
-import { clojure } from "@codemirror/legacy-modes/mode/clojure";
-import { cobol } from "@codemirror/legacy-modes/mode/cobol";
-import { commonLisp } from "@codemirror/legacy-modes/mode/commonlisp";
-import { diff } from "@codemirror/legacy-modes/mode/diff";
-import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
-import { elm } from "@codemirror/legacy-modes/mode/elm";
-import { fortran } from "@codemirror/legacy-modes/mode/fortran";
-import { haskell } from "@codemirror/legacy-modes/mode/haskell";
-import { julia } from "@codemirror/legacy-modes/mode/julia";
-import { lua } from "@codemirror/legacy-modes/mode/lua";
-import { fSharp } from "@codemirror/legacy-modes/mode/mllike";
-import { octave } from "@codemirror/legacy-modes/mode/octave";
-import { pascal } from "@codemirror/legacy-modes/mode/pascal";
-import { perl } from "@codemirror/legacy-modes/mode/perl";
-import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
-import { r } from "@codemirror/legacy-modes/mode/r";
-import { ruby } from "@codemirror/legacy-modes/mode/ruby";
-import { scheme } from "@codemirror/legacy-modes/mode/scheme";
-import { shell } from "@codemirror/legacy-modes/mode/shell";
-import { smalltalk } from "@codemirror/legacy-modes/mode/smalltalk";
-import { sparql } from "@codemirror/legacy-modes/mode/sparql";
-import { stex, stexMath } from "@codemirror/legacy-modes/mode/stex";
-import { swift } from "@codemirror/legacy-modes/mode/swift";
-import { tcl } from "@codemirror/legacy-modes/mode/tcl";
-import { toml } from "@codemirror/legacy-modes/mode/toml";
-import { turtle } from "@codemirror/legacy-modes/mode/turtle";
-import { vb } from "@codemirror/legacy-modes/mode/vb";
-import { verilog } from "@codemirror/legacy-modes/mode/verilog";
-import { vhdl } from "@codemirror/legacy-modes/mode/vhdl";
 import { styleTags } from "@lezer/highlight";
 import { Pandoc, type ZknLinkParserConfig } from "@lezer/markdown";
-// Third-party parsers
-import { nix } from "@replit/codemirror-lang-nix";
-import { elixirLanguage } from "codemirror-lang-elixir";
-import { hcl } from "codemirror-lang-hcl";
 import { customTags } from "../util/custom-tags";
 
 // Editor-only parser adapters. Pandoc Markdown grammar lives in the vendored
@@ -91,33 +35,30 @@ import { mathCodeParse } from "./math-parser";
 import { rawLatexLanguageParse, tikzCdLanguage, tikzLanguage } from "./tikz-parser";
 import { zknTagParser } from "./zkn-tag-parser";
 
-const codeLanguages: Array<{ mode: Language | LanguageDescription | null; selectors: string[] }> = [
+/**
+ * A code language that the parser loads when a document first uses it. The
+ * editor parses the code block again when the language has arrived.
+ */
+function loadedLanguage(
+  selectors: string[],
+  load: () => Promise<LanguageSupport>,
+): LanguageDescription {
+  return LanguageDescription.of({ name: selectors[0], alias: selectors.slice(1), load });
+}
+
+function legacyLanguage(
+  selectors: string[],
+  load: () => Promise<StreamParser<unknown>>,
+): LanguageDescription {
+  return loadedLanguage(
+    selectors,
+    async () => new LanguageSupport(StreamLanguage.define(await load())),
+  );
+}
+
+/** The languages that the parser of the document itself uses. */
+const ownLanguages: Array<{ mode: Language; selectors: string[] }> = [
   { mode: markdownLanguage, selectors: ["markdown", "md"] },
-  { mode: angular().language, selectors: ["angular"] },
-  { mode: cpp().language, selectors: ["c++", "cpp"] },
-  { mode: css().language, selectors: ["css"] },
-  { mode: go().language, selectors: ["go"] },
-  { mode: html().language, selectors: ["html"] },
-  { mode: java().language, selectors: ["java"] },
-  { mode: javascript().language, selectors: ["javascript", "js", "node"] },
-  { mode: javascript({ typescript: true }).language, selectors: ["typescript", "ts"] },
-  { mode: jinja().language, selectors: ["jinja"] },
-  { mode: json().language, selectors: ["json"] },
-  { mode: less().language, selectors: ["less"] },
-  { mode: lezer().language, selectors: ["lezer"] },
-  { mode: liquid().language, selectors: ["liquid"] },
-  { mode: nix().language, selectors: ["nix"] },
-  // NOTE: The PHP parser usually expects the PHP code to start with <?, unless "plain" is set
-  { mode: php({ plain: true }).language, selectors: ["php"] },
-  { mode: python().language, selectors: ["python", "py"] },
-  { mode: rust().language, selectors: ["rust", "rs"] },
-  { mode: sass({ indented: false }).language, selectors: ["scss"] },
-  { mode: sql().language, selectors: ["sql"] },
-  { mode: vue().language, selectors: ["vue"] },
-  { mode: wast().language, selectors: ["wast"] },
-  { mode: xml().language, selectors: ["xml"] },
-  { mode: yaml().language, selectors: ["yaml", "yml"] },
-  { mode: hcl().language, selectors: ["hcl", "terraform"] },
   { mode: tikzLanguage, selectors: ["tikz"] },
   { mode: tikzCdLanguage, selectors: ["tikzcd"] },
   {
@@ -133,43 +74,71 @@ const codeLanguages: Array<{ mode: Language | LanguageDescription | null; select
     }),
     selectors: ["mermaid"],
   },
-  { mode: StreamLanguage.define(c), selectors: ["c"] },
-  { mode: StreamLanguage.define(clojure), selectors: ["clojure"] },
-  { mode: StreamLanguage.define(cobol), selectors: ["cobol"] },
-  { mode: StreamLanguage.define(commonLisp), selectors: ["clisp", "commonlisp"] },
-  { mode: StreamLanguage.define(csharp), selectors: ["c#", "csharp", "cs"] },
-  { mode: StreamLanguage.define(dart), selectors: ["dart", "dt"] },
-  { mode: StreamLanguage.define(diff), selectors: ["diff"] },
-  { mode: StreamLanguage.define(dockerFile), selectors: ["docker", "dockerfile"] },
-  { mode: elixirLanguage, selectors: ["elixir", "ex", "exs"] },
-  { mode: StreamLanguage.define(elm), selectors: ["elm"] },
-  { mode: StreamLanguage.define(fortran), selectors: ["fortran"] },
-  { mode: StreamLanguage.define(fSharp), selectors: ["f#", "fsharp"] },
-  { mode: StreamLanguage.define(haskell), selectors: ["haskell", "hs"] },
-  { mode: StreamLanguage.define(julia), selectors: ["julia", "jl"] },
-  { mode: StreamLanguage.define(kotlin), selectors: ["kotlin", "kt"] },
-  { mode: StreamLanguage.define(lua), selectors: ["lua"] },
-  { mode: StreamLanguage.define(objectiveC), selectors: ["objective-c", "objectivec", "objc"] },
-  { mode: StreamLanguage.define(octave), selectors: ["octave"] },
-  { mode: StreamLanguage.define(pascal), selectors: ["pascal"] },
-  { mode: StreamLanguage.define(perl), selectors: ["perl", "pl"] },
-  { mode: StreamLanguage.define(powerShell), selectors: ["powershell"] },
-  { mode: StreamLanguage.define(r), selectors: ["r"] },
-  { mode: StreamLanguage.define(ruby), selectors: ["ruby", "rb"] },
-  { mode: StreamLanguage.define(scala), selectors: ["scala"] },
-  { mode: StreamLanguage.define(scheme), selectors: ["scheme"] },
-  { mode: StreamLanguage.define(shell), selectors: ["shell", "sh", "bash"] },
-  { mode: StreamLanguage.define(smalltalk), selectors: ["smalltalk", "st"] },
-  { mode: StreamLanguage.define(sparql), selectors: ["sparql"] },
-  { mode: StreamLanguage.define(stex), selectors: ["latex", "tex"] },
-  { mode: StreamLanguage.define(stexMath), selectors: ["math"] },
-  { mode: StreamLanguage.define(swift), selectors: ["swift"] },
-  { mode: StreamLanguage.define(tcl), selectors: ["tcl"] },
-  { mode: StreamLanguage.define(toml), selectors: ["toml", "ini"] },
-  { mode: StreamLanguage.define(turtle), selectors: ["turtle", "ttl"] },
-  { mode: StreamLanguage.define(vb), selectors: ["vb.net", "vb", "visualbasic"] },
-  { mode: StreamLanguage.define(verilog), selectors: ["verilog", "v", "systemverilog"] },
-  { mode: StreamLanguage.define(vhdl), selectors: ["vhdl", "vhd"] },
+];
+
+const codeLanguages: LanguageDescription[] = [
+  loadedLanguage(["angular"], async () => (await import("@codemirror/lang-angular")).angular()),
+  loadedLanguage(["c++", "cpp"], async () => (await import("@codemirror/lang-cpp")).cpp()),
+  loadedLanguage(["css"], async () => (await import("@codemirror/lang-css")).css()),
+  loadedLanguage(["go"], async () => (await import("@codemirror/lang-go")).go()),
+  loadedLanguage(["html"], async () => (await import("@codemirror/lang-html")).html()),
+  loadedLanguage(["java"], async () => (await import("@codemirror/lang-java")).java()),
+  loadedLanguage(["javascript", "js", "node"], async () => (await import("@codemirror/lang-javascript")).javascript()),
+  loadedLanguage(["typescript", "ts"], async () => (await import("@codemirror/lang-javascript")).javascript({ typescript: true })),
+  loadedLanguage(["jinja"], async () => (await import("@codemirror/lang-jinja")).jinja()),
+  loadedLanguage(["json"], async () => (await import("@codemirror/lang-json")).json()),
+  loadedLanguage(["less"], async () => (await import("@codemirror/lang-less")).less()),
+  loadedLanguage(["lezer"], async () => (await import("@codemirror/lang-lezer")).lezer()),
+  loadedLanguage(["liquid"], async () => (await import("@codemirror/lang-liquid")).liquid()),
+  loadedLanguage(["nix"], async () => (await import("@replit/codemirror-lang-nix")).nix()),
+  // NOTE: The PHP parser usually expects the PHP code to start with <?, unless "plain" is set
+  loadedLanguage(["php"], async () => (await import("@codemirror/lang-php")).php({ plain: true })),
+  loadedLanguage(["python", "py"], async () => (await import("@codemirror/lang-python")).python()),
+  loadedLanguage(["rust", "rs"], async () => (await import("@codemirror/lang-rust")).rust()),
+  loadedLanguage(["scss"], async () => (await import("@codemirror/lang-sass")).sass({ indented: false })),
+  loadedLanguage(["sql"], async () => (await import("@codemirror/lang-sql")).sql()),
+  loadedLanguage(["vue"], async () => (await import("@codemirror/lang-vue")).vue()),
+  loadedLanguage(["wast"], async () => (await import("@codemirror/lang-wast")).wast()),
+  loadedLanguage(["xml"], async () => (await import("@codemirror/lang-xml")).xml()),
+  loadedLanguage(["yaml", "yml"], async () => (await import("@codemirror/lang-yaml")).yaml()),
+  loadedLanguage(["hcl", "terraform"], async () => (await import("codemirror-lang-hcl")).hcl()),
+  loadedLanguage(["elixir", "ex", "exs"], async () => new LanguageSupport((await import("codemirror-lang-elixir")).elixirLanguage)),
+  legacyLanguage(["c"], async () => (await import("@codemirror/legacy-modes/mode/clike")).c),
+  legacyLanguage(["clojure"], async () => (await import("@codemirror/legacy-modes/mode/clojure")).clojure),
+  legacyLanguage(["cobol"], async () => (await import("@codemirror/legacy-modes/mode/cobol")).cobol),
+  legacyLanguage(["clisp", "commonlisp"], async () => (await import("@codemirror/legacy-modes/mode/commonlisp")).commonLisp),
+  legacyLanguage(["c#", "csharp", "cs"], async () => (await import("@codemirror/legacy-modes/mode/clike")).csharp),
+  legacyLanguage(["dart", "dt"], async () => (await import("@codemirror/legacy-modes/mode/clike")).dart),
+  legacyLanguage(["diff"], async () => (await import("@codemirror/legacy-modes/mode/diff")).diff),
+  legacyLanguage(["docker", "dockerfile"], async () => (await import("@codemirror/legacy-modes/mode/dockerfile")).dockerFile),
+  legacyLanguage(["elm"], async () => (await import("@codemirror/legacy-modes/mode/elm")).elm),
+  legacyLanguage(["fortran"], async () => (await import("@codemirror/legacy-modes/mode/fortran")).fortran),
+  legacyLanguage(["f#", "fsharp"], async () => (await import("@codemirror/legacy-modes/mode/mllike")).fSharp),
+  legacyLanguage(["haskell", "hs"], async () => (await import("@codemirror/legacy-modes/mode/haskell")).haskell),
+  legacyLanguage(["julia", "jl"], async () => (await import("@codemirror/legacy-modes/mode/julia")).julia),
+  legacyLanguage(["kotlin", "kt"], async () => (await import("@codemirror/legacy-modes/mode/clike")).kotlin),
+  legacyLanguage(["lua"], async () => (await import("@codemirror/legacy-modes/mode/lua")).lua),
+  legacyLanguage(["objective-c", "objectivec", "objc"], async () => (await import("@codemirror/legacy-modes/mode/clike")).objectiveC),
+  legacyLanguage(["octave"], async () => (await import("@codemirror/legacy-modes/mode/octave")).octave),
+  legacyLanguage(["pascal"], async () => (await import("@codemirror/legacy-modes/mode/pascal")).pascal),
+  legacyLanguage(["perl", "pl"], async () => (await import("@codemirror/legacy-modes/mode/perl")).perl),
+  legacyLanguage(["powershell"], async () => (await import("@codemirror/legacy-modes/mode/powershell")).powerShell),
+  legacyLanguage(["r"], async () => (await import("@codemirror/legacy-modes/mode/r")).r),
+  legacyLanguage(["ruby", "rb"], async () => (await import("@codemirror/legacy-modes/mode/ruby")).ruby),
+  legacyLanguage(["scala"], async () => (await import("@codemirror/legacy-modes/mode/clike")).scala),
+  legacyLanguage(["scheme"], async () => (await import("@codemirror/legacy-modes/mode/scheme")).scheme),
+  legacyLanguage(["shell", "sh", "bash"], async () => (await import("@codemirror/legacy-modes/mode/shell")).shell),
+  legacyLanguage(["smalltalk", "st"], async () => (await import("@codemirror/legacy-modes/mode/smalltalk")).smalltalk),
+  legacyLanguage(["sparql"], async () => (await import("@codemirror/legacy-modes/mode/sparql")).sparql),
+  legacyLanguage(["latex", "tex"], async () => (await import("@codemirror/legacy-modes/mode/stex")).stex),
+  legacyLanguage(["math"], async () => (await import("@codemirror/legacy-modes/mode/stex")).stexMath),
+  legacyLanguage(["swift"], async () => (await import("@codemirror/legacy-modes/mode/swift")).swift),
+  legacyLanguage(["tcl"], async () => (await import("@codemirror/legacy-modes/mode/tcl")).tcl),
+  legacyLanguage(["toml", "ini"], async () => (await import("@codemirror/legacy-modes/mode/toml")).toml),
+  legacyLanguage(["turtle", "ttl"], async () => (await import("@codemirror/legacy-modes/mode/turtle")).turtle),
+  legacyLanguage(["vb.net", "vb", "visualbasic"], async () => (await import("@codemirror/legacy-modes/mode/vb")).vb),
+  legacyLanguage(["verilog", "v", "systemverilog"], async () => (await import("@codemirror/legacy-modes/mode/verilog")).verilog),
+  legacyLanguage(["vhdl", "vhd"], async () => (await import("@codemirror/legacy-modes/mode/vhdl")).vhdl),
 ];
 
 // Add code folding to custom nodes
@@ -224,7 +193,7 @@ export interface MarkdownParserConfig {
 
 // TIP: Uncomment the following line to get a full list of all unique characters
 // that are capable of belonging to a selector
-// console.log([...new Set(codeLanguages.map(x => x.selectors).flat().join('').split(''))])
+// console.log([...new Set(codeLanguages.map(x => x.alias).flat().join('').split(''))])
 
 // This file returns a syntax extension that provides parsing and syntax
 // capabilities
@@ -250,13 +219,8 @@ export default function markdownParser(config?: MarkdownParserConfig): LanguageS
       const infoLang = match[1].startsWith(".") ? match[1].slice(1) : match[1];
 
       // Return an adequate language
-      for (const entry of codeLanguages) {
-        if (entry.selectors.includes(infoLang)) {
-          return entry.mode;
-        }
-      }
-
-      return null;
+      const own = ownLanguages.find(({ selectors }) => selectors.includes(infoLang));
+      return own?.mode ?? LanguageDescription.matchLanguageName(codeLanguages, infoLang, false);
     },
     addKeymap: false,
     extensions: [
