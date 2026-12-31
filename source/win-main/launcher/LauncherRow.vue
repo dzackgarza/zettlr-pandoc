@@ -4,7 +4,10 @@
     v-bind:text-value="props.label"
     v-bind:disabled="props.disabled"
     class="chrome-row launcher-row"
-    v-bind:class="{ 'launcher-row-with-facts': props.facts.length > 0 }"
+    v-bind:class="{
+      'launcher-row-with-facts': props.facts.length > 0,
+      'launcher-row-with-detail': props.detail !== '',
+    }"
     data-launcher-row
     v-on:select.prevent="emit('run')"
   >
@@ -15,6 +18,10 @@
     <span class="chrome-row-label">
       <slot>{{ props.label }}</slot>
     </span>
+    <span
+      v-if="props.detail !== ''"
+      class="chrome-row-detail launcher-row-detail"
+    >{{ props.detail }}</span>
     <span
       v-if="props.checked === true"
       class="chrome-row-trailing launcher-row-checked"
@@ -64,6 +71,8 @@ const props = withDefaults(
     value: string;
     label: string;
     breadcrumb?: readonly string[];
+    /** What tells the row from another with the same label, after the label. */
+    detail?: string;
     /**
      * Facts about what the row runs, on a line of their own below the
      * label: an export item shows its filters, its template and its stages.
@@ -76,6 +85,7 @@ const props = withDefaults(
   }>(),
   {
     breadcrumb: () => [],
+    detail: "",
     facts: () => [],
     accelerator: undefined,
     disabled: false,
@@ -91,6 +101,19 @@ const shortcut = computed(() =>
 </script>
 
 <style lang="less">
+// The label of a row with a detail keeps its length; the detail gives way.
+.launcher-row.launcher-row-with-detail {
+  .chrome-row-label {
+    flex: 0 0 auto;
+    max-width: 70%;
+    margin-right: 10px;
+  }
+
+  .launcher-row-detail {
+    flex: 1 1 0;
+  }
+}
+
 // A row with facts has two lines: the label, and below it the facts in
 // full. The facts wrap, so no fact is cut off.
 .launcher-row.launcher-row-with-facts {

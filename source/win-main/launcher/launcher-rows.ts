@@ -17,6 +17,7 @@
 
 import type { CommandId } from "@common/commands/command-registry";
 import type { DocumentLabel } from "@common/util/document-title";
+import { FileSearch, type SearchedFile } from "@common/util/file-search";
 import type { JustRecipeCommand, JustRecipeParameter } from "@dts/common/justfile-commands";
 import type { PreferencesGroups } from "@dts/common/preferences";
 import type { SerializedMenuItem, SerializedSubmenu } from "@dts/common/serialized-menu";
@@ -24,7 +25,7 @@ import type { SerializedMenuItem, SerializedSubmenu } from "@dts/common/serializ
 // util/reference-search.ts and the webpack alias that serves the ES build).
 import {
   innermostRoot,
-  pathDirname,
+  pathBasename,
   relativePath,
 } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { ExportItem } from "@providers/commands/exporter/export-items";
@@ -81,11 +82,23 @@ export interface RegisteredCommandRow {
 export interface FileRow {
   kind: "file";
   path: string;
-  /** The name and its addition, as one text. */
+  /** The file name, with its extension. */
   label: string;
+  /** The author looks for a file by its name, so the name comes first and the title is the addition. */
   documentLabel: DocumentLabel;
   /** The directory of the file, relative to the workspace root that holds it; absolute outside every root. */
-  breadcrumb: readonly string[];
+  directory: string;
+}
+
+/** The path of a file from the innermost workspace root that holds it; absolute outside every root. */
+export function pathFromRoot(filePath: string, rootPaths: readonly string[]): string {
+  const root = innermostRoot(filePath, rootPaths);
+  return root === undefined ? filePath : relativePath(root, filePath);
+}
+
+/** The part of a shown path before the file name. */
+function directoryOf(shownPath: string, name: string): string {
+  return shownPath.slice(0, -name.length).replace(/[/\\]$/u, "");
 }
 
 /**
@@ -94,22 +107,22 @@ export interface FileRow {
  * apart by it. Empty for a file in a root, and absolute outside every root.
  */
 export function fileDirectory(filePath: string, rootPaths: readonly string[]): string {
-  return innermostRoot(filePath, rootPaths) === undefined
-    ? pathDirname(filePath)
-    : fileBreadcrumb(filePath, rootPaths).join("/");
+  return directoryOf(pathFromRoot(filePath, rootPaths), pathBasename(filePath));
 }
 
-/**
- * The directory of a file as breadcrumb segments: relative to the innermost
- * workspace root that holds the file, absolute outside every root.
- */
-export function fileBreadcrumb(filePath: string, rootPaths: readonly string[]): string[] {
-  const root = innermostRoot(filePath, rootPaths);
-  const relative = root === undefined ? filePath : relativePath(root, filePath);
-  return relative
-    .split("/")
-    .slice(0, -1)
-    .filter((segment) => segment !== "");
+export function fileRow({ path, name, shownPath, title }: SearchedFile): FileRow {
+  return {
+    kind: "file",
+    path,
+    label: name,
+    documentLabel: { name, addition: title === "" ? undefined : title, fileNameIs: "name" },
+    directory: directoryOf(shownPath, name),
+  };
+}
+
+/** The recently used files that a query matches, newest first without one. */
+export function recentFileRows(files: readonly SearchedFile[], query: string): FileRow[] {
+  return new FileSearch(files).find({ query, recent: [] }).map(fileRow);
 }
 
 export interface HeadingRow {
@@ -177,6 +190,9 @@ export type LauncherRow =
   | JustRecipeRow
   | JustUnlistedRow
   | PreferenceRow;
+
+/** The rows that the launcher ranks itself; a FileSearch ranks the files. */
+export type RankedRow = Exclude<LauncherRow, FileRow>;
 
 /** What the launcher asks the window to export the active document with. */
 export interface ExportRequest {
@@ -373,24 +389,22 @@ export function allMenuLeafRows(menu: readonly SerializedMenuItem[]): MenuLeafRo
  * Ranks rows against a query with fzf over the row label: descending score,
  * ties in the incoming order. The empty query keeps every row in order.
  */
-export function rankRows(rows: readonly LauncherRow[], query: string): LauncherRow[] {
+export function rankRows(rows: readonly RankedRow[], query: string): RankedRow[] {
   if (query === "") {
     return [...rows];
   }
-  const fzf = new Fzf([...rows], { selector: launcherRowSearchText });
+  const fzf = new Fzf(rows, { selector: launcherRowSearchText });
   return fzf.find(query).map((result) => result.item);
 }
 
 /** Search the semantic path of a row, not only its final visible label. */
-export function launcherRowSearchText(row: LauncherRow): string {
+export function launcherRowSearchText(row: RankedRow): string {
   switch (row.kind) {
     case "menu-leaf":
     case "menu-group":
     case "just-recipe":
     case "registered-command":
       return [...row.breadcrumb, row.label].join(" ");
-    case "file":
-      return [row.label, ...row.breadcrumb, row.path].join(" ");
     case "preference":
       return ["Preferences", ...row.breadcrumb, row.label, ...row.aliases].join(" ");
     case "just-unlisted":

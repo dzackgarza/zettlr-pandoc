@@ -26,6 +26,7 @@
               state.view.kind === 'references' ? state.view.request : null
             "
             :browse="state.view.kind === 'browse-content'"
+            :loading="loading"
             @jump="onReferenceJump"
             @close="close"
             @back="back"
@@ -45,6 +46,10 @@
             :rows="rows"
             :query="state.query"
             :breadcrumb="breadcrumb"
+            :placeholder="placeholder"
+            :empty-label="emptyLabel"
+            :notice="notice"
+            :answering="answering"
             @update:query="setLauncherQuery"
             @run="run"
             @back="back"
@@ -91,12 +96,12 @@ import type { ListedDefinition } from "@common/language-server/document-referenc
 import { languageClient } from "@common/modules/language-client";
 import { workspaceService } from "@common/modules/workspace-service";
 import { SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
-import type { DocumentLabel } from "@common/util/document-title";
+import { authoredTitle } from "@common/util/document-title";
 import { reportError } from "@common/util/error-reporting";
+import type { SearchedFile } from "@common/util/file-search";
 import { runRecoverably } from "@common/util/run-recoverably";
 import { cmShortcutToElectron } from "@common/util/shortcuts";
 import showToast from "@common/util/show-toast";
-import type { ListedFile } from "@dts/common/fsal";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
 import type { SerializedMenuItem } from "@dts/common/serialized-menu";
 import type { ReferenceOccurrence } from "@dzack/pandoc-editor/references/types";
@@ -115,14 +120,15 @@ import type { RecentFiles } from "source/app/service-providers/recent-docs";
 import { parseReaderWriter } from "source/common/pandoc-util/parse-reader-writer";
 import {
   useConfigStore,
+  useDescriptors,
   useDocumentTreeStore,
   useWindowStateStore,
   useWorkspaceStore,
 } from "source/pinia";
 import { buildPreferenceIndex } from "source/win-preferences/schema";
-import { computed, onBeforeMount, onBeforeUnmount, ref, shallowRef } from "vue";
+import type { FileMatches } from "source/workspace-service/workspace-index/ipc-contract";
+import { computed, onBeforeMount, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import type { ReferenceJumpIntent } from "../component-contracts";
-import getDocumentLabel from "../util/document-labels";
 import JustRecipeArgumentsView from "./JustRecipeArgumentsView.vue";
 import {
   allMenuLeafRows,
@@ -132,7 +138,7 @@ import {
   type ExportItemRow,
   type ExportRequest,
   type FileRow,
-  fileBreadcrumb,
+  fileRow,
   type HeadingRow,
   type JustRecipeRow,
   type JustUnlistedRow,
@@ -140,7 +146,10 @@ import {
   type LauncherRow,
   menuGroupRows,
   type PreferenceRow,
+  pathFromRoot,
+  type RankedRow,
   rankRows,
+  recentFileRows,
 } from "./launcher-rows";
 import {
   CLOSED_LAUNCHER,
@@ -173,7 +182,7 @@ const workspaceStore = useWorkspaceStore();
 
 const dialogLabel = trans("Command launcher");
 
-const state = ref<LauncherState>(CLOSED_LAUNCHER);
+const state = shallowRef<LauncherState>(CLOSED_LAUNCHER);
 
 // The serialised application menu, parsed once at the IPC boundary and
 // refreshed whenever the provider rebuilds the menu.
@@ -190,7 +199,7 @@ function commandContextIsActive(command: CommandRegistration): boolean {
   return command.when === "editorFocus" || documentInfo.selections.length > 0;
 }
 
-const registeredCommandRows = computed<LauncherRow[]>(() =>
+const registeredCommandRows = computed<RankedRow[]>(() =>
   commandRegistry
     .all()
     .filter((command) => command.palette && commandContextIsActive(command))
@@ -269,26 +278,59 @@ const dynamicGroups = computed<readonly DynamicGroupRow[]>(() => {
 // view opens; the provider keeps them across restarts.
 const recentFiles = ref<RecentFiles>({ opened: [], edited: [] });
 
-// The files that the workspaces list, by path, fetched when a view of files opens.
-const workspaceFiles = shallowRef<ReadonlyMap<string, ListedFile>>(new Map());
-
-async function loadWorkspaceFiles(): Promise<boolean> {
-  const files = await workspaceService.invoke("workspace-index", {
-    command: "list-files",
-    payload: {},
-  });
-  workspaceFiles.value = new Map(files.map((file) => [file.path, file]));
-  return true;
-}
-
 async function loadRecentFiles(): Promise<boolean> {
-  const [recent] = await Promise.all([
-    ipcRenderer.invoke("application", { command: "list-recent-files" }),
-    loadWorkspaceFiles(),
-  ]);
-  recentFiles.value = recent;
+  recentFiles.value = await ipcRenderer.invoke("application", { command: "list-recent-files" });
   return true;
 }
+
+/** How many files "Go to file" shows; the next letter finds the others. */
+const FILES_SHOWN = 100;
+
+/** The files that the workspace service found, and the text that they answer. */
+const fileAnswer = shallowRef<{ query: string; matches: FileMatches } | undefined>();
+
+/** The text typed into "Go to file", as long as that view is open. */
+const fileQuery = computed<string | undefined>(() =>
+  state.value.open &&
+  state.value.view.kind === "dynamic-group" &&
+  state.value.view.id === "go-to-file"
+    ? state.value.query
+    : undefined,
+);
+
+// The service that holds the index of the workspaces finds and ranks the
+// files. The window shows the last answer until the answer to the typed text
+// comes, and no letter waits for either.
+let recentsOfFileSearch: Promise<boolean> = Promise.resolve(true);
+watch(fileQuery, async (query, before) => {
+  if (query === undefined) {
+    fileAnswer.value = undefined;
+    return;
+  }
+  if (before === undefined) {
+    recentsOfFileSearch = loadRecentFiles();
+  }
+  try {
+    await recentsOfFileSearch;
+    const active = documentTreeStore.lastLeafActiveFile?.path;
+    const matches = await workspaceService.invoke("workspace-index", {
+      command: "find-files",
+      payload: {
+        query,
+        recent: recentFiles.value.opened.filter((path) => path !== active),
+        limit: FILES_SHOWN,
+      },
+    });
+    if (fileQuery.value === query) {
+      fileAnswer.value = { query, matches };
+    }
+  } catch (err: unknown) {
+    if (fileQuery.value === query) {
+      back();
+    }
+    throw err;
+  }
+});
 
 /** Git-root Just recipes visible from the currently open workspace roots. */
 async function loadJustfileCommands(): Promise<boolean> {
@@ -353,7 +395,7 @@ const rememberedExportItem = computed<string>(() => {
 });
 
 /** The export rows, the remembered item first so Enter re-exports. */
-const exportRows = computed<LauncherRow[]>(() => {
+const exportRows = computed<RankedRow[]>(() => {
   const rows: ExportItemRow[] = exportItems.value.map((item) => {
     const resolved = resolvedExports.value.get(item.id);
     return {
@@ -390,32 +432,38 @@ function rememberExportProfile(profile: string): void {
   configStore.setConfigValue("export.lastUsedProfile", profile);
 }
 
-/**
- * A document as a row: its label, which is only the file name until the
- * workspace knows the document; and its directory relative to the root that holds it.
- */
-function fileRowFor(filePath: string): FileRow {
-  const listed = workspaceFiles.value.get(filePath);
-  const documentLabel: DocumentLabel =
-    listed === undefined
-      ? { name: pathBasename(filePath), fileNameIs: "name" }
-      : getDocumentLabel(listed);
-  const label = [documentLabel.name, documentLabel.addition].join(" ").trimEnd();
-  const breadcrumb = fileBreadcrumb(
-    filePath,
-    workspaceStore.rootDescriptors.map((root) => root.path),
-  );
-  return { kind: "file", path: filePath, label, documentLabel, breadcrumb };
-}
+/** The files of "Go to file" that the workspace service found. */
+const fileRows = computed<FileRow[]>(
+  () => fileAnswer.value?.matches.files.map((file) => fileRow(file)) ?? [],
+);
 
-/** Every workspace document as a row. */
-const fileRows = computed<FileRow[]>(() => [...workspaceFiles.value.keys()].map(fileRowFor));
-
-/** The recently opened files, newest first; the empty query keeps that order. */
-const recentOpenedRows = computed<FileRow[]>(() => recentFiles.value.opened.map(fileRowFor));
-
-/** The recently edited files, newest save first. */
-const recentEditedRows = computed<FileRow[]>(() => recentFiles.value.edited.map(fileRowFor));
+/** The paths of the open view of recent files, newest first. */
+const shownRecentPaths = computed<readonly string[]>(() => {
+  if (!state.value.open || state.value.view.kind !== "dynamic-group") {
+    return [];
+  }
+  switch (state.value.view.id) {
+    case "recent-opened":
+      return recentFiles.value.opened;
+    case "recent-edited":
+      return recentFiles.value.edited;
+    default:
+      return [];
+  }
+});
+const recentDescriptors = useDescriptors(() => shownRecentPaths.value);
+const shownRecentFiles = computed<SearchedFile[]>(() => {
+  const roots = workspaceStore.rootDescriptors.map((root) => root.path);
+  return shownRecentPaths.value.map((path) => {
+    const descriptor = recentDescriptors.value.get(path);
+    return {
+      path,
+      name: pathBasename(path),
+      shownPath: pathFromRoot(path, roots),
+      title: (descriptor === undefined ? undefined : authoredTitle(descriptor)) ?? "",
+    };
+  });
+});
 
 /** The active document's headings, in document order. */
 const headingRows = computed<HeadingRow[]>(() => {
@@ -489,19 +537,22 @@ const preferenceRows = computed<PreferenceRow[]>(() =>
   })),
 );
 
-/** Each dynamic group's rows, by the group that lists them. */
+/** The rows of the dynamic groups that the launcher ranks, by the group that lists them. */
 const dynamicGroupRows = {
-  "go-to-file": fileRows,
-  "recent-opened": recentOpenedRows,
-  "recent-edited": recentEditedRows,
   "go-to-heading": headingRows,
   preferences: preferenceRows,
   justfile: justRecipeRows,
   export: exportRows,
 } as const;
 
+type FileViewId = "go-to-file" | "recent-opened" | "recent-edited";
+
+function isFileView(id: DynamicGroupId): id is FileViewId {
+  return id === "go-to-file" || id === "recent-opened" || id === "recent-edited";
+}
+
 /** The rows of the current view before the query ranks them. */
-function viewRows(view: LauncherView, query: string): LauncherRow[] {
+function viewRows(view: LauncherView, query: string): RankedRow[] {
   switch (view.kind) {
     case "root": {
       const groups = menuGroupRows(menu.value, []);
@@ -518,7 +569,7 @@ function viewRows(view: LauncherView, query: string): LauncherRow[] {
     case "menu-group":
       return menuGroupRows(menu.value, view.path);
     case "dynamic-group":
-      return dynamicGroupRows[view.id].value;
+      return isFileView(view.id) ? [] : dynamicGroupRows[view.id].value;
     case "references":
     case "browse-content":
       return [];
@@ -527,13 +578,10 @@ function viewRows(view: LauncherView, query: string): LauncherRow[] {
   }
 }
 
-/** The data a dynamic group fetches before it opens; the others read stores. */
+/** The data that a dynamic group fetches when it opens; the others read stores. */
 const dynamicGroupLoaders: Partial<Record<DynamicGroupId, () => Promise<boolean>>> = {
-  "go-to-file": loadWorkspaceFiles,
   "recent-opened": loadRecentFiles,
   "recent-edited": loadRecentFiles,
-  "search-references": loadReferenceDefinitions,
-  "browse-content": loadReferenceDefinitions,
   justfile: loadJustfileCommands,
   export: loadExportItems,
 };
@@ -553,7 +601,58 @@ const rows = computed<LauncherRow[]>(() => {
   if (!state.value.open) {
     return [];
   }
-  return rankRows(viewRows(state.value.view, state.value.query), state.value.query);
+  const { view, query } = state.value;
+  if (view.kind === "dynamic-group" && isFileView(view.id)) {
+    return view.id === "go-to-file"
+      ? fileRows.value
+      : recentFileRows(shownRecentFiles.value, query);
+  }
+  return rankRows(viewRows(view, query), query);
+});
+
+/** The open view, when it is one of files. */
+const showsFiles = computed(
+  () =>
+    state.value.open &&
+    state.value.view.kind === "dynamic-group" &&
+    isFileView(state.value.view.id),
+);
+
+const placeholder = computed(() =>
+  showsFiles.value ? trans("Type the name of a file…") : trans("Type a command…"),
+);
+
+/** The view whose data is on its way. */
+const loadingView = shallowRef<LauncherView | undefined>();
+/** Whether the open view has no rows of its own yet. The root shows its commands at once. */
+const loading = computed(
+  () =>
+    state.value.open && state.value.view.kind !== "root" && state.value.view === loadingView.value,
+);
+
+/** Whether the rows do not answer the typed text yet. */
+const answering = computed(
+  () =>
+    loading.value || (fileQuery.value !== undefined && fileQuery.value !== fileAnswer.value?.query),
+);
+
+const emptyLabel = computed(() => {
+  if (answering.value) {
+    return trans("Loading…");
+  }
+  return showsFiles.value ? trans("No matching files") : trans("No matching commands");
+});
+
+/** Says that more files match than the list shows. */
+const notice = computed(() => {
+  const matches = fileAnswer.value?.matches;
+  return matches === undefined || matches.files.length === matches.total
+    ? ""
+    : trans(
+        "The best %s of %s files. Type more of a name to find the others.",
+        matches.files.length,
+        matches.total,
+      );
 });
 
 const breadcrumb = computed<readonly string[]>(() => {
@@ -594,22 +693,50 @@ async function referenceOccurrences(key: string): Promise<ReferenceOccurrence[]>
 
 /** Opens the launcher on a view: the root, a dynamic group, or the references search for a relayed request. */
 async function open(view: LauncherView): Promise<void> {
-  if (view.kind === "root") {
-    await loadJustfileCommands();
+  await show(openLauncherAt(view));
+}
+
+/** Fetches the data of a view, where it has some of its own. */
+function loaderOf(view: LauncherView): (() => Promise<boolean>) | undefined {
+  switch (view.kind) {
+    case "root":
+      return loadJustfileCommands;
+    case "browse-content":
+      return loadReferenceDefinitions;
+    case "references":
+      // A view for one key asks for the references to that key itself.
+      return view.request === null ? loadReferenceDefinitions : undefined;
+    case "dynamic-group":
+      return dynamicGroupLoaders[view.id];
+    case "menu-group":
+    case "just-arguments":
+      return undefined;
   }
-  // A view for one key asks for the references to that key itself.
-  const showsDefinitions =
-    view.kind === "browse-content" || (view.kind === "references" && view.request === null);
-  if (showsDefinitions && !(await loadReferenceDefinitions())) {
+}
+
+/**
+ * Shows a view at once, so that its box takes each key from here on, and
+ * then fetches its data. Without the data the view closes again.
+ */
+async function show(next: LauncherState): Promise<void> {
+  state.value = next;
+  const view = next.open ? next.view : undefined;
+  const load = view === undefined ? undefined : loaderOf(view);
+  if (load === undefined) {
     return;
   }
-  if (view.kind === "dynamic-group") {
-    const load = dynamicGroupLoaders[view.id];
-    if (load !== undefined && !(await load())) {
-      return;
+  loadingView.value = view;
+  let loaded = false;
+  try {
+    loaded = await load();
+  } finally {
+    if (loadingView.value === view) {
+      loadingView.value = undefined;
+    }
+    if (!loaded && state.value.open && state.value.view === view) {
+      back();
     }
   }
-  state.value = openLauncherAt(view);
 }
 
 function close(): void {
@@ -639,14 +766,9 @@ async function run(row: LauncherRow): Promise<void> {
         path: row.path,
       });
       return;
-    case "dynamic-group": {
-      const load = dynamicGroupLoaders[row.id];
-      if (load !== undefined && !(await load())) {
-        return;
-      }
-      state.value = drillInto(state.value, dynamicGroupView(row.id));
+    case "dynamic-group":
+      await show(drillInto(state.value, dynamicGroupView(row.id)));
       return;
-    }
     case "menu-leaf":
       close();
       ipcRenderer.send("menu-provider", {
@@ -826,6 +948,12 @@ defineExpose({ open, close });
 
   .launcher-viewport {
     padding: 6px 0;
+  }
+
+  .launcher-notice {
+    padding: 8px 16px;
+    color: var(--chrome-text-muted);
+    font-size: var(--chrome-section-font-size);
   }
 
   .launcher-empty {

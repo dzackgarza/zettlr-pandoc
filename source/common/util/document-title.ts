@@ -82,6 +82,13 @@ export function listedDocumentName(
   return documentLabel(descriptor, display, showMarkdownExtensions).name;
 }
 
+/** The title that the author gave a document: the YAML title, else the first heading. */
+export function authoredTitle(descriptor: AnyDescriptor | ListedFile): string | undefined {
+  return descriptor.type === "file"
+    ? (descriptor.yamlTitle ?? descriptor.firstHeading ?? undefined)
+    : undefined;
+}
+
 /**
  * The title of a document: the YAML title, the first heading, the first
  * sentence, the file name without its extension. No setting changes it.
@@ -90,11 +97,9 @@ export function documentTitle(descriptor: AnyDescriptor | ListedFile): string {
   if (descriptor.type !== "file") {
     return descriptor.name;
   }
-  if (descriptor.yamlTitle !== undefined) {
-    return descriptor.yamlTitle;
-  }
-  if (descriptor.firstHeading !== null) {
-    return descriptor.firstHeading;
+  const title = authoredTitle(descriptor);
+  if (title !== undefined) {
+    return title;
   }
   if (descriptor.firstSentence !== null) {
     return descriptor.firstSentence;

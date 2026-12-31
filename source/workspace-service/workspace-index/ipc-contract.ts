@@ -21,6 +21,7 @@ import type {
   YamlMapping,
 } from "@dts/common/fsal";
 import type { ProjectInfo } from "@dts/common/project-info";
+import type { FileSearchQuery, SearchedFile } from "source/common/util/file-search";
 import type { WorkspacesStatistics } from "./workspace-statistics";
 
 export interface DocumentPreview {
@@ -42,6 +43,19 @@ export interface PathMatches {
   matches: string[];
   /** The descriptors of the matches, and of each folder on the way to one. */
   descriptors: AnyDescriptor[];
+}
+
+/** What an author asks for in "Go to file". */
+export interface FileQuery extends FileSearchQuery {
+  /** The number of files that the answer holds at most. */
+  limit: number;
+}
+
+export interface FileMatches {
+  /** The best matches, the best first. */
+  files: SearchedFile[];
+  /** The number of files that match. */
+  total: number;
 }
 
 /** The children of one directory. */
@@ -94,6 +108,11 @@ export type WorkspaceIndexIPCContract = {
     request: { payload: PathQuery };
     progress: PathMatches;
     response: PathMatches;
+  };
+  /** The files that "Go to file" offers for the text typed so far. */
+  "find-files": {
+    request: { payload: FileQuery };
+    response: FileMatches;
   };
   /** The listed Markdown and code files, of one directory when the request names it. */
   "list-files": {

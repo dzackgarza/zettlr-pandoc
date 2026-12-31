@@ -23,9 +23,11 @@ import path from "path";
 import { serializedMenuSchema } from "source/types/common/serialized-menu";
 import {
   allMenuLeafRows,
-  fileBreadcrumb,
+  fileRow,
   menuGroupRows,
+  pathFromRoot,
   rankRows,
+  recentFileRows,
   resolveGroup,
   rowKey,
 } from "source/win-main/launcher/launcher-rows";
@@ -197,17 +199,6 @@ describe("command launcher: rows", function () {
     );
     assert.equal(rankRows(rows, "qzxv").length, 0, "a query nothing matches yields no rows");
   });
-
-  it("finds a file by its actual filename even when its display title is unrelated", function () {
-    const file = {
-      kind: "file" as const,
-      path: "/workspace/index.md",
-      label: "Lattice Notes",
-      documentLabel: { name: "Lattice Notes", fileNameIs: "addition" as const },
-      breadcrumb: [],
-    };
-    assert.deepEqual(rankRows([file], "index"), [file]);
-  });
 });
 
 describe("command launcher: navigation state", function () {
@@ -280,15 +271,42 @@ describe("command launcher: a menu the launcher cannot present in full", functio
   });
 });
 
-describe("the breadcrumb of a document row", function () {
-  it("is the directory relative to the innermost workspace root", function () {
-    const roots = ["/u/notes", "/u/notes/zeta"];
-    assert.deepEqual(fileBreadcrumb("/u/notes/zeta/foundations/a.md", roots), ["foundations"]);
-    assert.deepEqual(fileBreadcrumb("/u/notes/alpha/b.md", roots), ["alpha"]);
-    assert.deepEqual(fileBreadcrumb("/u/notes/zeta/c.md", [...roots].reverse()), []);
+describe("the row of a file", function () {
+  const roots = ["/u/notes", "/u/notes/zeta"];
+  const rowOf = (path: string, title = "") =>
+    fileRow({
+      path,
+      name: path.slice(path.lastIndexOf("/") + 1),
+      shownPath: pathFromRoot(path, roots),
+      title,
+    });
+
+  it("shows the file name, the folder below the innermost workspace root and the title", function () {
+    const { documentLabel, directory } = rowOf("/u/notes/zeta/foundations/a.md", "Zeta functions");
+    assert.deepEqual(
+      [documentLabel.name, documentLabel.addition, directory],
+      ["a.md", "Zeta functions", "foundations"],
+    );
+    assert.equal(rowOf("/u/notes/alpha/b.md").directory, "alpha");
+    assert.equal(rowOf("/u/notes/zeta/c.md").directory, "");
   });
 
-  it("is the absolute directory of a file beside a root with the same name prefix", function () {
-    assert.deepEqual(fileBreadcrumb("/n/proj-notes/x.md", ["/n/proj"]), ["n", "proj-notes"]);
+  it("shows the whole folder of a file beside a root with the same name prefix", function () {
+    assert.equal(rowOf("/u/notes-old/x.md").directory, "/u/notes-old");
+  });
+
+  it("keeps the recent files in their order until a word is typed, and then finds them by title too", function () {
+    const files = [
+      { path: "/u/b.md", name: "b.md", shownPath: "b.md", title: "Elliptic curves" },
+      { path: "/u/a.md", name: "a.md", shownPath: "a.md", title: "Lattices" },
+    ];
+    assert.deepEqual(
+      recentFileRows(files, "").map((row) => row.label),
+      ["b.md", "a.md"],
+    );
+    assert.deepEqual(
+      recentFileRows(files, "lattice").map((row) => row.label),
+      ["a.md"],
+    );
   });
 });

@@ -12,7 +12,10 @@
     v-on:pointerleave="highlightFirstRow"
     @highlight="highlightedKey = $event ? String($event.value) : ''"
   >
-    <div class="launcher-query-row">
+    <div
+      class="launcher-query-row"
+      v-on:keydown.enter.capture="holdEnter"
+    >
       <span class="launcher-breadcrumb">{{ breadcrumbLabel }}</span>
       <ComboboxInput
         class="launcher-input"
@@ -86,7 +89,7 @@
             <span class="path">{{ definition.documentPath }}</span>
           </LauncherRow>
           <ComboboxEmpty class="launcher-empty">
-            {{ props.browse ? trans('No matching document blocks') : trans('No matching references') }}
+            {{ emptyLabel }}
           </ComboboxEmpty>
         </template>
       </ComboboxViewport>
@@ -175,6 +178,7 @@ import { computed, nextTick, ref, watch } from "vue";
 // The emitted ReferenceJumpIntent contract lives in component-contracts.ts,
 // where both vue-tsc and the type-aware linter can resolve it (issue #50).
 import type { ReferenceJumpIntent } from "../component-contracts";
+import { useHeldEnter } from "./held-enter";
 import LauncherRow from "./LauncherRow.vue";
 
 const props = withDefaults(
@@ -186,10 +190,13 @@ const props = withDefaults(
     /** The relayed request: null keeps the plain definition search */
     initialRequest?: ReferenceSearchRequest;
     browse?: boolean;
+    /** Whether `definitions` are still on their way. */
+    loading?: boolean;
   }>(),
   {
     initialRequest: null,
     browse: false,
+    loading: false,
   },
 );
 
@@ -228,6 +235,13 @@ const breadcrumbLabel = computed(() =>
       ? trans("Browse document blocks")
       : trans("Search references"),
 );
+
+const emptyLabel = computed(() => {
+  if (props.loading) {
+    return trans("Loading…");
+  }
+  return props.browse ? trans("No matching document blocks") : trans("No matching references");
+});
 
 const query = ref<string>(props.initialRequest?.key ?? "");
 
@@ -358,6 +372,24 @@ function emitOccurrenceJump(occurrence: ReferenceOccurrence): void {
     range: { from: occurrence.range.from, to: occurrence.range.to },
   });
 }
+
+const holdEnter = useHeldEnter(
+  () => (mode.value === "citing-locations" ? !citingLocationsAnswered.value : props.loading),
+  () => query.value,
+  () => {
+    if (mode.value === "citing-locations") {
+      const first = citingLocations.value.at(0);
+      if (first !== undefined) {
+        emitOccurrenceJump(first);
+      }
+      return;
+    }
+    const first = matches.value.at(0);
+    if (first !== undefined) {
+      emitJump(first.definition);
+    }
+  },
+);
 
 function onBackspace(): void {
   if (query.value === "") {

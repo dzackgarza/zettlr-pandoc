@@ -15,8 +15,10 @@
  */
 
 import { trans } from "@common/i18n-main";
+import { authoredTitle } from "@common/util/document-title";
 import { examinePath, statPath } from "@common/util/examine-path";
 import { hasCodeExt } from "@common/util/file-extention-checks";
+import { FileSearch } from "@common/util/file-search";
 import {
   createIgnoreFilter,
   EVERY_FILE_TYPE,
@@ -45,6 +47,7 @@ import {
   innermostRoot,
   isAtOrInsideRoot,
   isInsideRoot,
+  relativePath,
 } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
   getDirNotFoundDescriptor,
@@ -76,7 +79,13 @@ import {
   type IndexedMarkdownFile,
   type IndexRemoval,
 } from "./indexed-file";
-import type { FolderChildren, PathMatches, PathQuery } from "./ipc-contract";
+import type {
+  FileMatches,
+  FileQuery,
+  FolderChildren,
+  PathMatches,
+  PathQuery,
+} from "./ipc-contract";
 import { parse as parseMarkdownFile } from "./markdown-file";
 import { projectInfoOf } from "./project-info";
 import {
@@ -148,6 +157,8 @@ export class WorkspaceIndex implements ServiceProvider {
    * order in which later paths appeared.
    */
   private readonly listed = new Map<string, IndexedDescriptor>();
+  /** The listed files as "Go to file" searches them, until a listed path changes. */
+  private fileSearch: FileSearch | undefined;
   /** The last queued index of the open roots. It never rejects. */
   private indexed: Promise<void> = Promise.resolve();
   /** The number of the queued indexes that did not end */
@@ -232,6 +243,10 @@ export class WorkspaceIndex implements ServiceProvider {
         return [...this.listed.values()].filter(isProjectDirectory);
       },
       "find-paths": async ({ payload }, context) => await this.searchPaths(payload, context),
+      "find-files": async ({ payload }) => {
+        await this.whenIndexed();
+        return this.findFiles(payload);
+      },
       "list-files": async ({ payload: { inside } }) => {
         await this.whenIndexed();
         return this.listFiles(inside);
@@ -375,6 +390,7 @@ export class WorkspaceIndex implements ServiceProvider {
     ) {
       this.projectsChanged = true;
     }
+    this.fileSearch = undefined;
     if ("path" in payload) {
       this.listed.delete(payload.path);
     } else {
@@ -509,6 +525,26 @@ export class WorkspaceIndex implements ServiceProvider {
       }
     }
     return { matches, descriptors: [...descriptors.values()].map(describe) };
+  }
+
+  /** The listed Markdown and code files that a query of "Go to file" matches. */
+  private findFiles({ query, recent, limit }: FileQuery): FileMatches {
+    if (this.fileSearch === undefined) {
+      const roots = this._config.get().app.openWorkspaces;
+      this.fileSearch = new FileSearch(
+        this.listFiles(undefined).map((file) => {
+          const root = innermostRoot(file.path, roots);
+          return {
+            path: file.path,
+            name: file.name,
+            shownPath: root === undefined ? file.path : relativePath(root, file.path),
+            title: authoredTitle(file) ?? "",
+          };
+        }),
+      );
+    }
+    const files = this.fileSearch.find({ query, recent });
+    return { files: files.slice(0, limit), total: files.length };
   }
 
   /** The listed Markdown and code files, or those of one directory. */

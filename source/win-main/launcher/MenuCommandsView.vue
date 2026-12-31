@@ -8,8 +8,13 @@
     v-bind:reset-search-term-on-select="false"
     model-value=""
     v-on:pointerleave="highlightFirstRow"
+    @highlight="highlightedKey = $event ? String($event.value) : ''"
   >
-    <div class="launcher-query-row">
+    <div
+      class="launcher-query-row"
+      v-on:keydown.enter.capture="holdEnter"
+      v-on:keydown.capture="noteMove"
+    >
       <span
         v-if="props.breadcrumb.length > 0"
         class="launcher-breadcrumb"
@@ -19,7 +24,7 @@
         data-command-launcher-input
         v-bind:auto-focus="true"
         v-bind:model-value="props.query"
-        v-bind:placeholder="placeholder"
+        v-bind:placeholder="props.placeholder"
         v-on:update:model-value="emit('update:query', $event)"
         v-on:keydown.backspace="onBackspace"
       ></ComboboxInput>
@@ -36,6 +41,7 @@
           v-bind:value="rowKey(row)"
           v-bind:label="row.label"
           v-bind:breadcrumb="rowBreadcrumb(row)"
+          v-bind:detail="row.kind === 'file' ? row.directory : undefined"
           v-bind:facts="row.kind === 'export-item' ? row.facts : undefined"
           :accelerator="
             row.kind === 'menu-leaf' || row.kind === 'registered-command'
@@ -61,8 +67,15 @@
           </template>
         </LauncherRow>
         <ComboboxEmpty class="launcher-empty">
-          {{ emptyLabel }}
+          {{ props.emptyLabel }}
         </ComboboxEmpty>
+        <div
+          v-if="props.notice !== ''"
+          class="launcher-notice"
+          data-launcher-notice
+        >
+          {{ props.notice }}
+        </div>
       </ComboboxViewport>
     </ComboboxContent>
   </ComboboxRoot>
@@ -87,7 +100,6 @@
  * END HEADER
  */
 
-import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import DocumentName from "@common/vue/DocumentName.vue";
 import {
@@ -98,6 +110,7 @@ import {
   ComboboxViewport,
 } from "reka-ui";
 import { nextTick, ref, watch } from "vue";
+import { useHeldEnter } from "./held-enter";
 import LauncherRow from "./LauncherRow.vue";
 import { type LauncherRow as LauncherRowModel, rowKey } from "./launcher-rows";
 
@@ -106,6 +119,14 @@ const props = defineProps<{
   query: string;
   /** The labels of the groups above the current view, root first. */
   breadcrumb: readonly string[];
+  /** What the author can type here. */
+  placeholder: string;
+  /** What the list says without a row. */
+  emptyLabel: string;
+  /** A line below the rows, or no text. */
+  notice: string;
+  /** Whether the rows do not answer the query yet. */
+  answering: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -114,9 +135,6 @@ const emit = defineEmits<{
   (e: "back"): void;
   (e: "close"): void;
 }>();
-
-const placeholder = trans("Type a command…");
-const emptyLabel = trans("No matching commands");
 
 interface ComboboxHandle {
   highlightFirstItem: () => void;
@@ -141,7 +159,7 @@ function isDisabled(row: LauncherRowModel): boolean {
  * whole path.
  */
 function rowBreadcrumb(row: LauncherRowModel): readonly string[] {
-  if (row.kind === "file" || row.kind === "just-recipe" || row.kind === "preference") {
+  if (row.kind === "just-recipe" || row.kind === "preference") {
     return row.breadcrumb;
   }
   if (row.kind === "menu-leaf" || row.kind === "menu-group") {
@@ -164,8 +182,44 @@ function highlightFirstRow(): void {
     .catch((err) => reportError("[MenuCommandsView] Could not highlight the first row", err));
 }
 
-// Ranking replaces the list on every keystroke.
-watch(() => props.rows, highlightFirstRow, { immediate: true });
+const highlightedKey = ref("");
+/** Whether the author moved the highlight since the last change of the query. */
+let moved = false;
+
+function noteMove(event: KeyboardEvent): void {
+  if (["ArrowDown", "ArrowUp", "PageDown", "PageUp"].includes(event.key)) {
+    moved = true;
+  }
+}
+
+watch(
+  () => props.query,
+  () => {
+    moved = false;
+  },
+);
+
+// Rows that come later leave the highlight on the row that the author chose.
+watch(
+  () => props.rows,
+  (rows) => {
+    if (!moved || !rows.some((row) => rowKey(row) === highlightedKey.value)) {
+      highlightFirstRow();
+    }
+  },
+  { immediate: true },
+);
+
+const holdEnter = useHeldEnter(
+  () => props.answering,
+  () => props.query,
+  () => {
+    const first = props.rows.at(0);
+    if (first !== undefined && !isDisabled(first)) {
+      emit("run", first);
+    }
+  },
+);
 
 function onBackspace(): void {
   if (props.query === "") {

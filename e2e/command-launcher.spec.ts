@@ -669,11 +669,10 @@ describe("the Ctrl+P command launcher", function () {
     await activeEditor(activePage).focus();
     await pressKey(await windowOfPage(activePage), "ctrl+shift+p");
     await activePage.locator(LAUNCHER_INPUT).waitFor({ state: "visible", timeout: 10_000 });
-    assert.equal(
-      (await activePage.locator(`${LAUNCHER} [data-row-kind="file"]`).count()) > 0,
-      true,
-      "Ctrl+Shift+P must open directly on the file rows rather than the launcher root",
-    );
+    await activePage
+      .locator(`${LAUNCHER} [data-row-kind="file"]`)
+      .first()
+      .waitFor({ state: "visible", timeout: 10_000 });
     assert.equal(
       await activePage.locator(`${LAUNCHER} [data-row-kind="menu-group"]`).count(),
       0,
