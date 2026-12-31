@@ -54,11 +54,11 @@ export interface ExportOverride {
 
 /**
  * The filters that each Pandoc export runs before the filters of its
- * defaults file: the wikilink filter of ~/.pandoc, which runs before each
- * other filter, and the filters of the settings in their order.
+ * defaults file: those of ~/.pandoc for the syntax of the editor, which run
+ * before each other filter, and the filters of the settings in their order.
  */
-export function leadingFilters(wikilinkFilter: string, settingsFilters: string[]): string[] {
-  return [wikilinkFilter, ...settingsFilters];
+export function leadingFilters(syntaxFilters: string[], settingsFilters: string[]): string[] {
+  return [...syntaxFilters, ...settingsFilters];
 }
 
 /**
@@ -324,7 +324,8 @@ export interface ResolvedExport {
  * @param   {ExportSettings}              settings         The settings
  * @param   {ExportOverride}              override         What the export sets itself
  * @param   {string}                      pandocDirectory  The Pandoc directory (~/.pandoc)
- * @param   {string}                      wikilinkFilter   The wikilink filter of that directory
+ * @param   {string[]}                    syntaxFilters    The filters of that directory for
+ *                                                         the syntax of the editor
  */
 export function resolveExport(
   item: ExportItem,
@@ -332,7 +333,7 @@ export function resolveExport(
   settings: ExportSettings,
   override: ExportOverride,
   pandocDirectory: string,
-  wikilinkFilter: string,
+  syntaxFilters: string[],
 ): ResolvedExport {
   const { engine, post } = item;
   const citationLibrary = settings.cslLibrary === "" ? undefined : settings.cslLibrary;
@@ -367,7 +368,7 @@ export function resolveExport(
         reader: engine.reader,
         writer: engine.writer,
         filters: effectiveFilters(
-          leadingFilters(wikilinkFilter, settings.filters),
+          leadingFilters(syntaxFilters, settings.filters),
           declared.filters,
           macroInput,
         ).map(filterName),

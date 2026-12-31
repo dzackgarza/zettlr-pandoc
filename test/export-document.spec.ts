@@ -138,10 +138,15 @@ describe("Export of one document", function () {
     // home directory.
     macroHome = path.join(home, ".pandoc");
     await cp(path.resolve("test", "fixtures", "pandoc-macros"), macroHome, { recursive: true });
-    // A Pandoc export runs the wikilink filter of pandoc-config, and a Word
-    // export the filter that removes the macro definitions of its first
-    // input.
-    for (const filter of ["wikilinks.lua", "math-macros.lua"]) {
+    // A Pandoc export runs the wikilink filter of pandoc-config and the filter
+    // of the citation forms with its catalog, and a Word export the filter that
+    // removes the macro definitions of its first input.
+    for (const filter of [
+      "wikilinks.lua",
+      "citation-forms.lua",
+      "citation-forms.json",
+      "math-macros.lua",
+    ]) {
       await cp(
         path.join(homedir(), ".pandoc", "filters", filter),
         path.join(macroHome, "filters", filter),

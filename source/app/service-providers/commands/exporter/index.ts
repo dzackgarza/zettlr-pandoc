@@ -145,7 +145,7 @@ export async function makeExport(
   // filter, which can add headings.
   const inputs = await exportInputs(options.sourceFiles);
   const filters = leadingFilters(
-    wikilinkFilterOf(math.pandocDirectory),
+    syntaxFiltersOf(math.pandocDirectory),
     config.get().export.filters,
   );
 
@@ -213,9 +213,15 @@ export async function makeExport(
   }
 }
 
-/** The wikilink filter of the Pandoc directory; it runs before each other filter. */
-function wikilinkFilterOf(pandocDirectory: string): string {
-  return path.join(pandocDirectory, "filters", "wikilinks.lua");
+/**
+ * The filters of the Pandoc directory for the syntax that the editor resolves
+ * without a setting: wikilinks and the authored citation forms (`@stacks-04WM`).
+ * They run before each other filter, as in the PDF recipe.
+ */
+function syntaxFiltersOf(pandocDirectory: string): string[] {
+  return ["wikilinks.lua", "citation-forms.lua"].map((name) =>
+    path.join(pandocDirectory, "filters", name),
+  );
 }
 
 /**
@@ -252,7 +258,7 @@ export async function resolveExportItem(
     config.export,
     override,
     pandocDirectory,
-    wikilinkFilterOf(pandocDirectory),
+    syntaxFiltersOf(pandocDirectory),
   );
 }
 

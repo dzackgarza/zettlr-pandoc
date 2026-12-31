@@ -27,7 +27,9 @@ import {
 import { exportItem } from "./export-item-fixtures";
 
 const PANDOC_DIRECTORY = "/home/author/.pandoc";
-const WIKILINK_FILTER = `${PANDOC_DIRECTORY}/filters/wikilinks.lua`;
+const SYNTAX_FILTERS = ["wikilinks.lua", "citation-forms.lua"].map(
+  (name) => `${PANDOC_DIRECTORY}/filters/${name}`,
+);
 const HTML = { name: "HTML.yaml", reader: "markdown", writer: "html" };
 const LATEX = { name: "LaTeX.yaml", reader: "markdown", writer: "latex" };
 const NO_OVERRIDE = { template: undefined, csl: undefined };
@@ -51,14 +53,14 @@ describe("The resolved form of an export", function () {
       SETTINGS,
       NO_OVERRIDE,
       PANDOC_DIRECTORY,
-      WIKILINK_FILTER,
+      SYNTAX_FILTERS,
     );
 
     assert.equal(resolved.stages.length, 1);
     const [stage] = resolved.stages;
     assert.ok(stage.kind === "pandoc");
     assert.deepEqual(stage.filters, [
-      WIKILINK_FILTER,
+      ...SYNTAX_FILTERS,
       "amsthm.lua",
       "/filters/own.lua",
       "citeproc",
@@ -80,7 +82,7 @@ describe("The resolved form of an export", function () {
         withSettings,
         { template: override, csl: undefined },
         PANDOC_DIRECTORY,
-        WIKILINK_FILTER,
+        SYNTAX_FILTERS,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.template;
@@ -114,7 +116,7 @@ describe("The resolved form of an export", function () {
         { ...SETTINGS, cslStyle: "/styles/settings.csl", cslLibrary: "/library.bib" },
         { template: undefined, csl: override },
         PANDOC_DIRECTORY,
-        WIKILINK_FILTER,
+        SYNTAX_FILTERS,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       assert.equal(stage.citationLibrary, "/library.bib");
@@ -137,7 +139,7 @@ describe("The resolved form of an export", function () {
         SETTINGS,
         NO_OVERRIDE,
         PANDOC_DIRECTORY,
-        WIKILINK_FILTER,
+        SYNTAX_FILTERS,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.template;
@@ -176,7 +178,7 @@ describe("The resolved form of an export", function () {
         SETTINGS,
         NO_OVERRIDE,
         PANDOC_DIRECTORY,
-        WIKILINK_FILTER,
+        SYNTAX_FILTERS,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.math;
@@ -214,7 +216,7 @@ describe("The resolved form of an export", function () {
         SETTINGS,
         NO_OVERRIDE,
         PANDOC_DIRECTORY,
-        WIKILINK_FILTER,
+        SYNTAX_FILTERS,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.filters;
@@ -222,7 +224,7 @@ describe("The resolved form of an export", function () {
 
     // The definitions leave the document before each other filter reads it.
     assert.deepEqual(filtersOfWriter("docx"), [
-      WIKILINK_FILTER,
+      ...SYNTAX_FILTERS,
       "amsthm.lua",
       "/filters/own.lua",
       `${PANDOC_DIRECTORY}/filters/math-macros.lua`,
@@ -230,7 +232,7 @@ describe("The resolved form of an export", function () {
     ]);
     // ConTeXt gets each formula as MathML after each other filter.
     assert.deepEqual(filtersOfWriter("context"), [
-      WIKILINK_FILTER,
+      ...SYNTAX_FILTERS,
       "amsthm.lua",
       "/filters/own.lua",
       `${PANDOC_DIRECTORY}/filters/math-macros.lua`,
@@ -239,7 +241,7 @@ describe("The resolved form of an export", function () {
     ]);
     // A template that owns the math has no macro input.
     assert.deepEqual(filtersOfWriter("html"), [
-      WIKILINK_FILTER,
+      ...SYNTAX_FILTERS,
       "amsthm.lua",
       "/filters/own.lua",
       "citeproc",
@@ -259,7 +261,7 @@ describe("The resolved form of an export", function () {
       SETTINGS,
       NO_OVERRIDE,
       PANDOC_DIRECTORY,
-      WIKILINK_FILTER,
+      SYNTAX_FILTERS,
     );
 
     assert.deepEqual(
@@ -283,7 +285,7 @@ describe("The resolved form of an export", function () {
         { ...SETTINGS, latexTemplate },
         { template: override, csl: undefined },
         PANDOC_DIRECTORY,
-        WIKILINK_FILTER,
+        SYNTAX_FILTERS,
       ).stages;
 
     assert.deepEqual(stageOf("project.tex", "settings.tex"), [
@@ -315,7 +317,7 @@ describe("The resolved form of an export", function () {
     );
 
     assert.deepEqual(
-      resolveExport(upload, undefined, SETTINGS, NO_OVERRIDE, PANDOC_DIRECTORY, WIKILINK_FILTER),
+      resolveExport(upload, undefined, SETTINGS, NO_OVERRIDE, PANDOC_DIRECTORY, SYNTAX_FILTERS),
       {
         item: "Upload",
         origin: "settings",
@@ -329,7 +331,7 @@ describe("The resolved form of an export", function () {
         SETTINGS,
         NO_OVERRIDE,
         PANDOC_DIRECTORY,
-        WIKILINK_FILTER,
+        SYNTAX_FILTERS,
       ).stages,
       [{ kind: "bundle", format: "textpack" }],
     );
@@ -347,12 +349,12 @@ describe("The resolved form of an export", function () {
       { ...SETTINGS, cslStyle: "/styles/ams.csl" },
       NO_OVERRIDE,
       PANDOC_DIRECTORY,
-      WIKILINK_FILTER,
+      SYNTAX_FILTERS,
     );
 
     assert.deepEqual(describeResolvedExport(resolved), [
       "Pandoc markdown → latex (LaTeX.yaml)",
-      "filters: wikilinks.lua › amsthm.lua › own.lua › citeproc",
+      "filters: wikilinks.lua › citation-forms.lua › amsthm.lua › own.lua › citeproc",
       "template: research_draft.tex (defaults file)",
       "citation style: ams.csl (settings)",
       "math: the template",
@@ -366,7 +368,7 @@ describe("The resolved form of an export", function () {
           SETTINGS,
           { template: "book.tex", csl: undefined },
           PANDOC_DIRECTORY,
-          WIKILINK_FILTER,
+          SYNTAX_FILTERS,
         ),
       ),
       [
@@ -383,7 +385,7 @@ describe("The resolved form of an export", function () {
           SETTINGS,
           NO_OVERRIDE,
           PANDOC_DIRECTORY,
-          WIKILINK_FILTER,
+          SYNTAX_FILTERS,
         ),
       ).filter((line) => line.startsWith("math:")),
       ["math: the macros of math-macros.md (~/.pandoc), the first input"],

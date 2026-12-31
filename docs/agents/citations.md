@@ -12,7 +12,10 @@
   the Quarto books and has the engine keep them.
 
 - **Authored citation forms.** Pandoc owns the rules in
-  `~/.pandoc/filters/citation-forms.json`. Its Lua filter handles exports.
+  `~/.pandoc/filters/citation-forms.json`. Its Lua filter
+  (`citation-forms.lua`) resolves them in each export: the PDF recipe runs it,
+  and `syntaxFiltersOf` (`exporter/index.ts`) gives it to each other Pandoc
+  export beside `wikilinks.lua`, whatever `export.filters` holds.
   The engine loads the catalog at startup and watches it for
   changes. If a new catalog fails validation, the engine reports the
   error and keeps the last valid version. Look up the work in the selected
