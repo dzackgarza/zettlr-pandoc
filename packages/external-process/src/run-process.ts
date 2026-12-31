@@ -15,6 +15,11 @@ export interface ProcessRequest {
   input?: string;
   timeLimitMs: TimeLimit;
   waitForGroup: boolean;
+  /**
+   * Stops the process and every process of its group. The run then rejects
+   * with the reason of the signal, after the group has ended.
+   */
+  signal?: AbortSignal;
 }
 
 export type NotStarted =
@@ -100,7 +105,8 @@ export async function runProcess(request: ProcessRequest): Promise<ProcessOutcom
     }
   }
 
-  return await new Promise<ProcessOutcome>((resolve) => {
+  request.signal?.throwIfAborted();
+  return await new Promise<ProcessOutcome>((resolve, reject) => {
     const child = spawn(request.command, [...request.args], {
       env: request.env,
       cwd: request.cwd,
@@ -113,34 +119,50 @@ export async function runProcess(request: ProcessRequest): Promise<ProcessOutcom
     let stdout = '';
     let stderr = '';
     let timedOut = false;
+    let aborted = false;
     let graceTimer: NodeJS.Timeout | undefined;
     let groupTimer: NodeJS.Timeout | undefined;
     let closed: { code: number | null; signal: NodeJS.Signals | null } | undefined;
     let forceKill = false;
     let settled = false;
+    const stopGroup = (): void => {
+      signalGroup(child, 'SIGTERM');
+      graceTimer = setTimeout(() => {
+        forceKill = true;
+        signalGroup(child, 'SIGKILL');
+      }, KILL_GRACE_MS);
+    };
     const limitTimer =
       request.timeLimitMs === 'none'
         ? undefined
         : setTimeout(() => {
             timedOut = true;
-            signalGroup(child, 'SIGTERM');
-            graceTimer = setTimeout(() => {
-              forceKill = true;
-              signalGroup(child, 'SIGKILL');
-            }, KILL_GRACE_MS);
+            stopGroup();
           }, request.timeLimitMs);
+    const onAbort = (): void => {
+      if (timedOut) return;
+      aborted = true;
+      clearTimeout(limitTimer);
+      stopGroup();
+    };
+    request.signal?.addEventListener('abort', onAbort, { once: true });
     const settle = (outcome: ProcessOutcome): void => {
       settled = true;
       activeRuns.delete(child);
       clearTimeout(limitTimer);
       clearTimeout(graceTimer);
       clearTimeout(groupTimer);
-      resolve(outcome);
+      request.signal?.removeEventListener('abort', onAbort);
+      if (aborted) {
+        reject(request.signal?.reason);
+      } else {
+        resolve(outcome);
+      }
     };
     const finishWhenGroupStops = (): void => {
       if (settled || closed === undefined || child.pid === undefined) return;
       const { code, signal } = closed;
-      if ((request.waitForGroup || timedOut || signal !== null) && groupHasLiveMembers(child.pid)) {
+      if ((request.waitForGroup || timedOut || aborted || signal !== null) && groupHasLiveMembers(child.pid)) {
         if (forceKill) signalGroup(child, 'SIGKILL');
         groupTimer = setTimeout(finishWhenGroupStops, 25);
         return;
@@ -169,7 +191,7 @@ export async function runProcess(request: ProcessRequest): Promise<ProcessOutcom
       settle({ ended: 'not-started', ...notStarted(error) });
     });
     child.once('exit', (_code, signal) => {
-      if (signal !== null && !timedOut) {
+      if (signal !== null && !timedOut && !aborted) {
         clearTimeout(limitTimer);
         forceKill = true;
         signalGroup(child, 'SIGKILL');

@@ -54,6 +54,32 @@ describe('runProcess', function () {
     assert.equal(running(grandchild), false, 'the process that the program started is stopped');
   });
 
+  it('stops each process of the group when its signal aborts and rejects with the reason', async function () {
+    this.timeout(15_000);
+    const pidFile = path.join(dir, 'grandchild.pid');
+    const program = await script(dir, 'hang', `sleep 60 </dev/null >/dev/null 2>&1 & echo $! > ${pidFile}; echo started; sleep 60`, 0o755);
+    const abort = new AbortController();
+    const run = runProcess({
+      command: program,
+      args: [],
+      env: process.env,
+      timeLimitMs: 'none',
+      waitForGroup: false,
+      signal: abort.signal,
+    });
+    while (!existsSync(pidFile) || readFileSync(pidFile, 'utf8').trim() === '') {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const reason = new Error('superseded');
+    abort.abort(reason);
+    await assert.rejects(run, (error) => error === reason);
+    assert.equal(running(Number(readFileSync(pidFile, 'utf8'))), false, 'the process that the program started is stopped');
+    await assert.rejects(
+      runProcess({ command: 'true', args: [], env: process.env, timeLimitMs: 'none', waitForGroup: false, signal: abort.signal }),
+      (error) => error === reason,
+    );
+  });
+
   it('ends a run that waits for its group after the last process of the group', async function () {
     this.timeout(15_000);
     const marker = path.join(dir, 'written');

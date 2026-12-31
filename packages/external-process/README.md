@@ -17,14 +17,18 @@ import { describeProbe, probeTool } from "@dzack/external-process/probe-tool";
 ## A run
 
 `runProcess` takes the program, its arguments, its environment, a working
-folder, the text on standard input, a time limit (milliseconds, or `"none"`)
-and `waitForGroup`. It does not start a shell: a caller that runs shell text
-starts `sh -c` and gives each value as an argument.
+folder, the text on standard input, a time limit (milliseconds, or `"none"`),
+`waitForGroup` and an optional `AbortSignal`. It does not start a shell: a
+caller that runs shell text starts `sh -c` and gives each value as an
+argument.
 
 - The program leads a process group of its own. A time limit that passes
   sends SIGTERM to the group and SIGKILL `KILL_GRACE_MS` later. A program
   that a signal ends leaves no process of its group. The exit of the process
   that called `runProcess` stops each run that has not ended.
+- An abort of `signal` stops the group in the same way. The promise rejects
+  with the reason of the signal after the group has ended. A signal that is
+  already aborted starts no program.
 - `waitForGroup: true`: the run ends when no process of its group is left,
   also a process that the program started and that closed its output (the
   TeX of a Pandoc filter). `false`: the run ends when the program and its
@@ -32,7 +36,7 @@ starts `sh -c` and gives each value as an argument.
 - The answer is one of `exit` (with the exit code), `signal`, `timeout` and
   `not-started`. A program that does not start names its cause: `absent`,
   `not-executable`, `no-working-directory`, or `failed` with the errno. The
-  promise rejects only for a fault of the function.
+  promise rejects only for an abort and for a fault of the function.
 
 ## A probe
 
@@ -46,6 +50,6 @@ ends answered.
 ## Proof
 
 `test/run-process.spec.ts`: the time limit stops the processes that the
-program started, a run that waits for its group ends after the last of them,
-the input and outputs of a run, a signal, the three causes of a failed start,
+program started, an abort stops them too, a run that waits for its group ends
+after the last of them, the input and outputs of a run, a signal, the three causes of a failed start,
 and the probe cache.
