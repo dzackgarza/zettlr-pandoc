@@ -13,6 +13,19 @@ import { buildQuartoBookOutline } from "source/win-main/file-manager/quarto-book
 const ROOT = path.resolve("test", "fixtures", "quarto-book");
 
 describe("Quarto project adapter", function () {
+  it("substitutes the live library at the explicitly pinned position only", () => {
+    const yaml =
+      "project: {type: book}\nbook: {title: Test, chapters: [a.md]}\n" +
+      "bibliography: [first.bib, pinned.bib, last.bib]\n";
+    const live = parseQuartoProject(ROOT, yaml + "live-library-snapshot: pinned.bib\n");
+    assert.deepEqual(live.bibliographies, [
+      path.join(ROOT, "first.bib"),
+      CITEPROC_MAIN_DB,
+      path.join(ROOT, "last.bib"),
+    ]);
+    assert.equal(parseQuartoProject(ROOT, yaml).bibliographies[1], path.join(ROOT, "pinned.bib"));
+    assert.throws(() => parseQuartoProject(ROOT, yaml + "live-library-snapshot: typo.bib\n"));
+  });
   const project = parseQuartoProject(ROOT, readFileSync(path.join(ROOT, "_quarto.yml"), "utf8"));
 
   it("projects the authored book structure into ordered navigation", function () {

@@ -1,5 +1,6 @@
 import isFile from "@common/util/is-file";
 import type { ProjectNavigationItem, YamlValue } from "@dts/common/fsal";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import path from "path";
 import YAML from "yaml";
 import { z } from "zod";
@@ -24,6 +25,7 @@ const manifestSchema = z
         chapters: z.array(z.union([chapterPathSchema, partSchema])).min(1),
       })
       .passthrough(),
+    "live-library-snapshot": chapterPathSchema.optional(),
     bibliography: z.union([chapterPathSchema, z.array(chapterPathSchema).min(1)]).optional(),
   })
   .passthrough();
@@ -132,13 +134,23 @@ export function readQuartoManifest(
       : typeof bibliography === "string"
         ? [bibliography]
         : bibliography;
+  const snapshot = manifest["live-library-snapshot"];
+  if (snapshot !== undefined && !bibliographyPaths.includes(snapshot)) {
+    return { kind: "unusable", message: "live-library-snapshot must name a bibliography entry" };
+  }
 
   return {
     kind: "book",
     project: {
       title: manifest.book.title,
       files,
-      bibliographies: bibliographyPaths.map(chapterFile),
+      bibliographies: [
+        ...new Set(
+          bibliographyPaths.map((file) =>
+            file === snapshot ? CITEPROC_MAIN_DB : chapterFile(file),
+          ),
+        ),
+      ],
       navigation,
     },
   };
