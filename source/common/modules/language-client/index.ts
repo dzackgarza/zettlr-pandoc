@@ -17,6 +17,6 @@
 import { workspaceService } from "@common/modules/workspace-service";
 import { LanguageClient } from "./language-client";
 
-export const languageClient = new LanguageClient((connect) => {
-  workspaceService.onPort(connect);
+export const languageClient = new LanguageClient((connect, refuse) => {
+  workspaceService.onPort(connect, refuse);
 });

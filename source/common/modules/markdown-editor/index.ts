@@ -79,6 +79,7 @@ import {
 } from "./commands/format-document";
 import { applyPandocDivOrSpan } from "./commands/markdown";
 import { moveSection } from "./commands/move-section";
+import { externalLintAgain } from "./diagnostics/external-linter-adapter";
 import { languageToolState, updateLTState } from "./diagnostics/language-tool-state";
 // Main configuration
 import {
@@ -691,6 +692,9 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       LANGUAGE_IDS[type],
       this,
     );
+    this.languageDocument.onDiagnosticsChanged = () => {
+      this.dispatch({ effects: externalLintAgain.of(null) });
+    };
     this.askLanguageServer(state, this.languageDocument);
     if (state.field(tikzEditSessionsField, false) !== undefined) {
       this.tikzEdits = new TikzEditConnection(this);

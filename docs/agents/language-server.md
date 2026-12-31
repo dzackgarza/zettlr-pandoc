@@ -97,13 +97,34 @@
   (`source/common/language-server/text-statistics.ts`), because the standard
   has none. The index of the workspace counts with the same function
   (`countAll`).
-- **The spelling is `textDocument/diagnostic`** (pull diagnostics). The server
-  finds the words in the text of the document
-  (`source/workspace-service/language-server/spelling.ts`) and looks them up
-  in the dictionaries of its own process (`Dictionaries.check`, which keeps
-  the result of each word until a dictionary changes). In the editor it is one
-  linter as the others are (`common/diagnostics/providers/spellcheck.ts`):
-  CodeMirror runs it when the document shows and after each pause.
+- **The findings are `textDocument/diagnostic`** (pull diagnostics), one
+  request for each source, which the `identifier` names
+  (`source/common/language-server/diagnostics.ts`): `spellcheck` and
+  `flowmark`. The client has no dynamic registration, so both sides read the
+  sources from that file. In the editor each source is one linter, all of the
+  same provider (`common/diagnostics/providers/language-server.ts`):
+  CodeMirror runs it when the document shows and after each pause. The edits
+  that repair a finding are in its `data`.
+  - *Spelling.* The server finds the words in the text of the document
+    (`source/workspace-service/language-server/spelling.ts`) and looks them up
+    in the dictionaries of its own process (`Dictionaries.check`, which keeps
+    the result of each word until a dictionary changes).
+  - *Flowmark.* `DocumentLint` answers from its kept result or from a run of
+    `flowmark-server` (`language-server/lint-diagnostics.ts`). A failed lint
+    is one finding on the document with its cause.
+  - *The end of a request.* An edit or a closed document makes the answer
+    useless: the client cancels the request (`$/cancelRequest`), and a run
+    that nobody else waits for ends, in Flowmark and in Pandoc too.
+  - *A result that a change elsewhere makes outdated.* The server sends
+    `workspace/diagnostic/refresh`; the client asks for each open document
+    again with the `resultId` that it has, and an editor lints again only
+    when it gets another result.
+- **The Problems view is `workspace/diagnostic`.** The request stays open while
+  the view shows, and its partial results have the reports of the documents
+  that are new or changed since the `previousResultIds` of the request. The
+  report of a document has one more field, `lint`, with its state: a result
+  that is outdated, a lint that waits and a lint that failed have no field in
+  the standard.
 - **An editor asks when it shows a document and after a pause in the edits**
   (`plugins/server-value.ts`), and holds the last answer in its state, so a
   tab that comes back shows its outline and counts at once. What it shows of

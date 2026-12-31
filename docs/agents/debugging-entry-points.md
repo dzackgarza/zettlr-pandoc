@@ -115,10 +115,14 @@
     the workspace to look for outdated results, and the start of the app
     lints nothing that has a current result. A new input that Flowmark reads
     must get a name in `LintInputs`, or results go stale silently.
-  - **An open editor asks for its document** (`lint-editor`). The event
-    `document-lint-refresh` names the open documents whose result is
-    outdated though their text is the same, and their editors ask again
-    (`flowmark-refresh.ts`).
+  - **The lint reaches the editor and the Problems view on the language
+    server protocol** ([§32](language-server.md)): an editor asks with
+    `textDocument/diagnostic`, the view with `workspace/diagnostic`, and
+    `workspace/diagnostic/refresh` tells a window that a result it had is
+    outdated though the text is the same. The channel `document-lint` has
+    only what the standard has no request for: the retry, the plan of the
+    fixes, the kept results for the agent API, the updates of Flowmark and
+    the TeX vocabulary.
   - `/v1/lint` with `scope=workspace` or `all` reads the kept results: each
     has `current` and `lintedAt`, and a document never linted is listed under
     `pending`.
@@ -128,10 +132,9 @@
     `e2e/lint-failure.spec.ts`.
 - **Problems view:** the left activity bar and View menu open
   `win-main/sidebar/ProblemsView.vue`. While it is open
-  it has one request `workspace-problems` at the workspace service. The
-  answer has the documents that changed since the `cursor` of the answer
-  before, and the service holds the request until there is one: no notice
-  makes the view read the whole workspace. The view filters by the active
+  it has one request `workspace/diagnostic` at the language server, which
+  sends each document one time and then each document that changed, as
+  partial results. The view filters by the active
   workspace, and shows pending and stale documents. Clicking a finding opens
   its document and selects its source range. A finding with a current
   machine `fix` uses `apply-lint-fix`, which checks the kept finding and

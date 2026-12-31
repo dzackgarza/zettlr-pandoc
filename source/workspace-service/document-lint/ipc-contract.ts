@@ -1,6 +1,6 @@
 import type { FixAllPlan } from "@dts/common/fix-all";
 import type { FlowmarkLintFailureKind } from "@dts/common/flowmark-lint";
-import type { ApplyProblemFixRequest, ProblemDocument } from "@dts/common/problems";
+import type { ApplyProblemFixRequest } from "@dts/common/problems";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import type { DocumentLintDiagnostic } from "source/app/util/document-lint";
 
@@ -44,38 +44,7 @@ export interface DocumentText {
   text: string;
 }
 
-/** One document of the workspace in the Problems view. */
-export interface WorkspaceProblemRow {
-  path: string;
-  name: string;
-  /** The last result; null while there is none. */
-  document: ProblemDocument | null;
-  /** Why the present text has no result; null when no run failed. */
-  cause: string | null;
-}
-
-/** What changed in the problems of the workspace since an earlier answer. */
-export interface WorkspaceProblemChanges {
-  /** Names the state after this answer; the next request gives it back. */
-  cursor: string;
-  /** True when this answer starts from nothing: earlier rows are void. */
-  reset: boolean;
-  rows: WorkspaceProblemRow[];
-  /** The documents that are no longer in the workspace. */
-  removed: string[];
-  /** Why the workspace is not linted; null while it is. */
-  queueStopped: string | null;
-}
-
 export type DocumentLintIPCContract = {
-  /**
-   * The lint of the text that an editor shows. A cancelled request ends the
-   * run, if no one else waits for it.
-   */
-  "lint-editor": {
-    request: { payload: DocumentText & { focused: boolean } };
-    response: DocumentLintDiagnostic[];
-  };
   /** The lint of a text that the author or an agent asks for by name. */
   "lint-text": {
     request: { payload: DocumentText };
@@ -88,14 +57,6 @@ export type DocumentLintIPCContract = {
   results: {
     request: { payload: Array<{ path: string; revision?: string }> };
     response: DocumentLintLookup[];
-  };
-  /**
-   * The problems of the workspace after `cursor`; null for all of them. A
-   * request with nothing to report waits until a document changes.
-   */
-  "workspace-problems": {
-    request: { payload: { cursor: string | null } };
-    response: WorkspaceProblemChanges;
   };
   /**
    * The fixes of the documents at `paths`, or of the whole workspace for
@@ -129,10 +90,5 @@ export type DocumentLintIPCContract = {
   "tex-command-vocabulary": {
     request: { payload?: undefined };
     response: TexCommandVocabulary;
-  };
-  /** No editor has the document any more: its text is the one of its file. */
-  "document-closed": {
-    request: { payload: { path: string } };
-    response: undefined;
   };
 };

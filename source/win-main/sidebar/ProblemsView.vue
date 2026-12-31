@@ -219,22 +219,24 @@
 </template>
 
 <script setup lang="ts">
+import type { WorkspaceLintPartialResult } from "@common/language-server/diagnostics";
+import { pathOfFileUri } from "@common/language-server/file-uri";
+import { languageClient } from "@common/modules/language-client";
+import { LanguageServerEnded } from "@common/modules/language-client/language-server-ended";
+import { problemRow } from "@common/modules/language-client/problem-row";
 import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
 import { askWorkspaceService } from "@common/workspace-connection/workspace-service-client";
 import type {
   ProblemDocument,
   ProblemFinding,
+  ProblemRow,
   ProblemScope,
   ProblemSeverity,
 } from "@dts/common/problems";
-import type { ServiceResponse } from "@dts/workspace-service/contract";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { useDocumentTreeStore, useWorkspaceStore } from "source/pinia";
 import { computed, onMounted, onUnmounted, ref, shallowReactive, watch } from "vue";
-
-type Changes = ServiceResponse<"document-lint", "workspace-problems">;
-type Row = Changes["rows"][number];
 
 const emit = defineEmits<{
   (event: "navigate", target: { path: string; from: number; to: number }): void;
@@ -247,7 +249,9 @@ const scope = ref<ProblemScope>("workspace");
 const minimumSeverity = ref<ProblemSeverity>("info");
 const grouping = ref<"document" | "rule">("document");
 /** Each Markdown document of the open workspaces, by path. */
-const rows = shallowReactive(new Map<string, Row>());
+const rows = shallowReactive(new Map<string, ProblemRow>());
+/** The result that the view has of each document, by its URI. */
+const resultIds = new Map<string, string>();
 /** False until the first answer of the workspace service. */
 const loaded = ref(false);
 /** Why the workspace is not linted; null while it is. */
@@ -316,17 +320,18 @@ const count = computed(() =>
   documents.value.reduce((total, document) => total + document.diagnostics.length, 0),
 );
 
-function take(changes: Changes): void {
-  if (changes.reset) {
-    rows.clear();
+function take(result: WorkspaceLintPartialResult): void {
+  for (const report of result.items) {
+    const row = problemRow(report);
+    if (row === undefined || report.resultId === undefined) {
+      rows.delete(pathOfFileUri(report.uri));
+      resultIds.delete(report.uri);
+    } else {
+      rows.set(row.path, row);
+      resultIds.set(report.uri, report.resultId);
+    }
   }
-  for (const path of changes.removed) {
-    rows.delete(path);
-  }
-  for (const row of changes.rows) {
-    rows.set(row.path, row);
-  }
-  queueStopped.value = changes.queueStopped;
+  queueStopped.value = result.queueStopped;
   notLoaded.value = "";
   loaded.value = true;
 }
@@ -335,28 +340,27 @@ let following = new AbortController();
 
 /**
  * Shows the problems of the workspace, and from then on each change of them.
- * The service holds a request until a document has another result, and its
- * answer has only the documents that changed.
+ * The language server holds the request, and reports the documents whose
+ * result is another one than the view has. The next process of the service
+ * gets the request again.
  */
 async function follow(): Promise<void> {
   following.abort();
   following = new AbortController();
   const { signal } = following;
-  let cursor: string | null = null;
-  try {
-    for (;;) {
-      const changes: Changes = await askWorkspaceService(
-        workspaceService,
-        "document-lint",
-        { command: "workspace-problems", payload: { cursor } },
+  while (!signal.aborted) {
+    try {
+      await workspaceService.connect();
+      await languageClient.workspaceDiagnostics(
+        [...resultIds].map(([uri, value]) => ({ uri, value })),
+        take,
         signal,
       );
-      take(changes);
-      ({ cursor } = changes);
-    }
-  } catch (failure) {
-    if (!signal.aborted) {
-      showNotLoaded("Could not read the problems of the workspace", failure);
+    } catch (failure) {
+      if (!signal.aborted && !(failure instanceof LanguageServerEnded)) {
+        showNotLoaded("Could not read the problems of the workspace", failure);
+        return;
+      }
     }
   }
 }

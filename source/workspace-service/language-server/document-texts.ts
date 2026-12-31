@@ -42,6 +42,7 @@ export class ClientDocuments {
 export class DocumentTexts {
   private readonly clients = new Set<ClientDocuments>();
   private changes = 0;
+  private lastPath: string | undefined;
   private readonly listeners: Array<(filePath: string) => void> = [];
 
   /** Listens for each path whose text a client opened, changed or closed. */
@@ -67,6 +68,7 @@ export class DocumentTexts {
       this.changes += 1;
       const filePath = pathOfFileUri(document.uri);
       client.texts.set(filePath, { document, change: this.changes });
+      this.lastPath = filePath;
       this.changed(filePath);
     });
     documents.onDidClose(({ document }) => {
@@ -84,6 +86,11 @@ export class DocumentTexts {
     for (const filePath of client.texts.keys()) {
       this.changed(filePath);
     }
+  }
+
+  /** The file whose text a client opened or changed last. */
+  get lastChanged(): string | undefined {
+    return this.lastPath;
   }
 
   /** The files that a client has open. */

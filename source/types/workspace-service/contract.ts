@@ -62,11 +62,6 @@ export interface ServiceEventContracts {
   /** The files that the citation engine needs and that did not load. */
   "citeproc-problems": [problems: CitationResourceProblem[]];
   "dictionary-provider": [message: DictionaryProviderBroadcast];
-  /**
-   * The results that editors show of these documents are outdated: ask again.
-   * Null after the author retried what failed: each editor asks again.
-   */
-  "document-lint-refresh": [paths: string[] | null];
   "stats-updated": [stats: Stats];
   /** These figures are not valid any longer: a view that shows one asks again. */
   "tikz-figures-invalidated": [keys: string[]];

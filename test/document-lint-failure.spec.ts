@@ -18,7 +18,7 @@
  * END HEADER
  */
 
-import { equal, ok } from "assert/strict";
+import { deepEqual, equal, ok } from "assert/strict";
 import { chmod, writeFile } from "fs/promises";
 import path from "path";
 import {
@@ -80,12 +80,22 @@ describe("a document that Flowmark cannot lint", function () {
 
   it("runs again after a retry, and an editor hears of it", async function () {
     await service.until(notePath, ({ failure }) => failure !== undefined);
+    const [failed] = (await service.edit(notePath, TEXT)) ?? [];
+    ok(failed.message.startsWith("Flowmark could not lint this document"));
     at.config.editor.lint.flowmark.timeoutMs = 60_000;
     await service.invoke({ command: "retry" });
-    ok(service.refreshes.includes(null));
     const linted = await service.current(notePath);
     ok(linted.diagnostics.some(({ rule }) => rule === "document/authorial-residue"));
     equal((await service.known(notePath)).failure, undefined);
+    while (service.refreshes.length === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    deepEqual(service.refreshes, [notePath]);
+    ok(
+      (await service.shown(notePath))?.some(
+        ({ source }) => source === "Flowmark (document/authorial-residue)",
+      ),
+    );
   });
 });
 

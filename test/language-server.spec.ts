@@ -19,6 +19,7 @@ import { CompletionContext } from "@codemirror/autocomplete";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { DiagnosticSource } from "@common/language-server/diagnostics";
 import { fileUriOf, pathOfFileUri } from "@common/language-server/file-uri";
 import type { EditorReferences } from "@common/modules/language-client/document-workspace";
 import { LanguageClient } from "@common/modules/language-client/language-client";
@@ -521,7 +522,7 @@ describe("The language server", function () {
       "A wrod and ‘wrod’, don’tt, *héllo*.\n\n`wrod` $wrod$ [a link](https://wrod.org)\n\n```\nwrod\n```\n";
     const client = new LanguageClient((take) => take(connect()));
     const document = open(client, "a.md", source);
-    const diagnostics = await document.languageDocument?.diagnostics();
+    const diagnostics = await document.languageDocument?.diagnostics(DiagnosticSource.spelling);
     assert.deepEqual(
       diagnostics?.map(({ from, to }) => [from, source.slice(from, to)]),
       [
@@ -543,10 +544,10 @@ describe("The language server", function () {
   it("gives no answer about a text that the document does not have any more", async function () {
     const client = new LanguageClient((take) => take(connect()));
     const document = open(client, "a.md", "# A wrod\n");
-    const answer = document.languageDocument?.diagnostics();
+    const answer = document.languageDocument?.diagnostics(DiagnosticSource.spelling);
     document.dispatch({ changes: { from: 2, insert: "B " } });
     assert.equal(await answer, undefined);
-    const last = document.languageDocument?.diagnostics();
+    const last = document.languageDocument?.diagnostics(DiagnosticSource.spelling);
     document.languageDocument?.close();
     assert.equal(await last, undefined);
   });
@@ -603,6 +604,24 @@ describe("The language server", function () {
     const answer = headingsOf(document);
     next.resolve(connect());
     assert.deepEqual(await answer, ["Again"]);
+  });
+
+  it("rejects a request with the cause when no service process runs, until one does", async function () {
+    const ports = Promise.withResolvers<{
+      take: (end: PortEnd) => void;
+      refuse: (failure: unknown) => void;
+    }>();
+    const client = new LanguageClient((take, refuse) => {
+      ports.resolve({ take, refuse });
+    });
+    const document = open(client, "a.md", "# A\n");
+    const { take, refuse } = await ports.promise;
+    const waiting = headingsOf(document);
+    refuse(new Error("The service ended too often."));
+    await assert.rejects(waiting, /ended too often/);
+    await assert.rejects(headingsOf(document), /ended too often/);
+    take(connect());
+    assert.deepEqual(await headingsOf(document), ["A"]);
   });
 });
 

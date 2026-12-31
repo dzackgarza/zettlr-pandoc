@@ -18,6 +18,13 @@
 
 // The harness must load before the file parser, which imports Electron.
 import "./headless-electron-harness.cjs";
+import type { ExternalDiagnostic } from "@common/diagnostics/external-linter";
+import {
+  DiagnosticSource,
+  type WorkspaceLintPartialResult,
+} from "@common/language-server/diagnostics";
+import type { LanguageDocument } from "@common/modules/language-client/document-workspace";
+import { LanguageClient } from "@common/modules/language-client/language-client";
 import { createPortConnection } from "@common/workspace-connection/port-connection";
 import { type PortEnd, pagePortEnd } from "@common/workspace-connection/port-end";
 import { WorkspaceServiceClient } from "@common/workspace-connection/workspace-service-client";
@@ -30,7 +37,6 @@ import {
   getConfigTemplate,
 } from "source/app/service-providers/config/get-config-template";
 import * as FSALDirectory from "source/app/service-providers/fsal/fsal-directory";
-import type { DocumentLintDiagnostic } from "source/app/util/document-lint";
 import { resolveTikzRenderConfig } from "source/app/util/resolve-tikz-render-config";
 import type { FSALEventPayload, MDFileDescriptor } from "source/types/common/fsal";
 import type { ServiceMessage, ServiceResponse } from "source/types/workspace-service/contract";
@@ -41,14 +47,18 @@ import type {
   DocumentLintRecord,
 } from "source/workspace-service/document-lint/ipc-contract";
 import { FlowmarkServer } from "source/workspace-service/flowmark";
+import { LanguageServer } from "source/workspace-service/language-server";
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
 import { WorkspaceLinks } from "source/workspace-service/links";
 import { createProcessQueue, enqueueProcess } from "source/workspace-service/process-queue";
 import { WorkspaceReferences } from "source/workspace-service/references";
+import { CitationReadings } from "source/workspace-service/references/pandoc-citations";
 import { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
 import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
 import { parse as parseMarkdownFile } from "source/workspace-service/workspace-index/markdown-file";
+
+import { openTestDocument, type TestDocument } from "./language-service-seam";
 
 const FIXTURE_TIKZ_DATA = path.join(__dirname, "../packages/tikz-render/test/fixtures/tikz-data");
 
@@ -104,15 +114,17 @@ type Command = keyof DocumentLintIPCContract;
 export class LintService {
   readonly errors: Array<{ message: string; cause: unknown }> = [];
   readonly tasks: ReportedTask[] = [];
-  /** The arguments of each refresh event that the client got. */
-  readonly refreshes: Array<string[] | null> = [];
+  /** The document of each editor that heard of another lint of its text. */
+  readonly refreshes: string[] = [];
   readonly lint: DocumentLint;
   readonly queue = createProcessQueue();
   readonly flowmark = new FlowmarkServer(process.env);
   readonly config: ServiceConfig;
   /** The connection of a client, as a window or the main process has one. */
   readonly client: WorkspaceServiceClient;
-  private readonly forgetEvents: () => void;
+  /** The language client of a window. */
+  readonly languageClient: LanguageClient;
+  private readonly editors = new Map<string, TestDocument>();
   private readonly ends: PortEnd[] = [];
   private closed = false;
   /** What the workspace index lists, and who follows it. */
@@ -145,32 +157,35 @@ export class LintService {
       listedDescriptors: () => this.listed.values(),
       whenIndexed: async () => {},
     };
-    const links = new WorkspaceLinks(index, new DocumentTexts(), this.config, registry);
-    const references = new WorkspaceReferences(index, new DocumentTexts(), this.config);
-    this.lint = new DocumentLint({
-      main: {
-        error: (message, cause) => {
-          this.errors.push({ message, cause });
-        },
-        warning: () => {},
-        startTask: (title) => {
-          const task: ReportedTask = { title, info: "", failure: undefined, settled: false };
-          this.tasks.push(task);
-          return {
-            update: ({ info }) => {
-              task.info = info ?? task.info;
-            },
-            settle: (failure) => {
-              task.failure = failure;
-              task.settled = true;
-            },
-          };
-        },
+    const texts = new DocumentTexts();
+    const links = new WorkspaceLinks(index, texts, this.config, registry);
+    const references = new WorkspaceReferences(index, texts, this.config);
+    const main: ConstructorParameters<typeof DocumentLint>[0]["main"] = {
+      error: (message, cause) => {
+        this.errors.push({ message, cause });
       },
+      warning: () => {},
+      startTask: (title) => {
+        const task: ReportedTask = { title, info: "", failure: undefined, settled: false };
+        this.tasks.push(task);
+        return {
+          update: ({ info }) => {
+            task.info = info ?? task.info;
+          },
+          settle: (failure) => {
+            task.failure = failure;
+            task.settled = true;
+          },
+        };
+      },
+    };
+    this.lint = new DocumentLint({
+      main,
       config: this.config,
       service: registry,
       queue: this.queue,
       flowmark: this.flowmark,
+      texts,
       links,
       references,
       directories: { getAnyDirectoryDescriptor: FSALDirectory.parse },
@@ -185,6 +200,23 @@ export class LintService {
       env: process.env,
       userDataDirectory: at.userData,
     });
+    const languageServer = new LanguageServer({
+      texts,
+      config: this.config,
+      links,
+      tags: { tags: () => [], coloredTag: () => undefined },
+      references,
+      rename: {
+        preview: async () => {
+          throw new Error("This service renames no reference");
+        },
+      },
+      citations: new CitationReadings(this.queue),
+      dictionaries: { check: () => true },
+      flowmark: this.flowmark,
+      lint: this.lint,
+      main,
+    });
     this.followers.push((events) => {
       this.lint.workspaceChanged(events);
     });
@@ -194,11 +226,16 @@ export class LintService {
       this.ends.push(end);
       const connection = createPortConnection(end);
       registry.add(connection);
+      languageServer.connect(end);
       connection.listen();
       return pagePortEnd(port2);
     });
-    this.forgetEvents = this.client.on("document-lint-refresh", (paths) => {
-      this.refreshes.push(paths);
+    this.languageClient = new LanguageClient((connect, refuse) => {
+      this.client.onPort((end) => {
+        if (!this.closed) {
+          connect(end);
+        }
+      }, refuse);
     });
   }
 
@@ -246,15 +283,48 @@ export class LintService {
     return await this.invoke({ command: "lint-text", payload: { path: documentPath, text } });
   }
 
-  async edit(
-    documentPath: string,
-    text: string,
-    signal?: AbortSignal,
-  ): Promise<DocumentLintDiagnostic[]> {
-    return await this.invoke(
-      { command: "lint-editor", payload: { path: documentPath, text, focused: true } },
-      signal,
-    );
+  /**
+   * The lint that an editor shows of `text`. The editor of the document opens
+   * with its first text, and the next one is a change of it.
+   */
+  async edit(documentPath: string, text: string): Promise<ExternalDiagnostic[] | undefined> {
+    let editor = this.editors.get(documentPath);
+    if (editor === undefined) {
+      editor = openTestDocument(this.languageClient, documentPath, text);
+      this.editors.set(documentPath, editor);
+      this.editorOf(documentPath).onDiagnosticsChanged = () => {
+        this.refreshes.push(documentPath);
+      };
+    } else if (editor.state.doc.toString() !== text) {
+      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
+    }
+    return await this.shown(documentPath);
+  }
+
+  /** The lint that the editor of a document shows of its present text. */
+  async shown(documentPath: string): Promise<ExternalDiagnostic[] | undefined> {
+    return await this.editorOf(documentPath).diagnostics(DiagnosticSource.flowmark);
+  }
+
+  private editorOf(documentPath: string): LanguageDocument {
+    const document = this.editors.get(documentPath)?.languageDocument;
+    if (document === undefined) {
+      throw new Error(`No editor has ${documentPath}`);
+    }
+    return document;
+  }
+
+  closeEditor(documentPath: string): void {
+    this.editorOf(documentPath).close();
+    this.editors.delete(documentPath);
+  }
+
+  /** Follows the problems of the workspace until `signal` aborts. */
+  async problems(
+    onResult: (result: WorkspaceLintPartialResult) => void,
+    signal: AbortSignal,
+  ): Promise<never> {
+    return await this.languageClient.workspaceDiagnostics([], onResult, signal);
   }
 
   async known(documentPath: string): Promise<DocumentLintLookup> {
@@ -298,7 +368,6 @@ export class LintService {
       await this.lint.shutdown();
       await this.flowmark.shutdown();
     } finally {
-      this.forgetEvents(); // Else the client asks for the next connection.
       for (const end of this.ends) {
         end.close();
       }

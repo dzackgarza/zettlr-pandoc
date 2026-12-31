@@ -28,17 +28,16 @@
  * END HEADER
  */
 
-import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
 import type { FixAllPlan } from "@dts/common/fix-all";
 import type { FSALEventPayload, MDFileDescriptor } from "@dts/common/fsal";
-import type { ApplyProblemFixRequest, ProblemDocument } from "@dts/common/problems";
+import type { ApplyProblemFixRequest } from "@dts/common/problems";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import type PQueue from "p-queue";
 import {
@@ -52,6 +51,7 @@ import { readTexCommandVocabulary } from "source/app/util/flowmark-tex-vocabular
 import { collectTikzCompilerFindings } from "source/app/util/tikz-compiler-findings";
 import { trans } from "source/common/i18n-main";
 import type { FlowmarkServer } from "../flowmark";
+import type { DocumentTexts } from "../language-server/document-texts";
 import type { WorkspaceLinks } from "../links";
 import type { MainProcess, ServiceTask } from "../main-process";
 import { PROCESS_PRIORITY } from "../process-queue";
@@ -66,8 +66,6 @@ import type {
   DocumentLintLookup,
   DocumentLintRecord,
   DocumentText,
-  WorkspaceProblemChanges,
-  WorkspaceProblemRow,
 } from "./ipc-contract";
 import { type LintInputSources, LintInputs } from "./lint-inputs";
 import { type LintResult, LintResultStore, type RecordedInputs } from "./lint-result-store";
@@ -76,9 +74,11 @@ import { LintRun } from "./lint-run";
 export interface DocumentLintDependencies {
   main: Pick<MainProcess, "error" | "warning" | "startTask">;
   config: Pick<ServiceConfig, "get" | "on">;
-  service: Pick<ServiceRegistry, "handle" | "broadcast">;
+  service: Pick<ServiceRegistry, "handle">;
   queue: PQueue;
   flowmark: Pick<FlowmarkServer, "diagnostics" | "texVocabulary" | "restart">;
+  /** The texts that the editors have open. */
+  texts: Pick<DocumentTexts, "onChange" | "openText">;
   /** The directory descriptors of the workspace, which name the project of a document. */
   directories: LintInputSources["directories"];
   /** The links of the workspace. */
@@ -105,6 +105,8 @@ interface FailedRun extends DocumentLintFailure {
   revision: string;
   /** Absent for a run that stopped before its inputs were known. */
   inputs?: RecordedInputs;
+  /** The failure as an editor shows it; absent for a run that stopped outside of Flowmark. */
+  diagnostics?: DocumentLintDiagnostic[];
 }
 
 /** A finished run with the inputs that it read. */
@@ -120,10 +122,8 @@ interface TrackedDocument {
   saved: string | undefined;
   /** Text of an editor that is not that of the file. */
   open: { text: string; revision: string } | undefined;
-  /** An editor has asked for the lint of the document and not closed it. */
-  shown: boolean;
-  /** An editor waits for the lint of its text, or was about to send a newer one. */
-  editorAsks: boolean;
+  /** The last text whose lint an editor asked for. */
+  asked: string | undefined;
   /** What the last look at the results found for the present text. */
   state: "unknown" | "current" | "failed" | "outdated";
   /** The run that the workspace wants, for no one in particular. */
@@ -132,8 +132,16 @@ interface TrackedDocument {
 
 type Source = { revision: string; text: () => Promise<string> };
 
-/** The largest number of documents of one answer to the Problems view. */
-const PROBLEMS_PER_ANSWER = 200;
+/** What is known of the lint of one document of the workspace. */
+export interface DocumentProblems {
+  /** The last result; it can be of an earlier text. */
+  result: LintResult | undefined;
+  /** Whether the result is that of the present text with the present inputs. */
+  current: boolean;
+  /** Why the present text has no result; null when no run of it failed. */
+  cause: string | null;
+}
+
 /** How many documents are looked at before other work of the process has its turn. */
 const DOCUMENTS_PER_TURN = 16;
 
@@ -141,6 +149,10 @@ const SUPERSEDED = "The text of the document changed.";
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
+}
+
+function runKey(documentPath: string, revision: string): string {
+  return `${documentPath}\0${revision}`;
 }
 
 function recordOf(result: LintResult): DocumentLintRecord {
@@ -174,11 +186,8 @@ export class DocumentLint implements ServiceProvider {
   private readonly outdated = new Set<string>();
   private looking = false;
 
-  /** The documents in the order of their last change, with its number. */
-  private readonly changes = new Map<string, number>();
-  private lastChange = 0;
-  private readonly epoch = randomUUID();
-  private readonly waiting = new Set<() => void>();
+  private readonly outdatedListeners = new Set<(documentPaths: string[] | null) => void>();
+  private readonly problemListeners = new Set<(documentPath: string | null) => void>();
 
   /** The status bar task of the workspace runs, from the first until none is left. */
   private batch: { task: ServiceTask; total: number; done: number; failed: number } | undefined;
@@ -214,12 +223,12 @@ export class DocumentLint implements ServiceProvider {
     deps.figures.onContextChanged(() => {
       this.inputs.tikzContextChanged();
     });
+    deps.texts.onChange((documentPath) => {
+      this.editorTextChanged(documentPath);
+    });
     deps.service.handle("document-lint", {
-      "lint-editor": async ({ payload }, { signal }) => await this.lintEditor(payload, signal),
       "lint-text": async ({ payload }, { signal }) => await this.lintText(payload, signal),
       results: async ({ payload }) => await this.results(payload),
-      "workspace-problems": async ({ payload }, { signal }) =>
-        await this.workspaceProblems(payload.cursor, signal),
       "plan-fixes": async ({ payload }, { signal }) =>
         await this.planFixes(payload.paths, payload.open, signal),
       "has-current-fix": async ({ payload }) => await this.hasCurrentFix(payload),
@@ -234,9 +243,6 @@ export class DocumentLint implements ServiceProvider {
         return this.queueStopped();
       },
       "tex-command-vocabulary": async () => await this.texCommandVocabulary(),
-      "document-closed": ({ payload }) => {
-        this.documentClosed(payload.path);
-      },
     });
   }
 
@@ -265,7 +271,7 @@ export class DocumentLint implements ServiceProvider {
     for (const document of this.documents.values()) {
       document.background?.stop.abort(new Error("The application quits."));
     }
-    this.wake();
+    this.problemsChanged(null);
     await Promise.allSettled(this.explicit);
     await this.inputs.close();
     try {
@@ -301,11 +307,45 @@ export class DocumentLint implements ServiceProvider {
     const { sourceHash } = descriptor.references;
     // The index does not read a very large file; its first lint does.
     document.saved = sourceHash === "" ? undefined : sourceHash.slice("sha256-".length);
-    document.editorAsks = false;
-    if (document.open?.revision === document.saved) {
-      document.open = undefined;
-    }
+    this.takeOpenText(descriptor.path, document);
     this.textChanged(descriptor.path, document);
+  }
+
+  /** An editor opened, changed or closed the text of a document. */
+  private editorTextChanged(documentPath: string): void {
+    if (!hasMarkdownExt(documentPath) || this.stopped) {
+      return;
+    }
+    const isOpen = this.isOpen(documentPath);
+    const document = isOpen ? this.track(documentPath) : this.documents.get(documentPath);
+    if (document === undefined) {
+      return;
+    }
+    if (!isOpen && document.descriptor === undefined) {
+      this.forget(documentPath, document);
+      return;
+    }
+    const before = document.open?.revision ?? document.saved;
+    this.takeOpenText(documentPath, document);
+    if (!isOpen) {
+      document.asked = undefined;
+    }
+    if ((document.open?.revision ?? document.saved) !== before) {
+      this.textChanged(documentPath, document);
+    }
+  }
+
+  private isOpen(documentPath: string): boolean {
+    return this.deps.texts.openText(documentPath) !== undefined;
+  }
+
+  private takeOpenText(documentPath: string, document: TrackedDocument): void {
+    const text = this.deps.texts.openText(documentPath)?.text.toString();
+    const revision = text === undefined ? undefined : sha256Text(text);
+    document.open =
+      text === undefined || revision === undefined || revision === document.saved
+        ? undefined
+        : { text, revision };
   }
 
   /** Takes a document out that is no longer in the workspace. */
@@ -316,8 +356,9 @@ export class DocumentLint implements ServiceProvider {
     }
     document.descriptor = undefined;
     document.saved = undefined;
-    if (document.shown) {
-      this.touch(documentPath);
+    if (this.isOpen(documentPath)) {
+      this.takeOpenText(documentPath, document);
+      this.problemsChanged(documentPath);
     } else {
       this.forget(documentPath, document);
     }
@@ -346,7 +387,7 @@ export class DocumentLint implements ServiceProvider {
     });
     this.ready.resolve();
     this.look();
-    this.wake();
+    this.problemsChanged(null);
   }
 
   private track(documentPath: string): TrackedDocument {
@@ -356,8 +397,7 @@ export class DocumentLint implements ServiceProvider {
         descriptor: undefined,
         saved: undefined,
         open: undefined,
-        shown: false,
-        editorAsks: false,
+        asked: undefined,
         state: "unknown",
         background: undefined,
       };
@@ -374,7 +414,7 @@ export class DocumentLint implements ServiceProvider {
     this.guardStore(() => {
       this.store.delete(documentPath);
     });
-    this.touch(documentPath);
+    this.problemsChanged(documentPath);
   }
 
   // ----- What a change makes outdated ---------------------------------------
@@ -476,7 +516,7 @@ export class DocumentLint implements ServiceProvider {
       }
     }
     if (refresh.length > 0) {
-      this.deps.service.broadcast("document-lint-refresh", refresh);
+      this.tellOutdated(refresh);
     }
   }
 
@@ -484,7 +524,7 @@ export class DocumentLint implements ServiceProvider {
    * Finds whether the last result of a document is that of its present text
    * and inputs, and starts a run where it is not.
    *
-   * @return  Whether an editor shows a result that is outdated
+   * @return  Whether an editor has a result of this text that is outdated
    */
   private async lookAt(documentPath: string): Promise<boolean> {
     const document = this.documents.get(documentPath);
@@ -534,13 +574,18 @@ export class DocumentLint implements ServiceProvider {
     ) {
       this.endBackground(document, new Error("An input of the lint changed."));
     }
-    if (document.editorAsks) {
-      return false; // That run is this one.
+    if (this.runs.has(runKey(documentPath, revision))) {
+      return false; // The document is looked at again when the run ends.
     }
-    if (document.descriptor !== undefined && document.background === undefined) {
+    // The editor asks for a text that is not saved.
+    if (
+      document.descriptor !== undefined &&
+      document.open === undefined &&
+      document.background === undefined
+    ) {
       this.startBackground(documentPath, document, source);
     }
-    return document.shown;
+    return document.asked === revision;
   }
 
   private settle(
@@ -550,7 +595,7 @@ export class DocumentLint implements ServiceProvider {
   ): void {
     if (document.state !== state) {
       document.state = state;
-      this.touch(documentPath);
+      this.problemsChanged(documentPath);
     }
   }
 
@@ -610,7 +655,7 @@ export class DocumentLint implements ServiceProvider {
       revision: "",
     });
     this.settle(documentPath, document, "failed");
-    this.touch(documentPath);
+    this.problemsChanged(documentPath);
   }
 
   // ----- The runs -----------------------------------------------------------
@@ -700,7 +745,8 @@ export class DocumentLint implements ServiceProvider {
       failedAt: new Date().toISOString(),
       revision,
     });
-    this.touch(documentPath);
+    this.problemsChanged(documentPath);
+    this.outdate([documentPath]);
   }
 
   /** The kept result of a text, or a run of it, shared with whoever else asks for it. */
@@ -734,7 +780,7 @@ export class DocumentLint implements ServiceProvider {
     onInputs?: (inputs: RecordedInputs) => void,
   ): Promise<FinishedRun> {
     signal?.throwIfAborted();
-    const key = `${documentPath}\0${source.revision}`;
+    const key = runKey(documentPath, source.revision);
     let run = this.runs.get(key);
     if (run === undefined) {
       const forget = (): void => {
@@ -756,7 +802,10 @@ export class DocumentLint implements ServiceProvider {
             forget();
           }
         },
-        forget,
+        () => {
+          forget();
+          this.outdate([documentPath]);
+        },
       );
       this.runs.set(key, run);
     }
@@ -837,6 +886,7 @@ export class DocumentLint implements ServiceProvider {
         failedAt: record.lintedAt,
         revision: record.revision,
         inputs,
+        diagnostics: record.diagnostics,
       });
       this.deps.main.error(
         `[Document Lint] Flowmark could not lint ${documentPath}`,
@@ -851,7 +901,7 @@ export class DocumentLint implements ServiceProvider {
         });
       }
     }
-    this.touch(documentPath);
+    this.problemsChanged(documentPath);
     this.outdate([documentPath]);
   }
 
@@ -865,32 +915,34 @@ export class DocumentLint implements ServiceProvider {
 
   // ----- The requests --------------------------------------------------------
 
-  private async lintEditor(
-    { path: documentPath, text, focused }: DocumentText & { focused: boolean },
-    signal: AbortSignal,
+  /**
+   * The lint of the text that an editor shows. An abort of `signal` ends the
+   * run, if no one else waits for it.
+   *
+   * @param  {boolean}  again  Whether the editor has the lint of this text and
+   *                           asks if there is another one: a run that failed
+   *                           with these inputs does not start again
+   */
+  async diagnostics(
+    documentPath: string,
+    text: string,
+    { priority, again, signal }: { priority: number; again: boolean; signal: AbortSignal },
   ): Promise<DocumentLintDiagnostic[]> {
     const source: Source = { revision: sha256Text(text), text: async () => text };
-    const priority = focused ? PROCESS_PRIORITY.edited : PROCESS_PRIORITY.visible;
-    if (documentPath === "") {
-      return (await this.lint("", source, priority, signal)).diagnostics;
+    const document = this.documents.get(documentPath);
+    if (document !== undefined) {
+      document.asked = source.revision;
     }
-    const document = this.track(documentPath);
-    document.shown = true;
-    document.editorAsks = true;
-    if ((document.open?.revision ?? document.saved) !== source.revision) {
-      document.open =
-        document.saved === source.revision ? undefined : { text, revision: source.revision };
-      this.textChanged(documentPath, document);
+    const failure = again ? this.failures.get(documentPath) : undefined;
+    if (
+      failure?.diagnostics !== undefined &&
+      failure.inputs !== undefined &&
+      failure.revision === source.revision &&
+      (await this.inputs.same(documentPath, failure.inputs))
+    ) {
+      return failure.diagnostics;
     }
-    try {
-      return (await this.lint(documentPath, source, priority, signal)).diagnostics;
-    } finally {
-      // An editor that cancels is about to ask for its next text.
-      if (!signal.aborted && (document.open?.revision ?? document.saved) === source.revision) {
-        document.editorAsks = false;
-        this.outdate([documentPath]);
-      }
-    }
+    return (await this.lint(documentPath, source, priority, signal)).diagnostics;
   }
 
   private async lintText(
@@ -914,21 +966,6 @@ export class DocumentLint implements ServiceProvider {
     } finally {
       this.explicit.delete(work);
     }
-  }
-
-  private documentClosed(documentPath: string): void {
-    const document = this.documents.get(documentPath);
-    if (document === undefined) {
-      return;
-    }
-    document.shown = false;
-    document.editorAsks = false;
-    if (document.descriptor === undefined) {
-      this.forget(documentPath, document);
-      return;
-    }
-    document.open = undefined;
-    this.textChanged(documentPath, document);
   }
 
   private async results(
@@ -1070,129 +1107,74 @@ export class DocumentLint implements ServiceProvider {
     return await readTexCommandVocabulary(this.deps.flowmark, this.sharedContext());
   }
 
-  // ----- The Problems view ---------------------------------------------------
+  // ----- What the language server reads --------------------------------------
 
-  private async workspaceProblems(
-    cursor: string | null,
-    signal: AbortSignal,
-  ): Promise<WorkspaceProblemChanges> {
-    const [epoch, seen] = (cursor ?? "").split(":");
-    const reset = epoch !== this.epoch;
-    const since = reset ? 0 : Number(seen);
-    if (reset) {
-      await this.readRefused([...this.documents.keys()]);
-    }
-    while (!this.stopped) {
-      signal.throwIfAborted();
-      this.assertStore();
-      if (this.indexed && (reset || this.lastChange > since)) {
-        return this.problemsSince(since, reset);
-      }
-      await this.nextChange(signal);
-    }
-    throw new Error("The application quits.");
+  /**
+   * Listens for the documents whose last lint is outdated though their text is
+   * the same. Null stands for each document: the author asked again.
+   */
+  onOutdated(listener: (documentPaths: string[] | null) => void): void {
+    this.outdatedListeners.add(listener);
   }
 
-  private problemsSince(since: number, reset: boolean): WorkspaceProblemChanges {
-    const rows: WorkspaceProblemRow[] = [];
-    const removed: string[] = [];
-    let last = since;
-    for (const [documentPath, change] of this.changes) {
-      if (change <= since) {
-        continue;
-      }
-      if (rows.length === PROBLEMS_PER_ANSWER) {
-        return this.problemsAnswer(last, reset, rows, removed);
-      }
-      last = change;
-      const document = this.documents.get(documentPath);
-      if (document?.descriptor === undefined) {
-        removed.push(documentPath);
-      } else {
-        rows.push(this.problemRow(documentPath, document));
-      }
+  private tellOutdated(documentPaths: string[] | null): void {
+    for (const listener of this.outdatedListeners) {
+      listener(documentPaths);
     }
-    return this.problemsAnswer(this.lastChange, reset, rows, removed);
   }
 
-  private problemsAnswer(
-    last: number,
-    reset: boolean,
-    rows: WorkspaceProblemRow[],
-    removed: string[],
-  ): WorkspaceProblemChanges {
-    return {
-      cursor: `${this.epoch}:${last}`,
-      reset,
-      rows,
-      removed,
-      queueStopped: this.queueStopped(),
+  /**
+   * Listens for each document whose `problemsOf` changed, and with null for a
+   * change of `problemState`. Returns the removal of the listener.
+   */
+  onProblemsChanged(listener: (documentPath: string | null) => void): () => void {
+    this.problemListeners.add(listener);
+    return () => {
+      this.problemListeners.delete(listener);
     };
   }
 
-  private problemRow(documentPath: string, document: TrackedDocument): WorkspaceProblemRow {
-    const name = path.basename(documentPath);
+  private problemsChanged(documentPath: string | null): void {
+    for (const listener of this.problemListeners) {
+      listener(documentPath);
+    }
+  }
+
+  /**
+   * Whether the lint knows the documents of the workspace, and why it does not
+   * lint them; null while it does. It throws when it cannot give their results.
+   */
+  problemState(): { indexed: boolean; queueStopped: string | null } {
+    if (this.stopped) {
+      throw new Error("The application quits.");
+    }
+    this.assertStore();
+    return { indexed: this.indexed, queueStopped: this.queueStopped() };
+  }
+
+  /** The Markdown documents of the workspace, after another try to read the ones that gave no text. */
+  async workspaceDocuments(): Promise<string[]> {
+    const listed = (): string[] =>
+      [...this.documents]
+        .filter(([, { descriptor }]) => descriptor !== undefined)
+        .map(([documentPath]) => documentPath);
+    await this.readRefused(listed());
+    return listed();
+  }
+
+  /** What is known of a document; undefined for one that is not in the workspace. */
+  problemsOf(documentPath: string): DocumentProblems | undefined {
+    const document = this.documents.get(documentPath);
+    if (document?.descriptor === undefined) {
+      return undefined;
+    }
     const failure =
       document.state === "failed" ? this.failureOf(documentPath, document) : undefined;
-    const cause = failure === undefined ? null : failure.message;
-    const result = failure?.kind === "unreadable" ? undefined : this.store.get(documentPath);
-    if (result === undefined) {
-      return { path: documentPath, name, document: null, cause };
-    }
-    const counts: ProblemDocument["counts"] = { error: 0, warning: 0, info: 0 };
-    const diagnostics = result.diagnostics.map((diagnostic) => {
-      counts[diagnostic.severity] += 1;
-      return {
-        severity: diagnostic.severity,
-        rule: diagnostic.rule,
-        source: diagnostic.source,
-        message: diagnostic.message,
-        line: diagnostic.line,
-        column: diagnostic.column,
-        from: diagnostic.from,
-        to: diagnostic.to,
-        fix: diagnostic.fix ?? null,
-      };
-    });
     return {
-      path: documentPath,
-      name,
-      document: {
-        path: documentPath,
-        name,
-        state: document.state === "current" ? "current" : "stale",
-        sourceHash: `sha256-${result.revision}`,
-        diagnostics,
-        counts,
-      },
-      cause,
+      result: failure?.kind === "unreadable" ? undefined : this.store.get(documentPath),
+      current: document.state === "current",
+      cause: failure === undefined ? null : failure.message,
     };
-  }
-
-  /** The row of a document in the Problems view changed. */
-  private touch(documentPath: string): void {
-    this.lastChange += 1;
-    this.changes.delete(documentPath);
-    this.changes.set(documentPath, this.lastChange);
-    this.wake();
-  }
-
-  private wake(): void {
-    for (const resume of this.waiting) {
-      resume();
-    }
-  }
-
-  private async nextChange(signal: AbortSignal): Promise<void> {
-    await new Promise<void>((resolve) => {
-      const resume = (): void => {
-        this.waiting.delete(resume);
-        signal.removeEventListener("abort", resume);
-        resolve();
-      };
-      this.waiting.add(resume);
-      signal.addEventListener("abort", resume, { once: true });
-    });
   }
 
   // ----- What stops the lint, and how it starts again ------------------------
@@ -1215,8 +1197,7 @@ export class DocumentLint implements ServiceProvider {
         error,
       );
     }
-    this.lastChange += 1;
-    this.wake();
+    this.problemsChanged(null);
   }
 
   private async flowmarkUpdated(): Promise<void> {
@@ -1240,8 +1221,8 @@ export class DocumentLint implements ServiceProvider {
     });
     await this.readRefused([...this.documents.keys()]);
     this.outdate(this.documents.keys());
-    this.deps.service.broadcast("document-lint-refresh", null);
-    this.wake();
+    this.tellOutdated(null);
+    this.problemsChanged(null);
   }
 
   private assertStore(): void {
@@ -1264,6 +1245,6 @@ export class DocumentLint implements ServiceProvider {
   private storeFailed(error: Error): void {
     this.storeFailure = error;
     this.deps.main.error("[Document Lint] The lint results are out of reach", error);
-    this.wake(); // A reader that waits gets the failure.
+    this.problemsChanged(null); // A reader that waits gets the failure.
   }
 }

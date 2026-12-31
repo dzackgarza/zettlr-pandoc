@@ -12,11 +12,14 @@
  *                  process of its own. A request waits for a connection. When
  *                  the connection ends, the requests that wait for an answer
  *                  reject, and the next connection opens the documents again.
+ *                  Without a process to connect to, a request rejects with the
+ *                  cause.
  *
  * END HEADER
  */
 
 import { LSPClient } from "@codemirror/lsp-client";
+import type { WorkspaceLintPartialResult } from "@common/language-server/diagnostics";
 import {
   type ListedDefinition,
   type ReferenceDefinitionsParams,
@@ -32,8 +35,15 @@ import type { PortEnd } from "@common/workspace-connection/port-end";
 import { portTransport } from "@common/workspace-connection/port-text-connection";
 import type { IssuedReferenceRenamePreview } from "@dts/common/reference-rename";
 import type { ReferenceOccurrence } from "@dzack/pandoc-editor/references/types";
-import { ResponseError, type ResponseMessage } from "vscode-jsonrpc";
-import type { TextDocumentIdentifier } from "vscode-languageserver-protocol";
+import {
+  DiagnosticRefreshRequest,
+  type PreviousResultId,
+  type ProgressToken,
+  ResponseError,
+  type TextDocumentIdentifier,
+  type WorkspaceDiagnosticParams,
+  WorkspaceDiagnosticRequest,
+} from "vscode-languageserver-protocol";
 import type { EditorDocument } from "../markdown-editor/plugins/editor-document";
 import { DocumentWorkspace, type LanguageDocument } from "./document-workspace";
 import { LanguageServerEnded } from "./language-server-ended";
@@ -45,18 +55,40 @@ import { LanguageServerEnded } from "./language-server-ended";
  */
 const NO_TIMEOUT = 2 ** 31 - 1;
 
+/** Rejects when a connection ends, which can be while no request waits for an answer. */
+function connectionEnd(): PromiseWithResolvers<never> {
+  const end = Promise.withResolvers<never>();
+  end.promise.catch(() => {});
+  return end;
+}
+
 export class LanguageClient extends LSPClient {
   private readonly documents: DocumentWorkspace;
   private asksForPorts = false;
   private port: PortEnd | null = null;
-  /** Rejects when the present connection ends. */
-  private connectionEnd = Promise.withResolvers<never>();
+  /** Rejects when the present connection ends, or when there is none to come. */
+  private connectionEnd = connectionEnd();
+  /** Whether the last try for a connection failed. */
+  private refused = false;
+  /** What takes the partial results of each request for the problems of the workspace. */
+  private readonly partialResults = new Map<
+    ProgressToken,
+    (result: WorkspaceLintPartialResult) => void
+  >();
+  private lastToken = 0;
 
   /**
    * @param  {Function}  onPort  Calls its argument with a port to each server
-   *                             process, from the first document or request on
+   *                             process, from the first document or request on,
+   *                             and its second argument with the cause when no
+   *                             process runs
    */
-  constructor(private readonly onPort: (connect: (end: PortEnd) => void) => void) {
+  constructor(
+    private readonly onPort: (
+      connect: (end: PortEnd) => void,
+      refuse: (failure: unknown) => void,
+    ) => void,
+  ) {
     let documents: DocumentWorkspace | undefined;
     const onRefresh =
       (outOfDate: (file: DocumentWorkspace["files"][number]) => void) =>
@@ -75,9 +107,16 @@ export class LanguageClient extends LSPClient {
         [DocumentReferencesRefresh.method]: onRefresh((file) => {
           file.referencesChanged();
         }),
+        "$/progress": (
+          _client,
+          { token, value }: { token: ProgressToken; value: WorkspaceLintPartialResult },
+        ) => {
+          this.partialResults.get(token)?.(value);
+          return true;
+        },
       },
       workspace: (client) => {
-        documents = new DocumentWorkspace(client);
+        documents = new DocumentWorkspace(client as LanguageClient);
         return documents;
       },
     });
@@ -92,7 +131,7 @@ export class LanguageClient extends LSPClient {
    * caller announces each change of the text.
    */
   openDocument(filePath: string, languageId: string, document: EditorDocument): LanguageDocument {
-    this.askForPorts();
+    this.start();
     return this.documents.openDocument(fileUriOf(filePath), languageId, document);
   }
 
@@ -129,43 +168,100 @@ export class LanguageClient extends LSPClient {
     );
   }
 
-  private askForPorts(): void {
+  /**
+   * Reports the problems of the workspace: first each document whose result is
+   * not one of `previousResultIds`, then each one that changed. The promise
+   * rejects when `signal` aborts, when the server cannot give the problems, and
+   * with `LanguageServerEnded`.
+   */
+  async workspaceDiagnostics(
+    previousResultIds: PreviousResultId[],
+    onResult: (result: WorkspaceLintPartialResult) => void,
+    signal: AbortSignal,
+  ): Promise<never> {
+    await this.ready();
+    signal.throwIfAborted();
+    this.lastToken += 1;
+    const partialResultToken = `workspace-diagnostics-${this.lastToken}`;
+    const params: WorkspaceDiagnosticParams = { previousResultIds, partialResultToken };
+    const cancel = (): void => {
+      this.partialResults.delete(partialResultToken);
+      this.cancelRequest(params);
+    };
+    this.partialResults.set(partialResultToken, onResult);
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      return await this.request<WorkspaceDiagnosticParams, never>(
+        WorkspaceDiagnosticRequest.method,
+        params,
+      );
+    } catch (failure) {
+      signal.throwIfAborted();
+      throw failure;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      this.partialResults.delete(partialResultToken);
+    }
+  }
+
+  private start(): void {
     if (!this.asksForPorts) {
       this.asksForPorts = true;
-      this.onPort((end) => {
-        this.connectPort(end);
-      });
+      this.onPort(
+        (end) => {
+          this.connectPort(end);
+        },
+        (failure) => {
+          this.refused = true;
+          this.connectionEnd.reject(failure);
+        },
+      );
     }
   }
 
   private connectPort(end: PortEnd): void {
     this.port = end;
-    this.connectionEnd = Promise.withResolvers<never>();
-    // A connection can end while no request waits for an answer.
-    this.connectionEnd.promise.catch(() => {});
+    if (this.refused) {
+      this.refused = false;
+      this.connectionEnd = connectionEnd();
+    }
     end.onClose(() => {
+      const ended = this.connectionEnd;
+      this.connectionEnd = connectionEnd();
       this.port = null;
       this.disconnect();
-      this.connectionEnd.reject(new LanguageServerEnded());
+      ended.reject(new LanguageServerEnded());
     });
-    this.connect(portTransport(end));
+    this.connect(
+      portTransport(end, {
+        [DiagnosticRefreshRequest.method]: () => {
+          this.documents.pullDiagnosticsAgain();
+        },
+      }),
+    );
+  }
+
+  /** Waits for a server that answers. */
+  async ready(): Promise<void> {
+    this.start();
+    await Promise.race([this.initializing, this.connectionEnd.promise]);
   }
 
   override async request<Params, Result>(method: string, params: Params): Promise<Result> {
-    this.askForPorts();
-    await this.initializing;
-    return await Promise.race([
-      super
-        .request<Params, Result>(method, params)
-        .catch((failure: Error | NonNullable<ResponseMessage["error"]>) => {
-          // The library rejects with the object of the message for an error
-          // of the server, and with an Error for its own.
-          throw failure instanceof Error
-            ? failure
-            : new ResponseError(failure.code, failure.message, failure.data);
-        }),
-      this.connectionEnd.promise,
-    ]);
+    await this.ready();
+    try {
+      return await Promise.race([
+        super.request<Params, Result>(method, params),
+        this.connectionEnd.promise,
+      ]);
+    } catch (failure) {
+      // The library rejects with the error of the response, which is no `Error`.
+      if (failure instanceof Error) {
+        throw failure;
+      }
+      const { code, message, data } = failure as { code: number; message: string; data?: unknown };
+      throw new ResponseError(code, message, data);
+    }
   }
 
   /**

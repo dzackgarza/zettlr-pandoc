@@ -1,14 +1,12 @@
 import type { Extension } from "@codemirror/state";
-import { flowmarkDiagnosticProvider } from "@common/diagnostics/providers/flowmark";
+import { languageServerDiagnosticProvider } from "@common/diagnostics/providers/language-server";
 import { languageToolDiagnosticProvider } from "@common/diagnostics/providers/language-tool";
-import { spellcheckDiagnosticProvider } from "@common/diagnostics/providers/spellcheck";
+import { DiagnosticSource } from "@common/language-server/diagnostics";
 import { languageDocument } from "../plugins/language-document";
-import { configField } from "../util/configuration";
 import {
   type ExternalLinterPlugin,
   externalLinterPluginExtensions,
 } from "./external-linter-adapter";
-import { flowmarkRefresh } from "./flowmark-refresh";
 import {
   languageToolCommand,
   languageToolContext,
@@ -32,21 +30,12 @@ export function registerMarkdownDiagnosticPlugin(plugin: AnyDiagnosticPlugin): v
   MARKDOWN_DIAGNOSTIC_PLUGINS.set(id, plugin);
 }
 
-registerMarkdownDiagnosticPlugin({
-  provider: flowmarkDiagnosticProvider,
-  // The workspace service resolves the bibliographies and the project of the
-  // document from its path, and says when one of them changed.
-  context: (view) => ({
-    sourcePath: view.state.field(configField, false)?.metadata.path || undefined,
-    focused: view.hasFocus,
-  }),
-  extensions: [flowmarkRefresh],
-});
-
-registerMarkdownDiagnosticPlugin({
-  provider: spellcheckDiagnosticProvider,
-  context: (view) => ({ document: view.state.facet(languageDocument)() }),
-});
+for (const source of Object.values(DiagnosticSource)) {
+  registerMarkdownDiagnosticPlugin({
+    provider: languageServerDiagnosticProvider(source),
+    context: (view) => ({ document: view.state.facet(languageDocument)() }),
+  });
+}
 
 registerMarkdownDiagnosticPlugin({
   provider: languageToolDiagnosticProvider,

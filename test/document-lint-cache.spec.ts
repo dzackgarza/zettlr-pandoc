@@ -132,7 +132,7 @@ describe("stored lint results", function () {
     await rejects(service.ask(notePath, TEXT), refused);
     await rejects(service.edit(notePath, TEXT), refused);
     await rejects(
-      service.invoke({ command: "workspace-problems", payload: { cursor: null } }),
+      service.problems(() => {}, new AbortController().signal),
       refused,
     );
 

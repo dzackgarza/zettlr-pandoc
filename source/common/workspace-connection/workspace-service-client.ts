@@ -43,7 +43,7 @@ import type { PortEnd } from "./port-end";
  * Whether a request failed because the service process ended before it
  * answered. The next process can answer the same request.
  */
-export function serviceEndedDuring(failure: unknown): boolean {
+function serviceEndedDuring(failure: unknown): boolean {
   return (
     (failure instanceof ResponseError && failure.code === ErrorCodes.PendingResponseRejected) ||
     (failure instanceof ConnectionError && failure.code === ConnectionErrors.Closed)
@@ -79,7 +79,6 @@ export class WorkspaceServiceClient {
     "citeproc-database-updated": new Set(),
     "citeproc-problems": new Set(),
     "dictionary-provider": new Set(),
-    "document-lint-refresh": new Set(),
     "stats-updated": new Set(),
     "tikz-figures-invalidated": new Set(),
     "fsal-events": new Set(),
@@ -98,6 +97,7 @@ export class WorkspaceServiceClient {
   /** The port of the open connection. */
   private port: PortEnd | undefined;
   private readonly portListeners = new Set<(end: PortEnd) => void>();
+  private readonly refusalListeners = new Set<(failure: unknown) => void>();
 
   /**
    * @param  {Function}  acquire  Gives a port to a running service process
@@ -198,10 +198,12 @@ export class WorkspaceServiceClient {
   /**
    * Gives the listener the port to the service, and the port of each next
    * service process. The language server protocol runs on this port beside the
-   * messages of this client.
+   * messages of this client. `onRefusal` gets the cause when there is no
+   * process to connect to; a later request can start one.
    */
-  onPort(listener: (end: PortEnd) => void): void {
+  onPort(listener: (end: PortEnd) => void, onRefusal: (failure: unknown) => void): void {
     this.portListeners.add(listener);
+    this.refusalListeners.add(onRefusal);
     if (this.port !== undefined) {
       listener(this.port);
       return;
@@ -232,6 +234,9 @@ export class WorkspaceServiceClient {
       end = await this.acquire();
     } catch (failure) {
       this.connection = undefined;
+      for (const listener of this.refusalListeners) {
+        listener(failure);
+      }
       throw failure;
     }
     const connection = createPortConnection(end);

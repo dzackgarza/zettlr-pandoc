@@ -151,11 +151,10 @@ describe("assembled app: Problems view", function () {
       .locator(".problems-group summary")
       .filter({ hasText: "math/bare-operator" })
       .waitFor({ state: "visible" });
-    const before = await invokeWorkspaceService(page, "document-lint", {
-      command: "workspace-problems",
-      payload: { cursor: null },
+    const [{ record }] = await invokeWorkspaceService(page, "document-lint", {
+      command: "results",
+      payload: [{ path: fixPath }],
     });
-    const record = before.rows.find((row) => row.path === fixPath)?.document;
     assert.ok(record, "The fixable document must have a result");
     const fix = record.diagnostics.find(({ rule }) => rule === "math/bare-operator");
     assert.ok(fix?.fix, "Flowmark must provide the machine edit");
@@ -179,7 +178,7 @@ describe("assembled app: Problems view", function () {
         window.ipc.invoke("application", { command: "apply-lint-fix", payload: request }),
       {
         documentPath: fixPath,
-        sourceHash: record.sourceHash,
+        sourceHash: `sha256-${record.revision}`,
         from: fix.from,
         to: fix.to,
         replacement: fix.fix.replacement,

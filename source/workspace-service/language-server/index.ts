@@ -17,6 +17,7 @@
  */
 
 import { trans } from "@common/i18n-main";
+import { DiagnosticSource } from "@common/language-server/diagnostics";
 import {
   DocumentReferencesRequest,
   ReferenceDefinitionRequest,
@@ -35,29 +36,38 @@ import { PortTextReader, PortTextWriter } from "@common/workspace-connection/por
 import type { WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import {
+  type CancellationToken,
+  type Connection,
   createConnection,
   createProtocolConnection,
   type Diagnostic,
   DiagnosticSeverity,
   DocumentDiagnosticReportKind,
+  ErrorCodes,
   type InitializeResult,
+  ResponseError,
   type TextDocumentIdentifier,
   TextDocumentSyncKind,
 } from "vscode-languageserver";
 import type { Dictionaries } from "../dictionary";
+import { digest } from "../digest";
+import type { DocumentLint } from "../document-lint";
 import type { FlowmarkServer } from "../flowmark";
 import type { WorkspaceLinks } from "../links";
 import type { MainProcess } from "../main-process";
+import { PROCESS_PRIORITY } from "../process-queue";
 import type { WorkspaceReferences } from "../references";
 import type { CitationReadings } from "../references/pandoc-citations";
 import type { ReferenceRename } from "../references/reference-rename";
 import type { ServiceConfig } from "../service-config";
 import type { WorkspaceTags } from "../tags";
+import { cancellable } from "./cancellable";
 import { DocumentLinks } from "./document-links";
 import { DocumentReferencesAnswers } from "./document-references";
-import type { DocumentTexts } from "./document-texts";
+import type { ClientDocuments, DocumentTexts } from "./document-texts";
 import { formatDocument } from "./formatting";
 import { linkCompletion } from "./link-completion";
+import { followWorkspaceDiagnostics, lintDiagnostics } from "./lint-diagnostics";
 import { referenceCompletion, resolveReferenceCompletion } from "./reference-completion";
 import { misspellings } from "./spelling";
 import { tagCompletion } from "./tag-completion";
@@ -70,12 +80,12 @@ const CAPABILITIES: InitializeResult = {
     documentFormattingProvider: true,
     documentLinkProvider: {},
     documentSymbolProvider: true,
-    diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false },
+    diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true },
   },
 };
 
 /** The owners that the server reads its answers from. */
-interface LanguageServerSources {
+export interface LanguageServerSources {
   main: Pick<MainProcess, "error" | "startTask">;
   texts: DocumentTexts;
   config: Pick<ServiceConfig, "get" | "on">;
@@ -96,34 +106,60 @@ interface LanguageServerSources {
   citations: Pick<CitationReadings, "known" | "read">;
   dictionaries: Pick<Dictionaries, "check">;
   flowmark: Pick<FlowmarkServer, "format">;
+  lint: Pick<
+    DocumentLint,
+    | "diagnostics"
+    | "onOutdated"
+    | "onProblemsChanged"
+    | "problemState"
+    | "problemsOf"
+    | "workspaceDocuments"
+  >;
+}
+
+/** One client, with what the server has of it. */
+interface Client {
+  connection: Connection;
+  documents: ClientDocuments;
+  links: DocumentLinks;
+  references: DocumentReferencesAnswers;
 }
 
 export class LanguageServer {
-  private readonly documentLinks = new Set<DocumentLinks>();
-  private readonly documentReferences = new Set<DocumentReferencesAnswers>();
+  private readonly clients = new Set<Client>();
 
   constructor(private readonly sources: LanguageServerSources) {
-    const refresh = (answers: Iterable<{ refresh(): void }>): void => {
-      for (const answer of answers) {
-        answer.refresh();
+    sources.lint.onOutdated((documentPaths) => {
+      for (const { connection, documents } of this.clients) {
+        if (documentPaths?.some((documentPath) => documents.texts.has(documentPath)) !== false) {
+          // A client that goes meanwhile asks for nothing any more.
+          connection.languages.diagnostics.refresh().catch(() => {});
+        }
       }
-    };
+    });
     sources.links.onNamesChanged(() => {
-      refresh(this.documentLinks);
+      for (const { links } of this.clients) {
+        links.refresh();
+      }
     });
     sources.references.onChanged(() => {
-      refresh(this.documentReferences);
+      for (const client of this.clients) {
+        client.references.refresh();
+      }
     });
     sources.config.on("update", (option) => {
       if (option === "zkn.linkFormat") {
-        refresh([...this.documentLinks, ...this.documentReferences]);
+        for (const client of this.clients) {
+          client.links.refresh();
+          client.references.refresh();
+        }
       }
     });
   }
 
   /** Serves one client until its end of the port closes. */
   connect(end: PortEnd): void {
-    const { main, texts, config, links, tags, references, rename, citations } = this.sources;
+    const { main, texts, config, links, tags, references, rename, citations, lint } = this.sources;
     const connection = createConnection(
       (logger) =>
         createProtocolConnection(new PortTextReader(end), new PortTextWriter(end), logger),
@@ -140,11 +176,17 @@ export class LanguageServer {
       config,
       main,
     );
-    this.documentLinks.add(documentLinks);
-    this.documentReferences.add(documentReferences);
+    const client: Client = {
+      connection,
+      documents,
+      links: documentLinks,
+      references: documentReferences,
+    };
+    this.clients.add(client);
+    const gone = new AbortController();
     end.onClose(() => {
-      this.documentLinks.delete(documentLinks);
-      this.documentReferences.delete(documentReferences);
+      gone.abort(new Error("The client is gone."));
+      this.clients.delete(client);
       documentReferences.close();
       texts.remove(documents);
       connection.dispose();
@@ -168,16 +210,47 @@ export class LanguageServer {
         ? { words: 0, chars: 0 }
         : countAll(document.ast(this.linkFormat), config.get("appLang"));
     });
-    connection.languages.diagnostics.on(async ({ textDocument }) => {
-      const document = await markdown(textDocument);
-      return {
-        kind: DocumentDiagnosticReportKind.Full,
-        items: document === null ? [] : this.spelling(document),
-      };
-    });
+    connection.languages.diagnostics.on(
+      async ({ textDocument, identifier, previousResultId }, token) => {
+        const document = await markdown(textDocument);
+        const items =
+          document === null
+            ? []
+            : await this.diagnostics(identifier, document, previousResultId !== undefined, {
+                token,
+                gone: gone.signal,
+              });
+        const resultId = digest(items);
+        return resultId === previousResultId
+          ? { kind: DocumentDiagnosticReportKind.Unchanged, resultId }
+          : { kind: DocumentDiagnosticReportKind.Full, resultId, items };
+      },
+    );
+    connection.languages.diagnostics.onWorkspace(
+      async ({ previousResultIds }, token, _workDone, partialResult) =>
+        await cancellable({ token, gone: gone.signal }, async (signal) => {
+          if (partialResult === undefined) {
+            throw new ResponseError(
+              ErrorCodes.InvalidParams,
+              "The diagnostics of the workspace come as partial results only.",
+            );
+          }
+          return await followWorkspaceDiagnostics(
+            lint,
+            new Map(previousResultIds.map(({ uri, value }) => [pathOfFileUri(uri), value])),
+            (result) => {
+              partialResult.report(result);
+            },
+            signal,
+          );
+        }),
+    );
     connection.onDocumentFormatting(async ({ textDocument, options }, token) => {
       const document = await documents.get(pathOfFileUri(textDocument.uri));
-      return await formatDocument(document, options, this.sources, token);
+      return await cancellable(
+        { token, gone: gone.signal },
+        async (signal) => await formatDocument(document, options, this.sources, signal),
+      );
     });
     connection.onDocumentLinks(async ({ textDocument }) => {
       const filePath = pathOfFileUri(textDocument.uri);
@@ -243,14 +316,47 @@ export class LanguageServer {
     return this.sources.config.get("zkn.linkFormat");
   }
 
+  /** What one source of diagnostics finds in a document. */
+  private async diagnostics(
+    source: string | undefined,
+    document: TextDocument,
+    again: boolean,
+    request: { token: CancellationToken; gone: AbortSignal },
+  ): Promise<Diagnostic[]> {
+    switch (source) {
+      case DiagnosticSource.spelling:
+        return this.spelling(document);
+      case DiagnosticSource.flowmark: {
+        const documentPath = pathOfFileUri(document.uri);
+        const priority =
+          this.sources.texts.lastChanged === documentPath
+            ? PROCESS_PRIORITY.edited
+            : PROCESS_PRIORITY.visible;
+        const text = document.text.toString();
+        return lintDiagnostics(
+          await cancellable(
+            request,
+            async (signal) =>
+              await this.sources.lint.diagnostics(documentPath, text, { priority, again, signal }),
+          ),
+        );
+      }
+      default:
+        throw new ResponseError(
+          ErrorCodes.InvalidParams,
+          `There are no diagnostics with the identifier ${source}.`,
+        );
+    }
+  }
+
   private spelling(document: TextDocument): Diagnostic[] {
-    return misspellings(document.ast(this.linkFormat), (word) => this.sources.dictionaries.check(word)).map(
-      ({ from, to }) => ({
-        range: rangeAt(document.text, from, to),
-        message: trans("Spelling mistake"),
-        severity: DiagnosticSeverity.Error,
-        source: "spellcheck",
-      }),
-    );
+    return misspellings(document.ast(this.linkFormat), (word) =>
+      this.sources.dictionaries.check(word),
+    ).map(({ from, to }) => ({
+      range: rangeAt(document.text, from, to),
+      message: trans("Spelling mistake"),
+      severity: DiagnosticSeverity.Error,
+      source: "spellcheck",
+    }));
   }
 }

@@ -22,6 +22,16 @@ export interface ProblemDocument {
   counts: Record<ProblemSeverity, number>;
 }
 
+/** What the Problems view shows of one document of the workspace. */
+export interface ProblemRow {
+  path: string;
+  name: string;
+  /** The last result; null while the document has none. */
+  document: ProblemDocument | null;
+  /** Why the present text has no result; null when no run failed. */
+  cause: string | null;
+}
+
 export interface ApplyProblemFixRequest {
   documentPath: string;
   sourceHash: string;

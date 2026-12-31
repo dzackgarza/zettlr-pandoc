@@ -27,7 +27,6 @@ import serializeChangeSet, {
   deserializeUpdate,
   serializeUpdate,
 } from "@common/util/serialize-change-set";
-import { serviceEndedDuring } from "@common/workspace-connection/workspace-service-client";
 import type {
   AgentErrorCode,
   AgentEvent,
@@ -3075,7 +3074,6 @@ current contents from the editor somewhere else, and restart the application.`,
     const openDoc = this.documents.find((doc) => doc.filePath === oldPath);
     if (openDoc !== undefined) {
       openDoc.filePath = newPath;
-      this._tellLintOfClose(oldPath);
     }
 
     const leafsToNotify: Array<[string, string]> = [];
@@ -4413,23 +4411,7 @@ current contents from the editor somewhere else, and restart the application.`,
     }
     this.documents.splice(index, 1);
     this._refusedCloses.delete(document.documentId);
-    this._tellLintOfClose(document.filePath);
     this.syncWatchedFilePaths();
-  }
-
-  /** The lint of a document that no editor has any more is that of its file. */
-  private _tellLintOfClose(filePath: string): void {
-    if (!hasMarkdownExt(filePath)) {
-      return;
-    }
-    this._app.workspaceService
-      .invoke("document-lint", { command: "document-closed", payload: { path: filePath } })
-      .catch((failure: unknown) => {
-        // Another service process than that of the editors knows no open document.
-        if (!serviceEndedDuring(failure)) {
-          this._app.log.error(`[DocumentManager] Could not close ${filePath} in the lint`, failure);
-        }
-      });
   }
 
   /**

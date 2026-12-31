@@ -94,18 +94,6 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     path.join(__dirname, "dict"),
   ]);
   const flowmark = new FlowmarkServer(process.env);
-  const languageServer = new LanguageServer({
-    main,
-    texts,
-    config,
-    links,
-    tags,
-    references,
-    rename: new ReferenceRename(index, texts, references, config, registry),
-    citations: new CitationReadings(processes),
-    dictionaries,
-    flowmark,
-  });
   const figures = new TikzFigureService(
     main,
     config,
@@ -121,6 +109,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     service: registry,
     queue: processes,
     flowmark,
+    texts,
     directories: index,
     links,
     references,
@@ -129,6 +118,19 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     home,
     env: process.env,
     userDataDirectory: userData,
+  });
+  const languageServer = new LanguageServer({
+    main,
+    texts,
+    config,
+    links,
+    tags,
+    references,
+    rename: new ReferenceRename(index, texts, references, config, registry),
+    citations: new CitationReadings(processes),
+    dictionaries,
+    flowmark,
+    lint,
   });
   // The lint hears of each document from the index, before the index starts, and
   // after the owners of the links and references.

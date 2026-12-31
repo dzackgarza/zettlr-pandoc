@@ -18,10 +18,11 @@
  * END HEADER
  */
 
-import { type LSPClient, LSPPlugin, Workspace, type WorkspaceFile } from "@codemirror/lsp-client";
+import { LSPPlugin, Workspace, type WorkspaceFile } from "@codemirror/lsp-client";
 import { ChangeSet, type Text, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { ExternalDiagnostic } from "@common/diagnostics/external-linter";
+import type { DiagnosticData } from "@common/language-server/diagnostics";
 import {
   type CitationReading,
   type DocumentReferences,
@@ -45,20 +46,24 @@ import {
   type CompletionItem,
   type CompletionList,
   type CompletionParams,
+  type Diagnostic,
   DiagnosticSeverity,
+  type DocumentDiagnosticParams,
+  type DocumentDiagnosticReport,
+  DocumentDiagnosticReportKind,
   DocumentDiagnosticRequest,
   type DocumentFormattingParams,
   type DocumentLink,
   DocumentLinkRequest,
   type DocumentSymbol,
   DocumentSymbolRequest,
-  type FullDocumentDiagnosticReport,
   type TextDocumentIdentifier,
   type TextEdit,
 } from "vscode-languageserver-protocol";
 import type { EditorDocument } from "../markdown-editor/plugins/editor-document";
 import { type ToCEntry, tocOf } from "../markdown-editor/util/table-of-contents";
 import { completionsOf, type ServerCompletion } from "./completions";
+import type { LanguageClient } from "./language-client";
 import { LanguageServerEnded } from "./language-server-ended";
 
 /** The time without a change after which the server gets the changes, as in the library. */
@@ -106,6 +111,12 @@ class OpenFile implements WorkspaceFile {
   referencesChanged(): void {
     for (const document of this.documents) {
       document.onReferencesChanged();
+    }
+  }
+
+  pullDiagnosticsAgain(): void {
+    for (const document of this.documents) {
+      void document.pullDiagnosticsAgain();
     }
   }
 
@@ -163,6 +174,17 @@ export interface EditorReferences extends ShownReferences {
   citationError?: string;
 }
 
+/** The last answer of the server about the diagnostics of one source. */
+interface DiagnosticsAnswer {
+  /** The text that the answer is about. */
+  text: Text;
+  /** Absent for a failure. */
+  resultId?: string;
+  outcome: { diagnostics: ExternalDiagnostic[] } | { failure: unknown };
+  /** The server gave this answer after a refresh, and the editor has not read it. */
+  unread: boolean;
+}
+
 /** One document of an editor at the language server. */
 export class LanguageDocument {
   /**
@@ -170,9 +192,14 @@ export class LanguageDocument {
    * change: the workspace changed, or another server answers from now on.
    */
   onLinksChanged: () => void = () => {};
+  /** Called when `diagnostics` has another answer although the text did not change. */
+  onDiagnosticsChanged: () => void = () => {};
   private closed = false;
   /** Called when `references` has another answer although the text did not change. */
   onReferencesChanged: () => void = () => {};
+  /** The parameters of the requests about the present text that wait for their answer. */
+  private readonly asking = new Set<object>();
+  private readonly answers = new Map<string, DiagnosticsAnswer>();
 
   constructor(
     private readonly workspace: DocumentWorkspace,
@@ -190,6 +217,7 @@ export class LanguageDocument {
     if (changing.length === 0) {
       return;
     }
+    this.cancelRequests();
     const file = this.workspace.openFileOf(this);
     if (changing.some((transaction) => transaction.annotation(Transaction.remote) !== true)) {
       file.follow(this);
@@ -206,25 +234,49 @@ export class LanguageDocument {
     this.workspace.client.sync();
   }
 
+  /** Nobody reads an answer about a text that is gone, so the server need not finish it. */
+  private cancelRequests(): void {
+    for (const params of this.asking) {
+      this.workspace.client.cancelRequest(params);
+    }
+    this.asking.clear();
+  }
+
   /**
    * Asks the server about the text that the document has now. The result is
    * undefined when the document closed or has another text by then: the
    * positions of the answer are places in a text that is gone.
+   *
+   * @param  {object}  parameters  What the request has beside the document
    */
-  private async ask<Result>(method: string): Promise<Result | undefined> {
-    while (!this.closed) {
-      this.sync();
-      const { text } = this;
+  private async ask<Result>(method: string, parameters: object = {}): Promise<Result | undefined> {
+    const { client } = this.workspace;
+    const { text } = this;
+    const isGone = (): boolean => this.closed || this.text !== text;
+    while (!isGone()) {
       try {
-        const result = await this.workspace.client.request<
-          { textDocument: TextDocumentIdentifier },
-          Result
-        >(method, { textDocument: { uri: this.uri } });
-        return this.closed || this.text !== text ? undefined : result;
+        await client.ready();
+        if (isGone()) {
+          return undefined;
+        }
+        this.sync();
+        const params = { textDocument: { uri: this.uri }, ...parameters };
+        this.asking.add(params);
+        try {
+          const result = await client.request<{ textDocument: TextDocumentIdentifier }, Result>(
+            method,
+            params,
+          );
+          return isGone() ? undefined : result;
+        } finally {
+          this.asking.delete(params);
+        }
       } catch (failure) {
-        // The next process answers. Nobody asks about a closed document any more,
-        // and its file can be gone.
-        if (!this.closed && !(failure instanceof LanguageServerEnded)) {
+        if (isGone()) {
+          return undefined;
+        }
+        // The next process answers.
+        if (!(failure instanceof LanguageServerEnded)) {
           throw failure;
         }
       }
@@ -247,16 +299,96 @@ export class LanguageDocument {
     return await this.ask<TextStatistics>(TextStatisticsRequest.method);
   }
 
-  /** What the server finds wrong in the text. */
-  async diagnostics(): Promise<ExternalDiagnostic[] | undefined> {
-    const report = await this.ask<FullDocumentDiagnosticReport>(DocumentDiagnosticRequest.method);
-    return report?.items.map(({ range, message, severity, source }) => ({
+  /** What one source of the server finds wrong in the text. */
+  async diagnostics(source: string): Promise<ExternalDiagnostic[] | undefined> {
+    const last = this.answers.get(source);
+    const answer =
+      last?.unread === true && last.text === this.text ? last : await this.pullDiagnostics(source);
+    if (answer === undefined) {
+      return undefined;
+    }
+    answer.unread = false;
+    if ("failure" in answer.outcome) {
+      throw answer.outcome.failure;
+    }
+    return answer.outcome.diagnostics;
+  }
+
+  /** Asks for the diagnostics of one source, and keeps the answer. */
+  private async pullDiagnostics(source: string): Promise<DiagnosticsAnswer | undefined> {
+    const { text } = this;
+    const last = this.answers.get(source);
+    const previousResultId = last?.text === text ? last.resultId : undefined;
+    const parameters: Omit<DocumentDiagnosticParams, "textDocument"> = {
+      identifier: source,
+      previousResultId,
+    };
+    let answer: DiagnosticsAnswer;
+    try {
+      const report = await this.ask<DocumentDiagnosticReport>(
+        DocumentDiagnosticRequest.method,
+        parameters,
+      );
+      if (report === undefined) {
+        return undefined;
+      }
+      const present = this.answers.get(source);
+      if (present?.text === text && present.resultId === report.resultId) {
+        return present;
+      }
+      if (report.kind === DocumentDiagnosticReportKind.Unchanged) {
+        // Another request got a newer answer meanwhile.
+        return present;
+      }
+      const { resultId, items } = report;
+      const diagnostics = items.map((item) => this.externalDiagnostic(item));
+      answer = { text, resultId, outcome: { diagnostics }, unread: false };
+    } catch (failure) {
+      answer = { text, outcome: { failure }, unread: false };
+    }
+    this.answers.set(source, answer);
+    return answer;
+  }
+
+  private externalDiagnostic({
+    range,
+    message,
+    severity,
+    source,
+    code,
+    data,
+  }: Diagnostic): ExternalDiagnostic {
+    return {
       from: offsetAt(this.text, range.start),
       to: offsetAt(this.text, range.end),
       message: typeof message === "string" ? message : message.value,
       severity: SEVERITIES[severity ?? DiagnosticSeverity.Error],
-      source,
-    }));
+      source: code === undefined ? source : `${source} (${code})`,
+      ...(data as DiagnosticData | undefined),
+    };
+  }
+
+  /**
+   * The answers about the present text are out of date. The editor asks for
+   * them again if one of them is another one now.
+   */
+  async pullDiagnosticsAgain(): Promise<void> {
+    const changed = await Promise.all(
+      [...this.answers].map(async ([source, before]) => {
+        if (before.text !== this.text) {
+          return false; // The editor asks for the diagnostics of its new text.
+        }
+        const after = await this.pullDiagnostics(source);
+        if (after === undefined || after === before || after.unread) {
+          return false;
+        }
+        after.unread = true;
+        return true;
+      }),
+    );
+    if (changed.includes(true) && !this.closed) {
+      this.onDiagnosticsChanged();
+    }
   }
 
   /**
@@ -350,17 +482,19 @@ export class LanguageDocument {
 
   close(): void {
     this.closed = true;
+    this.cancelRequests();
     this.workspace.closeDocument(this);
   }
 }
 
 export class DocumentWorkspace extends Workspace {
+  declare readonly client: LanguageClient;
   files: OpenFile[] = [];
   /** The views with a plugin of the library, by the file that they show. */
   private readonly views = new Map<EditorView, string>();
   private scheduledSync: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(client: LSPClient) {
+  constructor(client: LanguageClient) {
     super(client);
   }
 
@@ -437,6 +571,14 @@ export class DocumentWorkspace extends Workspace {
     for (const file of this.files) {
       file.linksChanged();
       file.referencesChanged();
+    }
+    this.pullDiagnosticsAgain();
+  }
+
+  /** Each document asks again for its diagnostics: the server has others, or is another one. */
+  pullDiagnosticsAgain(): void {
+    for (const file of this.files) {
+      file.pullDiagnosticsAgain();
     }
   }
 }

@@ -23,7 +23,10 @@ import type { DirDescriptor, FSALEventPayload, MDFileDescriptor } from "@dts/com
 import path from "path";
 import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
 import { FlowmarkServer } from "source/workspace-service/flowmark";
-import { LanguageServer } from "source/workspace-service/language-server";
+import {
+  LanguageServer,
+  type LanguageServerSources,
+} from "source/workspace-service/language-server";
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
 import { WorkspaceLinks } from "source/workspace-service/links";
 import { createProcessQueue } from "source/workspace-service/process-queue";
@@ -176,6 +179,18 @@ export class IndexedFiles {
   }
 }
 
+/** For a test that asks for no lint. */
+const NO_LINT: LanguageServerSources["lint"] = {
+  diagnostics: async () => {
+    throw new Error("This service has no lint");
+  },
+  onOutdated: () => {},
+  onProblemsChanged: () => () => {},
+  problemState: () => ({ indexed: true, queueStopped: null }),
+  problemsOf: () => undefined,
+  workspaceDocuments: async () => [],
+};
+
 /** One process of the workspace service, as far as its language server goes. */
 export class LanguageService {
   readonly texts = new DocumentTexts();
@@ -206,6 +221,7 @@ export class LanguageService {
       config,
       links: new WorkspaceLinks(indexed, this.texts, config, registry),
       flowmark: this.flowmark,
+      lint: NO_LINT,
       tags: new WorkspaceTags(
         { storeWriteFailed: unexpectedStoreWriteFailure },
         indexed,

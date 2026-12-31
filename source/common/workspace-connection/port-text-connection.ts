@@ -23,6 +23,7 @@ import {
   type Message,
   type MessageReader,
   type MessageWriter,
+  type RequestMessage,
 } from "vscode-jsonrpc";
 import type { PortEnd } from "./port-end";
 
@@ -63,8 +64,25 @@ export class PortTextWriter extends AbstractMessageWriter implements MessageWrit
   end(): void {}
 }
 
-/** The side of the client, in the form that `@codemirror/lsp-client` takes. */
-export function portTransport(end: PortEnd): Transport {
+/**
+ * The side of the client, in the form that `@codemirror/lsp-client` takes. The
+ * library refuses each request of the server, so the transport answers the
+ * ones of `requests`: requests without parameters whose result is null.
+ */
+export function portTransport(end: PortEnd, requests: Record<string, () => void> = {}): Transport {
+  const answered = (data: string): boolean => {
+    const method = Object.keys(requests).find((name) => data.includes(JSON.stringify(name)));
+    if (method === undefined) {
+      return false;
+    }
+    const message = JSON.parse(data) as Partial<RequestMessage>;
+    if (message.method !== method || message.id === undefined) {
+      return false;
+    }
+    end.postMessage(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: null }));
+    requests[method]();
+    return true;
+  };
   const removals = new Map<(message: string) => void, () => void>();
   return {
     send: (message) => {
@@ -72,7 +90,7 @@ export function portTransport(end: PortEnd): Transport {
     },
     subscribe: (handler) => {
       const remove = end.onMessage((data) => {
-        if (typeof data === "string") {
+        if (typeof data === "string" && !answered(data)) {
           handler(data);
         }
       });

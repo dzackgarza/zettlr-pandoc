@@ -20,7 +20,6 @@ import { pathOfFileUri } from "@common/language-server/file-uri";
 import type { FormattingFailure } from "@common/language-server/formatting-failure";
 import path from "path";
 import {
-  type CancellationToken,
   type FormattingOptions,
   LSPErrorCodes,
   ResponseError,
@@ -41,27 +40,23 @@ export async function formatDocument(
   { uri, text }: TextDocument,
   options: FormattingOptions,
   { flowmark, config, main }: FormattingDependencies,
-  token: CancellationToken,
+  signal: AbortSignal,
 ): Promise<TextEdit[]> {
   const filePath = pathOfFileUri(uri);
-  const cancelled = new AbortController();
-  const listening = token.onCancellationRequested(() => {
-    cancelled.abort();
-  });
   const task = main.startTask(trans('Formatting "%s"', path.basename(filePath)), "Flowmark");
   try {
     const edits = await flowmark.format(
       { path: filePath, text: text.toString() },
       { semantic: true },
       options,
-      { timeoutMs: config.get().editor.formatTimeoutMs, signal: cancelled.signal },
+      { timeoutMs: config.get().editor.formatTimeoutMs, signal },
     );
     task.settle();
     return edits;
   } catch (error) {
-    if (cancelled.signal.aborted) {
+    if (signal.aborted) {
       task.settle();
-      throw new ResponseError(LSPErrorCodes.RequestCancelled, "The format was cancelled.");
+      throw error;
     }
     if (!(error instanceof FlowmarkFailure)) {
       task.settle(error instanceof Error ? error : new Error(String(error)));
@@ -71,7 +66,5 @@ export async function formatDocument(
     const { kind, message } = error;
     const data: FormattingFailure = { kind };
     throw new ResponseError(LSPErrorCodes.RequestFailed, message, data);
-  } finally {
-    listening.dispose();
   }
 }
