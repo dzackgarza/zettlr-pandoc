@@ -39,8 +39,8 @@ function applyCache(
  * Caches a file, but removes circular structures beforehand.
  * @param {CodeFileDescriptor} origFile The file to cache
  */
-async function cacheFile(origFile: CodeFileDescriptor, cacheAdapter: FSALCache): Promise<void> {
-  await cacheAdapter.set(origFile.path, structuredClone(origFile));
+function cacheFile(origFile: CodeFileDescriptor, cacheAdapter: FSALCache): void {
+  cacheAdapter.set(origFile.path, structuredClone(origFile));
 }
 
 function parseFileContents(file: CodeFileDescriptor, content: string): void {
@@ -84,17 +84,15 @@ export async function parse(
   // Before reading in the full file and parsing it,
   // let's check if the file has been changed
   let hasCache = false;
-  if ((await cache?.has(file.path)) === true) {
-    const cachedFile = await cache?.get(file.path);
-    // If the modtime is still the same, we can apply the cache.
-    if (
-      cachedFile !== undefined &&
-      cachedFile.modtime === file.modtime &&
-      cachedFile.type === "code"
-    ) {
-      file = applyCache(cachedFile, file);
-      hasCache = true;
-    }
+  const cachedFile = cache?.get(file.path);
+  // If the modtime is still the same, we can apply the cache.
+  if (
+    cachedFile !== undefined &&
+    cachedFile.modtime === file.modtime &&
+    cachedFile.type === "code"
+  ) {
+    file = applyCache(cachedFile, file);
+    hasCache = true;
   }
 
   if (!hasCache) {
@@ -103,12 +101,12 @@ export async function parse(
     if (typeof content !== "string") {
       // A file without text is not cached: the next request reads it again.
       file.readError = content;
-      await cache?.del(file.path);
+      cache?.del(file.path);
       return file;
     }
     parseFileContents(file, content);
     if (cache !== null) {
-      await cacheFile(file, cache);
+      cacheFile(file, cache);
     }
   }
 

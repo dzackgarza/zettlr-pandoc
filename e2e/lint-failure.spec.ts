@@ -17,7 +17,7 @@
  *                     Problems view names each document with the cause, the
  *                     editor marks its document, and the status bar counts
  *                     the mark.
- *                  2. The file of the lint results takes no write. Each
+ *                  2. The database of the lint results takes no write. Each
  *                     reader of the results is refused: the Problems view
  *                     shows the cause, and the editor marks its document
  *                     with the same cause.
@@ -30,11 +30,14 @@
 
 import { strict as assert } from "node:assert";
 import type { ChildProcess } from "node:child_process";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Browser, Page } from "playwright";
+import { derivedStateFile } from "source/app/util/derived-state-database";
 import type { components as AgentApiComponents } from "source/types/generated/agent-api";
+import { allowWrites, refuseWrites } from "../test/database-lock";
 import {
   AGENT_API_AUTHORIZATION,
   assertCleanExit,
@@ -358,7 +361,7 @@ describe("a lint that did not run", function () {
     let fixtureRoot: string | undefined;
     let workspace = "";
     let indexPath = "";
-    let cachePath = "";
+    let databaseFile = "";
     let getOutput: () => string = () => "";
     const rendererEvents: string[] = [];
     const screenshots = new Map<string, Buffer>();
@@ -372,7 +375,7 @@ describe("a lint that did not run", function () {
       fixtureRoot = fixture.root;
       indexPath = fixture.documentPath;
       workspace = path.dirname(indexPath);
-      cachePath = path.join(fixture.configDirectory, "document-lint-cache.json");
+      databaseFile = derivedStateFile(fixture.configDirectory);
       await writeFile(path.join(workspace, "problem.md"), PROBLEM, "utf8");
       const app = await attach(fixture.configDirectory, rendererEvents);
       appProcess = app.appProcess;
@@ -400,26 +403,29 @@ describe("a lint that did not run", function () {
     });
 
     it("shows why no lint runs while the results cannot be written", async function () {
-      // The results of both documents are in the file, so no write waits.
+      // The results of both documents are stored, so no write waits.
       const deadline = Date.now() + 90_000;
-      const resultsWritten = async (): Promise<boolean> =>
-        await readFile(cachePath, "utf8").then(
-          (contents) => contents.includes("index.md") && contents.includes("problem.md"),
-          () => false,
-        );
-      while (!(await resultsWritten())) {
+      const documentsWithResult = (): string[] => {
+        const database = new DatabaseSync(databaseFile, { readOnly: true });
+        try {
+          return database
+            .prepare("SELECT path FROM lint_result")
+            .all()
+            .map((row) => path.basename(String(row.path)))
+            .sort();
+        } finally {
+          database.close();
+        }
+      };
+      while (documentsWithResult().join() !== "index.md,problem.md") {
         assert.ok(Date.now() < deadline, "the results of the two documents were not written");
         await delay(200);
       }
-      // A directory is in the place of the file: the next write fails. An
-      // atomic write replaces a file without write permission, so a mode
-      // change of the file refuses no write.
-      await rm(cachePath);
-      await mkdir(cachePath);
+      refuseWrites(databaseFile);
       await writeFile(path.join(workspace, "late.md"), "Late ???\n", "utf8");
 
       await appLogged(getOutput, "[Document Lint] Write the workspace lint cache failed");
-      const writeCause = `Could not write the lint results to ${cachePath}: `;
+      const writeCause = `Could not write the lint results to ${databaseFile}: `;
       const shown = await problemsViewText(page, writeCause);
       screenshots.set("results-not-written-first-answer.png", await page.screenshot());
       assert.ok(shown.includes(writeCause), `the view names the file and the cause: ${shown}`);
@@ -428,10 +434,7 @@ describe("a lint that did not run", function () {
       const notLoaded = page.locator(NOT_LOADED);
       await notLoaded.waitFor({ state: "visible", timeout: 90_000 });
       const cause = await notLoaded.locator("p").innerText();
-      assert.ok(
-        cause.startsWith(`Could not write the lint results to ${cachePath}: `),
-        `the view names the file and the cause: ${cause}`,
-      );
+      assert.ok(cause.startsWith(writeCause), `the view names the file and the cause: ${cause}`);
       assert.equal(await notLoaded.locator(RETRY).count(), 1, "the view offers the retry");
 
       // An edit starts the lint of the editor, which is refused too.
@@ -449,7 +452,7 @@ describe("a lint that did not run", function () {
       );
       screenshots.set("results-not-written.png", await page.screenshot());
 
-      await rm(cachePath, { recursive: true });
+      allowWrites(databaseFile);
       await notLoaded.locator(RETRY).click();
       await finding(page, "late.md").waitFor({ state: "visible", timeout: 90_000 });
       await notLoaded.waitFor({ state: "detached", timeout: 30_000 });

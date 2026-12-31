@@ -29,9 +29,10 @@
  *                  A background queue keeps the workspace current: at boot,
  *                  after a file system change, after a Flowmark update and
  *                  when a reader finds a stale entry, it re-lints each
- *                  document whose key no longer matches. The cache persists
- *                  in userData, so a restart keeps every result whose inputs
- *                  have not changed. While the queue runs, it is one
+ *                  document whose key no longer matches. Each result is
+ *                  a row of the derived-state database (LintResultStore), so
+ *                  a restart keeps every result whose inputs have not
+ *                  changed. While the queue runs, it is one
  *                  long-running task with its progress.
  *
  *                  A run that gave no result (a Flowmark process that
@@ -73,7 +74,6 @@ import { readdir, readFile, stat } from "fs/promises";
 import { availableParallelism } from "os";
 import path from "path";
 import { trans } from "source/common/i18n-main";
-import writeFileAtomic from "write-file-atomic";
 import { documentLintAuthority } from "../../util/document-bibliographies";
 import {
   createDocumentLintContext,
@@ -93,9 +93,9 @@ import {
 import { flowmarkInstallIdentity } from "../../util/flowmark-runtime";
 import { readTexCommandVocabulary } from "../../util/flowmark-tex-vocabulary";
 import { resolveTikzRenderConfig } from "../../util/resolve-tikz-render-config";
-import { systemErrorCause } from "../../util/system-error-cause";
 import { workspaceLintRows } from "../../util/workspace-lint-results";
 import ProviderContract from "../provider-contract";
+import { LintResultStore } from "./lint-result-store";
 
 /** One document's lint result and the key it was computed under. */
 export interface DocumentLintRecord {
@@ -175,14 +175,8 @@ export interface DocumentLintDependencies {
   onDrain?: () => void;
 }
 
-interface CacheFile {
-  entries: Record<string, DocumentLintRecord>;
-}
-
-const CACHE_FILE = "document-lint-cache.json";
 // A change arrives as a burst of file system events; one reconcile follows it.
 const RECONCILE_DEBOUNCE_MS = 1_000;
-const PERSIST_DEBOUNCE_MS = 2_000;
 // The background queue starts no Flowmark run until the editors had no input for this long.
 const INPUT_IDLE_MS = 1_000;
 // Each Flowmark run is one single-threaded Python process.
@@ -218,20 +212,6 @@ export function fixEdits(diagnostics: readonly DocumentLintDiagnostic[]): FixAll
     cursor = diagnostic.to;
   }
   return edits;
-}
-
-function isRecord(value: unknown): value is DocumentLintRecord {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const candidate = value as Partial<DocumentLintRecord>;
-  return (
-    typeof candidate.revision === "string" &&
-    typeof candidate.inputs === "string" &&
-    typeof candidate.lintedAt === "string" &&
-    Array.isArray(candidate.diagnostics) &&
-    candidate.complete === true
-  );
 }
 
 type DirectoryReader = Pick<FSAL, "getAnyDirectoryDescriptor">;
@@ -377,7 +357,7 @@ class LintPass {
 }
 
 export default class DocumentLintProvider extends ProviderContract {
-  private readonly entries = new Map<string, DocumentLintRecord>();
+  private readonly results: LintResultStore;
   /** The last run of each document that gave no result. Not persisted. */
   private readonly failures = new Map<string, FailedRun>();
   private readonly contentHashes = new ContentHashes();
@@ -393,7 +373,6 @@ export default class DocumentLintProvider extends ProviderContract {
   /** Why the installed Flowmark is unknown; then the queue lints no document. */
   private flowmarkIdentityFailure: Error | undefined;
   private reconcileTimer: NodeJS.Timeout | undefined;
-  private persistTimer: NodeJS.Timeout | undefined;
   private readonly backgroundTasks = new Set<Promise<void>>();
   private backgroundFailure: Error | undefined;
   private booted = false;
@@ -403,9 +382,8 @@ export default class DocumentLintProvider extends ProviderContract {
     for (const payload of events) {
       if (payload.event === "unlink") {
         this.failures.delete(payload.path);
-        if (this.entries.delete(payload.path)) {
-          this.schedulePersist();
-        }
+        this.results.delete(payload.path);
+        this.storeResults();
       } else if (
         (payload.event === "add" || payload.event === "change") &&
         hasMarkdownExt(payload.descriptor.path)
@@ -417,14 +395,10 @@ export default class DocumentLintProvider extends ProviderContract {
 
   constructor(private readonly deps: DocumentLintDependencies) {
     super();
-  }
-
-  private get cachePath(): string {
-    return path.join(this.deps.userDataDirectory, CACHE_FILE);
+    this.results = new LintResultStore(deps.userDataDirectory, deps.log);
   }
 
   async boot(): Promise<void> {
-    await this.loadCache();
     await this.refreshFlowmarkIdentity();
     this.deps.fsal?.on("fsal-events", this.onFsalEvents);
     this.booted = true;
@@ -438,9 +412,12 @@ export default class DocumentLintProvider extends ProviderContract {
     }
     this.deps.fsal?.off("fsal-events", this.onFsalEvents);
     clearTimeout(this.reconcileTimer);
-    clearTimeout(this.persistTimer);
     await Promise.all(this.backgroundTasks);
-    await this.persist();
+    try {
+      this.results.flush();
+    } finally {
+      this.results.close();
+    }
     this.assertBackgroundHealthy();
   }
 
@@ -468,7 +445,7 @@ export default class DocumentLintProvider extends ProviderContract {
     if (this.flowmarkIdentity === undefined) {
       await this.refreshFlowmarkIdentity();
     }
-    this.schedulePersist();
+    this.storeResults();
     this.scheduleReconcile();
   }
 
@@ -492,7 +469,7 @@ export default class DocumentLintProvider extends ProviderContract {
     }
     const revision = sha256Text(text);
     const inputs = await this.inputsKey(documentPath, text, document, pass);
-    const cached = this.entries.get(documentPath);
+    const cached = this.results.get(documentPath);
     if (cached !== undefined && cached.revision === revision && cached.inputs === inputs) {
       return cached;
     }
@@ -521,7 +498,7 @@ export default class DocumentLintProvider extends ProviderContract {
             },
           };
         }
-        const record = this.entries.get(source.path);
+        const record = this.results.get(source.path);
         const failedRun = this.failures.get(source.path);
         const revision = sha256Text(source.text);
         const recordOfText = record !== undefined && record.revision === revision;
@@ -626,8 +603,8 @@ export default class DocumentLintProvider extends ProviderContract {
     }
     this.failures.delete(documentPath);
     if (this.flowmarkIdentity !== undefined) {
-      this.entries.set(documentPath, record);
-      this.schedulePersist();
+      this.results.set(documentPath, record);
+      this.storeResults();
     }
     return record;
   }
@@ -794,15 +771,15 @@ export default class DocumentLintProvider extends ProviderContract {
     }
     const paths = await this.workspaceDocuments();
     const known = new Set(paths);
-    for (const entryPath of [...this.entries.keys()]) {
+    for (const entryPath of this.results.paths()) {
       if (
         !known.has(entryPath) &&
         this.deps.buffers.readMarkdownBufferContent(entryPath) === undefined
       ) {
-        this.entries.delete(entryPath);
-        this.schedulePersist();
+        this.results.delete(entryPath);
       }
     }
+    this.storeResults();
     const sources = await Promise.all(
       paths.map(async (documentPath) => await this.source(documentPath)),
     );
@@ -1170,63 +1147,16 @@ export default class DocumentLintProvider extends ProviderContract {
     );
   }
 
-  private async loadCache(): Promise<void> {
-    let raw: string;
-    try {
-      raw = await readFile(this.cachePath, "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return;
-      }
-      throw error;
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch (error) {
-      this.deps.log.warning(
-        `[Document Lint] Discarding the unreadable lint cache ${this.cachePath}`,
-        error,
-      );
-      return;
-    }
-    const entries = (parsed as Partial<CacheFile> | null)?.entries;
-    if (typeof entries !== "object" || entries === null) {
-      this.deps.log.warning(
-        `[Document Lint] Discarding the malformed lint cache ${this.cachePath}`,
-      );
-      return;
-    }
-    for (const [documentPath, record] of Object.entries(entries)) {
-      if (isRecord(record)) {
-        this.entries.set(documentPath, record);
-      }
-    }
-  }
-
-  private schedulePersist(): void {
+  /** Write the results that changed; a failed write is a failure of the background work. */
+  private storeResults(): void {
     if (this.stopped) {
       return;
     }
-    clearTimeout(this.persistTimer);
-    this.persistTimer = setTimeout(() => {
-      this.startBackground(this.persist(), "Write the workspace lint cache");
-    }, PERSIST_DEBOUNCE_MS);
-  }
-
-  private async persist(): Promise<void> {
-    const file: CacheFile = { entries: Object.fromEntries(this.entries) };
-    await writeFileAtomic(this.cachePath, JSON.stringify(file), "utf8").catch(
-      (error: NodeJS.ErrnoException) => {
-        throw new Error(
-          trans(
-            "Could not write the lint results to %s: %s.",
-            this.cachePath,
-            systemErrorCause(error),
-          ),
-          { cause: error },
-        );
-      },
+    this.startBackground(
+      (async () => {
+        this.results.flush();
+      })(),
+      "Write the workspace lint cache",
     );
   }
 }

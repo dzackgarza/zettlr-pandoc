@@ -25,12 +25,15 @@
 // The harness must load before provider modules, which import Electron.
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "assert";
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 import DocumentLintProvider from "source/app/service-providers/document-lint";
+import { LintResultStore } from "source/app/service-providers/document-lint/lint-result-store";
 import type FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
+import { derivedStateFile } from "source/app/util/derived-state-database";
+import { allowWrites, refuseWrites } from "./database-lock";
 import { bootFsal } from "./fsal-seam";
 
 const TEXT = "Residue ???\n";
@@ -178,10 +181,9 @@ describe("a document that Flowmark cannot lint", function () {
 
   it("writes the results again after a retry", async function () {
     timeoutMs = USUAL_LIMIT_MS;
-    // The directory of the results is a file, so no result can be written.
-    const aside = `${userDataDirectory}-aside`;
-    await rename(userDataDirectory, aside);
-    await writeFile(userDataDirectory, "not a directory");
+    // The database exists from the first read of it.
+    await provider.lookup([{ path: documentPath, text: TEXT }]);
+    refuseWrites(derivedStateFile(userDataDirectory));
     await provider.lint(documentPath, TEXT);
     const refusal = async (): Promise<unknown> =>
       await provider.lookup([{ path: documentPath, text: TEXT }]).then(
@@ -196,23 +198,14 @@ describe("a document that Flowmark cannot lint", function () {
     const drainsAtRefusal = drains;
     assert.ok(drainsAtRefusal > 0, "an open reader is told to ask again");
 
-    await rm(userDataDirectory);
-    await rename(aside, userDataDirectory);
+    allowWrites(derivedStateFile(userDataDirectory));
     await provider.retry();
 
     const [lookup] = await provider.lookup([{ path: documentPath, text: TEXT }]);
     assert.equal(lookup.current, true, "the result of the document is kept");
-    const cachePath = path.join(userDataDirectory, "document-lint-cache.json");
-    const written = async (): Promise<boolean> =>
-      await readFile(cachePath, "utf8").then(
-        (contents) => contents.includes(documentPath),
-        () => false,
-      );
-    const writeDeadline = Date.now() + 10_000;
-    while (!(await written())) {
-      assert.ok(Date.now() < writeDeadline, "the retry did not write the results");
-      await delay(100);
-    }
+    const stored = new LintResultStore(userDataDirectory, new LogProvider());
+    assert.deepEqual(stored.get(documentPath), lookup.record, "the retry writes the result");
+    stored.close();
   });
 });
 

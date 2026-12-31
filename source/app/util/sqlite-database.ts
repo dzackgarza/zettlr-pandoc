@@ -2,7 +2,8 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        openDatabase, inTransaction, isSqliteError
+ * Contains:        openDatabase, SchemaVersionError, inTransaction,
+ *                  isSqliteError
  * CVM-Role:        Utility
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
@@ -13,8 +14,8 @@
  *
  *                  - the collaboration database: the document authority in
  *                    the main process;
- *                  - the derived-state database (values that can be computed
- *                    again from the files): the workspace service.
+ *                  - the derived-state database (derived-state-database.ts):
+ *                    the process that computes the values.
  *
  *                  This module has no Electron import, so the main process,
  *                  a utility process and a test use it alike. The binding is
@@ -27,6 +28,9 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
+/** The file has a schema that only a later version of the application knows. */
+export class SchemaVersionError extends Error {}
 
 /**
  * Open the database at `file`, created when absent, at the last of its
@@ -52,7 +56,7 @@ export function openDatabase(file: string, migrations: readonly string[]): Datab
       user_version: number;
     };
     if (version > migrations.length) {
-      throw new Error(
+      throw new SchemaVersionError(
         `The database ${file} has schema version ${version}; this version of the ` +
           `application knows ${migrations.length}`,
       );

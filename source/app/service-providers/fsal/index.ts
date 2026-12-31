@@ -192,8 +192,7 @@ export default class FSAL extends ProviderContract {
   ) {
     super();
 
-    const cachedir = app.getPath("userData");
-    this._cache = new FSALCache(this._logger, path.join(cachedir, "fsal/cache"));
+    this._cache = new FSALCache(this._logger, app.getPath("userData"));
     this._emitter = new EventEmitter();
     this.watchers = new Map();
     this.deadWorkspaces = new Map();
@@ -252,14 +251,7 @@ export default class FSAL extends ProviderContract {
     const shouldClearCache = process.argv.includes("--clear-cache");
     if (this._config.newVersionDetected() || shouldClearCache) {
       this._logger.info("Clearing the FSAL cache ...");
-      try {
-        await this._cache.clearCache();
-        this._logger.info("FSAL cache cleared.");
-      } catch (err: unknown) {
-        if (err instanceof Error) {
-          this._logger.error(`FSAL Cache could not be cleared: ${String(err.message)}`, err);
-        }
-      }
+      this._cache.clearCache();
     }
 
     // No reindexing here. Since we're booting, and reindexing takes some time,
@@ -348,9 +340,7 @@ export default class FSAL extends ProviderContract {
     }
 
     // Regardless of the event, it will invalidate that particular cache entry.
-    this._cache
-      .del(absPath)
-      .catch((err) => this._logger.error(`[FSAL Cache] Failed to delete key: ${absPath}`, err));
+    this._cache.del(absPath);
 
     if (
       path.basename(absPath) === WORKSPACE_RULES_FILE &&
@@ -1097,7 +1087,7 @@ export default class FSAL extends ProviderContract {
     // Each watcher holds the process open until it is closed.
     await Promise.all([...this.watchers.values()].map((watcher) => watcher.shutdown()));
     this.watchers.clear();
-    await this._cache.persist();
+    this._cache.shutdown();
   }
 
   /**
@@ -1155,7 +1145,7 @@ export default class FSAL extends ProviderContract {
    */
   public async writeTextFile(filePath: string, contents: string): Promise<void> {
     // In case this file was cached, remove the cached data again.
-    await this._cache.del(filePath);
+    this._cache.del(filePath);
     await writeTextFile(filePath, contents);
   }
 
@@ -1198,7 +1188,7 @@ export default class FSAL extends ProviderContract {
    * file (`createTextFile`): a path that has one rejects with `EEXIST`.
    */
   public async createFile(filePath: string, content: string): Promise<void> {
-    await this._cache.del(filePath);
+    this._cache.del(filePath);
     await createTextFile(filePath, content);
   }
 
@@ -1511,7 +1501,7 @@ export default class FSAL extends ProviderContract {
     }
 
     if (avoidDiskAccess) {
-      const cacheHit = await this._cache.get(absPath);
+      const cacheHit = this._cache.get(absPath);
       if (
         cacheHit !== undefined &&
         (cacheHit.type !== "file" || cacheHit.parsedWith === this.getMarkdownFileParser().identity)

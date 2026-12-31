@@ -1,0 +1,82 @@
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        openDerivedState
+ * CVM-Role:        Utility
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     The database of the values that the application computes
+ *                  from files and can compute again: the lint results and
+ *                  the file descriptors. Each table has one module that
+ *                  reads and writes its rows.
+ *
+ *                  Nothing here is the only copy of a value. A file that
+ *                  SQLite cannot read, or that another version of the
+ *                  application left with a later schema, is therefore
+ *                  removed and made again.
+ *
+ *                  One process writes the file: the one that computes the
+ *                  values.
+ *
+ * END HEADER
+ */
+
+import { rmSync } from "node:fs";
+import path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import type LogProvider from "@providers/log";
+import { isSqliteError, openDatabase, SchemaVersionError } from "./sqlite-database";
+
+/** The history of the schema; see `openDatabase`. */
+const MIGRATIONS = [
+  `
+  CREATE TABLE lint_result (
+    path TEXT PRIMARY KEY,
+    revision TEXT NOT NULL,
+    inputs TEXT NOT NULL,
+    linted_at TEXT NOT NULL,
+    diagnostics TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE file_descriptor (
+    path TEXT PRIMARY KEY,
+    descriptor TEXT NOT NULL
+  ) STRICT;
+  `,
+];
+
+// https://www.sqlite.org/rescode.html
+const SQLITE_CORRUPT = 11;
+const SQLITE_NOTADB = 26;
+
+export function derivedStateFile(userDataDirectory: string): string {
+  return path.join(userDataDirectory, "derived-state.sqlite");
+}
+
+function cannotBeRead(error: unknown): boolean {
+  return (
+    error instanceof SchemaVersionError ||
+    (isSqliteError(error) && [SQLITE_CORRUPT, SQLITE_NOTADB].includes(error.errcode & 0xff))
+  );
+}
+
+export function openDerivedState(
+  userDataDirectory: string,
+  log: Pick<LogProvider, "warning">,
+): DatabaseSync {
+  const file = derivedStateFile(userDataDirectory);
+  try {
+    return openDatabase(file, MIGRATIONS);
+  } catch (error) {
+    if (!cannotBeRead(error)) {
+      throw error;
+    }
+    log.warning(`[Derived state] Making ${file} again: it cannot be read`, error);
+    for (const suffix of ["-wal", "-shm", ""]) {
+      rmSync(`${file}${suffix}`, { force: true });
+    }
+    return openDatabase(file, MIGRATIONS);
+  }
+}

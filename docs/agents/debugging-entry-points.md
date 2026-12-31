@@ -89,8 +89,10 @@
   documents whose resolutions changed. One `LintPass` reads each shared input
   (a content hash, a directory descriptor, the workspace definitions) once for all
   documents of a reconcile, a lookup or a fix plan, and a queued document
-  carries the pass that queued it. The cache persists to
-  `userData/document-lint-cache.json`. FSAL events and a Flowmark update queue
+  carries the pass that queued it. Each result is one row of the
+  `lint_result` table of `userData/derived-state.sqlite`
+  (`document-lint/lint-result-store.ts`), read when it is asked for and
+  written when it is made. FSAL events and a Flowmark update queue
   every workspace document without a current result for a background worker
   pool. `/v1/lint` with `scope=workspace` or `all` reads only the cache: each
   result carries `current` and `lintedAt`, and a document never linted is

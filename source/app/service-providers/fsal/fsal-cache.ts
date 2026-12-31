@@ -1,174 +1,139 @@
-import hash from "@common/util/hash";
-import { hasErrnoCode } from "@common/util/is-errno-exception";
+/**
+ * @ignore
+ * BEGIN HEADER
+ *
+ * Contains:        FSALCache
+ * CVM-Role:        Model
+ * Maintainer:      D. Zack Garza
+ * License:         GNU GPL v3
+ *
+ * Description:     The descriptor of each file that the FSAL parsed: one row
+ *                  of the derived-state database for each file, read when the
+ *                  file is asked for the first time and written when the file
+ *                  is parsed.
+ *
+ *                  The rows only spare a parse at the next start. When the
+ *                  database fails, the cause is in the logfile and the
+ *                  descriptors of this run stay in memory.
+ *
+ * END HEADER
+ */
+
+import type { DatabaseSync } from "node:sqlite";
 import type LogProvider from "@providers/log";
-import { promises as fs } from "fs";
+import { rmSync } from "fs";
 import path from "path";
+import { openDerivedState } from "source/app/util/derived-state-database";
+import { inTransaction } from "source/app/util/sqlite-database";
 import type {
   CodeFileDescriptor,
   MDFileDescriptor,
   OtherFileDescriptor,
 } from "source/types/common/fsal";
 
+type CachedDescriptor = MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor;
+
 export default class FSALCache {
-  private readonly _datadir: string;
-  private readonly _data: Map<string, Map<string, MDFileDescriptor | CodeFileDescriptor>>;
-  private readonly _accessed: Set<string>;
+  /** Undefined before the first use; null after the shutdown or a failed open. */
+  private database: DatabaseSync | null | undefined;
+  /** The descriptors that were asked for or made since the start. */
+  private readonly descriptors = new Map<string, CachedDescriptor>();
 
-  private readonly _logger: LogProvider;
+  constructor(
+    private readonly logger: LogProvider,
+    private readonly userDataDirectory: string,
+  ) {}
 
-  constructor(logger: LogProvider, datadir: string) {
-    this._datadir = datadir;
-    this._logger = logger;
-
-    this._data = new Map();
-    this._accessed = new Set();
-  }
-
-  async get(
-    key: string,
-  ): Promise<undefined | MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor> {
-    const shard = await this._loadShard(key);
-
-    if (shard.has(key)) {
-      this._accessed.add(key);
+  get(key: string): CachedDescriptor | undefined {
+    const known = this.descriptors.get(key);
+    if (known !== undefined) {
+      return known;
     }
-
-    return shard.get(key);
-  }
-
-  async set(
-    key: string,
-    value: MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor,
-  ): Promise<boolean> {
-    try {
-      JSON.stringify(value);
-    } catch (err) {
-      this._logger.error(`[FSAL Cache] Could not cache value for key ${key}: Not JSONable!`);
-      return false;
+    const stored = this.attempt(
+      (database) =>
+        database.prepare("SELECT descriptor FROM file_descriptor WHERE path = ?").get(key) as
+          | { descriptor: string }
+          | undefined,
+    );
+    if (stored === undefined) {
+      return undefined;
     }
-
-    const shard = await this._loadShard(key);
-    this._accessed.add(key);
-    shard.set(key, value);
-    return true;
+    const descriptor = JSON.parse(stored.descriptor) as CachedDescriptor;
+    this.descriptors.set(key, descriptor);
+    return descriptor;
   }
 
-  async del(key: string): Promise<boolean> {
-    if (await this.has(key)) {
-      const shard = await this._loadShard(key);
-      shard.delete(key);
-      this._accessed.delete(key);
-      return true;
-    }
-    return false;
+  set(key: string, value: CachedDescriptor): void {
+    this.descriptors.set(key, value);
+    this.attempt((database) =>
+      database
+        .prepare(
+          `INSERT INTO file_descriptor (path, descriptor) VALUES (?, ?)
+           ON CONFLICT (path) DO UPDATE SET descriptor = excluded.descriptor`,
+        )
+        .run(key, JSON.stringify(value)),
+    );
   }
 
-  async has(key: string): Promise<boolean> {
-    const shard = await this._loadShard(key);
-    return shard.has(key);
+  del(key: string): void {
+    this.descriptors.delete(key);
+    this.attempt((database) =>
+      database.prepare("DELETE FROM file_descriptor WHERE path = ?").run(key),
+    );
   }
 
-  async persist(): Promise<void> {
-    let deleted = 0;
-    for (const [shardKey, shard] of this._data.entries()) {
-      for (const [key] of shard.entries()) {
-        if (!this._accessed.has(key)) {
-          shard.delete(key);
-          deleted++;
+  has(key: string): boolean {
+    return this.get(key) !== undefined;
+  }
+
+  clearCache(): void {
+    this.descriptors.clear();
+    this.attempt((database) => database.exec("DELETE FROM file_descriptor"));
+  }
+
+  /** Remove the rows that this run did not use, and close the database. */
+  shutdown(): void {
+    this.attempt((database) => {
+      const rows = database.prepare("SELECT path FROM file_descriptor").all() as unknown as Array<{
+        path: string;
+      }>;
+      const unused = rows.filter((row) => !this.descriptors.has(row.path));
+      const remove = database.prepare("DELETE FROM file_descriptor WHERE path = ?");
+      inTransaction(database, () => {
+        for (const row of unused) {
+          remove.run(row.path);
         }
-      }
-
-      try {
-        await fs.lstat(this._datadir);
-      } catch (err) {
-        this._logger.warning(`[FSAL Cache] Cache data dir does not yet exist: ${this._datadir}.`);
-        await fs.mkdir(this._datadir, { recursive: true });
-      }
-
-      try {
-        await fs.writeFile(
-          path.join(this._datadir, shardKey),
-          JSON.stringify(Array.from(shard.entries())),
-        );
-      } catch (err) {
-        this._logger.error(`[FSAL Cache] Could not persist shard ${shardKey}!`, err);
-      }
-    }
-
-    this._logger.info(`[FSAL Cache] Cleaned up cache: Removed ${deleted} remnants.`);
+      });
+      this.logger.info(`[FSAL Cache] Removed ${unused.length} unused descriptors.`);
+    });
+    this.database?.close();
+    this.database = null;
   }
 
-  public async clearCache(): Promise<void> {
-    this._data.clear();
-    this._accessed.clear();
-
-    let directoryContents: string[];
+  private attempt<T>(run: (database: DatabaseSync) => T): T | undefined {
+    if (this.database === undefined) {
+      this.database = this.open();
+    }
+    if (this.database === null) {
+      return undefined;
+    }
     try {
-      directoryContents = await fs.readdir(this._datadir);
+      return run(this.database);
     } catch (error) {
-      if (hasErrnoCode(error, "ENOENT")) {
-        return;
-      }
-      throw error;
-    }
-    for (const file of directoryContents) {
-      const realPath = path.join(this._datadir, file);
-      await fs.unlink(realPath);
+      this.logger.error("[FSAL Cache] The descriptor rows could not be used", error);
+      return undefined;
     }
   }
 
-  async _loadShard(
-    key: string,
-  ): Promise<Map<string, MDFileDescriptor | CodeFileDescriptor | OtherFileDescriptor>> {
-    const shard = this._determineShard(key);
-
-    const maybeShard = this._data.get(shard);
-    if (maybeShard !== undefined) {
-      return maybeShard;
-    }
-
+  private open(): DatabaseSync | null {
     try {
-      await fs.lstat(path.join(this._datadir, shard));
-      const content = await fs.readFile(path.join(this._datadir, shard), { encoding: "utf8" });
-      const parsedData = JSON.parse(content);
-
-      const thisErrorWillBeIgnored = new Error("Cannot load cache shard: Parse error");
-      if (!Array.isArray(parsedData)) {
-        throw thisErrorWillBeIgnored;
-      }
-      for (const element of parsedData) {
-        if (!Array.isArray(element)) {
-          throw thisErrorWillBeIgnored;
-        }
-
-        if (typeof element[0] !== "string") {
-          throw thisErrorWillBeIgnored;
-        }
-
-        if (typeof element[1] !== "object") {
-          throw thisErrorWillBeIgnored;
-        }
-
-        if (element[1].type === undefined) {
-          throw thisErrorWillBeIgnored;
-        }
-      }
-
-      this._logger.verbose(`[FSALCache] Loading shard from disk: ${shard}`);
-      const shardContents = new Map<string, MDFileDescriptor | CodeFileDescriptor>(
-        parsedData as Array<[string, MDFileDescriptor | CodeFileDescriptor]>,
-      );
-      this._data.set(shard, shardContents);
-      return shardContents;
-    } catch (err) {
-      this._logger.info(`[FSALCache] Creating new shard: ${shard}`);
-      const shardContents = new Map<string, MDFileDescriptor | CodeFileDescriptor>();
-      this._data.set(shard, shardContents);
-      return shardContents;
+      const database = openDerivedState(this.userDataDirectory, this.logger);
+      // Earlier versions kept the descriptors in files of this directory.
+      rmSync(path.join(this.userDataDirectory, "fsal"), { recursive: true, force: true });
+      return database;
+    } catch (error) {
+      this.logger.error("[FSAL Cache] The derived-state database could not be opened", error);
+      return null;
     }
-  }
-
-  _determineShard(key: string): string {
-    return hash(key).toString().substring(0, 2);
   }
 }

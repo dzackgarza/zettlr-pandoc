@@ -4,18 +4,23 @@ import "./headless-electron-harness.cjs";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import { ReferenceIndex } from "@dzack/pandoc-editor/references/reference-index";
 import { strict as assert } from "assert";
-import { mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from "fs/promises";
+import { existsSync } from "fs";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 import DocumentLintProvider from "source/app/service-providers/document-lint";
 import LogProvider from "source/app/service-providers/log";
+import { derivedStateFile } from "source/app/util/derived-state-database";
+import { isSqliteError } from "source/app/util/sqlite-database";
+import { allowWrites, refuseWrites } from "./database-lock";
 
-/** The code of the system error that an error of the provider names as its cause. */
-function systemErrorCode(failure: unknown): unknown {
+const SQLITE_BUSY = 5;
+
+/** The SQLite result code that an error of the provider names as its cause. */
+function databaseErrorCode(failure: unknown): number {
   assert.ok(failure instanceof Error, "the provider rejects with an error");
-  const cause = failure.cause;
-  assert.ok(cause instanceof Error && "code" in cause, "the error names a system error");
-  return cause.code;
+  assert.ok(isSqliteError(failure.cause), "the error names the error of the database");
+  return failure.cause.errcode;
 }
 
 describe("document lint cache", function () {
@@ -122,11 +127,41 @@ describe("document lint cache", function () {
     assert.equal((await second.lint(documentPath, text)).lintedAt, linted.lintedAt);
   });
 
+  it("takes the results of the JSON file of an earlier version and removes the file", async function () {
+    const first = createProvider();
+    await first.boot();
+    const linted = await first.lint(documentPath, text);
+    await first.shutdown();
+    // The profile of the earlier version: its JSON file and no database.
+    await rm(userDataDirectory, { recursive: true });
+    await mkdir(userDataDirectory);
+    const legacyFile = path.join(userDataDirectory, "document-lint-cache.json");
+    await writeFile(legacyFile, JSON.stringify({ entries: { [documentPath]: linted } }));
+
+    const second = createProvider();
+    await second.boot();
+    const [lookup] = await second.lookup([{ path: documentPath, text }]);
+    assert.equal(lookup.current, true);
+    assert.deepEqual(lookup.record, linted);
+    assert.equal(existsSync(legacyFile), false);
+  });
+
+  it("makes a database that cannot be read again", async function () {
+    await writeFile(derivedStateFile(userDataDirectory), "no database ".repeat(100));
+    const first = createProvider();
+    await first.boot();
+    const linted = await first.lint(documentPath, text);
+    const second = await restarted(first);
+    const [lookup] = await second.lookup([{ path: documentPath, text }]);
+    assert.deepEqual(lookup.record, linted);
+  });
+
   it("reports a background cache write failure to cache readers and shutdown", async function () {
     const provider = createProvider();
     await provider.boot();
-    await rename(userDataDirectory, `${userDataDirectory}-moved`);
-    await writeFile(userDataDirectory, "The cache directory is unavailable");
+    // The database exists from the first read of it.
+    await provider.lookup([{ path: documentPath, text }]);
+    refuseWrites(derivedStateFile(userDataDirectory));
     await provider.lint(documentPath, text);
 
     const deadline = Date.now() + 10_000;
@@ -139,12 +174,13 @@ describe("document lint cache", function () {
         (error: unknown) => error,
       );
     }
-    assert.equal(systemErrorCode(failure), "ENOTDIR");
+    assert.equal(databaseErrorCode(failure), SQLITE_BUSY);
 
     await assert.rejects(provider.shutdown(), (error: unknown) => {
-      assert.equal(systemErrorCode(error), "ENOTDIR");
+      assert.equal(databaseErrorCode(error), SQLITE_BUSY);
       return true;
     });
+    allowWrites(derivedStateFile(userDataDirectory));
     providers.splice(providers.indexOf(provider), 1);
   });
 
