@@ -373,10 +373,13 @@ The commands find the table at the head of each selection range (M/table-editor/
 
 Each acts on each selection range, in this order of cases (M/commands/markdown.ts:198-248):
 
-1. The marks are directly outside the selection: they are removed.
-2. The marks are at both ends inside the selection: they are removed.
-3. Empty cursor directly before the end mark: the cursor jumps over it. No text changes.
-4. Else: the marks surround the selection, and the selection stays on the content.
+The commands read the syntax tree and act as LibreOffice Writer does ([#305](https://github.com/dzackgarza/zettlr-pandoc/issues/305)):
+
+1. Caret inside a word: the word gets the marks, or loses them, and the caret stays at its letter. A formula, a citation, a link, a footnote or another such object counts as one word.
+2. Caret at an end of a formatted text: the caret goes to the other side of the mark. No text changes.
+3. Caret elsewhere: an empty pair of marks with the caret between them. The same command again takes the pair away.
+4. A selection that has the formatting in all of its text loses it. In the middle of a formatted text, only the selected part does.
+5. Any other selection gets the formatting. The marks stand within one block, beside a letter, and do not cross other marks. The selection stays on the content.
 
 | Command | Marks | Default key | file:line |
 | --- | --- | --- | --- |

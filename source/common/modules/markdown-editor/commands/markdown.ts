@@ -24,6 +24,7 @@ import {
 import { documentOf } from "../plugins/editor-document";
 import { configField, configUpdateEffect } from "../util/configuration";
 import { nodeInSelection } from "../util/node-in-selection";
+import { toggleInlineMarkup } from "./inline-markup";
 
 /**
  * Helper function that checks whether the provided target EditorView uses a
@@ -190,66 +191,6 @@ function applyBlockMarkup(target: EditorView, formatting: string): void {
 }
 
 /**
- * Helper function that surrounds the selection ranges in the target view with
- * the provided inline markup
- *
- * @param   {EditorView}  target  The target view
- * @param   {string}      start   The start markup
- * @param   {string}      end     The end markup
- */
-function applyInlineMarkup(target: EditorView, start: string, end: string): void {
-  const transaction = target.state.changeByRange((range) => {
-    const contents = target.state.sliceDoc(range.from, range.to);
-    const before = target.state.sliceDoc(range.from - start.length, range.from);
-    const after = target.state.sliceDoc(range.to, range.to + end.length);
-
-    if (before === start && after === end) {
-      // The user is inside inline markup which is outside the selection
-      return {
-        changes: {
-          from: range.from - start.length,
-          to: range.to + end.length,
-          insert: contents,
-        },
-        range: EditorSelection.range(
-          range.from - start.length,
-          range.from - start.length + contents.length,
-        ),
-      };
-    } else if (contents.startsWith(start) && contents.endsWith(end)) {
-      // The user is inside inline markup which is inside the selection
-      return {
-        changes: {
-          from: range.from,
-          to: range.to,
-          insert: contents.substring(start.length, contents.length - end.length),
-        },
-        range: EditorSelection.range(
-          range.from,
-          range.from + contents.length - start.length - end.length,
-        ),
-      };
-    } else if (after === end && range.empty) {
-      // The cursor is just at the end of the inline formatting, so make it
-      // "jump over" the characters
-      return { range: EditorSelection.cursor(range.to + end.length) };
-    } else {
-      // There is not the given type of markup in this selection yet, so surround
-      // the selection with it
-      return {
-        changes: { from: range.from, to: range.to, insert: start + contents + end },
-        range: EditorSelection.range(
-          range.from + start.length,
-          range.from + start.length + contents.length,
-        ),
-      };
-    }
-  });
-
-  target.dispatch(transaction);
-}
-
-/**
  * Helper function that turns the selection ranges into the provided type of
  * list type.
  *
@@ -327,7 +268,7 @@ export function applyBold(target: EditorView): boolean {
   }
 
   const markup = target.state.field(configField).boldFormatting;
-  applyInlineMarkup(target, markup, markup);
+  toggleInlineMarkup({ node: "StrongEmphasis", start: markup, end: markup })(target);
   return true;
 }
 
@@ -344,7 +285,7 @@ export function applyItalic(target: EditorView): boolean {
   }
 
   const markup = target.state.field(configField).italicFormatting;
-  applyInlineMarkup(target, markup, markup);
+  toggleInlineMarkup({ node: "Emphasis", start: markup, end: markup })(target);
   return true;
 }
 
@@ -360,7 +301,7 @@ export function applyCode(target: EditorView): boolean {
     return false;
   }
 
-  applyInlineMarkup(target, "`", "`");
+  toggleInlineMarkup({ node: "InlineCode", start: "`", end: "`" })(target);
   return true;
 }
 
@@ -376,7 +317,7 @@ export function applyComment(target: EditorView): boolean {
     return false;
   }
 
-  applyInlineMarkup(target, "<!-- ", " -->");
+  toggleInlineMarkup({ node: "Comment", start: "<!-- ", end: " -->" })(target);
   return true;
 }
 
@@ -397,7 +338,7 @@ export function applyHighlight(target: EditorView): boolean {
   if (markup === "span") {
     applyPandocDivOrSpan(target, "span", { classes: ["mark"] });
   } else {
-    applyInlineMarkup(target, markup, markup);
+    toggleInlineMarkup({ node: "HighlightContent", start: markup, end: markup })(target);
   }
 
   return true;
@@ -415,7 +356,7 @@ export function applyStrikethrough(target: EditorView): boolean {
     return false;
   }
 
-  applyInlineMarkup(target, "~~", "~~");
+  toggleInlineMarkup({ node: "Strikethrough", start: "~~", end: "~~" })(target);
 
   return true;
 }
@@ -624,7 +565,7 @@ export function applyPandocDivOrSpan(
   }
 
   if (type === "span") {
-    applyInlineMarkup(target, "[", `]{${attributeString}}`);
+    toggleInlineMarkup({ node: "PandocSpan", start: "[", end: `]{${attributeString}}` })(target);
     return true;
   }
 

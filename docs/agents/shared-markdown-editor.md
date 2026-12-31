@@ -324,3 +324,11 @@ the document, and a transformation gives edits of the prose only
 same. A new node of the parser that is not prose joins `util/not-prose.ts`, which
 completion and the transformations share. Proof:
 `test/transform-selected-text.spec.ts`.
+
+**A command that formats text reads the syntax tree too.** Marks that are put
+around the bare selection are often no formatting: Pandoc reads `**` only beside
+a letter and within one block, and four marks inside a word are text (#305).
+`toggleInlineMarkup` (`commands/inline-markup.ts`) finds the words, the objects
+and the marks that are there, and acts as a word processor does (LibreOffice
+Writer is the reference). A new kind of formatting is one more `InlineMarkup`,
+with no code of its own. Proof: `test/toggle-inline-markup.spec.ts`.

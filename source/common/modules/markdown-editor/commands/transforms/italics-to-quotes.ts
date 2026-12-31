@@ -12,7 +12,7 @@
  * END HEADER
  */
 
-import { documentTree } from "./prose-text";
+import { syntaxTreeTo } from "./prose-text";
 import { type Edit, transformSelectedText } from "./transform-selected-text";
 
 /**
@@ -23,7 +23,7 @@ import { type Edit, transformSelectedText } from "./transform-selected-text";
  */
 export const italicsToQuotes = transformSelectedText(({ state, from, to }) => {
   const edits: Edit[] = [];
-  documentTree(state).iterate({
+  syntaxTreeTo(state, to).iterate({
     from,
     to,
     enter({ name, node }) {

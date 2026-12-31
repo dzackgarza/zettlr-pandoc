@@ -80,9 +80,9 @@ const PANDOC_BLOCK_LINE =
 /** The line under the head of a table without bars, which the syntax tree has in a paragraph. */
 const PANDOC_TABLE_LINE = /^[ \t]*-+(?: +-+)+[ \t]*$/m;
 
-/** The syntax tree of the whole document. A command of the author waits for it. */
-export function documentTree(state: EditorState): Tree {
-  const tree = ensureSyntaxTree(state, state.doc.length, Number.POSITIVE_INFINITY);
+/** The syntax tree of the document up to a place. A command of the author waits for it. */
+export function syntaxTreeTo(state: EditorState, upTo = state.doc.length): Tree {
+  const tree = ensureSyntaxTree(state, upTo, Number.POSITIVE_INFINITY);
   if (tree === null) {
     throw new Error("The editor has no parser for its document.");
   }
@@ -90,9 +90,9 @@ export function documentTree(state: EditorState): Tree {
 }
 
 /** The labels, in lower case, that the document gives an address with `[label]: address`. */
-function definedLabels(state: EditorState, tree: Tree): Set<string> {
+function definedLabels(state: EditorState): Set<string> {
   const labels = new Set<string>();
-  tree.iterate({
+  syntaxTreeTo(state).iterate({
     enter({ name, node }) {
       const label = name === "LinkReference" ? node.getChild("LinkLabel") : null;
       if (label !== null) {
@@ -109,7 +109,7 @@ function definedLabels(state: EditorState, tree: Tree): Set<string> {
  * document, so a place in this text is one in the document.
  */
 export function proseText(state: EditorState, from: number, to: number): string {
-  const tree = documentTree(state);
+  const tree = syntaxTreeTo(state, state.doc.lineAt(to).to);
   const text = state.sliceDoc(from, to).split("");
   let labels: Set<string> | undefined;
 
@@ -200,7 +200,7 @@ export function proseText(state: EditorState, from: number, to: number): string 
     }
     if (isShort && node.getChild("URL") === null) {
       const written = state.sliceDoc(node.name === "Image" ? start + 1 : start, close.to);
-      labels ??= definedLabels(state, tree);
+      labels ??= definedLabels(state);
       if (labels.has(written.toLowerCase())) {
         put(OBJECT, start, end);
         return;
