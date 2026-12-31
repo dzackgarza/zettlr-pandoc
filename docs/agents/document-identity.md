@@ -323,9 +323,22 @@
   review loads a document that no tab shows, and a change of its file
   freezes the review and sends the message of a kept change as for a
   document in a tab. Proof: `e2e/accepted-text-of-closed-document.spec.ts`.
+- **A change of the file goes into the open document as an edit.** When
+  another program writes the file of a document without unsaved text,
+  `_takeFileText` replaces the text of the loaded document through the same
+  updates as an edit of an editor, under the lock under which it saw that no
+  text is unsaved. It does not drop the document and load a new one: an
+  editor sends a letter for the text that it has, and a document that begins
+  at version 0 again has no place for that letter. The provider cannot know
+  of a letter that is still on its way; as an edit, the outside change and
+  the letter are both in the document, which then has unsaved text. The undo
+  steps, the caret and the scroll position of each editor stay too. "Load
+  from disk" gives up the text of the author, so each editor makes its state
+  anew after it (`FILE_LOADED_AGAIN`) and holds the keys until then. Proof:
+  `test/documents-remote-change-taken.spec.ts` (#309).
 - **A reload keeps the place of the author.** A load into an editor that
-  shows its document (`MarkdownEditor.loadDocument`: a change on disk, "Load
-  from disk", a setting that makes the extensions again) maps the caret, the
+  shows its document (`MarkdownEditor.loadDocument`: "Load from disk", a
+  setting that makes the extensions again) maps the caret, the
   scroll position and the folds through the changes from the shown text to
   the new text, and leaves the focus where it is. `boundedChangesBetween`
   (`common/util/text-changes.ts`) gives the changes: a line diff, then a

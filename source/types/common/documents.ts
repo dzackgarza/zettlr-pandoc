@@ -78,7 +78,10 @@ export enum DP_EVENTS {
   // Opening/closing of files
   OPEN_FILE = "file-opened",
   CLOSE_FILE = "file-closed",
+  /** Another program changed the file of a document, and the document took the change. */
   FILE_REMOTELY_CHANGED = "file-remotely-changed",
+  /** The author gave up the text of a document for that of its file. */
+  FILE_LOADED_AGAIN = "file-loaded-again",
   FILE_REMOTE_CHANGE_ERROR = "file-remote-change-error",
   FILES_SORTED = "files-sorted",
   FILE_PINNED = "file-pinned",

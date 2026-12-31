@@ -27,6 +27,7 @@ import serializeChangeSet, {
   deserializeUpdate,
   serializeUpdate,
 } from "@common/util/serialize-change-set";
+import { boundedChangesBetween } from "@common/util/text-changes";
 import type {
   AgentErrorCode,
   AgentEvent,
@@ -3120,7 +3121,7 @@ current contents from the editor somewhere else, and restart the application.`,
     // that the save recorded.
     const kept = await this._reviewApplication.withDocumentLock(
       this.ensureDocumentId(filePath),
-      async (): Promise<RemoteChangeKeptBroadcast | "reload" | "announced" | undefined> => {
+      async (): Promise<RemoteChangeKeptBroadcast | "announced" | undefined> => {
         const doc = this.documents.find((doc) => doc.filePath === filePath);
         if (doc === undefined) {
           return undefined; // It closed while the event waited.
@@ -3144,7 +3145,10 @@ current contents from the editor somewhere else, and restart the application.`,
 
         const isModified = hasUnsavedText(doc);
         if (!isModified && this._app.config.get().alwaysReloadFiles) {
-          return "reload";
+          if (await this._takeFileText(doc)) {
+            this.broadcastEvent(DP_EVENTS.FILE_REMOTELY_CHANGED, { filePath });
+          }
+          return undefined;
         }
 
         // The buffer has unsaved changes, or the user does not reload changes
@@ -3175,9 +3179,7 @@ current contents from the editor somewhere else, and restart the application.`,
     if (documentId !== undefined) {
       await this._reviewApplication.invalidateOnDiskDrift(documentId);
     }
-    if (kept === "reload") {
-      await this.notifyRemoteChange(filePath);
-    } else if (kept !== "announced") {
+    if (kept !== "announced") {
       this._tellAbout(filePath, undefined, REMOTE_CHANGE_KEPT_CHANNEL, kept);
     }
   }
@@ -3540,48 +3542,75 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /**
-   * Broadcasts a remote changed event across the app to notify everyone that a
-   * file has been remotely changed.
+   * Loads a document from its file: the answer "Load from disk", and each
+   * other command that gives up the text of the editors. The editors load the
+   * document again and forget what the author did in the text that went.
    *
-   * @param {string} filePath The file in question
+   * @param  {string}  filePath  The document
    */
   public async notifyRemoteChange(filePath: string): Promise<void> {
-    // Here we basically only need to close the document and wait for the
-    // renderers to reload themselves with getDocument, which will automatically
-    // open the new document.
-    // Detach before the splice: the sidecar export reads the working text
-    // through the live document. After external drift the review arrives
-    // here invalidated, and it is stored frozen until it is reapplied or
-    // discarded.
-    // The reload is what would discard the in-memory review, so it does not
-    // happen when the detach fails: the buffer and the review stay, and the
-    // renderer is told why the file it saw change was not reloaded.
     const documentId = this.getDocumentId(filePath);
-    if (
-      documentId !== undefined &&
-      !(await this._detachForClose(
-        documentId,
-        filePath,
-        async () => {
-          await this.notifyRemoteChange(filePath);
-        },
-        "reload",
-      ))
-    ) {
-      return;
+    if (documentId === undefined) {
+      return; // No loaded document is without an id
     }
-    // The reloading renderers re-trigger getDocument, which reports the
-    // fresh buffer; until then the saved snapshot of the index is the truth.
-    const document = this.documents.find((file) => file.filePath === filePath);
-    if (document !== undefined) {
-      this._unload(document);
+    const loaded = await this._reviewApplication.withDocumentLock(documentId, async () => {
+      const doc = this.documents.find((doc) => doc.filePath === filePath);
+      return doc !== undefined && (await this._takeFileText(doc));
+    });
+    if (loaded) {
+      this.broadcastEvent(DP_EVENTS.FILE_LOADED_AGAIN, { filePath });
     }
+  }
+
+  /**
+   * Gives a loaded document the text that its file has now, as an edit of the
+   * document and not as a new document: an update that an editor sends for the
+   * text before it, a letter that the author typed meanwhile, moves over that
+   * edit as over the edit of any other editor (`pushUpdatesLocked`). Visual
+   * Studio Code changes its open model too
+   * (src/vs/workbench/services/textfile/common/textFileEditorModel.ts).
+   *
+   * The caller holds the lock of the document, and has decided under that same
+   * lock that the text of the document goes.
+   *
+   * @return {Promise<boolean>} False when the review could not be written. The
+   *                            document keeps its text and its review then,
+   *                            and the window says why (`_detachForClose`).
+   */
+  private async _takeFileText(doc: Document): Promise<boolean> {
+    const { documentId, filePath } = doc;
+    const file = await this._app.fsal.readDocument(filePath);
+    // The review and the annotations are stored with the text that goes, and
+    // attached to the text that comes as at a load: the review is frozen until
+    // it is reapplied or discarded.
+    const detached = await this._refuseUnlessDetached(
+      this._reviewApplication.detachCollaboration(documentId),
+      documentId,
+      filePath,
+      async () => {
+        await this.notifyRemoteChange(filePath);
+      },
+      "reload",
+    );
+    if (!detached) {
+      return false;
+    }
+
+    clearTimeout(doc.saveTimeout);
+    doc.saveTimeout = undefined;
+    this._applyWorkingTextToDocument(filePath, file.text);
+    doc.bom = file.bom;
+    doc.linefeed = file.linefeed;
+    doc.modtime = file.modtime;
+    doc.lastSavedContent = file.text;
+    doc.savedText = doc.document;
+    doc.savedCounts = this._countsOf(filePath);
     this._announcedRemoteModtime.delete(filePath);
-    // Indicate to all affected editors that they should reload the file.
-    // TEXT_CHANGED is not sent for it: an editor answers that event with a
-    // pull of updates, which for an unloaded document is a second reload
-    // beside the one of this event.
-    this.broadcastEvent(DP_EVENTS.FILE_REMOTELY_CHANGED, { filePath });
+    this._setDiskState(filePath, undefined);
+    this.broadcastCollaborationState(documentId);
+    await this._reattachCollaborationSidecar(doc);
+    this._broadcastModifiedStates();
+    return true;
   }
 
   public sortOpenFiles(windowId: string, leafId: string, newOrder: string[]): void {
@@ -3965,10 +3994,10 @@ current contents from the editor somewhere else, and restart the application.`,
   /**
    * Compute — but do not apply — the replacement of the live document text.
    *
-   * Only the changed span is spliced. A whole-document replacement maps every
-   * pane's selection through a change covering the full text, which collapses
-   * cursors to the splice boundary; trimming the common prefix and suffix
-   * leaves positions outside the edit untouched.
+   * Only what differs is changed. A replacement of the whole text maps the
+   * selection of each pane, and each update that an editor sends for the text
+   * before it, to one place; the changes of a diff leave the others where they
+   * are.
    *
    * Serialization happens here because serializeChangeSet throws on a shape
    * it does not recognize. A throw between the version bump and the push
@@ -3987,33 +4016,11 @@ current contents from the editor somewhere else, and restart the application.`,
     if (doc === undefined) {
       throw new Error(`Cannot replace text for closed document ${documentId}`);
     }
-    if (doc.document.toString() === nextText) {
+    const currentText = doc.document.toString();
+    if (currentText === nextText) {
       return { documentId, documentPath, change: undefined };
     }
-    const currentText = doc.document.toString();
-    let prefix = 0;
-    const shorter = Math.min(currentText.length, nextText.length);
-    while (prefix < shorter && currentText.charCodeAt(prefix) === nextText.charCodeAt(prefix)) {
-      prefix++;
-    }
-    let suffix = 0;
-    while (
-      suffix < shorter - prefix &&
-      currentText.charCodeAt(currentText.length - 1 - suffix) ===
-        nextText.charCodeAt(nextText.length - 1 - suffix)
-    ) {
-      suffix++;
-    }
-    const changes = ChangeSet.of(
-      [
-        {
-          from: prefix,
-          to: currentText.length - suffix,
-          insert: nextText.slice(prefix, nextText.length - suffix),
-        },
-      ],
-      doc.document.length,
-    );
+    const changes = boundedChangesBetween(currentText, nextText);
     return {
       documentId,
       documentPath,
@@ -4677,7 +4684,26 @@ current contents from the editor somewhere else, and restart the application.`,
     action: RefusedAction = "close",
     startedBy?: string,
   ): Promise<boolean> {
-    return await this._detachCollaboration(documentId).then(
+    return await this._refuseUnlessDetached(
+      this._detachCollaboration(documentId),
+      documentId,
+      filePath,
+      repeatClose,
+      action,
+      startedBy,
+    );
+  }
+
+  /** Waits for a detach, and tells the author when it failed (`_detachForClose`). */
+  private async _refuseUnlessDetached(
+    detach: Promise<void>,
+    documentId: string,
+    filePath: string,
+    repeatClose: () => Promise<void>,
+    action: RefusedAction,
+    startedBy?: string,
+  ): Promise<boolean> {
+    return await detach.then(
       () => {
         this._refusedCloses.delete(documentId);
         return true;

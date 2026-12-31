@@ -96,6 +96,8 @@ interface DocumentManagerParts {
    * Markdown files of the workspaces.
    */
   workspaceService?: Pick<WorkspaceServiceDouble, "invoke" | "on">;
+  /** Whether an open document takes a change of another program at once. */
+  alwaysReloadFiles?: boolean;
 }
 
 /**
@@ -124,7 +126,7 @@ export async function bootDocumentManager(
       images: { openWith: "zettlr" as const },
       pdf: { openWith: "zettlr" as const },
     },
-    alwaysReloadFiles: false,
+    alwaysReloadFiles: parts.alwaysReloadFiles ?? false,
   };
   const config = {
     // The directory that the last file dialog showed is the one keyed value.

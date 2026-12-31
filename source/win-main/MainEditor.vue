@@ -409,8 +409,14 @@ function loadAgain(path: string): void {
   }
 }
 
+/** Loads a document again; the keys that the author presses until then wait for its text. */
 function reloadDocument(document: PaneDocument): void {
-  document.editor.reload().catch((error) => reportDocumentLoadError(document.path, error));
+  const reload = async (): Promise<void> => {
+    await document.editor
+      .reload()
+      .catch((error: unknown) => reportDocumentLoadError(document.path, error));
+  };
+  void (ownsWindowActiveState(document) ? holdKeys(reload) : reload());
 }
 
 /**
@@ -602,23 +608,22 @@ const stopDocumentUpdates = ipcRenderer.on("documents-update", (e, payload) => {
     return;
   }
 
-  if (event === DP_EVENTS.FILE_REMOTELY_CHANGED) {
-    // A document of this pane has been changed remotely. This event indicates
-    // that the document provider has already reloaded the document and we only
-    // need to tell the main editor to reload it as well.
+  if (event === DP_EVENTS.FILE_LOADED_AGAIN) {
+    // The document has the text of its file again, and the author gave up
+    // their own. The editor makes its state anew, so no undo brings a part of
+    // that text back into another one.
     //
-    // Drop the review first. notifyRemoteChange closed the provider-owned review
-    // when it accepted the external edit, so this pane's session is already dead;
-    // leaving it set would let the reload restore accept/reject controls over the
-    // externally reloaded text. Rejecting one of those phantom chunks would
+    // Drop the review first. The provider froze or ended it with the text that
+    // went. Leaving it set would let the reload restore accept/reject controls
+    // over the text of the file. Rejecting one of those phantom chunks would
     // reinstate the stale review reference, and with the provider's review gone
-    // the save gate would not stop that text being written over the external
-    // edit.
+    // the save gate would not stop that text being written over the file.
     document.editor.clearReviewDiffSession();
     reloadDocument(document);
-  } else if (event === DP_EVENTS.FILE_SAVED) {
-    // The file has been saved to disk. This means we should probably update the
-    // descriptor to know of, e.g., library changes.
+  } else if (event === DP_EVENTS.FILE_REMOTELY_CHANGED || event === DP_EVENTS.FILE_SAVED) {
+    // The file has another text: of this application, or of another program.
+    // The editor has it or gets it as a change of its text (TEXT_CHANGED).
+    // The descriptor can name, e.g., another library.
     updateDescriptor(document).catch((err) => reportError(err));
   }
   // Collaboration state (annotations, review) is not handled here: it
