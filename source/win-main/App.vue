@@ -749,6 +749,15 @@ watch([fileManagerVisible, sidebarVisible], ([sidebar, panel], [wasSidebar, wasP
   if (panel !== wasPanel) {
     toggled.set("annotationPanel", panel);
   }
+  // A pane that goes away with the keyboard in it gives it to the document, as
+  // the side bar of VS Code does (`setSideBarHidden` of its layout).
+  const keyboardIn = document.activeElement?.closest<HTMLElement>("[data-pane]")?.dataset.pane;
+  const hidesKeyboard =
+    (toggled.get("navigationSidebar") === false && keyboardIn === "navigation-sidebar") ||
+    (toggled.get("annotationPanel") === false && keyboardIn === "annotation-panel");
+  if (hidesKeyboard && lastLeafId.value !== undefined) {
+    documentTreeStore.focusPane(lastLeafId.value);
+  }
   const group = mainBody.value?.querySelector<HTMLElement>(".main-panes");
   if (group === null || group === undefined) {
     return;
