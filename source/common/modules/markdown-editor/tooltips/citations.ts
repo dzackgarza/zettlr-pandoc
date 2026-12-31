@@ -24,13 +24,12 @@ import { reportError } from "@common/util/error-reporting";
 import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
+import { semanticTerm } from "@dzack/pandoc-editor/references/semantic-term";
 import { referenceFamilyOf } from "@dzack/pandoc-editor/references/types";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { SyntaxNode } from "@lezer/common";
 import { trans } from "source/common/i18n-renderer";
 import { configField } from "../util/configuration";
-
-const ipcRenderer = window.ipc;
 
 /**
  * Fetches a bibliography for the provided citekeys from main
@@ -41,12 +40,9 @@ const ipcRenderer = window.ipc;
  * @return  The bibliography, or undefined when the library holds no key of
  *          the citation or is not loaded
  */
-async function fetchBibliography(
-  citekeys: string[],
-  database: CitationDatabase,
-): Promise<[BibliographyOptions, string[]] | undefined> {
-  return await ipcRenderer.invoke("citeproc-provider", {
-    command: "get-bibliography",
+async function fetchBibliography(citekeys: string[], database: CitationDatabase) {
+  return await window.ipc.invoke("citeproc-provider", {
+    command: "get-citation-preview",
     payload: {
       database,
       citations: [...new Set(citekeys)],
@@ -58,7 +54,7 @@ async function fetchBibliography(
  * If the user currently hovers over a bibliography citation, this function
  * returns the specs to create a tooltip with its bibliography, else null.
  */
-function citationTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip | null {
+export function citationTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip | null {
   let nodeAt: SyntaxNode | null = syntaxTree(view.state).resolve(pos, side);
 
   while (nodeAt !== null && nodeAt.type.name !== NODES.CITATION) {
@@ -70,7 +66,10 @@ function citationTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip |
   }
 
   const citation = nodeToCiteItem(nodeAt, view.state.sliceDoc());
-  if (citation.items.some((item) => referenceFamilyOf(item.id) !== undefined)) {
+  if (
+    semanticTerm(view.state.sliceDoc(nodeAt.from, nodeAt.to)) ||
+    citation.items.some((item) => semanticTerm(item.id) || referenceFamilyOf(item.id) !== undefined)
+  ) {
     return null;
   }
 
@@ -91,14 +90,15 @@ function citationTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip |
         citation.items.map((item) => item.id),
         database,
       )
-        .then((bibliography) => {
-          if (bibliography === undefined) {
+        .then((preview) => {
+          if (preview === undefined) {
             content.textContent = trans(
               "The library holds no entry of this citation, or the library is not loaded.",
             );
             return;
           }
           // Render bibliography into the content dom.
+          const { bibliography, sources } = preview;
           const options = bibliography[0];
 
           setSanitizedHTML(
@@ -107,7 +107,17 @@ function citationTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip |
             "document",
           );
 
-          // Adjust styling depending on options
+          // File names are plain local text, separate from the CSL markup.
+          for (const { work, selected, alternatives } of sources) {
+            const source = document.createElement("small");
+            source.style.display = "block";
+            source.style.overflowWrap = "anywhere";
+            source.textContent = `@${work} · ${selected}`;
+            for (const file of alternatives) {
+              source.append(document.createElement("br"), trans("Also found in %s", file));
+            }
+            dom.appendChild(source);
+          }
           const entries = content.querySelectorAll<HTMLDivElement>(".csl-entry");
           entries.forEach((entry) => {
             entry.style.marginBottom = `${options.entryspacing}em`;

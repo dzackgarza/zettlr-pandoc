@@ -10,6 +10,7 @@ import {
   __resetCitationRenderMemoForTests,
   renderCitations,
 } from "source/common/modules/markdown-editor/renderers/render-citations";
+import { citationTooltip } from "source/common/modules/markdown-editor/tooltips/citations";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 
 async function nextTurn(): Promise<void> {
@@ -24,6 +25,45 @@ describe("async citation widget rendering", function () {
 
   before(function () {
     originalIpc = window.ipc;
+  });
+
+  it("shows the winning bibliography and competing paths as text in the citation hover", async () => {
+    const doc = "See [@Ols04].";
+    const selected = "/live/<draft>.bib";
+    const other = "/book/pinned.bib";
+    Object.defineProperty(window, "ipc", {
+      configurable: true,
+      value: {
+        ...originalIpc,
+        invoke: async (
+          channel: string,
+          message: { command: string; payload: { citations: string[] } },
+        ) => {
+          assert.equal(channel, "citeproc-provider");
+          assert.equal(message.command, "get-citation-preview");
+          assert.deepEqual(message.payload.citations, ["Ols04"]);
+          return {
+            bibliography: [
+              { bibstart: "", bibend: "", entryspacing: 1, linespacing: 1 },
+              ['<div class="csl-entry">Live title</div>'],
+            ],
+            sources: [{ work: "Ols04", selected, alternatives: [other] }],
+          };
+        },
+      },
+    });
+    view = new EditorView({
+      state: EditorState.create({ doc, extensions: [markdownParser(), configField] }),
+      parent: document.body,
+    });
+    const tooltip = citationTooltip(view, doc.indexOf("Ols04"), 1);
+    assert.ok(tooltip);
+    const { dom } = tooltip.create(view);
+    await nextTurn();
+    assert.equal(dom.querySelector(".csl-entry")?.textContent, "Live title");
+    const source = dom.querySelector("small")?.textContent ?? "";
+    assert.ok(source.startsWith(`@Ols04 · ${selected}`) && source.endsWith(other), source);
+    assert.equal(dom.querySelector("draft"), null);
   });
 
   afterEach(function () {

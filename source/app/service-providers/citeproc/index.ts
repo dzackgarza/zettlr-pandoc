@@ -45,6 +45,7 @@ import {
   CITEPROC_MAIN_DB,
   CITEPROC_PROBLEMS_CHANNEL,
 } from "@dzack/pandoc-editor/references/citation-database";
+import { CitationForms } from "./util/citation-forms";
 import { loadDatabaseOnThread } from "./util/load-database-on-thread";
 import {
   type CslCitationFormat,
@@ -62,6 +63,15 @@ export interface DatabaseRecord {
 }
 
 export type CiteprocIPCContract = {
+  "get-citation-preview": {
+    request: { payload: { database: CitationDatabase; citations: string[] } };
+    response:
+      | {
+          bibliography: [BibliographyOptions, string[]];
+          sources: Array<{ work: string; selected: string; alternatives: string[] }>;
+        }
+      | undefined;
+  };
   "get-items": {
     request: { payload: { database: CitationDatabase } };
     response: CSLItem[];
@@ -246,6 +256,9 @@ export default class CiteprocProvider extends ProviderContract {
     private readonly _localeDirectory: string,
     /** The thread program that reads a database (`util/database-loader-worker`). */
     private readonly _loaderThread: string,
+    private forms = new CitationForms(
+      path.join(app.getPath("home"), ".pandoc", "filters", "citation-forms.json"),
+    ),
   ) {
     super();
 
@@ -270,7 +283,20 @@ export default class CiteprocProvider extends ProviderContract {
     // did not load. Each event is a reason to read the file again: the read
     // gives the record of a written file and the problem of a removed one.
     // The record of the text before the change stays until the read ends.
+    this._watcher.add(this.forms.file);
     this._watcher.on("all", (eventName, affectedPath) => {
+      if (affectedPath === this.forms.file) {
+        try {
+          this.forms = new CitationForms(affectedPath);
+          broadcastIpcMessage("citeproc-database-updated", CITEPROC_MAIN_DB);
+        } catch (error) {
+          this._logger.error(
+            `Invalid citation catalog ${affectedPath}: ${causeText(error)}`,
+            error,
+          );
+        }
+        return;
+      }
       this._logger.info(`[Citeproc Provider] ${affectedPath}: ${eventName}. Reading it again ...`);
       this.startLoad(affectedPath, false).catch((err: unknown) => {
         this._logger.error(
@@ -341,6 +367,19 @@ export default class CiteprocProvider extends ProviderContract {
         }
         return this.getCitation(database, citations, composite);
       },
+      "get-citation-preview": async (_event, { payload: { database, citations } }) => {
+        if (!(await this.databasesAvailable(database))) return undefined;
+        const bibliography = this.makeBibliography(database, citations);
+        if (bibliography === undefined) return undefined;
+        const works = new Set<string>();
+        const sources = citations.flatMap((key) => {
+          const { work, selected, alternatives } = this.citationSources(database, key);
+          if (selected === undefined || works.has(work)) return [];
+          works.add(work);
+          return [{ work, selected, alternatives }];
+        });
+        return { bibliography, sources };
+      },
       "get-bibliography": async (_event, { payload: { database, citations } }) => {
         if (!(await this.databasesAvailable(database))) {
           return undefined;
@@ -376,7 +415,8 @@ export default class CiteprocProvider extends ProviderContract {
    * writes a file name without its braces and doubled spaces. `false`: the
    * library names no file for the citation.
    */
-  public getBibTexAttachments(database: CitationDatabase, id: string): string[] | false {
+  public getBibTexAttachments(database: CitationDatabase, authored: string): string[] | false {
+    const id = this.forms.resolve(authored).key;
     for (const dbPath of this.databasePaths(database)) {
       const attachments = this.databases.get(dbPath)?.bibtexAttachments[id];
       if (attachments !== undefined) {
@@ -440,7 +480,7 @@ export default class CiteprocProvider extends ProviderContract {
   /** The cite keys of a request that the databases do not hold, in the order of the request. */
   public missingCitekeys(database: CitationDatabase, citekeys: string[]): string[] {
     this.selectDatabase(database);
-    return citekeys.filter((key) => !(key in this._items));
+    return citekeys.filter((key) => !(this.forms.resolve(key).key in this._items));
   }
 
   /**
@@ -459,7 +499,16 @@ export default class CiteprocProvider extends ProviderContract {
    */
   public getItem(database: CitationDatabase, citeKey: string): CSLItem | undefined {
     this.selectDatabase(database);
-    return this._items[citeKey];
+    return this._items[this.forms.resolve(citeKey).key];
+  }
+
+  /** The first matching input supplies the record. Preserve all competing paths for diagnostics. */
+  public citationSources(database: CitationDatabase, authored: string) {
+    const work = this.forms.resolve(authored).key;
+    const sources = [...new Set(this.databasePaths(database))].filter((file) =>
+      Object.hasOwn(this.databases.get(file)?.cslData ?? {}, work),
+    );
+    return { work, selected: sources[0], alternatives: sources.slice(1) };
   }
 
   /**
@@ -469,7 +518,7 @@ export default class CiteprocProvider extends ProviderContract {
    */
   public mainLibraryHas(citeKey: string): boolean {
     const record = this.databases.get(this.mainLibrary);
-    return record !== undefined && citeKey in record.cslData;
+    return record !== undefined && this.forms.resolve(citeKey).key in record.cslData;
   }
 
   /**
@@ -1020,7 +1069,8 @@ export default class CiteprocProvider extends ProviderContract {
     // Make sure we have the correct database loaded. Missing citekeys are an
     // ordinary unresolved-citation state; a citeproc render failure is not.
     this.selectDatabase(database);
-    const citekeys = citations.map((c) => c.id);
+    const resolved = citations.map((item) => this.forms.resolve(item.id));
+    const citekeys = resolved.map((item) => item.key);
     if (!this.ensureCitekeysExist(citekeys)) {
       this._logger.verbose(
         `[CiteprocProvider] Cannot render citation with citekeys ${citekeys.join(", ")}: At least one key does not exist in database ${database}`,
@@ -1034,13 +1084,14 @@ export default class CiteprocProvider extends ProviderContract {
       composite && citations.length === 1 && supportsNarrativeComposite(style.citationFormat);
     const mode: EngineCitation["properties"]["mode"] = useComposite ? "composite" : undefined;
     const citation: EngineCitation = {
-      citationItems: citations.map((item) => ({ ...item })),
+      citationItems: citations.map((item, i) => ({ ...item, id: resolved[i].key })),
       properties: { noteIndex: 0, mode },
     };
 
     try {
       const rendered = style.engine.previewCitationCluster(citation, [], [], "html");
-      return this.assertPrintableCitation(rendered, citekeys, composite, mode);
+      const text = this.assertPrintableCitation(rendered, citekeys, composite, mode);
+      return text + resolved.map((item) => item.link).join("");
     } catch (error) {
       const contextual = this.renderInvariantError("citation", citekeys, error);
       this._logger.error(contextual.message, error);
@@ -1194,6 +1245,7 @@ export default class CiteprocProvider extends ProviderContract {
    * @return  {string[]}              The list of keys that exist in the database
    */
   private filterNonExistingCitekeys(citekeys: string[]): string[] {
-    return citekeys.filter((key) => key in this._items);
+    const works = new Set(citekeys.map((key) => this.forms.resolve(key).key));
+    return [...works].filter((key) => key in this._items);
   }
 }

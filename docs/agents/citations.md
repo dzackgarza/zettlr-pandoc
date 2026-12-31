@@ -1,12 +1,41 @@
 # 12. Citations and attachment files
 
+- **Authored citation forms.** Pandoc owns the rules in
+  `~/.pandoc/filters/citation-forms.json`. Its Lua filter handles exports.
+  The citeproc provider loads the catalog at startup and watches it for
+  changes. If a new catalog fails validation, the provider reports the
+  error and keeps the last valid version. Look up the work in the selected
+  database, retain the identifier links on the citation, and list the work once in the
+  bibliography. The lint key covers the catalog, so a change of it lints
+  each document again. An
+  installation without a catalog uses ordinary literal citekeys.
+  See `test/citeproc-render-invariants.spec.ts`.
+
+- A citation hover shows the work key, the path of the selected record and
+  any other loaded paths that contain it. The provider returns these paths
+  with the bibliography in one `get-citation-preview` request. The editor
+  treats paths as plain text. See `test/editor-citation-async.spec.ts`.
+
+- **Terms of a definition.** A definition block declares its terms in its
+  `defines` attribute, separated by `;`, each `selector|display` or plain
+  text. `@{term:def:key/selector}` names one; it is an occurrence of
+  `def:key`, so a rename of the key keeps the selector. The editor shows it as
+  a chip with the display text (`termDisplays`), not as a citation
+  (`packages/pandoc-editor/src/references/semantic-term.ts`). See
+  `test/editor-reference-chips.spec.ts`.
+
 - **One owner gives the bibliography of a document.** `documentBibliography`
   (`source/app/util/document-bibliographies.ts`) reads the front matter of
   the text of the document (the buffer of an open document) and the Project
-  of its folder. The files of the front matter are the bibliography; else
-  the bibliographies of its Quarto book and the main library; else the main
-  library. A relative entry resolves from the folder of the document. A
-  window asks the command `get-document-bibliography` through
+  of its folder. A front matter bibliography takes precedence. Resolve
+  its relative paths from the document's directory. Otherwise,
+  Zettlr uses the Quarto book's bibliographies. If the book names a
+  `live-library-snapshot`, Zettlr substitutes the main library at that
+  entry's position. Otherwise it appends the main library. A document
+  without either bibliography uses the main library. See
+  `test/quarto-project-adapter.spec.ts`.
+
+  A window asks the command `get-document-bibliography` through
   `documentCitationDatabase` (`common/util/document-citation-database.ts`);
   the command waits until the libraries are loaded. The editor, the print
   window, the outline, the hover previews, the Annotations view, the
