@@ -21,10 +21,9 @@
  *                     reader of the results is refused: the Problems view
  *                     shows the cause, and the editor marks its document
  *                     with the same cause.
- *                  3. The installed Flowmark cannot be identified, so the
- *                     background queue lints no document. The Problems view
- *                     shows the cause, and a caller of the Agent API gets
- *                     the same cause.
+ *                  3. No Flowmark is installed, so the background queue
+ *                     lints no document. The Problems view shows the cause,
+ *                     and a caller of the Agent API gets the same cause.
  *
  * END HEADER
  */
@@ -464,7 +463,7 @@ describe("a lint that did not run", function () {
     });
   });
 
-  describe("a Flowmark install that cannot be identified", function () {
+  describe("a Flowmark that is not installed", function () {
     let appProcess: ChildProcess | undefined;
     let browser: Browser | undefined;
     let page: Page;
@@ -529,7 +528,7 @@ describe("a lint that did not run", function () {
     it("shows why the background queue lints no document", async function () {
       await page.locator('[data-activity="problems"]').click();
       await appLogged(getOutput, "Results are not cached: the installed Flowmark is unknown");
-      const cause = "Cannot identify the installed Flowmark";
+      const cause = "Flowmark is not installed at ";
       const shown = await problemsViewText(page, cause);
       screenshots.set("queue-stopped-first-answer.png", await page.screenshot());
       assert.ok(shown.includes(cause), `the view gives the cause: ${shown}`);
@@ -539,7 +538,7 @@ describe("a lint that did not run", function () {
       await stopped.waitFor({ state: "visible", timeout: 90_000 });
       assert.match(
         await stopped.locator("p").innerText(),
-        /Cannot identify the installed Flowmark/,
+        /Flowmark is not installed at /,
         "the view gives the cause",
       );
       assert.equal(await stopped.locator(RETRY).count(), 1, "the view offers the retry");

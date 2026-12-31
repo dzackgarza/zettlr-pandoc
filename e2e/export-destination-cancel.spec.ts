@@ -60,7 +60,11 @@ async function errorLines(fixtureRoot: string): Promise<string[]> {
  */
 async function flowmarkUpdateEnded(fixtureRoot: string, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!/\[Flowmark\] (Up to date|Could not update)/.test(await readAppLog(fixtureRoot))) {
+  while (
+    !/\[Flowmark\] (Up to date|Keeping the editable installation|Startup check failed)/.test(
+      await readAppLog(fixtureRoot),
+    )
+  ) {
     assert.ok(Date.now() < deadline, "the start-up update of Flowmark ended");
     await delay(250);
   }
