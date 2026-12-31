@@ -443,7 +443,6 @@ function applyPendingNavigation(): void {
     document === null ||
     !isActive(document) ||
     document.loading !== null ||
-    documentTreeStore.pendingTreeUpdates !== 0 ||
     navigation.filePath !== document.path
   ) {
     return;
@@ -685,14 +684,6 @@ watch(
   () => documentTreeStore.pendingRangeNavigation,
   () => {
     void nextTick().then(applyPendingNavigation);
-  },
-);
-watch(
-  () => documentTreeStore.pendingTreeUpdates,
-  (count) => {
-    if (count === 0) {
-      void nextTick().then(applyPendingNavigation);
-    }
   },
 );
 

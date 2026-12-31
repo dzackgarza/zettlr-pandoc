@@ -59,6 +59,16 @@
   with the document shows nothing. A new message about one document goes
   through `_tellAbout`; `broadcastIpcMessage` of the provider is for state
   that each window keeps (`documents-update`).
+- **A `documents-update` message has what changed.** An event about the tabs
+  of a leaf has its tabs (`_broadcastTabs`), an event about a new or a closed
+  leaf has the panes of the window (`_broadcastPanes`), and
+  `MODIFIED_CHANGED` has the path of a document and whether it has unsaved
+  text. `document-tree-store.ts` applies the message and asks for nothing; it
+  asks for the whole state one time, when the window starts. `TEXT_CHANGED`
+  goes out for each new version of a text, and `MODIFIED_CHANGED` only for the
+  first unsaved change and for its end (`_broadcastModifiedStates`). A new
+  change of `currentVersion`, `lastSavedVersion` or the loaded documents calls
+  `_broadcastModifiedStates`.
 - **The message of a refused quit says what its action does.** The quit
   stops at one document, and "Quit anyway" changes that document: its
   review stays as the stored state last held it, or the document closes without
@@ -204,6 +214,12 @@
   `closeFileEverywhere` closes the tabs and the buffer under the lock of the
   document that it closes, and only while the path still names that
   document. Proof: `test/documents-removed-file.spec.ts`.
+- **A move of the application is not a removal.** The watcher can report
+  `unlink` for the old path between the rename on disk and `hasMovedFile`.
+  A command that renames or moves runs both inside
+  `DocumentManager.duringMove`, and a removal reported in that time closes
+  nothing. When the move ends, a reported path that still has no file is a
+  removed file. Proof: `test/documents-removed-file.spec.ts`.
 - **A removed file closes only a document whose text is on disk.** The
   watcher reports the removal of the file of a tab (`unlink`). A document
   without unsaved text closes with its tabs. A document with unsaved text

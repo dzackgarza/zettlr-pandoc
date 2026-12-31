@@ -89,28 +89,30 @@ export default class RequestMove extends ZettlrCommand {
     // Now we can move the source to the target. The links resolve against the
     // workspace as it is before the move.
     const proposeLinkUpdate = await linkUpdateOf(this._app, { from: from.path, to: newPath });
-    await this._app.fsal.rename(from.path, newPath).catch((failure: NodeJS.ErrnoException) => {
-      throw new Error(
-        trans("Could not move %s to %s: %s.", from.name, to.name, systemErrorCause(failure)),
-        { cause: failure },
-      );
-    });
+    await this._app.documents.duringMove(from.path, async () => {
+      await this._app.fsal.rename(from.path, newPath).catch((failure: NodeJS.ErrnoException) => {
+        throw new Error(
+          trans("Could not move %s to %s: %s.", from.name, to.name, systemErrorCause(failure)),
+          { cause: failure },
+        );
+      });
 
-    // The source is at its new place. Each step that follows runs, also when
-    // the step before it failed: the links follow a document whose
-    // collaboration state could not.
-    await runEachStep([
-      // Notify the documents provider so it can exchange any files if necessary
-      async () => {
-        if (await this._app.fsal.isFile(newPath)) {
-          await this._app.documents.hasMovedFile(from.path, newPath);
-        } else {
-          await this._app.documents.hasMovedDir(from.path, newPath);
-        }
-      },
-      // Offer the edit that keeps each link naming the file it named before the move
-      proposeLinkUpdate,
-    ]);
+      // The source is at its new place. Each step that follows runs, also when
+      // the step before it failed: the links follow a document whose
+      // collaboration state could not.
+      await runEachStep([
+        // Notify the documents provider so it can exchange any files if necessary
+        async () => {
+          if (await this._app.fsal.isFile(newPath)) {
+            await this._app.documents.hasMovedFile(from.path, newPath);
+          } else {
+            await this._app.documents.hasMovedDir(from.path, newPath);
+          }
+        },
+        // Offer the edit that keeps each link naming the file it named before the move
+        proposeLinkUpdate,
+      ]);
+    });
 
     return true;
   }

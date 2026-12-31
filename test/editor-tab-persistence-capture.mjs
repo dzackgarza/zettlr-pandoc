@@ -136,7 +136,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
       if (channel === 'documents-provider' && command === 'open-file') {
         const file = window.__TAB_TREE.openFiles.find(entry => entry.path === payload.path);
         window.__TAB_TREE.activeFile = file;
-        window.__tabProbeEmit('documents-update', { event: 'active-file-changed', context: { windowId: payload.windowId, leafId: payload.leafId, filePath: payload.path } });
+        window.__tabProbeEmit('documents-update', { event: 'active-file-changed', context: { windowId: payload.windowId, leafId: payload.leafId, filePath: payload.path, tabs: clone(window.__TAB_TREE) } });
         return true;
       }
       if (channel === 'documents-provider' && command === 'focus-leaf') return undefined;

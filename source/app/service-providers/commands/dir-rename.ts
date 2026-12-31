@@ -74,30 +74,32 @@ export default class DirRename extends ZettlrCommand {
 
     // The workspace follows the directory: to its new path, or back to its
     // old path when the rename failed. A later failure leaves it open.
-    const renamed = this._app.fsal
-      .rename(sourcePath, newPath)
-      .catch((failure: NodeJS.ErrnoException) => {
-        throw new Error(
-          trans("Could not rename %s: %s.", path.basename(sourcePath), systemErrorCause(failure)),
-          { cause: failure },
+    await this._app.documents.duringMove(sourcePath, async () => {
+      const renamed = this._app.fsal
+        .rename(sourcePath, newPath)
+        .catch((failure: NodeJS.ErrnoException) => {
+          throw new Error(
+            trans("Could not rename %s: %s.", path.basename(sourcePath), systemErrorCause(failure)),
+            { cause: failure },
+          );
+        });
+      if (isRoot) {
+        await renamed.then(
+          () => this._app.config.addPath(newPath),
+          () => this._app.config.addPath(sourcePath),
         );
-      });
-    if (isRoot) {
-      await renamed.then(
-        () => this._app.config.addPath(newPath),
-        () => this._app.config.addPath(sourcePath),
-      );
-    }
-    await renamed;
+      }
+      await renamed;
 
-    // The directory has its new name. Each step that follows runs, also when
-    // the step before it failed: the links follow a document whose
-    // collaboration state could not.
-    await runEachStep([
-      // Notify the documents provider so it can exchange any files if necessary
-      async () => await this._app.documents.hasMovedDir(sourcePath, newPath),
-      // Offer the edit that keeps each link naming the file it named before the rename
-      proposeLinkUpdate,
-    ]);
+      // The directory has its new name. Each step that follows runs, also when
+      // the step before it failed: the links follow a document whose
+      // collaboration state could not.
+      await runEachStep([
+        // Notify the documents provider so it can exchange any files if necessary
+        async () => await this._app.documents.hasMovedDir(sourcePath, newPath),
+        // Offer the edit that keeps each link naming the file it named before the rename
+        proposeLinkUpdate,
+      ]);
+    });
   }
 }

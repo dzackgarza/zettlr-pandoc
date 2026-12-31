@@ -41,7 +41,7 @@ async function pullUpdates(filePath: string, version: number): Promise<false | S
     // Begin listening for the correct event
     const stopListening = ipcRenderer.on("documents-update", (evt, payload) => {
       const { event, context } = payload;
-      if (event !== DP_EVENTS.CHANGE_FILE_STATUS || context.filePath !== filePath) {
+      if (event !== DP_EVENTS.TEXT_CHANGED || context.filePath !== filePath) {
         return;
       }
 

@@ -19,7 +19,7 @@ import {
   isInsideRoot,
   pathDirname,
 } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
-import type { DocumentsUpdateContext } from "@providers/documents";
+import type { DocumentsUpdateBroadcast, DocumentsUpdateContext } from "@providers/documents";
 import { defineStore } from "pinia";
 import { useConfigStore, useWindowStateStore } from "source/pinia";
 import {
@@ -32,27 +32,6 @@ import { type Ref, ref } from "vue";
 
 const ipcRenderer = window.ipc;
 type DocumentTree = BranchNodeJSON | LeafNodeJSON;
-
-/**
- * Finds a leaf within a document tree
- *
- * @param   {DocumentTree}  tree    The tree to search
- * @param   {string}        leafId  The leaf ID to search for
- *
- * @return  {LeafNodeJSON}          The leaf, or undefined
- */
-function findLeaf(tree: DocumentTree, leafId: string): LeafNodeJSON | undefined {
-  if (tree.type === "leaf" && tree.id === leafId) {
-    return tree;
-  } else if (tree.type === "branch") {
-    for (const node of tree.nodes) {
-      const found = findLeaf(node, leafId);
-      if (found !== undefined) {
-        return found;
-      }
-    }
-  }
-}
 
 /**
  * Extracts only the (data holding) leafs from a document tree
@@ -113,46 +92,6 @@ function recoverState(
 }
 
 /**
- * Applies a delta for just a single leaf node.
- *
- * @param   {ZettlrState}   state     The store state
- * @param   {DocumentTree}  treedata  The new tree data
- * @param   {string}        leafId    The leaf in question
- */
-function copyDelta(
-  paneData: Ref<LeafNodeJSON[]>,
-  treedata: DocumentTree,
-  context: DocumentsUpdateContext,
-): void {
-  const { leafId } = context;
-  if (leafId === undefined) {
-    console.warn("Could not apply delta: leafId was not given");
-    return;
-  }
-
-  const localLeaf = paneData.value.find((leaf) => leaf.id === leafId);
-  const remoteLeaf = findLeaf(structuredClone(treedata), leafId);
-  if (localLeaf === undefined || remoteLeaf === undefined) {
-    // This can happen since we retrieve the treedata after the main process has
-    // broadcast the actual event. In case of a removal of a leaf, for example,
-    // the files will be closed prior to removing the leaf, but the leaf itself
-    // won't be present in the remote treedata anymore. Therefore, we can just
-    // do nothing here and wait for the actual event that will subsequently
-    // remove the complete leaf.
-    console.warn(
-      "Could not apply delta, either local or remote not available",
-      localLeaf,
-      remoteLeaf,
-      leafId,
-    );
-    return;
-  }
-
-  localLeaf.activeFile = remoteLeaf.activeFile;
-  localLeaf.openFiles = remoteLeaf.openFiles;
-}
-
-/**
  * If applicable, this function uncollapses all directories between the file's
  * containing workspace root and the file. This is not applicable for, e.g.,
  * root files since there are no folders in the UI in need of uncollapsing.
@@ -161,9 +100,8 @@ function copyDelta(
  */
 function maybeUncollapseDirectories(filePath: string): void {
   const windowStateStore = useWindowStateStore();
-  // The configuration has the workspaces when the window starts. The
-  // workspace store has them only after it read their files, which can be
-  // after the window got its active document.
+  // The configuration has the workspaces when the window starts, before the
+  // window reads its panes.
   const containingWs = innermostRoot(filePath, useConfigStore().config.app.openWorkspaces);
 
   if (containingWs === undefined) {
@@ -210,120 +148,87 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
   const lastLeafId = ref<undefined | string>(undefined);
   const lastLeafActiveFile = ref<OpenDocument | undefined>(undefined);
   const pendingRangeNavigation = ref<{ leafId: string; filePath: string; range: SourceRange }>();
-  const pendingTreeUpdates = ref(0);
 
-  function captureRangeNavigation(event: DP_EVENTS, context: DocumentsUpdateContext): void {
-    if (
-      event !== DP_EVENTS.ACTIVE_FILE ||
-      context.leafId === undefined ||
-      context.filePath === undefined ||
-      context.targetRange === undefined
-    ) {
-      return;
+  function captureRangeNavigation({ filePath, leafId, targetRange }: DocumentsUpdateContext): void {
+    if (leafId !== undefined && filePath !== undefined && targetRange !== undefined) {
+      pendingRangeNavigation.value = { leafId, filePath, range: targetRange };
     }
-    pendingRangeNavigation.value = {
-      leafId: context.leafId,
-      filePath: context.filePath,
-      range: context.targetRange,
-    };
   }
 
-  // Initial update for the pane structure ...
-  if (windowId !== null) {
-    ipcRenderer
-      .invoke("documents-provider", { command: "retrieve-tab-config", payload: { windowId } })
-      .then((treedata: LeafNodeJSON | BranchNodeJSON) =>
-        recoverState(paneStructure, paneData, lastLeafId, treedata),
-      )
-      .catch((err) => reportError(err));
-  }
-
-  ipcRenderer
-    .invoke("documents-provider", { command: "get-file-modification-status" })
-    .then((modifiedFiles: string[]) => {
-      modifiedDocuments.value = modifiedFiles;
-    })
-    .catch((err) => reportError(err));
-
-  // ... and we listen to subsequent changes.
-  ipcRenderer.on("documents-update", (evt, payload) => {
-    const { event, context } = payload;
-    // A file has been saved or modified, or a load from disk dropped the
-    // unsaved text of a document.
-    if (
-      (event === DP_EVENTS.CHANGE_FILE_STATUS && context.status === "modification") ||
-      event === DP_EVENTS.FILE_REMOTELY_CHANGED
-    ) {
-      ipcRenderer
-        .invoke("documents-provider", { command: "get-file-modification-status" })
-        .then((modifiedFiles: string[]) => {
-          modifiedDocuments.value = modifiedFiles;
-        })
-        .catch((err) => reportError(err));
+  /** The pane that has the focus changed, or the document that it shows. */
+  function followActivePane(leaf: LeafNodeJSON, filePath: string | undefined): void {
+    lastLeafId.value = leaf.id;
+    if (leaf.activeFile !== null && filePath !== undefined) {
+      lastLeafActiveFile.value = leaf.activeFile;
+      // If applicable, uncollapse the parent directory(s).
+      maybeUncollapseDirectories(leaf.activeFile.path);
     } else {
-      // We only tend to events that pertain this window
-      if (context.windowId !== windowId) {
-        return; // None of our business
+      lastLeafActiveFile.value = undefined;
+      // The editor that published these values closed: no document is active,
+      // so the window shows none.
+      windowStateStore.activeDocumentInfo = undefined;
+      windowStateStore.tableOfContents = undefined;
+    }
+  }
+
+  /** Applies one message of the documents provider. It has all that changed. */
+  function applyUpdate({ event, context }: DocumentsUpdateBroadcast): void {
+    const { filePath, leafId, modified, panes, tabs } = context;
+    if (event === DP_EVENTS.MODIFIED_CHANGED && filePath !== undefined) {
+      const others = modifiedDocuments.value.filter((path) => path !== filePath);
+      modifiedDocuments.value = modified === true ? [...others, filePath] : others;
+    }
+    if (context.windowId !== windowId) {
+      return; // The tabs of another window, or no change of tabs
+    }
+    // A leaf came or went: the structure of the panes changed.
+    if (panes !== undefined) {
+      recoverState(paneStructure, paneData, lastLeafId, panes);
+    }
+    const leaf = paneData.value.find(({ id }) => id === leafId);
+    if (tabs !== undefined && leaf !== undefined) {
+      leaf.activeFile = tabs.activeFile;
+      leaf.openFiles = tabs.openFiles;
+      if (event === DP_EVENTS.ACTIVE_FILE) {
+        captureRangeNavigation(context);
+        followActivePane(leaf, filePath);
       }
-      captureRangeNavigation(event, context);
-      pendingTreeUpdates.value += 1;
+    }
+  }
 
-      // Something in the document status has changed, here we simply pull in
-      // the full config as it is in the main process, and dispatch it into
-      // the worker who then has the task to apply a delta update with as few
-      // changes as possible.
-      ipcRenderer
-        .invoke("documents-provider", { command: "retrieve-tab-config", payload: { windowId } })
-        .then((treedata: LeafNodeJSON | BranchNodeJSON) => {
-          // The task for this function is to apply the minimum necessary delta update
-          // for the document tree. Due to Vue's happy reactivity, we have to maintain
-          // two states: One for only the structure, and one only for the data. Since
-          // the tree that's coming from main has both structure and data, we have to
-          // disentangle both here and apply delta updates to each structure based on
-          // the events the document provider is emitting here.
-
-          switch (event) {
-            // At the beginning, and whenever the structure of the tree changes, we have
-            // to apply a full update.
-            case DP_EVENTS.LEAF_CLOSED:
-            case DP_EVENTS.NEW_LEAF:
-              recoverState(paneStructure, paneData, lastLeafId, treedata);
-              break;
-            // Events that pertain only to one leaf: no structural change
-            case DP_EVENTS.ACTIVE_FILE:
-            case DP_EVENTS.CHANGE_FILE_STATUS:
-            case DP_EVENTS.OPEN_FILE:
-            case DP_EVENTS.CLOSE_FILE:
-            case DP_EVENTS.FILES_SORTED:
-              copyDelta(paneData, treedata, context);
-              break;
-          }
-
-          // NOTE: We must ensure the paneData is correct before we potentially
-          // set the leaf IDs
-          if (event === DP_EVENTS.ACTIVE_FILE) {
-            const { leafId, filePath } = context;
-            lastLeafId.value = leafId;
-            const leaf = paneData.value.find((leaf) => leaf.id === lastLeafId.value);
-            if (leaf?.activeFile != null && filePath !== undefined) {
-              lastLeafActiveFile.value = leaf.activeFile;
-              // If applicable, uncollapse the parent directory(s).
-              maybeUncollapseDirectories(leaf.activeFile.path);
-            } else {
-              lastLeafActiveFile.value = undefined;
-              // The editor that published these values closed: no
-              // document is active, so the window shows none.
-              windowStateStore.activeDocumentInfo = undefined;
-              windowStateStore.tableOfContents = undefined;
-            }
-          }
-        })
-        .catch((err) => reportError(err))
-        .finally(() => {
-          pendingTreeUpdates.value -= 1;
-        });
+  // The window reads its panes and the modified documents one time. A message
+  // that arrives before the answers waits for them: the answers can be older
+  // than it.
+  let waitingUpdates: DocumentsUpdateBroadcast[] | undefined = [];
+  ipcRenderer.on("documents-update", (_event, update) => {
+    if (waitingUpdates !== undefined) {
+      waitingUpdates.push(update);
+    } else {
+      applyUpdate(update);
     }
   });
+
+  const readPanes = async (): Promise<void> => {
+    if (windowId !== null) {
+      const panes: DocumentTree = await ipcRenderer.invoke("documents-provider", {
+        command: "retrieve-tab-config",
+        payload: { windowId },
+      });
+      recoverState(paneStructure, paneData, lastLeafId, panes);
+    }
+  };
+  const readModifiedDocuments = async (): Promise<void> => {
+    modifiedDocuments.value = await ipcRenderer.invoke("documents-provider", {
+      command: "get-file-modification-status",
+    });
+  };
+  Promise.all([readPanes(), readModifiedDocuments()])
+    .catch((err) => reportError(err))
+    .finally(() => {
+      const updates = waitingUpdates ?? [];
+      waitingUpdates = undefined;
+      updates.forEach(applyUpdate);
+    });
 
   ipcRenderer.on("shortcut", (event, command) => {
     if (command === "toggle-distraction-free") {
@@ -357,6 +262,5 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
     lastLeafId,
     lastLeafActiveFile,
     pendingRangeNavigation,
-    pendingTreeUpdates,
   };
 });

@@ -81,8 +81,11 @@ export enum DP_EVENTS {
   FILE_REMOTELY_CHANGED = "file-remotely-changed",
   FILE_REMOTE_CHANGE_ERROR = "file-remote-change-error",
   FILES_SORTED = "files-sorted",
-  // File status (pinned, modified, ...)
-  CHANGE_FILE_STATUS = "file-status-changed",
+  FILE_PINNED = "file-pinned",
+  /** A loaded document has a new version of its text. */
+  TEXT_CHANGED = "document-text-changed",
+  /** A document got its first unsaved change, or it has none any more. */
+  MODIFIED_CHANGED = "document-modified-changed",
   FILE_SAVED = "file-saved",
   ACTIVE_FILE = "active-file-changed",
   /**

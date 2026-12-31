@@ -311,6 +311,35 @@ describe("Documents-provider removed file", function () {
     assert.equal(provider.getActiveFile(leafId), filePath, "its tab stays open");
   });
 
+  it("moves the document when the watcher reports the old path before the move ends (#261)", async function () {
+    const renamedPath = path.join(root, "Discriminant groups.md");
+    await provider.duringMove(filePath, async () => {
+      renameSync(filePath, renamedPath);
+      emitWatchdogEvent("unlink", filePath);
+      await settle();
+      await provider.hasMovedFile(filePath, renamedPath);
+    });
+    await settle();
+
+    assert.equal(provider.readMarkdownBufferContent(renamedPath), SOURCE, "it stays loaded");
+    assert.equal(provider.getActiveFile(leafId), renamedPath, "its tab has the new path");
+  });
+
+  it("closes a document whose file went away while its move failed (#261)", async function () {
+    await assert.rejects(
+      provider.duringMove(filePath, async () => {
+        unlinkSync(filePath);
+        emitWatchdogEvent("unlink", filePath);
+        await settle();
+        throw new Error("no such file");
+      }),
+      /no such file/,
+    );
+    await settle();
+
+    assert.equal(provider.readMarkdownBufferContent(filePath), undefined);
+  });
+
   it("refuses the close of a removed file whose review state cannot be written, with the action (#210)", async function () {
     const documentId = provider.ensureDocumentId(filePath);
     const created = await provider.createAnnotation(documentId, "owner", 2, 9, "Which lattice?", 0);

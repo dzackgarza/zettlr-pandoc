@@ -82,7 +82,7 @@ import {
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { IpcListener } from "@electron-toolkit/typed-ipc/main";
 import type { ConfigOptions } from "@providers/config/get-config-template";
-import { type TabManager } from "@providers/documents/document-tree/tab-manager";
+import type { TabManager, TabManagerJSON } from "@providers/documents/document-tree/tab-manager";
 import ProviderContract, { type IPCMessage } from "@providers/provider-contract";
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
@@ -233,7 +233,19 @@ export type DocumentsUpdateContext = {
   newLeaf?: string;
   originLeaf?: string;
   key?: string;
-  status?: "modification" | "pinned";
+  /**
+   * The tabs of the leaf after the change. Each event about the tabs of one
+   * leaf has them (`_broadcastTabs`), so a window that shows the leaf asks
+   * for nothing.
+   */
+  tabs?: TabManagerJSON;
+  /**
+   * The panes of the window after the change. Each event about a new or a
+   * closed leaf has them (`_broadcastPanes`).
+   */
+  panes?: BranchNodeJSON | LeafNodeJSON;
+  /** Whether the document has unsaved text: MODIFIED_CHANGED events only. */
+  modified?: boolean;
   /**
    * Additive (issue #1 Phase 5): the exact DocumentLocation to restore in
    * the renderer when a Back/Forward navigation restored a stamped history
@@ -262,6 +274,9 @@ export type DocumentsUpdateContext = {
     diagnostic: string;
   };
 };
+
+/** The leaf that an event is about, and what the event says besides its tabs. */
+type LeafContext = DocumentsUpdateContext & { windowId: string; leafId: string };
 
 /** A `documents-update` message to the windows: the event and what it concerns. */
 export type DocumentsUpdateBroadcast = { event: DP_EVENTS; context: DocumentsUpdateContext };
@@ -768,6 +783,11 @@ export default class DocumentManager
    * @var {string[]}
    */
   private readonly _ignoreChanges: string[];
+  /**
+   * The moves and renames that the application runs now: the path that
+   * moves, and each path below it that the watcher reported as removed.
+   */
+  private readonly _runningMoves: Set<{ from: string; removed: Set<string> }>;
 
   /**
    * The disk modification time of the last remote change announced for each
@@ -775,6 +795,9 @@ export default class DocumentManager
    * hears of each disk version once.
    */
   private readonly _announcedRemoteModtime: Map<string, number>;
+
+  /** The documents that the windows show as modified (`_broadcastModifiedStates`). */
+  private _announcedModified: ReadonlySet<string>;
 
   /**
    * Paths whose most recent remote reload failure has already been surfaced.
@@ -869,6 +892,7 @@ export default class DocumentManager
       showStoreWriteFailure(this._app.log, this._app.windows, filePath, failure);
     });
     this._ignoreChanges = [];
+    this._runningMoves = new Set();
     this._announcedRemoteModtime = new Map();
     this._remoteChangeErrorShownFor = [];
     this._reviewApplication = new CollaborationApplicationService({
@@ -887,6 +911,7 @@ export default class DocumentManager
     this._removedHeldPaths = new Set();
     this._refusedCloses = new Map();
     this.documents = [];
+    this._announcedModified = new Set();
     this._shuttingDown = false;
     this._quitPromptOpen = false;
     this._lastEditor = {
@@ -920,16 +945,8 @@ export default class DocumentManager
         this._app.log.info(`[DocumentManager] Processing ${changeEvent} for ${changedPath}`);
       }
 
-      if (changeEvent === "unlink" && this.isModified(changedPath)) {
-        // The text of the document is only in the application now. The
-        // document stays open with it, and the author decides: a save writes
-        // the file again, a close asks about the text.
-        this._announceRemovedFileKept(changedPath);
-      } else if (changeEvent === "unlink") {
-        // Close the file everywhere
-        this.closeFileEverywhere(changedPath).catch((err: unknown) =>
-          this._app.log.error(err instanceof Error ? err.message : String(err)),
-        );
+      if (changeEvent === "unlink") {
+        this._handleRemoval(changedPath);
       } else if (!this.documents.some((doc) => doc.filePath === changedPath)) {
         // Every open tab is watched so that a deletion closes it, but only a
         // tab an editor has shown has a loaded document. An unloaded tab has
@@ -1222,8 +1239,7 @@ export default class DocumentManager
         const { windowId, leafId, newOrder } = payload;
         this.sortOpenFiles(windowId, leafId, newOrder);
       },
-      "get-file-modification-status": () =>
-        this.documents.filter((x) => this.isModified(x.filePath)).map((x) => x.filePath),
+      "get-file-modification-status": () => this.modifiedPaths(),
       "get-collaboration-session": (_event, { payload }) => {
         const docId = this.getDocumentId(payload.path);
         return docId === undefined ? undefined : this._collaborationSessionFor(docId, payload.path);
@@ -1827,6 +1843,50 @@ export default class DocumentManager
     this._emitter.emit(event, context);
   }
 
+  /** Tells the windows about a change of the tabs of a leaf, with its tabs. */
+  private _broadcastTabs(event: DP_EVENTS, context: LeafContext): void {
+    const leaf = this._windows[context.windowId].findLeaf(context.leafId);
+    if (leaf === undefined) {
+      throw new Error(`Window ${context.windowId} has no leaf ${context.leafId}`);
+    }
+    this.broadcastEvent(event, { ...context, tabs: leaf.tabMan.toJSON() });
+  }
+
+  /** Tells the windows about a new or a closed leaf, with the panes of its window. */
+  private _broadcastPanes(
+    event: DP_EVENTS.NEW_LEAF | DP_EVENTS.LEAF_CLOSED,
+    context: DocumentsUpdateContext & { windowId: string },
+  ): void {
+    this.broadcastEvent(event, { ...context, panes: this._windows[context.windowId].toJSON() });
+  }
+
+  /** The document at the path has a new version of its text. */
+  private _broadcastTextChange(filePath: string): void {
+    this.broadcastEvent(DP_EVENTS.TEXT_CHANGED, { filePath });
+    this._broadcastModifiedStates();
+  }
+
+  /**
+   * Tells the windows of each document that got its first unsaved change or
+   * has none any more. A change of a document that was modified before sends
+   * nothing.
+   */
+  private _broadcastModifiedStates(): void {
+    const modified = new Set(this.modifiedPaths());
+    const announced = this._announcedModified;
+    this._announcedModified = modified;
+    for (const filePath of announced) {
+      if (!modified.has(filePath)) {
+        this.broadcastEvent(DP_EVENTS.MODIFIED_CHANGED, { filePath, modified: false });
+      }
+    }
+    for (const filePath of modified) {
+      if (!announced.has(filePath)) {
+        this.broadcastEvent(DP_EVENTS.MODIFIED_CHANGED, { filePath, modified: true });
+      }
+    }
+  }
+
   // DOCUMENT AUTHORITY FUNCTIONS
 
   public async getDocument(
@@ -2181,10 +2241,7 @@ current contents from the editor somewhere else, and restart the application.`,
       doc.updates = candidateUpdates;
       doc.minimumVersion = candidateMinimumVersion;
       doc.currentVersion = candidateVersion;
-      this.broadcastEvent(DP_EVENTS.CHANGE_FILE_STATUS, {
-        filePath,
-        status: "modification",
-      });
+      this._broadcastTextChange(filePath);
     };
 
     // The collaboration service commits the document. For a document with a
@@ -2421,7 +2478,7 @@ current contents from the editor somewhere else, and restart the application.`,
       // File is already open -> simply set it as active
       // leaf.tabMan.activeFile = filePath
       leaf.tabMan.openFile(filePath);
-      this.broadcastEvent(DP_EVENTS.ACTIVE_FILE, {
+      this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
         windowId,
         leafId,
         filePath,
@@ -2437,7 +2494,7 @@ current contents from the editor somewhere else, and restart the application.`,
     const activeFile = leaf.tabMan.activeFile;
     const ret = leaf.tabMan.openFile(filePath);
     if (ret) {
-      this.broadcastEvent(DP_EVENTS.OPEN_FILE, { windowId, leafId, filePath });
+      this._broadcastTabs(DP_EVENTS.OPEN_FILE, { windowId, leafId, filePath });
     }
 
     // Close the (formerly active) file if we should avoid new tabs and have not
@@ -2451,14 +2508,14 @@ current contents from the editor somewhere else, and restart the application.`,
     ) {
       leaf.tabMan.closeFile(activeFile);
       this.syncWatchedFilePaths();
-      this.broadcastEvent(DP_EVENTS.CLOSE_FILE, {
+      this._broadcastTabs(DP_EVENTS.CLOSE_FILE, {
         windowId,
         leafId,
         filePath: activeFile.path,
       });
     }
 
-    this.broadcastEvent(DP_EVENTS.ACTIVE_FILE, {
+    this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
       windowId,
       leafId,
       filePath: leaf.tabMan.activeFile?.path,
@@ -2533,10 +2590,6 @@ current contents from the editor somewhere else, and restart the application.`,
         if (!(await detachForThisClose())) {
           return false;
         }
-        this.broadcastEvent(DP_EVENTS.CHANGE_FILE_STATUS, {
-          filePath,
-          status: "modification",
-        });
       } else if (result.response === 0) {
         const saved = await this.saveFile(filePath);
         if (!saved.ok) {
@@ -2577,8 +2630,8 @@ current contents from the editor somewhere else, and restart the application.`,
       history.push(filePath);
       this.syncToConfig();
       this.syncWatchedFilePaths();
-      this.broadcastEvent(DP_EVENTS.CLOSE_FILE, { windowId, leafId, filePath });
-      this.broadcastEvent(DP_EVENTS.ACTIVE_FILE, {
+      this._broadcastTabs(DP_EVENTS.CLOSE_FILE, { windowId, leafId, filePath });
+      this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
         windowId,
         leafId,
         filePath: leaf.tabMan.activeFile?.path,
@@ -2586,7 +2639,7 @@ current contents from the editor somewhere else, and restart the application.`,
       if (leaf.tabMan.openFiles.length === 0) {
         // Remove this leaf
         leaf.parent.removeNode(leaf);
-        this.broadcastEvent(DP_EVENTS.LEAF_CLOSED, { windowId, leafId });
+        this._broadcastPanes(DP_EVENTS.LEAF_CLOSED, { windowId, leafId });
         this.syncToConfig();
       }
 
@@ -2884,7 +2937,7 @@ current contents from the editor somewhere else, and restart the application.`,
             continue;
           }
 
-          this.broadcastEvent(DP_EVENTS.CLOSE_FILE, { windowId, leafId, filePath });
+          this._broadcastTabs(DP_EVENTS.CLOSE_FILE, { windowId, leafId, filePath });
 
           if (tabMan.openFiles.length === 0) {
             this.closeLeaf(windowId, leafId);
@@ -2992,10 +3045,7 @@ current contents from the editor somewhere else, and restart the application.`,
       }
       this._announcedRemoteModtime.set(filePath, modtime);
       doc.lastSavedVersion--;
-      this.broadcastEvent(DP_EVENTS.CHANGE_FILE_STATUS, {
-        filePath,
-        status: "modification",
-      });
+      this._broadcastModifiedStates();
       const payload: RemoteChangeKeptBroadcast = {
         filePath,
         unsavedChanges: isModified,
@@ -3006,6 +3056,53 @@ current contents from the editor somewhere else, and restart the application.`,
     } else {
       // The user has activated the setting to alwaysReloadFiles.
       await this.notifyRemoteChange(filePath);
+    }
+  }
+
+  /**
+   * The watcher reports that a file is gone from its path.
+   */
+  private _handleRemoval(filePath: string): void {
+    const moves = [...this._runningMoves].filter((move) => isAtOrInsideRoot(filePath, move.from));
+    if (moves.length > 0) {
+      // The document follows the file to its new path (`duringMove`).
+      for (const move of moves) {
+        move.removed.add(filePath);
+      }
+    } else if (this.isModified(filePath)) {
+      // The text of the document is only in the application now. The
+      // document stays open with it, and the author decides: a save writes
+      // the file again, a close asks about the text.
+      this._announceRemovedFileKept(filePath);
+    } else {
+      this.closeFileEverywhere(filePath).catch((err: unknown) =>
+        this._app.log.error(err instanceof Error ? err.message : String(err)),
+      );
+    }
+  }
+
+  /**
+   * Runs a move or a rename of the application, from the step on disk to
+   * `hasMovedFile` or `hasMovedDir`. Between the two the file is gone from its
+   * old path and the document is still there, so a removal that the watcher
+   * reports in that time is this move and closes nothing. When the move ends,
+   * a reported path that still has no file is a removed file.
+   *
+   * @param  {string}   oldPath  The path that moves
+   * @param  {Function} move     The move
+   */
+  public async duringMove(oldPath: string, move: () => Promise<void>): Promise<void> {
+    const running = { from: oldPath, removed: new Set<string>() };
+    this._runningMoves.add(running);
+    try {
+      await move();
+    } finally {
+      this._runningMoves.delete(running);
+      for (const filePath of running.removed) {
+        if (!existsSync(filePath)) {
+          this._handleRemoval(filePath);
+        }
+      }
     }
   }
 
@@ -3072,6 +3169,7 @@ current contents from the editor somewhere else, and restart the application.`,
     const openDoc = this.documents.find((doc) => doc.filePath === oldPath);
     if (openDoc !== undefined) {
       openDoc.filePath = newPath;
+      this._broadcastModifiedStates();
     }
 
     const leafsToNotify: Array<[string, string]> = [];
@@ -3092,19 +3190,19 @@ current contents from the editor somewhere else, and restart the application.`,
 
     // Emit the necessary events to each window
     for (const [windowId, leafId] of leafsToNotify) {
-      this.broadcastEvent(DP_EVENTS.CLOSE_FILE, {
+      this._broadcastTabs(DP_EVENTS.CLOSE_FILE, {
         filePath: oldPath,
         windowId,
         leafId,
       });
-      this.broadcastEvent(DP_EVENTS.OPEN_FILE, {
+      this._broadcastTabs(DP_EVENTS.OPEN_FILE, {
         filePath: newPath,
         windowId,
         leafId,
       });
       // Ensure the renderer picks up the correct (new) active file path, if
       // that has changed (noop in othe cases; see #5574).
-      this.broadcastEvent(DP_EVENTS.ACTIVE_FILE, { windowId, leafId });
+      this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, { windowId, leafId });
     }
   }
 
@@ -3271,12 +3369,7 @@ current contents from the editor somewhere else, and restart the application.`,
     }
 
     leaf.tabMan.setPinnedStatus(filePath, shouldBePinned);
-    this.broadcastEvent(DP_EVENTS.CHANGE_FILE_STATUS, {
-      windowId,
-      leafId,
-      filePath,
-      status: "pinned",
-    });
+    this._broadcastTabs(DP_EVENTS.FILE_PINNED, { windowId, leafId, filePath });
     this.syncToConfig();
   }
 
@@ -3319,12 +3412,9 @@ current contents from the editor somewhere else, and restart the application.`,
     }
     this._announcedRemoteModtime.delete(filePath);
     // Indicate to all affected editors that they should reload the file.
-    // The unload dropped the unsaved text of the document, so the same event
-    // makes each window read the list of documents with unsaved text again
-    // (`document-tree-store.ts`) and the windows provider set the modified
-    // flag of each window. A changed file status is not sent for it: an
-    // editor answers that event with a pull of updates, which for an
-    // unloaded document is a second reload beside the one of this event.
+    // TEXT_CHANGED is not sent for it: an editor answers that event with a
+    // pull of updates, which for an unloaded document is a second reload
+    // beside the one of this event.
     this.broadcastEvent(DP_EVENTS.FILE_REMOTELY_CHANGED, { filePath });
   }
 
@@ -3336,7 +3426,7 @@ current contents from the editor somewhere else, and restart the application.`,
 
     const res = leaf.tabMan.sortOpenFiles(newOrder);
     if (res) {
-      this.broadcastEvent(DP_EVENTS.FILES_SORTED, { windowId, leafId });
+      this._broadcastTabs(DP_EVENTS.FILES_SORTED, { windowId, leafId });
       this.syncToConfig();
     }
   }
@@ -3373,12 +3463,12 @@ current contents from the editor somewhere else, and restart the application.`,
     // First open the file in the target
     let success = target.tabMan.openFile(filePath);
     if (success) {
-      this.broadcastEvent(DP_EVENTS.OPEN_FILE, {
+      this._broadcastTabs(DP_EVENTS.OPEN_FILE, {
         windowId: targetWindow,
         leafId: targetLeaf,
         filePath,
       });
-      this.broadcastEvent(DP_EVENTS.ACTIVE_FILE, {
+      this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
         windowId: targetWindow,
         leafId: targetLeaf,
       });
@@ -3400,12 +3490,12 @@ current contents from the editor somewhere else, and restart the application.`,
         return;
       }
 
-      this.broadcastEvent(DP_EVENTS.CLOSE_FILE, {
+      this._broadcastTabs(DP_EVENTS.CLOSE_FILE, {
         windowId: originWindow,
         leafId: originLeaf,
         filePath,
       });
-      this.broadcastEvent(DP_EVENTS.ACTIVE_FILE, {
+      this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
         windowId: originWindow,
         leafId: originLeaf,
       });
@@ -3446,7 +3536,7 @@ current contents from the editor somewhere else, and restart the application.`,
     }
 
     const target = origin.split(splitDirection, insertion);
-    this.broadcastEvent(DP_EVENTS.NEW_LEAF, {
+    this._broadcastPanes(DP_EVENTS.NEW_LEAF, {
       windowId: originWindow,
       originLeaf,
       newLeaf: target.id,
@@ -3468,7 +3558,7 @@ current contents from the editor somewhere else, and restart the application.`,
 
     if (leaf !== undefined) {
       leaf.parent.removeNode(leaf);
-      this.broadcastEvent(DP_EVENTS.LEAF_CLOSED, { windowId, leafId });
+      this._broadcastPanes(DP_EVENTS.LEAF_CLOSED, { windowId, leafId });
       this._updateFocusLeaf(windowId, this._windows[windowId].getAllLeafs()[0].id);
     }
   }
@@ -3495,6 +3585,13 @@ current contents from the editor somewhere else, and restart the application.`,
     } else {
       return false; // None existing files aren't modified
     }
+  }
+
+  /** The paths of the documents with unsaved text. */
+  private modifiedPaths(): string[] {
+    return this.documents
+      .filter((doc) => doc.currentVersion !== doc.lastSavedVersion)
+      .map((doc) => doc.filePath);
   }
 
   /**
@@ -3581,8 +3678,8 @@ current contents from the editor somewhere else, and restart the application.`,
 
     this._stampCurrentHistoryLocation(leaf.tabMan, location);
     const entry = leaf.tabMan.forward();
-    this.broadcastEvent(DP_EVENTS.OPEN_FILE, { windowId, leafId });
-    this.broadcastEvent(DP_EVENTS.ACTIVE_FILE, {
+    this._broadcastTabs(DP_EVENTS.OPEN_FILE, { windowId, leafId });
+    this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
       windowId,
       leafId,
       filePath: entry?.path,
@@ -3602,8 +3699,8 @@ current contents from the editor somewhere else, and restart the application.`,
 
     this._stampCurrentHistoryLocation(leaf.tabMan, location);
     const entry = leaf.tabMan.back();
-    this.broadcastEvent(DP_EVENTS.OPEN_FILE, { windowId, leafId });
-    this.broadcastEvent(DP_EVENTS.ACTIVE_FILE, {
+    this._broadcastTabs(DP_EVENTS.OPEN_FILE, { windowId, leafId });
+    this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
       windowId,
       leafId,
       filePath: entry?.path,
@@ -3781,10 +3878,7 @@ current contents from the editor somewhere else, and restart the application.`,
       doc.updates.shift();
       doc.minimumVersion += 1;
     }
-    this.broadcastEvent(DP_EVENTS.CHANGE_FILE_STATUS, {
-      filePath: prepared.documentPath,
-      status: "modification",
-    });
+    this._broadcastTextChange(prepared.documentPath);
   }
 
   /**
@@ -4145,6 +4239,7 @@ current contents from the editor somewhere else, and restart the application.`,
       written = true;
       doc.lastSavedVersion = savedVersion;
       doc.lastSavedContent = content;
+      this._broadcastModifiedStates();
       // The next remote change is compared with this state. A file that can be
       // written and not read is one that the application cannot follow.
       await access(filePath, FSConstants.R_OK);
@@ -4183,19 +4278,18 @@ current contents from the editor somewhere else, and restart the application.`,
         return { ok: false, refusal: this._persistenceRefusal(filePath, err) };
       }
     }
-    this.broadcastEvent(DP_EVENTS.CHANGE_FILE_STATUS, {
-      filePath,
-      status: "modification",
-    });
     this.broadcastEvent(DP_EVENTS.FILE_SAVED, { filePath });
 
     return { ok: true };
   }
 
   private _updateFocusLeaf(windowId: string, leafId: string): void {
+    if (this._windows[windowId].findLeaf(leafId) === undefined) {
+      return; // The leaf closed while the window told of its focus
+    }
     this._lastEditor.windowId = windowId;
     this._lastEditor.leafId = leafId;
-    this.broadcastEvent(DP_EVENTS.ACTIVE_FILE, {
+    this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, {
       windowId,
       leafId,
       filePath: this.getActiveFile(leafId),
@@ -4410,6 +4504,7 @@ current contents from the editor somewhere else, and restart the application.`,
     this.documents.splice(index, 1);
     this._refusedCloses.delete(document.documentId);
     this.syncWatchedFilePaths();
+    this._broadcastModifiedStates();
   }
 
   /**
@@ -4447,6 +4542,7 @@ current contents from the editor somewhere else, and restart the application.`,
       if (heldUndecidedProposal) {
         this._applyWorkingTextToDocument(document.filePath, document.lastSavedContent);
         document.lastSavedVersion = document.currentVersion;
+        this._broadcastModifiedStates();
       }
       if (refused.textDiscarded) {
         this._closeTabsEverywhere(document.filePath);
@@ -4602,6 +4698,7 @@ current contents from the editor somewhere else, and restart the application.`,
     this._applyWorkingTextToDocument(doc.filePath, diskContents);
     doc.lastSavedContent = diskContents;
     doc.lastSavedVersion = doc.currentVersion;
+    this._broadcastModifiedStates();
   }
 
   /**
@@ -5162,10 +5259,7 @@ current contents from the editor somewhere else, and restart the application.`,
             document.updates.shift();
             document.minimumVersion += 1;
           }
-          this.broadcastEvent(DP_EVENTS.CHANGE_FILE_STATUS, {
-            filePath,
-            status: "modification",
-          });
+          this._broadcastTextChange(filePath);
         });
       });
     }

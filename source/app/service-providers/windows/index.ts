@@ -277,16 +277,17 @@ export default class WindowProvider extends ProviderContract {
       return await this.shouldCloseAll(rootType);
     });
 
-    // Always update the main window's flag depending on whether the document
-    // manager is clean or not. A load from disk drops the unsaved text of a
-    // document and sends no changed file status.
+    // The flag of a main window says whether a document of its tabs has
+    // unsaved text.
     const updateModifiedFlags = (_ctx: unknown): void => {
       for (const key in this._mainWindows) {
         this.setModified(key, !this._documents.isClean(key));
       }
     };
-    this._documents.on(DP_EVENTS.CHANGE_FILE_STATUS, updateModifiedFlags);
-    this._documents.on(DP_EVENTS.FILE_REMOTELY_CHANGED, updateModifiedFlags);
+    this._documents.on(DP_EVENTS.MODIFIED_CHANGED, updateModifiedFlags);
+    this._documents.on(DP_EVENTS.OPEN_FILE, updateModifiedFlags);
+    this._documents.on(DP_EVENTS.CLOSE_FILE, updateModifiedFlags);
+    this._documents.on(DP_EVENTS.LEAF_CLOSED, updateModifiedFlags);
 
     this._documents.on(DP_EVENTS.NEW_WINDOW, () => {
       this.syncMainWindows();
