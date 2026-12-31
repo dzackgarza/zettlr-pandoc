@@ -21,6 +21,7 @@
  * END HEADER
  */
 
+import { receiveUpdates, sendableUpdates } from "@codemirror/collab";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { TextAnnotation } from "@dzack/pandoc-editor/types/annotation-domain";
@@ -30,6 +31,7 @@ import {
   type CollaborationControl,
   collaborationControls,
 } from "source/common/modules/markdown-editor/plugins/collaboration-controls";
+import { documentAuthority } from "source/common/modules/markdown-editor/plugins/remote-doc";
 import { reviewChunksExtension } from "source/common/modules/markdown-editor/plugins/review-chunks";
 import {
   setActiveAnnotationEffect,
@@ -145,6 +147,7 @@ describe("Editor collaboration control placement", function () {
       state: EditorState.create({
         doc: WORKING,
         extensions: [
+          documentAuthority(0),
           reviewCompartment.of(reviewChunksExtension({ suggestions: chunks })),
           textAnnotationsExtension(),
           collaborationControls(host.mount),
@@ -185,8 +188,7 @@ describe("Editor collaboration control placement", function () {
 
   it("locks the chunk blocks and the bar while the chunks are mapped through an edit the provider has not answered", function () {
     const host = new RecordingHost();
-    const reviewCompartment = new Compartment();
-    const view = mount(host, reviewCompartment, suggestions());
+    const view = mount(host, new Compartment(), suggestions());
     const alphaBlock = view.dom.querySelector(".cm-collaborationControl-review-chunk");
     assert.ok(alphaBlock !== null);
     assert.equal(
@@ -215,11 +217,8 @@ describe("Editor collaboration control placement", function () {
     );
     assert.deepEqual(host.unmounted, [], "nothing is handed back while only the lock changes");
 
-    // The provider's broadcast for the edited text arrives: the chunks are
-    // rebuilt from it, and the controls take input again.
-    view.dispatch({
-      effects: reviewCompartment.reconfigure(reviewChunksExtension({ suggestions: suggestions() })),
-    });
+    // The provider confirms the edit: the controls take input again.
+    view.dispatch(receiveUpdates(view.state, sendableUpdates(view.state)));
     const unlocked = [
       ...view.dom.querySelectorAll(
         ".cm-collaborationControl-review-chunk, .cm-collaborationControl-review-bar",
