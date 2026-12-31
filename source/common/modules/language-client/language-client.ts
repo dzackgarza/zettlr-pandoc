@@ -21,13 +21,15 @@
 import { LSPClient } from "@codemirror/lsp-client";
 import type { WorkspaceLintPartialResult } from "@common/language-server/diagnostics";
 import {
-  type ListedDefinition,
-  type ReferenceDefinitionsParams,
-  ReferenceDefinitionsRequest,
+  DefinedLabelsRequest,
+  type DefinitionMatches,
+  type DefinitionQuery,
   type ReferenceOccurrencesParams,
   ReferenceOccurrencesRequest,
   type RenameReferenceParams,
   RenameReferenceRequest,
+  type SearchDefinitionsParams,
+  SearchDefinitionsRequest,
 } from "@common/language-server/document-references";
 import { fileUriOf } from "@common/language-server/file-uri";
 import { DocumentLinkRefresh, DocumentReferencesRefresh } from "@common/language-server/refresh";
@@ -136,15 +138,41 @@ export class LanguageClient extends LSPClient {
   }
 
   /**
-   * Each definition of a label in the workspaces, with its Project status to
-   * the document at `citingPath`, if there is one.
+   * The definitions in the workspaces that match a query, with their Project
+   * status to the document at `citingPath`, if there is one. The abort of
+   * `signal` takes a request back that the server has not read yet.
    */
-  async referenceDefinitions(citingPath?: string): Promise<ListedDefinition[]> {
+  async searchDefinitions(
+    query: DefinitionQuery,
+    citingPath: string | undefined,
+    signal: AbortSignal,
+  ): Promise<DefinitionMatches> {
+    await this.ready();
+    signal.throwIfAborted();
     this.sync();
-    return await this.request<ReferenceDefinitionsParams, ListedDefinition[]>(
-      ReferenceDefinitionsRequest.method,
-      citingPath === undefined ? {} : { textDocument: { uri: fileUriOf(citingPath) } },
-    );
+    const params: SearchDefinitionsParams =
+      citingPath === undefined
+        ? { ...query }
+        : { ...query, textDocument: { uri: fileUriOf(citingPath) } };
+    const cancel = (): void => this.cancelRequest(params);
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      return await this.request<SearchDefinitionsParams, DefinitionMatches>(
+        SearchDefinitionsRequest.method,
+        params,
+      );
+    } catch (failure) {
+      signal.throwIfAborted();
+      throw failure;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+
+  /** Each label that is defined in the workspaces. */
+  async definedLabels(): Promise<string[]> {
+    this.sync();
+    return await this.request<undefined, string[]>(DefinedLabelsRequest.method, undefined);
   }
 
   /** Each reference to a label in the workspaces. */

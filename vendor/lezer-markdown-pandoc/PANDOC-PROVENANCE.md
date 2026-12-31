@@ -100,3 +100,10 @@ text follows in the same paragraph; pandoc itself reads the braces as text.
 closing `$$` or `\\]` (`followsDisplayMath`), so the label is hidden, counted
 and renamed as at the end of a paragraph. Behind any other text the braces
 stay text, as in pandoc.
+
+## Comment inside a line
+
+Pandoc ends an HTML comment at the first `-->`, so `<!-- a -- b -->` is one
+comment, and `<!-->` and `<!--->` are text. The rule of older CommonMark
+versions, which `src/markdown.ts` had, allows no `--` in a comment and made
+such a comment prose (#318).

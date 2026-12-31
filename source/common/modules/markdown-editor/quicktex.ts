@@ -3,6 +3,7 @@ import { type EditorState, StateEffect, StateField } from "@codemirror/state";
 import type { Command } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
 import type { QuickTexCatalogue } from "@dts/common/quicktex";
+import { typedPlace } from "./util/construct-at";
 
 export const quickTexUpdate = StateEffect.define<QuickTexCatalogue>();
 
@@ -192,6 +193,14 @@ export const expandQuickTexOnSpace: Command = (view) => {
       scrollIntoView: true,
     });
     return true;
+  }
+
+  // The words of prose stand in TeX too, and in the file of another language.
+  if (
+    dictionary === catalogue.prose &&
+    typedPlace(view.state, match.from, view.state.selection.main.head) === "other"
+  ) {
+    return false;
   }
 
   const decoded = decodeExpansion(sequence);

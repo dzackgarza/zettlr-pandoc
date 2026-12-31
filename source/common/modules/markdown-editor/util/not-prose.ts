@@ -2,7 +2,7 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        SOURCE_NODES, MARKUP_NODES
+ * Contains:        SOURCE_NODES, MARKUP_NODES, PANDOC_TABLE_LINE
  * CVM-Role:        Utility
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
@@ -34,9 +34,13 @@ export const MARKUP_NODES: ReadonlySet<string> = new Set([
   "HTMLTag",
   "LinkLabel",
   "PandocAttribute",
+  "PandocDivInfo",
   "ProcessingInstruction",
   "ProcessingInstructionBlock",
   "URL",
   "ZknLinkContent",
   "ZknTag",
 ]);
+
+/** The line under the head of a table without bars, which the syntax tree has in a paragraph. */
+export const PANDOC_TABLE_LINE = /^[ \t]*-+(?: +-+)+[ \t]*$/m;

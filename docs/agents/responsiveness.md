@@ -86,6 +86,13 @@ what it shows. No window holds the state of the whole workspace.
     that is typed. No window has a list of all files, ranks one or draws one.
     This follows Quick Open of Visual Studio Code (#271). *Proof.*
     `test/go-to-file.spec.ts`, `test/command-launcher.spec.ts`.
+  - The search for references and "Browse document blocks" ask the language
+    server in the same way (`zettlr/searchDefinitions`,
+    `launcher/typed-search.ts`): the server has the labels and the text of all
+    blocks, and prepares them for the search once for each state of the
+    documents (`ReferenceTable.searchDefinitions`). The window gets the best
+    matches with their count (#317). *Proof.* `test/language-server.spec.ts`,
+    `test/reference-search-overlay.spec.ts`.
 
 ## 3. Editor transactions
 

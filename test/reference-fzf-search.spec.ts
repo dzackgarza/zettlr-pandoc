@@ -22,12 +22,12 @@
  * END HEADER
  */
 
-import type { ListedDefinition } from "@common/language-server/document-references";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import type { ReferenceDefinition } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
-import { searchWorkspaceDefinitions } from "source/common/modules/markdown-editor/util/reference-search";
+import { DefinitionSearch } from "source/workspace-service/references/definition-search";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const WORKSPACE_FILES = [
@@ -39,22 +39,21 @@ const WORKSPACE_FILES = [
 ];
 
 /** Every definition of the fixture workspace, in workspace-feed order. */
-function workspaceDefinitions(): ListedDefinition[] {
+function workspaceDefinitions(): ReferenceDefinition[] {
   return WORKSPACE_FILES.flatMap((relativePath) => {
     const documentPath = path.join(FIXTURE_ROOT, relativePath);
-    return extractReferences(documentPath, readFileSync(documentPath, "utf-8")).definitions.map(
-      (definition) => ({ definition }),
-    );
+    return extractReferences(documentPath, readFileSync(documentPath, "utf-8")).definitions;
   });
 }
 
 /** A stable identity for one definition (duplicates keep both documents). */
-function identities(definitions: ListedDefinition[]): string[] {
-  return definitions.map(({ definition }) => `${definition.documentPath}::${definition.key}`);
+function identities(definitions: readonly ReferenceDefinition[]): string[] {
+  return definitions.map(({ documentPath, key }) => `${documentPath}::${key}`);
 }
 
 describe("Mod-P workspace definition search ranks with fzf (issue #1 Phase 3)", function () {
   const workspace = workspaceDefinitions();
+  const search = new DefinitionSearch(workspace);
 
   it("reaches every workspace definition with the empty query", function () {
     // Fixture guard: the workspace must be representative (crossref families,
@@ -65,15 +64,13 @@ describe("Mod-P workspace definition search ranks with fzf (issue #1 Phase 3)", 
       `the fixture workspace must stay representative (got ${workspace.length} definitions)`,
     );
 
-    const results = searchWorkspaceDefinitions(workspace, "");
+    const results = search.byLabel("");
 
     assert.deepStrictEqual(identities(results).sort(), identities(workspace).sort());
   });
 
   it("ranks consecutive-substring matches above scattered fuzzy matches", function () {
-    const keys = searchWorkspaceDefinitions(workspace, "cob").map(
-      ({ definition }) => definition.key,
-    );
+    const keys = search.byLabel("cob").map(({ key }) => key);
 
     // 'cob' matches exactly three workspace keys: the two consecutive
     // 'coble' substrings and the scattered c…o…b of conj:borcherds-form.
@@ -94,12 +91,12 @@ describe("Mod-P workspace definition search ranks with fzf (issue #1 Phase 3)", 
   it("finds every duplicate definition of a searched key across projects", function () {
     for (const typed of ["Torelli", "TORELLI"]) {
       assert.deepStrictEqual(
-        identities(searchWorkspaceDefinitions(workspace, typed)),
-        identities(searchWorkspaceDefinitions(workspace, "torelli")),
+        identities(search.byLabel(typed)),
+        identities(search.byLabel("torelli")),
         "whatever capitals are typed (#313)",
       );
     }
-    const results = searchWorkspaceDefinitions(workspace, "torelli");
+    const results = search.byLabel("torelli");
 
     assert.deepStrictEqual(
       identities(results).sort(),
@@ -117,10 +114,10 @@ describe("Mod-P workspace definition search ranks with fzf (issue #1 Phase 3)", 
     // fzf-backed implementation could ever satisfy it; 'kodemb' locks the
     // same scattered-fuzzy behavior with a satisfiable witness (verified
     // against fzf 0.5.2: single match, score 145).
-    const results = searchWorkspaceDefinitions(workspace, "kodemb");
+    const results = search.byLabel("kodemb");
 
     assert.deepStrictEqual(
-      results.map(({ definition }) => [definition.key, definition.documentPath]),
+      results.map(({ key, documentPath }) => [key, documentPath]),
       [["lem:kodaira:embedding", path.join(FIXTURE_ROOT, "ProjectA", "Theorems.md")]],
     );
   });

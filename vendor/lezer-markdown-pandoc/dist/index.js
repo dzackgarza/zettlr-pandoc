@@ -1827,7 +1827,7 @@ const DefaultInline = {
                 elt(Type.LinkMark, start + url[0].length, start + 1 + url[0].length)
             ]));
         }
-        let comment = /^!--[^>](?:-[^-]|[^-])*?-->/i.exec(after);
+        let comment = /^!--(?!-?>)[\s\S]*?-->/.exec(after);
         if (comment)
             return cx.append(elt(Type.Comment, start, start + 1 + comment[0].length));
         let procInst = /^\?[^]*?\?>/.exec(after);

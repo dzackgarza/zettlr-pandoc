@@ -59,11 +59,8 @@
             <span class="key">{{ occurrence.clusterRaw }}</span>
             <span class="path">{{ occurrence.documentPath }}</span>
           </LauncherRow>
-          <ComboboxEmpty
-            v-if="citingLocationsAnswered"
-            class="launcher-empty"
-          >
-            {{ trans('No uses of this reference were found') }}
+          <ComboboxEmpty class="launcher-empty">
+            {{ emptyLabel }}
           </ComboboxEmpty>
         </template>
         <template v-else>
@@ -91,6 +88,13 @@
           <ComboboxEmpty class="launcher-empty">
             {{ emptyLabel }}
           </ComboboxEmpty>
+          <div
+            v-if="notice !== ''"
+            class="launcher-notice"
+            data-launcher-notice
+          >
+            {{ notice }}
+          </div>
         </template>
       </ComboboxViewport>
     </ComboboxContent>
@@ -126,11 +130,10 @@
  *
  * Description:     The workspace reference search as one view of the
  *                  command launcher (issue #1 Phase 3b; contract locked by
- *                  test/reference-search-overlay.spec.ts). Receives each
- *                  definition of the workspaces, ranks them with
- *                  searchWorkspaceDefinitions() as the user types, and emits
- *                  a 'jump' intent ({ key, documentPath, range }) for the
- *                  selected definition on Enter or click.
+ *                  test/reference-search-overlay.spec.ts). Shows the
+ *                  definitions that the language server finds for the typed
+ *                  text, and emits a 'jump' intent ({ key, documentPath,
+ *                  range }) for the selected definition on Enter or click.
  *
  *                  Keyed reverse lookup (issue #1 Phase 8): a definition's
  *                  `N references` count badge relays
@@ -152,14 +155,14 @@
  */
 
 import { trans } from "@common/i18n-renderer";
-import type { ListedDefinition } from "@common/language-server/document-references";
+import {
+  type DefinitionMatches,
+  type DefinitionQuery,
+  isCurrentProjectDefinition,
+  type ListedDefinition,
+} from "@common/language-server/document-references";
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
 import { renderReferencePreview } from "@common/modules/markdown-editor/util/reference-preview";
-import {
-  isCurrentProjectDefinition,
-  searchWorkspaceDefinitions,
-} from "@common/modules/markdown-editor/util/reference-search";
-import { runRecoverably } from "@common/util/run-recoverably";
 import { projectStatusDisplayName } from "@dzack/pandoc-editor/references/project-reference-status";
 import {
   type ReferenceDefinition,
@@ -180,23 +183,25 @@ import { computed, nextTick, ref, watch } from "vue";
 import type { ReferenceJumpIntent } from "../component-contracts";
 import { useHeldEnter } from "./held-enter";
 import LauncherRow from "./LauncherRow.vue";
+import { useTypedSearch } from "./typed-search";
 
 const props = withDefaults(
   defineProps<{
-    /** Each definition of the workspaces. The reverse lookup needs none. */
-    definitions: ListedDefinition[];
+    /** Finds the definitions that match a typed text, the best first. */
+    search: (
+      text: string,
+      matches: DefinitionQuery["matches"],
+      signal: AbortSignal,
+    ) => Promise<DefinitionMatches>;
     /** Asks for the references to a key, in document order. */
     occurrencesOf: (key: string) => Promise<ReferenceOccurrence[]>;
     /** The relayed request: null keeps the plain definition search */
     initialRequest?: ReferenceSearchRequest;
     browse?: boolean;
-    /** Whether `definitions` are still on their way. */
-    loading?: boolean;
   }>(),
   {
     initialRequest: null,
     browse: false,
-    loading: false,
   },
 );
 
@@ -236,24 +241,53 @@ const breadcrumbLabel = computed(() =>
       : trans("Search references"),
 );
 
+const query = ref<string>(props.initialRequest?.key ?? "");
+
+const { answer: found, answering: searching } = useTypedSearch<DefinitionMatches>(
+  () => (mode.value === "citing-locations" ? undefined : query.value),
+  async (text, signal) => await props.search(text, props.browse ? "block" : "label", signal),
+  () => emit("back"),
+);
+
+/** The references to the queried key, in document order. */
+const { answer: uses, answering: findingUses } = useTypedSearch<ReferenceOccurrence[]>(
+  () => (mode.value === "citing-locations" ? query.value : undefined),
+  async (key) => await props.occurrencesOf(key),
+  () => emit("back"),
+);
+
+const answering = computed(() => searching.value || findingUses.value);
+
+const matches = computed<ListedDefinition[]>(() => found.value?.found.definitions ?? []);
+const citingLocations = computed<ReferenceOccurrence[]>(() => uses.value?.found ?? []);
+
 const emptyLabel = computed(() => {
-  if (props.loading) {
+  if (answering.value) {
     return trans("Loading…");
+  }
+  if (mode.value === "citing-locations") {
+    return trans("No uses of this reference were found");
   }
   return props.browse ? trans("No matching document blocks") : trans("No matching references");
 });
 
-const query = ref<string>(props.initialRequest?.key ?? "");
-
-const matches = computed<ListedDefinition[]>(() => {
-  return searchWorkspaceDefinitions(
-    props.definitions,
-    query.value,
-    props.browse
-      ? ({ definition }) =>
-          `${referenceFamilyDisplayName(definition.family)} ${definition.title ?? ""} ${definition.key} ${definition.previewSource}`
-      : ({ definition }) => definition.key,
-  );
+/** Says that more definitions match than the list shows. */
+const notice = computed(() => {
+  const total = found.value?.found.total ?? 0;
+  if (matches.value.length === total) {
+    return "";
+  }
+  return props.browse
+    ? trans(
+        "%s of %s document blocks. Type a word of a block to find the others.",
+        matches.value.length,
+        total,
+      )
+    : trans(
+        "%s of %s references. Type a part of a label to find the others.",
+        matches.value.length,
+        total,
+      );
 });
 
 /**
@@ -285,30 +319,6 @@ watch(
         renderReferencePreview(previewElement.value, definition, configStore.config.zkn.linkFormat);
       }
     });
-  },
-  { immediate: true },
-);
-
-/** The references to the queried key, in document order. */
-const citingLocations = ref<ReferenceOccurrence[]>([]);
-/** Whether `citingLocations` answers the present query. */
-const citingLocationsAnswered = ref(false);
-
-watch(
-  query,
-  async (key) => {
-    if (mode.value !== "citing-locations") {
-      return;
-    }
-    citingLocationsAnswered.value = false;
-    const outcome = await runRecoverably(
-      async () => await props.occurrencesOf(key),
-      trans("Loading workspace references"),
-    );
-    if (outcome.status === "ok" && key === query.value) {
-      citingLocations.value = outcome.value;
-      citingLocationsAnswered.value = true;
-    }
   },
   { immediate: true },
 );
@@ -374,7 +384,7 @@ function emitOccurrenceJump(occurrence: ReferenceOccurrence): void {
 }
 
 const holdEnter = useHeldEnter(
-  () => (mode.value === "citing-locations" ? !citingLocationsAnswered.value : props.loading),
+  () => answering.value,
   () => query.value,
   () => {
     if (mode.value === "citing-locations") {

@@ -16,149 +16,96 @@
 import { insertNewlineAndIndent, isolateHistory } from "@codemirror/commands";
 import { insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
 // The autocorrect plugin is basically just a keymap that listens to spaces and enters
-import { syntaxTree } from "@codemirror/language";
-import { type ChangeSpec, EditorSelection } from "@codemirror/state";
+import { type ChangeSpec, EditorSelection, type StateCommand } from "@codemirror/state";
 import { type Command, type EditorView } from "@codemirror/view";
 import { configField } from "../util/configuration";
-import { nodeAtPos } from "../util/node-in-selection";
+import { isTypedProse } from "../util/construct-at";
 
 // These characters can be directly followed by a starting magic quote
 const startChars = " ([{-–—\n\r\t\v\f/\\";
 
-const PROTECTED_NODES = [
-  "InlineCode", // `code`
-  "Comment",
-  "CommentBlock", // <!-- comment -->
-  "FencedCode",
-  "CodeText", // Code block
-  "HorizontalRule", // --- and ***
-  "YAMLFrontmatter",
-  "HTMLTag",
-  "HTMLBlock", // HTML elements
-];
+/**
+ * Whether a key of the table that ends a word begins inside it, as `m2` does in
+ * `item2`. A unit after its number begins a word: `10km2`.
+ */
+function beginsInWord(before: string, key: string): boolean {
+  return (
+    /^[\p{L}\p{N}]/u.test(key) && (/\p{L}$/u.test(before) || /\p{N}\p{N}$/u.test(before + key[0]))
+  );
+}
 
-// If Autocorrect is active, handles the potential text replacement
-export const handleReplacement: Command = (target: EditorView): boolean => {
+/**
+ * Replaces the text before each place by its entry in the table of
+ * replacements, where the author types prose.
+ */
+function replaceBefore(view: EditorView, places: readonly number[]): void {
+  const { state } = view;
   // The config field is only present in the main editor, not in the assets
   // manager code editors or elsewhere.
-  const config = target.state.field(configField, false);
-  if (config === undefined) {
-    return false;
+  const autocorrect = state.field(configField, false)?.autocorrect;
+  if (autocorrect === undefined || !autocorrect.active) {
+    return;
   }
 
-  const { autocorrect } = config;
-  if (!autocorrect.active || autocorrect.replacements.length === 0) {
-    return false;
-  }
-
-  // Make a deep copy of the autocorrect (to not mess with the order), sort by
-  // key length descending.
-  const replacements = autocorrect.replacements.map((e) => {
-    return { ...e };
-  });
-  replacements.sort((a, b) => b.key.length - a.key.length);
-
-  const maxKeyLength = replacements[0].key.length;
+  // The longest key that fits is the one that was typed.
+  const replacements = [...autocorrect.replacements].sort((a, b) => b.key.length - a.key.length);
   const changes: ChangeSpec[] = [];
-
-  const tree = syntaxTree(target.state);
-  for (const range of target.state.selection.ranges) {
-    // Ignore selections (only cursors)
-    if (!range.empty) {
+  for (const to of places) {
+    const line = state.doc.lineAt(to);
+    const typed = state.sliceDoc(line.from, to);
+    const replacement = replacements.find(({ key }) => typed.endsWith(key));
+    if (replacement === undefined) {
       continue;
     }
-
-    // Offset by 1 since this occurs after the transaction to insert
-    // the newline or space
-    let pos = range.from - 1;
-
-    // Ignore those cursors that are inside protected nodes
-    if (nodeAtPos(pos, tree, PROTECTED_NODES, -1) != null) {
-      continue;
-    }
-
-    // Leave --- and ... lines (YAML frontmatter as well as horizontal rules)
-    // We have investigated finding these as protected nodes. However, '---' in
-    // the first line does not get a syntax node of its own.
-    const line = target.state.doc.lineAt(pos);
-    if (["---", "..."].includes(line.text)) {
-      continue;
-    }
-
-    const from = Math.max(pos - maxKeyLength, 0);
-    const slice = target.state.sliceDoc(from, pos);
-
-    for (const { key, value } of replacements) {
-      if (slice.endsWith(key)) {
-        const startOfReplacement = pos - key.length;
-        if (nodeAtPos(startOfReplacement, tree, PROTECTED_NODES, -1) != null) {
-          break; // `range.from` is not in a protected area, but start is.
-        }
-
-        const charBefore =
-          startOfReplacement === 0
-            ? " " // Assume a space which makes below's code simpler
-            : target.state.sliceDoc(startOfReplacement - 1, startOfReplacement);
-
-        if (autocorrect.matchWholeWords && !/\W/.test(charBefore)) {
-          // We should match whole words, but the replacement is
-          // not preceeded by a non-word character.
-          break;
-        }
-
-        changes.push({ from: startOfReplacement, to: pos, insert: value });
-        break; // Do not check the other possible replacements
-      }
+    const { key, value } = replacement;
+    const from = to - key.length;
+    if (
+      (autocorrect.replacePartsOfWords || !beginsInWord(state.sliceDoc(line.from, from), key)) &&
+      isTypedProse(state, from, to)
+    ) {
+      changes.push({ from, to, insert: value });
     }
   }
 
   if (changes.length > 0) {
     // Isolate the transaction in the undo-history so that a user
     // can override the replacement without removed the space/newline
-    target.dispatch({ changes, annotations: isolateHistory.of("full") });
-
-    // Indicate a replacement happened
-    return true;
+    view.dispatch({ changes, annotations: isolateHistory.of("full") });
   }
+}
 
-  return false;
-};
+/**
+ * Runs a command that types white space at the carets, and then replaces the
+ * words that it ended. In this order the replacement comes after the white space
+ * in the undo history, and one undo takes back the replacement alone.
+ */
+function endWords(view: EditorView, type: StateCommand): boolean {
+  let ends: number[] = [];
+  const typed = type({
+    state: view.state,
+    dispatch(tr) {
+      ends = tr.startState.selection.ranges
+        .filter(({ empty }) => empty)
+        .map(({ head }) => tr.changes.mapPos(head, -1));
+      view.dispatch(tr);
+    },
+  });
+  replaceBefore(view, ends);
+  return typed;
+}
 
-// Space key handling for autocorrect
-export const handleAutocorrectSpace: Command = (target: EditorView) => {
-  // By dispatching the Space transaction first, the replacement
-  // appears after it in the undo history, providing better undo UX.
-  target.dispatch(
-    target.state.update(target.state.replaceSelection(" "), {
-      userEvent: "input.type",
-      scrollIntoView: true,
-    }),
-  );
-
-  handleReplacement(target);
-
-  // Always return `true` due to dispatching `replaceSelection`
-  // even if `handleReplacement` fails.
-  return true;
-};
-
-// Enter key handling for autocorrect
-export const handleAutocorrectEnter: Command = (target: EditorView) => {
-  // By dispatching the Enter transaction first, the replacement
-  // appears after it in the undo history, providing better undo UX.
-  // NOTE: We first need to invoke `insertNewlineContinueMarkup` and, if that
-  // returns false, immediately invoke `insertNewlineAndIndent` to mimick the
-  // Enter overloads in the default keymap and ensure lists are continued.
-  if (insertNewlineContinueMarkup(target) || insertNewlineAndIndent(target)) {
-    handleReplacement(target);
-
-    // Always return `true` due to dispatching `insertNewlineContinueMarkup`,
-    // even if `handleReplacement` fails.
+/** The space key. */
+export const handleAutocorrectSpace: Command = (view) =>
+  endWords(view, ({ state, dispatch }) => {
+    dispatch(
+      state.update(state.replaceSelection(" "), { userEvent: "input.type", scrollIntoView: true }),
+    );
     return true;
-  }
+  });
 
-  return false;
-};
+/** The Enter key, which continues a list or a quotation as that of CodeMirror does. */
+export const handleAutocorrectEnter: Command = (view) =>
+  endWords(view, (target) => insertNewlineContinueMarkup(target) || insertNewlineAndIndent(target));
 
 /**
  * Handles backspace presses that turn magic quotes into regular quotes
@@ -189,7 +136,7 @@ export function handleBackspace(view: EditorView): boolean {
   const changes: ChangeSpec[] = [];
 
   for (const range of view.state.selection.ranges) {
-    if (range.from === 0 || !range.empty) {
+    if (range.from === 0 || !range.empty || !isTypedProse(view.state, range.from)) {
       continue;
     }
 
@@ -233,14 +180,12 @@ export function handleQuote(quote: string): Command {
     const secondary = autocorrect.magicQuotes.secondary.split("…");
     const quotes = quote === '"' ? primary : secondary;
 
-    const tree = syntaxTree(view.state);
-
     const transaction = view.state.changeByRange((range) => {
       // NOTE we're running through the hassle of definitely inserting quotes as
       // otherwise the quote character would be swallowed, even in "protected"
       // areas of the document.
-      const isFromProtected = nodeAtPos(range.from, tree, PROTECTED_NODES, -1) != null;
-      const isToProtected = nodeAtPos(range.to, tree, PROTECTED_NODES, -1) != null;
+      const isFromProtected = !isTypedProse(view.state, range.from);
+      const isToProtected = !isTypedProse(view.state, range.to);
 
       if (range.empty) {
         // Check the character before and insert an appropriate quote

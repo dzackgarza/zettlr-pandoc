@@ -23,11 +23,14 @@
  *                  - In text and TeX, `)` takes the place of an inserted `]` and
  *                    the reverse: `[a, b)`.
  *                  - `\[`, `\(` and `\{` close with `\]`, `\)` and `\}`.
+ *                  - The closing tag that the HTML mode adds to `<div>` gives
+ *                    way to a typed `</div>` in the same way.
  *
  * END HEADER
  */
 
 import { closeBrackets } from "@codemirror/autocomplete";
+import { autoCloseTags } from "@codemirror/lang-html";
 import {
   type ChangeSpec,
   codePointSize,
@@ -46,7 +49,7 @@ import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { isMathPosition } from "../util/is-math-position";
 import { nodeAtPos } from "../util/node-in-selection";
 
-/** A bracket the editor inserted, and where the text between the pair starts. */
+/** A bracket or a closing tag the editor inserted, and where the text between the pair starts. */
 interface InsertedBracket {
   inside: number;
   from: number;
@@ -72,6 +75,9 @@ const BEFORE = /^(?:$|[\s)\]}:;>])/u;
 
 /** White space, and the quote marks that open the lines of a block quote. */
 const BLANK = /^[ \t]*(?:\n[ \t>]*)*$/u;
+
+/** The tag that a `>` closes, and the name in it that a closed tag before it repeats. */
+const CLOSING_TAG = /<\/([^\s<>/]+)(?:>(\1))?$/u;
 
 /** The delimiters of TeX that take any bracket or a point: `\left[ 0, 1 \right.` */
 const LEFT = /\\(?:left|[bB]igg?l?)\s*\\?$/u;
@@ -105,14 +111,20 @@ function mapped(bracket: InsertedBracket, { changes }: Transaction): InsertedBra
 
 /** The pairs a transaction inserted around its carets. */
 function insertedPairs(tr: Transaction): InsertedBracket[] {
-  if (!tr.docChanged || !tr.isUserEvent("input.type")) {
+  // The HTML mode completes a tag once its `>` or `</` is typed.
+  const tag = tr.isUserEvent("input.complete");
+  if (!tr.docChanged || !(tag || tr.isUserEvent("input.type"))) {
     return [];
   }
   const pairs: InsertedBracket[] = [];
   tr.changes.iterChanges((_fromA, _toA, from, to, inserted) => {
     const text = inserted.toString();
     for (const { empty, head } of tr.newSelection.ranges) {
-      if (empty && head > from && head < to) {
+      if (tag) {
+        if (empty && head === from && text.startsWith("</")) {
+          pairs.push({ inside: head, from: head, to });
+        }
+      } else if (empty && head > from && head < to) {
         const closer = text.slice(head - from);
         const opener = closer.startsWith("\\")
           ? tr.newDoc.sliceString(head - 2, head)
@@ -225,6 +237,30 @@ function closesReversed(state: EditorState, head: number): boolean {
   return reversed;
 }
 
+/** Lets a typed closing tag take the place of the one the editor added. */
+function closeTag(state: EditorState, head: number): Edit | null {
+  const line = state.doc.lineAt(head);
+  const tag = CLOSING_TAG.exec(line.text.slice(0, head - line.from));
+  if (tag === null) {
+    return null;
+  }
+  // The editor completed `</`, and the author typed the name as well.
+  if (tag[2] !== undefined) {
+    return put(head - tag[2].length, head, "");
+  }
+  let end = head;
+  for (const bracket of state.field(insertedBracketsField)) {
+    if (head < bracket.inside || !BLANK.test(state.sliceDoc(end, bracket.from))) {
+      return null;
+    }
+    if (inserted(state, bracket) === `${tag[0]}>`) {
+      return put(head, bracket.to, ">");
+    }
+    end = bracket.to;
+  }
+  return null;
+}
+
 /** Lets a typed closer take the place of the inserted one it answers. */
 function close(state: EditorState, head: number, letter: string): Edit | null {
   const brackets = state
@@ -292,6 +328,8 @@ function typeBracket(state: EditorState, head: number, letter: string): Edit | n
     return edit;
   }
   switch (letter) {
+    case ">":
+      return closeTag(state, head);
     case ")":
     case "]":
     case "}":
@@ -397,9 +435,9 @@ export const openLineInDelimiter: Command = (view) => {
   return true;
 };
 
-/** Closes brackets in every document, as the text of a language asks for it. */
+/** Closes brackets and tags in every document, as the text of a language asks for it. */
 export function insertedBrackets(): Extension {
-  return [insertedBracketsField, typedBrackets, closeBrackets()];
+  return [insertedBracketsField, typedBrackets, autoCloseTags, closeBrackets()];
 }
 
 /** The brackets of this document are those of prose and TeX. */

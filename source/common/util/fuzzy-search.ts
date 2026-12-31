@@ -58,3 +58,30 @@ export function fuzzySearch<T>(
   );
   return (query) => fzf.find(query).map(({ item: { item }, score }) => ({ item, score }));
 }
+
+/** The text without capitals and accents, as fzf compares it. */
+function plain(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+/**
+ * Prepares long texts for the queries of an author. A text matches when it
+ * contains the query, whatever capitals and accents it has. Its score is that
+ * of a text in `fuzzySearch` which is the query and nothing else.
+ *
+ * @param   {readonly T[]}  items   The list
+ * @param   {Function}      textOf  The text of an item
+ *
+ * @return  {Function}              Gives the items that contain a query, in their order
+ */
+export function containingSearch<T>(
+  items: readonly T[],
+  textOf: (item: T) => string,
+): (query: string) => Array<FuzzyMatch<T>> {
+  const texts = items.map((item) => ({ item, text: plain(textOf(item)) }));
+  return (query) => {
+    const [{ score }] = fuzzySearch([query], (text) => text)(query);
+    const sought = plain(query);
+    return texts.filter(({ text }) => text.includes(sought)).map(({ item }) => ({ item, score }));
+  };
+}

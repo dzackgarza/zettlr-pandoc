@@ -513,7 +513,7 @@ function openCreateReferenceLabel(prompt: CreateReferenceLabelDialogPrompt): voi
   holdKeys(async () => {
     const [outcome, system] = await Promise.all([
       runRecoverably(
-        async () => await languageClient.referenceDefinitions(),
+        async () => await languageClient.definedLabels(),
         trans("Loading workspace references"),
       ),
       ipcRenderer.invoke("application", {
@@ -524,7 +524,7 @@ function openCreateReferenceLabel(prompt: CreateReferenceLabelDialogPrompt): voi
     if (outcome.status === "failed") {
       return; // The boundary surfaced the closable toast; nothing to open.
     }
-    createLabelExistingKeys.value = outcome.value.map(({ definition }) => definition.key);
+    createLabelExistingKeys.value = outcome.value;
     createLabelSeparator.value = referenceLabelSeparator(prompt.family, system);
     createLabelPrompt.value = prompt;
   }).catch((err) => reportError("Could not open the create-reference-label dialog", err));

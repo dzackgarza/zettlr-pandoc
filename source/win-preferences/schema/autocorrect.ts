@@ -42,9 +42,9 @@ export function getAutocorrectFields(config: ConfigOptions): PreferencesFieldset
       fields: [
         {
           type: "checkbox",
-          label: trans("Match whole words"),
-          info: trans("When checked, AutoCorrect will never replace parts of words"),
-          model: "editor.autoCorrect.matchWholeWords",
+          label: trans("Replace parts of words"),
+          info: trans("When checked, AutoCorrect also replaces the end of a longer word"),
+          model: "editor.autoCorrect.replacePartsOfWords",
         },
         { type: "separator" },
         {

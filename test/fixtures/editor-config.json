@@ -326,7 +326,7 @@
           "value": "—"
         }
       ],
-      "matchWholeWords": false
+      "replacePartsOfWords": false
     }
   },
   "display": {

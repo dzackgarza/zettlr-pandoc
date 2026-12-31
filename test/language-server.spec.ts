@@ -20,6 +20,7 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { DiagnosticSource } from "@common/language-server/diagnostics";
+import type { DefinitionQuery } from "@common/language-server/document-references";
 import { fileUriOf, pathOfFileUri } from "@common/language-server/file-uri";
 import type { EditorReferences } from "@common/modules/language-client/document-workspace";
 import { LanguageClient } from "@common/modules/language-client/language-client";
@@ -377,7 +378,13 @@ describe("The language server", function () {
     indexed.write(closed, { references: extractReferences(closed, "By @thm:main.\n") });
     indexed.writeProject(directory, ["a.md"]);
     // No document is open: the launcher asks before an editor shows.
-    assert.deepEqual(await client.referenceDefinitions(), []);
+    const { signal } = new AbortController();
+    const all: DefinitionQuery = { text: "", matches: "label", limit: 10 };
+    assert.deepEqual(await client.searchDefinitions(all, undefined, signal), {
+      definitions: [],
+      total: 0,
+    });
+    assert.deepEqual(await client.definedLabels(), []);
     const places = async (): Promise<string[]> =>
       (await client.referenceOccurrences("thm:main")).map(({ documentPath, range }) =>
         [path.relative(directory, documentPath), range.from].join(" "),
@@ -389,14 +396,46 @@ describe("The language server", function () {
     citing.dispatch({ changes: { from: 0, insert: "By @thm:main. " } });
     assert.deepEqual((await places()).sort(), ["a.md 3", "c.md 3"]);
     const listed = async (citingPath?: string): Promise<Array<[string, string | undefined]>> =>
-      (await client.referenceDefinitions(citingPath)).map(({ definition, projectStatus }) => [
-        definition.key,
-        projectStatus,
-      ]);
+      (await client.searchDefinitions(all, citingPath, signal)).definitions.map(
+        ({ definition, projectStatus }) => [definition.key, projectStatus],
+      );
     assert.deepEqual(await listed(), [["thm:main", undefined]]);
     assert.deepEqual(await listed(path.join(directory, "a.md")), [
       ["thm:main", "omitted-from-active-project"],
     ]);
+    assert.deepEqual(await client.definedLabels(), ["thm:main"]);
+  });
+
+  it("finds definitions by their label or by the text of their block, and says how many there are", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    const { signal } = new AbortController();
+    open(
+      client,
+      "a.md",
+      [
+        '::: {.theorem #thm:first title="Torelli"}\nThe period map is injective.\n:::\n',
+        "::: {.lemma #lem:second}\nThe moduli space has a period map.\n:::\n",
+        "::: {.lemma #lem:third}\nThere are pencils of quartics.\n:::\n",
+      ].join("\n"),
+    );
+    const found = async (
+      text: string,
+      matches: DefinitionQuery["matches"],
+      limit = 10,
+    ): Promise<[string[], number]> => {
+      const { definitions, total } = await client.searchDefinitions(
+        { text, matches, limit },
+        undefined,
+        signal,
+      );
+      return [definitions.map(({ definition }) => definition.key), total];
+    };
+    assert.deepEqual(await found("lem", "label"), [["lem:second", "lem:third"], 2]);
+    assert.deepEqual(await found("lem", "label", 1), [["lem:second"], 2]);
+    assert.deepEqual(await found("period", "label"), [[], 0]);
+    assert.deepEqual(await found("Period MAP", "block"), [["thm:first", "lem:second"], 2]);
+    assert.deepEqual(await found("lemma period", "block"), [["lem:second"], 1]);
+    assert.deepEqual(await found("tor", "block"), [["thm:first"], 1]);
   });
 
   it("previews a rename in the unsaved texts and the closed files, and gives the reason of a refusal", async function () {

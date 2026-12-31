@@ -14,14 +14,17 @@
  * END HEADER
  */
 
+import { html } from "@codemirror/lang-html";
 import { commonmarkLanguage, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { styleTags } from "@lezer/highlight";
 import { Pandoc, type ZknLinkParserConfig } from "@lezer/markdown";
 import {
   foldNodeProp,
+  indentNodeProp,
   type Language,
   LanguageDescription,
   LanguageSupport,
+  type LRLanguage,
   StreamLanguage,
   type StreamParser,
 } from "../language";
@@ -55,6 +58,19 @@ function legacyLanguage(
     async () => new LanguageSupport(StreamLanguage.define(await load())),
   );
 }
+
+/**
+ * The HTML in a document. A line in an element starts where the line before it
+ * does, since Pandoc reads four spaces as code. The editor closes the tags
+ * (`insertedBrackets`), which knows which of them it added.
+ */
+const tags = html({ matchClosingTags: false, autoCloseTags: false });
+const htmlTagLanguage = new LanguageSupport(
+  (tags.language as LRLanguage).configure({
+    props: [indentNodeProp.add({ "Element Document": () => null })],
+  }),
+  tags.support,
+);
 
 /** The languages that the parser of the document itself uses. */
 const ownLanguages: Array<{ mode: Language; selectors: string[] }> = [
@@ -322,6 +338,7 @@ export default function markdownParser(config?: MarkdownParserConfig): LanguageS
       return own?.mode ?? LanguageDescription.matchLanguageName(codeLanguages, infoLang, false);
     },
     addKeymap: false,
+    htmlTagLanguage,
     extensions: [
       Pandoc({
         wikilinks: config?.zknLinkParserConfig?.format,

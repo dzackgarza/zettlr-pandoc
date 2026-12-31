@@ -19,20 +19,16 @@
  * END HEADER
  */
 
-import type { ListedDefinition } from "@common/language-server/document-references";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { computeProjectReferenceStatus } from "@dzack/pandoc-editor/references/project-reference-status";
-import {
-  type ProjectRootSpec,
-  type ReferenceDefinition,
-} from "@dzack/pandoc-editor/references/types";
+import type { ProjectRootSpec } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
 import {
   isCurrentProjectDefinition as isCurrent,
-  searchWorkspaceDefinitions,
-} from "source/common/modules/markdown-editor/util/reference-search";
+  type ListedDefinition,
+} from "source/common/language-server/document-references";
+import { ReferenceTable } from "source/workspace-service/references/reference-table";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 // DELIBERATELY fed with the non-current documents FIRST: a broken
@@ -59,24 +55,25 @@ const PROJECT_ROOTS: ProjectRootSpec[] = [
 
 const ACTIVE_DOCUMENT = path.join(FIXTURE_ROOT, "ProjectA", "Halphen_Surfaces.md");
 
-/** Every definition of the fixture workspace, in workspace-feed order. */
-function workspaceDefinitions(): ReferenceDefinition[] {
-  return WORKSPACE_FILES.flatMap((relativePath) => {
+/** The references of the fixture workspace, whose documents come in this order. */
+function tableOf(files: string[]): ReferenceTable {
+  const table = new ReferenceTable();
+  for (const { rootPath, ...project } of PROJECT_ROOTS) {
+    table.setProject(rootPath, project);
+  }
+  for (const relativePath of files) {
     const documentPath = path.join(FIXTURE_ROOT, relativePath);
-    return extractReferences(documentPath, readFileSync(documentPath, "utf-8")).definitions;
-  });
+    table.setDocument(
+      documentPath,
+      extractReferences(documentPath, readFileSync(documentPath, "utf-8")),
+    );
+  }
+  return table;
 }
 
-/** The definitions as the language server lists them for a document. */
-function listedFor(activePath: string, definitions: ReferenceDefinition[]): ListedDefinition[] {
-  return definitions.map((definition) => ({
-    definition,
-    projectStatus: computeProjectReferenceStatus(
-      definition.documentPath,
-      activePath,
-      PROJECT_ROOTS,
-    ),
-  }));
+/** What the search for references offers in a document, if there is one, for a typed text. */
+function search(table: ReferenceTable, text: string, citingPath?: string): ListedDefinition[] {
+  return table.searchDefinitions({ text, matches: "label", limit: 1000 }, citingPath).definitions;
 }
 
 /** A stable identity for one definition (duplicates keep both documents). */
@@ -85,14 +82,14 @@ function identities(definitions: ListedDefinition[]): string[] {
 }
 
 describe("Mod-P current-Project-first ranking (review A3)", function () {
-  const definitions = workspaceDefinitions();
-  const workspace = listedFor(ACTIVE_DOCUMENT, definitions);
+  const table = tableOf(WORKSPACE_FILES);
+  const workspace = search(table, "");
 
   it("ranks the current-Project duplicate before the other-Project duplicate", function () {
     // thm:torelli is defined in ProjectA/Theorems.md AND ProjectB/
     // Other_Paper.md with identical fzf scores: only the Project grouping
     // can order them deterministically.
-    const results = searchWorkspaceDefinitions(workspace, "torelli");
+    const results = search(table, "torelli", ACTIVE_DOCUMENT);
 
     assert.deepStrictEqual(
       identities(results),
@@ -105,13 +102,13 @@ describe("Mod-P current-Project-first ranking (review A3)", function () {
   });
 
   it("lists every current-Project definition before every other definition on the empty query", function () {
-    const results = searchWorkspaceDefinitions(workspace, "");
+    const results = search(table, "", ACTIVE_DOCUMENT);
 
     // The grouping must never gate: the empty query still reaches EVERY
     // workspace definition.
     assert.deepStrictEqual(identities(results).sort(), identities(workspace).sort());
 
-    const currentCount = workspace.filter(isCurrent).length;
+    const currentCount = results.filter(isCurrent).length;
     assert.ok(
       currentCount >= 5,
       `the fixture must stay representative (got ${currentCount} current-Project definitions)`,
@@ -132,11 +129,8 @@ describe("Mod-P current-Project-first ranking (review A3)", function () {
   });
 
   it("preserves the fzf order within each group", function () {
-    const ungrouped = searchWorkspaceDefinitions(
-      definitions.map((definition) => ({ definition })),
-      "cob",
-    );
-    const grouped = searchWorkspaceDefinitions(workspace, "cob");
+    const ungrouped = search(table, "cob");
+    const grouped = search(table, "cob", ACTIVE_DOCUMENT);
 
     const scoreOrder = identities(ungrouped);
     const byScore = (a: string, b: string): number => scoreOrder.indexOf(a) - scoreOrder.indexOf(b);
@@ -161,15 +155,20 @@ describe("Mod-P current-Project-first ranking (review A3)", function () {
     const standalonePath = path.join(FIXTURE_ROOT, "Standalone_Notes.md");
     // Feed the standalone document LAST so feed order cannot satisfy the
     // same-file-first claim by accident.
-    const own = definitions.filter(({ documentPath }) => documentPath === standalonePath);
-    const others = definitions.filter(({ documentPath }) => documentPath !== standalonePath);
-    assert.ok(own.length > 0, "the fixture standalone document must define at least one target");
+    const [own, ...others] = WORKSPACE_FILES;
+    const standalone = tableOf([...others, own]);
+    const fed = identities(search(standalone, ""));
+    const ownDefinitions = fed.filter((identity) => identity.startsWith(standalonePath));
+    assert.ok(
+      ownDefinitions.length > 0,
+      "the fixture standalone document must define at least one target",
+    );
 
-    const results = searchWorkspaceDefinitions(listedFor(standalonePath, [...others, ...own]), "");
+    const results = search(standalone, "", standalonePath);
 
     assert.deepStrictEqual(
-      results.map(({ definition }) => definition),
-      [...own, ...others],
+      identities(results),
+      [...ownDefinitions, ...fed.filter((identity) => !ownDefinitions.includes(identity))],
       "a standalone active document ranks its own definitions first",
     );
   });

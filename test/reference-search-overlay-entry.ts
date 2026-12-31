@@ -11,9 +11,9 @@
  * test/reference-search-overlay.spec.ts):
  *
  * - default export of source/win-main/launcher/ReferenceSearchView.vue
- * - props: { definitions: ListedDefinition[] } — each definition of the
- *   workspaces with its Project status; the component ranks them with
- *   searchWorkspaceDefinitions() as the user types
+ * - props: { search: (text, matches, signal) => Promise } — asks the language
+ *   server for the definitions that match the typed text; the entry answers
+ *   from the table of the server
  * - the overlay autofocuses its query <input> on mount, so real keyboard
  *   input lands in it without programmatic focus
  * - every result row element carries data-reference-key and
@@ -26,9 +26,11 @@
 
 import "./provision-renderer-window-seams";
 
-import type { ListedDefinition } from "@common/language-server/document-references";
+import type {
+  DefinitionQuery,
+  ListedDefinition,
+} from "@common/language-server/document-references";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import { computeProjectReferenceStatus } from "@dzack/pandoc-editor/references/project-reference-status";
 import type {
   ProjectRootSpec,
   ReferenceDefinition,
@@ -37,6 +39,7 @@ import type {
 } from "@dzack/pandoc-editor/references/types";
 import { createPinia } from "pinia";
 import ReferenceSearchView from "source/win-main/launcher/ReferenceSearchView.vue";
+import { ReferenceTable } from "source/workspace-service/references/reference-table";
 import { createApp, nextTick } from "vue";
 import editorConfig from "./fixtures/editor-config.json";
 import { provideWindowConfig } from "./window-config-double";
@@ -138,19 +141,16 @@ window.referenceSearchProbeMount = async (
       ? null
       : { key: target.key, documentPath: target.documentPath, range: target.range };
 
+  const table = new ReferenceTable();
+  for (const { rootPath, ...project } of context?.projectRoots ?? []) {
+    table.setProject(rootPath, project);
+  }
+  for (const document of documents) {
+    table.setDocument(document.path, extractReferences(document.path, document.content));
+  }
   const overlayApp = createApp(ReferenceSearchView, {
-    definitions: definitions.map(
-      (definition): ListedDefinition => ({
-        definition,
-        projectStatus:
-          context &&
-          computeProjectReferenceStatus(
-            definition.documentPath,
-            context.activeDocumentPath,
-            context.projectRoots,
-          ),
-      }),
-    ),
+    search: async (text: string, matches: DefinitionQuery["matches"]) =>
+      table.searchDefinitions({ text, matches, limit: 100 }, context?.activeDocumentPath),
     occurrencesOf: async () => [],
     onJump: (intent: JumpIntent) => {
       recordedJumpIntents.push(intent);
@@ -244,7 +244,7 @@ window.referenceSearchProbeMountKeyed = async (
     }));
 
   const keyedApp = createApp(ReferenceSearchView, {
-    definitions: [],
+    search: async () => ({ definitions: [], total: 0 }),
     occurrencesOf: async (asked: string) =>
       occurrences.filter((occurrence) => occurrence.key === asked),
     initialRequest: { key },

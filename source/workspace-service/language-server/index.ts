@@ -24,11 +24,12 @@ import {
   type SourceDiagnosticReport,
 } from "@common/language-server/diagnostics";
 import {
+  DefinedLabelsRequest,
   DocumentReferencesRequest,
   ReferenceDefinitionRequest,
-  ReferenceDefinitionsRequest,
   ReferenceOccurrencesRequest,
   RenameReferenceRequest,
+  SearchDefinitionsRequest,
 } from "@common/language-server/document-references";
 import { pathOfFileUri } from "@common/language-server/file-uri";
 import { headingSymbols } from "@common/language-server/heading-symbols";
@@ -106,9 +107,10 @@ export interface LanguageServerSources {
     | "headingNumbers"
     | "onChanged"
     | "definitionOf"
-    | "definitions"
     | "occurrencesOf"
     | "projectStatus"
+    | "searchDefinitions"
+    | "sites"
     | "snapshots"
     | "insertionAffordance"
   >;
@@ -315,17 +317,13 @@ export class LanguageServer {
             ),
           };
     });
-    connection.onRequest(ReferenceDefinitionsRequest, ({ textDocument }) => {
-      const citingPath = textDocument === undefined ? undefined : pathOfFileUri(textDocument.uri);
-      return references.definitions().map((definition) =>
-        citingPath === undefined
-          ? { definition }
-          : {
-              definition,
-              projectStatus: references.projectStatus(definition.documentPath, citingPath),
-            },
-      );
-    });
+    connection.onRequest(SearchDefinitionsRequest, ({ textDocument, ...query }) =>
+      references.searchDefinitions(
+        query,
+        textDocument === undefined ? undefined : pathOfFileUri(textDocument.uri),
+      ),
+    );
+    connection.onRequest(DefinedLabelsRequest, () => [...references.sites.keys()]);
     connection.onRequest(ReferenceOccurrencesRequest, ({ label }) =>
       references.occurrencesOf(label),
     );

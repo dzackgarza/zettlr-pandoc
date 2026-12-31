@@ -229,7 +229,7 @@ export type ConfigOptions = {
         primary: string;
         secondary: string;
       };
-      matchWholeWords: boolean;
+      replacePartsOfWords: boolean;
     };
   };
   display: EditorSettings["display"] & { markdownFileExtensions: boolean };
@@ -436,7 +436,7 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
           primary: '"…"',
           secondary: "'…'",
         },
-        matchWholeWords: false, // Whether to only autocorrect entire words, not parts
+        replacePartsOfWords: false, // Whether to replace a key at the end of a longer word too
       }, // END autoCorrect options
     },
     display: { ...shared.display, markdownFileExtensions: false },

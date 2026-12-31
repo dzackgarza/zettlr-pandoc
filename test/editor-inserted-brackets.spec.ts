@@ -123,6 +123,10 @@ describe("The brackets the editor inserts", function () {
     "{\na\n}\nend",
     '"a\nb"\nend',
     "`a[0)` end",
+    '<div class="m2">\na\n</div>\nThen.',
+    "<details>\n<summary>a</summary>\n\nb\n\n</details>\nThen.",
+    "<div>\n<div>\na\n</div>\n</div>\nThen.",
+    'a <span class="q">c</span> and <br> b',
   ];
   for (const text of TYPED) {
     it(`leaves ${JSON.stringify(text)} as it is typed`, function () {
@@ -137,6 +141,18 @@ describe("The brackets the editor inserts", function () {
     const text = "\\section{A}\n\\[\n[a,b) \\cup \\{c\\}\n\\]\nOn \\(x\\).";
     type(text);
     assert.equal(doc().replaceAll(/^ +/gmu, ""), text);
+  });
+
+  it("closes a tag, and completes the closing tag of an open one", function () {
+    open();
+    type("<div>");
+    assert.equal(place(), "<div>^</div>");
+    view.dispatch({ changes: { from: 0, to: doc().length, insert: "<div>\na\n" } });
+    view.dispatch({ selection: { anchor: doc().length } });
+    type("</");
+    assert.equal(place(), "<div>\na\n</div>^");
+    type("div>");
+    assert.equal(place(), "<div>\na\n</div>^");
   });
 
   it("closes a bracket of JSON on a later line", function () {

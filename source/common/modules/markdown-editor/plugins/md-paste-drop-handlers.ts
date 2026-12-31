@@ -27,6 +27,7 @@ import {
   relativePath,
 } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { configField } from "../util/configuration";
+import { typedPlace } from "../util/construct-at";
 import { normalizePathForInsertion, saveClipboardImage } from "../util/save-clipboard-image";
 import { documentOf } from "./editor-document";
 
@@ -39,6 +40,22 @@ const ipcRenderer = window.ipc;
 export const mdPasteDropHandlers: DOMEventHandlers<void> = {
   paste(event, view) {
     const data = event.clipboardData;
+    // In a formula, in code and in TeX the text itself is pasted, and neither
+    // the Markdown of its formatting nor, over a selection, a link to it.
+    const { from, to } = view.state.selection.main;
+    const plain = data?.getData("text/plain") ?? "";
+    if (
+      plain !== "" &&
+      (from !== to || data?.types.includes("text/html")) &&
+      ["other", "tex"].includes(typedPlace(view.state, from, to))
+    ) {
+      view.dispatch({
+        ...view.state.replaceSelection(plain),
+        userEvent: "input.paste",
+        scrollIntoView: true,
+      });
+      return true;
+    }
     if (data === null || (data.types.length === 1 && data.types[0] === "text/plain")) {
       return false; // Let the default handler take over
     }

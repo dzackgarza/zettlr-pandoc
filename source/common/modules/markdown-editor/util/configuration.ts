@@ -35,7 +35,7 @@ import { zettlrHost } from "../zettlr-host";
 
 export interface AutocorrectOptions {
   active: boolean;
-  matchWholeWords: boolean;
+  replacePartsOfWords: boolean;
   magicQuotes: { primary: string; secondary: string };
   replacements: Array<{ key: string; value: string }>;
 }
@@ -84,7 +84,7 @@ export function getDefaultConfig(): EditorConfiguration {
     appLang: "en-US",
     autocorrect: {
       active: true,
-      matchWholeWords: false,
+      replacePartsOfWords: false,
       magicQuotes: {
         primary: '"…"',
         secondary: "'…'",

@@ -20,13 +20,12 @@
               state.view.kind === 'references' ||
                 state.view.kind === 'browse-content'
             "
-            :definitions="referenceDefinitions"
+            :search="searchReferences"
             :occurrences-of="referenceOccurrences"
             :initial-request="
               state.view.kind === 'references' ? state.view.request : null
             "
             :browse="state.view.kind === 'browse-content'"
-            :loading="loading"
             @jump="onReferenceJump"
             @close="close"
             @back="back"
@@ -91,7 +90,10 @@ import {
   type EditorCommandId,
 } from "@common/commands/command-registry";
 import { trans } from "@common/i18n-renderer";
-import type { ListedDefinition } from "@common/language-server/document-references";
+import type {
+  DefinitionMatches,
+  DefinitionQuery,
+} from "@common/language-server/document-references";
 import { languageClient } from "@common/modules/language-client";
 import { workspaceService } from "@common/modules/workspace-service";
 import { changeDocuments, clickMenuItem } from "@common/util/change-documents";
@@ -164,6 +166,7 @@ import {
 } from "./launcher-state";
 import MenuCommandsView from "./MenuCommandsView.vue";
 import ReferenceSearchView from "./ReferenceSearchView.vue";
+import { ROWS_SHOWN, useTypedSearch } from "./typed-search";
 
 const ipcRenderer = window.ipc;
 
@@ -287,12 +290,6 @@ async function loadRecentFiles(): Promise<boolean> {
   return true;
 }
 
-/** How many files "Go to file" shows; the next letter finds the others. */
-const FILES_SHOWN = 100;
-
-/** The files that the workspace service found, and the text that they answer. */
-const fileAnswer = shallowRef<{ query: string; matches: FileMatches } | undefined>();
-
 /** The text typed into "Go to file", as long as that view is open. */
 const fileQuery = computed<string | undefined>(() =>
   state.value.open &&
@@ -302,39 +299,37 @@ const fileQuery = computed<string | undefined>(() =>
     : undefined,
 );
 
-// The service that holds the index of the workspaces finds and ranks the
-// files. The window shows the last answer until the answer to the typed text
-// comes, and no letter waits for either.
 let recentsOfFileSearch: Promise<boolean> = Promise.resolve(true);
-watch(fileQuery, async (query, before) => {
-  if (query === undefined) {
-    fileAnswer.value = undefined;
-    return;
-  }
-  if (before === undefined) {
-    recentsOfFileSearch = loadRecentFiles();
-  }
-  try {
+watch(
+  () => fileQuery.value !== undefined,
+  (open) => {
+    if (open) {
+      recentsOfFileSearch = loadRecentFiles();
+    }
+  },
+);
+
+/** The files that the workspace service found. */
+const { answer: fileAnswer, answering: findingFiles } = useTypedSearch<FileMatches>(
+  () => fileQuery.value,
+  async (query, signal) => {
     await recentsOfFileSearch;
     const active = documentTreeStore.lastLeafActiveFile?.path;
-    const matches = await workspaceService.invoke("workspace-index", {
-      command: "find-files",
-      payload: {
-        query,
-        recent: recentFiles.value.opened.filter((path) => path !== active),
-        limit: FILES_SHOWN,
+    return await workspaceService.invoke(
+      "workspace-index",
+      {
+        command: "find-files",
+        payload: {
+          query,
+          recent: recentFiles.value.opened.filter((path) => path !== active),
+          limit: ROWS_SHOWN,
+        },
       },
-    });
-    if (fileQuery.value === query) {
-      fileAnswer.value = { query, matches };
-    }
-  } catch (err: unknown) {
-    if (fileQuery.value === query) {
-      back();
-    }
-    throw err;
-  }
-});
+      signal,
+    );
+  },
+  back,
+);
 
 /** Git-root Just recipes visible from the currently open workspace roots. */
 async function loadJustfileCommands(): Promise<boolean> {
@@ -435,7 +430,7 @@ function rememberExportProfile(profile: string): void {
 
 /** The files of "Go to file" that the workspace service found. */
 const fileRows = computed<FileRow[]>(
-  () => fileAnswer.value?.matches.files.map((file) => fileRow(file)) ?? [],
+  () => fileAnswer.value?.found.files.map((file) => fileRow(file)) ?? [],
 );
 
 /** The paths of the open view of recent files, newest first. */
@@ -617,10 +612,7 @@ const loading = computed(
 );
 
 /** Whether the rows do not answer the typed text yet. */
-const answering = computed(
-  () =>
-    loading.value || (fileQuery.value !== undefined && fileQuery.value !== fileAnswer.value?.query),
-);
+const answering = computed(() => loading.value || findingFiles.value);
 
 const emptyLabel = computed(() => {
   if (answering.value) {
@@ -631,7 +623,7 @@ const emptyLabel = computed(() => {
 
 /** Says that more files match than the list shows. */
 const notice = computed(() => {
-  const matches = fileAnswer.value?.matches;
+  const matches = fileAnswer.value?.found;
   return matches === undefined || matches.files.length === matches.total
     ? ""
     : trans(
@@ -656,21 +648,17 @@ const breadcrumb = computed<readonly string[]>(() => {
   return [];
 });
 
-// The definitions that the references views search, as they are when a view opens.
-const referenceDefinitions = ref<ListedDefinition[]>([]);
-
-/** Loads the definitions of the workspaces; a failure surfaces its own toast and returns false. */
-async function loadReferenceDefinitions(): Promise<boolean> {
-  const outcome = await runRecoverably(
-    async () =>
-      await languageClient.referenceDefinitions(documentTreeStore.lastLeafActiveFile?.path),
-    trans("Loading workspace references"),
+/** The definitions that the workspace service finds for a text typed into a view of the references. */
+async function searchReferences(
+  text: string,
+  matches: DefinitionQuery["matches"],
+  signal: AbortSignal,
+): Promise<DefinitionMatches> {
+  return await languageClient.searchDefinitions(
+    { text, matches, limit: ROWS_SHOWN },
+    documentTreeStore.lastLeafActiveFile?.path,
+    signal,
   );
-  if (outcome.status === "failed") {
-    return false;
-  }
-  referenceDefinitions.value = outcome.value;
-  return true;
 }
 
 async function referenceOccurrences(key: string): Promise<ReferenceOccurrence[]> {
@@ -687,13 +675,11 @@ function loaderOf(view: LauncherView): (() => Promise<boolean>) | undefined {
   switch (view.kind) {
     case "root":
       return loadJustfileCommands;
-    case "browse-content":
-      return loadReferenceDefinitions;
-    case "references":
-      // A view for one key asks for the references to that key itself.
-      return view.request === null ? loadReferenceDefinitions : undefined;
     case "dynamic-group":
       return dynamicGroupLoaders[view.id];
+    // The views of the references ask for their rows themselves.
+    case "browse-content":
+    case "references":
     case "menu-group":
     case "just-arguments":
       return undefined;

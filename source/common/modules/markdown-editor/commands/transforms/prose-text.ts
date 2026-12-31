@@ -16,7 +16,7 @@
 import { ensureSyntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNodeRef, Tree } from "@lezer/common";
-import { MARKUP_NODES, SOURCE_NODES } from "../../util/not-prose";
+import { MARKUP_NODES, PANDOC_TABLE_LINE, SOURCE_NODES } from "../../util/not-prose";
 
 /**
  * In the place of each character of a formula, code, raw TeX, a citation, an
@@ -76,9 +76,6 @@ const WRAPPED_BLOCKS = new Set(["Paragraph", "SetextHeading1", "SetextHeading2",
  */
 const PANDOC_BLOCK_LINE =
   /^[ \t]*(?:\((?:[a-z]+|\d+|#|@[\w-]*)\)|(?:[a-z]|(?=[ivxlc])(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})|\d+|#)[.)]|[:~|])\s/i;
-
-/** The line under the head of a table without bars, which the syntax tree has in a paragraph. */
-const PANDOC_TABLE_LINE = /^[ \t]*-+(?: +-+)+[ \t]*$/m;
 
 /** The syntax tree of the document up to a place. A command of the author waits for it. */
 export function syntaxTreeTo(state: EditorState, upTo = state.doc.length): Tree {

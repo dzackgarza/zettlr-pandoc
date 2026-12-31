@@ -17,7 +17,12 @@
  * END HEADER
  */
 
-import type { ShownReferences } from "@common/language-server/document-references";
+import {
+  type DefinitionMatches,
+  type DefinitionQuery,
+  isCurrentProjectDefinition,
+  type ShownReferences,
+} from "@common/language-server/document-references";
 import { numberingScheme } from "@dzack/pandoc-editor/references/numbering-scheme";
 import {
   type CompletionInsertionAffordance,
@@ -40,6 +45,7 @@ import type {
   ReferenceDefinition,
   ReferenceOccurrence,
 } from "@dzack/pandoc-editor/references/types";
+import { DefinitionSearch } from "./definition-search";
 
 function sameDefinitions(
   a: readonly ReferenceDefinition[],
@@ -118,6 +124,8 @@ export class ReferenceTable {
    * editor asks for them.
    */
   private readonly numbersOfPdfs = new Map<string, Map<string, DocumentNumbers>>();
+  /** The definitions as an author searches them, until a document changes. */
+  private definitionSearch: DefinitionSearch | undefined;
 
   /**
    * Takes what the text of a document defines and refers to now; undefined
@@ -129,6 +137,7 @@ export class ReferenceTable {
     snapshot: DocumentReferenceSnapshot | undefined,
   ): { definitions: boolean; citations: boolean; numbers: boolean } {
     const previous = this.snapshots.get(documentPath);
+    this.definitionSearch = undefined;
     if (snapshot === undefined) {
       this.snapshots.delete(documentPath);
     } else {
@@ -217,9 +226,36 @@ export class ReferenceTable {
     ];
   }
 
-  /** Each definition, in the order of the documents. */
-  definitions(): ReferenceDefinition[] {
-    return [...this.snapshots.values()].flatMap(({ definitions }) => definitions);
+  /**
+   * The definitions that match a query: those of the file at `citingPath` and
+   * of its Project first, and each of the two groups with the best match first.
+   */
+  searchDefinitions(
+    { text, matches, limit }: DefinitionQuery,
+    citingPath: string | undefined,
+  ): DefinitionMatches {
+    this.definitionSearch ??= new DefinitionSearch(
+      [...this.snapshots.values()].flatMap(({ definitions }) => definitions),
+    );
+    const found =
+      matches === "label"
+        ? this.definitionSearch.byLabel(text)
+        : this.definitionSearch.byBlock(text);
+    const statuses = new Map<string, ProjectReferenceStatus>();
+    const statusOf = (documentPath: string): ProjectReferenceStatus | undefined => {
+      if (citingPath !== undefined && !statuses.has(documentPath)) {
+        statuses.set(documentPath, this.projectStatus(documentPath, citingPath));
+      }
+      return statuses.get(documentPath);
+    };
+    const { current = [], other = [] } = Object.groupBy(
+      found.map((definition) => ({
+        definition,
+        projectStatus: statusOf(definition.documentPath),
+      })),
+      (listed) => (isCurrentProjectDefinition(listed) ? "current" : "other"),
+    );
+    return { definitions: [...current, ...other].slice(0, limit), total: found.length };
   }
 
   /** The references to a label, in the order of the documents. */

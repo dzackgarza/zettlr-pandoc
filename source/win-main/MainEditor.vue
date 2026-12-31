@@ -794,7 +794,7 @@ const editorConfiguration = computed<EditorWindowConfiguration>(() => {
     autoCloseBrackets: editor.autoCloseBrackets,
     autocorrect: {
       active: editor.autoCorrect.active,
-      matchWholeWords: editor.autoCorrect.matchWholeWords,
+      replacePartsOfWords: editor.autoCorrect.replacePartsOfWords,
       magicQuotes: {
         primary: editor.autoCorrect.magicQuotes.primary,
         secondary: editor.autoCorrect.magicQuotes.secondary,

@@ -405,6 +405,27 @@ describe("QuickTeX is a separate aggressive Space mechanism", function () {
     assert.equal(prose.state.doc.toString(), "It costs $5.\n\ncontinuous ");
   });
 
+  it("expands a word of prose in prose and in TeX, and nowhere else", function () {
+    for (const before of ["", "*a ", "\\begin{lemma}\n", "a \\emph{", "[a "]) {
+      const view = editor(`${before}cts`, [], { quickTex: catalogue });
+      assert.equal(expandQuickTexOnSpace(view), true, before);
+      assert.equal(view.state.doc.toString(), `${before}continuous `);
+    }
+    for (const before of [
+      "[see @a, ",
+      "a `",
+      "```\n",
+      '::: {.x k="',
+      "<!-- ",
+      "[a](",
+      '<a title="',
+      "---\ntitle: ",
+    ]) {
+      const view = editor(`${before}cts`, [], { quickTex: catalogue });
+      assert.equal(expandQuickTexOnSpace(view), false, before);
+    }
+  });
+
   it("preserves QuickTeX jump markers and places the cursor at <+++>", function () {
     const view = editor("\\( frac \\)", [], { pos: 7, quickTex: catalogue });
     assert.equal(expandQuickTexOnSpace(view), true);

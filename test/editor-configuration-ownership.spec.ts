@@ -73,7 +73,7 @@ describe("MarkdownEditor configuration ownership", function () {
       ),
       autocorrect: {
         active: true,
-        matchWholeWords: false,
+        replacePartsOfWords: false,
         magicQuotes: { primary: "“…”", secondary: "‘…’" },
         replacements: arrowReplacements.map((item) => ({ ...item })),
       },

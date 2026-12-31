@@ -27,6 +27,7 @@ import type {
 import {
   type Range,
   RequestType,
+  RequestType0,
   type TextDocumentIdentifier,
 } from "vscode-languageserver-protocol";
 
@@ -97,24 +98,52 @@ export const ReferenceDefinitionRequest = new RequestType<
   void
 >("zettlr/referenceDefinition");
 
-export interface ReferenceDefinitionsParams {
+/** What an author types to find a definition, and what the list shows of the matches. */
+export interface DefinitionQuery {
+  text: string;
+  /** Whether the text is part of the label, or of all that the block says. */
+  matches: "label" | "block";
+  /** The number of the matches that the list shows. */
+  limit: number;
+}
+
+export interface SearchDefinitionsParams extends DefinitionQuery {
   /** The document to which the Project status of each definition is. */
   textDocument?: TextDocumentIdentifier;
 }
 
-/** A definition in the list of all of them. */
+/** A definition in a list for an author. */
 export interface ListedDefinition {
   definition: ReferenceDefinition;
   /** Absent when the request names no document. */
   projectStatus?: ProjectReferenceStatus;
 }
 
-/** Each definition of a label in the workspaces, in the order of the documents. */
-export const ReferenceDefinitionsRequest = new RequestType<
-  ReferenceDefinitionsParams,
-  ListedDefinition[],
+/** Whether a definition is in the file or the Project that the search is for. */
+export function isCurrentProjectDefinition({ projectStatus }: ListedDefinition): boolean {
+  return projectStatus === "same-file" || projectStatus === "in-active-project";
+}
+
+export interface DefinitionMatches {
+  /** The best matches, no more than the limit of the query. */
+  definitions: ListedDefinition[];
+  /** The number of all matches. */
+  total: number;
+}
+
+/**
+ * The definitions of the workspaces that match a typed text. The server finds
+ * and ranks them, since it holds them: a workspace has thousands, and a list
+ * shows a few.
+ */
+export const SearchDefinitionsRequest = new RequestType<
+  SearchDefinitionsParams,
+  DefinitionMatches,
   void
->("zettlr/referenceDefinitions");
+>("zettlr/searchDefinitions");
+
+/** Each label that a document of the workspaces defines, once. */
+export const DefinedLabelsRequest = new RequestType0<string[], void>("zettlr/definedLabels");
 
 export interface ReferenceOccurrencesParams {
   label: string;
