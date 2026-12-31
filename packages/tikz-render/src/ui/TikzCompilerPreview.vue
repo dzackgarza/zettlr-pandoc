@@ -88,7 +88,7 @@ interface FigureViewerHandle {
 
 async function render(request: TikzRenderRequest): Promise<TikzRenderResult> {
   try {
-    return await props.host.render(request);
+    return await (preview ?? props.host).render(request);
   } catch (error) {
     props.host.reportError("TikZ render request failed", error);
     return {
@@ -108,6 +108,7 @@ const EMPTY_STATE: TikzLivePreviewState = {
   stale: false,
 };
 
+const preview = props.host.createPreview?.(refresh);
 const state = shallowRef<TikzLivePreviewState>(EMPTY_STATE);
 const figureViewer = ref<FigureViewerHandle | null>(null);
 const controller = new TikzLivePreviewController(
@@ -229,6 +230,7 @@ defineExpose({ refresh });
 
 onBeforeUnmount(() => {
   controller.dispose();
+  preview?.dispose();
 });
 </script>
 

@@ -201,6 +201,7 @@ export interface IpcBroadcastContracts {
   "fsal-ignore-rules": [sources: IgnoreRuleSources];
   "stats-updated": [stats: Stats];
   "tikz-edit": [event: TikzEditEvent];
+  "tikz-input-changed": [previewId: string];
   references: [];
   links: [];
   "document-lint-changed": [];

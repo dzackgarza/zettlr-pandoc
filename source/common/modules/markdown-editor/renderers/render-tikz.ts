@@ -18,7 +18,7 @@ import { type SyntaxNodeRef } from "@lezer/common";
 import { tikzBlockForNode } from "../tikz-block";
 import { tikzWidthEm } from "../tikz-display-size";
 import { EDIT_IN_VISUAL_TIKZ_EDITOR, editTikzInVisualEditor } from "../tikz-edit-client";
-import { requestTikzRender } from "../tikz-render-client";
+import { createTikzPreview } from "../tikz-render-client";
 import { configField } from "../util/configuration";
 
 export { __resetTikzRenderMemoForTests } from "../tikz-render-client";
@@ -189,6 +189,8 @@ function populate(
   elem.replaceChildren(box);
 }
 
+const closePreview = new WeakMap<HTMLElement, () => void>();
+
 class TikzWidget extends WidgetType {
   constructor(
     readonly source: string,
@@ -232,40 +234,47 @@ class TikzWidget extends WidgetType {
       view.dispatch({ selection: { anchor: from, head: from + this.blockLength } });
     };
     let renderVersion = 0;
+    const preview = createTikzPreview(() => render("use"));
+    closePreview.set(block, () => {
+      renderVersion++;
+      preview.dispose();
+    });
     const render = (cachePolicy: "use" | "refresh"): void => {
       const version = ++renderVersion;
       elem.classList.add("tikz-pending");
-      requestTikzRender({
-        source: this.source,
-        kind: this.kind,
-        language: this.language,
-        docPath,
-        cachePolicy,
-      }).then(
-        (result) => {
-          if (version !== renderVersion) {
-            return;
-          }
-          populate(elem, result, editTitle, editSource, actions);
-        },
-        (err: unknown) => {
-          if (version !== renderVersion) {
-            return;
-          }
-          reportError("TikZ inline render IPC failed", err);
-          populate(
-            elem,
-            {
-              ok: false,
-              kind: "pandoc-error",
-              log: err instanceof Error ? err.message : String(err),
-            },
-            editTitle,
-            editSource,
-            actions,
-          );
-        },
-      );
+      preview
+        .render({
+          source: this.source,
+          kind: this.kind,
+          language: this.language,
+          docPath,
+          cachePolicy,
+        })
+        .then(
+          (result) => {
+            if (version !== renderVersion) {
+              return;
+            }
+            populate(elem, result, editTitle, editSource, actions);
+          },
+          (err: unknown) => {
+            if (version !== renderVersion) {
+              return;
+            }
+            reportError("TikZ inline render IPC failed", err);
+            populate(
+              elem,
+              {
+                ok: false,
+                kind: "pandoc-error",
+                log: err instanceof Error ? err.message : String(err),
+              },
+              editTitle,
+              editSource,
+              actions,
+            );
+          },
+        );
     };
     const actions = document.createElement("div");
     actions.className = "tikz-figure-actions";
@@ -382,6 +391,11 @@ class TikzWidget extends WidgetType {
     block.classList.add("tikz-figure-block");
     block.append(elem);
     return block;
+  }
+
+  destroy(dom: HTMLElement): void {
+    closePreview.get(dom)?.();
+    closePreview.delete(dom);
   }
 
   updateDOM(_dom: HTMLElement, _view: EditorView): boolean {

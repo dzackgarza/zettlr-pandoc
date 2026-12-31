@@ -1,3 +1,8 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { forceParsing } from "@codemirror/language";
 import { setDiagnostics } from "@codemirror/lint";
 import { EditorState } from "@codemirror/state";
@@ -7,6 +12,7 @@ import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import { strict as assert } from "assert";
 import { collectTikzCompilerFindings } from "source/app/util/tikz-compiler-findings";
+import { TikzInputWatches } from "source/app/util/tikz-input-watches";
 import { renderImages } from "source/common/modules/markdown-editor/renderers/render-images";
 import {
   __resetTikzRenderMemoForTests,
@@ -47,9 +53,23 @@ function isTikzRenderRequest(value: unknown): value is TikzRenderRequest {
 }
 
 function installTikzInvoke(
-  invoke: (request: TikzRenderRequest) => Promise<TikzRenderResult>,
+  invoke: (request: TikzRenderRequest & { previewId?: string }) => Promise<TikzRenderResult>,
+  close?: (id: string) => void,
+  listen?: (notify: (id: string) => void) => () => void,
 ): void {
   const invokeHandler = (async (channel: string, message: unknown) => {
+    if (
+      channel === "application" &&
+      typeof message === "object" &&
+      message !== null &&
+      "command" in message &&
+      message.command === "tikz-preview-close" &&
+      "payload" in message &&
+      typeof message.payload === "string"
+    ) {
+      close?.(message.payload);
+      return;
+    }
     if (
       channel !== "application" ||
       typeof message !== "object" ||
@@ -69,7 +89,10 @@ function installTikzInvoke(
     writable: true,
     value: {
       invoke: invokeHandler,
-      on: () => () => {},
+      on: (channel: string, handler: (event: unknown, id: string) => void) => {
+        if (channel === "tikz-input-changed" && listen) return listen((id) => handler({}, id));
+        return () => {};
+      },
       send: () => {},
       sendSync: () => undefined,
     },
@@ -800,6 +823,98 @@ describe("TikZ editor widgets (issue #14)", function () {
       null,
       "ordinary prose does not open a TikZ live preview",
     );
+  });
+
+  it("repairs an input error and tracks atomic replacements without moving the cursor", async function () {
+    const dir = await mkdtemp(path.join(tmpdir(), "tikz-watch-"));
+    const file = path.join(dir, "diagram.tikz");
+    const watches = new TikzInputWatches((error) => assert.fail(error.message));
+    const subscriptions = new Map<string, () => void>();
+    const listeners = new Set<(id: string) => void>();
+    const renders: string[] = [];
+    const doc = "Keep cursor here.\n\n\\input{diagram.tikz}\n";
+    try {
+      await writeFile(file, "broken");
+      installTikzInvoke(
+        async (request) => {
+          const id = request.previewId;
+          assert.ok(id);
+          const content = await readFile(file, "utf8");
+          renders.push(content);
+          subscriptions.set(
+            id,
+            watches.observe(
+              [
+                {
+                  lookup: "read",
+                  path: file,
+                  sha1: createHash("sha1").update(content).digest("hex"),
+                },
+              ],
+              () => {
+                for (const notify of listeners) notify(id);
+              },
+            ),
+          );
+          if (content === "broken")
+            return { ok: false, kind: "compile-error", errors: [], log: "bad label" };
+          const svg = SVG_OK.replace("<svg ", '<svg data-version="' + content + '" ');
+          return {
+            ok: true,
+            html: FIGURE_HTML.replace(SVG_OK, svg),
+            svg,
+            svgPath: file + ".svg",
+            texFontSizePt: 10,
+          };
+        },
+        (id) => {
+          subscriptions.get(id)?.();
+          subscriptions.delete(id);
+        },
+        (notify) => {
+          listeners.add(notify);
+          return () => {
+            listeners.delete(notify);
+          };
+        },
+      );
+      const state = EditorState.create({
+        doc,
+        extensions: [markdownParser(), configField, renderTikzFigures],
+      });
+      const view = new EditorView({ state, parent: document.body });
+      views.push(view);
+      assert.ok(forceParsing(view, doc.length, 5000));
+      await waitFor(() => Boolean(view.dom.querySelector(".tikz-error")), "initial error");
+      await sleep(130);
+      await writeFile(path.join(dir, "unrelated.tikz"), "other");
+      await writeFile(file, "broken");
+      await sleep(160);
+      assert.deepEqual(renders, ["broken"]);
+      await writeFile(file, "fixed");
+      await waitFor(
+        () => Boolean(view.dom.querySelector('svg[data-version="fixed"]')),
+        "automatic recovery",
+      );
+      await sleep(130);
+      const replacement = path.join(dir, "new.tikz");
+      await writeFile(replacement, "replaced");
+      await rename(replacement, file);
+      await waitFor(
+        () => Boolean(view.dom.querySelector('svg[data-version="replaced"]')),
+        "atomic save",
+      );
+      assert.deepEqual(renders, ["broken", "fixed", "replaced"]);
+      assert.equal(view.state.selection.main.head, 0);
+      assert.equal(view.state.doc.toString(), doc);
+      view.destroy();
+      views.pop();
+      assert.equal(subscriptions.size, 0);
+      assert.equal(listeners.size, 0);
+    } finally {
+      for (const stop of subscriptions.values()) stop();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("renders a centered TikZ input as one figure", async function () {

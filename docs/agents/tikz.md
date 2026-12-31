@@ -24,6 +24,16 @@ Zettlr starts it on one diagram.
   (`packages/tikz-render/README.md`, Consumer releases). `pandoc-config`
   lands first: the hosted run clones its `main`. Proof:
   `packages/tikz-render/test/tikz-render.spec.ts`.
+- **External saves update mounted previews.** The inline widget, captioned
+  image and live pane subscribe through `createTikzPreview`. The main process
+  follows the filter's lookup record on cache hits and fresh compiles,
+  including failed compiles. `TikzInputWatches` shares directory watchers,
+  rechecks the record after a save or rename and tells the requesting
+  window which preview needs another render. Each render replaces the
+  subscription. Closing the preview or losing the renderer releases it.
+  No change to the Markdown or selection is required. Proof in
+  `test/editor-tikz-widget.spec.ts`, `test/tikz-input-records.spec.ts`
+  and `e2e/tikz-input-reload.spec.ts`.
 - **A render owns its processes and its scratch files.** The pandoc process
   of a render leads a process group; the shell and the TeX that the filter
   starts are in it. `renderTikz` stops the group at the time limit
@@ -80,8 +90,17 @@ Zettlr starts it on one diagram.
   diagram in the document is refused with a message: the document is the
   authority. The document sends nothing to a running editor.
 - **`\input` diagrams:** a block that is `\input{file.tikz}` opens that file
-  itself. The editor saves to the file; there is no session and no document
-  change.
+  itself. The command calls the configured Pandoc filter in plain mode
+  with `TIKZ_EDIT_INPUT`, the document path and the same figure root as the
+  preview. It passes the selected file and its parent directory to the
+  visual editor. A missing input fails before the editor starts.
+  The editor saves to that file. The Markdown stays unchanged.
+  When Pandoc runs in a container, select a temporary directory mounted at
+  the same absolute path on both sides. The test fixture, cache and lookup
+  record must all be visible. On this workstation use
+  `TMPDIR="$HOME/.cache" just test-e2e-file e2e/tikz-input-reload.spec.ts "External TikZ input recovers from a failed render"`.
+  Select the nested save and deletion cases separately to keep each run
+  within the process bound.
 - **End of a session:** the editor stops when its view state goes away (a
   closed tab, a document loaded again: `tikz-edit-close`) and when the app
   quits (`CommandProvider.shutdown` calls the `shutdown` of each command and

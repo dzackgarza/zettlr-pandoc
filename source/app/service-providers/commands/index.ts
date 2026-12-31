@@ -33,7 +33,7 @@ import {
 } from "@dts/common/workspace-edit";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import type { CrossReferenceSystem } from "@dzack/pandoc-editor/references/types";
-import type { TikzEditOutcome, TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import type { TikzEditOutcome } from "@dzack/pandoc-editor/tikz/types";
 import type { TikzRenderResult } from "@dzack/tikz-render/tikz-render";
 import ProviderContract, { type IPCMessage } from "@providers/provider-contract";
 import { clipboard, ipcMain, nativeImage, type WebContents } from "electron";
@@ -97,7 +97,7 @@ import RunExternalLinter from "./run-external-linter";
 import type { SaveImageFromClipboardAPI } from "./save-image-from-clipboard";
 import SaveImageFromClipboard from "./save-image-from-clipboard";
 import TikzEdit, { type TikzEditOpenRequest } from "./tikz-edit";
-import TikzRender from "./tikz-render";
+import TikzRender, { type PreviewRequest } from "./tikz-render";
 import TutorialOpen from "./tutorial-open";
 import UpdateProjectProperties from "./update-project-properties";
 import UpdateUserDictionary from "./update-user-dictionary";
@@ -383,8 +383,12 @@ export type ApplicationIPCContract = {
     response: TikzEditOutcome;
   };
   "tikz-render": {
-    request: { payload: TikzRenderRequest };
+    request: { payload: PreviewRequest };
     response: TikzRenderResult;
+  };
+  "tikz-preview-close": {
+    request: { payload: string };
+    response: undefined;
   };
   "undo-reference-rename": {
     request: { payload?: undefined };
@@ -671,7 +675,8 @@ export default class CommandProvider extends ProviderContract {
       },
       "tikz-edit-open": async (request) => await tikzEdit.open(request),
       "tikz-extract": async (request) => await tikzEdit.extract(request),
-      "tikz-render": async (request) => await tikzRender.run("tikz-render", request),
+      "tikz-render": async (request) => await tikzRender.run(this._startedBy.getStore(), request),
+      "tikz-preview-close": (id) => tikzRender.close(this._startedBy.getStore(), id),
       "tutorial-open": async () => {
         await tutorialOpen.run("tutorial-open", undefined);
       },

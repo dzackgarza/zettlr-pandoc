@@ -14,6 +14,36 @@ import path from "path";
 import { z } from "zod";
 import { maskTexComments, texCommandDeclarationEntries } from "./tex-command-declarations";
 
+export async function resolveTikzInput(
+  input: string,
+  document: string,
+  config: TikzRenderConfig,
+): Promise<string> {
+  const filter = path.join(config.tikzAssetDir, "filters/tikzcd.lua");
+  const result = await runProcess({
+    command: "pandoc",
+    args: ["-f", "markdown", "-t", "plain", "--lua-filter", filter],
+    input: "",
+    env: {
+      ...config.env,
+      PANDOC_DIR: config.tikzAssetDir,
+      PANDOC_DOC_PATH: document,
+      FIGURES_SOURCE_DIR: figuresSourceDir(config),
+      TIKZ_EDIT_INPUT: input,
+    },
+    timeLimitMs: config.timeoutMs,
+    waitForGroup: true,
+  });
+  if (result.ended !== "exit" || result.code !== 0) {
+    throw new Error(`Resolving ${input} from ${document}: ${describeOutcome("pandoc", result)}`);
+  }
+  const selected: unknown = JSON.parse(result.stdout);
+  if (typeof selected !== "string" || !path.isAbsolute(selected)) {
+    throw new Error(`${filter} returned no absolute input path for ${input} in ${document}`);
+  }
+  return selected;
+}
+
 const TIKZ_FILTER = "filters/tikzcd.lua";
 
 export const TIKZ_RENDER_PROTOCOL = 4;
@@ -352,9 +382,9 @@ const inputLookupSchema = z.discriminatedUnion("lookup", [
   z.object({ lookup: z.literal("read"), path: z.string(), sha1: z.string() }),
 ]);
 
-type InputLookup = z.infer<typeof inputLookupSchema>;
+export type InputLookup = z.infer<typeof inputLookupSchema>;
 
-function inputLookupHolds(lookup: InputLookup): boolean {
+export function inputLookupHolds(lookup: InputLookup): boolean {
   const found = statSync(lookup.path, { throwIfNoEntry: false });
   if (lookup.lookup === "file") {
     return (found?.isFile() ?? false) === lookup.exists;
@@ -377,16 +407,24 @@ function inputLookupHolds(lookup: InputLookup): boolean {
   );
 }
 
-async function storedRender(storedPath: string): Promise<string | undefined> {
+function parseLookups(record: string): InputLookup[] {
+  return record
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => inputLookupSchema.parse(JSON.parse(line)));
+}
+
+async function storedRender(
+  storedPath: string,
+): Promise<{ html: string; lookups: InputLookup[] } | undefined> {
   const lookupsPath = storedLookupsPath(storedPath);
   if (!existsSync(storedPath) || !existsSync(lookupsPath)) {
     return undefined;
   }
-  const lookups = (await readFile(lookupsPath, "utf8"))
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => inputLookupSchema.parse(JSON.parse(line)));
-  return lookups.every(inputLookupHolds) ? await readFile(storedPath, "utf8") : undefined;
+  const lookups = parseLookups(await readFile(lookupsPath, "utf8"));
+  return lookups.every(inputLookupHolds)
+    ? { html: await readFile(storedPath, "utf8"), lookups }
+    : undefined;
 }
 
 async function figureFromHtml(
@@ -419,17 +457,19 @@ export async function renderTikz(
   request: TikzRenderRequest,
   config: TikzRenderConfig,
   priority: TikzRenderPriority,
+  observeInputs?: (lookups: readonly InputLookup[]) => void,
 ): Promise<TikzRenderResult> {
   const renderContextHash = tikzTemplateDependencyHash(config.templatePath);
   const storedPath = storedRenderPath(request, config, renderContextHash);
   const storedHtml = request.cachePolicy === "refresh" ? undefined : await storedRender(storedPath);
   if (storedHtml !== undefined) {
-    const stored = await figureFromHtml(storedHtml, request, config, renderContextHash);
+    const stored = await figureFromHtml(storedHtml.html, request, config, renderContextHash);
     if (stored === undefined) {
       throw new Error(
         `The stored TikZ render ${storedPath} holds no figure. Rebuild the figure to replace it.`,
       );
     }
+    observeInputs?.(storedHtml.lookups);
     return stored;
   }
   const { result, lookups } = await renderTurns.runExclusive(
@@ -441,6 +481,8 @@ export async function renderTikz(
     await writeFile(storedLookupsPath(storedPath), lookups);
     await writeFile(storedPath, result.html);
   }
+  // Failed compiles still read inputs. A save can repair a displayed error.
+  observeInputs?.(parseLookups(lookups));
   return result;
 }
 

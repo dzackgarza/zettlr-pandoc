@@ -130,6 +130,7 @@ import {
   EDIT_IN_VISUAL_TIKZ_EDITOR,
   editTikzInVisualEditor,
 } from "@common/modules/markdown-editor/tikz-edit-client";
+import { createTikzPreview } from "@common/modules/markdown-editor/tikz-render-client";
 import { type EditorWindowConfiguration } from "@common/modules/markdown-editor/util/configuration";
 import { documentAuthorityIPCAPI } from "@common/modules/markdown-editor/util/ipc-api";
 import { saveBuffer } from "@common/modules/markdown-editor/util/save-buffer";
@@ -347,6 +348,7 @@ const activeEditorView = shallowRef<EditorView | null>(null);
 
 /** The main process compiles; the window shows the figure file that it wrote. */
 const tikzPreviewHost: TikzPreviewHost = {
+  createPreview: createTikzPreview,
   render: async (request) =>
     await ipcRenderer.invoke("application", { command: "tikz-render", payload: request }),
   figureUrl: (figure) => makeValidUri(figure.svgPath),

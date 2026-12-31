@@ -3,9 +3,11 @@ import { trans } from "@common/i18n-main";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
 import { rawTikzInput } from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
 import type { TikzEditEvent, TikzEditOutcome } from "@dzack/pandoc-editor/tikz/types";
+import { resolveTikzInput } from "@dzack/tikz-render/tikz-render";
 import { app } from "electron";
 import { type AppServiceContainer } from "../../app-service-container";
 import { canonicalMathJaxMacrosPath } from "../../util/load-mathjax-macros";
+import { resolveTikzRenderConfig } from "../../util/resolve-tikz-render-config";
 import { TikzEditSessions } from "../../util/tikz-edit-session";
 import { createTextFile } from "../fsal/util/write-text-file";
 import ZettlrCommand from "./zettlr-command";
@@ -47,8 +49,9 @@ export default class TikzEdit extends ZettlrCommand {
   }
 
   async open(arg: TikzEditOpenRequest): Promise<TikzEditOutcome> {
+    const config = this._app.config.get().tikz;
     const context = {
-      editorCommand: this._app.config.get().tikz.visualEditorCommand,
+      editorCommand: config.visualEditorCommand,
       macrosPath: canonicalMathJaxMacrosPath(app.getPath("home")),
       resourcesDirectory: arg.docPath === "" ? "" : path.dirname(arg.docPath),
     };
@@ -56,14 +59,27 @@ export default class TikzEdit extends ZettlrCommand {
     if (input !== null && arg.docPath === "") {
       return { outcome: "document-unsaved" };
     }
-    const outcome =
+    const file =
       input === null
-        ? await this.sessions.openSource(arg.id, arg.source, arg.language, context)
-        : await this.sessions.openFile(
-            arg.id,
-            path.resolve(context.resourcesDirectory, input),
-            context,
+        ? null
+        : await resolveTikzInput(
+            input,
+            arg.docPath,
+            resolveTikzRenderConfig(
+              config.dataDir,
+              config.figuresDir,
+              app.getPath("home"),
+              app.getPath("userData"),
+              process.env,
+            ),
           );
+    const outcome =
+      file === null
+        ? await this.sessions.openSource(arg.id, arg.source, arg.language, context)
+        : await this.sessions.openFile(arg.id, file, {
+            ...context,
+            resourcesDirectory: path.dirname(file),
+          });
 
     if (outcome.outcome === "editor-missing") {
       this._app.windows.showErrorMessage(

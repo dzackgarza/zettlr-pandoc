@@ -13,7 +13,7 @@ import {
 import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { type SyntaxNode, type SyntaxNodeRef } from "@lezer/common";
 import { linkImageMenu } from "../context-menu/link-image-menu";
-import { requestTikzRender } from "../tikz-render-client";
+import { createTikzPreview } from "../tikz-render-client";
 import { configField } from "../util/configuration";
 
 const ipcRenderer = window.ipc;
@@ -243,6 +243,13 @@ function shouldHandleNode(node: SyntaxNodeRef): boolean {
 }
 
 class TikzImageWidget extends WidgetType {
+  private readonly previews = new WeakMap<HTMLElement, () => void>();
+
+  destroy(dom: HTMLElement): void {
+    this.previews.get(dom)?.();
+    this.previews.delete(dom);
+  }
+
   constructor(
     readonly target: string,
     readonly caption: string,
@@ -265,19 +272,26 @@ class TikzImageWidget extends WidgetType {
     figure.append(img, caption);
     figure.addEventListener("mousedown", clickAndSelect(view));
     const file = this.target.replace(/(?:%[0-9a-f]{2})+/giu, (part) => decodeURIComponent(part));
-    void requestTikzRender({
-      docPath: view.state.field(configField).metadata.path,
-      source: "\\input{" + file + "}",
-      language: file.endsWith(".tikzcd") ? "tikzcd" : "tikz",
-      kind: "raw",
-    })
-      .then((result) => {
-        if (!result.ok) throw new Error("log" in result ? result.log : result.kind);
-        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(result.svg);
-      })
-      .catch((error) => {
-        img.replaceWith(document.createTextNode(String(error)));
-      });
+    const preview = createTikzPreview(render);
+    this.previews.set(figure, preview.dispose);
+    function render(): void {
+      void preview
+        .render({
+          docPath: view.state.field(configField).metadata.path,
+          source: "\\input{" + file + "}",
+          language: file.endsWith(".tikzcd") ? "tikzcd" : "tikz",
+          kind: "raw",
+        })
+        .then((result) => {
+          if (!result.ok) throw new Error("log" in result ? result.log : result.kind);
+          img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(result.svg);
+          figure.replaceChildren(img, caption);
+        })
+        .catch((error) => {
+          figure.replaceChildren(document.createTextNode(String(error)), caption);
+        });
+    }
+    render();
     return figure;
   }
 }

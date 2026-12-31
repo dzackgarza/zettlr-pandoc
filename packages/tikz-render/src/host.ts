@@ -10,6 +10,10 @@ import type { TikzRenderResult } from "./tikz-render";
 export type TikzPreviewTheme = "light" | "dark";
 
 export interface TikzPreviewHost {
+  createPreview?: (invalidate: () => void) => {
+    render: (request: TikzRenderRequest) => Promise<TikzRenderResult>;
+    dispose: () => void;
+  };
   render: (request: TikzRenderRequest) => Promise<TikzRenderResult>;
   figureUrl: (figure: TikzRenderSuccess) => string;
   reportError: (message: string, error: unknown) => void;
