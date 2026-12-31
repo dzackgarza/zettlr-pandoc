@@ -18,6 +18,7 @@
  */
 
 import isErrnoException, { hasErrnoCode } from "@common/util/is-errno-exception";
+import { compareDocumentPaths } from "@common/util/merge-sorted-by-document-path";
 import type { UnsavedTexts } from "@dts/common/documents";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
@@ -260,7 +261,8 @@ export class WorkspaceSearch implements ServiceProvider {
     const files = descriptors
       .filter(({ type }) => type === "file" || type === "code")
       .map((descriptor) => descriptor.path)
-      .filter((absPath) => admits(globPath(absPath, openWorkspaces)));
+      .filter((absPath) => admits(globPath(absPath, openWorkspaces)))
+      .sort(compareDocumentPaths);
     const folders = new Map(descriptors.flatMap(refusedFolder));
     // A workspace that went away is no path of the index any more.
     for (const root of openWorkspaces) {

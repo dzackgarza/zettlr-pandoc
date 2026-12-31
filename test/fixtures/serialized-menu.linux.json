@@ -302,6 +302,13 @@
       },
       {
         "type": "normal",
+        "id": "menu.replace_file",
+        "label": "Replace in current file",
+        "enabled": true,
+        "accelerator": "Ctrl+H"
+      },
+      {
+        "type": "normal",
         "id": "menu.find_dir",
         "label": "Search all files",
         "enabled": true,

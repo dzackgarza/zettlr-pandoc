@@ -349,13 +349,12 @@ interface Document {
    */
   minimumVersion: number;
   /**
-   * The last version number that has been saved to disk. If lastSavedVersion
-   * === currentVersion, the file is not modified. NOTE: DO NOT ASSUME THIS
-   * VARIABLE TO ACCURATELY REFLECT THE PRECISE VERSION THAT HAS BEEN SAVED;
-   * THIS VARIABLE MAY DIFFER, AND EVEN GET NEGATIVE! ONLY USE THIS TO COMPARE
-   * AGAINST CURRENTVERSION!
+   * The text that the file has, as the application last read or wrote it;
+   * undefined while the file has a text that the application did not take
+   * over. The document has unsaved text when its text differs from this one,
+   * so an undo back to the saved text leaves nothing to save.
    */
-  lastSavedVersion: number;
+  savedText: Text | undefined;
   /**
    * This is a duplicate of whatever has been last written to disk. It is used
    * to double check whether a change event actually changed the content of a
@@ -383,6 +382,15 @@ interface Document {
    * want autosaving.
    */
   saveTimeout: undefined | NodeJS.Timeout;
+}
+
+/**
+ * Whether the document has text that its file does not have. An equal text
+ * shares nearly all of its nodes with the saved one, and `Text.eq` skips
+ * those, so this costs nothing that grows with the document.
+ */
+function hasUnsavedText(doc: Document): boolean {
+  return doc.savedText === undefined || !doc.document.eq(doc.savedText);
 }
 
 export type DocumentAuthorityIPCContract = {
@@ -1935,6 +1943,7 @@ export default class DocumentManager
       ? DocumentType.Markdown
       : (getDocumentTypeForExtension(filePath) ?? DocumentType.Markdown);
 
+    const text = Text.of(content.split("\n"));
     const doc: Document = {
       documentId: this._assignDocumentId(filePath),
       filePath,
@@ -1944,10 +1953,10 @@ export default class DocumentManager
       modtime: file.modtime,
       currentVersion: 0,
       minimumVersion: 0,
-      lastSavedVersion: 0,
       lastSavedContent: content,
       updates: [],
-      document: Text.of(content.split("\n")),
+      document: text,
+      savedText: text,
       savedCounts: this._countsOf(filePath),
       saveTimeout: undefined,
     };
@@ -2011,7 +2020,7 @@ export default class DocumentManager
       return false;
     }
     const doc = this.documents.find((candidate) => candidate.filePath === filePath);
-    if (doc === undefined || doc.currentVersion !== doc.lastSavedVersion) {
+    if (doc === undefined || hasUnsavedText(doc)) {
       return false;
     }
     if (this._reviewApplication.getReview(documentId) !== undefined) {
@@ -3042,7 +3051,7 @@ current contents from the editor somewhere else, and restart the application.`,
       await this._reviewApplication.invalidateOnDiskDrift(_docId);
     }
 
-    const isModified = doc.lastSavedVersion !== doc.currentVersion;
+    const isModified = hasUnsavedText(doc);
     const { alwaysReloadFiles } = this._app.config.get();
     if (isModified || !alwaysReloadFiles) {
       // The buffer has unsaved changes, or the user does not reload changes
@@ -3052,7 +3061,7 @@ current contents from the editor somewhere else, and restart the application.`,
         return;
       }
       this._announcedRemoteModtime.set(filePath, modtime);
-      doc.lastSavedVersion--;
+      doc.savedText = undefined;
       this._broadcastModifiedStates();
       const payload: RemoteChangeKeptBroadcast = {
         filePath,
@@ -3589,7 +3598,7 @@ current contents from the editor somewhere else, and restart the application.`,
   public isModified(filePath: string): boolean {
     const doc = this.documents.find((doc) => doc.filePath === filePath);
     if (doc !== undefined) {
-      return doc.currentVersion !== doc.lastSavedVersion;
+      return hasUnsavedText(doc);
     } else {
       return false; // None existing files aren't modified
     }
@@ -3597,9 +3606,7 @@ current contents from the editor somewhere else, and restart the application.`,
 
   /** The paths of the documents with unsaved text. */
   private modifiedPaths(): string[] {
-    return this.documents
-      .filter((doc) => doc.currentVersion !== doc.lastSavedVersion)
-      .map((doc) => doc.filePath);
+    return this.documents.filter(hasUnsavedText).map((doc) => doc.filePath);
   }
 
   /**
@@ -4216,7 +4223,7 @@ current contents from the editor somewhere else, and restart the application.`,
     // future prevent bugs like #4959
     const docLines = [...doc.document.iterLines()];
     const content = docLines.join("\n");
-    const savedVersion = doc.currentVersion;
+    const savedText = doc.document;
 
     // 8.6: a surviving review's sidecar records the save it is about to
     // survive BEFORE the document write, naming both hashes. A process that
@@ -4245,7 +4252,7 @@ current contents from the editor somewhere else, and restart the application.`,
       // The file has the text. The watcher compares the file with
       // lastSavedContent, so it is recorded before the next await.
       written = true;
-      doc.lastSavedVersion = savedVersion;
+      doc.savedText = savedText;
       doc.lastSavedContent = content;
       this._broadcastModifiedStates();
       // The next remote change is compared with this state. A file that can be
@@ -4549,7 +4556,7 @@ current contents from the editor somewhere else, and restart the application.`,
     if (document !== undefined) {
       if (heldUndecidedProposal) {
         this._applyWorkingTextToDocument(document.filePath, document.lastSavedContent);
-        document.lastSavedVersion = document.currentVersion;
+        document.savedText = document.document;
         this._broadcastModifiedStates();
       }
       if (refused.textDiscarded) {
@@ -4666,7 +4673,7 @@ current contents from the editor somewhere else, and restart the application.`,
    * review's sidecar file.
    *
    * Every close prompt used to hand-roll this as
-   * `lastSavedVersion = currentVersion` plus _detachCollaboration, and both halves
+   * a cleared dirty flag plus _detachCollaboration, and both halves
    * reversed the decision. Silencing the dirty flag left the discarded text
    * in the buffer, where a pane in another window still showed it and the
    * next save would write it. Detaching wrote that same live text through to
@@ -4695,7 +4702,7 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   private async _discardChangesLocked(doc: Document): Promise<void> {
-    if (doc.currentVersion === doc.lastSavedVersion) {
+    if (!hasUnsavedText(doc)) {
       // Nothing was thrown away here, so nothing may be destroyed here: a
       // saved document's review is not the user's to lose at another
       // document's prompt.
@@ -4705,7 +4712,7 @@ current contents from the editor somewhere else, and restart the application.`,
     await this._reviewApplication.discardCollaboration(doc.documentId, doc.filePath, diskContents);
     this._applyWorkingTextToDocument(doc.filePath, diskContents);
     doc.lastSavedContent = diskContents;
-    doc.lastSavedVersion = doc.currentVersion;
+    doc.savedText = doc.document;
     this._broadcastModifiedStates();
   }
 

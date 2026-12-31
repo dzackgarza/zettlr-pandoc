@@ -22,7 +22,6 @@ import { json } from "@codemirror/lang-json";
 import { yaml } from "@codemirror/lang-yaml";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { lintGutter } from "@codemirror/lint";
-import { search } from "@codemirror/search";
 import { Compartment, EditorState, type Extension, Prec } from "@codemirror/state";
 import {
   type DOMEventHandlers,
@@ -82,6 +81,7 @@ import { vimPlugin } from "./plugins/vim-mode";
 import { wikilinkOpener, wikilinkResolutionsField } from "./plugins/wikilink-resolutions-field";
 import { quickTexField } from "./quicktex";
 import { zettlrRenderers } from "./renderers";
+import { documentSearch } from "./search-panel";
 import { diagnosticCountsField } from "./statusbar/diagnostics";
 import { tikzEditSessionsField } from "./tikz-edit-sessions";
 import { filePreview, footnoteHover, urlHover } from "./tooltips";
@@ -187,7 +187,7 @@ function getCoreExtensions(options: CoreExtensionOptions): Extension[] {
     EditorState.allowMultipleSelections.of(true),
     // Ensure the cursor never completely sticks to the top or bottom of the editor
     // EditorView.scrollMargins.of(_view => { return { top: 30, bottom: 30 } }),
-    search({ top: true }), // Add a search
+    documentSearch(),
     // TAB SIZES/INDENTATION -> Depend on the configuration field
     EditorState.tabSize.from(configField, (val) => val.indentUnit),
     indentUnit.from(configField, (val) => (val.indentWithTabs ? "\t" : " ".repeat(val.indentUnit))),

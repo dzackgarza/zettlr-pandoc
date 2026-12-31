@@ -242,4 +242,22 @@ describe("Editors of one document and the document authority", function () {
     assert.equal(onDisk(), SOURCE);
     assert.equal(inMain(), SOURCE);
   });
+
+  it("has nothing to save after an undo back to the text of the file", async function () {
+    const view = await openEditor();
+    type(view, 0, "Draft. ");
+    await settled();
+    assert.equal(provider.isModified(filePath), true);
+    view.dispatch({ changes: { from: 0, to: "Draft. ".length } });
+    await settled();
+    assert.equal(provider.isModified(filePath), false);
+
+    type(view, 0, "Kept. ");
+    await settled();
+    assert.deepEqual(await save(view), { ok: true });
+    assert.equal(provider.isModified(filePath), false);
+    view.dispatch({ changes: { from: 0, to: "Kept. ".length } });
+    await settled();
+    assert.equal(provider.isModified(filePath), true, "the file has the saved text now");
+  });
 });

@@ -259,6 +259,17 @@ const registrations = [
     palette: false,
     menuItems: ["menu.find_file"],
   }),
+  // The keys of VS Code's Replace. Ctrl-H deletes a character on macOS.
+  registerCommand({
+    id: "search-replace",
+    label: "Replace in file",
+    group: "Search",
+    scope: "editor",
+    when: "editorFocus",
+    defaultKeybinding: { key: "Ctrl-h", mac: "Mod-Alt-f" },
+    palette: false,
+    menuItems: ["menu.replace_file"],
+  }),
   // The keys of VS Code's Go Back and Go Forward. Alt-Arrow moves a table
   // row or column.
   registerCommand({

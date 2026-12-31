@@ -38,7 +38,7 @@
       <SearchView
         ref="globalSearch"
         :window-id="props.windowId"
-        @jtl="(filePath: string, lineNumber: number, newTab: boolean) => emit('jtl', filePath, lineNumber, newTab)"
+        @open-match="emit('open-range', $event)"
       />
     </div>
     <ViewContainer
@@ -48,7 +48,7 @@
     >
       <template #problems>
         <ProblemsView
-          @navigate="emit('navigate-problem', $event)"
+          @navigate="emit('open-range', $event)"
           @count="emit('problems-count', $event)"
         />
       </template>
@@ -116,12 +116,11 @@ const props = defineProps<{ windowId: string }>();
 const emit = defineEmits<{
   /** A jump into a named document (the tree, the book). */
   (e: "jump-to-line", target: { filePath: string; line: number }): void;
-  /** A global-search hit: document, line, and whether to open a new tab. */
-  (e: "jtl", filePath: string, lineNumber: number, newTab: boolean): void;
+  /** A problem, or a match of the workspace search. */
+  (e: "open-range", target: { path: string; from: number; to: number }): void;
   /** A jump within the active document (the outline). */
   (e: "jump-to-active-line", line: number): void;
   (e: "move-section", data: { from: number; to: number }): void;
-  (e: "navigate-problem", target: { path: string; from: number; to: number }): void;
   (e: "problems-count", count: number): void;
 }>();
 

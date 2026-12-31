@@ -67,7 +67,7 @@
   asks for the whole state one time, when the window starts. `TEXT_CHANGED`
   goes out for each new version of a text, and `MODIFIED_CHANGED` only for the
   first unsaved change and for its end (`_broadcastModifiedStates`). A new
-  change of `currentVersion`, `lastSavedVersion` or the loaded documents calls
+  change of `currentVersion`, `savedText` or the loaded documents calls
   `_broadcastModifiedStates`.
 - **The message of a refused quit says what its action does.** The quit
   stops at one document, and "Quit anyway" changes that document: its

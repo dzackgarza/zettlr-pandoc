@@ -14,7 +14,10 @@
  * END HEADER
  */
 
-import { mergeSortedByDocumentPath } from "@common/util/merge-sorted-by-document-path";
+import {
+  compareDocumentPaths,
+  mergeSortedByDocumentPath,
+} from "@common/util/merge-sorted-by-document-path";
 import { strict as assert } from "assert";
 import type { FileSearchResult } from "source/workspace-service/search/ipc-contract";
 
@@ -41,5 +44,19 @@ describe("The results of the global search", function () {
       merged.find((item) => item.documentPath === "/b.md")?.sourceHash,
       result("/b.md", 2).sourceHash,
     );
+  });
+
+  it("only grows at its end while a search reads the files in the order of the list", function () {
+    const read = ["/a/B.md", "/a/a b.md", "/a/a.md", "/a-c/d.md", "/é.md"].sort(
+      compareDocumentPaths,
+    );
+    let listed: FileSearchResult[] = [];
+    for (const [position, documentPath] of read.entries()) {
+      listed = mergeSortedByDocumentPath(listed, [result(documentPath, 1)]);
+      assert.deepEqual(
+        listed.map((item) => item.documentPath),
+        read.slice(0, position + 1),
+      );
+    }
   });
 });

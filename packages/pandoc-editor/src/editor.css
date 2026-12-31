@@ -255,6 +255,16 @@
 
   .cm-panel.cm-search {
     user-select: none; /* prevent search panel text elements from being selected */
+
+    .cm-search-status {
+      display: inline-block;
+      min-width: 6em;
+      margin: 0 6px;
+
+      &.no-results {
+        color: var(--chrome-danger-text, #d70015);
+      }
+    }
   }
 
   /* TOOLTIPS */

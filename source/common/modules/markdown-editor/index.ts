@@ -879,8 +879,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
 
   /**
    * Jumps to a specific line: the cursor lands at its start and the line is
-   * scrolled to the centre. Nothing is selected — a jump from the outline,
-   * a book chapter or a search hit is a place to start typing, and a
+   * scrolled to the centre. Nothing is selected — a jump from the outline
+   * or a book chapter is a place to start typing, and a
    * selection there would be replaced by the first keystroke.
    *
    * @param  {number} line The line to pull into view

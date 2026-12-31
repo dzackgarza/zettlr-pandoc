@@ -47,10 +47,9 @@
             ref="navigationSidebar"
             :window-id="windowId"
             @jump-to-line="jtl($event.filePath, $event.line, false)"
-            @jtl="(filePath, lineNumber, newTab) => jtl(filePath, lineNumber, newTab)"
             @jump-to-active-line="genericJtl($event)"
             @move-section="moveSection($event)"
-            @navigate-problem="openProblem($event)"
+            @open-range="openRange($event)"
             @problems-count="problemsCount = $event"
           />
         </SplitterPanel>
@@ -618,8 +617,19 @@ function handleReferenceJump(intent: ReferenceJumpIntent): void {
     .catch((err) => reportError(err));
 }
 
-function openProblem(target: { path: string; from: number; to: number }): void {
-  const leafId = lastLeafId.value;
+/**
+ * Opens a document and selects a range of it, for a problem and for a match of
+ * the workspace search. A pane that has the document open shows it.
+ */
+function openRange(target: { path: string; from: number; to: number }): void {
+  const holding = documentTreeStore.paneData.filter((pane) =>
+    pane.openFiles.some((file) => file.path === target.path),
+  );
+  const pane =
+    holding.find(({ id }) => id === lastLeafId.value) ??
+    holding.find(({ activeFile }) => activeFile?.path === target.path) ??
+    holding.at(0);
+  const leafId = pane?.id ?? lastLeafId.value;
   if (leafId !== undefined) {
     documentTreeStore.pendingRangeNavigation = {
       leafId,

@@ -30,6 +30,17 @@ default mousedown puts the caret at the edge of the widget, the renderer then
 shows the source, and the click of a button that a person holds arrives at
 that source text (#131). Proof: `e2e/shift-click-widgets.spec.ts`.
 
+**The search of a document** is `documentSearch()`
+(`source/common/modules/markdown-editor/search-panel.ts`), for the main
+editor and for each code editor of the settings and the assets. It is
+`@codemirror/search` with a panel that also answers: the number of matches and
+the position of the selected one, "No results", and the number of replaced
+places. CodeMirror's own panel says none of this and the package does not export
+it. The field reads the whole text when the query changes, and only the
+changed lines after an edit, because an author can type with the panel open. A
+match out of view comes to the middle of the editor, as in VS Code. Do not add
+`search()` to an editor directly. Proof: `test/document-search.spec.ts`.
+
 **Decorations from syntax nodes** go through `incrementalNodeDecorations`
 (`packages/pandoc-editor/src/util/incremental-node-decorations.ts`). A
 transaction computes again only the top-level blocks that the parser made

@@ -1,4 +1,11 @@
 /**
+ * The order of the documents in a list of search results. The search reads the
+ * files in this order, so that a list that is on show only grows at its end.
+ * The locale is fixed, because the two run in different processes.
+ */
+export const compareDocumentPaths = new Intl.Collator("en").compare;
+
+/**
  * Merge two path-sorted result sets. Incoming values replace existing values
  * with the same documentPath, which is what streamed search refreshes need.
  */
@@ -10,7 +17,9 @@ export function mergeSortedByDocumentPath<T extends { documentPath: string }>(
     return [...existing];
   }
 
-  const sortedIncoming = [...incoming].sort((a, b) => a.documentPath.localeCompare(b.documentPath));
+  const sortedIncoming = [...incoming].sort((a, b) =>
+    compareDocumentPaths(a.documentPath, b.documentPath),
+  );
   const merged: T[] = [];
   let oldIndex = 0;
   let newIndex = 0;
@@ -27,7 +36,7 @@ export function mergeSortedByDocumentPath<T extends { documentPath: string }>(
       break;
     }
 
-    const order = oldValue.documentPath.localeCompare(newValue.documentPath);
+    const order = compareDocumentPaths(oldValue.documentPath, newValue.documentPath);
     if (order < 0) {
       merged.push(oldValue);
       oldIndex++;

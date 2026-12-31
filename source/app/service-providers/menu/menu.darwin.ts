@@ -402,6 +402,13 @@ export default function getMenu(
           },
         },
         {
+          id: "menu.replace_file",
+          label: trans("Replace in current file"),
+          click: function (_menuitem, focusedWindow) {
+            sendShortcut(focusedWindow, "search-replace");
+          },
+        },
+        {
           id: "menu.find_dir",
           label: trans("Search all files"),
           click: function (_menuitem, focusedWindow) {

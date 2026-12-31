@@ -252,7 +252,7 @@
         class="line-match"
         v-bind:data-path="row.file.documentPath"
         v-bind:data-line="row.match.line"
-        v-on:click="emit('jtl', row.file.documentPath, row.match.line, false)"
+        v-on:click="emit('open-match', { path: row.file.documentPath, ...row.match.range })"
       >
         <span class="line-match-number">{{ row.match.line }}</span>
         <span class="line-match-preview">
@@ -383,7 +383,7 @@ const MATCH_OPTIONS = [
 }>;
 
 const emit =
-  defineEmits<(e: "jtl", filePath: string, lineNumber: number, openInNewTab: boolean) => void>();
+  defineEmits<(e: "open-match", target: { path: string; from: number; to: number }) => void>();
 
 const windowStateStore = useWindowStateStore();
 

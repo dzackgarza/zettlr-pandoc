@@ -130,6 +130,7 @@ import {
   selectNextReviewChunk,
   selectPreviousReviewChunk,
 } from "@common/modules/markdown-editor/plugins/review-chunks";
+import { openReplacePanel } from "@common/modules/markdown-editor/search-panel";
 import {
   EDIT_IN_VISUAL_TIKZ_EDITOR,
   editTikzInVisualEditor,
@@ -549,6 +550,8 @@ const stopShortcuts = ipcRenderer.on("shortcut", (event, command) => {
 
   if (command === "search") {
     editor.toggleSearchPanel();
+  } else if (command === "search-replace") {
+    openReplacePanel(editor.instance);
   } else if (command === "toggle-typewriter-mode") {
     editor.hasTypewriterMode = !editor.hasTypewriterMode;
   } else if (command === "copy-as-html") {

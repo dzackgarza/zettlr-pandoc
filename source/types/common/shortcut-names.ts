@@ -87,6 +87,7 @@ export const WINDOW_SHORTCUT_NAMES = [
   "save-all",
   "save-all-and-close",
   "search",
+  "search-replace",
   "toggle-annotation-panel",
   "toggle-distraction-free",
   "toggle-navigation-sidebar",

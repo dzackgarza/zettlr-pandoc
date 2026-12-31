@@ -146,6 +146,7 @@ import { zapGremlins } from "../commands/transforms/zap-gremlins";
 import { followLinkAtCursor } from "../plugins/click-listeners";
 import { requestFormatDocument } from "../plugins/format-document-effect";
 import { expandQuickTexOnSpace } from "../quicktex";
+import { openReplacePanel } from "../search-panel";
 import {
   addColAfter,
   addColBefore,
@@ -424,6 +425,7 @@ export function mainEditorKeybindings(
 
     // searchKeymap
     { key: sc("search-find"), run: openSearchPanel, scope: "editor search-panel" },
+    { key: sc("search-replace"), run: openReplacePanel, scope: "editor search-panel" },
     {
       key: sc("search-find-next"),
       run: findNext,

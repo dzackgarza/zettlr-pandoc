@@ -280,7 +280,7 @@ export default class AgentDocumentQueries {
       path: filePath,
       name: path.basename(filePath),
       type: document.type === DocumentType.Markdown ? "markdown" : "code",
-      dirty: document.currentVersion !== document.lastSavedVersion,
+      dirty: this.documents.isModified(filePath),
       revision: { sha256: sha256Text(content) },
       lineCount: content.split("\n").length,
       byteLength: Buffer.byteLength(content, "utf8"),
