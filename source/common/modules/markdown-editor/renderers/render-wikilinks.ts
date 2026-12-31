@@ -25,7 +25,7 @@ import {
   type RowJoinedWidget,
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
-import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
+import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { linkModifier } from "../plugins/link-modifier";
@@ -66,10 +66,10 @@ class WikilinkChipWidget extends WidgetType implements RowJoinedWidget {
 
     // Widget mouse events never reach the clickListeners() mousedown path
     // (ignoreEvent below), so the Mod-click lives here. A Mod-click opens
-    // the link; another click selects its source. Both run on mousedown:
+    // the link; another click puts the caret into its source. Both run on mousedown:
     // the default mousedown moves the caret next to the link, which reveals
     // the source before a click event could arrive (#131).
-    const revealSource = clickAndSelect(view);
+    const revealSource = clickToEdit(view);
     elem.addEventListener("mousedown", (event) => {
       const cmd = event.metaKey && process.platform === "darwin";
       const ctrl = event.ctrlKey && process.platform !== "darwin";

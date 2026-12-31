@@ -45,7 +45,7 @@ Path abbreviations:
 ### 1.3 Click and Shift-click on a widget
 
 - This rule is for widgets: citation, wikilink chip, reference chip. Links and footnotes are not widgets (sections 2, 10).
-- Click: the primary button at `mousedown` selects the exact source range of the node (P/renderers/click-and-select.ts:34-55). The editor gets the focus. The anchor is `from`, the head is `to`. The range scrolls into view (P/renderers/reveal-rendered-source.ts:19-39). The source then shows (rule 1.2).
+- Click: the primary button at `mousedown` shows the source of the node and puts the caret into it, between its marks, at the character that is then at the clicked point or at the closest one (P/renderers/click-to-edit.ts; P/renderers/reveal-rendered-source.ts, `placeCursorInRenderedSource`). Nothing is selected. The editor gets the focus and the caret scrolls into view.
 - Shift-click: the anchor of the main selection stays. The head goes to `from` if the anchor is at or after `to`. Else the head goes to `to` (P/renderers/reveal-rendered-source.ts:64-75).
 - Tests: e2e/shift-click-widgets.spec.ts:178, 208.
 

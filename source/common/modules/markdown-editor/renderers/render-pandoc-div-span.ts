@@ -33,8 +33,8 @@ import {
 import { syntaxTree, syntaxTreeAvailable } from "@dzack/pandoc-editor/language";
 import { VISUAL_INDENT_EXEMPT_CLASS } from "@dzack/pandoc-editor/plugins/visual-indent";
 import {
+  placeCursorAt,
   placeCursorFromRenderedPoint,
-  selectRenderedSourceRange,
 } from "@dzack/pandoc-editor/renderers/reveal-rendered-source";
 import {
   changedTexCommands,
@@ -574,7 +574,8 @@ function revealDivSource(event: MouseEvent | KeyboardEvent, view: EditorView): b
   if (from !== null && from !== undefined) {
     const anchor = Number(from);
     if (event instanceof MouseEvent) {
-      return selectRenderedSourceRange(view, event, anchor, anchor);
+      placeCursorAt(view, event, anchor);
+      return true;
     }
     event.preventDefault();
     event.stopPropagation();

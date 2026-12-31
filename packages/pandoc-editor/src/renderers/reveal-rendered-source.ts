@@ -5,37 +5,70 @@
  * the rendered DOM still exists. The pointer event is then consumed before the
  * selection update changes decorations and therefore changes layout.
  *
- * A Shift-click extends the selection, as it does in text: the anchor stays,
- * and the head goes to the clicked source (#181).
+ * A click puts a caret into the source, as CodeMirror does for a click in text:
+ * the next key adds a character and replaces nothing (#276). A Shift-click extends
+ * the selection, as it does in text: the anchor stays, and the head goes to the
+ * clicked source (#181).
  */
 
+import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { syntaxTree } from "../language";
 
 function consumePointerEvent(event: MouseEvent): void {
   event.preventDefault();
   event.stopPropagation();
 }
 
-export function selectRenderedSourceRange(
+/** Puts the caret at a position whose source the rendered surface hides. */
+export function placeCursorAt(view: EditorView, event: MouseEvent, position: number): void {
+  consumePointerEvent(event);
+  view.focus();
+  view.dispatch({ selection: extendedOr(view, event, position, position), scrollIntoView: true });
+}
+
+/**
+ * Shows the source `from`–`to` of the clicked widget and puts the caret into
+ * it: at the character that is now at the clicked point, or at the closest one.
+ */
+export function placeCursorInRenderedSource(
   view: EditorView,
   event: MouseEvent,
   from: number,
   to: number,
-): boolean {
-  if (
-    !Number.isInteger(from) ||
-    !Number.isInteger(to) ||
-    from < 0 ||
-    to < from ||
-    to > view.state.doc.length
-  ) {
-    return false;
-  }
-
+): void {
   consumePointerEvent(event);
   view.focus();
-  view.dispatch({ selection: extendedOr(view, event, from, to), scrollIntoView: true });
-  return true;
+  // The selection of the source draws it, and the click then finds its text.
+  view.dispatch({ selection: extendedOr(view, event, from, to), scrollIntoView: event.shiftKey });
+  if (!event.shiftKey) {
+    const [start, end] = contentOf(view.state, from, to);
+    const position = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+    view.dispatch({
+      selection: { anchor: Math.min(Math.max(position, start), end) },
+      scrollIntoView: true,
+    });
+  }
+}
+
+/**
+ * The text between the marks of a construct, such as the dollar signs of a
+ * formula. A caret outside of the marks edits the text beside the construct.
+ */
+function contentOf(state: EditorState, from: number, to: number): [number, number] {
+  let node = syntaxTree(state).resolveInner(from, 1);
+  while (node.to < to && node.parent !== null) {
+    node = node.parent;
+  }
+  const { firstChild, lastChild } = node;
+  const isMark = (name: string): boolean => name.endsWith("Mark");
+  const start =
+    firstChild !== null && firstChild.from === from && isMark(firstChild.name)
+      ? firstChild.to
+      : from + 1;
+  const end =
+    lastChild !== null && lastChild.to === to && isMark(lastChild.name) ? lastChild.from : to - 1;
+  return start <= end ? [start, end] : [to, to];
 }
 
 export function placeCursorFromRenderedPoint(
@@ -48,11 +81,7 @@ export function placeCursorFromRenderedPoint(
   if (position === null) {
     return false;
   }
-
-  const caret = Math.min(Math.max(position, from), to);
-  consumePointerEvent(event);
-  view.focus();
-  view.dispatch({ selection: extendedOr(view, event, caret, caret), scrollIntoView: true });
+  placeCursorAt(view, event, Math.min(Math.max(position, from), to));
   return true;
 }
 

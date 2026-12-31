@@ -17,7 +17,7 @@ import { type EditorView, WidgetType } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
-import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
+import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { type SyntaxNodeRef } from "@lezer/common";
 import mermaid, { type MermaidConfig } from "mermaid";
@@ -75,7 +75,7 @@ class MermaidWidget extends WidgetType {
 
     this.draw(elem, view);
 
-    elem.addEventListener("mousedown", clickAndSelect(view));
+    elem.addEventListener("mousedown", clickToEdit(view));
     return elem;
   }
 

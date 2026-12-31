@@ -49,10 +49,10 @@ In one section, a bare `:N` is a line of the renderer file that the section name
 - The source also shows while pending review text covers the node (P/util/range-in-preview-suppression.ts:108-119; P/renderers/base-renderer.ts:304, 322).
 - Exceptions are stated in the sections on divs and attributes.
 
-### 0.3 Click on a rendered object ("click-and-select")
+### 0.3 Click on a rendered object ("click-to-edit")
 
-- The handler acts on mousedown of the primary button only (P/renderers/click-and-select.ts:34-56, check at 37).
-- Plain click: the exact source range of the object is selected, anchor at the start, head at the end. The editor gets the focus. The selection scrolls into view (P/renderers/reveal-rendered-source.ts:19-39). The touch rule then shows the source.
+- The handler acts on mousedown of the primary button only (P/renderers/click-to-edit.ts).
+- Plain click: the source of the object shows and the caret goes into it, between its marks, at the character that is then at the clicked point or at the closest one. Nothing is selected. The editor gets the focus. The caret scrolls into view (P/renderers/reveal-rendered-source.ts, `placeCursorInRenderedSource`).
 - Shift-click: the anchor of the main selection stays. The head goes to the far side of the object: `anchor >= to ? from : to` (reveal-rendered-source.ts:64-75).
 - Mod-click: there is no branch for Mod. It acts as a plain click.
 - "Caret at the clicked point" is a second rule: the caret goes to the clicked position, clamped to a range. Shift extends the selection (reveal-rendered-source.ts:41-57).
@@ -163,7 +163,7 @@ Renderer: M/renderers/render-images.ts.
 
 | Action | Result |
 | --- | --- |
-| Click on the image | click-and-select of the `Image` source (:115) |
+| Click on the image | click-to-edit of the `Image` source (:115) |
 | Shift-click on the image | extends the selection over the source (0.3) |
 | Mod-click on the image | same as click (0.3); it does not open the image |
 | Click on the caption | the caret goes into the caption (`contentEditable="true"`, :150); the outer selection does not move (:236-238) |
@@ -252,7 +252,7 @@ Source: M/context-menu/link-image-menu.ts. Order for an `Image` node (181-184):
 - The caption is the alt text (:264). It is not editable. A title is ignored (:310). The caption shows on hover or focus only, by the same style (:329-330).
 - No size text, no "open externally" button, no native tooltip.
 - Source shows: touch rule (0.2).
-- Click, Shift-click: click-and-select, on the whole figure (:266). Mod-click: as click.
+- Click, Shift-click: click-to-edit, on the whole figure (:266). Mod-click: as click.
 - Right-click: no menu of the app. There is no handler and the editor ignores the event (:245-283; default `ignoreEvent`). The platform shows none.
 - Render: `\input{file}` with percent escapes decoded, language from the extension, document path from the editor (:267-273).
 - Loading: no text (an image with only its alt text) (:254-281).
@@ -444,7 +444,7 @@ Renderer: M/renderers/render-mermaid.ts.
 - **Rendered:** `span.mermaid-chart` with the sanitised SVG (:71-82).
 - **Theme:** the start theme is "default", also when the app is dark (:27-33, :46). A change of `darkMode` sets "dark" or "default" (:37-43) and redraws (:166).
 - **Source shows:** touch rule (0.2).
-- **Click, Shift-click:** click-and-select (:85). **Mod-click:** as click.
+- **Click, Shift-click:** click-to-edit (:85). **Mod-click:** as click.
 - **Hover:** no tooltip.
 - **Right-click:** no menu of the app. The widget keeps mouse events (:106-111). The platform shows none. On visible source: default menu with "Create reference label…" (0.7, 0.8).
 - **Edits in place:** none.

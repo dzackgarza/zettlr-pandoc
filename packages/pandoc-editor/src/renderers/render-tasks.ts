@@ -16,7 +16,7 @@ import { type EditorState } from "@codemirror/state";
 import { type EditorView, WidgetType } from "@codemirror/view";
 import { type SyntaxNode, type SyntaxNodeRef } from "@lezer/common";
 import { renderInlineWidgets } from "./base-renderer";
-import clickAndSelect from "./click-and-select";
+import clickToEdit from "./click-to-edit";
 
 class TaskWidget extends WidgetType {
   constructor(
@@ -39,10 +39,10 @@ class TaskWidget extends WidgetType {
     elem.setAttribute("type", "checkbox");
     elem.checked = this.isChecked;
     // A Shift-click extends the selection over the task marker (#181), on its
-    // mousedown (`clickAndSelect`), and does not toggle the task.
+    // mousedown (`clickToEdit`), and does not toggle the task.
     elem.addEventListener("mousedown", (event) => {
       if (event.shiftKey) {
-        clickAndSelect(view)(event);
+        clickToEdit(view)(event);
       }
     });
     elem.addEventListener("click", (event) => {

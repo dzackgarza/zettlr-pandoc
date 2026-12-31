@@ -11,8 +11,9 @@
  *                  A Shift-click on a rendered widget (an equation, a wikilink
  *                  chip) extends the selection from that anchor over the whole
  *                  source of the widget, in either direction (#181). A click
- *                  selects that source. Each click holds the button as a
- *                  person does (#131).
+ *                  puts the caret into that source, and the next key adds a
+ *                  character. Each click holds the button as a person does
+ *                  (#131).
  *
  * END HEADER
  */
@@ -205,7 +206,7 @@ describe("assembled editor: Shift-click on a rendered widget extends the selecti
     assert.deepEqual(extended, { anchor, head: from + TASK.length });
   });
 
-  it("selects the whole source of a wikilink chip on a click with a human button hold", async function () {
+  it("puts the caret into the source of a wikilink chip on a click with a human button hold", async function () {
     const editor = requireInitialized(page, "page");
     await editor.locator(".cm-line", { hasText: "Outside probe." }).click();
     await delay(600);
@@ -214,6 +215,11 @@ describe("assembled editor: Shift-click on a rendered widget extends the selecti
     await editor.mouse.click(target.x, target.y, { delay: HUMAN_BUTTON_HOLD_MS });
     await delay(300);
     screenshots.set("click-wikilink.png", await editor.screenshot());
-    assert.deepEqual(await selection(editor), { anchor: from, head: from + LINK.length });
+    const { anchor, head } = await selection(editor);
+    assert.equal(anchor, head, "a click selects nothing");
+    assert.ok(
+      anchor > from && anchor < from + LINK.length,
+      `the caret (${anchor}) is in the source of the link (${from} to ${from + LINK.length})`,
+    );
   });
 });

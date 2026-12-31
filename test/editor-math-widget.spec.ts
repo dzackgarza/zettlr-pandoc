@@ -177,7 +177,7 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
     view.destroy();
   });
 
-  it("selects the whole source of an equation on a click, delimiters included", function () {
+  it("puts a caret between the dollar signs of an equation on a click", function () {
     const doc = "The square $x^2$ and the fibre $\\pi^{-1}(y)$ are here.\n\nOutside.";
     const state = EditorState.create({
       doc,
@@ -194,9 +194,10 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
       assert.ok(widget !== undefined, `expected a rendered widget for ${source}`);
       widget.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
 
-      const { from, to } = view.state.selection.main;
-      assert.equal(view.state.sliceDoc(from, to), source);
-      assert.equal(from, doc.indexOf(source));
+      const { empty, head } = view.state.selection.main;
+      const from = doc.indexOf(source);
+      assert.ok(empty, "the next key replaces nothing");
+      assert.ok(head > from && head < from + source.length, `the caret is in ${source}`);
     }
     view.destroy();
   });

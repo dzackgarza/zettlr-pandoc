@@ -32,7 +32,7 @@ import {
   type RowJoinedWidget,
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
-import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
+import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
 import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { type SyntaxNodeRef } from "@lezer/common";
@@ -159,7 +159,7 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
       elem.classList.add("citeproc-citation", "error");
       elem.textContent = this.rawCitation;
       elem.title = this.error;
-      elem.addEventListener("mousedown", clickAndSelect(view));
+      elem.addEventListener("mousedown", clickToEdit(view));
       return elem;
     }
     // PREDICATE SPLIT (review B5, deliberate): createWidget's takeover gate
@@ -195,7 +195,7 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
       }
 
       elem.textContent = citationTexts.join("; ");
-      elem.addEventListener("mousedown", clickAndSelect(view));
+      elem.addEventListener("mousedown", clickToEdit(view));
 
       return elem;
     }
@@ -207,7 +207,7 @@ class CitationWidget extends WidgetType implements RowJoinedWidget {
     if (!this.answered || this.answer?.html === undefined) {
       this.ask(view);
     }
-    elem.addEventListener("mousedown", clickAndSelect(view));
+    elem.addEventListener("mousedown", clickToEdit(view));
 
     elem.addEventListener("contextmenu", (event) => {
       const coords = { x: event.clientX, y: event.clientY };

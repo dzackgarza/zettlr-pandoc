@@ -4,6 +4,7 @@ import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import showToast from "@common/util/show-toast";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
+import { placeCursorInRenderedSource } from "@dzack/pandoc-editor/renderers/reveal-rendered-source";
 import {
   rawTikzInput,
   type TikzSourceBlock,
@@ -127,7 +128,7 @@ function populate(
   elem: HTMLElement,
   result: TikzRenderResult,
   editTitle: string,
-  editSource: () => void,
+  editSource: (event: MouseEvent) => void,
   actions: HTMLElement,
   resized: () => void,
 ): void {
@@ -251,10 +252,9 @@ class TikzWidget extends WidgetType {
 
     const docPath = view.state.field(configField).metadata.path;
     const editTitle = "Click to edit TikZ source";
-    const editSource = (): void => {
+    const editSource = (event: MouseEvent): void => {
       const from = view.posAtDOM(block);
-      view.focus();
-      view.dispatch({ selection: { anchor: from, head: from + this.blockLength } });
+      placeCursorInRenderedSource(view, event, from, from + this.blockLength);
     };
     const actions = document.createElement("div");
     actions.className = "tikz-figure-actions";
@@ -397,16 +397,8 @@ class TikzWidget extends WidgetType {
       target instanceof Element && target.closest("button, .tikz-error") !== null;
     elem.addEventListener("mousedown", (event) => {
       if (event.button === 0 && !isControl(event)) {
-        event.preventDefault();
+        editSource(event);
       }
-    });
-    elem.addEventListener("click", (event) => {
-      if (isControl(event)) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      editSource();
     });
 
     block.classList.add("tikz-figure-block");

@@ -5,7 +5,7 @@ import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri, isDataUrl } from "@common/util/image-source-uri";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { renderInlineWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
-import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
+import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
 import {
   type ParsedPandocAttributes,
   parsePandocAttributes,
@@ -114,7 +114,7 @@ class ImageWidget extends WidgetType {
     img.dataset.originalUrl = this.imageUrl;
     img.dataset.title = this.imageTitle;
 
-    img.addEventListener("mousedown", clickAndSelect(view));
+    img.addEventListener("mousedown", clickToEdit(view));
 
     img.onerror = () => {
       img.src = img404;
@@ -270,7 +270,7 @@ class TikzImageWidget extends WidgetType {
     const caption = document.createElement("figcaption");
     caption.textContent = this.caption;
     figure.append(img, caption);
-    figure.addEventListener("mousedown", clickAndSelect(view));
+    figure.addEventListener("mousedown", clickToEdit(view));
     const file = this.target.replace(/(?:%[0-9a-f]{2})+/giu, (part) => decodeURIComponent(part));
     const { close } = showTikzFigure(
       {

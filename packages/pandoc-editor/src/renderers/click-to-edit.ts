@@ -2,25 +2,25 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        Click and Select Utility
+ * Contains:        Click to edit
  * CVM-Role:        Utility Function
  * Maintainer:      Hendrik Erz
  * License:         GNU GPL v3
  *
  * Description:     This function can be used by renderers to enable an easy way
- *                  to select the source code behind rendered widgets.
+ *                  to edit the source code behind rendered widgets.
  *
  * END HEADER
  */
 
 import { type EditorView } from "@codemirror/view";
-import { selectRenderedSourceRange } from "./reveal-rendered-source";
+import { placeCursorInRenderedSource } from "./reveal-rendered-source";
 
 /**
  * A helper function that returns the `mousedown` listener of a widget that
- * selects the exact source range owned by the rendered replacement widget. The
- * base renderer stamps the length of that range onto the widget DOM when it
- * creates the Decoration.replace range.
+ * shows the exact source range owned by the rendered replacement widget, with
+ * the caret in it. The base renderer stamps the length of that range onto the
+ * widget DOM when it creates the Decoration.replace range.
  *
  * The listener acts on the mousedown of the primary button, not on the click:
  * the default mousedown moves the selection to the edge of the widget, the
@@ -31,7 +31,7 @@ import { selectRenderedSourceRange } from "./reveal-rendered-source";
  *
  * @return  {Function}           The listener of the mousedown of the widget
  */
-export default function clickAndSelect(view: EditorView): (event: MouseEvent) => void {
+export default function clickToEdit(view: EditorView): (event: MouseEvent) => void {
   return function (event: MouseEvent) {
     const { target } = event;
     if (event.button !== 0 || !(target instanceof Element)) {
@@ -46,7 +46,7 @@ export default function clickAndSelect(view: EditorView): (event: MouseEvent) =>
     // The widget holds the length of its source, not its position: the view
     // knows where the widget is now, after every edit before it.
     const from = view.posAtDOM(sourceOwner);
-    selectRenderedSourceRange(
+    placeCursorInRenderedSource(
       view,
       event,
       from,

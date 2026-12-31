@@ -19,7 +19,7 @@ import {
   type RowJoinedWidget,
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
-import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
+import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
 import {
   changedTexCommands,
   documentTexCommands,
@@ -70,7 +70,7 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
     const elem = document.createElement("span");
     elem.classList.add("preview-math");
     this.draw(elem, requireEditorHost(view.state));
-    elem.addEventListener("mousedown", clickAndSelect(view));
+    elem.addEventListener("mousedown", clickToEdit(view));
     elem.addEventListener("contextmenu", (event) => {
       for (const showMenu of view.state.facet(equationMenus)) {
         showMenu(view, this.equation, { x: event.clientX, y: event.clientY }, view.posAtDOM(elem));

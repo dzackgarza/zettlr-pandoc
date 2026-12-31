@@ -3,9 +3,11 @@
  *
  * A click on a rendered equation reveals its TeX source. A second click inside
  * that source must put the caret on the clicked character and keep the source
- * revealed, so the author can edit it. CodeMirror maps a click to a document
- * position through its height map, so the map must agree with the rendered
- * DOM: the front matter card above the equation is part of the fixture.
+ * revealed, so the author can edit it. The first click already puts the caret
+ * into the source and selects nothing, so a key adds its character (#276).
+ * CodeMirror maps a click to a document position through its height map, so the
+ * map must agree with the rendered DOM: the front matter card above the
+ * equation is part of the fixture.
  */
 
 import { strict as assert } from "node:assert";
@@ -26,6 +28,7 @@ import {
 } from "./support/electron-app";
 
 const EQUATION = "$(\\PP^2)^{10}\\modmod\\PGL_3$";
+const DISPLAY = "\\dim \\Gr(k, n) = k(n - k)";
 const DOCUMENT = `---
 title: The Coble cusp correspondence
 tags: [coble, moduli]
@@ -40,6 +43,10 @@ This gives an independent handle on the dimension 9 already asserted in the proj
 :::
 
 Outside probe.
+
+$$
+${DISPLAY}
+$$
 `;
 
 type EditorContentElement = HTMLElement & { cmTile?: { root: { view: EditorView } } };
@@ -158,6 +165,7 @@ describe("assembled editor: click into rendered math to edit it", function () {
       await page.mouse.click(widget.x, widget.y);
       const revealed = await snapshot(page);
       assert.ok(revealed.revealed, "a click on the rendered equation must reveal its source");
+      assert.equal(revealed.anchor, revealed.head, "the click selects nothing");
 
       // A human's second click comes after the double-click interval.
       await delay(600);
@@ -220,5 +228,22 @@ describe("assembled editor: click into rendered math to edit it", function () {
       DOCUMENT,
       "the editor has the text of the file",
     );
+  });
+
+  it("adds a typed letter to a display formula after one click on it", async function () {
+    assert.ok(page !== undefined, "the assembled editor page must be available");
+    const formula = page.locator(".cm-content .preview-math", { hasText: "dim" }).last();
+    await formula.click();
+    await page.keyboard.type("q");
+    const text = await page.evaluate(() => {
+      const view = document.querySelector<EditorContentElement>(".cm-content")?.cmTile?.root.view;
+      if (view === undefined) throw new Error("No CodeMirror view is mounted");
+      return view.state.doc.toString();
+    });
+    assert.equal(text.length, DOCUMENT.length + 1, "the letter replaced nothing");
+    const start = DOCUMENT.indexOf("$$\n");
+    assert.equal(text.slice(0, start), DOCUMENT.slice(0, start));
+    assert.ok(text.slice(start).includes("q"), "the letter is in the formula");
+    await page.keyboard.press("ControlOrMeta+z");
   });
 });

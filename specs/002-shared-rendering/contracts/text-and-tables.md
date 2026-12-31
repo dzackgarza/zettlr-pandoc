@@ -66,8 +66,8 @@ Path prefixes used below:
 
 ### 1.4 Click, Shift-click
 
-- Widgets that use `clickAndSelect`: mousedown of the primary button selects the exact source range. The other buttons do nothing in this handler (P/renderers/click-and-select.ts:34-56). The selection has anchor = start and head = end, the editor gets the focus and scrolls the selection into view (P/renderers/reveal-rendered-source.ts:19-39).
-- The selection then touches the range, so the source shows (1.3).
+- Widgets that use `clickToEdit`: mousedown of the primary button shows the source and puts the caret into it, between its marks, at the character that is then at the clicked point or at the closest one. Nothing is selected. The other buttons do nothing in this handler (P/renderers/click-to-edit.ts). The editor gets the focus and scrolls the caret into view (P/renderers/reveal-rendered-source.ts, `placeCursorInRenderedSource`).
+- The caret then touches the range, so the source stays shown (1.3).
 - Shift-click keeps the anchor of the main selection. The head goes to the start of the source when the anchor is at or after its end, else to the end of the source (P/renderers/reveal-rendered-source.ts:59-75).
 - Contract: docs/agents/shared-markdown-editor.md:16-25.
 - Tests: e2e/shift-click-widgets.spec.ts:170,178,186,194,208; e2e/math-click-to-edit.spec.ts:127,151,193.

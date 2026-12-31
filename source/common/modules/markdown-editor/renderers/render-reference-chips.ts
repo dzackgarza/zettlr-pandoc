@@ -71,7 +71,7 @@ import {
   type RowJoinedWidget,
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
-import clickAndSelect from "@dzack/pandoc-editor/renderers/click-and-select";
+import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
 import { changedKeys } from "@dzack/pandoc-editor/util/changed-keys";
 import { type SyntaxNodeRef } from "@lezer/common";
 import { documentReferencesField } from "../plugins/document-references-field";
@@ -163,7 +163,7 @@ class ReferenceChipClusterWidget extends WidgetType implements RowJoinedWidget {
     // mousedown: the browser's default mousedown puts the caret beside the
     // cluster, which un-renders this widget before any click event could
     // reach it (#131).
-    const revealAuthoredSource = clickAndSelect(view);
+    const revealAuthoredSource = clickToEdit(view);
     elem.addEventListener("mousedown", (event) => {
       const cmd = event.metaKey && process.platform === "darwin";
       const ctrl = event.ctrlKey && process.platform !== "darwin";

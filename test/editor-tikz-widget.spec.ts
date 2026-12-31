@@ -33,6 +33,13 @@ const FIGURE_HTML = `<p><div style="text-align:center;"><span class="tikzcd">${S
 
 type SeamResponse = TikzRenderResult | ((request: TikzRenderRequest) => TikzRenderResult);
 
+/** The caret is inside the source of the figure, and nothing is selected (#276). */
+function assertCaretInSource(view: EditorView): void {
+  const { empty, head } = view.state.selection.main;
+  const from = DOC.indexOf(RAW_BLOCK);
+  assert.ok(empty && head > from && head < from + RAW_BLOCK.length);
+}
+
 describe("TikZ editor widgets (issue #14)", function () {
   const views: EditorView[] = [];
   let invocations: Array<{ payload: TikzRenderRequest }> = [];
@@ -551,11 +558,7 @@ describe("TikZ editor widgets (issue #14)", function () {
     );
     assert.ok(edit, "failed figures expose their authored source");
     edit.click();
-    assert.ok(view.state.selection.main.to > view.state.selection.main.from);
-    assert.match(
-      view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to),
-      /\\begin\{tikzcd\}/u,
-    );
+    assertCaretInSource(view);
   });
 
   it("keeps the failed figure actions clickable while lint is active", async function () {
@@ -587,10 +590,7 @@ describe("TikZ editor widgets (issue #14)", function () {
         button.click();
       }
       assert.equal(copied, log);
-      assert.equal(
-        view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to),
-        RAW_BLOCK,
-      );
+      assertCaretInSource(view);
     } finally {
       clipboard.writeText = originalWrite;
     }
@@ -644,24 +644,26 @@ describe("TikZ editor widgets (issue #14)", function () {
     );
 
     const figures = view.dom.querySelectorAll<HTMLElement>(".tikz-figure svg");
-    figures[0]?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    const caretIsIn = (from: number, to: number): boolean => {
+      const { empty, head } = view.state.selection.main;
+      return empty && head > from && head < to;
+    };
+    figures[0]?.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
     const rawFrom = DOC.indexOf(RAW_BLOCK);
     assert.ok(
-      view.state.selection.ranges.some(
-        (range) => range.from <= rawFrom && range.to >= rawFrom + RAW_BLOCK.length,
-      ),
-      "a click on a tikzcd figure selects its authored source range",
+      caretIsIn(rawFrom, rawFrom + RAW_BLOCK.length),
+      "a click on a tikzcd figure puts a caret into its source",
     );
-    figures[1]?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    figures[1]?.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
     const fenceFrom = DOC.indexOf("```tikz");
     const fenceTo = DOC.indexOf("```", fenceFrom + "```tikz".length) + 3;
     assert.ok(
-      view.state.selection.ranges.some((range) => range.from <= fenceFrom && range.to >= fenceTo),
-      "ordinary TikZ selects its authored source range through the same activation path",
+      caretIsIn(fenceFrom, fenceTo),
+      "a click on ordinary TikZ puts a caret into its source",
     );
     assert.ok(
       (view.dom.textContent ?? "").includes(FENCE_BODY),
-      "ordinary TikZ selection reveals its source for editing",
+      "the click reveals the source of ordinary TikZ for editing",
     );
   });
 
