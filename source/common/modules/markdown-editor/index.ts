@@ -1117,7 +1117,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * @return  {any}           The value of the key
    */
   getOption(name: string) {
-    const config = this.state.field(configField);
+    const config = this.currentConfiguration();
     if (name in config) {
       return config[name as keyof EditorConfiguration];
     }
@@ -1499,7 +1499,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * @return  {boolean}  True or false
    */
   get distractionFree(): boolean {
-    return this.state.field(configField).distractionFree;
+    return this.currentConfiguration().distractionFree;
   }
 
   /**
@@ -1520,7 +1520,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * @return  {boolean}  True if the readability mode is active
    */
   get readabilityMode(): boolean {
-    return this.state.field(configField).readabilityMode;
+    return this.currentConfiguration().readabilityMode;
   }
 
   /**
@@ -1539,7 +1539,7 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   get languageToolStatus(): LanguageToolStatus {
     const state = this.state;
     const ltState = state.field(languageToolState, false);
-    if (!state.field(configField).lintLanguageTool || ltState === undefined) {
+    if (!this.currentConfiguration().lintLanguageTool || ltState === undefined) {
       return { state: "off" };
     }
     if (ltState.running) {

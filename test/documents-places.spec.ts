@@ -26,11 +26,11 @@ import type DocumentManager from "source/app/service-providers/documents";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { invokeMain } from "./main-ipc";
 
-function at(documentPath: string, pos: number): DocumentLocation {
+function at(documentPath: string, line: number): DocumentLocation {
   return {
     documentPath,
-    selection: { anchor: pos, head: pos },
-    top: { pos: pos - 3, margin: -4 },
+    selection: { anchor: { line, column: 1 }, head: { line, column: 1 } },
+    top: { position: { line: line - 3, column: 0 }, margin: -4 },
     folds: [],
     textLength: 24,
   };

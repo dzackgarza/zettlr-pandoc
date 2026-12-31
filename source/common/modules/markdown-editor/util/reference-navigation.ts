@@ -37,7 +37,11 @@ import { reportError } from "@common/util/error-reporting";
 import { runRecoverably } from "@common/util/run-recoverably";
 import { foldEffect, foldedRanges, syntaxTree } from "@dzack/pandoc-editor/language";
 import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
-import type { DocumentLocation, SourceRange } from "@dzack/pandoc-editor/references/types";
+import type {
+  DocumentLocation,
+  LinePosition,
+  SourceRange,
+} from "@dzack/pandoc-editor/references/types";
 import type { SyntaxNode } from "@lezer/common";
 import { documentReferencesField } from "../plugins/document-references-field";
 import { editorMetadataFacet } from "../plugins/editor-metadata";
@@ -49,6 +53,20 @@ import { configField } from "./configuration";
 function currentDocumentPath(view: EditorView): string | null {
   const { path } = view.state.field(configField).metadata;
   return path === "" ? null : path;
+}
+
+function linePositionOf({ doc }: EditorState, pos: number): LinePosition {
+  const { number, from } = doc.lineAt(pos);
+  return { line: number - 1, column: pos - from };
+}
+
+/** The offset of a position, or the nearest one that the text has. */
+function offsetOf({ doc }: EditorState, { line, column }: LinePosition): number {
+  if (line >= doc.lines) {
+    return doc.length;
+  }
+  const { from, length } = doc.line(line + 1);
+  return from + Math.min(column, length);
 }
 
 /**
@@ -67,7 +85,10 @@ export function captureDocumentLocation(view: EditorView, documentPath: string):
 
   return {
     documentPath,
-    selection: { anchor: main.anchor, head: main.head },
+    selection: {
+      anchor: linePositionOf(view.state, main.anchor),
+      head: linePositionOf(view.state, main.head),
+    },
     top: viewportTop(view),
     folds,
     textLength: view.state.doc.length,
@@ -81,21 +102,22 @@ function viewportTop(view: EditorView): DocumentLocation["top"] {
   const pos = view.posAtCoords({ x: left + 1, y: top + 1 }, false);
   // The side that a scroll to the position uses, so that the two agree.
   const place = view.coordsAtPos(pos, 1)?.top ?? view.documentTop + view.lineBlockAt(pos).top;
-  return { pos, margin: place - top };
+  return { position: linePositionOf(view.state, pos), margin: place - top };
 }
 
 /**
  * The selection and the folds of a location. The text can be another one by
- * now: the selection stays in the text, and folds without their text would hide
- * another part, so they stay open.
+ * now: folds without their text would hide another part, so they stay open.
  */
 export function selectLocation(
   state: EditorState,
   { selection, folds, textLength }: DocumentLocation,
 ): TransactionSpec {
-  const inText = (pos: number): number => Math.max(0, Math.min(pos, state.doc.length));
   return {
-    selection: { anchor: inText(selection.anchor), head: inText(selection.head) },
+    selection: {
+      anchor: offsetOf(state, selection.anchor),
+      head: offsetOf(state, selection.head),
+    },
     effects:
       textLength === state.doc.length
         ? folds.map(({ from, to }) => foldEffect.of({ from, to }))
@@ -108,7 +130,7 @@ export function scrollToLocation(
   state: EditorState,
   { top }: DocumentLocation,
 ): StateEffect<unknown> {
-  return EditorView.scrollIntoView(Math.max(0, Math.min(top.pos, state.doc.length)), {
+  return EditorView.scrollIntoView(offsetOf(state, top.position), {
     y: "start",
     yMargin: top.margin,
   });

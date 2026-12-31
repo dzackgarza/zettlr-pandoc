@@ -338,23 +338,32 @@ export interface DocumentReferenceSnapshot {
   unknownPrefixes: string[];
 }
 
+/** A position by its line and its column, both counted from zero. */
+export interface LinePosition {
+  line: number;
+  column: number;
+}
+
 /**
  * The place of an author in a document: per-pane Back/Forward goes back to it,
- * and so does an editor that opens the document again.
+ * and so does an editor that opens the document again. The text can be another
+ * one by then, because the author dropped the unsaved part of it or another
+ * program wrote the file. A place by line and column stays with its line, as the
+ * view state of an editor of VS Code does (`ICodeEditorViewState`).
  */
 export interface DocumentLocation {
   documentPath: string;
-  /** Primary selection as character offsets */
-  selection: { anchor: number; head: number };
+  /** Primary selection */
+  selection: { anchor: LinePosition; head: LinePosition };
   /**
    * The first position that the viewport shows, and its distance from the top
    * of the viewport in pixels. The height of the text above it changes with the
    * width of the pane and with what is rendered; the place does not.
    */
-  top: { pos: number; margin: number };
+  top: { position: LinePosition; margin: number };
   /** Collapsed fold ranges to restore */
   folds: SourceRange[];
-  /** The length of the text that the offsets belong to */
+  /** The length of the text that the folds belong to */
   textLength: number;
 }
 

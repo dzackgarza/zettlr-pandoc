@@ -86,8 +86,8 @@ function widen(tabMan: TabManager): Phase5TabManager {
 function makeLocation(documentPath: string, textLength: number): DocumentLocation {
   return {
     documentPath,
-    selection: { anchor: 482, head: 505 },
-    top: { pos: 1240, margin: -4 },
+    selection: { anchor: { line: 48, column: 2 }, head: { line: 50, column: 5 } },
+    top: { position: { line: 124, column: 0 }, margin: -4 },
     folds: [{ from: 133, to: 407 }],
     textLength,
   };

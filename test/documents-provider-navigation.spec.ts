@@ -137,8 +137,8 @@ describe("Documents-provider navigation join (review C6)", function () {
     const targetRange = { from: idStart, to: idStart + "#thm:torelli".length };
     const originLocation: DocumentLocation = {
       documentPath: HALPHEN,
-      selection: { anchor: 42, head: 42 },
-      top: { pos: 340, margin: -4 },
+      selection: { anchor: { line: 4, column: 2 }, head: { line: 4, column: 2 } },
+      top: { position: { line: 34, column: 0 }, margin: -4 },
       folds: [{ from: 3, to: 9 }],
       textLength: 2400,
     };
@@ -170,8 +170,8 @@ describe("Documents-provider navigation join (review C6)", function () {
   it("navigate-back returns the widened entry; forward restores the stamped destination", async function () {
     const originLocation: DocumentLocation = {
       documentPath: HALPHEN,
-      selection: { anchor: 42, head: 42 },
-      top: { pos: 340, margin: -4 },
+      selection: { anchor: { line: 4, column: 2 }, head: { line: 4, column: 2 } },
+      top: { position: { line: 34, column: 0 }, margin: -4 },
       folds: [{ from: 3, to: 9 }],
       textLength: 2400,
     };
@@ -180,8 +180,8 @@ describe("Documents-provider navigation join (review C6)", function () {
     // restore it later).
     const theoremsLocation: DocumentLocation = {
       documentPath: THEOREMS,
-      selection: { anchor: 7, head: 19 },
-      top: { pos: 55, margin: -4 },
+      selection: { anchor: { line: 0, column: 7 }, head: { line: 1, column: 9 } },
+      top: { position: { line: 5, column: 5 }, margin: -4 },
       folds: [],
       textLength: 2400,
     };
