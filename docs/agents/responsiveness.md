@@ -167,6 +167,15 @@ each block costs little.
     the nested parses of all of them with no limit, also those that the worker
     had begun (`patches/@codemirror%2Flanguage@6.12.4.patch`). *Proof.*
     `test/parse-of-the-window.spec.ts` (#270).
+  - A rule of the parser that looks ahead reads the text once, not once for
+    each place that it could begin at. What is not closed is read to the end
+    of the text, and a deletion leaves many such things: the source of a figure
+    without its first line is one paragraph full of brackets, and a figure
+    without its last line looks for it through the rest of the document at each
+    key. The rule for citations finds the ends of all brackets of a paragraph
+    in one pass (`citations.ts`), and the rule for an environment searches the
+    windows of the input for its next `\begin` or `\end`, not line by line
+    (`matchFrom` in `input-lines.ts`, #270).
   - No plugin parses text again to learn what the tree of the editor says. The
     check for a renamed label read the div around the caret with a parser of its
     own, twice for each key, and a div can hold the rest of the document

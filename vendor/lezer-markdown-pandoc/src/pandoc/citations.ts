@@ -107,6 +107,51 @@ const BARE_CITATION_KEY = /^[\p{L}\p{N}_]+(?:[:.#$%&+?<>~\/-][\p{L}\p{N}_]+)*/u
 
 type CitationContext = Parameters<InlineParser['parse']>[0]
 
+/** Where the brackets of one inline context close, and where its next `@` is. */
+interface BracketsOfContext {
+  /** The closing bracket for each opening one that has one. */
+  closes: Map<number, number>
+  /** The first `@` at or after `from`, or -1. */
+  at: { from: number, pos: number }
+}
+
+const bracketsOfContext = new WeakMap<CitationContext, BracketsOfContext>()
+
+/**
+ * Whether the bracket at `pos` closes before an `@`, or no `@` follows it at
+ * all. No citation begins there. Up to the first `@`, the parser below only
+ * counts brackets, so one pass over the text answers for all of them. Without
+ * it, each bracket is read to its end, and one that does not close is read to
+ * the end of the text: a formula `[0, 1)` or the source of a figure that lost
+ * its `\begin` has many of them.
+ */
+function closesBeforeCitekey (ctx: CitationContext, pos: number): boolean {
+  let known = bracketsOfContext.get(ctx)
+  if (known === undefined) {
+    const closes = new Map<number, number>()
+    const openers: number[] = []
+    for (const { 0: bracket, index } of ctx.text.matchAll(/[[\]]/g)) {
+      if (bracket === '[') {
+        openers.push(ctx.offset + index)
+      } else {
+        const opener = openers.pop()
+        if (opener !== undefined) closes.set(opener, ctx.offset + index)
+      }
+    }
+    known = { closes, at: { from: Infinity, pos: -1 } }
+    bracketsOfContext.set(ctx, known)
+  }
+  const { from, pos: found } = known.at
+  if (pos < from || (found >= 0 && found < pos)) {
+    const index = ctx.text.indexOf('@', pos - ctx.offset)
+    known.at = { from: pos, pos: index < 0 ? -1 : ctx.offset + index }
+  }
+  const at = known.at.pos
+  if (at < 0) return true
+  const close = known.closes.get(pos)
+  return close !== undefined && close < at
+}
+
 const bracketFollowers = new WeakMap<CitationContext, Map<number, boolean>>()
 const parenthesizedFollowers = new WeakMap<CitationContext, Map<number, boolean>>()
 
@@ -403,6 +448,10 @@ export const citationParser: InlineParser = {
     // valid citations. A textual `@key` / `-@key` must not follow the end of
     // a string (`endsString`).
     if (next !== CHAR.BRACKET_OPEN && pos > ctx.offset && endsString(ctx, pos)) {
+      return -1
+    }
+
+    if (next === CHAR.BRACKET_OPEN && closesBeforeCitekey(ctx, pos)) {
       return -1
     }
 

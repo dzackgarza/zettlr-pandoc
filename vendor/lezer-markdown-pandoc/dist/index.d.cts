@@ -35,6 +35,12 @@ interface CharSource {
 interface LineSource extends CharSource {
     /** The text from `offset` to the end of its line, without the line feed. */
     lineFrom(offset: number): string;
+    /**
+     * The first match of a global pattern at or after `offset`. The pattern
+     * matches within a line. This reads the text a window at a time, so a rule
+     * that goes far does not take the text apart line by line.
+     */
+    matchFrom(offset: number, pattern: RegExp): RegExpExecArray | null;
 }
 /** The input from the document offset `start` on. Offsets are relative to it. */
 declare class Lookahead implements LineSource {
@@ -51,6 +57,7 @@ declare class Lookahead implements LineSource {
     private readMore;
     charAt(offset: number): string;
     lineFrom(offset: number): string;
+    matchFrom(offset: number, pattern: RegExp): RegExpExecArray | null;
     /** The source between two offsets that a rule has read already. */
     slice(from: number, to: number): string;
     /**

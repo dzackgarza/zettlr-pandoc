@@ -704,21 +704,13 @@ function atLineEnd(source: CharSource, at: number): boolean {
   return char === '' || char === '\n' || (char === '\r' && source.charAt(at + 1) === '\n');
 }
 
-function escapedPercent(text: string, index: number): boolean {
+/** Whether the `%` at `index` is escaped, in a line that starts at `lineStart`. */
+function escapedPercent(source: CharSource, index: number, lineStart: number): boolean {
   let backslashes = 0;
-  for (let cursor = index - 1; cursor >= 0 && text[cursor] === "\\"; cursor--) {
+  for (let cursor = index - 1; cursor >= lineStart && source.charAt(cursor) === "\\"; cursor--) {
     backslashes++;
   }
   return backslashes % 2 === 1;
-}
-
-function withoutLatexComment(line: string): string {
-  for (let index = 0; index < line.length; index++) {
-    if (line[index] === "%" && !escapedPercent(line, index)) {
-      return line.slice(0, index);
-    }
-  }
-  return line;
 }
 
 function escapeRegExp(text: string): string {
@@ -739,32 +731,32 @@ export function rawLatexEnvironmentEnd(text: string, environment: string): numbe
 
 /** The end of the environment that opens at `from`, or null when no line closes it. */
 function environmentEnd(source: LineSource, from: number, environment: string): number | null {
-  const escaped = escapeRegExp(environment);
-  const tokenRe = new RegExp(`\\\\(?:begin|end)\\{${escaped}\\}`, "gu");
+  const token = new RegExp(`\\\\(?:begin|end)\\{${escapeRegExp(environment)}\\}`, "gu");
   let depth = 0;
+  // The line of the last token, and whether a comment has begun in it.
+  let lineStart = from;
+  let commented = false;
+  let read = from;
 
-  for (let lineFrom = from; ; ) {
-    const physicalLine = source.lineFrom(lineFrom);
-    const line = withoutLatexComment(physicalLine);
-
-    tokenRe.lastIndex = 0;
-    for (let match = tokenRe.exec(line); match !== null; match = tokenRe.exec(line)) {
-      if (match[0].startsWith("\\begin")) {
-        depth++;
-      } else {
-        depth--;
-        if (depth === 0) {
-          return lineFrom + match.index + match[0].length;
-        }
-      }
+  for (let match = source.matchFrom(from, token); match !== null;) {
+    const tokenEnd = match.index + match[0].length;
+    let unread = match.index;
+    while (unread > read && source.charAt(unread - 1) !== "\n") unread--;
+    if (unread > read) {
+      lineStart = unread;
+      commented = false;
     }
-
-    const lineTo = lineFrom + physicalLine.length;
-    if (source.charAt(lineTo) === "") {
-      return null;
+    for (; !commented && unread < tokenEnd; unread++) {
+      commented = source.charAt(unread) === "%" && !escapedPercent(source, unread, lineStart);
     }
-    lineFrom = lineTo + 1;
+    if (!commented) {
+      depth += match[0].startsWith("\\begin") ? 1 : -1;
+      if (depth === 0) return tokenEnd;
+    }
+    read = tokenEnd;
+    match = source.matchFrom(read, token);
   }
+  return null;
 }
 
 /**

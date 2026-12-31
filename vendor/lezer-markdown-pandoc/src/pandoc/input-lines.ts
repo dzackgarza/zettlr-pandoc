@@ -37,6 +37,12 @@ export interface CharSource {
 export interface LineSource extends CharSource {
   /** The text from `offset` to the end of its line, without the line feed. */
   lineFrom(offset: number): string;
+  /**
+   * The first match of a global pattern at or after `offset`. The pattern
+   * matches within a line. This reads the text a window at a time, so a rule
+   * that goes far does not take the text apart line by line.
+   */
+  matchFrom(offset: number, pattern: RegExp): RegExpExecArray | null;
 }
 
 /** A complete string as the source of a syntax rule. */
@@ -46,6 +52,10 @@ export function stringSource(text: string): LineSource {
     lineFrom: offset => {
       const newline = text.indexOf("\n", offset);
       return text.slice(offset, newline < 0 ? text.length : newline);
+    },
+    matchFrom: (offset, pattern) => {
+      pattern.lastIndex = offset;
+      return pattern.exec(text);
     },
   };
 }
@@ -82,6 +92,24 @@ export class Lookahead implements LineSource {
   lineFrom(offset: number): string {
     const newline = this.lineFeedFrom(offset);
     return this.text.slice(offset, newline < 0 ? this.text.length : newline);
+  }
+
+  matchFrom(offset: number, pattern: RegExp): RegExpExecArray | null {
+    for (let from = offset;;) {
+      pattern.lastIndex = from;
+      const match = pattern.exec(this.text);
+      if (match !== null) {
+        // The rule knows the line of the match to its end.
+        this.lineFeedFrom(pattern.lastIndex);
+        return match;
+      }
+      // A match can begin in the line that this window cut.
+      from = Math.max(from, this.text.lastIndexOf("\n") + 1);
+      if (!this.readMore()) {
+        this.looked(this.start + this.text.length + 1);
+        return null;
+      }
+    }
   }
 
   /** The source between two offsets that a rule has read already. */

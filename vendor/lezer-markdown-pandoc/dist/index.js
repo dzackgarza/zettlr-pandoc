@@ -26,6 +26,10 @@ function stringSource(text) {
             const newline = text.indexOf("\n", offset);
             return text.slice(offset, newline < 0 ? text.length : newline);
         },
+        matchFrom: (offset, pattern) => {
+            pattern.lastIndex = offset;
+            return pattern.exec(text);
+        },
     };
 }
 /** The input from the document offset `start` on. Offsets are relative to it. */
@@ -59,6 +63,23 @@ class Lookahead {
     lineFrom(offset) {
         const newline = this.lineFeedFrom(offset);
         return this.text.slice(offset, newline < 0 ? this.text.length : newline);
+    }
+    matchFrom(offset, pattern) {
+        for (let from = offset;;) {
+            pattern.lastIndex = from;
+            const match = pattern.exec(this.text);
+            if (match !== null) {
+                // The rule knows the line of the match to its end.
+                this.lineFeedFrom(pattern.lastIndex);
+                return match;
+            }
+            // A match can begin in the line that this window cut.
+            from = Math.max(from, this.text.lastIndexOf("\n") + 1);
+            if (!this.readMore()) {
+                this.looked(this.start + this.text.length + 1);
+                return null;
+            }
+        }
     }
     /** The source between two offsets that a rule has read already. */
     slice(from, to) {
@@ -3398,6 +3419,44 @@ const CANONICAL_ROMAN_NUMERAL = /^(?=[MDCLXVI]+$)M{0,3}(?:CM|CD|D?C{0,3})(?:XC|X
 // Pandoc keys admit single internal punctuation between Unicode alphanumerics.
 // https://pandoc.org/MANUAL.html#citations
 const BARE_CITATION_KEY = /^[\p{L}\p{N}_]+(?:[:.#$%&+?<>~\/-][\p{L}\p{N}_]+)*/u;
+const bracketsOfContext = new WeakMap();
+/**
+ * Whether the bracket at `pos` closes before an `@`, or no `@` follows it at
+ * all. No citation begins there. Up to the first `@`, the parser below only
+ * counts brackets, so one pass over the text answers for all of them. Without
+ * it, each bracket is read to its end, and one that does not close is read to
+ * the end of the text: a formula `[0, 1)` or the source of a figure that lost
+ * its `\begin` has many of them.
+ */
+function closesBeforeCitekey(ctx, pos) {
+    let known = bracketsOfContext.get(ctx);
+    if (known === undefined) {
+        const closes = new Map();
+        const openers = [];
+        for (const { 0: bracket, index } of ctx.text.matchAll(/[[\]]/g)) {
+            if (bracket === '[') {
+                openers.push(ctx.offset + index);
+            }
+            else {
+                const opener = openers.pop();
+                if (opener !== undefined)
+                    closes.set(opener, ctx.offset + index);
+            }
+        }
+        known = { closes, at: { from: Infinity, pos: -1 } };
+        bracketsOfContext.set(ctx, known);
+    }
+    const { from, pos: found } = known.at;
+    if (pos < from || (found >= 0 && found < pos)) {
+        const index = ctx.text.indexOf('@', pos - ctx.offset);
+        known.at = { from: pos, pos: index < 0 ? -1 : ctx.offset + index };
+    }
+    const at = known.at.pos;
+    if (at < 0)
+        return true;
+    const close = known.closes.get(pos);
+    return close !== undefined && close < at;
+}
 const bracketFollowers = new WeakMap();
 const parenthesizedFollowers = new WeakMap();
 // Each nested opener starts with the same unquoted state as an independent
@@ -3633,6 +3692,9 @@ const citationParser = {
         // valid citations. A textual `@key` / `-@key` must not follow the end of
         // a string (`endsString`).
         if (next !== CHAR.BRACKET_OPEN && pos > ctx.offset && endsString(ctx, pos)) {
+            return -1;
+        }
+        if (next === CHAR.BRACKET_OPEN && closesBeforeCitekey(ctx, pos)) {
             return -1;
         }
         // Quick additional check to save us some headaches, because if `next` is a
@@ -6315,20 +6377,13 @@ function atLineEnd(source, at) {
     const char = source.charAt(at);
     return char === '' || char === '\n' || (char === '\r' && source.charAt(at + 1) === '\n');
 }
-function escapedPercent(text, index) {
+/** Whether the `%` at `index` is escaped, in a line that starts at `lineStart`. */
+function escapedPercent(source, index, lineStart) {
     let backslashes = 0;
-    for (let cursor = index - 1; cursor >= 0 && text[cursor] === "\\"; cursor--) {
+    for (let cursor = index - 1; cursor >= lineStart && source.charAt(cursor) === "\\"; cursor--) {
         backslashes++;
     }
     return backslashes % 2 === 1;
-}
-function withoutLatexComment(line) {
-    for (let index = 0; index < line.length; index++) {
-        if (line[index] === "%" && !escapedPercent(line, index)) {
-            return line.slice(0, index);
-        }
-    }
-    return line;
 }
 function escapeRegExp(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -6346,30 +6401,33 @@ function rawLatexEnvironmentEnd(text, environment) {
 }
 /** The end of the environment that opens at `from`, or null when no line closes it. */
 function environmentEnd(source, from, environment) {
-    const escaped = escapeRegExp(environment);
-    const tokenRe = new RegExp(`\\\\(?:begin|end)\\{${escaped}\\}`, "gu");
+    const token = new RegExp(`\\\\(?:begin|end)\\{${escapeRegExp(environment)}\\}`, "gu");
     let depth = 0;
-    for (let lineFrom = from;;) {
-        const physicalLine = source.lineFrom(lineFrom);
-        const line = withoutLatexComment(physicalLine);
-        tokenRe.lastIndex = 0;
-        for (let match = tokenRe.exec(line); match !== null; match = tokenRe.exec(line)) {
-            if (match[0].startsWith("\\begin")) {
-                depth++;
-            }
-            else {
-                depth--;
-                if (depth === 0) {
-                    return lineFrom + match.index + match[0].length;
-                }
-            }
+    // The line of the last token, and whether a comment has begun in it.
+    let lineStart = from;
+    let commented = false;
+    let read = from;
+    for (let match = source.matchFrom(from, token); match !== null;) {
+        const tokenEnd = match.index + match[0].length;
+        let unread = match.index;
+        while (unread > read && source.charAt(unread - 1) !== "\n")
+            unread--;
+        if (unread > read) {
+            lineStart = unread;
+            commented = false;
         }
-        const lineTo = lineFrom + physicalLine.length;
-        if (source.charAt(lineTo) === "") {
-            return null;
+        for (; !commented && unread < tokenEnd; unread++) {
+            commented = source.charAt(unread) === "%" && !escapedPercent(source, unread, lineStart);
         }
-        lineFrom = lineTo + 1;
+        if (!commented) {
+            depth += match[0].startsWith("\\begin") ? 1 : -1;
+            if (depth === 0)
+                return tokenEnd;
+        }
+        read = tokenEnd;
+        match = source.matchFrom(read, token);
     }
+    return null;
 }
 /**
  * Recognize the LaTeX math environments that Pandoc's Markdown reader keeps as
