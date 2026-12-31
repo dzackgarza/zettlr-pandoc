@@ -151,17 +151,13 @@ describe("assembled app: a PDF export through the window (#47)", function () {
   }
 
   /** Opens a document from the file tree and waits for its tab. */
-  async function openFromTree(
-    activePage: Page,
-    documentPath: string,
-    title: string,
-  ): Promise<void> {
+  async function openFromTree(activePage: Page, documentPath: string): Promise<void> {
     await activePage
       .locator(`#file-manager .tree-item[data-path=${JSON.stringify(documentPath)}] .display-text`)
       .first()
       .click();
     await activePage
-      .locator('.editor-pane [role="tab"].active', { hasText: title })
+      .locator(`.editor-pane [role="tab"].active[data-path=${JSON.stringify(documentPath)}]`)
       .waitFor({ state: "visible", timeout: 10_000 });
   }
 
@@ -398,7 +394,7 @@ describe("assembled app: a PDF export through the window (#47)", function () {
     const runningBrowser = requireInitialized(browser, "The application must be running");
     const exported = path.join(workspace, "second.pdf");
 
-    await openFromTree(activePage, secondNote, "Roots");
+    await openFromTree(activePage, secondNote);
     await exportActiveDocument(activePage);
 
     await waitUntil(
@@ -435,7 +431,7 @@ describe("assembled app: a PDF export through the window (#47)", function () {
     const runningBrowser = requireInitialized(browser, "The application must be running");
     const exported = path.join(workspace, "tex-error.pdf");
 
-    await openFromTree(activePage, texErrorNote, "Genus");
+    await openFromTree(activePage, texErrorNote);
     await exportActiveDocument(activePage);
 
     let shown: Page[] = [];

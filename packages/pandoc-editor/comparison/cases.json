@@ -8461,6 +8461,99 @@
     }
   },
   {
+    "id": "raw-tex.list",
+    "contract": {
+      "file": "blocks",
+      "section": "10"
+    },
+    "text": "raw-tex.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".raw-tex-list > ol > li:nth-child(2):has-text(\"The second claim\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "\\begin{enumerate}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "raw-tex.definitions",
+    "contract": {
+      "file": "blocks",
+      "section": "10"
+    },
+    "text": "raw-tex.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".raw-tex-definitions:has-text(\"\\\\Pic\"):has-text(\"\\\\NS\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "\\newcommand"
+        }
+      ]
+    }
+  },
+  {
+    "id": "raw-tex.other",
+    "contract": {
+      "file": "blocks",
+      "section": "10"
+    },
+    "text": "raw-tex.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "text": "\\begin{center}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "raw-tex.touch",
+    "contract": {
+      "file": "blocks",
+      "section": "10"
+    },
+    "text": "raw-tex.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "caret",
+        "line": 4,
+        "column": 3
+      }
+    ],
+    "expect": {
+      "shows": [
+        {
+          "text": "\\begin{enumerate}"
+        }
+      ],
+      "hides": [
+        {
+          "css": ".raw-tex-list"
+        }
+      ]
+    }
+  },
+  {
     "id": "inline-links.open-file",
     "contract": {
       "file": "links",

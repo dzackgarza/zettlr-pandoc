@@ -15,6 +15,7 @@ import { indentUnit } from "@codemirror/language";
 import { EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
 import { EditorView as CodeMirrorView, type EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { documentTexCommands } from "@dzack/pandoc-editor/util/document-tex-commands";
 import {
   autocomplete,
   autocompleteSourceFor,
@@ -77,6 +78,7 @@ function editor(
       snippetsUpdateField.init(() => userSnippets),
       quickTexField.init(() => options.quickTex ?? EMPTY_QUICKTEX),
       markdownParser(),
+      documentTexCommands,
     ],
   });
   let currentState = state;

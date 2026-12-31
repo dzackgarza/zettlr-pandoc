@@ -17,6 +17,7 @@ import showPopupMenu, {
   type AnyMenuItem,
 } from "@common/modules/window-register/application-menu-helper";
 import { strict as assert } from "assert";
+import { provideWindowConfig } from "./window-config-double";
 
 const ITEMS: AnyMenuItem[] = [{ id: "open", label: "Open file…", type: "normal" }];
 
@@ -41,6 +42,7 @@ describe("The popup menu", function () {
   const { AbortController: nodeController } = globalThis;
   before(function () {
     globalThis.AbortController = window.AbortController;
+    provideWindowConfig({ debug: false });
   });
   after(function () {
     globalThis.AbortController = nodeController;

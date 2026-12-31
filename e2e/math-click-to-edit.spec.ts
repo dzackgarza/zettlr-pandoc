@@ -80,7 +80,9 @@ describe("assembled editor: click into rendered math to edit it", function () {
     browser = app.browser;
     getOutput = app.getOutput;
     page = await findEditorPage(app.browser, this.timeout());
-    await page.locator(".cm-content").waitFor({ state: "visible", timeout: this.timeout() });
+    await page
+      .locator(`.cm-content[data-language="markdown"]`)
+      .waitFor({ state: "visible", timeout: this.timeout() });
     await page.locator(".cm-line", { hasText: "Outside probe." }).click();
   });
 
