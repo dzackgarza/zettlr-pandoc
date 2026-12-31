@@ -14,8 +14,7 @@
  * END HEADER
  */
 
-import type PQueue from "p-queue";
-import { enqueueProcess } from "../process-queue";
+import type { ProcessQueue } from "../process-queue";
 import { SharedRun } from "../shared-run";
 
 export class LintRun<T> extends SharedRun<T> {
@@ -28,7 +27,7 @@ export class LintRun<T> extends SharedRun<T> {
    * @param  {Function}  abandon  Called when no one waits for the run any more
    */
   constructor(
-    private readonly queue: PQueue,
+    private readonly queue: ProcessQueue,
     work: (run: LintRun<T>) => Promise<T>,
     abandon: () => void,
   ) {
@@ -45,7 +44,7 @@ export class LintRun<T> extends SharedRun<T> {
    */
   async inQueue<S>(ahead: number, step: (signal: AbortSignal) => Promise<S>): Promise<S> {
     this.signal.throwIfAborted();
-    const task = enqueueProcess(this.queue, step, {
+    const task = this.queue.enqueue(step, {
       priority: this.priority + ahead,
       signal: this.signal,
     });

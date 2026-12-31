@@ -38,7 +38,6 @@ import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash"
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
-import type PQueue from "p-queue";
 import {
   createDocumentLintContext,
   type DocumentLintDiagnostic,
@@ -54,7 +53,7 @@ import type { FlowmarkServer } from "../flowmark";
 import type { DocumentTexts } from "../language-server/document-texts";
 import type { WorkspaceLinks } from "../links";
 import type { MainProcess, ServiceTask } from "../main-process";
-import { PROCESS_PRIORITY } from "../process-queue";
+import { PROCESS_PRIORITY, type ProcessQueue } from "../process-queue";
 import type { WorkspaceReferences } from "../references";
 import type { ServiceConfig } from "../service-config";
 import type { ServiceProvider } from "../service-provider";
@@ -76,7 +75,7 @@ export interface DocumentLintDependencies {
   main: Pick<MainProcess, "error" | "warning" | "startTask">;
   config: Pick<ServiceConfig, "get" | "on">;
   service: Pick<ServiceRegistry, "handle">;
-  queue: PQueue;
+  queue: ProcessQueue;
   flowmark: Pick<FlowmarkServer, "diagnostics" | "texVocabulary" | "restart">;
   /** The texts that the editors have open. */
   texts: Pick<DocumentTexts, "onChange" | "openText">;

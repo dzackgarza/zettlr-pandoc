@@ -6,9 +6,8 @@ import { once } from "events";
 import { existsSync } from "fs";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
-import PQueue from "p-queue";
 import path from "path";
-import { enqueueProcess, PROCESS_PRIORITY } from "source/workspace-service/process-queue";
+import { PROCESS_PRIORITY, ProcessQueue } from "source/workspace-service/process-queue";
 import { setTimeout as sleep } from "timers/promises";
 
 /**
@@ -47,10 +46,10 @@ describe("The owner of the TikZ figures", function () {
   let figures: TikzFigures;
 
   function owner(): TikzFigures {
-    const queue = new PQueue({ concurrency: 1 });
+    const queue = new ProcessQueue({ author: 1, workspace: 1 });
     return new TikzFigures({
       config: async () => config,
-      enqueue: (run, options) => enqueueProcess(queue, run, options),
+      enqueue: (run, options) => queue.enqueue(run, options),
       invalidated: (keys) => {
         invalidated.push(keys);
         changes.dispatchEvent(new Event("change"));

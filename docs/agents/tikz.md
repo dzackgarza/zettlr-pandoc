@@ -17,9 +17,10 @@ Zettlr starts it on one diagram.
   (§31; `source/workspace-service/tikz`), and nothing else starts a compile.
   The inline widget, the captioned image, the live pane and the lint ask it.
   A figure has one key: source, directory of the document, settings and
-  template. Requests of one key share one compile. The one queue of
+  template. Requests of one key share one compile. The executor of
   the workspace service (`source/workspace-service/process-queue.ts`) runs the
-  compiles, and a figure that somebody sees goes before a figure of the lint.
+  compiles, and a figure that somebody sees does not wait for the lint of the
+  workspace.
   A task of that queue does not wait for a figure: it would hold the place that
   the compile needs. A caller gives an `AbortSignal` when it goes. The end
   of a view says nothing about its figure: CodeMirror ends the widget of a

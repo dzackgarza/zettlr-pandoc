@@ -22,10 +22,9 @@ import {
   type TikzFigureInput,
   TikzFigures,
 } from "@dzack/tikz-render/figure-owner";
-import type PQueue from "p-queue";
 import { resolveTikzRenderConfig } from "source/app/util/resolve-tikz-render-config";
 import type { MainProcess } from "../main-process";
-import { enqueueProcess, PROCESS_PRIORITY } from "../process-queue";
+import { PROCESS_PRIORITY, type ProcessQueue } from "../process-queue";
 import type { ServiceConfig } from "../service-config";
 import type { ServiceProvider } from "../service-provider";
 import type { ServiceRegistry } from "../service-registry";
@@ -39,7 +38,7 @@ export class TikzFigureService implements ServiceProvider {
     private readonly _main: MainProcess,
     private readonly _config: ServiceConfig,
     private readonly _service: ServiceRegistry,
-    processes: PQueue,
+    processes: ProcessQueue,
     userData: string,
     home: string,
     env: NodeJS.ProcessEnv,
@@ -47,7 +46,7 @@ export class TikzFigureService implements ServiceProvider {
     this.figures = new TikzFigures({
       config: async () =>
         await resolveTikzRenderConfig(this._config.get("tikz"), home, userData, env),
-      enqueue: (run, options) => enqueueProcess(processes, run, options),
+      enqueue: (run, options) => processes.enqueue(run, options),
       invalidated: (keys) => {
         this._service.broadcast("tikz-figures-invalidated", keys);
       },

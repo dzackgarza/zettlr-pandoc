@@ -128,21 +128,29 @@ when it is shown.
 ## 6. External work
 
 **Each lint run, figure compile and Pandoc read of citations is a task of one
-queue** with a bound on its concurrency, a priority and an abort. The
+executor** with a bound on its concurrency, a priority and an abort. The
 priority says who waits: the author asked for the result, the author edits
-the document, an editor shows it, no one waits. A task whose result nobody
-needs ends. No task is held back by a clock of the author's input.
+the document, an editor shows it, no one waits. The tasks that no one waits
+for have places of their own, so the author never waits for one of them to
+end: the lint of a long document takes a minute, and a program that runs is
+not interrupted. A task whose result nobody needs ends. No task is held back
+by a clock of the author's input.
 
 - *Reason.* A program that starts too early or for an old text takes the
   processor from the author. A guess about when the author pauses is wrong in
   both directions: the work starts during the typing, or the author waits for
   a result that could be there.
 - *Follows.* The pull diagnostics of the Language Server Protocol, the check
-  runner of rust-analyzer (a new check ends the old one), and the build
-  scheduling of LaTeX Workshop (#242, #263).
+  runner of rust-analyzer (a new check ends the old one), the build
+  scheduling of LaTeX Workshop (#242, #263), and the background index of
+  clangd: it has its own thread pool and priority queue beside the threads of
+  the open files, and a task moves ahead when the author asks for it
+  (`BackgroundQueue::boost` in `clangd/index/Background.h`).
 - *Held by.*
-  - `source/workspace-service/process-queue.ts` (`p-queue`,
-    `PROCESS_PRIORITY`). It leaves half of the processors free.
+  - `source/workspace-service/process-queue.ts` (`ProcessQueue`, two queues of
+    `p-queue`, `PROCESS_PRIORITY`). The author's tasks take at most half of the
+    processors, and those of the workspace at most two and half of the workers
+    of `flowmark-server`.
   - The lint has no input for the last key press. The automatic lint of the
     document that the author edits is a request of its editor, after the
     `delay` of `@codemirror/lint`, as in the TypeScript extension of Visual

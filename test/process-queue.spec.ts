@@ -1,6 +1,5 @@
 import { deepStrictEqual, rejects, strictEqual } from "node:assert";
-import PQueue from "p-queue";
-import { enqueueProcess, PROCESS_PRIORITY } from "source/workspace-service/process-queue";
+import { PROCESS_PRIORITY, ProcessQueue } from "source/workspace-service/process-queue";
 
 interface Held {
   release: () => void;
@@ -24,35 +23,40 @@ function held(name: string, started: string[]): Held {
 const none = (): AbortSignal => new AbortController().signal;
 
 describe("the process queue of the workspace service", () => {
-  it("runs a request of the author before the tasks that waited longer", async () => {
-    const queue = new PQueue({ concurrency: 1 });
+  it("runs what the author asks for while the workspace has all of its places", async () => {
+    const queue = new ProcessQueue({ author: 1, workspace: 1 });
     const started: string[] = [];
     const first = held("running", started);
-    const running = enqueueProcess(queue, first.run, { priority: 0, signal: none() });
-    const waiting = ["a", "b"].map((name) =>
-      enqueueProcess(queue, async () => started.push(name), {
-        priority: PROCESS_PRIORITY.workspace,
-        signal: none(),
-      }),
+    const { workspace, visible, explicit } = PROCESS_PRIORITY;
+    const running = queue.enqueue(first.run, { priority: workspace, signal: none() });
+    const [a, b] = ["a", "b"].map((name) =>
+      queue.enqueue(async () => started.push(name), { priority: workspace, signal: none() }),
     );
-    const asked = enqueueProcess(queue, async () => started.push("asked"), {
-      priority: PROCESS_PRIORITY.explicit,
+    const asked = held("asked", started);
+    const answer = queue.enqueue(asked.run, { priority: visible, signal: none() });
+    await new Promise(setImmediate);
+    deepStrictEqual(started, ["running", "asked"]);
+    const later = queue.enqueue(async () => started.push("later"), {
+      priority: visible,
       signal: none(),
     });
-    waiting[1].setPriority(PROCESS_PRIORITY.edited);
+    b.setPriority(explicit); // The author asks for it too.
+    asked.release();
+    await Promise.all([answer.result, b.result, later.result]);
+    deepStrictEqual(started, ["running", "asked", "b", "later"]);
     first.release();
-    await Promise.all([running.result, asked.result, ...waiting.map((task) => task.result)]);
-    deepStrictEqual(started, ["running", "asked", "b", "a"]);
-    waiting[0].setPriority(PROCESS_PRIORITY.explicit); // It ended, so nothing moves.
+    await Promise.all([running.result, a.result]);
+    deepStrictEqual(started, ["running", "asked", "b", "later", "a"]);
+    a.setPriority(explicit); // It ended, so nothing moves.
   });
 
   it("never starts a task that was aborted while it waited", async () => {
-    const queue = new PQueue({ concurrency: 1 });
+    const queue = new ProcessQueue({ author: 1, workspace: 1 });
     const started: string[] = [];
     const first = held("running", started);
-    const running = enqueueProcess(queue, first.run, { priority: 0, signal: none() });
+    const running = queue.enqueue(first.run, { priority: 0, signal: none() });
     const edit = new AbortController();
-    const outdated = enqueueProcess(queue, async () => started.push("outdated"), {
+    const outdated = queue.enqueue(async () => started.push("outdated"), {
       priority: 0,
       signal: edit.signal,
     });
@@ -65,12 +69,12 @@ describe("the process queue of the workspace service", () => {
   });
 
   it("gives the place of an aborted program away when the program ended", async () => {
-    const queue = new PQueue({ concurrency: 1 });
+    const queue = new ProcessQueue({ author: 1, workspace: 1 });
     const started: string[] = [];
     const first = held("aborted", started);
     const edit = new AbortController();
-    const aborted = enqueueProcess(queue, first.run, { priority: 0, signal: edit.signal });
-    const next = enqueueProcess(queue, async () => started.push("next"), {
+    const aborted = queue.enqueue(first.run, { priority: 0, signal: edit.signal });
+    const next = queue.enqueue(async () => started.push("next"), {
       priority: 0,
       signal: none(),
     });
@@ -78,7 +82,7 @@ describe("the process queue of the workspace service", () => {
     edit.abort(new Error("The text changed"));
     await new Promise(setImmediate);
     deepStrictEqual(started, ["aborted"]);
-    strictEqual(queue.pending, 1);
+    strictEqual(queue.workspace.pending, 1);
     first.release();
     await rejects(aborted.result, /The text changed/);
     await next.result;

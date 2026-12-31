@@ -49,7 +49,7 @@ import { FlowmarkServer } from "source/workspace-service/flowmark";
 import { LanguageServer } from "source/workspace-service/language-server";
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
 import { WorkspaceLinks } from "source/workspace-service/links";
-import { createProcessQueue, enqueueProcess } from "source/workspace-service/process-queue";
+import { ProcessQueue } from "source/workspace-service/process-queue";
 import { WorkspaceReferences } from "source/workspace-service/references";
 import { CitationReadings } from "source/workspace-service/references/pandoc-citations";
 import { ServiceConfig } from "source/workspace-service/service-config";
@@ -120,7 +120,7 @@ export class LintService {
   /** The document of each editor that heard of another lint of its text. */
   readonly refreshes: string[] = [];
   readonly lint: DocumentLint;
-  readonly queue = createProcessQueue();
+  readonly queue = new ProcessQueue();
   readonly flowmark = new FlowmarkServer(process.env);
   readonly config: ServiceConfig;
   /** The connection of a client, as a window or the main process has one. */
@@ -145,7 +145,7 @@ export class LintService {
           at.userData,
           process.env,
         ),
-      enqueue: (run, options) => enqueueProcess(this.queue, run, options),
+      enqueue: (run, options) => this.queue.enqueue(run, options),
       invalidated: () => {},
       report: (error) => {
         this.errors.push({ message: "figure", cause: error });

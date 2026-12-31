@@ -84,6 +84,15 @@ describe("the requests of the document lint", function () {
   let notePath: string;
   let service: LintService;
 
+  const places = () => [service.queue.author, service.queue.workspace];
+  const waiting = () => places().reduce((sum, queue) => sum + queue.size, 0);
+  const pause = () => {
+    for (const queue of places()) queue.pause();
+  };
+  const resume = () => {
+    for (const queue of places()) queue.start();
+  };
+
   async function documents(count: number, text: string): Promise<string[]> {
     const paths = Array.from({ length: count }, (_, i) => path.join(at.workspace, `doc${i}.md`));
     await Promise.all(paths.map(async (documentPath) => await writeFile(documentPath, text)));
@@ -98,22 +107,22 @@ describe("the requests of the document lint", function () {
   });
 
   afterEach(async function () {
-    service.queue.start();
+    resume();
     await service.close();
     await removeLintHome(at);
   });
 
   it("ends the background run of a text that was edited, and lints the new text", async function () {
     service = await openLintService(at, []);
-    service.queue.pause();
+    pause();
     await service.index(notePath);
-    while (service.queue.size === 0) {
+    while (waiting() === 0) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     const edited = service.edit(notePath, CLEAN);
     await service.until(notePath, () => service.tasks[0].settled);
     equal(service.tasks[0].failure, undefined);
-    service.queue.start();
+    resume();
     ok(!hasRule(await edited, RESIDUE));
     const { record } = await service.until(notePath, ({ current }) => current);
     ok(record !== undefined);
@@ -123,29 +132,29 @@ describe("the requests of the document lint", function () {
 
   it("ends the run of a text that the editor changed, with its place in the queue", async function () {
     service = await openLintService(at, []);
-    service.queue.pause();
+    pause();
     const outdated = service.edit(notePath, TEXT);
-    while (service.queue.size === 0) {
+    while (waiting() === 0) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     const latest = service.edit(notePath, CLEAN);
     equal(await outdated, undefined);
-    service.queue.start();
+    resume();
     ok(!hasRule(await latest, RESIDUE));
     deepEqual(service.errors, []);
   });
 
   it("ends the run of an editor that closes", async function () {
     service = await openLintService(at, []);
-    service.queue.pause();
+    pause();
     const shown = service.edit(notePath, TEXT);
-    while (service.queue.size === 0) {
+    while (waiting() === 0) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     service.closeEditor(notePath);
     equal(await shown, undefined);
-    service.queue.start();
-    await service.queue.onIdle();
+    resume();
+    await Promise.all(places().map(async (queue) => await queue.onIdle()));
     equal((await service.known(notePath)).record, undefined, "no run finished");
     deepEqual(service.errors, []);
   });

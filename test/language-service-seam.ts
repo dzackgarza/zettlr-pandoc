@@ -32,7 +32,7 @@ import {
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
 import { LanguageTool } from "source/workspace-service/language-tool";
 import { WorkspaceLinks } from "source/workspace-service/links";
-import { createProcessQueue } from "source/workspace-service/process-queue";
+import { ProcessQueue } from "source/workspace-service/process-queue";
 import { WorkspaceReferences } from "source/workspace-service/references";
 import { CitationReadings } from "source/workspace-service/references/pandoc-citations";
 import { ReferenceRename } from "source/workspace-service/references/reference-rename";
@@ -285,7 +285,7 @@ export class LanguageService {
       ),
       references: this.references,
       rename: new ReferenceRename(indexed, this.texts, this.references, config, registry),
-      citations: new CitationReadings(createProcessQueue()),
+      citations: new CitationReadings(new ProcessQueue()),
       bibliographies: { worksOf: async () => works },
       dictionaries: this.dictionaries,
       languageTool: this.languageTool,

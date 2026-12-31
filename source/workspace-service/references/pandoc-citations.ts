@@ -2,9 +2,8 @@ import type { CitationReading } from "@common/language-server/document-reference
 import { requireSuccess, runProcess } from "@dzack/external-process/run-process";
 import { type CiteItem, parseCitationSuffix } from "@dzack/pandoc-editor/parser/citation-parser";
 import { LRUCache } from "lru-cache";
-import type PQueue from "p-queue";
 import { z } from "zod";
-import { enqueueProcess, PROCESS_PRIORITY } from "../process-queue";
+import { PROCESS_PRIORITY, type ProcessQueue } from "../process-queue";
 
 const json = z.json();
 type PandocJSON = z.infer<typeof json>;
@@ -66,7 +65,7 @@ const citationParagraph = z
 export class CitationReadings {
   private readonly readings = new LRUCache<string, PandocReading>({ max: 20000 });
 
-  constructor(private readonly processes: PQueue) {}
+  constructor(private readonly processes: ProcessQueue) {}
 
   /**
    * The citations among these sources that Pandoc read before, and the sources
@@ -88,8 +87,7 @@ export class CitationReadings {
 
   /** Reads the sources with one Pandoc process and keeps the readings. */
   async read(sources: readonly string[], signal: AbortSignal): Promise<void> {
-    const { result } = enqueueProcess(
-      this.processes,
+    const { result } = this.processes.enqueue(
       async (abort) => await readWithPandoc(sources, abort),
       { priority: PROCESS_PRIORITY.edited, signal },
     );

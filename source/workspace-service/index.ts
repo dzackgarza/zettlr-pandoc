@@ -39,7 +39,7 @@ import { DocumentTexts } from "./language-server/document-texts";
 import { LanguageTool } from "./language-tool";
 import { WorkspaceLinks } from "./links";
 import { MainProcess } from "./main-process";
-import { createProcessQueue } from "./process-queue";
+import { ProcessQueue } from "./process-queue";
 import { WorkspaceReferences } from "./references";
 import { CitationReadings } from "./references/pandoc-citations";
 import { ReferenceRename } from "./references/reference-rename";
@@ -80,7 +80,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
   registry.add(connection);
   await loadData(config.get("appLang"), translationDirectories);
 
-  const processes = createProcessQueue();
+  const processes = new ProcessQueue();
   const index = new WorkspaceIndex(main, config, registry, userData, clearDerivedState);
   const texts = new DocumentTexts();
   const links = new WorkspaceLinks(index, texts, config, registry);

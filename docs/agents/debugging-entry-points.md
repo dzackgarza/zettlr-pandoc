@@ -103,8 +103,9 @@
   Fix All or the agent API, goes through `DocumentLint` of the workspace
   service (`source/workspace-service/document-lint/`, [§31](workspace-service.md)).
   The main process has no code that runs the lint.
-  - **One queue.** Each run is a task of `createProcessQueue`
-    (`process-queue.ts`, `p-queue`), the queue that the TikZ figures use too.
+  - **One executor.** Each run is a task of `ProcessQueue`
+    (`process-queue.ts`, `p-queue`), which runs the TikZ figures too. What no
+    one waits for has places of its own.
     The priority says who waits: what the author or an agent asks for by
     name, then the edited document, then what other editors show, then the
     rest of the workspace. Two callers of one text share a run

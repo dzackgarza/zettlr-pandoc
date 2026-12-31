@@ -14,11 +14,11 @@
 
 import type { CitationReading } from "@common/language-server/document-references";
 import { TextDocument } from "source/workspace-service/language-server/text-document";
-import { createProcessQueue } from "source/workspace-service/process-queue";
+import { ProcessQueue } from "source/workspace-service/process-queue";
 import { CitationReadings } from "source/workspace-service/references/pandoc-citations";
 
 export async function pandocCitationsOf(text: string): Promise<CitationReading[]> {
-  const readings = new CitationReadings(createProcessQueue());
+  const readings = new CitationReadings(new ProcessQueue());
   const sources = TextDocument.create("file:///document.md", 0, text).citationSources("link|title");
   await readings.read([...sources], new AbortController().signal);
   return readings.known(sources).citations;
