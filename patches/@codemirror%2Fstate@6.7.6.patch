@@ -1,0 +1,112 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 75eb117..ff6e455 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -3580,8 +3580,51 @@ function findSharedChunks(a, b, textDiff) {
+                 !(textDiff === null || textDiff === void 0 ? void 0 : textDiff.touchesRange(known, known + set.chunk[i].length)))
+                 shared.add(set.chunk[i]);
+         }
++    if (textDiff)
++        shareUntouchedPoints(a, b, textDiff, shared);
+     return shared;
+ }
++// A chunk with points is not compared either when both groups have it and no
++// chunk that only one of them has lies in its range: a point can cover a
++// difference, and is then reported as a whole.
++function shareUntouchedPoints(a, b, textDiff, shared) {
++    let inA = new Map(), candidates = [], different = [];
++    for (let set of a)
++        for (let i = 0; i < set.chunk.length; i++)
++            if (set.chunk[i].maxPoint > 0)
++                inA.set(set.chunk[i], set.chunkPos[i]);
++    for (let set of b)
++        for (let i = 0; i < set.chunk.length; i++) {
++            let chunk = set.chunk[i], from = set.chunkPos[i];
++            if (shared.has(chunk))
++                continue;
++            let known = inA.get(chunk);
++            if (known != null && textDiff.mapPos(known) == from && !textDiff.touchesRange(known, known + chunk.length)) {
++                candidates.push({ chunk, from, to: from + chunk.length });
++                inA.delete(chunk);
++            }
++            else {
++                different.push({ from, to: from + chunk.length });
++            }
++        }
++    if (!candidates.length)
++        return;
++    let same = new Set(candidates.map(c => c.chunk));
++    for (let set of a)
++        for (let i = 0; i < set.chunk.length; i++)
++            if (!shared.has(set.chunk[i]) && !same.has(set.chunk[i]))
++                different.push({ from: textDiff.mapPos(set.chunkPos[i], -1), to: textDiff.mapPos(set.chunkPos[i] + set.chunk[i].length, 1) });
++    candidates.sort((x, y) => x.to - y.to);
++    different.sort((x, y) => x.from - y.from);
++    // `reach` is the end of the differences that start before the candidate ends.
++    let next = 0, reach = -1;
++    for (let candidate of candidates) {
++        while (next < different.length && different[next].from <= candidate.to)
++            reach = Math.max(reach, different[next++].to);
++        if (reach < candidate.from)
++            shared.add(candidate.chunk);
++    }
++}
+ class LayerCursor {
+     constructor(layer, skip, minPoint, rank = 0) {
+         this.layer = layer;
+diff --git a/dist/index.js b/dist/index.js
+index d1c2d40..254db2d 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -3576,8 +3576,51 @@ function findSharedChunks(a, b, textDiff) {
+                 !(textDiff === null || textDiff === void 0 ? void 0 : textDiff.touchesRange(known, known + set.chunk[i].length)))
+                 shared.add(set.chunk[i]);
+         }
++    if (textDiff)
++        shareUntouchedPoints(a, b, textDiff, shared);
+     return shared;
+ }
++// A chunk with points is not compared either when both groups have it and no
++// chunk that only one of them has lies in its range: a point can cover a
++// difference, and is then reported as a whole.
++function shareUntouchedPoints(a, b, textDiff, shared) {
++    let inA = new Map(), candidates = [], different = [];
++    for (let set of a)
++        for (let i = 0; i < set.chunk.length; i++)
++            if (set.chunk[i].maxPoint > 0)
++                inA.set(set.chunk[i], set.chunkPos[i]);
++    for (let set of b)
++        for (let i = 0; i < set.chunk.length; i++) {
++            let chunk = set.chunk[i], from = set.chunkPos[i];
++            if (shared.has(chunk))
++                continue;
++            let known = inA.get(chunk);
++            if (known != null && textDiff.mapPos(known) == from && !textDiff.touchesRange(known, known + chunk.length)) {
++                candidates.push({ chunk, from, to: from + chunk.length });
++                inA.delete(chunk);
++            }
++            else {
++                different.push({ from, to: from + chunk.length });
++            }
++        }
++    if (!candidates.length)
++        return;
++    let same = new Set(candidates.map(c => c.chunk));
++    for (let set of a)
++        for (let i = 0; i < set.chunk.length; i++)
++            if (!shared.has(set.chunk[i]) && !same.has(set.chunk[i]))
++                different.push({ from: textDiff.mapPos(set.chunkPos[i], -1), to: textDiff.mapPos(set.chunkPos[i] + set.chunk[i].length, 1) });
++    candidates.sort((x, y) => x.to - y.to);
++    different.sort((x, y) => x.from - y.from);
++    // `reach` is the end of the differences that start before the candidate ends.
++    let next = 0, reach = -1;
++    for (let candidate of candidates) {
++        while (next < different.length && different[next].from <= candidate.to)
++            reach = Math.max(reach, different[next++].to);
++        if (reach < candidate.from)
++            shared.add(candidate.chunk);
++    }
++}
+ class LayerCursor {
+     constructor(layer, skip, minPoint, rank = 0) {
+         this.layer = layer;
