@@ -123,7 +123,8 @@
     `shortcuts.json` and the Flowmark config files, the
     project, what the document cites in its bibliographies, what every TikZ figure compiles with (`tikz-context`), the files
     that each figure of the document looked up (`figure:…`), and the
-    resolution of each label and each wikilink of the document. The owner of
+    resolution of each label and each wikilink of the document. A LaTeX file
+    has the labels of its LaTeX document (`latex`) for these. The owner of
     the TikZ figures reads and watches the files of the figures
     (`TikzFigures.input`, [§7](tikz.md)); the lint has no watch of its own on them. `LintResultStore` keeps the last result of each
     document with these names and values in `userData/derived-state.sqlite`.

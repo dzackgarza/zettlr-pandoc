@@ -12,6 +12,7 @@ import {
   type DocumentReferenceSnapshot,
   REFERENCE_FAMILIES,
   type ReferenceDefinition,
+  type ReferenceFamily,
   type ReferenceOccurrence,
 } from "@dzack/pandoc-editor/references/types";
 import { SEMANTIC_DIV_CLASSES } from "@dzack/pandoc-editor/util/pandoc-div-model";
@@ -46,7 +47,8 @@ export interface FlowmarkReferenceContext {
     documentPath: string;
     sourceHash: string;
     definitions: ReferenceDefinition[];
-    occurrences: ReferenceOccurrence[];
+    /** A key without a family is there only for a LaTeX file, which has such labels. */
+    occurrences: Array<Omit<ReferenceOccurrence, "family"> & { family: ReferenceFamily | "" }>;
     unknownPrefixes: string[];
   };
   resolutions: Record<string, FlowmarkResolution>;

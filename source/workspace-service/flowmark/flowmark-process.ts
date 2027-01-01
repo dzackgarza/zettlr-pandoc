@@ -14,12 +14,14 @@
  */
 
 import { reportError } from "@common/util/error-reporting";
+import { LATEX_EXT } from "@common/util/file-extention-checks";
 import {
   describeNotStarted,
   describeOutcome,
   type StartedProcess,
   startProcess,
 } from "@dzack/external-process/run-process";
+import { hasExt } from "@dzack/pandoc-editor/util/file-extension";
 import {
   ConfigurationRequest,
   createProtocolConnection,
@@ -146,8 +148,9 @@ export class FlowmarkProcess {
       const settingsTaken = Promise.withResolvers<void>();
       this.settings.set(uri, { settings, taken: settingsTaken.resolve });
       if (text !== undefined) {
+        const languageId = hasExt(uri, LATEX_EXT) ? "latex" : "markdown";
         void this.tell(DidOpenTextDocumentNotification.type, {
-          textDocument: { uri, languageId: "markdown", version: 0, text },
+          textDocument: { uri, languageId, version: 0, text },
         });
       }
       const answer = this.answered(request(this.connection));

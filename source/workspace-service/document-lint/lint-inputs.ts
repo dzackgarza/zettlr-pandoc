@@ -37,19 +37,24 @@ import {
   resolveProjectContextForDirectory,
 } from "@common/util/get-bibliography-for-descriptor";
 import isErrnoException from "@common/util/is-errno-exception";
-import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import {
+  extractASTNodes,
+  markdownToAST,
+  type WikilinkFormat,
+} from "@dzack/pandoc-editor/markdown-utils/index";
 import type { ASTNode, CitationNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { semanticTerm } from "@dzack/pandoc-editor/references/semantic-term";
-import { referenceFamilyOf } from "@dzack/pandoc-editor/references/types";
+import { labelFinder, latexReferences } from "@dzack/pandoc-editor/references/tex-references";
+import { type LatexFile, referenceFamilyOf } from "@dzack/pandoc-editor/references/types";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
-import type { WikilinkReading } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { FSWatcher } from "chokidar";
 import { macroAliasPath, macroTreePath, mathJaxMacrosPath } from "source/app/util/document-lint";
 import {
   FLOWMARK_HOST_VOCABULARY,
   type FlowmarkLintDocumentOptions,
+  type FlowmarkReferenceContext,
   flowmarkReferenceContext,
 } from "source/app/util/flowmark-lint-context";
 import { documentBibliography } from "../citations/document-bibliographies";
@@ -58,6 +63,7 @@ import { digest } from "../digest";
 import { FlowmarkFailure } from "../flowmark/flowmark-failure";
 import type { WorkspaceLinks } from "../links";
 import type { WorkspaceReferences } from "../references";
+import { LatexLabels, readLatexFile } from "./latex-labels";
 import type { RecordedInputs } from "./lint-result-store";
 import { WatchedValues } from "./watched-values";
 
@@ -69,7 +75,7 @@ export interface LintSettings {
   /** `export.cslLibrary`; '' for none. */
   mainLibrary: string;
   /** `zkn.linkFormat` */
-  linkFormat: WikilinkReading["linkFormat"];
+  linkFormat: WikilinkFormat;
   /** `editor.lint.flowmark.timeoutMs` */
   timeLimitMs: number;
 }
@@ -95,7 +101,13 @@ export interface LintInputSources {
   /** The cross-reference labels of the workspace. */
   definitions: Pick<
     WorkspaceReferences,
-    "sites" | "misnamed" | "texLabels" | "snapshots" | "definitionsDigest" | "allDefinitionsDigest"
+    | "sites"
+    | "misnamed"
+    | "texLabels"
+    | "snapshots"
+    | "definitionsDigest"
+    | "allDefinitionsDigest"
+    | "latexDocuments"
   >;
   /** The links of the workspace. */
   links: Pick<WorkspaceLinks, "flowmarkResolution" | "resolveText">;
@@ -207,6 +219,9 @@ export class LintInputs {
   private readonly values: WatchedValues<string>;
   /** The bibliography files that a document cites from. */
   private readonly bibliographies: WatchedValues<Bibliography>;
+  /** The files of a LaTeX document that the workspace does not have; null for none. */
+  private readonly latexFiles: WatchedValues<LatexFile | null>;
+  private readonly latexLabels: LatexLabels;
   private readonly closing = new AbortController();
   private readonly shared: readonly string[];
   private readonly files: FSWatcher;
@@ -241,6 +256,19 @@ export class LintInputs {
       },
       failed,
     });
+    this.latexFiles = new WatchedValues({
+      watch: (file) => {
+        this.files.add(file);
+      },
+      read: readLatexFile,
+      replaced: (_file, before, now) => {
+        if (JSON.stringify(now) !== JSON.stringify(before)) {
+          this.sources.changed(["latex"]);
+        }
+      },
+      failed,
+    });
+    this.latexLabels = new LatexLabels(sources.definitions, this.latexFiles);
     this.shared = [
       "settings",
       "flowmark",
@@ -362,6 +390,75 @@ export class LintInputs {
     return { inputs, options };
   }
 
+  /**
+   * Reads what the lint of a LaTeX file needs. The one thing that Flowmark says
+   * of such a file is which label no file of its LaTeX document has, so without
+   * one there is nothing to ask it, and the options are undefined.
+   */
+  async readLatex(documentPath: string): Promise<{
+    inputs: Map<string, string>;
+    options: FlowmarkLintDocumentOptions | undefined;
+  }> {
+    const { references, missing, value } = await this.missingLatexLabels(documentPath);
+    const inputs = new Map([["latex", value]]);
+    if (references === undefined || missing.size === 0) {
+      return { inputs, options: undefined };
+    }
+    for (const name of ["settings", "flowmark", `flowmark-config:${path.dirname(documentPath)}`]) {
+      inputs.set(name, await this.current(name, documentPath));
+    }
+    return { inputs, options: { references } };
+  }
+
+  /** The references in a LaTeX file to a label that its LaTeX document does not have. */
+  private async missingLatexLabels(documentPath: string): Promise<{
+    references?: FlowmarkReferenceContext;
+    missing: Set<string>;
+    value: string;
+  }> {
+    const { definitions } = this.sources;
+    const snapshot = definitions.snapshots.get(documentPath);
+    // A file that is not read yet can have the label.
+    const labels = this.sources.isReading() ? undefined : await this.latexLabels.of(documentPath);
+    if (snapshot === undefined || labels === undefined) {
+      return { missing: new Set(), value: this.workspaceState() };
+    }
+    const has = labelFinder(labels);
+    const named = latexReferences(snapshot);
+    const missing = new Set(named.map(({ key }) => key).filter((key) => !has(key)));
+    if (missing.size === 0) {
+      return { missing, value: "" };
+    }
+    const resolutions = Object.fromEntries([
+      ...[...labels].sort().map((key) => [key, { status: "resolved" }] as const),
+      ...[...missing].sort().map((key) => [key, { status: "missing" }] as const),
+    ]);
+    const { sourceHash } = snapshot;
+    const references: FlowmarkReferenceContext = {
+      snapshot: {
+        documentPath,
+        sourceHash,
+        definitions: [],
+        occurrences: named
+          .filter(({ key }) => missing.has(key))
+          .map(({ key, range }) => ({
+            key,
+            range,
+            family: referenceFamilyOf(key) ?? "",
+            syntaxKind: "tex",
+            clusterRaw: key,
+            wrapper: { before: "", after: "" },
+            documentPath,
+            sourceHash,
+          })),
+        unknownPrefixes: [],
+      },
+      resolutions,
+      misnamed_labels: {},
+    };
+    return { references, missing, value: digest(resolutions) };
+  }
+
   /** Has Flowmark read the keys of these files. */
   async readBibliographies(files: readonly string[]): Promise<void> {
     await Promise.all(files.map(async (file) => await this.bibliographies.get(file)));
@@ -463,6 +560,8 @@ export class LintInputs {
       }
       case "reference":
         return sources.definitions.definitionsDigest(subject);
+      case "latex":
+        return this.missingLatexLabels(documentPath).then(({ value }) => value);
       case "workspace":
         return this.workspaceState();
       case "labels":
@@ -606,6 +705,7 @@ export class LintInputs {
     this.values.readAgain(`file:${changedPath}`);
     this.values.readAgain(`exists:${changedPath}`);
     this.bibliographies.readAgain(changedPath);
+    this.latexFiles.readAgain(changedPath);
     if (FLOWMARK_CONFIG_NAMES.includes(path.basename(changedPath))) {
       this.values.readAgain(`flowmark-files:${path.dirname(changedPath)}`);
     }

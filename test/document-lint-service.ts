@@ -54,9 +54,11 @@ import { WorkspaceReferences } from "source/workspace-service/references";
 import { CitationReadings } from "source/workspace-service/references/pandoc-citations";
 import { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
+import { parse as parseCodeFile } from "source/workspace-service/workspace-index/code-file";
 import getMarkdownFileParser from "source/workspace-service/workspace-index/file-parser";
 import type {
   IndexEvent,
+  IndexedDescriptor,
   IndexedMarkdownFile,
 } from "source/workspace-service/workspace-index/indexed-file";
 import { parse as parseMarkdownFile } from "source/workspace-service/workspace-index/markdown-file";
@@ -133,7 +135,7 @@ export class LintService {
   private readonly ends: PortEnd[] = [];
   private closed = false;
   /** What the workspace index lists, and who follows it. */
-  private readonly listed = new Map<string, IndexedMarkdownFile>();
+  private readonly listed = new Map<string, IndexedDescriptor>();
   private readonly followers: Array<(events: IndexEvent[]) => void> = [];
 
   constructor(readonly at: LintHome) {
@@ -161,10 +163,11 @@ export class LintService {
       onIndexed: () => {},
       listedDescriptor: (listedPath) => this.listed.get(listedPath),
       listedDescriptors: () => this.listed.values(),
+      findDescriptor: async (listedPath) => this.listed.get(listedPath) ?? null,
       onUnlistedLatex: () => {},
       unlistedLatexFile: () => undefined,
       whenIndexed: async () => {},
-      isReading: () => false,
+      isReading: () => this.reading,
     };
     const texts = new DocumentTexts();
     const links = new WorkspaceLinks(index, texts, this.config, registry);
@@ -262,7 +265,9 @@ export class LintService {
 
   /** Reads the document at `documentPath` for the lint, as the workspace index does. */
   async index(documentPath: string): Promise<void> {
-    const descriptor = await this.read(documentPath);
+    const descriptor = documentPath.endsWith(".tex")
+      ? await parseCodeFile(documentPath, null)
+      : await this.read(documentPath);
     this.listed.set(documentPath, descriptor);
     this.publish([{ event: "add", descriptor }]);
   }

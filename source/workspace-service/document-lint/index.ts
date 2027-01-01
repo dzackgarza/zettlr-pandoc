@@ -73,6 +73,7 @@ import type {
   DocumentLintRecord,
   DocumentText,
 } from "./ipc-contract";
+import { isLatexFile, LatexLint } from "./latex-lint";
 import { type LintInputSources, LintInputs, type LintReading } from "./lint-inputs";
 import {
   type LintFailure,
@@ -95,7 +96,8 @@ export interface DocumentLintDependencies {
   /** The links of the workspace. */
   links: Pick<WorkspaceLinks, "flowmarkResolution" | "resolveText" | "onNamesChanged">;
   /** The cross-reference labels of the workspace. */
-  references: LintInputSources["definitions"] & Pick<WorkspaceReferences, "onDefinitionsChanged">;
+  references: LintInputSources["definitions"] &
+    Pick<WorkspaceReferences, "onDefinitionsChanged" | "onLatexChanged" | "readOpenLatex">;
   /** Reads a Markdown file for the workspace index: a failure is in its `readError`. */
   readDocument: (documentPath: string) => Promise<IndexedMarkdownFile>;
   /** Whether the index still reads files of the workspace. */
@@ -175,6 +177,8 @@ function recordOf(result: LintResult): DocumentLintRecord {
 export class DocumentLint implements ServiceProvider {
   private readonly store: LintResultStore;
   private readonly inputs: LintInputs;
+  /** The lint of the open LaTeX files, which are no documents of the workspace. */
+  private readonly latex: LatexLint;
   private readonly documents = new Map<string, TrackedDocument>();
   /** The failures of this session, in place of the one that the store has of the document. */
   private readonly failures = new Map<string, SessionFailure>();
@@ -231,6 +235,26 @@ export class DocumentLint implements ServiceProvider {
       failed: (error) => {
         deps.main.error("[Document Lint] Could not read an input of the lint", error);
       },
+    });
+    this.latex = new LatexLint({
+      texts: deps.texts,
+      queue: deps.queue,
+      inputs: this.inputs,
+      isReading: deps.isReading,
+      readOpenLatex: () => {
+        deps.references.readOpenLatex();
+      },
+      lint: async (documentPath, text, options) =>
+        await lintDocumentText(deps.flowmark, text, documentPath, this.sharedContext(), options),
+      problemsChanged: (documentPath) => {
+        this.problemsChanged(documentPath);
+      },
+      outdated: (documentPaths) => {
+        this.tellOutdated(documentPaths);
+      },
+    });
+    deps.references.onLatexChanged(() => {
+      this.latex.check();
     });
     this.ready.promise.catch(() => {}); // Each run that waits for it hears of it.
     deps.references.onDefinitionsChanged((labels, documentPath) => {
@@ -341,7 +365,13 @@ export class DocumentLint implements ServiceProvider {
 
   /** An editor opened, changed or closed the text of a document. */
   private editorTextChanged(documentPath: string): void {
-    if (!hasMarkdownExt(documentPath) || this.stopped) {
+    if (this.stopped) {
+      return;
+    }
+    if (isLatexFile(documentPath)) {
+      this.latex.textChanged(documentPath);
+    }
+    if (!hasMarkdownExt(documentPath)) {
       return;
     }
     const isOpen = this.isOpen(documentPath);
@@ -461,6 +491,7 @@ export class DocumentLint implements ServiceProvider {
 
   private inputsChanged(names: Iterable<string>): void {
     const changed = new Set(names);
+    this.latex.check();
     this.guardStore(() => {
       this.outdate([
         ...[...changed].flatMap((name) => this.store.madeWithInput(name)),
@@ -1011,6 +1042,10 @@ export class DocumentLint implements ServiceProvider {
     text: string,
     { priority, again, signal }: { priority: number; again: boolean; signal: AbortSignal },
   ): Promise<DocumentLintDiagnostic[]> {
+    if (isLatexFile(documentPath)) {
+      await this.ready.promise;
+      return await this.latex.diagnostics(documentPath, { priority, again, signal });
+    }
     const source: Source = { revision: sha256Text(text), text: async () => text };
     const document = this.documents.get(documentPath);
     if (document !== undefined) {
@@ -1233,18 +1268,24 @@ export class DocumentLint implements ServiceProvider {
     return { indexed: this.indexed, queueStopped: this.queueStopped() };
   }
 
-  /** The Markdown documents of the workspace, after another try to read the ones that gave no text. */
+  /**
+   * The Markdown documents of the workspace, after another try to read the ones
+   * that gave no text, and the open LaTeX files.
+   */
   async workspaceDocuments(): Promise<string[]> {
     const listed = (): string[] =>
       [...this.documents]
         .filter(([, { descriptor }]) => descriptor !== undefined)
         .map(([documentPath]) => documentPath);
     await this.readRefused(listed());
-    return listed();
+    return [...listed(), ...this.latex.paths()];
   }
 
   /** What is known of a document; undefined for one that is not in the workspace. */
   problemsOf(documentPath: string): DocumentProblems | undefined {
+    if (isLatexFile(documentPath)) {
+      return this.latex.problemsOf(documentPath);
+    }
     const document = this.documents.get(documentPath);
     if (document?.descriptor === undefined) {
       return undefined;
@@ -1308,6 +1349,7 @@ export class DocumentLint implements ServiceProvider {
 
   private async forgetFailures(): Promise<void> {
     this.failures.clear();
+    this.latex.forgetFailures();
     this.guardStore(() => {
       this.store.deleteFailures();
     });

@@ -25,7 +25,7 @@ import { readFileText } from "./read-file-text";
  * The version of what the index reads in a LaTeX file. A change to it must
  * move it, so that cached descriptors of another version are read again.
  */
-const LATEX_READER = "latex-1";
+const LATEX_READER = "latex-2";
 
 /** The identity of the reader of a code file; only a LaTeX file has one. */
 export function codeFileReader(filePath: string): string | undefined {
