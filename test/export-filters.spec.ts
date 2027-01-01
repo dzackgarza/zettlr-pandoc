@@ -12,6 +12,8 @@ const execFileAsync = promisify(execFile);
 
 // The ~/.pandoc directory of the export: its templates and its macro tree.
 const MACRO_TREE = path.resolve("test", "fixtures", "pandoc-macros");
+// The one with the filters that an export runs.
+const PANDOC_CONFIG = path.join(os.homedir(), ".pandoc");
 // The folder of the MathJax of the application. These specs write defaults
 // and load no MathJax, so the folder has no file.
 const MATHJAX_DIRECTORY = path.resolve(os.tmpdir(), "zettlr-export-mathjax");
@@ -21,7 +23,7 @@ const config = {
   export: {
     cslStyle: "",
     stripTags: false,
-    stripLinks: "no" as const,
+    internalLinks: "no" as const,
     enforceMarkSupport: false,
     htmlTemplate: "",
     latexTemplate: "",
@@ -55,7 +57,7 @@ describe("Declarative export filter chain", function () {
       directory,
       {
         mathJaxDirectory: MATHJAX_DIRECTORY,
-        pandocDirectory: MACRO_TREE,
+        pandocDirectory: PANDOC_CONFIG,
       },
       REVEALJS_DIRECTORY,
     );

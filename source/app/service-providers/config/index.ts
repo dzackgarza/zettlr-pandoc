@@ -46,6 +46,7 @@ import { locateOption } from "./locate-option";
 import {
   dropExportMathSetting,
   migrateExportItems,
+  migrateInternalLinks,
   type StoredExportItems,
 } from "./migrate-export-items";
 import { showOnboardingWindow } from "./onboarding-window";
@@ -347,6 +348,7 @@ export default class ConfigProvider extends ProviderContract {
     if (typeof readConfig.export === "object" && readConfig.export !== null) {
       migrateExportItems(readConfig.export);
       dropExportMathSetting(readConfig.export);
+      migrateInternalLinks(readConfig.export);
     }
 
     // After version 4.0.0, we have split up `openPaths` into separate file and

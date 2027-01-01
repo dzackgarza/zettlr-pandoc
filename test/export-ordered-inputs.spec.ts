@@ -40,7 +40,7 @@ import os from "os";
 import path from "path";
 import { runRecipeExport } from "source/app/service-providers/commands/exporter/recipe-exporter";
 import type { ExporterOptions } from "source/app/service-providers/commands/exporter/types";
-import { exportItem, NO_WIKILINKS } from "./export-item-fixtures";
+import { exportItem, NO_SETTINGS, NO_WIKILINKS } from "./export-item-fixtures";
 import { installRecordingJust, type RecordingJust } from "./recording-just";
 
 const JUSTFILE = path.join(os.homedir(), ".pandoc", "justfile");
@@ -83,6 +83,7 @@ describe("Ordered Project export inputs (issue #1 Phase 7)", function () {
         latexTemplate: "",
         resolveWikilinks: NO_WIKILINKS,
         bibliography: [],
+        defaultsFile: NO_SETTINGS,
       },
     );
 
@@ -119,6 +120,7 @@ describe("Ordered Project export inputs (issue #1 Phase 7)", function () {
         latexTemplate: "lattice-notes.latex",
         resolveWikilinks: NO_WIKILINKS,
         bibliography: [],
+        defaultsFile: NO_SETTINGS,
       },
     );
 
@@ -166,6 +168,7 @@ describe("Ordered Project export inputs (issue #1 Phase 7)", function () {
         latexTemplate: "notes.latex",
         resolveWikilinks: NO_WIKILINKS,
         bibliography: [],
+        defaultsFile: NO_SETTINGS,
       },
     );
 

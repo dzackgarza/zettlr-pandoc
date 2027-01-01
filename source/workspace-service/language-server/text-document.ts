@@ -60,6 +60,7 @@ interface Reading {
   wikilinks?: DocumentWikilink[];
   references?: DocumentReferenceSnapshot;
   citationSources?: ReadonlySet<string>;
+  citedKeys?: ReadonlySet<string>;
 }
 
 export class TextDocument {
@@ -187,5 +188,16 @@ export class TextDocument {
       ),
     );
     return reading.citationSources;
+  }
+
+  /** The key of each work that the text cites. */
+  citedKeys(linkFormat: WikilinkFormat): ReadonlySet<string> {
+    const reading = this.read(linkFormat);
+    reading.citedKeys ??= new Set(
+      extractASTNodes(this.ast(linkFormat), "Citation").flatMap((node) =>
+        node.type === "Citation" ? node.parsedCitation.items.map(({ id }) => id) : [],
+      ),
+    );
+    return reading.citedKeys;
   }
 }

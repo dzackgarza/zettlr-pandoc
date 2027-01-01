@@ -15,6 +15,8 @@
  * END HEADER
  */
 
+import { cp } from "node:fs/promises";
+import path from "node:path";
 import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import {
   type ExportItem,
@@ -56,3 +58,13 @@ export function exportItem(
 /** The wikilinks of an export in a workspace without another document. */
 export const NO_WIKILINKS: ResolveWikilinks = async (inputs) =>
   wikilinkExportMap(readExportInputs(inputs, "link|title"), new WikilinkIndex([]));
+
+/** The defaults file of the settings, for a recorded recipe run that reads none. */
+export const NO_SETTINGS = "/nowhere/recipe-defaults.yml";
+
+/** Puts the filters of the application where it copies them at its start. */
+export async function copyFilters(userData: string): Promise<void> {
+  await cp(path.resolve("static", "lua-filter"), path.join(userData, "lua-filter"), {
+    recursive: true,
+  });
+}

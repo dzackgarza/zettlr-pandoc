@@ -207,6 +207,7 @@ export const useDocumentTreeStore = defineStore("document-tree", () => {
       // so the window shows none.
       windowStateStore.activeDocumentInfo = undefined;
       windowStateStore.tableOfContents = undefined;
+      windowStateStore.citationSource = undefined;
     }
   }
 

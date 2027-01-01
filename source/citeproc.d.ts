@@ -105,6 +105,11 @@ interface CiteItem {
    * A string to print after this cite item.
    */
   suffix?: string;
+  /**
+   * Zettlr only: the letter after the alphabetic label of the work in the
+   * document that cites it, if another cited work has the same label.
+   */
+  labelSuffix?: string;
 }
 
 /**
@@ -312,6 +317,8 @@ declare module "citeproc" {
     public processor_version: string;
     public csl_version: string;
     public sys: CSLKernel;
+    /** The label of an item for a style that sorts by it. */
+    public getCitationLabel: (item: CSLItem) => string;
     public opt: CSLEngineOptions;
     /**
      * Initialise the processor

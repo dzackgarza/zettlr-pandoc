@@ -2,7 +2,7 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        migrateExportItems
+ * Contains:        migrateExportItems, dropExportMathSetting, migrateInternalLinks
  * CVM-Role:        Utility Function
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
@@ -26,6 +26,9 @@ export interface StoredExportItems {
   scripts?: Array<{ name: string; profile: string; command: string; extension: string }>;
   /** The setting of the math headers of the application, from before the template owned the math */
   injectMathHeaders?: boolean;
+  /** The setting of the internal links, from before an export applied it */
+  stripLinks?: "full" | "unlink" | "no";
+  internalLinks?: ConfigOptions["export"]["internalLinks"];
 }
 
 /**
@@ -72,4 +75,20 @@ export function migrateExportItems(stored: StoredExportItems): void {
  */
 export function dropExportMathSetting(stored: StoredExportItems): void {
   delete stored.injectMathHeaders;
+}
+
+/**
+ * Moves the setting of the internal links of a stored configuration to its
+ * present key, in place. No export applied `stripLinks`, whose default was
+ * "full", and each export kept the text of its links. So "full" there is the
+ * default that nobody chose, and it becomes the value that keeps the exports
+ * as they are. The other values are a choice of the author.
+ *
+ * @param   {StoredExportItems}  stored  The `export` section of the stored configuration
+ */
+export function migrateInternalLinks(stored: StoredExportItems): void {
+  if (stored.stripLinks !== undefined && stored.internalLinks === undefined) {
+    stored.internalLinks = stored.stripLinks === "full" ? "no" : stored.stripLinks;
+  }
+  delete stored.stripLinks;
 }

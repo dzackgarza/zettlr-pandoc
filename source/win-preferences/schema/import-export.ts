@@ -85,7 +85,7 @@ export function getImportExportFields(): PreferencesFieldset[] {
         {
           type: "radio",
           label: trans("Internal links"),
-          model: "export.stripLinks",
+          model: "export.internalLinks",
           options: {
             full: trans("Remove internal links completely"),
             unlink: trans("Unlink internal links"),

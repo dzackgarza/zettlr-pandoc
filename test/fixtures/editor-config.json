@@ -59,7 +59,7 @@
     "stripTags": false,
     "autoOpenExportedFiles": true,
     "enforceMarkSupport": true,
-    "stripLinks": "full",
+    "internalLinks": "no",
     "cslLibrary": "",
     "cslStyle": "",
     "exportQmdWithQuarto": false,

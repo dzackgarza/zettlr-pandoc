@@ -33,7 +33,10 @@ import {
   type TextDocumentIdentifier,
 } from "vscode-languageserver-protocol";
 
-/** What Pandoc reads in one citation. The text of the citation decides it alone. */
+/**
+ * What Pandoc reads in one citation. The text of the citation decides it alone,
+ * except `labelSuffix` of an item, which an editor adds.
+ */
 export type CitationReading = Pick<Citation, "source" | "composite" | "items">;
 
 /** What an editor shows of the references of one text. */
@@ -62,6 +65,12 @@ export interface DocumentReferences {
   numbers: Array<[label: string, printed: PrintedReference]>;
   terms: Array<[term: string, form: string]>;
   misnamed: Array<[label: string, corrected: string]>;
+  /**
+   * The letters after the alphabetic labels of the cited works
+   * (`CiteItem.labelSuffix`), by the cited key. Empty for a citation style
+   * that prints no labels.
+   */
+  labelSuffixes: Array<[key: string, suffix: string]>;
   /**
    * The citations of the document that are one to Pandoc. Absent while Pandoc
    * did not read one of them: a refresh of the answer follows.

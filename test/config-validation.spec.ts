@@ -53,7 +53,7 @@ const INVALID: Record<string, ConfigJsonValue> = {
   "fileManager.filters.include": "md",
   "export.dir": "home",
   "export.stripTags": "no",
-  "export.stripLinks": "some",
+  "export.internalLinks": "some",
   "export.items": "pandoc",
   "zkn.idRE": 3,
   "zkn.idGen": "a",

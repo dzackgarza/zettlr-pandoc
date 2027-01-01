@@ -227,7 +227,11 @@ export class LintService {
         },
       },
       citations: new CitationReadings(this.queue),
-      bibliographies: { worksOf: async () => [] },
+      bibliographies: {
+        worksOf: async () => [],
+        labelSuffixesOf: async () => new Map(),
+        onLabelsChanged: () => {},
+      },
       dictionaries: { check: () => true, onChanged: () => {} },
       languageTool: { check: async () => ({ diagnostics: [] }) },
       flowmark: this.flowmark,

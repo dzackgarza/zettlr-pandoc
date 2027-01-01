@@ -21,6 +21,7 @@ import {
 import { SUPPORTED_READERS } from "@common/pandoc-util/pandoc-maps";
 import { parseReaderWriter } from "@common/pandoc-util/parse-reader-writer";
 import broadcastIpcMessage from "@common/util/broadcast-ipc-message";
+import isFile from "@common/util/is-file";
 import type { PhraseDictionaryEntry } from "@common/util/phrase-dictionary";
 import type { QuickTexCatalogue, QuickTexProblem } from "@dts/common/quicktex";
 import type { SnippetCatalogue, SnippetFileDiagnostic, UserSnippet } from "@dts/common/snippets";
@@ -782,13 +783,13 @@ export default class AssetsProvider extends ProviderContract {
   /**
    * Lists the Lua filters available to declare in the export filter chain,
    * discovered from Pandoc's data directory (~/.pandoc/filters) and Zettlr's own
-   * lua-filter directory. Returns bare filenames, which resolve by name when
-   * passed to Pandoc.
+   * lua-filter directory. Returns bare filenames; `pathsOfFilters` finds the
+   * file of each of them.
    *
    * @return  {Promise<string[]>}  Sorted, de-duplicated filter filenames.
    */
   async listAvailableFilters(): Promise<string[]> {
-    const dirs = [path.join(app.getPath("home"), ".pandoc", "filters"), this._filterPath];
+    const dirs = this.filterDirectories();
     const names = new Set<string>();
     for (const dir of dirs) {
       // The filter directory of Pandoc is no directory of the app: it can be
@@ -806,6 +807,28 @@ export default class AssetsProvider extends ProviderContract {
       }
     }
     return Array.from(names).sort();
+  }
+
+  /** The directories of the filters that the settings offer, the first one before the second. */
+  private filterDirectories(): string[] {
+    return [path.join(app.getPath("home"), ".pandoc", "filters"), this._filterPath];
+  }
+
+  /** The directory of the Lua filters of the application. */
+  get filterDirectory(): string {
+    return this._filterPath;
+  }
+
+  /**
+   * The files of filters that `listAvailableFilters` names. Pandoc looks for
+   * a bare name only in its own data directory. A name without a file stays as
+   * it is: Pandoc then stops the export and names it.
+   */
+  pathsOfFilters(names: string[]): string[] {
+    return names.map((name) => {
+      const files = this.filterDirectories().map((directory) => path.join(directory, name));
+      return files.find((file) => isFile(file)) ?? name;
+    });
   }
 
   /**

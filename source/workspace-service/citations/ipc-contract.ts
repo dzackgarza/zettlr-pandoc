@@ -39,7 +39,9 @@ export interface DatabaseNotLoaded {
  * request names the main library and the settings name none.
  */
 export type DatabaseAvailability =
-  { state: "loaded" } | { state: "not-configured" } | ({ state: "not-loaded" } & DatabaseNotLoaded);
+  | { state: "loaded" }
+  | { state: "not-configured" }
+  | ({ state: "not-loaded" } & DatabaseNotLoaded);
 
 /** Why a request for cite keys of one database has no answer. */
 export type CitationRefusal =
@@ -65,7 +67,12 @@ export type NamedAttachments =
 
 export type CitationsIPCContract = {
   "get-citation-preview": {
-    request: { payload: { database: CitationDatabase; citations: string[] } };
+    request: {
+      payload: {
+        database: CitationDatabase;
+        citations: Array<Pick<CiteItem, "id" | "labelSuffix">>;
+      };
+    };
     response:
       | {
           bibliography: RenderedBibliography;

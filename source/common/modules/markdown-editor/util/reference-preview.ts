@@ -1,5 +1,5 @@
 import { trans } from "@common/i18n-renderer";
-import { documentCitationDatabase } from "@common/util/document-citation-database";
+import { documentCitations } from "@common/util/document-citations";
 import { reportError } from "@common/util/error-reporting";
 import { imageSourceUri } from "@common/util/image-source-uri";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
@@ -44,12 +44,12 @@ export function renderReferenceExcerpt(
   texDefinitions = "",
 ): void {
   target.textContent = source;
-  documentCitationDatabase(documentPath)
+  documentCitations(documentPath)
     .then(
-      async (library) =>
+      async (citations) =>
         await md2html(source, {
           zknLinkFormat,
-          onCitation: citationsOf(library),
+          onCitation: citationsOf(citations),
           mathToHTML: mathJaxToHTML,
           texCommands: new TexCommands(texDefinitionsIn(texDefinitions)),
           onImageSrc: (src) => imageSourceUri(src, pathDirname(documentPath)),

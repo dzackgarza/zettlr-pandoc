@@ -138,7 +138,7 @@ import { trans } from "@common/i18n-renderer";
 import type { EditorDocument } from "@common/modules/markdown-editor/plugins/editor-document";
 import { unconfirmedEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
-import { documentCitationDatabase } from "@common/util/document-citation-database";
+import { documentCitations } from "@common/util/document-citations";
 import { reportError } from "@common/util/error-reporting";
 import { remoteErrorMessage } from "@common/util/ipc-rejection";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
@@ -274,12 +274,12 @@ onMounted(() => {
   });
 
   // The excerpt cites from the bibliography of its document (#198).
-  documentCitationDatabase(props.documentPath)
+  documentCitations(props.documentPath)
     .then(
-      async (library) =>
+      async (citations) =>
         await md2html(props.quotedText, {
           zknLinkFormat: "link|title",
-          onCitation: citationsOf(library),
+          onCitation: citationsOf(citations),
           mathToHTML: mathJaxToHTML,
           texCommands: texCommandsAt(props.editor.state, props.from),
         }),

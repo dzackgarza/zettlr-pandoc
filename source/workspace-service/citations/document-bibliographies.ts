@@ -30,6 +30,7 @@ import {
   getBibliographyForDescriptor,
   resolveProjectContextForDirectory,
 } from "@common/util/get-bibliography-for-descriptor";
+import { uncitedItems } from "@common/util/nocite";
 import type { YamlMapping } from "@dts/common/fsal";
 import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import {
@@ -46,7 +47,7 @@ import type { ServiceProvider } from "../service-provider";
 import type { ServiceRegistry } from "../service-registry";
 import type { WorkspaceIndex } from "../workspace-index";
 import type { Citations } from ".";
-import type { DocumentOfRequest } from "./document-bibliographies-ipc-contract";
+import type { DocumentCitations, DocumentOfRequest } from "./document-bibliographies-ipc-contract";
 
 /** Reads the descriptor of a folder. */
 type Directories = { getAnyDirectoryDescriptor: DirectoryLookup };
@@ -94,6 +95,14 @@ export class DocumentBibliographies implements ServiceProvider {
    * the engine. The next call names its own after it.
    */
   private named: Promise<void> = Promise.resolve();
+  /**
+   * The database of each document that was asked for, with the bibliography in
+   * its front matter. An edit of the text asks for the labels again, and the
+   * Project of the folder does not change by it.
+   */
+  private readonly databases = new Map<string, { written: string; database: CitationDatabase }>();
+  /** Each one runs when the labels of the cited works can have changed. */
+  private readonly labelListeners: Array<() => void> = [];
 
   constructor(
     private readonly _logger: Pick<MainProcess, "error">,
@@ -101,13 +110,27 @@ export class DocumentBibliographies implements ServiceProvider {
     registry: ServiceRegistry,
     private readonly _index: Pick<
       WorkspaceIndex,
-      "getAnyDirectoryDescriptor" | "quartoBibliographies"
+      "getAnyDirectoryDescriptor" | "quartoBibliographies" | "onEvents"
     >,
     private readonly _texts: Pick<DocumentTexts, "get">,
-    private readonly _citations: Pick<Citations, "synchronizeDatabases" | "itemsOf">,
+    private readonly _citations: Pick<
+      Citations,
+      "synchronizeDatabases" | "itemsOf" | "labelSuffixes" | "printsLabels" | "onChanged"
+    >,
   ) {
+    _citations.onChanged(() => {
+      this.labelsChanged();
+    });
+    // The settings of a folder make it a Project with its own bibliography.
+    _index.onEvents((events) => {
+      if (events.some((event) => "descriptor" in event && event.descriptor.type === "directory")) {
+        this.databases.clear();
+        this.labelsChanged();
+      }
+    });
     registry.handle("document-bibliographies", {
       "get-database": async ({ payload }) => await this.databaseOf(payload),
+      "get-citations": async ({ payload }) => await this.citationsOf(payload),
       "synchronize-databases": async ({ payload }) => {
         await this.synchronizeDatabases(payload);
         return undefined;
@@ -124,24 +147,87 @@ export class DocumentBibliographies implements ServiceProvider {
     return await this._citations.itemsOf(await this.databaseOfMarkdown(document));
   }
 
-  private async databaseOf({ documentPath, text }: DocumentOfRequest): Promise<CitationDatabase> {
-    if (!hasMarkdownExt(documentPath)) {
-      return CITEPROC_MAIN_DB;
+  /**
+   * The letters after the alphabetic labels of the works that a Markdown
+   * document cites, by the cited key (`Citations.labelSuffixes`).
+   */
+  async labelSuffixesOf(document: TextDocument): Promise<Map<string, string>> {
+    if (!this._citations.printsLabels) {
+      return new Map();
     }
-    return await this.databaseOfMarkdown(
-      text === undefined
-        ? await this._texts.get(documentPath)
-        : TextDocument.create(fileUriOf(documentPath), 0, text),
+    const known = this.databases.get(pathOfFileUri(document.uri));
+    return this.labelSuffixes(
+      document,
+      known?.written === this.writtenBibliography(document)
+        ? known.database
+        : await this.databaseOfMarkdown(document),
     );
+  }
+
+  /** Runs the listener when the answers of `labelSuffixesOf` can have changed. */
+  onLabelsChanged(listener: () => void): void {
+    this.labelListeners.push(listener);
+  }
+
+  private labelsChanged(): void {
+    for (const listener of this.labelListeners) {
+      listener();
+    }
+  }
+
+  /** What the front matter says of the bibliography, to compare it. */
+  private writtenBibliography(document: TextDocument): string {
+    const frontmatter = document.frontmatter(this._config.get("zkn.linkFormat"));
+    return JSON.stringify(frontmatter?.bibliography ?? null);
+  }
+
+  private labelSuffixes(document: TextDocument, database: CitationDatabase): Map<string, string> {
+    if (!this._citations.printsLabels) {
+      return new Map();
+    }
+    const linkFormat = this._config.get("zkn.linkFormat");
+    const { keys, all } = uncitedItems(document.frontmatter(linkFormat)?.nocite);
+    return this._citations.labelSuffixes(database, {
+      keys: [...document.citedKeys(linkFormat), ...keys],
+      all,
+    });
+  }
+
+  private async citationsOf(request: DocumentOfRequest): Promise<DocumentCitations> {
+    const document = await this.markdownOf(request);
+    if (document === null) {
+      return { database: CITEPROC_MAIN_DB, labelSuffixes: [] };
+    }
+    const database = await this.databaseOfMarkdown(document);
+    return {
+      database,
+      labelSuffixes: [...this.labelSuffixes(document, database)],
+    };
+  }
+
+  private async databaseOf(request: DocumentOfRequest): Promise<CitationDatabase> {
+    const document = await this.markdownOf(request);
+    return document === null ? CITEPROC_MAIN_DB : await this.databaseOfMarkdown(document);
+  }
+
+  /** The document of a request, or null for a file that is no Markdown document. */
+  private async markdownOf({
+    documentPath,
+    text,
+  }: DocumentOfRequest): Promise<TextDocument | null> {
+    if (!hasMarkdownExt(documentPath)) {
+      return null;
+    }
+    return text === undefined
+      ? await this._texts.get(documentPath)
+      : TextDocument.create(fileUriOf(documentPath), 0, text);
   }
 
   private async databaseOfMarkdown(document: TextDocument): Promise<CitationDatabase> {
     const frontmatter = document.frontmatter(this._config.get("zkn.linkFormat"));
-    const { database } = await documentBibliography(
-      this._index,
-      pathOfFileUri(document.uri),
-      frontmatter,
-    );
+    const documentPath = pathOfFileUri(document.uri);
+    const { database } = await documentBibliography(this._index, documentPath, frontmatter);
+    this.databases.set(documentPath, { written: this.writtenBibliography(document), database });
     return database;
   }
 

@@ -28,6 +28,7 @@ import {
 import {
   dropExportMathSetting,
   migrateExportItems,
+  migrateInternalLinks,
   type StoredExportItems,
 } from "source/app/service-providers/config/migrate-export-items";
 import { exportItem } from "./export-item-fixtures";
@@ -286,5 +287,19 @@ describe("The export items of a configuration from before the export items", fun
     dropExportMathSetting(stored);
 
     assert.deepEqual(stored, { items: [HANDOUT] });
+  });
+
+  it("keeps the exports of a configuration whose setting for internal links did nothing", function () {
+    const migrated = (stored: StoredExportItems): StoredExportItems => {
+      migrateInternalLinks(stored);
+      return stored;
+    };
+
+    // "full" was the default, and no export applied it.
+    assert.deepEqual(migrated({ stripLinks: "full" }), { internalLinks: "no" });
+    assert.deepEqual(migrated({ stripLinks: "unlink" }), { internalLinks: "unlink" });
+    // A value of the present key is a choice of the author.
+    assert.deepEqual(migrated({ internalLinks: "full" }), { internalLinks: "full" });
+    assert.deepEqual(migrated({}), {});
   });
 });

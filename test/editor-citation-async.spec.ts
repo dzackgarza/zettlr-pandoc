@@ -41,9 +41,10 @@ describe("async citation widget rendering", function () {
     const other = "/book/pinned.bib";
     answerWith((channel, message) => {
       assert.equal(channel, "citeproc-provider");
-      assert.deepEqual(message, {
+      // The message as the service receives it
+      assert.deepEqual(JSON.parse(JSON.stringify(message)), {
         command: "get-citation-preview",
-        payload: { database: CITEPROC_MAIN_DB, citations: ["Ols04"] },
+        payload: { database: CITEPROC_MAIN_DB, citations: [{ id: "Ols04" }] },
       });
       return {
         bibliography: [

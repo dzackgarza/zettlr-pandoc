@@ -34,7 +34,7 @@ import os from "os";
 import path from "path";
 import { runRecipeExport } from "source/app/service-providers/commands/exporter/recipe-exporter";
 import type { ExporterOptions } from "source/app/service-providers/commands/exporter/types";
-import { exportItem, NO_WIKILINKS } from "./export-item-fixtures";
+import { exportItem, NO_SETTINGS, NO_WIKILINKS } from "./export-item-fixtures";
 import { installRecordingJust, type RecordingJust } from "./recording-just";
 
 const JUSTFILE = path.join(os.homedir(), ".pandoc", "justfile");
@@ -95,6 +95,7 @@ describe("Quote-bearing export inputs (review B2/B11)", function () {
         latexTemplate: "notes.latex",
         resolveWikilinks: NO_WIKILINKS,
         bibliography: [],
+        defaultsFile: NO_SETTINGS,
       },
     );
 
@@ -133,6 +134,7 @@ describe("Quote-bearing export inputs (review B2/B11)", function () {
         latexTemplate: "",
         resolveWikilinks: NO_WIKILINKS,
         bibliography: [],
+        defaultsFile: NO_SETTINGS,
       },
     );
 
@@ -172,6 +174,7 @@ describe("Quote-bearing export inputs (review B2/B11)", function () {
         latexTemplate: "",
         resolveWikilinks: NO_WIKILINKS,
         bibliography: [],
+        defaultsFile: NO_SETTINGS,
       },
     );
 

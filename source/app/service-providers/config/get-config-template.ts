@@ -145,7 +145,7 @@ export type ConfigOptions = {
     stripTags: boolean;
     autoOpenExportedFiles: boolean;
     enforceMarkSupport: boolean;
-    stripLinks: "full" | "unlink" | "no";
+    internalLinks: "full" | "unlink" | "no";
     exportQmdWithQuarto: boolean;
     // Ordered list of Pandoc filters applied to every export before the
     // profile's own filters. Names resolve from Pandoc's data directory
@@ -383,7 +383,7 @@ export function getConfigTemplate(appLang: string): ConfigOptions {
       stripTags: false, // Strip tags a.k.a. #tag
       autoOpenExportedFiles: true,
       enforceMarkSupport: true,
-      stripLinks: "full", // Strip internal links: "full" - remove completely, "unlink" - only remove brackets, "no" - don't alter
+      internalLinks: "no", // Internal links: "full" - remove completely, "unlink" - only remove brackets, "no" - don't alter
       exportQmdWithQuarto: false, // Whether .qmd-files should be exported with Quarto
       filters: [], // Ordered Pandoc filters applied to every export (resolved from ~/.pandoc/filters)
       htmlTemplate: "", // Default Pandoc template for HTML/revealjs exports (when the profile declares none)

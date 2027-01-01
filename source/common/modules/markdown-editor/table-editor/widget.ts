@@ -26,7 +26,7 @@ import {
 import type { Rect } from "@codemirror/view";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
-import { type CitationRequest, requestRenderedCitation } from "@common/util/rendered-citations";
+import { type CitationRequest, citationsOf } from "@common/util/rendered-citations";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type {
   Table,
@@ -36,7 +36,6 @@ import type {
 import { sourceOf } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/markdown-source";
 import { parseTableNode } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/parse-table-node";
 import { nodeToHTML } from "@dzack/pandoc-editor/markdown-utils/markdown-to-html";
-import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { WIDGET_LINE_STYLE_RESET_CLASS } from "@dzack/pandoc-editor/renderers/base-renderer";
 import { drawEquation, type Equation } from "@dzack/pandoc-editor/renderers/draw-equation";
 import {
@@ -59,6 +58,7 @@ import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { SyntaxNode } from "@lezer/common";
 import { followLinkAtClick } from "../plugins/click-listeners";
 import { reviewSuggestionsInRange } from "../plugins/review-chunks";
+import { citationSourceChanged, citationSourceOf } from "../util/citation-source";
 import { configField } from "../util/configuration";
 import { commandRuns, keysAreCommands } from "../util/document-keys";
 import openMarkdownLink from "../util/open-markdown-link";
@@ -503,10 +503,7 @@ const CELL_SETTINGS = "cell-settings";
 function cellSettingsChanged(before: EditorState, after: EditorState): boolean {
   const previous = before.field(configField);
   const config = after.field(configField);
-  return (
-    previous.zknLinkFormat !== config.zknLinkFormat ||
-    JSON.stringify(previous.metadata.library) !== JSON.stringify(config.metadata.library)
-  );
+  return previous.zknLinkFormat !== config.zknLinkFormat || citationSourceChanged(before, after);
 }
 
 /**
@@ -830,13 +827,14 @@ function renderCellContent(
   cell: TableCell,
   view: EditorView,
 ): void {
-  const { zknLinkFormat, metadata } = view.state.field(configField);
-  const library = metadata.library === "" ? CITEPROC_MAIN_DB : metadata.library;
+  const { zknLinkFormat } = view.state.field(configField);
+  const source = citationSourceOf(view.state);
   const texCommands = texCommandsAt(view.state, cell.from);
   const rendering = JSON.stringify([
     cell.textContent,
     zknLinkFormat,
-    library,
+    source.library,
+    [...source.labelSuffixes].filter(([key]) => cell.textContent.includes(key)),
     texCommands.usedBy(cell.textContent),
   ]);
   if (contentWrapper.dataset.rendering === rendering) {
@@ -873,8 +871,10 @@ function renderCellContent(
     drawEquation(view, span, zettlrHost.math, equations[index]);
   });
 
+  const render = citationsOf(source);
   contentWrapper.querySelectorAll<HTMLElement>("span.citation").forEach((span, index) => {
-    requestRenderedCitation(library, citations[index]).then(
+    const { items, composite } = citations[index];
+    render(items, composite).then(
       (rendered) => {
         if (rendered !== undefined && contentWrapper.dataset.rendering === rendering) {
           setSanitizedHTML(span, rendered, "document");

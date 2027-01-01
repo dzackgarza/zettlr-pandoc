@@ -152,6 +152,7 @@ import { type DiagnosticCounts, diagnosticCounts } from "./statusbar/diagnostics
 import { insertEmptyTable } from "./table-editor/commands/tables";
 import { TikzEditConnection } from "./tikz-edit-client";
 import { tikzEditSessionsField } from "./tikz-edit-sessions";
+import { citationSourceChanged } from "./util/citation-source";
 import {
   cloneEditorConfiguration,
   configField,
@@ -585,6 +586,10 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
 
         if (activeTikz(update.startState) !== activeTikz(update.state)) {
           this.emit("active-tikz");
+        }
+
+        if (citationSourceChanged(update.startState, update.state)) {
+          this.emit("citation-source");
         }
 
         if (update.selectionSet) {

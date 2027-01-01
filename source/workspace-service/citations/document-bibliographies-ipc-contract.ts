@@ -28,11 +28,23 @@ export interface DocumentOfRequest {
   text?: string;
 }
 
+/** What renders the citations of a document as the document has them. */
+export interface DocumentCitations {
+  database: CitationDatabase;
+  /** The letters after the alphabetic labels (`CiteItem.labelSuffix`), by the cited key. */
+  labelSuffixes: Array<[key: string, suffix: string]>;
+}
+
 export type DocumentBibliographiesIPCContract = {
   /** The citation database that the document cites from. */
   "get-database": {
     request: { payload: DocumentOfRequest };
     response: CitationDatabase;
+  };
+  /** The citation database, with what the works that the document cites change for each other. */
+  "get-citations": {
+    request: { payload: DocumentOfRequest };
+    response: DocumentCitations;
   };
   /**
    * Names the loaded documents. The citation engine keeps their libraries,

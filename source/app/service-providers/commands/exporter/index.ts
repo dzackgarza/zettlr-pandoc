@@ -46,11 +46,13 @@ import { setRevealJsPlace } from "./export-revealjs";
 import { runRecipeExport } from "./recipe-exporter";
 import {
   type DeclaredDefaults,
+  declaredFilters,
   describeResolvedExport,
   type ExportOverride,
   effectiveCitationStyle,
   effectiveFilters,
   effectiveTemplate,
+  type FilterDirectories,
   macroInput as fragmentMacroInput,
   leadingFilters,
   macroInputOf,
@@ -58,6 +60,9 @@ import {
   numberingTemplate,
   type ResolvedExport,
   resolveExport,
+  type SyntaxSettings,
+  settingsFilters,
+  settingsMetadata,
   syntaxFiltersOf,
 } from "./resolve-export";
 import { runScriptExport } from "./script-exporter";
@@ -74,9 +79,7 @@ type PandocDefaults = Record<string, unknown> & {
   reader: string;
   filters: unknown[];
   bibliography: unknown[];
-  metadata: Record<string, unknown> & {
-    zettlr: Record<string, unknown>;
-  };
+  metadata: Record<string, unknown>;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -88,20 +91,18 @@ function normalizePandocDefaults(value: unknown, filename: string): PandocDefaul
     throw new Error(`Invalid Pandoc defaults profile: ${filename}`);
   }
 
-  const metadata = isRecord(value.metadata) ? value.metadata : {};
-  const zettlr = isRecord(metadata.zettlr) ? metadata.zettlr : {};
-
+  const { citeproc: _, ...fields } = value;
   return {
-    ...value,
+    ...fields,
     reader: value.reader,
-    filters: Array.isArray(value.filters) ? value.filters : [],
+    filters: declaredFilters(value),
     bibliography:
       value.bibliography === undefined
         ? []
         : Array.isArray(value.bibliography)
           ? value.bibliography
           : [value.bibliography],
-    metadata: { ...metadata, zettlr },
+    metadata: isRecord(value.metadata) ? { ...value.metadata } : {},
   };
 }
 
@@ -110,7 +111,7 @@ type DefaultsWriterConfig = {
     ConfigOptions["export"],
     | "cslStyle"
     | "stripTags"
-    | "stripLinks"
+    | "internalLinks"
     | "enforceMarkSupport"
     | "htmlTemplate"
     | "latexTemplate"
@@ -172,6 +173,11 @@ async function runExport(
     pandocDirectory: path.join(app.getPath("home"), ".pandoc"),
   };
 
+  const filterDirectories: FilterDirectories = {
+    pandoc: math.pandocDirectory,
+    application: assets.filterDirectory,
+  };
+
   // Zettlr resolves the wikilinks of a Pandoc export as it does for the PDF
   // recipe: pandoc-config's filters/wikilinks.lua reads the resolutions from
   // the file that PANDOC_WIKILINKS names, and it runs before each other
@@ -212,8 +218,8 @@ async function runExport(
         overrides,
         config.get(),
         leadingFilters(
-          syntaxFiltersOf(defaults.reader, math.pandocDirectory),
-          config.get().export.filters,
+          syntaxFiltersOf(defaults.reader, filterDirectories),
+          assets.pathsOfFilters(config.get().export.filters),
         ),
         await bibliography(),
         scratch,
@@ -246,6 +252,7 @@ async function runExport(
         latexTemplate: ownTemplate !== undefined ? ownTemplate : config.get().export.latexTemplate,
         resolveWikilinks,
         bibliography: await bibliography(),
+        defaultsFile: await writeSettingsDefaults(config.get().export, filterDirectories, scratch),
       });
     }
     case "command":
@@ -269,11 +276,10 @@ async function runExport(
  */
 export async function resolveExportItem(
   item: ExportItem,
-  assets: Pick<AssetsProvider, "getDefaultsFile">,
+  assets: Pick<AssetsProvider, "getDefaultsFile" | "filterDirectory" | "pathsOfFilters">,
   config: Pick<ConfigOptions, "export">,
   override: ExportOverride,
 ): Promise<ResolvedExport> {
-  const pandocDirectory = path.join(app.getPath("home"), ".pandoc");
   let declared: DeclaredDefaults | undefined;
   if (item.engine.kind === "pandoc") {
     const defaults = normalizePandocDefaults(
@@ -285,7 +291,34 @@ export async function resolveExportItem(
       template: typeof defaults.template === "string" ? defaults.template : undefined,
     };
   }
-  return resolveExport(item, declared, config.export, override, pandocDirectory);
+  return resolveExport(
+    item,
+    declared,
+    { ...config.export, filters: assets.pathsOfFilters(config.export.filters) },
+    override,
+    {
+      pandoc: path.join(app.getPath("home"), ".pandoc"),
+      application: assets.filterDirectory,
+    },
+  );
+}
+
+/**
+ * Writes what the settings add to the PDF recipe: a Pandoc defaults file with
+ * the filters of the application and their values. The recipe reads it before
+ * its own filters (`PANDOC_DEFAULTS`).
+ *
+ * @return  {Promise<string>}  The path of the file
+ */
+export async function writeSettingsDefaults(
+  settings: SyntaxSettings,
+  directories: Pick<FilterDirectories, "application">,
+  temporaryDirectory: string,
+): Promise<string> {
+  const file = path.join(temporaryDirectory, "recipe-defaults.yml");
+  const defaults = { filters: settingsFilters(directories), metadata: settingsMetadata(settings) };
+  await fs.writeFile(file, YAML.stringify(defaults), { encoding: "utf8" });
+  return file;
 }
 
 /**
@@ -329,7 +362,7 @@ export async function writeDefaults(
   const defaultsFile = path.join(temporaryDirectory, "defaults.yml");
   const defaults = normalizePandocDefaults(rawDefaults, "provided defaults");
 
-  const { cslStyle, stripTags, stripLinks, enforceMarkSupport } = config.export;
+  const { cslStyle, enforceMarkSupport } = config.export;
   const { linkFormat } = config.zkn;
 
   // First step: Reader treatment. Zettlr can modify the reader to align with
@@ -428,12 +461,11 @@ export async function writeDefaults(
     defaults.csl = style.value;
   }
 
-  // Now add metadata values for our GUI settings the user can choose. NOTE that
-  // users can also add these manually to their files if they prefer. This way
-  // any file's metadata will overwrite anything defined programmatically here
-  // in the defaults.
-  defaults.metadata.zettlr.strip_tags = stripTags;
-  defaults.metadata.zettlr.strip_links = stripLinks;
+  // The filters of the application read the settings for the internal links
+  // and the tags here. They run for a Markdown reader (`syntaxFiltersOf`).
+  if (readsMarkdown) {
+    Object.assign(defaults.metadata, settingsMetadata(config.export));
+  }
 
   // Potentially override allowed defaults properties
   if (defaultsOverride?.title !== undefined) {
@@ -488,7 +520,7 @@ export async function writeDefaults(
   // The declared, ordered filters of each export run before the filters of
   // the defaults file, so structural filters (e.g. amsthm-env conversion)
   // run before the citeproc of the defaults file.
-  defaults.filters = effectiveFilters(filters, defaults.filters, macroInput);
+  defaults.filters = effectiveFilters(filters, defaults.filters, macroInput, math.pandocDirectory);
 
   // After we have added our default keys, let the plugin add their keys, which
   // enables them to override certain keys if necessary.

@@ -172,7 +172,8 @@
   (`ExporterOutput.targetFile` is null).
 - **One place decides what an export runs, and a window shows it.**
   `exporter/resolve-export.ts` decides the effective filter chain (the
-  wikilink filter of ~/.pandoc, the filters of the settings, the filters of
+  filters of the application for the settings of links and tags, the syntax
+  filters of ~/.pandoc, the filters of the settings, the filters of
   the defaults file), the effective template (the Project, then the defaults
   file, then the setting for the family of the writer) and the effective
   citation style (the Project, then the setting). `writeDefaults` calls
@@ -188,6 +189,27 @@
   record of a window stays what runs. Proof: `test/export-resolved.spec.ts`,
   `test/export-filters.spec.ts`, `e2e/window-header.spec.ts`,
   `e2e/pdf-export.spec.ts`.
+- **The settings "Internal links" and "Remove tags" are two filters of the
+  application.** `links.lua` and `tags.lua` (`static/lua-filter`) run first in
+  each export of a Markdown document, before `wikilinks.lua` makes a link or a
+  text of each wikilink. A Pandoc export has them in its chain
+  (`settingsFilters`); the PDF recipe reads them from a defaults file that the
+  application writes (`writeSettingsDefaults`) and names in `PANDOC_DEFAULTS`.
+  The settings are the metadata `zettlr-strip-links` and `zettlr-strip-tags`.
+  A document sets `zettlr.strip_links` and `zettlr.strip_tags`, which go
+  before the settings: the two have different keys, because the metadata of a
+  defaults file replaces that of the document. A filter of the settings list
+  is given by its path (`pathsOfFilters`): Pandoc finds a bare name only in its
+  own data directory, so the name of a filter of the application stopped each
+  export. Before #356 no export applied either setting. So
+  `migrateInternalLinks` takes the old default, `stripLinks: full`, as the
+  value that keeps the links. Proof: `test/export-syntax-settings.spec.ts`.
+- **citeproc has a place in the filter chain.** `declaredFilters` makes an
+  entry of the filters from `citeproc: true` of a defaults file, which Pandoc
+  would run before each filter. `citation-labels.lua` of pandoc-config runs
+  immediately before it and again after it ([§12](citations.md)), so an export
+  that cites needs a checkout of pandoc-config that has this filter. Proof:
+  `test/export-resolved.spec.ts`, `test/citation-labels.spec.ts`.
 - **One numbering for each output.** TeX counts a PDF; HTML, Word and the
   others have no counter, and the editor shows numbers while an author writes.
   The rules are `numbering` of pandoc-config's `filters/authoring.json`, by the

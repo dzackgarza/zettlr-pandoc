@@ -80,6 +80,7 @@ type FoldersAndBooks = ConstructorParameters<typeof DocumentBibliographies>[3];
 const FOLDERS_ON_DISK: FoldersAndBooks = {
   getAnyDirectoryDescriptor: async (dirPath) => await parseDirectory(dirPath),
   quartoBibliographies: () => [],
+  onEvents: () => {},
 };
 
 /** The engine, not booted, and a client that is connected to it. */

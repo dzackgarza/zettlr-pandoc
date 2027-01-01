@@ -11,8 +11,9 @@
  *                  `compile-pandoc` just recipe (pandoc md->tex + latexmk -pdf,
  *                  with pandoc-config's own filters, flags and engine). The
  *                  app gives the recipe the inputs, the title, the template,
- *                  the wikilink resolutions and the bibliography of the
- *                  documents. It owns none of the pandoc/LaTeX pipeline:
+ *                  the wikilink resolutions, the bibliography of the
+ *                  documents and the filters of the settings for internal
+ *                  links and tags. It owns none of the pandoc/LaTeX pipeline:
  *                  ~/.pandoc/justfile is the single source of truth, so exports
  *                  match what `just pandoc::compile-pandoc` produces on the CLI.
  *
@@ -66,6 +67,11 @@ export interface RecipeContext {
   resolveWikilinks: ResolveWikilinks;
   /** The files that the documents cite from (`exportBibliography`). */
   bibliography: string[];
+  /**
+   * A Pandoc defaults file with what the settings add: the recipe reads it
+   * before its own filters.
+   */
+  defaultsFile: string;
 }
 
 /**
@@ -88,7 +94,8 @@ export function bibliographyVariable(files: string[]): string {
  * `compile-pandoc-project` recipe (ordered Project inputs, issue #1 Phase 7).
  *
  * @param   options  The exporter options (source files, target dir).
- * @param   context  The template, the wikilinks and the bibliography.
+ * @param   context  The template, the wikilinks, the bibliography and the
+ *                   defaults of the settings.
  */
 export async function runRecipeExport(
   options: ExporterOptions,
@@ -159,6 +166,7 @@ export async function runRecipeExport(
         env: {
           ...process.env,
           PANDOC_WIKILINKS: mapFile,
+          PANDOC_DEFAULTS: context.defaultsFile,
           PANDOC_BIB_SOURCE: bibliographyVariable(context.bibliography),
           // The author reads the PDF and the list of what it lacks; the
           // default of the recipe keeps such a PDF in its build directory.

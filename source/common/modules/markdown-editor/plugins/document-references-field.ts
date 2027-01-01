@@ -28,11 +28,12 @@ import type { EditorDocument } from "./editor-document";
 
 const documentReferencesUpdate = StateEffect.define<EditorReferences>();
 
-const NO_REFERENCES: EditorReferences = {
+export const NO_REFERENCES: EditorReferences = {
   definitions: [],
   numbers: new Map(),
   terms: new Map(),
   misnamed: new Map(),
+  labelSuffixes: new Map(),
 };
 
 const sameText = (a: string, b: string): boolean => a === b;
@@ -79,6 +80,7 @@ function withAnswer(shown: EditorReferences, answer: EditorReferences): EditorRe
     numbers: kept(shown.numbers, answer.numbers, samePrinted),
     terms: kept(shown.terms, answer.terms, sameText),
     misnamed: kept(shown.misnamed, answer.misnamed, sameText),
+    labelSuffixes: kept(shown.labelSuffixes, answer.labelSuffixes, sameText),
     // An answer has no citations while Pandoc reads one of them. The last
     // readings stay: the text of a citation decides its reading.
     citations: shown.citations,
@@ -95,6 +97,7 @@ function withAnswer(shown: EditorReferences, answer: EditorReferences): EditorRe
     next.numbers === shown.numbers &&
     next.terms === shown.terms &&
     next.misnamed === shown.misnamed &&
+    next.labelSuffixes === shown.labelSuffixes &&
     next.citations === shown.citations &&
     next.citationError === shown.citationError
     ? shown

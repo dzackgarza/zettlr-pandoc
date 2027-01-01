@@ -25,6 +25,7 @@ import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 import { jumpTo } from "../plugins/jump";
+import { citationSourceOf } from "../util/citation-source";
 import { configField } from "../util/configuration";
 import { showPreviewHtml } from "../util/image-files";
 import { footnoteBody } from "../util/reference-navigation";
@@ -48,7 +49,7 @@ function footnotesTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip 
   const body = footnoteBody(view.state, nodeAt);
   const { zknLinkFormat } = view.state.field(configField);
 
-  const { library, path } = view.state.field(configField).metadata;
+  const { path } = view.state.field(configField).metadata;
   // An image of the footnote has a path relative to the folder of the document.
   const basePath = pathDirname(path);
 
@@ -65,7 +66,7 @@ function footnotesTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip 
       const source =
         body === null ? trans("No footnote text found.") : view.state.sliceDoc(body.from, body.to);
       md2html(source, {
-        onCitation: citationsOf(library),
+        onCitation: citationsOf(citationSourceOf(view.state)),
         mathToHTML: mathJaxToHTML,
         texCommands: texCommandsAt(view.state, nodeAt.from),
         zknLinkFormat,

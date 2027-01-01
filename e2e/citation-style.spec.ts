@@ -29,7 +29,14 @@ const LIBRARY = `@article{Nik80,
   journaltitle = {Mathematics of the USSR-Izvestiya},
 }
 
-@article{DM20,
+@article{Nik80b,
+  author = {Nikulin, V. V.},
+  title = {Quotient groups of groups of automorphisms of hyperbolic forms},
+  year = {1980},
+  journaltitle = {Journal of Soviet Mathematics},
+}
+
+@article{tens-of-planes,
   author = {Dolgachev, Igor and Markushevich, Dimitri},
   title = {Lagrangian tens of planes},
   year = {2020},
@@ -38,7 +45,8 @@ const LIBRARY = `@article{Nik80,
 `;
 
 const DOCUMENT =
-  "# Lattices\n\nThe classification is due to [@Nik80] and [@DM20], jointly [@Nik80; @DM20].\n";
+  "# Lattices\n\nThe classification is due to [@Nik80] and [@tens-of-planes], " +
+  "jointly [@Nik80; @tens-of-planes].\n\nThe end.\n";
 
 /**
  * A label style, written into the fixture so the run owns it. It keeps the
@@ -111,14 +119,28 @@ describe("citation style in the editor", function () {
     assertCleanExit(getOutput());
   });
 
-  it("labels citations with their citekeys under a label style", async function () {
+  it("gives citations the labels of the PDF under a label style (#357)", async function () {
     assert.ok(browser, "The application must be running");
     const page = await findEditorPage(browser, this.timeout());
     const citations = page.locator(".citeproc-citation");
     await citations.first().waitFor({ timeout: this.timeout() });
     screenshots.set("citation-style.png", await page.screenshot());
-    // The citekeys are the labels the author writes and reads, so a label
-    // style must print them, not a label citeproc invents from the names.
+    // The labels are those of biblatex, which the PDF prints: neither the cite
+    // keys nor a label that citeproc makes from the names.
     assert.deepEqual(await citations.allTextContents(), ["[Nik80]", "[DM20]", "[Nik80, DM20]"]);
+
+    // A second work with the same label gives both of them a letter.
+    await page.locator(".cm-content .cm-line", { hasText: "The end." }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" See [@Nik80b] for groups.", { delay: 20 });
+    await page.waitForFunction(
+      (expected) =>
+        JSON.stringify(
+          [...document.querySelectorAll(".citeproc-citation")].map((node) => node.textContent),
+        ) === expected,
+      JSON.stringify(["[Nik80a]", "[DM20]", "[Nik80a, DM20]", "[Nik80b]"]),
+      { timeout: 30_000 },
+    );
+    screenshots.set("citation-label-suffixes.png", await page.screenshot());
   });
 });

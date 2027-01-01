@@ -24,7 +24,7 @@ const config = {
   export: {
     cslStyle: "",
     stripTags: false,
-    stripLinks: "no" as const,
+    internalLinks: "no" as const,
     enforceMarkSupport: false,
     htmlTemplate: "",
     latexTemplate: "",

@@ -84,14 +84,20 @@ describe("The numbers of an export", function () {
         export: {
           cslStyle: "",
           stripTags: false,
-          stripLinks: "no",
+          internalLinks: "no",
           enforceMarkSupport: true,
           htmlTemplate: "",
           latexTemplate: "",
         },
         zkn: { linkFormat: "link|title" },
       },
-      leadingFilters(syntaxFiltersOf("markdown", PANDOC_DIRECTORY), []),
+      leadingFilters(
+        syntaxFiltersOf("markdown", {
+          pandoc: PANDOC_DIRECTORY,
+          application: path.resolve("static/lua-filter"),
+        }),
+        [],
+      ),
       [],
       directory,
       { mathJaxDirectory: directory, pandocDirectory: PANDOC_DIRECTORY },

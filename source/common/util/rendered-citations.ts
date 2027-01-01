@@ -2,7 +2,8 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        requestRenderedCitation, citationsOf
+ * Contains:        requestRenderedCitation, citationsOf,
+ *                  withLabelSuffixes
  * CVM-Role:        Utility Function
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
@@ -110,13 +111,34 @@ export function __resetCitationRenderMemoForTests(): void {
   stopCitationCacheListener = undefined;
 }
 
-/**
- * The renderer of the citations of a document for `md2html`: `library` is the
- * bibliography setting of the document, and "" names the main database.
- */
-export function citationsOf(
-  library: CitationDatabase,
-): (items: CiteItem[], composite: boolean) => Promise<string | undefined> {
+/** What renders a citation as its document has it. */
+export interface CitationSource {
+  /** The bibliography setting of the document; "" names the main database. */
+  library: CitationDatabase;
+  /** The letters after the alphabetic labels of the works that it cites, by the cited key. */
+  labelSuffixes: ReadonlyMap<string, string>;
+}
+
+/** The items, each with the label suffix that its document gives the work. */
+export function withLabelSuffixes<Item extends Pick<CiteItem, "id">>(
+  items: readonly Item[],
+  labelSuffixes: ReadonlyMap<string, string>,
+): Array<Item & Pick<CiteItem, "labelSuffix">> {
+  return items.map((item) => {
+    const labelSuffix = labelSuffixes.get(item.id);
+    return labelSuffix === undefined ? item : { ...item, labelSuffix };
+  });
+}
+
+/** The renderer of the citations of a document for `md2html`. */
+export function citationsOf({
+  library,
+  labelSuffixes,
+}: CitationSource): (items: CiteItem[], composite: boolean) => Promise<string | undefined> {
   const database = library === "" ? CITEPROC_MAIN_DB : library;
-  return async (items, composite) => await requestRenderedCitation(database, { items, composite });
+  return async (items, composite) =>
+    await requestRenderedCitation(database, {
+      items: withLabelSuffixes(items, labelSuffixes),
+      composite,
+    });
 }

@@ -27,7 +27,7 @@
 import { trans } from "@common/i18n-renderer";
 import { workspaceService } from "@common/modules/workspace-service";
 import { citationProblemMessage, followCitationProblems } from "@common/util/citation-problems";
-import { documentCitationDatabase } from "@common/util/document-citation-database";
+import { documentCitations } from "@common/util/document-citations";
 import { reportError } from "@common/util/error-reporting";
 import { uncitedItems } from "@common/util/nocite";
 import { onCitationDataChange } from "@common/util/rendered-citations";
@@ -167,7 +167,7 @@ async function bibliographyOf(filePath: string | undefined): Promise<Bibliograph
     return undefined;
   }
 
-  const database = await documentCitationDatabase(descriptor.path);
+  const { library: database } = await documentCitations(descriptor.path);
   const uncited = uncitedItems(descriptor.frontmatter?.nocite);
   const keys = [...descriptor.citekeys, ...uncited.keys];
   if (uncited.all) {

@@ -127,7 +127,7 @@ export interface LanguageServerSources {
   >;
   rename: Pick<ReferenceRename, "preview">;
   citations: Pick<CitationReadings, "known" | "read">;
-  bibliographies: Pick<DocumentBibliographies, "worksOf">;
+  bibliographies: Pick<DocumentBibliographies, "worksOf" | "labelSuffixesOf" | "onLabelsChanged">;
   dictionaries: Pick<Dictionaries, "check" | "onChanged">;
   languageTool: Pick<LanguageTool, "check">;
   flowmark: Pick<FlowmarkServer, "format">;
@@ -168,11 +168,13 @@ export class LanguageServer {
         links.refresh();
       }
     });
-    sources.references.onChanged(() => {
+    const refreshReferences = (): void => {
       for (const client of this.clients) {
         client.references.refresh();
       }
-    });
+    };
+    sources.references.onChanged(refreshReferences);
+    sources.bibliographies.onLabelsChanged(refreshReferences);
     sources.config.on("update", (option) => {
       if (option === "zkn.linkFormat") {
         for (const client of this.clients) {
@@ -224,6 +226,7 @@ export class LanguageServer {
       documents,
       references,
       citations,
+      bibliographies,
       config,
       main,
     );
@@ -319,7 +322,14 @@ export class LanguageServer {
       const filePath = pathOfFileUri(textDocument.uri);
       return hasMarkdownExt(filePath)
         ? await documentReferences.of(filePath)
-        : { definitions: [], numbers: [], terms: [], misnamed: [], citations: [] };
+        : {
+            definitions: [],
+            numbers: [],
+            terms: [],
+            misnamed: [],
+            labelSuffixes: [],
+            citations: [],
+          };
     });
     connection.onRequest(DocumentExcerptRequest, async ({ textDocument, ranges }) => {
       const document = await documents.get(pathOfFileUri(textDocument.uri));

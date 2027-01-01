@@ -54,6 +54,7 @@ import {
   type TextStatistics,
   TextStatisticsRequest,
 } from "@common/language-server/text-statistics";
+import { withLabelSuffixes } from "@common/util/rendered-citations";
 import { boundedChangesBetween } from "@common/util/text-changes";
 import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import type { DocumentHeading } from "@dzack/pandoc-editor/util/document-headings";
@@ -182,7 +183,12 @@ const SEVERITIES: Record<DiagnosticSeverity, ExternalDiagnostic["severity"]> = {
 };
 /** What an editor shows of the references and the citations of its text. */
 export interface EditorReferences extends ShownReferences {
-  /** The citations by their text. Absent while Pandoc reads one of them. */
+  /** The letters after the alphabetic labels of the cited works, by the cited key. */
+  labelSuffixes: ReadonlyMap<string, string>;
+  /**
+   * The citations by their text, each item with its label suffix. Absent while
+   * Pandoc reads one of them.
+   */
   citations?: ReadonlyMap<string, CitationReading>;
   citationError?: string;
 }
@@ -468,6 +474,7 @@ export class LanguageDocument {
     }
     const { text } = this;
     const { definitions, numbers, terms, misnamed, citations, citationError } = answer;
+    const labelSuffixes = new Map(answer.labelSuffixes);
     return {
       definitions: definitions.map(({ range, ...definition }) => ({
         ...definition,
@@ -476,7 +483,15 @@ export class LanguageDocument {
       numbers: new Map(numbers),
       terms: new Map(terms),
       misnamed: new Map(misnamed),
-      citations: citations && new Map(citations.map((reading) => [reading.source, reading])),
+      labelSuffixes,
+      citations:
+        citations &&
+        new Map(
+          citations.map((reading) => [
+            reading.source,
+            { ...reading, items: withLabelSuffixes(reading.items, labelSuffixes) },
+          ]),
+        ),
       citationError,
     };
   }

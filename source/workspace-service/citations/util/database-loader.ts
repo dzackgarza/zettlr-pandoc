@@ -21,6 +21,7 @@ import path from "path";
 import writeFileAtomic from "write-file-atomic";
 import YAML from "yaml";
 import type { DatabaseRecord } from "..";
+import { workLabels } from "./alphabetic-labels";
 import extractBibTexAttachments from "./extract-bibtex-attachments";
 
 /**
@@ -37,7 +38,7 @@ export interface LoaderLog {
  * Bump when the cached record's shape or the parser producing it changes:
  * a version mismatch is a cache miss, never an error.
  */
-const BIB_CACHE_VERSION = 2;
+const BIB_CACHE_VERSION = 3;
 
 /** What a .bib parse costs is what this file exists to avoid re-paying. */
 interface BibCacheFile {
@@ -46,6 +47,7 @@ interface BibCacheFile {
   type: DatabaseRecord["type"];
   cslData: DatabaseRecord["cslData"];
   bibtexAttachments: DatabaseRecord["bibtexAttachments"];
+  labels: DatabaseRecord["labels"];
 }
 
 /** One cache file per database, keyed by the canonical database path. */
@@ -84,7 +86,8 @@ async function readBibCache(
     !("sourceSha256" in parsed) ||
     !("type" in parsed) ||
     !("cslData" in parsed) ||
-    !("bibtexAttachments" in parsed)
+    !("bibtexAttachments" in parsed) ||
+    !("labels" in parsed)
   ) {
     logger?.warning(`[Citeproc] Ignoring malformed parse cache for ${databasePath}; re-parsing.`);
     return undefined;
@@ -101,6 +104,7 @@ async function readBibCache(
     type: cache.type,
     cslData: cache.cslData,
     bibtexAttachments: cache.bibtexAttachments,
+    labels: cache.labels,
   };
 }
 
@@ -118,6 +122,7 @@ async function writeBibCache(
     type: record.type,
     cslData: record.cslData,
     bibtexAttachments: record.bibtexAttachments,
+    labels: record.labels,
   };
   try {
     await fs.mkdir(cacheDir, { recursive: true });
@@ -203,6 +208,7 @@ async function loadJSON(databasePath: string, logger?: LoaderLog): Promise<Datab
     type: "csl",
     cslData: {},
     bibtexAttachments: {},
+    labels: {},
   };
 
   const data = await fs.readFile(databasePath, "utf8");
@@ -248,6 +254,8 @@ async function loadJSON(databasePath: string, logger?: LoaderLog): Promise<Datab
     record.cslData[item.id] = item as CSLItem;
   }
 
+  record.labels = workLabels(record.cslData);
+
   logger?.info(`CSL JSON database loaded, ${Object.keys(record.cslData).length} items.`);
 
   return record;
@@ -266,6 +274,7 @@ async function loadYAML(databasePath: string, logger?: LoaderLog): Promise<Datab
     type: "csl",
     cslData: {},
     bibtexAttachments: {},
+    labels: {},
   };
 
   // First read in the database file
@@ -286,6 +295,8 @@ async function loadYAML(databasePath: string, logger?: LoaderLog): Promise<Datab
     }
     record.cslData[item.id] = item as CSLItem;
   }
+
+  record.labels = workLabels(record.cslData);
 
   logger?.info(`CSL JSON database loaded, ${Object.keys(record.cslData).length} items.`);
 
@@ -309,6 +320,7 @@ async function loadBibTeX(
     type: "bibtex",
     cslData: {},
     bibtexAttachments: {},
+    labels: {},
   };
 
   for (const item of parseBibTex(data)) {
@@ -317,6 +329,7 @@ async function loadBibTeX(
 
   // If we're here, we had a BibTex library --> extract the attachments
   record.bibtexAttachments = extractBibTexAttachments(data, path.dirname(databasePath), logger);
+  record.labels = workLabels(record.cslData, data);
 
   logger?.info(
     `BibTeX database loaded, ${Object.keys(record.cslData).length} items; ${Object.values(record.bibtexAttachments).filter((files) => files !== false).length} entries with attachments.`,
@@ -342,6 +355,7 @@ async function loadBibLaTeX(
     type: "biblatex",
     cslData: {},
     bibtexAttachments: {},
+    labels: {},
   };
 
   const parser = new BibLatexParser(data, { processUnexpected: true, processUnknown: true });
@@ -362,6 +376,7 @@ async function loadBibLaTeX(
   // its escapes, and keys an entry by its position. The attachments come from
   // the source text, by citation key.
   record.bibtexAttachments = extractBibTexAttachments(data, path.dirname(databasePath), logger);
+  record.labels = workLabels(record.cslData, data);
 
   logger?.info(`BibLaTeX database loaded, ${Object.keys(record.cslData).length} items.`);
 

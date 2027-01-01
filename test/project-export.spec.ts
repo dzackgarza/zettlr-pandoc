@@ -35,6 +35,7 @@ import ConfigProvider from "source/app/service-providers/config";
 import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
 import { createLintHome, openLintService, removeLintHome } from "./document-lint-service";
+import { copyFilters } from "./export-item-fixtures";
 import { type BootedWorkspace, bootFilteredFsal, bootFsal } from "./fsal-seam";
 import { home, notifications, userData } from "./headless-electron-harness.cjs";
 import {
@@ -234,6 +235,7 @@ describe("Project export", function () {
     // The export profiles of the author.
     const defaults = path.join(userData, "defaults");
     await mkdir(defaults, { recursive: true });
+    await copyFilters(userData);
     await copyFile(
       path.resolve("static", "defaults", "LaTeX.yaml"),
       path.join(defaults, "LaTeX.yaml"),

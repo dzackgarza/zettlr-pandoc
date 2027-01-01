@@ -342,7 +342,11 @@ export class LanguageService {
       references: this.references,
       rename: new ReferenceRename(indexed, this.texts, this.references, config, registry),
       citations: new CitationReadings(new ProcessQueue()),
-      bibliographies: { worksOf: async () => works },
+      bibliographies: {
+        worksOf: async () => works,
+        labelSuffixesOf: async () => new Map(),
+        onLabelsChanged: () => {},
+      },
       dictionaries: this.dictionaries,
       languageTool: this.languageTool,
       lint: { ...NO_LINT, texCommandVocabulary: texVocabulary },

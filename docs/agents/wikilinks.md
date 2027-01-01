@@ -77,9 +77,10 @@
   raw target, the input and heading it resolves to. `PANDOC_WIKILINKS` names
   that file. The PDF recipe runs `filters/wikilinks.lua` of pandoc-config
   itself; a Pandoc profile (`makeExport`: LaTeX, Word, HTML, a script) runs
-  `~/.pandoc/filters/wikilinks.lua` before each other filter. The filter
+  `~/.pandoc/filters/wikilinks.lua` before each other filter of ~/.pandoc. The filter
   turns each resolved link into a link to that heading and any other link into
-  its label; it resolves nothing itself. A link to a document outside the
+  its label; it resolves nothing itself. The setting "Internal links" acts
+  before it, in `links.lua` of the application ([§3](export.md)). A link to a document outside the
   export is its label. The map waits for the index of the workspace only if a
   target can name an input (`namesAnInput`): another document could have the
   same name. An export or a copy during the first reading of large folders

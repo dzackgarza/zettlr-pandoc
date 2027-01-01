@@ -36,6 +36,7 @@ import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
 import { copyExportMathJax } from "../scripts/export-mathjax.js";
 import { bootDocumentManager } from "./documents-provider-seam";
+import { copyFilters } from "./export-item-fixtures";
 import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 import { home, userData } from "./headless-electron-harness.cjs";
 import { type ShownError, shownErrors } from "./shown-errors";
@@ -218,6 +219,7 @@ describe("Bibliography of an export", function () {
     for (const format of FORMATS) {
       await cp(path.resolve("static", "defaults", format), path.join(defaults, format));
     }
+    await copyFilters(userData);
     await writeFile(
       path.join(defaults, "With other.yaml"),
       (await readFile(path.join(defaults, "Plain Text.yaml"), "utf8")).replace(

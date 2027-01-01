@@ -1,5 +1,5 @@
 import { trans } from "@common/i18n-renderer";
-import { documentCitationDatabase } from "@common/util/document-citation-database";
+import { documentCitations } from "@common/util/document-citations";
 import { reportError } from "@common/util/error-reporting";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { citationsOf } from "@common/util/rendered-citations";
@@ -18,10 +18,10 @@ async function renderAnnotationMarkdown({
   text,
   documentPath,
 }: AnnotationMarkdown): Promise<string> {
-  const library = await documentCitationDatabase(documentPath);
+  const citations = await documentCitations(documentPath);
   return await md2html(text, {
     zknLinkFormat: "link|title",
-    onCitation: citationsOf(library),
+    onCitation: citationsOf(citations),
     mathToHTML: mathJaxToHTML,
   });
 }

@@ -162,12 +162,13 @@ import {
   editTikzInVisualEditor,
 } from "@common/modules/markdown-editor/tikz-edit-client";
 import { tikzFigures } from "@common/modules/markdown-editor/tikz-render-client";
+import { citationSourceOf } from "@common/modules/markdown-editor/util/citation-source";
 import { type EditorWindowConfiguration } from "@common/modules/markdown-editor/util/configuration";
 import { documentAuthorityIPCAPI } from "@common/modules/markdown-editor/util/ipc-api";
 import { saveBuffer } from "@common/modules/markdown-editor/util/save-buffer";
 import { workspaceService } from "@common/modules/workspace-service";
 import { changeDocuments } from "@common/util/change-documents";
-import { documentCitationDatabase } from "@common/util/document-citation-database";
+import { documentCitations } from "@common/util/document-citations";
 import { reportError } from "@common/util/error-reporting";
 import { isTextFile } from "@common/util/file-extention-checks";
 import { showKeptDocuments } from "@common/util/kept-documents";
@@ -417,6 +418,7 @@ function publishActiveEditorState(document: PaneDocument): void {
   }
   windowStateStore.activeDocumentInfo = document.editor.documentInfo;
   windowStateStore.tableOfContents = document.editor.tableOfContents;
+  windowStateStore.citationSource = citationSourceOf(document.editor.state);
   updateActiveTikzSource(document);
 }
 
@@ -523,8 +525,8 @@ const stopCiteprocUpdates = onCitationDataChange(() => {
   }
   const { id } = document.descriptor;
 
-  documentCitationDatabase(document.path)
-    .then((library) => {
+  documentCitations(document.path)
+    .then(({ library }) => {
       document.editor.setMetadata({ path: document.path, id, library });
       document.editor.syncCitationData();
     })
@@ -1137,6 +1139,12 @@ function listenToEditor(document: PaneDocument): void {
     }
   });
 
+  editor.on("citation-source", () => {
+    if (ownsWindowActiveState(document)) {
+      windowStateStore.citationSource = citationSourceOf(editor.state);
+    }
+  });
+
   editor.on("active-tikz", () => {
     updateActiveTikzSource(document);
   });
@@ -1311,12 +1319,12 @@ async function updateDescriptor(document: PaneDocument): Promise<void> {
   }
   document.descriptor = descriptor;
 
-  const library = descriptor.type === "file" ? await documentCitationDatabase(path) : undefined;
+  const citations = descriptor.type === "file" ? await documentCitations(path) : undefined;
   // Provide the editor instance with updated metadata
   editor.setMetadata({
     path,
     id: descriptor.type === "file" ? descriptor.id : "",
-    library: library ?? CITEPROC_MAIN_DB,
+    library: citations?.library ?? CITEPROC_MAIN_DB,
   });
 }
 

@@ -28,7 +28,7 @@ import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-prev
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import type { FindFileAndReturnMetadataResult } from "source/app/service-providers/commands/file-find-and-return-meta-data";
 import type { ForceOpenAPI } from "source/app/service-providers/commands/force-open";
-import { documentCitationDatabase } from "source/common/util/document-citation-database";
+import { documentCitations } from "source/common/util/document-citations";
 import { imageSourceUri } from "source/common/util/image-source-uri";
 import { modKeyLabel } from "../plugins/link-modifier";
 import { configField } from "../util/configuration";
@@ -131,12 +131,12 @@ function getPreviewElement(
 
   // Start the MD->HTML conversion with the bibliography of the linked
   // document ...
-  documentCitationDatabase(metadata.filePath)
+  documentCitations(metadata.filePath)
     .then(
-      async (library) =>
+      async (citations) =>
         await md2html(metadata.previewMarkdown, {
           zknLinkFormat,
-          onCitation: citationsOf(library),
+          onCitation: citationsOf(citations),
           mathToHTML: mathJaxToHTML,
           onImageSrc(src) {
             return imageSourceUri(src, basePath);

@@ -20,6 +20,7 @@ import type { DocumentReferences } from "@common/language-server/document-refere
 import { rangeAt } from "@common/language-server/positions";
 import { DocumentReferencesRefresh } from "@common/language-server/refresh";
 import type { Connection } from "vscode-languageserver";
+import type { DocumentBibliographies } from "../citations/document-bibliographies";
 import type { MainProcess } from "../main-process";
 import type { WorkspaceReferences } from "../references";
 import type { CitationReadings } from "../references/pandoc-citations";
@@ -45,19 +46,21 @@ export class DocumentReferencesAnswers {
     private readonly documents: ClientDocuments,
     private readonly references: Pick<WorkspaceReferences, "shownBy" | "headingNumbers">,
     private readonly citations: Pick<CitationReadings, "known" | "read">,
+    private readonly bibliographies: Pick<DocumentBibliographies, "labelSuffixesOf">,
     private readonly config: Pick<ServiceConfig, "get">,
     private readonly main: Pick<MainProcess, "error">,
   ) {}
 
   async of(filePath: string): Promise<DocumentReferences> {
     const document = await this.documents.get(filePath);
+    const labelSuffixes = await this.bibliographies.labelSuffixesOf(document);
     this.readCitations(filePath, document);
-    const answer = this.read(document);
+    const answer = this.read(document, labelSuffixes);
     this.answers.set(filePath, { document, json: this.shown(filePath, answer) });
     return answer;
   }
 
-  /** The references of the workspace or the reading of a link changed. */
+  /** The references of the workspace, the reading of a link or the library changed. */
   refresh(): void {
     for (const filePath of this.answers.keys()) {
       this.refreshOne(filePath);
@@ -65,11 +68,24 @@ export class DocumentReferencesAnswers {
   }
 
   private refreshOne(filePath: string): void {
+    this.sendIfChanged(filePath).catch((error: Error) => {
+      this.main.error(`Could not read the references of ${filePath} again`, error);
+    });
+  }
+
+  private async sendIfChanged(filePath: string): Promise<void> {
     const answer = this.answers.get(filePath);
     // The client asks again by itself after a change of the text.
     if (answer === undefined || this.documents.texts.get(filePath)?.document !== answer.document) {
       this.answers.delete(filePath);
-    } else if (answer.json !== this.shown(filePath, this.read(answer.document))) {
+      return;
+    }
+    const labelSuffixes = await this.bibliographies.labelSuffixesOf(answer.document);
+    // The client can have asked again meanwhile.
+    if (
+      this.answers.get(filePath) === answer &&
+      answer.json !== this.shown(filePath, this.read(answer.document, labelSuffixes))
+    ) {
       this.answers.delete(filePath);
       void this.connection.sendNotification(DocumentReferencesRefresh, {
         uri: answer.document.uri,
@@ -82,7 +98,10 @@ export class DocumentReferencesAnswers {
     return JSON.stringify([answer, this.references.headingNumbers(filePath)]);
   }
 
-  private read(document: TextDocument): DocumentReferences {
+  private read(
+    document: TextDocument,
+    labelSuffixes: ReadonlyMap<string, string>,
+  ): DocumentReferences {
     const linkFormat = this.config.get("zkn.linkFormat");
     const { definitions, numbers, terms, misnamed } = this.references.shownBy(
       document.references(linkFormat),
@@ -97,6 +116,7 @@ export class DocumentReferencesAnswers {
       numbers: [...numbers],
       terms: [...terms],
       misnamed: [...misnamed],
+      labelSuffixes: [...labelSuffixes],
       ...(unread.length === 0 ? { citations } : { citationError: this.failures.get(document) }),
     };
   }

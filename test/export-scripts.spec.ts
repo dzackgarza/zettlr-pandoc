@@ -17,8 +17,6 @@ import { exportItem } from "./export-item-fixtures";
 
 const execFileAsync = promisify(execFile);
 
-// The ~/.pandoc directory of the export: its macro tree.
-const MACRO_TREE = path.resolve("test", "fixtures", "pandoc-macros");
 let macros: Record<string, MathJaxMacro>;
 before(async function () {
   macros = await loadMathJaxMacros("test/fixtures/mathjax-macros.json");
@@ -28,7 +26,7 @@ const config = {
   export: {
     cslStyle: "",
     stripTags: false,
-    stripLinks: "no" as const,
+    internalLinks: "no" as const,
     enforceMarkSupport: false,
     htmlTemplate: "",
     latexTemplate: "",
@@ -67,7 +65,7 @@ describe("Pipeline-integrated export scripts", function () {
           directory,
           {
             mathJaxDirectory: path.join(directory, "unused-mathjax"),
-            pandocDirectory: MACRO_TREE,
+            pandocDirectory: path.join(os.homedir(), ".pandoc"),
           },
           path.join(directory, "unused-revealjs"),
         );

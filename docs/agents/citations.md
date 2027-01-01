@@ -50,14 +50,42 @@
   without either bibliography uses the main library. See
   `test/quarto-project-adapter.spec.ts`.
 
-  A window asks the command `get-document-bibliography` through
-  `documentCitationDatabase` (`common/util/document-citation-database.ts`);
+  A window asks the command `get-document-citations` through
+  `documentCitations` (`common/util/document-citations.ts`);
   the command waits until the libraries are loaded. The editor, the print
   window, the outline, the hover previews, the Annotations view, the
   References view, the attachment command, the lint, and every export ([§3](export.md)) use it. A new view that renders citations of a
   document asks it; it does not read the front matter or the Project
   itself (#198). Proof: `test/document-bibliographies.spec.ts`,
   `e2e/document-bibliography.spec.ts`, `test/export-bibliography.spec.ts`.
+- **A label style prints the labels of the PDF.** The PDF takes the
+  alphabetic labels of biblatex (`[BBS13a]`), and citeproc makes another
+  label of its own from the same work. A work that has a `citation-label` keeps
+  it in citeproc, so the rule of biblatex and biber gives it one in both
+  places where a work comes to citeproc (#357):
+  - In the app, the parse of a library makes the label of each work
+    (`citations/util/alphabetic-labels.ts`). It reads the text of the `.bib`
+    file, because a CSL item has no `shorthand`, `label` or `shortauthor`. The
+    parse cache keeps the labels; a change of the rule moves its version.
+  - In an export, `filters/citation-labels.lua` of pandoc-config runs
+    immediately before and after citeproc ([§3](export.md)).
+
+  Both are compared with one table of labels that biber gave
+  (`test/fixtures/citation-labels.json`, the same file as in
+  pandoc-config): `test/citation-labels.spec.ts` and
+  pandoc-config's `tests/test-compile-html.sh`.
+- **A label can have a letter that only the document knows.** Works with equal
+  labels get a, b, … among the works that one document cites. So a citation is
+  rendered from a `CitationSource` (`common/util/rendered-citations.ts`): the
+  library and the letters by key (`labelSuffixes`). `DocumentBibliographies`
+  finds them, and only for a style that prints labels (`printsLabels`). The
+  editor gets them with the answer of the language server about the references
+  of the document (`DocumentReferences.labelSuffixes`), so no citation waits
+  for a request of its own; the server sends the answer again when a library,
+  the style or the cited keys change it. Code with an editor state takes
+  `citationSourceOf(state)`; the outline takes the `citationSource` of the
+  window state; each other view asks `documentCitations(path)`. A new view that
+  renders a citation takes the whole source, not the library alone.
 - **Locales.** `Citations` reads its CSL locales from the one directory
   that its owner gives: `BUNDLED_LOCALE_DIRECTORY` in the app, `static/csl-locales`
   in a spec. The working directory decides nothing. The `en-US` locale is

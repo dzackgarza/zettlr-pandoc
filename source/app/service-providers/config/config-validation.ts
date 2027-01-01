@@ -40,7 +40,7 @@ const RULES = {
   "fileManager.filters.include": "optional|array",
   "export.dir": "required|string|in:temp,cwd,ask",
   "export.stripTags": "required|boolean",
-  "export.stripLinks": "required|string|in:full,unlink,no",
+  "export.internalLinks": "required|string|in:full,unlink,no",
   "export.items": "optional|array",
   "zkn.idRE": "required|string",
   "zkn.idGen": "required|string|min:2",

@@ -22,6 +22,7 @@ import { nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { SyntaxNode } from "@lezer/common";
 import { trans } from "source/common/i18n-renderer";
 import { documentReferencesField } from "../plugins/document-references-field";
+import { citationSourceOf } from "../util/citation-source";
 import { citedKeys } from "../util/cited-labels";
 import { configField } from "../util/configuration";
 import { keepNode } from "../util/kept-selection";
@@ -44,7 +45,7 @@ export function citationMenu(
 ): void {
   const { state } = view;
   const { from, to } = citationNode;
-  const { library, path: filePath } = state.field(configField).metadata;
+  const { path: filePath } = state.field(configField).metadata;
   const source = state.sliceDoc(from, to);
   const cited = [...new Map(citedKeys(state, citationNode).map((key) => [key.key, key])).values()];
 
@@ -75,7 +76,7 @@ export function citationMenu(
   }
 
   const citation = nodeToCiteItem(citationNode.node, source, from);
-  const render = citationsOf(library);
+  const render = citationsOf(citationSourceOf(view.state));
   Promise.all([
     render(citation.items, citation.composite),
     ...cited.map(async ({ key, family }) =>

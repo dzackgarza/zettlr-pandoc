@@ -20,7 +20,6 @@ import {
   type WorkspaceEditProposal,
   type WorkspaceEditStepOutcome,
 } from "@dts/common/workspace-edit";
-import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import type { CrossReferenceSystem } from "@dzack/pandoc-editor/references/types";
 import type { TikzEditOutcome } from "@dzack/pandoc-editor/tikz/types";
 import ProviderContract, { type IPCMessage } from "@providers/provider-contract";
@@ -33,6 +32,7 @@ import { discoverJustfileCommands } from "source/app/util/justfile-commands";
 import { justRecipeCommand, launchKitty } from "source/app/util/kitty-launch";
 import { LinkUpdates } from "source/app/util/link-update";
 import { openPath, revealPath } from "source/app/util/open-path";
+import type { DocumentCitations } from "source/workspace-service/citations/document-bibliographies-ipc-contract";
 import type { LanguageToolIgnoredRuleEntry } from "../config/get-config-template";
 import type { RecentFiles } from "../recent-docs";
 import AddLanguageToolIgnoreRule from "./add-language-tool-ignore-rule";
@@ -205,9 +205,10 @@ export type ApplicationIPCContract = {
     };
     response: HtmlFragment;
   };
-  "get-document-bibliography": {
+  /** What renders the citations of the document at the path. */
+  "get-document-citations": {
     request: { payload: string };
-    response: CitationDatabase;
+    response: DocumentCitations;
   };
   "get-cross-reference-system": {
     request: { payload: string };
@@ -582,9 +583,9 @@ export default class CommandProvider extends ProviderContract {
       "get-available-languages": () => enumLangFiles().map((elem) => elem.tag),
       "get-cross-reference-system": async (filePath) =>
         await documentCrossReferenceSystem(this._app.fsal, filePath),
-      "get-document-bibliography": async (filePath) =>
+      "get-document-citations": async (filePath) =>
         await this._app.workspaceService.invoke("document-bibliographies", {
-          command: "get-database",
+          command: "get-citations",
           payload: { documentPath: filePath, text: this._app.documents.unsavedText(filePath) },
         }),
       "get-document-html": async ({ filePath, excerpt }) =>

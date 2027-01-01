@@ -59,6 +59,16 @@ export interface ExportOverride {
 }
 
 /**
+ * The filters that the application brings (`static/lua-filter`), in their
+ * order: what the settings "Internal links" and "Remove tags" do to the
+ * wikilinks and the tags of a document. They run in each export of a
+ * Markdown document, as the document can set the same itself, and before the
+ * filters of ~/.pandoc: `wikilinks.lua` makes a link or a text of each
+ * wikilink.
+ */
+const SETTINGS_FILTERS = ["links.lua", "tags.lua"] as const;
+
+/**
  * The filters of ~/.pandoc for the syntax that the editor resolves without a
  * setting, in their order, as the PDF recipe runs them: wikilinks, the
  * authored citation forms (`@stacks-04WM`), the numbers with the cross
@@ -68,13 +78,23 @@ const SYNTAX_FILTERS = ["wikilinks.lua", "citation-forms.lua"] as const;
 const NUMBERING_FILTERS = ["cross-references.lua", "convert_amsthm_envs.lua"] as const;
 
 /**
+ * The filter of ~/.pandoc that gives each cited work the alphabetic label that
+ * the PDF prints. It runs immediately before citeproc, whose style prints the
+ * label, and again immediately after it: the second run gives back the
+ * metadata, which a Markdown output has too.
+ */
+const CITATION_LABELS_FILTER = "citation-labels.lua";
+
+/**
  * Filters that a Pandoc export already runs: its own, and the program that
  * cross-references.lua runs itself. A second run would number a document
  * that has its numbers.
  */
 const OWN_FILTERS: ReadonlySet<string> = new Set([
+  ...SETTINGS_FILTERS,
   ...SYNTAX_FILTERS,
   ...NUMBERING_FILTERS,
+  CITATION_LABELS_FILTER,
   "pandoc-crossref",
 ]);
 
@@ -83,14 +103,51 @@ export function readsMarkdown(reader: string): boolean {
   return EXT2READER["md"].includes(parseReaderWriter(reader).name);
 }
 
+/** Where the filters of an export are. */
+export interface FilterDirectories {
+  /** The Pandoc directory (~/.pandoc) */
+  pandoc: string;
+  /** The folder of the filters that the application brings (`AssetsProvider.filterDirectory`) */
+  application: string;
+}
+
+/** What the settings do to the wikilinks and the tags of an export. */
+export interface SyntaxSettings {
+  stripTags: boolean;
+  internalLinks: "full" | "unlink" | "no";
+}
+
+/** The filters of the application for the syntax settings, by their paths. */
+export function settingsFilters(directories: Pick<FilterDirectories, "application">): string[] {
+  return SETTINGS_FILTERS.map((name) => `${directories.application}/${name}`);
+}
+
+/**
+ * The metadata from which those filters read the settings. The keys are not
+ * those that a document sets itself (`zettlr.strip_links`, `zettlr.strip_tags`):
+ * the metadata of a defaults file replaces the metadata of the document, and
+ * what the document sets goes before the settings.
+ */
+export function settingsMetadata(settings: SyntaxSettings): Record<string, unknown> {
+  return {
+    "zettlr-strip-links": settings.internalLinks,
+    "zettlr-strip-tags": settings.stripTags,
+  };
+}
+
 /**
  * The syntax filters for a reader, by their paths. Only a Markdown reader
- * reads labels and references of the editor's form.
+ * reads tags, labels and references of the editor's form.
  */
-export function syntaxFiltersOf(reader: string, pandocDirectory: string): string[] {
-  return [...SYNTAX_FILTERS, ...(readsMarkdown(reader) ? NUMBERING_FILTERS : [])].map(
-    (name) => `${pandocDirectory}/filters/${name}`,
-  );
+export function syntaxFiltersOf(reader: string, directories: FilterDirectories): string[] {
+  const ofPandocDirectory = (names: readonly string[]): string[] =>
+    names.map((name) => `${directories.pandoc}/filters/${name}`);
+  return readsMarkdown(reader)
+    ? [
+        ...settingsFilters(directories),
+        ...ofPandocDirectory([...SYNTAX_FILTERS, ...NUMBERING_FILTERS]),
+      ]
+    : ofPandocDirectory(SYNTAX_FILTERS);
 }
 
 /** The filters of a list that a Pandoc export does not run already. */
@@ -110,19 +167,37 @@ export function leadingFilters(syntaxFilters: string[], settingsFilters: string[
 /**
  * The filter chain of a Pandoc export, in the order that Pandoc runs it: the
  * leading filters, the filter that removes the macro definitions, the
- * filters of the defaults file, then the last filter of the macro input
+ * filters of the defaults file, where citeproc stands between the two runs of
+ * the filter of the citation labels, then the last filter of the macro input
  * (`MacroInput`), which writes each formula for its writer.
  */
 export function effectiveFilters<Entry>(
   leading: string[],
   defaultsFilters: Entry[],
   macroInput: MacroInput | undefined,
+  pandocDirectory: string,
 ): Array<string | Entry> {
+  const citationLabels = `${pandocDirectory}/filters/${CITATION_LABELS_FILTER}`;
+  const declared = additional(defaultsFilters).flatMap((entry) =>
+    filterName(entry) === "citeproc" ? [citationLabels, entry, citationLabels] : [entry],
+  );
   if (macroInput === undefined) {
-    return [...leading, ...additional(defaultsFilters)];
+    return [...leading, ...declared];
   }
   const last = macroInput.lastFilter === undefined ? [] : [macroInput.lastFilter];
-  return [...leading, macroInput.dropFilter, ...additional(defaultsFilters), ...last];
+  return [...leading, macroInput.dropFilter, ...declared, ...last];
+}
+
+/**
+ * The filters that a defaults file declares. Pandoc runs citeproc before each
+ * other filter when a defaults file has `citeproc: true`. As an entry of the
+ * filters it has a place in the chain of the export.
+ */
+export function declaredFilters(defaults: Record<string, unknown>): unknown[] {
+  const filters: unknown[] = Array.isArray(defaults.filters) ? defaults.filters : [];
+  return defaults.citeproc === true
+    ? [{ type: "citeproc" }, ...filters.filter((entry) => filterName(entry) !== "citeproc")]
+    : filters;
 }
 
 /**
@@ -393,10 +468,12 @@ export interface ResolvedPandocStage {
 /** One stage of an export, in the order that the stages run. */
 export type ResolvedStage =
   | ResolvedPandocStage
-  /** The PDF recipe: it owns the filters and each flag of the PDF. */
+  /** The PDF recipe: it owns its filters and each flag of the PDF. */
   | {
       kind: "recipe";
       recipe: string;
+      /** The filters of the application, which run before those of the recipe */
+      filters: string[];
       /** The template that the recipe gets, or undefined for its own default */
       template: Sourced | undefined;
       /** The library of the settings, for a document that names no bibliography; or undefined */
@@ -422,15 +499,16 @@ export interface ResolvedExport {
  *                                                         undefined for another engine
  * @param   {ExportSettings}              settings         The settings
  * @param   {ExportOverride}              override         What the export sets itself
- * @param   {string}                      pandocDirectory  The Pandoc directory (~/.pandoc)
+ * @param   {FilterDirectories}           directories      Where the filters of the export are
  */
 export function resolveExport(
   item: ExportItem,
   declared: DeclaredDefaults | undefined,
   settings: ExportSettings,
   override: ExportOverride,
-  pandocDirectory: string,
+  directories: FilterDirectories,
 ): ResolvedExport {
+  const pandocDirectory = directories.pandoc;
   const { engine, post } = item;
   const citationLibrary = settings.cslLibrary === "" ? undefined : settings.cslLibrary;
   const stages: ResolvedStage[] = [];
@@ -450,7 +528,13 @@ export function resolveExport(
           : settings.latexTemplate !== ""
             ? { value: settings.latexTemplate, from: "settings" }
             : undefined;
-      stages.push({ kind: "recipe", recipe: engine.recipe, template, citationLibrary });
+      stages.push({
+        kind: "recipe",
+        recipe: engine.recipe,
+        filters: settingsFilters(directories),
+        template,
+        citationLibrary,
+      });
       break;
     }
     case "pandoc": {
@@ -465,9 +549,10 @@ export function resolveExport(
         reader: engine.reader,
         writer: engine.writer,
         filters: effectiveFilters(
-          leadingFilters(syntaxFiltersOf(engine.reader, pandocDirectory), settings.filters),
+          leadingFilters(syntaxFiltersOf(engine.reader, directories), settings.filters),
           declared.filters,
           macroInput,
+          pandocDirectory,
         ).map(filterName),
         template,
         numbering: readsMarkdown(engine.reader)
@@ -545,6 +630,7 @@ export function describeResolvedExport(resolved: ResolvedExport): string[] {
         break;
       case "recipe":
         lines.push(`recipe ${stage.recipe} of ~/.pandoc (its filters, its flags)`);
+        lines.push(`filters: ${stage.filters.map(baseName).join(" › ")} › those of the recipe`);
         lines.push(
           stage.template === undefined
             ? "template: default of the recipe"

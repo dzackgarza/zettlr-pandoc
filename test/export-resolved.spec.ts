@@ -27,12 +27,17 @@ import {
 import { exportItem } from "./export-item-fixtures";
 
 const PANDOC_DIRECTORY = "/home/author/.pandoc";
+const DIRECTORIES = { pandoc: PANDOC_DIRECTORY, application: "/profile/lua-filter" };
+const SETTINGS_FILTERS = ["/profile/lua-filter/links.lua", "/profile/lua-filter/tags.lua"];
 const SYNTAX_FILTERS = [
-  "wikilinks.lua",
-  "citation-forms.lua",
-  "cross-references.lua",
-  "convert_amsthm_envs.lua",
-].map((name) => `${PANDOC_DIRECTORY}/filters/${name}`);
+  ...SETTINGS_FILTERS,
+  ...["wikilinks.lua", "citation-forms.lua", "cross-references.lua", "convert_amsthm_envs.lua"].map(
+    (name) => `${PANDOC_DIRECTORY}/filters/${name}`,
+  ),
+];
+// The labels that biblatex gives the cited works, and the order of the bibliography by them.
+const CITATION_LABELS = `${PANDOC_DIRECTORY}/filters/citation-labels.lua`;
+const CITEPROC = [CITATION_LABELS, "citeproc", CITATION_LABELS];
 const HTML = { name: "HTML.yaml", reader: "markdown", writer: "html" };
 const LATEX = { name: "LaTeX.yaml", reader: "markdown", writer: "latex" };
 const NO_OVERRIDE = { template: undefined, csl: undefined };
@@ -55,7 +60,7 @@ describe("The resolved form of an export", function () {
       },
       SETTINGS,
       NO_OVERRIDE,
-      PANDOC_DIRECTORY,
+      DIRECTORIES,
     );
 
     assert.equal(resolved.stages.length, 1);
@@ -65,7 +70,7 @@ describe("The resolved form of an export", function () {
       ...SYNTAX_FILTERS,
       "amsthm.lua",
       "/filters/own.lua",
-      "citeproc",
+      ...CITEPROC,
       "numbering.lua",
     ]);
   });
@@ -83,7 +88,7 @@ describe("The resolved form of an export", function () {
         { filters: [], template: declared },
         withSettings,
         { template: override, csl: undefined },
-        PANDOC_DIRECTORY,
+        DIRECTORIES,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.template;
@@ -116,7 +121,7 @@ describe("The resolved form of an export", function () {
         { filters: [], template: undefined },
         { ...SETTINGS, cslStyle: "/styles/settings.csl", cslLibrary: "/library.bib" },
         { template: undefined, csl: override },
-        PANDOC_DIRECTORY,
+        DIRECTORIES,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       assert.equal(stage.citationLibrary, "/library.bib");
@@ -138,7 +143,7 @@ describe("The resolved form of an export", function () {
         { filters: [], template: undefined },
         SETTINGS,
         NO_OVERRIDE,
-        PANDOC_DIRECTORY,
+        DIRECTORIES,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.template;
@@ -176,7 +181,7 @@ describe("The resolved form of an export", function () {
         { filters: [], template: undefined },
         SETTINGS,
         NO_OVERRIDE,
-        PANDOC_DIRECTORY,
+        DIRECTORIES,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.math;
@@ -213,7 +218,7 @@ describe("The resolved form of an export", function () {
         { filters: [{ type: "citeproc" }], template: undefined },
         SETTINGS,
         NO_OVERRIDE,
-        PANDOC_DIRECTORY,
+        DIRECTORIES,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.filters;
@@ -225,7 +230,7 @@ describe("The resolved form of an export", function () {
       "amsthm.lua",
       "/filters/own.lua",
       `${PANDOC_DIRECTORY}/filters/math-macros.lua`,
-      "citeproc",
+      ...CITEPROC,
     ]);
     // ConTeXt gets each formula as MathML after each other filter.
     assert.deepEqual(filtersOfWriter("context"), [
@@ -233,7 +238,7 @@ describe("The resolved form of an export", function () {
       "amsthm.lua",
       "/filters/own.lua",
       `${PANDOC_DIRECTORY}/filters/math-macros.lua`,
-      "citeproc",
+      ...CITEPROC,
       `${PANDOC_DIRECTORY}/filters/context-mathml.lua`,
     ]);
     // A template that owns the math has no macro input.
@@ -241,7 +246,7 @@ describe("The resolved form of an export", function () {
       ...SYNTAX_FILTERS,
       "amsthm.lua",
       "/filters/own.lua",
-      "citeproc",
+      ...CITEPROC,
     ]);
   });
 
@@ -257,7 +262,7 @@ describe("The resolved form of an export", function () {
       { filters: [], template: undefined },
       SETTINGS,
       NO_OVERRIDE,
-      PANDOC_DIRECTORY,
+      DIRECTORIES,
     );
 
     assert.deepEqual(
@@ -280,13 +285,14 @@ describe("The resolved form of an export", function () {
         undefined,
         { ...SETTINGS, latexTemplate },
         { template: override, csl: undefined },
-        PANDOC_DIRECTORY,
+        DIRECTORIES,
       ).stages;
 
     assert.deepEqual(stageOf("project.tex", "settings.tex"), [
       {
         kind: "recipe",
         recipe: "compile-pandoc",
+        filters: SETTINGS_FILTERS,
         template: { value: "project.tex", from: "export" },
         citationLibrary: undefined,
       },
@@ -295,12 +301,19 @@ describe("The resolved form of an export", function () {
       {
         kind: "recipe",
         recipe: "compile-pandoc",
+        filters: SETTINGS_FILTERS,
         template: { value: "settings.tex", from: "settings" },
         citationLibrary: undefined,
       },
     ]);
     assert.deepEqual(stageOf(undefined, ""), [
-      { kind: "recipe", recipe: "compile-pandoc", template: undefined, citationLibrary: undefined },
+      {
+        kind: "recipe",
+        recipe: "compile-pandoc",
+        filters: SETTINGS_FILTERS,
+        template: undefined,
+        citationLibrary: undefined,
+      },
     ]);
   });
 
@@ -311,13 +324,13 @@ describe("The resolved form of an export", function () {
       [{ name: "Upload", base: "", command: "upload-notes", extension: "" }],
     );
 
-    assert.deepEqual(resolveExport(upload, undefined, SETTINGS, NO_OVERRIDE, PANDOC_DIRECTORY), {
+    assert.deepEqual(resolveExport(upload, undefined, SETTINGS, NO_OVERRIDE, DIRECTORIES), {
       item: "Upload",
       origin: "settings",
       stages: [{ kind: "command", command: "upload-notes", runsOn: "document", extension: "" }],
     });
     assert.deepEqual(
-      resolveExport(exportItem("Textpack.yaml"), undefined, SETTINGS, NO_OVERRIDE, PANDOC_DIRECTORY)
+      resolveExport(exportItem("Textpack.yaml"), undefined, SETTINGS, NO_OVERRIDE, DIRECTORIES)
         .stages,
       [{ kind: "bundle", format: "textpack" }],
     );
@@ -334,12 +347,12 @@ describe("The resolved form of an export", function () {
       { filters: ["citeproc"], template: "research_draft.tex" },
       { ...SETTINGS, cslStyle: "/styles/ams.csl" },
       NO_OVERRIDE,
-      PANDOC_DIRECTORY,
+      DIRECTORIES,
     );
 
     assert.deepEqual(describeResolvedExport(resolved), [
       "Pandoc markdown → latex (LaTeX.yaml)",
-      "filters: wikilinks.lua › citation-forms.lua › cross-references.lua › convert_amsthm_envs.lua › amsthm.lua › own.lua › citeproc",
+      "filters: links.lua › tags.lua › wikilinks.lua › citation-forms.lua › cross-references.lua › convert_amsthm_envs.lua › amsthm.lua › own.lua › citation-labels.lua › citeproc › citation-labels.lua",
       "template: research_draft.tex (defaults file)",
       "numbers: as in research_draft.tex",
       "citation style: ams.csl (settings)",
@@ -353,11 +366,12 @@ describe("The resolved form of an export", function () {
           undefined,
           SETTINGS,
           { template: "book.tex", csl: undefined },
-          PANDOC_DIRECTORY,
+          DIRECTORIES,
         ),
       ),
       [
         "recipe compile-pandoc of ~/.pandoc (its filters, its flags)",
+        "filters: links.lua › tags.lua › those of the recipe",
         "template: book.tex (Project)",
       ],
     );
@@ -369,7 +383,7 @@ describe("The resolved form of an export", function () {
           { filters: [], template: undefined },
           SETTINGS,
           NO_OVERRIDE,
-          PANDOC_DIRECTORY,
+          DIRECTORIES,
         ),
       ).filter((line) => line.startsWith("math:")),
       ["math: the macros of math-macros.md (~/.pandoc), the first input"],
@@ -408,7 +422,7 @@ describe("The resolved form of an export", function () {
         { filters: [], template: undefined },
         { ...SETTINGS, latexTemplate: settingsTemplate },
         { ...NO_OVERRIDE, texTemplate: projectTemplate },
-        PANDOC_DIRECTORY,
+        DIRECTORIES,
       ).stages;
       assert.ok(stage.kind === "pandoc");
       return stage.numbering;
@@ -427,9 +441,9 @@ describe("The resolved form of an export", function () {
       { filters: ["pandoc-crossref", { type: "citeproc" }], template: undefined },
       { ...SETTINGS, filters: ["convert_amsthm_envs.lua", "/filters/own.lua"] },
       NO_OVERRIDE,
-      PANDOC_DIRECTORY,
+      DIRECTORIES,
     ).stages;
     assert.ok(stage.kind === "pandoc");
-    assert.deepEqual(stage.filters, [...SYNTAX_FILTERS, "/filters/own.lua", "citeproc"]);
+    assert.deepEqual(stage.filters, [...SYNTAX_FILTERS, "/filters/own.lua", ...CITEPROC]);
   });
 });

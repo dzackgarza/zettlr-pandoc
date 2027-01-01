@@ -56,6 +56,7 @@ import {
   removeLintHome,
 } from "./document-lint-service";
 import { bootDocumentManager } from "./documents-provider-seam";
+import { copyFilters } from "./export-item-fixtures";
 import { type BootedWorkspace, bootFsal, workspaceServiceOnDisk } from "./fsal-seam";
 import { home, notifications, userData } from "./headless-electron-harness.cjs";
 import {
@@ -160,6 +161,8 @@ describe("Export of one document", function () {
       path.resolve("static", "defaults", "Microsoft Word.yaml"),
       path.join(defaults, "Microsoft Word.yaml"),
     );
+
+    await copyFilters(userData);
 
     // An export script that writes its working directory to its output.
     const script = path.join(scripts, "working-directory.sh");

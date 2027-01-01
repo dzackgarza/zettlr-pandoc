@@ -111,7 +111,7 @@ describe("Citeproc printable-form invariant", function () {
       assert.match(String(provider.getItem(pin, "AW71")?.title), /Pinned/);
       const hover = await engine.service.invoke("citeproc-provider", {
         command: "get-citation-preview",
-        payload: { database: [pin, libraryPath, pin], citations: ["AW71", "AW71"] },
+        payload: { database: [pin, libraryPath, pin], citations: [{ id: "AW71" }, { id: "AW71" }] },
       });
       assert.deepEqual(hover?.sources, [
         { work: "AW71", selected: pin, alternatives: [libraryPath] },

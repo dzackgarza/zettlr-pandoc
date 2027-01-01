@@ -35,6 +35,7 @@ import type {
   NamedAttachments,
   RenderedBibliography,
 } from "./ipc-contract";
+import { labelSuffixes, type WorkLabel } from "./util/alphabetic-labels";
 import { CitationForms } from "./util/citation-forms";
 import { loadDatabaseOnThread } from "./util/load-database-on-thread";
 import {
@@ -67,6 +68,8 @@ export interface CitationsEnvironment {
 export interface DatabaseRecord extends LoadedDatabase {
   cslData: Record<string, CSLItem>;
   bibtexAttachments: Record<string, string[] | false>;
+  /** The alphabetic label of each work, as the PDF has it. */
+  labels: Record<string, WorkLabel>;
 }
 
 // The default style Zettlr ships with
@@ -110,6 +113,15 @@ export class CitationStyleError extends Error {
   }
 }
 
+/** The label suffixes that a request gives its items, by their keys. */
+function suffixesOf(
+  items: ReadonlyArray<Pick<CiteItem, "id" | "labelSuffix">>,
+): Map<string, string> {
+  return new Map(
+    items.flatMap(({ id, labelSuffix }) => (labelSuffix === undefined ? [] : [[id, labelSuffix]])),
+  );
+}
+
 /** A read of a database file that runs on a thread. */
 interface RunningLoad {
   /**
@@ -128,6 +140,8 @@ interface LoadedStyle {
   engine: CSL.Engine;
   /** CSL-declared citation format used to choose semantically valid modes. */
   citationFormat: CslCitationFormat | undefined;
+  /** Whether the style prints the alphabetic labels of the works. */
+  printsLabels: boolean;
 }
 
 /**
@@ -173,6 +187,8 @@ export class Citations implements ServiceProvider {
   private readonly loading = new Map<string, RunningLoad>();
   /** The checks of awaitMainLibraryItem calls. Each runs after every database load. */
   private readonly loadListeners = new Set<() => void>();
+  /** Each one runs when no earlier answer of the engine stands. */
+  private readonly changeListeners: Array<() => void> = [];
 
   /**
    * This hashmap contains a mapping of citekeys --> CSLItems for quick access
@@ -240,7 +256,7 @@ export class Citations implements ServiceProvider {
       if (affectedPath === this.forms.file) {
         try {
           this.forms = new CitationForms(affectedPath);
-          this._service.broadcast("citeproc-database-updated", CITEPROC_MAIN_DB);
+          this.announceChange(CITEPROC_MAIN_DB);
         } catch (error) {
           this._logger.error(
             `Invalid citation catalog ${affectedPath}: ${causeText(error)}`,
@@ -288,11 +304,15 @@ export class Citations implements ServiceProvider {
       },
       "get-citation-preview": async ({ payload: { database, citations } }) => {
         if (!(await this.databasesAvailable(database))) return undefined;
-        const bibliography = this.makeBibliography(database, citations);
+        const bibliography = this.makeBibliography(
+          database,
+          citations.map(({ id }) => id),
+          suffixesOf(citations),
+        );
         if (bibliography === undefined) return undefined;
         const works = new Set<string>();
-        const sources = citations.flatMap((key) => {
-          const { work, selected, alternatives } = this.citationSources(database, key);
+        const sources = citations.flatMap(({ id }) => {
+          const { work, selected, alternatives } = this.citationSources(database, id);
           if (selected === undefined || works.has(work)) return [];
           works.add(work);
           return [{ work, selected, alternatives }];
@@ -492,6 +512,55 @@ export class Citations implements ServiceProvider {
     return this._items[this.forms.resolve(citeKey).key];
   }
 
+  /** Whether the style prints the alphabetic labels of the works. */
+  public get printsLabels(): boolean {
+    return this.style?.printsLabels === true;
+  }
+
+  /**
+   * The letters that tell cited works with the same label apart, by the cited
+   * key. Each work of a document changes them for the others, so an answer
+   * about one citation needs them (`CiteItem.labelSuffix`). None for a style
+   * that prints no labels.
+   *
+   * @param  cited  What the document cites: the keys, and with `all` each work
+   */
+  public labelSuffixes(
+    database: CitationDatabase,
+    cited: { keys: Iterable<string>; all: boolean },
+  ): Map<string, string> {
+    if (!this.printsLabels) {
+      return new Map();
+    }
+    const records = this.databasePaths(database).flatMap(
+      (databasePath) => this.databases.get(databasePath) ?? [],
+    );
+    const works = new Map<string, WorkLabel>();
+    const workOfKey = new Map<string, string>();
+    const cite = (key: string, work: string): void => {
+      const record = records.find(({ labels }) => Object.hasOwn(labels, work));
+      if (record !== undefined) {
+        workOfKey.set(key, work);
+        works.set(work, record.labels[work]);
+      }
+    };
+    for (const key of cited.keys) {
+      cite(key, this.forms.resolve(key).key);
+    }
+    if (cited.all) {
+      for (const work of new Set(records.flatMap(({ labels }) => Object.keys(labels)))) {
+        cite(work, work);
+      }
+    }
+    const suffixes = labelSuffixes(works);
+    return new Map(
+      Array.from(workOfKey).flatMap(([key, work]) => {
+        const suffix = suffixes.get(work);
+        return suffix === undefined ? [] : [[key, suffix]];
+      }),
+    );
+  }
+
   /** The first matching input supplies the record. Preserve all competing paths for diagnostics. */
   public citationSources(database: CitationDatabase, authored: string) {
     const work = this.forms.resolve(authored).key;
@@ -670,7 +739,20 @@ export class Citations implements ServiceProvider {
     this.styleProblem = problem;
     this.publishProblems();
     // Each rendered citation of a window is of the style before this one.
-    this._service.broadcast("citeproc-database-updated", CITEPROC_MAIN_DB);
+    this.announceChange(CITEPROC_MAIN_DB);
+  }
+
+  /** Runs the listener when the works, the style or the citation forms changed. */
+  public onChanged(listener: () => void): void {
+    this.changeListeners.push(listener);
+  }
+
+  /** Tells the windows and the service that no earlier answer stands. */
+  private announceChange(database: string): void {
+    this._service.broadcast("citeproc-database-updated", database);
+    for (const listener of this.changeListeners) {
+      listener();
+    }
   }
 
   private async readStyle(stylePath: string): Promise<LoadedStyle> {
@@ -687,7 +769,13 @@ export class Citations implements ServiceProvider {
     // Empty citeproc output is an invariant failure. Without this option,
     // citeproc-js literally returns '[NO_PRINTED_FORM]' as if it were content.
     engine.opt.development_extensions.throw_on_empty = true;
-    return { path: stylePath, engine, citationFormat };
+    const printsLabels = /\bcitation-label\b/u.test(source);
+    if (printsLabels) {
+      // citeproc-js prints the label of an item, but sorts by one that it makes
+      // itself from the names.
+      engine.getCitationLabel = (item) => String(item["citation-label"] ?? "");
+    }
+    return { path: stylePath, engine, citationFormat, printsLabels };
   }
 
   /** The read failure of a file in the locale directory, which the engine reads while it loads a style. */
@@ -818,19 +906,6 @@ export class Citations implements ServiceProvider {
 
   /** Makes the record of a read the database of its path. */
   private takeRecord(databasePath: string, record: DatabaseRecord): void {
-    // Label styles print `citation-label`, and citeproc invents one from the
-    // author names when the item carries none -- BibTeX and BibLaTeX have no
-    // field that maps to it. The citekey IS the label the author writes and
-    // reads, so it is the label to print. This runs once per load, on the
-    // in-memory record: the parse cache on disk keeps holding exactly what the
-    // file says, and citeproc sees the same item object on every retrieval,
-    // which its cluster-wide disambiguation requires.
-    for (const [id, item] of Object.entries(record.cslData)) {
-      if (item["citation-label"] === undefined) {
-        item["citation-label"] = id;
-      }
-    }
-
     this.databases.set(databasePath, record);
     this.setDatabaseProblem(databasePath, undefined);
     this.broadcastDatabaseUpdate(databasePath);
@@ -866,10 +941,7 @@ export class Citations implements ServiceProvider {
 
   /** Tells the windows that the items of a database changed. */
   private broadcastDatabaseUpdate(databasePath: string): void {
-    this._service.broadcast(
-      "citeproc-database-updated",
-      databasePath === this.mainLibrary ? CITEPROC_MAIN_DB : databasePath,
-    );
+    this.announceChange(databasePath === this.mainLibrary ? CITEPROC_MAIN_DB : databasePath);
   }
 
   /**
@@ -925,6 +997,32 @@ export class Citations implements ServiceProvider {
       this.style.engine.updateItems([]);
     }
     this.lastSelectedDatabase = identity;
+  }
+
+  /**
+   * Gives the selected works the labels that the PDF prints. An engine asks
+   * for an item more than once and needs the same object each time.
+   *
+   * @param  suffixes  The suffixes that the document has. Without one of a
+   *                   key, the works of this request decide it.
+   */
+  private labelWorks(
+    database: CitationDatabase,
+    works: string[],
+    suffixes: ReadonlyMap<string, string>,
+  ): void {
+    if (!this.printsLabels) {
+      return;
+    }
+    const own = this.labelSuffixes(database, { keys: works, all: false });
+    for (const work of works) {
+      const { selected } = this.citationSources(database, work);
+      const { label } = this.databases.get(selected)!.labels[work];
+      this._items[work] = {
+        ...this._items[work],
+        "citation-label": label + (suffixes.get(work) ?? own.get(work) ?? ""),
+      };
+    }
   }
 
   /**
@@ -1044,12 +1142,16 @@ export class Citations implements ServiceProvider {
     }
 
     const style = this.requireStyle();
+    this.labelWorks(database, citekeys, this.ofWorks(suffixesOf(citations)));
     style.engine.updateItems(citekeys);
     const useComposite =
       composite && citations.length === 1 && supportsNarrativeComposite(style.citationFormat);
     const mode: EngineCitation["properties"]["mode"] = useComposite ? "composite" : undefined;
     const citation: EngineCitation = {
-      citationItems: citations.map((item, i) => ({ ...item, id: resolved[i].key })),
+      citationItems: citations.map(({ labelSuffix: _, ...item }, i) => ({
+        ...item,
+        id: resolved[i].key,
+      })),
       properties: { noteIndex: 0, mode },
     };
 
@@ -1104,12 +1206,15 @@ export class Citations implements ServiceProvider {
    *
    * @param  {string}    database  The database to use for creating the bibliography
    * @param  {string[]}  citekeys  The citekeys to use for creating the bibliography
+   * @param  suffixes              The label suffixes of the document, by cited
+   *                               key, where the citekeys are a part of it
    *
    * @return {[BibliographyOptions, string[]]|undefined} A CSL object containing the bibliography.
    */
   makeBibliography(
     database: CitationDatabase,
     citekeys: string[],
+    suffixes: ReadonlyMap<string, string> = new Map(),
   ): RenderedBibliography | undefined {
     if (citekeys.length === 0) {
       return undefined;
@@ -1125,6 +1230,7 @@ export class Citations implements ServiceProvider {
       return undefined;
     }
     const style = this.requireStyle();
+    this.labelWorks(database, sanitizedCitekeys, this.ofWorks(suffixes));
     style.engine.updateItems(sanitizedCitekeys);
     try {
       const bibliography = style.engine.makeBibliography();
@@ -1147,6 +1253,11 @@ export class Citations implements ServiceProvider {
       this._logger.error(contextual.message, error);
       throw contextual;
     }
+  }
+
+  /** The label suffixes by the work that a cited key names. */
+  private ofWorks(suffixes: ReadonlyMap<string, string>): Map<string, string> {
+    return new Map(Array.from(suffixes, ([key, suffix]) => [this.forms.resolve(key).key, suffix]));
   }
 
   /**

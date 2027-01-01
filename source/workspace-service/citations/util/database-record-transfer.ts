@@ -34,10 +34,11 @@ import { setImmediate as nextTurn } from "timers/promises";
 import { DefaultDeserializer, DefaultSerializer } from "v8";
 import type { DatabaseRecord } from "..";
 
-/** One entry of a record: an item of `cslData` or a value of `bibtexAttachments`. */
+/** One entry of a record: a value of `cslData`, of `bibtexAttachments` or of `labels`. */
 type RecordEntry =
   | { of: "cslData"; id: string; value: DatabaseRecord["cslData"][string] }
-  | { of: "bibtexAttachments"; id: string; value: DatabaseRecord["bibtexAttachments"][string] };
+  | { of: "bibtexAttachments"; id: string; value: DatabaseRecord["bibtexAttachments"][string] }
+  | { of: "labels"; id: string; value: DatabaseRecord["labels"][string] };
 
 /** A record as the thread sends it. */
 export interface SentRecord {
@@ -60,6 +61,9 @@ export function encodeRecord(record: DatabaseRecord): SentRecord {
     ),
     ...Object.entries(record.bibtexAttachments).map(
       ([id, value]): RecordEntry => ({ of: "bibtexAttachments", id, value }),
+    ),
+    ...Object.entries(record.labels).map(
+      ([id, value]): RecordEntry => ({ of: "labels", id, value }),
     ),
   ];
   const writer = new DefaultSerializer();
@@ -91,6 +95,7 @@ export async function decodeRecord(sent: SentRecord, stop: AbortSignal): Promise
     type: sent.type,
     cslData: {},
     bibtexAttachments: {},
+    labels: {},
   };
   const reader = new DefaultDeserializer(sent.entries);
   reader.readHeader();
@@ -99,6 +104,8 @@ export async function decodeRecord(sent: SentRecord, stop: AbortSignal): Promise
     const entry: RecordEntry = reader.readValue();
     if (entry.of === "cslData") {
       record.cslData[entry.id] = entry.value;
+    } else if (entry.of === "labels") {
+      record.labels[entry.id] = entry.value;
     } else {
       record.bibtexAttachments[entry.id] = entry.value;
     }

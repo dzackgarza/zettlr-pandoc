@@ -22,6 +22,7 @@
 import { type EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
+import { withLabelSuffixes } from "@common/util/rendered-citations";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
@@ -32,23 +33,23 @@ import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import type { SyntaxNode } from "@lezer/common";
 import { trans } from "source/common/i18n-renderer";
 import { documentReferencesField } from "../plugins/document-references-field";
-import { configField } from "../util/configuration";
+import { citationSourceOf } from "../util/citation-source";
 
 /**
  * Fetches a bibliography for the provided citekeys from the workspace service
  *
- * @param   {string[]}  citekeys  The cite keys
- * @param   {string}    database  The library to use
+ * @param   {CiteItem[]}  items     The items of the citation
+ * @param   {string}      database  The library to use
  *
  * @return  The bibliography, or undefined when the library holds no key of
  *          the citation or is not loaded
  */
-async function fetchBibliography(citekeys: string[], database: CitationDatabase) {
+async function fetchBibliography(items: CiteItem[], database: CitationDatabase) {
   return await workspaceService.invoke("citeproc-provider", {
     command: "get-citation-preview",
     payload: {
       database,
-      citations: [...new Set(citekeys)],
+      citations: [...new Map(items.map((item) => [item.id, item])).values()],
     },
   });
 }
@@ -91,13 +92,10 @@ export function citationTooltip(view: EditorView, pos: number, side: 1 | -1): To
       content.textContent = trans("Loading…");
       dom.appendChild(content);
 
-      const config = view.state.field(configField).metadata.library;
-      const database = config === "" ? CITEPROC_MAIN_DB : config;
+      const { library, labelSuffixes } = citationSourceOf(view.state);
+      const database = library === "" ? CITEPROC_MAIN_DB : library;
 
-      fetchBibliography(
-        citation.items.map((item) => item.id),
-        database,
-      )
+      fetchBibliography(withLabelSuffixes(citation.items, labelSuffixes), database)
         .then((preview) => {
           if (preview === undefined) {
             content.textContent = trans(

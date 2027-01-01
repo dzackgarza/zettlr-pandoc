@@ -16,6 +16,7 @@
 
 import { reportError } from "@common/util/error-reporting";
 import { mergeSortedByDocumentPath } from "@common/util/merge-sorted-by-document-path";
+import type { CitationSource } from "@common/util/rendered-citations";
 import type { QuickTexCatalogue } from "@dts/common/quicktex";
 import type { SnippetCatalogue, SnippetFileDiagnostic, UserSnippet } from "@dts/common/snippets";
 import { defineStore } from "pinia";
@@ -86,11 +87,14 @@ export const useWindowStateStore = defineStore("window-state", () => {
   const activeDocumentInfo = ref<undefined | DocumentInfo>(undefined);
   /** The document that the window compares with its file, while it does. */
   const diskComparison = shallowRef<DiskComparison | undefined>(undefined);
-  // The file-manager/editor path that most recently held the user's working
-  // focus. Modal UI such as the command launcher may temporarily take DOM
-  // focus without changing what "here" means for desktop actions.
+  // The path of the file manager that most recently held the user's working
+  // focus; undefined while that is the editor with its file. Modal UI such as
+  // the command launcher may temporarily take DOM focus without changing what
+  // "here" means for desktop actions and for a new file.
   const desktopFocusPath = ref<string | undefined>(undefined);
   const tableOfContents = ref<ToCEntry[] | undefined>(undefined);
+  /** What renders the citations in the headings of the active document. */
+  const citationSource = shallowRef<CitationSource | undefined>(undefined);
   const snippets = ref<UserSnippet[]>([]);
   const snippetDiagnostics = ref<SnippetFileDiagnostic[]>([]);
   const quickTex = ref<QuickTexCatalogue>({
@@ -193,6 +197,7 @@ export const useWindowStateStore = defineStore("window-state", () => {
     activeDocumentInfo,
     desktopFocusPath,
     tableOfContents,
+    citationSource,
     searchResults,
     searchResultsQuery,
     addSearchResult,

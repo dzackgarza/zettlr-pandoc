@@ -64,18 +64,14 @@ import {
   sectionLanding,
 } from "@common/modules/markdown-editor/commands/move-section";
 import type { ToCEntry } from "@common/modules/markdown-editor/util/table-of-contents";
-import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
-import { citationsOf } from "@common/util/rendered-citations";
+import { citationsOf, onCitationDataChange } from "@common/util/rendered-citations";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
-import {
-  CITEPROC_MAIN_DB,
-  type CitationDatabase,
-} from "@dzack/pandoc-editor/references/citation-database";
+import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 import { useConfigStore, useDocumentTreeStore, useWindowStateStore } from "source/pinia";
-import { computed, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const windowStateStore = useWindowStateStore();
 const documentTreeStore = useDocumentTreeStore();
@@ -85,10 +81,6 @@ const emit = defineEmits<{
   (e: "move-section", move: SectionMove): void;
   (e: "jump-to-line", line: number): void;
 }>();
-
-// The heading text renders with the citation database of the active
-// document (#198). A shallow ref: IPC cannot clone the proxy of a deep one.
-const library = shallowRef<CitationDatabase>(CITEPROC_MAIN_DB);
 
 const tableOfContents = computed(() => windowStateStore.tableOfContents);
 const tocEntryHTML = ref<string[]>([]);
@@ -105,30 +97,8 @@ onMounted(updateToCHTML);
 
 const activeFile = computed(() => documentTreeStore.lastLeafActiveFile);
 
-watch(
-  activeFile,
-  (newValue) => {
-    const documentPath = newValue?.path;
-    if (documentPath === undefined) {
-      library.value = CITEPROC_MAIN_DB;
-      updateToCHTML();
-      return;
-    }
-    documentCitationDatabase(documentPath).then(
-      (database) => {
-        // A later document may be active by now.
-        if (activeFile.value?.path !== documentPath) {
-          return;
-        }
-        library.value = database;
-        updateToCHTML();
-      },
-      // The dispatcher showed the failure of the command.
-      (err: Error) => reportError(err),
-    );
-  },
-  { immediate: true },
-);
+watch(() => windowStateStore.citationSource, updateToCHTML);
+onBeforeUnmount(onCitationDataChange(updateToCHTML));
 
 /** The entry of the section that holds the cursor; -1 above the first one. */
 const activeEntry = computed(() => {
@@ -172,12 +142,18 @@ function updateToCHTML() {
     return;
   }
 
+  // The heading text renders with the citation database of the active document
+  // (#198), as its editor has it.
+  const onCitation = citationsOf(
+    windowStateStore.citationSource ?? { library: CITEPROC_MAIN_DB, labelSuffixes: new Map() },
+  );
+
   // Each entry renders on its own: a heading that cannot render shows its
   // source and the cause, and the other entries render.
   const promises = tableOfContents.value.map(
     async (entry) =>
       await md2html(entry.text, {
-        onCitation: citationsOf(library.value),
+        onCitation,
         mathToHTML: mathJaxToHTML,
         texCommands: { usedBy: () => entry.texDefinitions ?? "" },
         zknLinkFormat: configStore.config.zkn.linkFormat,

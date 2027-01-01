@@ -192,6 +192,9 @@ async function boot(
   new DocumentBibliographies(main, serviceConfig, registry, index, texts, {
     synchronizeDatabases: async () => {},
     itemsOf: async () => [],
+    printsLabels: false,
+    labelSuffixes: () => new Map(),
+    onChanged: () => {},
   });
 
   const service = new WorkspaceServiceClient(

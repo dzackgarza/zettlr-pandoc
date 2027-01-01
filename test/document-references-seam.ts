@@ -62,10 +62,18 @@ export class AnsweredReferences {
     return snapshot;
   }
 
-  /** Without citations, the answer is the one that comes while Pandoc reads them. */
-  of(documentPath: string, citations?: CitationReading[]): EditorReferences {
+  /**
+   * Without citations, the answer is the one that comes while Pandoc reads
+   * them. `labelSuffixes` are those of a citation style that prints labels.
+   */
+  of(
+    documentPath: string,
+    citations?: CitationReading[],
+    labelSuffixes: ReadonlyMap<string, string> = new Map(),
+  ): EditorReferences {
     return {
       ...this.table.shownBy(this.snapshot(documentPath)),
+      labelSuffixes,
       citations: citations && new Map(citations.map((citation) => [citation.source, citation])),
     };
   }
