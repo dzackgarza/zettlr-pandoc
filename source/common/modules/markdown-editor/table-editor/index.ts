@@ -101,7 +101,8 @@ export const renderTables = [
       // `hideNativeSelection` theme from the extension to this place here, we
       // can prevent that.
       "& .cm-line": {
-        "& ::selection, &::selection": {
+        // The content inherits it, see the theme of the editor.
+        "&::selection": {
           backgroundColor: "transparent !important",
         },
         caretColor: "transparent !important",
@@ -110,7 +111,7 @@ export const renderTables = [
         caretColor: "transparent !important",
         "& :focus": {
           caretColor: "initial !important",
-          "&::selection, & ::selection": {
+          "&::selection": {
             backgroundColor: "Highlight !important",
           },
         },

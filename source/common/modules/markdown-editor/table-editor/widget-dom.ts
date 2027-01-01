@@ -30,6 +30,23 @@ export function generateEmptyTableWidgetElement(): {
   return { table, wrapper };
 }
 
+/** The icons of the handles and buttons, each read from its markup once. */
+const icons = new Map<string, HTMLElement>();
+
+/**
+ * Draws one of the icons. Each column and each row of a table has three of
+ * them, so a table copies the icon and does not read its markup each time.
+ */
+function drawIcon(element: HTMLElement, markup: string): void {
+  let icon = icons.get(markup);
+  if (icon === undefined) {
+    icon = document.createElement("div");
+    setSanitizedHTML(icon, markup, "graphic");
+    icons.set(markup, icon);
+  }
+  element.replaceChildren(...icon.cloneNode(true).childNodes);
+}
+
 export function tableTR(): HTMLTableRowElement {
   return document.createElement("tr");
 }
@@ -55,11 +72,11 @@ export function tableTH(): HTMLTableCellElement {
 export function generateColumnControls(view: EditorView): HTMLElement[] {
   const grabHandle = document.createElement("div");
   grabHandle.classList.add("grab-handle", "column");
-  setSanitizedHTML(grabHandle, arrowsIcon, "graphic");
+  drawIcon(grabHandle, arrowsIcon);
 
   const addButtonLeft = document.createElement("div");
   addButtonLeft.classList.add("plus", "left");
-  setSanitizedHTML(addButtonLeft, plusIcon, "graphic");
+  drawIcon(addButtonLeft, plusIcon);
   addButtonLeft.addEventListener("mousedown", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -68,7 +85,7 @@ export function generateColumnControls(view: EditorView): HTMLElement[] {
 
   const addButtonRight = document.createElement("div");
   addButtonRight.classList.add("plus", "right");
-  setSanitizedHTML(addButtonRight, plusIcon, "graphic");
+  drawIcon(addButtonRight, plusIcon);
   addButtonRight.addEventListener("mousedown", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -91,11 +108,11 @@ export function generateColumnControls(view: EditorView): HTMLElement[] {
 export function generateRowControls(view: EditorView): HTMLElement[] {
   const grabHandle = document.createElement("div");
   grabHandle.classList.add("grab-handle", "row");
-  setSanitizedHTML(grabHandle, arrowsIcon, "graphic");
+  drawIcon(grabHandle, arrowsIcon);
 
   const addButtonTop = document.createElement("div");
   addButtonTop.classList.add("plus", "top");
-  setSanitizedHTML(addButtonTop, plusIcon, "graphic");
+  drawIcon(addButtonTop, plusIcon);
   addButtonTop.addEventListener("mousedown", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -104,7 +121,7 @@ export function generateRowControls(view: EditorView): HTMLElement[] {
 
   const addButtonBottom = document.createElement("div");
   addButtonBottom.classList.add("plus", "bottom");
-  setSanitizedHTML(addButtonBottom, plusIcon, "graphic");
+  drawIcon(addButtonBottom, plusIcon);
   addButtonBottom.addEventListener("mousedown", (event) => {
     event.preventDefault();
     event.stopPropagation();

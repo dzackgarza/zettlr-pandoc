@@ -115,6 +115,29 @@ describe("Page Up and Page Down", function () {
     assert.equal(scrolled, lineOf(view));
   });
 
+  // The answers about what is drawn, such as the citations of a page, come as
+  // transactions of their own, also before the page is at its place. Lines that
+  // are drawn for another place would ask again, without end.
+  for (const y of ["nearest", "start", "center", "end"] as const) {
+    it(`draws the lines of the place to come (${y}) until it is there`, function () {
+      for (const [from, to] of [
+        [1, 1900],
+        [1900, 40],
+        [800, 805],
+      ]) {
+        const view = editor(from);
+        const { from: head } = view.state.doc.line(to);
+        view.dispatch({ effects: EditorView.scrollIntoView(head, { y, yMargin: 50 }) });
+        const { viewport } = view;
+        assert.ok(viewport.from <= head && viewport.to >= head);
+        for (let answer = 0; answer < 3; answer++) {
+          view.dispatch({});
+          assert.deepEqual(view.viewport, viewport);
+        }
+      }
+    });
+  }
+
   it("extends the selection from its anchor", async function () {
     const view = editor(100);
     const { from } = view.state.doc.line(100);

@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index f1d7845..e5d347c 100644
+index f1d7845..46e97cf 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -1946,6 +1946,10 @@ class BlockWrapperTile extends CompositeTile {
@@ -224,7 +224,16 @@ index f1d7845..e5d347c 100644
          // Briefly set to true when printing, to disable viewport limiting
          this.printing = false;
          // Flag set when editor content was redrawn, so that the next
-@@ -6289,16 +6354,27 @@ class ViewState {
+@@ -6248,7 +6313,7 @@ class ViewState {
+         this.stateDeco = staticDeco(state$1);
+         this.heightMap = HeightMap.empty().applyChanges(this.stateDeco, state.Text.empty, this.heightOracle.setDoc(state$1.doc), [new ChangedRange(0, 0, 0, state$1.doc.length)]);
+         for (let i = 0; i < 2; i++) {
+-            this.viewport = this.getViewport(0, null);
++            this.viewport = this.getViewport(0);
+             if (!this.updateForViewport())
+                 break;
+         }
+@@ -6289,23 +6354,32 @@ class ViewState {
          let contentChanges = update.changedRanges;
          let heightChanges = ChangedRange.extendWithRanges(contentChanges, heightRelevantDecoChanges(prevDeco, this.stateDeco, update ? update.changes : state.ChangeSet.empty(this.state.doc.length)));
          let prevHeight = this.heightMap.height;
@@ -254,7 +263,15 @@ index f1d7845..e5d347c 100644
              this.scrollAnchorPos = -1;
              this.scrollAnchorHeight = prevHeight;
          }
-@@ -6316,6 +6392,8 @@ class ViewState {
+         let viewport = heightChanges.length ? this.mapViewport(this.viewport, update.changes) : this.viewport;
+-        if (scrollTarget && (scrollTarget.range.head < viewport.from || scrollTarget.range.head > viewport.to) ||
+-            !this.viewportIsAppropriate(viewport))
+-            viewport = this.getViewport(0, scrollTarget);
++        viewport = this.viewportFor(viewport, 0, scrollTarget);
+         let viewportChange = viewport.from != this.viewport.from || viewport.to != this.viewport.to;
+         this.viewport = viewport;
+         update.flags |= this.updateForViewport();
+@@ -6316,6 +6390,8 @@ class ViewState {
          update.flags |= this.computeVisibleRanges(update.changes);
          if (scrollTarget)
              this.scrollTarget = scrollTarget;
@@ -263,7 +280,7 @@ index f1d7845..e5d347c 100644
          if (!this.mustEnforceCursorAssoc && (update.selectionSet || update.focusChanged) && update.view.lineWrapping &&
              update.state.selection.main.empty && update.state.selection.main.assoc &&
              !update.state.facet(nativeSelectionHidden))
-@@ -6328,8 +6406,12 @@ class ViewState {
+@@ -6328,8 +6404,12 @@ class ViewState {
          this.defaultTextDirection = style.direction == "rtl" ? exports.Direction.RTL : exports.Direction.LTR;
          let refresh = this.heightOracle.mustRefreshForWrapping(whiteSpace) || this.mustMeasureContent === "refresh";
          let domRect = dom.getBoundingClientRect();
@@ -278,7 +295,7 @@ index f1d7845..e5d347c 100644
          this.mustMeasureContent = false;
          let result = 0, bias = 0;
          if (domRect.width && domRect.height) {
-@@ -6385,6 +6467,10 @@ class ViewState {
+@@ -6385,6 +6465,10 @@ class ViewState {
              this.contentDOMWidth = domRect.width;
              this.editorHeight = view.scrollDOM.clientHeight;
              result |= 16 /* UpdateFlag.Geometry */;
@@ -289,7 +306,84 @@ index f1d7845..e5d347c 100644
          }
          if (measureContent) {
              let lineHeights = view.docView.measureVisibleLineHeights(this.viewport);
-@@ -6653,6 +6739,17 @@ class ViewState {
+@@ -6410,13 +6494,13 @@ class ViewState {
+             if (heightChangeFlag)
+                 result |= 2 /* UpdateFlag.Height */;
+         }
+-        let viewportChange = !this.viewportIsAppropriate(this.viewport, bias) ||
+-            this.scrollTarget && (this.scrollTarget.range.head < this.viewport.from ||
+-                this.scrollTarget.range.head > this.viewport.to);
++        let viewport = this.viewportFor(this.viewport, bias, this.scrollTarget), viewportChange = viewport != this.viewport;
+         if (viewportChange) {
+-            if (result & 2 /* UpdateFlag.Height */)
++            if (result & 2 /* UpdateFlag.Height */) {
+                 result |= this.updateScaler();
+-            this.viewport = this.getViewport(bias, this.scrollTarget);
++                viewport = this.viewportFor(this.viewport, bias, this.scrollTarget);
++            }
++            this.viewport = viewport;
+             result |= this.updateForViewport();
+         }
+         if ((result & 2 /* UpdateFlag.Height */) || viewportChange)
+@@ -6436,30 +6520,39 @@ class ViewState {
+     }
+     get visibleTop() { return this.scaler.fromDOM(this.pixelViewport.top); }
+     get visibleBottom() { return this.scaler.fromDOM(this.pixelViewport.bottom); }
+-    getViewport(bias, scrollTarget) {
++    getViewport(bias) {
+         // This will divide VP.Margin between the top and the
+         // bottom, depending on the bias (the change in viewport position
+         // since the last update). It'll hold a number between 0 and 1
+         let marginTop = 0.5 - Math.max(-0.5, Math.min(0.5, bias / 1000 /* VP.Margin */ / 2));
+         let map = this.heightMap, oracle = this.heightOracle;
+         let { visibleTop, visibleBottom } = this;
+-        let viewport = new Viewport(map.lineAt(visibleTop - marginTop * 1000 /* VP.Margin */, QueryType.ByHeight, oracle, 0, 0).from, map.lineAt(visibleBottom + (1 - marginTop) * 1000 /* VP.Margin */, QueryType.ByHeight, oracle, 0, 0).to);
+-        // If scrollTarget is given, make sure the viewport includes that position
+-        if (scrollTarget) {
+-            let { head } = scrollTarget.range;
+-            if (head < viewport.from || head > viewport.to) {
+-                let viewHeight = Math.min(this.editorHeight, this.pixelViewport.bottom - this.pixelViewport.top);
+-                let block = map.lineAt(head, QueryType.ByPos, oracle, 0, 0), topPos;
+-                if (scrollTarget.y == "center")
+-                    topPos = (block.top + block.bottom) / 2 - viewHeight / 2;
+-                else if (scrollTarget.y == "start" || scrollTarget.y == "nearest" && head < viewport.from)
+-                    topPos = block.top;
+-                else
+-                    topPos = block.bottom - viewHeight;
+-                viewport = new Viewport(map.lineAt(topPos - 1000 /* VP.Margin */ / 2, QueryType.ByHeight, oracle, 0, 0).from, map.lineAt(topPos + viewHeight + 1000 /* VP.Margin */ / 2, QueryType.ByHeight, oracle, 0, 0).to);
+-            }
+-        }
+-        return viewport;
++        return new Viewport(map.lineAt(visibleTop - marginTop * 1000 /* VP.Margin */, QueryType.ByHeight, oracle, 0, 0).from, map.lineAt(visibleBottom + (1 - marginTop) * 1000 /* VP.Margin */, QueryType.ByHeight, oracle, 0, 0).to);
++    }
++    // The viewport to draw: `viewport` itself when it holds the page that
++    // `scrollTarget` or else the scroll position shows.
++    viewportFor(viewport, bias, scrollTarget) {
++        if (!scrollTarget || scrollTarget.y == "nearest") {
++            let seen = this.viewportIsAppropriate(viewport, bias) ? viewport : this.getViewport(bias);
++            if (!scrollTarget || scrollTarget.range.head >= seen.from && scrollTarget.range.head <= seen.to)
++                return seen;
++        }
++        let { range: { head }, y, yMargin } = scrollTarget;
++        let viewHeight = Math.min(this.editorHeight, this.pixelViewport.bottom - this.pixelViewport.top);
++        let block = this.heightMap.lineAt(head, QueryType.ByPos, this.heightOracle, 0, 0), top;
++        // The scroll keeps `yMargin` between the position and the edge of the
++        // page. Without it the lines drawn here are those of another place, and
++        // the measure after the scroll draws the page again.
++        if (y == "center")
++            top = (block.top + block.bottom) / 2 - viewHeight / 2;
++        else if (y == "start" || y == "nearest" && block.top < this.visibleTop)
++            top = block.top - yMargin;
++        else
++            top = block.bottom - viewHeight + yMargin;
++        top = Math.max(0, Math.min(top, this.heightMap.height - viewHeight));
++        let lineAt = (height) => this.heightMap.lineAt(height, QueryType.ByHeight, this.heightOracle, 0, 0);
++        return lineAt(top).from >= viewport.from && lineAt(top + viewHeight).to <= viewport.to ? viewport
++            : new Viewport(lineAt(top - 1000 /* VP.Margin */ / 2).from, lineAt(top + viewHeight + 1000 /* VP.Margin */ / 2).to);
+     }
+     mapViewport(viewport, changes) {
+         let from = changes.mapPos(viewport.from, -1), to = changes.mapPos(viewport.to, 1);
+@@ -6653,6 +6746,17 @@ class ViewState {
          let block = this.lineBlockAtHeight(scrollOffset + 8);
          return block.from >= this.viewport.from || this.viewportLines[0].top - scrollOffset > 200 ? block : this.viewportLines[0];
      }
@@ -307,7 +401,7 @@ index f1d7845..e5d347c 100644
      elementAtHeight(height) {
          return scaleBlock(this.heightMap.blockAt(this.scaler.fromDOM(height), this.heightOracle, 0, 0), this.scaler);
      }
-@@ -7026,6 +7123,16 @@ const baseTheme$1 = buildTheme("." + baseThemeID, {
+@@ -7026,6 +7130,16 @@ const baseTheme$1 = buildTheme("." + baseThemeID, {
          overflow: "hidden",
          verticalAlign: "bottom"
      },
@@ -324,7 +418,7 @@ index f1d7845..e5d347c 100644
      ".cm-widgetBuffer": {
          verticalAlign: "text-top",
          height: "1em",
-@@ -7169,11 +7276,16 @@ class DOMObserver {
+@@ -7169,11 +7283,16 @@ class DOMObserver {
              this.printQuery = window.matchMedia("print");
          if (typeof ResizeObserver == "function") {
              this.resizeScroll = new ResizeObserver(() => {
@@ -344,7 +438,7 @@ index f1d7845..e5d347c 100644
          }
          this.addWindowListeners(this.win = view.win);
          this.start();
-@@ -7896,6 +8008,11 @@ class EditorView {
+@@ -7896,6 +8015,11 @@ class EditorView {
          @internal
          */
          this.measureRequests = [];
@@ -356,7 +450,7 @@ index f1d7845..e5d347c 100644
          this.contentDOM = document.createElement("div");
          this.scrollDOM = document.createElement("div");
          this.scrollDOM.tabIndex = -1;
-@@ -8149,16 +8266,28 @@ class EditorView {
+@@ -8149,16 +8273,28 @@ class EditorView {
          this.measureScheduled = 0; // Prevent requestMeasure calls from scheduling another animation frame
          if (flush)
              this.observer.forceFlush();
@@ -389,7 +483,7 @@ index f1d7845..e5d347c 100644
                          scrollAnchorPos = -1;
                          scrollAnchorHeight = this.viewState.heightMap.height;
                      }
-@@ -8172,15 +8301,17 @@ class EditorView {
+@@ -8172,15 +8308,17 @@ class EditorView {
                  let changed = this.viewState.measure();
                  if (!changed && !this.measureRequests.length && this.viewState.scrollTarget == null)
                      break;
@@ -411,7 +505,7 @@ index f1d7845..e5d347c 100644
                      [this.measureRequests, measuring] = [measuring, this.measureRequests];
                  let measured = measuring.map(m => {
                      try {
-@@ -8219,9 +8350,31 @@ class EditorView {
+@@ -8219,9 +8357,31 @@ class EditorView {
                      }
                  if (redrawn)
                      this.docView.updateSelection(true);
@@ -444,7 +538,7 @@ index f1d7845..e5d347c 100644
                              this.docView.scrollIntoView(this.viewState.scrollTarget);
                              this.viewState.scrollTarget = null;
                              scrollAnchorHeight = -1;
-@@ -8247,7 +8400,8 @@ class EditorView {
+@@ -8247,7 +8407,8 @@ class EditorView {
                              }
                          }
                      }
@@ -454,7 +548,7 @@ index f1d7845..e5d347c 100644
                  }
              }
          }
-@@ -8255,6 +8409,9 @@ class EditorView {
+@@ -8255,6 +8416,9 @@ class EditorView {
              this.updateState = 0 /* UpdateState.Idle */;
              this.measureScheduled = -1;
          }
@@ -464,8 +558,27 @@ index f1d7845..e5d347c 100644
          if (updated && !updated.empty)
              for (let listener of this.state.facet(updateListener))
                  listener(updated);
+@@ -9610,14 +9774,16 @@ const selectionLayer = layer({
+ const selectionBg = browser.gecko && browser.gecko_version == 153 ? "#ffffff01" : "transparent";
+ const hideNativeSelection = state.Prec.highest(EditorView.theme({
+     ".cm-line": {
+-        "& ::selection, &::selection": { backgroundColor: `${selectionBg} !important` },
++        // What stands in the line inherits this. A rule for every descendant
++        // gives each of them a selection style of its own.
++        "&::selection": { backgroundColor: `${selectionBg} !important` },
+         caretColor: "transparent !important"
+     },
+     ".cm-content": {
+         caretColor: "transparent !important",
+         "& :focus": {
+             caretColor: "initial !important",
+-            "&::selection, & ::selection": {
++            "&::selection": {
+                 backgroundColor: "Highlight !important"
+             }
+         }
 diff --git a/dist/index.js b/dist/index.js
-index c2513c7..7038602 100644
+index c2513c7..962b673 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -1942,6 +1942,10 @@ class BlockWrapperTile extends CompositeTile {
@@ -690,7 +803,16 @@ index c2513c7..7038602 100644
          // Briefly set to true when printing, to disable viewport limiting
          this.printing = false;
          // Flag set when editor content was redrawn, so that the next
-@@ -6284,16 +6349,27 @@ class ViewState {
+@@ -6243,7 +6308,7 @@ class ViewState {
+         this.stateDeco = staticDeco(state);
+         this.heightMap = HeightMap.empty().applyChanges(this.stateDeco, Text.empty, this.heightOracle.setDoc(state.doc), [new ChangedRange(0, 0, 0, state.doc.length)]);
+         for (let i = 0; i < 2; i++) {
+-            this.viewport = this.getViewport(0, null);
++            this.viewport = this.getViewport(0);
+             if (!this.updateForViewport())
+                 break;
+         }
+@@ -6284,23 +6349,32 @@ class ViewState {
          let contentChanges = update.changedRanges;
          let heightChanges = ChangedRange.extendWithRanges(contentChanges, heightRelevantDecoChanges(prevDeco, this.stateDeco, update ? update.changes : ChangeSet.empty(this.state.doc.length)));
          let prevHeight = this.heightMap.height;
@@ -720,7 +842,15 @@ index c2513c7..7038602 100644
              this.scrollAnchorPos = -1;
              this.scrollAnchorHeight = prevHeight;
          }
-@@ -6311,6 +6387,8 @@ class ViewState {
+         let viewport = heightChanges.length ? this.mapViewport(this.viewport, update.changes) : this.viewport;
+-        if (scrollTarget && (scrollTarget.range.head < viewport.from || scrollTarget.range.head > viewport.to) ||
+-            !this.viewportIsAppropriate(viewport))
+-            viewport = this.getViewport(0, scrollTarget);
++        viewport = this.viewportFor(viewport, 0, scrollTarget);
+         let viewportChange = viewport.from != this.viewport.from || viewport.to != this.viewport.to;
+         this.viewport = viewport;
+         update.flags |= this.updateForViewport();
+@@ -6311,6 +6385,8 @@ class ViewState {
          update.flags |= this.computeVisibleRanges(update.changes);
          if (scrollTarget)
              this.scrollTarget = scrollTarget;
@@ -729,7 +859,7 @@ index c2513c7..7038602 100644
          if (!this.mustEnforceCursorAssoc && (update.selectionSet || update.focusChanged) && update.view.lineWrapping &&
              update.state.selection.main.empty && update.state.selection.main.assoc &&
              !update.state.facet(nativeSelectionHidden))
-@@ -6323,8 +6401,12 @@ class ViewState {
+@@ -6323,8 +6399,12 @@ class ViewState {
          this.defaultTextDirection = style.direction == "rtl" ? Direction.RTL : Direction.LTR;
          let refresh = this.heightOracle.mustRefreshForWrapping(whiteSpace) || this.mustMeasureContent === "refresh";
          let domRect = dom.getBoundingClientRect();
@@ -744,7 +874,7 @@ index c2513c7..7038602 100644
          this.mustMeasureContent = false;
          let result = 0, bias = 0;
          if (domRect.width && domRect.height) {
-@@ -6380,6 +6462,10 @@ class ViewState {
+@@ -6380,6 +6460,10 @@ class ViewState {
              this.contentDOMWidth = domRect.width;
              this.editorHeight = view.scrollDOM.clientHeight;
              result |= 16 /* UpdateFlag.Geometry */;
@@ -755,7 +885,84 @@ index c2513c7..7038602 100644
          }
          if (measureContent) {
              let lineHeights = view.docView.measureVisibleLineHeights(this.viewport);
-@@ -6648,6 +6734,17 @@ class ViewState {
+@@ -6405,13 +6489,13 @@ class ViewState {
+             if (heightChangeFlag)
+                 result |= 2 /* UpdateFlag.Height */;
+         }
+-        let viewportChange = !this.viewportIsAppropriate(this.viewport, bias) ||
+-            this.scrollTarget && (this.scrollTarget.range.head < this.viewport.from ||
+-                this.scrollTarget.range.head > this.viewport.to);
++        let viewport = this.viewportFor(this.viewport, bias, this.scrollTarget), viewportChange = viewport != this.viewport;
+         if (viewportChange) {
+-            if (result & 2 /* UpdateFlag.Height */)
++            if (result & 2 /* UpdateFlag.Height */) {
+                 result |= this.updateScaler();
+-            this.viewport = this.getViewport(bias, this.scrollTarget);
++                viewport = this.viewportFor(this.viewport, bias, this.scrollTarget);
++            }
++            this.viewport = viewport;
+             result |= this.updateForViewport();
+         }
+         if ((result & 2 /* UpdateFlag.Height */) || viewportChange)
+@@ -6431,30 +6515,39 @@ class ViewState {
+     }
+     get visibleTop() { return this.scaler.fromDOM(this.pixelViewport.top); }
+     get visibleBottom() { return this.scaler.fromDOM(this.pixelViewport.bottom); }
+-    getViewport(bias, scrollTarget) {
++    getViewport(bias) {
+         // This will divide VP.Margin between the top and the
+         // bottom, depending on the bias (the change in viewport position
+         // since the last update). It'll hold a number between 0 and 1
+         let marginTop = 0.5 - Math.max(-0.5, Math.min(0.5, bias / 1000 /* VP.Margin */ / 2));
+         let map = this.heightMap, oracle = this.heightOracle;
+         let { visibleTop, visibleBottom } = this;
+-        let viewport = new Viewport(map.lineAt(visibleTop - marginTop * 1000 /* VP.Margin */, QueryType.ByHeight, oracle, 0, 0).from, map.lineAt(visibleBottom + (1 - marginTop) * 1000 /* VP.Margin */, QueryType.ByHeight, oracle, 0, 0).to);
+-        // If scrollTarget is given, make sure the viewport includes that position
+-        if (scrollTarget) {
+-            let { head } = scrollTarget.range;
+-            if (head < viewport.from || head > viewport.to) {
+-                let viewHeight = Math.min(this.editorHeight, this.pixelViewport.bottom - this.pixelViewport.top);
+-                let block = map.lineAt(head, QueryType.ByPos, oracle, 0, 0), topPos;
+-                if (scrollTarget.y == "center")
+-                    topPos = (block.top + block.bottom) / 2 - viewHeight / 2;
+-                else if (scrollTarget.y == "start" || scrollTarget.y == "nearest" && head < viewport.from)
+-                    topPos = block.top;
+-                else
+-                    topPos = block.bottom - viewHeight;
+-                viewport = new Viewport(map.lineAt(topPos - 1000 /* VP.Margin */ / 2, QueryType.ByHeight, oracle, 0, 0).from, map.lineAt(topPos + viewHeight + 1000 /* VP.Margin */ / 2, QueryType.ByHeight, oracle, 0, 0).to);
+-            }
+-        }
+-        return viewport;
++        return new Viewport(map.lineAt(visibleTop - marginTop * 1000 /* VP.Margin */, QueryType.ByHeight, oracle, 0, 0).from, map.lineAt(visibleBottom + (1 - marginTop) * 1000 /* VP.Margin */, QueryType.ByHeight, oracle, 0, 0).to);
++    }
++    // The viewport to draw: `viewport` itself when it holds the page that
++    // `scrollTarget` or else the scroll position shows.
++    viewportFor(viewport, bias, scrollTarget) {
++        if (!scrollTarget || scrollTarget.y == "nearest") {
++            let seen = this.viewportIsAppropriate(viewport, bias) ? viewport : this.getViewport(bias);
++            if (!scrollTarget || scrollTarget.range.head >= seen.from && scrollTarget.range.head <= seen.to)
++                return seen;
++        }
++        let { range: { head }, y, yMargin } = scrollTarget;
++        let viewHeight = Math.min(this.editorHeight, this.pixelViewport.bottom - this.pixelViewport.top);
++        let block = this.heightMap.lineAt(head, QueryType.ByPos, this.heightOracle, 0, 0), top;
++        // The scroll keeps `yMargin` between the position and the edge of the
++        // page. Without it the lines drawn here are those of another place, and
++        // the measure after the scroll draws the page again.
++        if (y == "center")
++            top = (block.top + block.bottom) / 2 - viewHeight / 2;
++        else if (y == "start" || y == "nearest" && block.top < this.visibleTop)
++            top = block.top - yMargin;
++        else
++            top = block.bottom - viewHeight + yMargin;
++        top = Math.max(0, Math.min(top, this.heightMap.height - viewHeight));
++        let lineAt = (height) => this.heightMap.lineAt(height, QueryType.ByHeight, this.heightOracle, 0, 0);
++        return lineAt(top).from >= viewport.from && lineAt(top + viewHeight).to <= viewport.to ? viewport
++            : new Viewport(lineAt(top - 1000 /* VP.Margin */ / 2).from, lineAt(top + viewHeight + 1000 /* VP.Margin */ / 2).to);
+     }
+     mapViewport(viewport, changes) {
+         let from = changes.mapPos(viewport.from, -1), to = changes.mapPos(viewport.to, 1);
+@@ -6648,6 +6741,17 @@ class ViewState {
          let block = this.lineBlockAtHeight(scrollOffset + 8);
          return block.from >= this.viewport.from || this.viewportLines[0].top - scrollOffset > 200 ? block : this.viewportLines[0];
      }
@@ -773,7 +980,7 @@ index c2513c7..7038602 100644
      elementAtHeight(height) {
          return scaleBlock(this.heightMap.blockAt(this.scaler.fromDOM(height), this.heightOracle, 0, 0), this.scaler);
      }
-@@ -7021,6 +7118,16 @@ const baseTheme$1 = /*@__PURE__*/buildTheme("." + baseThemeID, {
+@@ -7021,6 +7125,16 @@ const baseTheme$1 = /*@__PURE__*/buildTheme("." + baseThemeID, {
          overflow: "hidden",
          verticalAlign: "bottom"
      },
@@ -790,7 +997,7 @@ index c2513c7..7038602 100644
      ".cm-widgetBuffer": {
          verticalAlign: "text-top",
          height: "1em",
-@@ -7164,11 +7271,16 @@ class DOMObserver {
+@@ -7164,11 +7278,16 @@ class DOMObserver {
              this.printQuery = window.matchMedia("print");
          if (typeof ResizeObserver == "function") {
              this.resizeScroll = new ResizeObserver(() => {
@@ -810,7 +1017,7 @@ index c2513c7..7038602 100644
          }
          this.addWindowListeners(this.win = view.win);
          this.start();
-@@ -7891,6 +8003,11 @@ class EditorView {
+@@ -7891,6 +8010,11 @@ class EditorView {
          @internal
          */
          this.measureRequests = [];
@@ -822,7 +1029,7 @@ index c2513c7..7038602 100644
          this.contentDOM = document.createElement("div");
          this.scrollDOM = document.createElement("div");
          this.scrollDOM.tabIndex = -1;
-@@ -8144,16 +8261,28 @@ class EditorView {
+@@ -8144,16 +8268,28 @@ class EditorView {
          this.measureScheduled = 0; // Prevent requestMeasure calls from scheduling another animation frame
          if (flush)
              this.observer.forceFlush();
@@ -855,7 +1062,7 @@ index c2513c7..7038602 100644
                          scrollAnchorPos = -1;
                          scrollAnchorHeight = this.viewState.heightMap.height;
                      }
-@@ -8167,15 +8296,17 @@ class EditorView {
+@@ -8167,15 +8303,17 @@ class EditorView {
                  let changed = this.viewState.measure();
                  if (!changed && !this.measureRequests.length && this.viewState.scrollTarget == null)
                      break;
@@ -877,7 +1084,7 @@ index c2513c7..7038602 100644
                      [this.measureRequests, measuring] = [measuring, this.measureRequests];
                  let measured = measuring.map(m => {
                      try {
-@@ -8214,9 +8345,31 @@ class EditorView {
+@@ -8214,9 +8352,31 @@ class EditorView {
                      }
                  if (redrawn)
                      this.docView.updateSelection(true);
@@ -910,7 +1117,7 @@ index c2513c7..7038602 100644
                              this.docView.scrollIntoView(this.viewState.scrollTarget);
                              this.viewState.scrollTarget = null;
                              scrollAnchorHeight = -1;
-@@ -8242,7 +8395,8 @@ class EditorView {
+@@ -8242,7 +8402,8 @@ class EditorView {
                              }
                          }
                      }
@@ -920,7 +1127,7 @@ index c2513c7..7038602 100644
                  }
              }
          }
-@@ -8250,6 +8404,9 @@ class EditorView {
+@@ -8250,6 +8411,9 @@ class EditorView {
              this.updateState = 0 /* UpdateState.Idle */;
              this.measureScheduled = -1;
          }
@@ -930,3 +1137,22 @@ index c2513c7..7038602 100644
          if (updated && !updated.empty)
              for (let listener of this.state.facet(updateListener))
                  listener(updated);
+@@ -9605,14 +9769,16 @@ const selectionLayer = /*@__PURE__*/layer({
+ const selectionBg = browser.gecko && browser.gecko_version == 153 ? "#ffffff01" : "transparent";
+ const hideNativeSelection = /*@__PURE__*/Prec.highest(/*@__PURE__*/EditorView.theme({
+     ".cm-line": {
+-        "& ::selection, &::selection": { backgroundColor: `${selectionBg} !important` },
++        // What stands in the line inherits this. A rule for every descendant
++        // gives each of them a selection style of its own.
++        "&::selection": { backgroundColor: `${selectionBg} !important` },
+         caretColor: "transparent !important"
+     },
+     ".cm-content": {
+         caretColor: "transparent !important",
+         "& :focus": {
+             caretColor: "initial !important",
+-            "&::selection, & ::selection": {
++            "&::selection": {
+                 backgroundColor: "Highlight !important"
+             }
+         }

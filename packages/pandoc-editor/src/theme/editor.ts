@@ -406,7 +406,10 @@ export const editorTheme = EditorView.baseTheme({
   // the formulas of the whole page. Typeset formulas hold many small boxes.
   ".cm-line": { isolation: "isolate" },
   // Copied with my blood from the DOM; the example on the website is wrong.
-  "&.cm-focused .cm-scroller .cm-layer.cm-selectionLayer .cm-selectionBackground, ::selection": {
+  // What stands in the editor inherits the selection color from it. A rule for
+  // `::selection` of every descendant gives each box of each typeset formula a
+  // selection style of its own, and the page waits for all of them.
+  "&.cm-focused .cm-scroller .cm-layer.cm-selectionLayer .cm-selectionBackground, &::selection": {
     background: "var(--zettlr-editor-selection-color)",
   },
   /**

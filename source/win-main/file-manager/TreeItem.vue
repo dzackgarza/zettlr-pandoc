@@ -725,9 +725,7 @@ body {
         text-overflow: unset;
 
         // Disable scrollbars
-        &::-webkit-scrollbar {
-          display: none;
-        }
+        scrollbar-width: none;
       }
 
       &.project {

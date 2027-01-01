@@ -215,9 +215,6 @@ body div#toolbar {
     scrollbar-width: none;
     -ms-overflow-style: none;
 
-    &::-webkit-scrollbar {
-      display: none;
-    }
   }
 
   button cds-icon {
