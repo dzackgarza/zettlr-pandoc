@@ -168,7 +168,12 @@ async function copyAsHtml(page: Page, item: string): Promise<void> {
   });
   await chooseItem(page, item);
   const deadline = Date.now() + 20_000;
-  while ((await page.evaluate(() => navigator.clipboard.readText())) === "") {
+  // The source is in the clipboard at once, and the HTML follows.
+  const hasHtml = async (): Promise<boolean> =>
+    await page.evaluate(async () =>
+      (await navigator.clipboard.read()).some(({ types }) => types.includes("text/html")),
+    );
+  while (!(await hasHtml())) {
     assert.ok(Date.now() < deadline, "the clipboard got the HTML");
     await delay(100);
   }
