@@ -1,5 +1,6 @@
 import { ChangeSet, Text } from "@codemirror/state";
-import { type PathMove, retargetLinks } from "@common/util/replace-links";
+import type { PathMove } from "@common/util/path-move";
+import { retargetLinks } from "@common/util/replace-links";
 import {
   type WikilinkDocument,
   WikilinkIndex,

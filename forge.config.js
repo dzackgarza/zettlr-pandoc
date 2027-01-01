@@ -202,7 +202,6 @@ module.exports = {
             generateRendererEntrypoint("preferences", "win-preferences"),
             generateRendererEntrypoint("tag_manager", "win-tag-manager"),
             generateRendererEntrypoint("paste_image", "win-paste-image"),
-            generateRendererEntrypoint("error", "win-error"),
             generateRendererEntrypoint("about", "win-about"),
             generateRendererEntrypoint("stats", "win-stats"),
             generateRendererEntrypoint("assets", "win-assets"),

@@ -22,7 +22,7 @@ import { systemErrorCause } from "./system-error-cause";
 
 /**
  * Logs a failed write of a file of the application and tells the author in
- * an error window. The data stays in memory, so the changes hold until the
+ * a message. The data stays in memory, so the changes hold until the
  * application closes; the file keeps its last contents.
  */
 export function showStoreWriteFailure(

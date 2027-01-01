@@ -20,7 +20,6 @@ import { constants as FSConstants } from "fs";
 import path from "path";
 import sanitize from "sanitize-filename";
 import type { AppServiceContainer } from "source/app/app-service-container";
-import { linkUpdateOf } from "source/app/util/link-update";
 import { runEachStep } from "source/app/util/run-each-step";
 import { systemErrorCause } from "source/app/util/system-error-cause";
 import ZettlrCommand from "./zettlr-command";
@@ -43,11 +42,10 @@ export default class FileRename extends ZettlrCommand {
     let newName = sanitize(arg.name, { replacement: "-" });
 
     if (newName === "") {
-      this._app.windows.prompt({
-        type: "error",
-        title: trans("Could not rename file"),
-        message: trans("Cannot rename file: No valid characters"),
-      });
+      this._app.windows.showErrorMessage(
+        trans("Could not rename file"),
+        trans("Cannot rename file: No valid characters"),
+      );
       return;
     }
 
@@ -95,11 +93,10 @@ export default class FileRename extends ZettlrCommand {
       // Make sure to not rename a file if it contains unsaved changes. People who
       // have autosave activated are pretty likely to never see this message box
       // either way.
-      this._app.windows.prompt({
-        type: "error",
-        title: trans("Could not rename file"),
-        message: trans("Cannot rename file: Please save your changes first."),
-      });
+      this._app.windows.showErrorMessage(
+        trans("Could not rename file"),
+        trans("Cannot rename file: Please save your changes first."),
+      );
       return;
     }
 
@@ -143,7 +140,7 @@ export default class FileRename extends ZettlrCommand {
 
     // The links resolve against the workspace as it is before the rename.
     const move = { from: file.path, to: newPath };
-    const proposeLinkUpdate = await linkUpdateOf(this._app, move);
+    const offerLinkUpdate = await this._app.commands.linkUpdates.of(move);
 
     // Before renaming the file, let's see if it is a root file. Because if it
     // is, we have to close it first.
@@ -179,7 +176,7 @@ export default class FileRename extends ZettlrCommand {
         // Notify the documents provider so it can exchange any files if necessary
         async () => await this._app.documents.hasMovedFile(file.path, newPath),
         // Offer the edit that keeps each link naming the file it named before the rename
-        proposeLinkUpdate,
+        offerLinkUpdate,
       ]);
     });
   }

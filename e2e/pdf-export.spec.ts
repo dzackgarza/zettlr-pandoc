@@ -14,11 +14,11 @@
  *              Project from the context menu of its folder. It reads the
  *              text of each PDF, so the chapters of the Project are proven
  *              in the order of its settings. A Project whose template the
- *              recipe does not have shows one error window with the cause
+ *              recipe does not have shows one message with the cause
  *              and leaves no PDF. A second document exports from the
  *              launcher after the first, and the launcher remembers the
  *              profile of each. A document with a TeX error gets its PDF
- *              and one error window with the errors of TeX (#47).
+ *              and one message with the errors of TeX (#47).
  *
  * END HEADER
  */
@@ -31,10 +31,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { Browser, Page } from "playwright";
+import { dismissMessage, errorMessages, onlyErrorMessage } from "./support/author-messages";
 import {
   assertCleanExit,
   attach,
-  clickToClose,
   createFixture,
   delay,
   findEditorPage,
@@ -64,13 +64,6 @@ const SECOND_NOTE = `# Roots\n\n${SECOND_NOTE_SENTENCE}\n`;
 const UNKNOWN_MACRO = "\\undefinedmacro";
 const AFTER_MACRO_SENTENCE = "The discriminant form decides the genus.";
 const TEX_ERROR_NOTE = `# Genus\n\n${UNKNOWN_MACRO}{genus}\n\n${AFTER_MACRO_SENTENCE}\n`;
-
-/** The pages of the error windows of the application. */
-async function errorWindows(browser: Browser): Promise<Page[]> {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const counts = await Promise.all(pages.map(async (page) => await page.locator("#error").count()));
-  return pages.filter((_page, index) => counts[index] > 0);
-}
 
 async function waitUntil(
   probe: () => Promise<boolean> | boolean,
@@ -278,7 +271,7 @@ describe("assembled app: a PDF export through the window (#47)", function () {
       "the folder of the document holds the one PDF and no dated copy of the recipe",
     );
     assert.equal(await readFile(notePath, "utf8"), NOTE, "the export changes no text");
-    assert.deepEqual(await errorWindows(runningBrowser), [], "no error window is shown");
+    assert.deepEqual(await errorMessages(activePage), [], "no error is shown");
     // The log keeps what the export ran: the record that the row showed.
     const log = await readAppLog(requireInitialized(fixtureRoot, "the fixture exists"));
     assert.ok(
@@ -336,7 +329,7 @@ describe("assembled app: a PDF export through the window (#47)", function () {
       (await readdir(book)).filter((entry) => entry.endsWith(".pdf")),
       ["Lattice book.pdf"],
     );
-    assert.deepEqual(await errorWindows(runningBrowser), [], "no error window is shown");
+    assert.deepEqual(await errorMessages(activePage), [], "no error is shown");
   });
 
   it("shows the cause when the recipe does not have the template of a Project, and makes no PDF", async function () {
@@ -346,26 +339,16 @@ describe("assembled app: a PDF export through the window (#47)", function () {
 
     await exportProjectFromTree(activePage, brokenBook);
 
-    let shown: Page[] = [];
-    await waitUntil(
-      async () => {
-        shown = await errorWindows(runningBrowser);
-        return shown.length > 0;
-      },
-      "the error window of the export",
-      60_000,
-    );
-    assert.equal(shown.length, 1, "one error window is shown");
-    const errorPage = shown[0];
-    screenshots.set("recipe-failure.png", await errorPage.screenshot());
-    const text = await errorPage.locator("#error").innerText();
+    const message = await onlyErrorMessage(activePage, 60_000);
+    screenshots.set("recipe-failure.png", await activePage.screenshot());
+    const text = await message.innerText();
     assert.ok(
       text.includes(`Could not export the Project "Broken book" with ${PDF_PROFILE}.`),
-      `the error window names the Project and the profile:\n${text}`,
+      `the message names the Project and the profile:\n${text}`,
     );
     assert.ok(
       text.includes(`templates/${UNKNOWN_TEMPLATE}.latex`),
-      `the error window has the cause of the recipe:\n${text}`,
+      `the message has the cause of the recipe:\n${text}`,
     );
 
     assert.deepEqual(
@@ -386,7 +369,7 @@ describe("assembled app: a PDF export through the window (#47)", function () {
       `the log entry has the cause of the recipe:\n${entries[0]}`,
     );
 
-    await clickToClose(errorPage, errorPage.locator("button").first());
+    await dismissMessage(message);
   });
 
   it("exports a second document from the launcher, and remembers the profile of each document", async function () {
@@ -406,7 +389,7 @@ describe("assembled app: a PDF export through the window (#47)", function () {
       (await pdfText(exported)).includes(SECOND_NOTE_SENTENCE),
       "the PDF holds the sentence of the second document",
     );
-    assert.deepEqual(await errorWindows(runningBrowser), [], "no error window is shown");
+    assert.deepEqual(await errorMessages(activePage), [], "no error is shown");
     // The launcher keeps the profile of the first document and adds the one
     // of the second.
     const rememberedProfiles = async (): Promise<unknown> =>
@@ -426,6 +409,51 @@ describe("assembled app: a PDF export through the window (#47)", function () {
     assert.deepEqual(remembered, both);
   });
 
+  it("keeps each letter that the author types while an export ends with TeX errors", async function () {
+    const activePage = requireInitialized(page, "The editor page must be initialized");
+    const exported = path.join(workspace, "tex-error.pdf");
+
+    await openFromTree(activePage, texErrorNote);
+    await exportActiveDocument(activePage);
+    await activePage.locator(".cm-line", { hasText: AFTER_MACRO_SENTENCE }).click();
+    await activePage.keyboard.press("End");
+
+    // The author types on for a while after the message is there.
+    let typed = "";
+    let typesUntil = Number.POSITIVE_INFINITY;
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < typesUntil) {
+      assert.ok(Date.now() < deadline, "the export ends with a message");
+      const word = ` w${typed.split(" ").length}`;
+      await activePage.keyboard.type(word, { delay: 40 });
+      typed += word;
+      if (typesUntil === Number.POSITIVE_INFINITY && (await errorMessages(activePage)).length > 0) {
+        typesUntil = Date.now() + 2_000;
+      }
+    }
+    assert.equal(
+      (await openedPaths()).includes(exported),
+      false,
+      "the PDF does not come to the front of an author who types",
+    );
+    await activePage.keyboard.press("Control+s");
+    await waitUntil(
+      async () =>
+        (await readFile(texErrorNote, "utf8")) ===
+        TEX_ERROR_NOTE.replace(AFTER_MACRO_SENTENCE, `${AFTER_MACRO_SENTENCE}${typed}`),
+      "the file to have each letter in its order",
+      10_000,
+    );
+
+    await dismissMessage(await onlyErrorMessage(activePage, 10_000));
+    await activePage.getByRole("button", { name: "Open", exact: true }).click();
+    await waitUntil(
+      async () => (await openedPaths()).includes(exported),
+      `the desktop to get ${exported}`,
+      20_000,
+    );
+  });
+
   it("shows the TeX errors of a document whose PDF the recipe still wrote", async function () {
     const activePage = requireInitialized(page, "The editor page must be initialized");
     const runningBrowser = requireInitialized(browser, "The application must be running");
@@ -434,26 +462,16 @@ describe("assembled app: a PDF export through the window (#47)", function () {
     await openFromTree(activePage, texErrorNote);
     await exportActiveDocument(activePage);
 
-    let shown: Page[] = [];
-    await waitUntil(
-      async () => {
-        shown = await errorWindows(runningBrowser);
-        return shown.length > 0;
-      },
-      "the error window of the TeX errors",
-      60_000,
-    );
-    assert.equal(shown.length, 1, "one error window is shown");
-    const errorPage = shown[0];
-    screenshots.set("tex-errors.png", await errorPage.screenshot());
-    const text = await errorPage.locator("#error").innerText();
+    const message = await onlyErrorMessage(activePage, 60_000);
+    screenshots.set("tex-errors.png", await activePage.screenshot());
+    const text = await message.innerText();
     assert.ok(
       text.includes(`The export wrote ${exported}. TeX reported errors`),
-      `the error window names the PDF:\n${text}`,
+      `the message names the PDF:\n${text}`,
     );
     assert.ok(
       text.includes("Undefined control sequence.") && text.includes(UNKNOWN_MACRO),
-      `the error window has the error of TeX and the macro:\n${text}`,
+      `the message has the error of TeX and the macro:\n${text}`,
     );
 
     // The recipe wrote the PDF, and the application gives it to the desktop.
@@ -467,6 +485,6 @@ describe("assembled app: a PDF export through the window (#47)", function () {
       "the PDF holds the sentence after the macro",
     );
 
-    await clickToClose(errorPage, errorPage.locator("button").first());
+    await dismissMessage(message);
   });
 });

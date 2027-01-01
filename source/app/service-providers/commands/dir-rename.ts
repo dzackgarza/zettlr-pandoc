@@ -15,7 +15,6 @@
 import path from "path";
 import sanitize from "sanitize-filename";
 import type { AppServiceContainer } from "source/app/app-service-container";
-import { linkUpdateOf } from "source/app/util/link-update";
 import { runEachStep } from "source/app/util/run-each-step";
 import { systemErrorCause } from "source/app/util/system-error-cause";
 import { trans } from "source/common/i18n-main";
@@ -49,11 +48,7 @@ export default class DirRename extends ZettlrCommand {
         // The command shows the cause itself, so it answers its contract and
         // does not throw as well.
         this._app.log.error(`Error during renaming directory: ${failure.message}`, failure);
-        this._app.windows.prompt({
-          type: "error",
-          title: trans("Rename directory"),
-          message: failure.message,
-        });
+        this._app.windows.showErrorMessage(trans("Rename directory"), failure.message);
         return false;
       },
     );
@@ -66,7 +61,10 @@ export default class DirRename extends ZettlrCommand {
     const isRoot = openWorkspaces.includes(sourcePath);
 
     // The links resolve against the workspace as it is before the rename.
-    const proposeLinkUpdate = await linkUpdateOf(this._app, { from: sourcePath, to: newPath });
+    const offerLinkUpdate = await this._app.commands.linkUpdates.of({
+      from: sourcePath,
+      to: newPath,
+    });
 
     if (isRoot) {
       this._app.config.removePath(sourcePath);
@@ -98,7 +96,7 @@ export default class DirRename extends ZettlrCommand {
         // Notify the documents provider so it can exchange any files if necessary
         async () => await this._app.documents.hasMovedDir(sourcePath, newPath),
         // Offer the edit that keeps each link naming the file it named before the rename
-        proposeLinkUpdate,
+        offerLinkUpdate,
       ]);
     });
   }

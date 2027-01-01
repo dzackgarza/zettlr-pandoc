@@ -207,6 +207,9 @@ Desktop entry → wrapper → splash → boot script:
 - A command that cannot do its work throws an `Error` that names the file
   and the cause; it does not log and answer `false`
   ([§15](docs/agents/failed-commands.md)).
+- Work that ends in the background takes no keyboard: the main process shows
+  its result with `WindowProvider.showErrorMessage` or `showMessage`, not in a
+  window or a native dialog ([§33](docs/agents/messages.md)).
 - Main-process code sends a window a message through `broadcastIPCMessage`,
   `sendIPCMessage`, `replyIPCMessage` or `tellMainWindows`, not
   `webContents.send` ([§17](docs/agents/renderer-recovery.md),
@@ -279,6 +282,7 @@ of row N.
 | 30 | the QuickTeX loader or its problem reports | [quicktex.md](docs/agents/quicktex.md) |
 | 31 | the workspace service, or work that it does for a window | [workspace-service.md](docs/agents/workspace-service.md) |
 | 32 | links, tags, references, the outline, or another value derived from the texts of the workspace | [language-server.md](docs/agents/language-server.md) |
+| 33 | a message to the author, a dialog, or work that takes the keyboard when it ends | [messages.md](docs/agents/messages.md) |
 | | a failing export, a stale build, the Flowmark lint and its results, LanguageTool, the Problems view, background tasks, or Fix All | [debugging-entry-points.md](docs/agents/debugging-entry-points.md) |
 
 `docs/application-lifecycle.md` owns the launch and shutdown protocol.

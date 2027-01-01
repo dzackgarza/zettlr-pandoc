@@ -28,6 +28,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import { openPath, revealPath } from "source/app/util/open-path";
+import { type ResultServices, showResult } from "source/app/util/show-result";
 import { makeExport } from "./exporter";
 import { type ExportItem, exportItemKind } from "./exporter/export-items";
 import { pdfFaults } from "./exporter/pdf-faults";
@@ -90,7 +91,8 @@ export default class Export extends ZettlrCommand {
 export interface DocumentExportServices {
   documents: Pick<DocumentManager, "isModified" | "getDocument">;
   fsal: Pick<FSAL, "describeFile" | "isDir">;
-  windows: Pick<WindowProvider, "askDir" | "askExportAnyway" | "showErrorMessage">;
+  windows: ResultServices["windows"] &
+    Pick<WindowProvider, "askDir" | "askExportAnyway" | "authorActs" | "showErrorMessage">;
   lrt: LongRunningTaskProvider;
   config: ConfigProvider;
   assets: AssetsProvider;
@@ -250,6 +252,7 @@ async function runDocumentExport(
       return;
     }
 
+    const acts = app.windows.authorActs;
     app.log.verbose(
       `[Exporter] Exporting ${exporterOptions.sourceFiles.length} files to ${exporterOptions.targetDirectory}`,
     );
@@ -299,18 +302,22 @@ async function runDocumentExport(
         `${trans("The export wrote %s.", targetFile)} ${faults.meaning}`,
         faults.list.join("\n"),
       );
-    } else {
-      showNativeNotification(trans("Exported to %s", targetFile));
     }
     // The export is done when the file is written. An open of the file
     // that the desktop refuses is a message of its own, and the command
-    // does not wait for the application that shows the file.
+    // does not wait for the application that shows the file. A textbundle is
+    // a folder and a textpack an archive: the file browser shows them, as no
+    // application opens them.
+    const isBundle = item.engine.kind === "bundle";
     const openExportedFile = (): void => {
-      openPath(targetFile).catch((refusal: Error) => {
+      (isBundle ? revealPath(targetFile) : openPath(targetFile)).catch((refusal: Error) => {
         app.log.error(refusal.message, refusal);
         app.windows.showErrorMessage(trans("Could not open the exported file"), refusal.message);
       });
     };
+    if (faults === undefined) {
+      showNativeNotification(trans("Exported to %s", targetFile), undefined, openExportedFile);
+    }
     task.update({
       title:
         faults === undefined
@@ -321,17 +328,13 @@ async function runDocumentExport(
     });
     task.endTask("success");
 
-    // A textbundle is a folder and a textpack an archive: the file browser
-    // shows them, as no application opens them.
     if (app.config.get().export.autoOpenExportedFiles) {
-      if (item.engine.kind === "bundle") {
-        revealPath(targetFile).catch((refusal: Error) => {
-          app.log.error(refusal.message, refusal);
-          app.windows.showErrorMessage(trans("Could not open the exported file"), refusal.message);
-        });
-      } else {
-        openExportedFile();
-      }
+      void showResult(app, acts, {
+        title: trans("File %s has been exported", path.basename(file)),
+        message: targetFile,
+        action: isBundle ? trans("Show") : trans("Open"),
+        open: openExportedFile,
+      });
     }
   } catch (err: unknown) {
     if (err instanceof Error) {

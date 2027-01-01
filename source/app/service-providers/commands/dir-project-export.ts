@@ -16,11 +16,11 @@ import { trans } from "@common/i18n-main";
 import { showNativeNotification } from "@common/util/show-notification";
 import type LogProvider from "@providers/log";
 import type WorkspaceServiceProvider from "@providers/workspace-service";
-import { dialog } from "electron";
 import { stat } from "fs/promises";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import { openPath } from "source/app/util/open-path";
+import { type ResultServices, showResult } from "source/app/util/show-result";
 import { isHtmlWriter, isTexWriter, PANDOC_WRITERS } from "source/common/pandoc-util/pandoc-maps";
 import { parseReaderWriter } from "source/common/pandoc-util/parse-reader-writer";
 import type { DirDescriptor, ProjectSettings } from "source/types/common/fsal";
@@ -77,7 +77,8 @@ export interface ProjectExportServices {
   log: LogProvider;
   lrt: LongRunningTaskProvider;
   workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
-  windows: Pick<WindowProvider, "askExportAnyway" | "showErrorMessage">;
+  windows: ResultServices["windows"] &
+    Pick<WindowProvider, "askExportAnyway" | "authorActs" | "showErrorMessage">;
 }
 
 /**
@@ -126,7 +127,7 @@ export async function exportProject(app: ProjectExportServices, arg: string): Pr
 
   if (existingFilesWithSorting.length === 0) {
     app.log.warning("[Project] Aborting project export: No files to export");
-    dialog.showErrorBox(
+    app.windows.showErrorMessage(
       trans("Cannot export project"),
       trans(
         "There are no files selected for export. Please select files to be included in the project settings.",
@@ -134,14 +135,13 @@ export async function exportProject(app: ProjectExportServices, arg: string): Pr
     );
     return false; // Cannot export
   } else if (missingChapters.length > 0) {
-    await dialog.showMessageBox({
-      title: trans("Project File Mismatch"),
-      message: trans(
+    app.windows.showErrorMessage(
+      trans("Project File Mismatch"),
+      trans(
         "One or more files of the project settings are not on disk or cannot be read. The export leaves them out.",
       ),
-      detail: missingChapters.join("\n"),
-      buttons: [trans("Ok")],
-    }); // Don't return, because we still can export
+      missingChapters.join("\n"),
+    ); // Don't return, because we still can export
   }
 
   const items = await app.assets.listExportItems();
@@ -155,6 +155,7 @@ export async function exportProject(app: ProjectExportServices, arg: string): Pr
     return false;
   }
 
+  const acts = app.windows.authorActs;
   // One exporter that stops does not stop the other ones. The author gets
   // one message for the whole export.
   const failed: FailedExporter[] = [];
@@ -215,16 +216,22 @@ export async function exportProject(app: ProjectExportServices, arg: string): Pr
     return true;
   }
 
+  const open = (): void => {
+    openShowingRefusal(app, dir.path);
+  };
   const notificationShown = await showNativeNotification(
     trans('Project "%s" successfully exported. Click to show.', config.title),
     trans("Project Export"),
-    () => {
-      openShowingRefusal(app, dir.path);
-    },
+    open,
   );
 
   if (!notificationShown) {
-    openShowingRefusal(app, dir.path);
+    void showResult(app, acts, {
+      title: trans("Project Export"),
+      message: trans('The Project "%s" is exported to %s.', config.title, dir.path),
+      action: trans("Show"),
+      open,
+    });
   }
 
   return true;

@@ -4,43 +4,46 @@
       class="create-reference-label-backdrop"
       v-on:mousedown.self="emit('close')"
     >
-      <div
-        class="create-reference-label-dialog"
-        role="dialog"
-        aria-modal="true"
-        v-bind:aria-label="trans('Create reference label')"
-      >
-        <h2>{{ trans('Create %s label', familyDisplayName) }}</h2>
-        <div class="key-row">
-          <span data-family-prefix>{{ props.family }}{{ props.separator }}</span>
-          <input
-            ref="slugInput"
-            v-model="slug"
-            type="text"
-            spellcheck="false"
-            v-bind:aria-label="trans('Label key')"
-            v-on:keydown="handleKeydown"
-          >
-        </div>
-        <p
-          class="uniqueness"
-          v-bind:data-uniqueness="uniqueness"
+      <!-- Holds the keyboard, and gives it back to the text when the dialog closes. -->
+      <FocusScope as-child trapped loop @mount-auto-focus.prevent="focusFirst()">
+        <div
+          class="create-reference-label-dialog"
+          role="dialog"
+          aria-modal="true"
+          v-bind:aria-label="trans('Create reference label')"
         >
-          {{ uniquenessMessage }}
-        </p>
-        <div class="button-row">
-          <button v-on:click="emit('close')">
-            {{ trans('Cancel') }}
-          </button>
-          <button
-            data-confirm
-            v-bind:disabled="confirmDisabled"
-            v-on:click="confirm()"
+          <h2>{{ trans('Create %s label', familyDisplayName) }}</h2>
+          <div class="key-row">
+            <span data-family-prefix>{{ props.family }}{{ props.separator }}</span>
+            <input
+              ref="slugInput"
+              v-model="slug"
+              type="text"
+              spellcheck="false"
+              v-bind:aria-label="trans('Label key')"
+              v-on:keydown="handleKeydown"
+            >
+          </div>
+          <p
+            class="uniqueness"
+            v-bind:data-uniqueness="uniqueness"
           >
-            {{ trans('Create label') }}
-          </button>
+            {{ uniquenessMessage }}
+          </p>
+          <div class="button-row">
+            <button v-on:click="emit('close')">
+              {{ trans('Cancel') }}
+            </button>
+            <button
+              data-confirm
+              v-bind:disabled="confirmDisabled"
+              v-on:click="confirm()"
+            >
+              {{ trans('Create label') }}
+            </button>
+          </div>
         </div>
-      </div>
+      </FocusScope>
     </div>
   </Teleport>
 </template>
@@ -80,7 +83,8 @@ export type { CreateReferenceLabelIntent } from "@common/modules/markdown-editor
 </script>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { FocusScope } from 'reka-ui'
+import { computed, ref } from 'vue'
 import { trans } from '@common/i18n-renderer'
 import { referenceFamilyDisplayName, type ReferenceFamily } from '@dzack/pandoc-editor/references/types'
 import type { CreateReferenceLabelIntent } from '@common/modules/markdown-editor/plugins/create-reference-label'
@@ -159,7 +163,7 @@ function handleKeydown (event: KeyboardEvent): void {
   }
 }
 
-onMounted(() => {
+function focusFirst (): void {
   // Autofocus with the caret at the end of the proposal so real keyboard
   // input appends to the editable slug.
   const input = slugInput.value
@@ -168,7 +172,7 @@ onMounted(() => {
     const end = input.value.length
     input.setSelectionRange(end, end)
   }
-})
+}
 </script>
 
 <style lang="less">

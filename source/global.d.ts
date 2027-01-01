@@ -91,8 +91,6 @@ declare const ABOUT_PRELOAD_WEBPACK_ENTRY: string;
 declare const ABOUT_WEBPACK_ENTRY: string;
 declare const ASSETS_PRELOAD_WEBPACK_ENTRY: string;
 declare const ASSETS_WEBPACK_ENTRY: string;
-declare const ERROR_PRELOAD_WEBPACK_ENTRY: string;
-declare const ERROR_WEBPACK_ENTRY: string;
 declare const LOG_VIEWER_PRELOAD_WEBPACK_ENTRY: string;
 declare const LOG_VIEWER_WEBPACK_ENTRY: string;
 declare const PASTE_IMAGE_PRELOAD_WEBPACK_ENTRY: string;

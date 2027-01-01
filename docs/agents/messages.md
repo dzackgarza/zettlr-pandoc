@@ -1,0 +1,44 @@
+# 33. Messages and the keyboard
+
+- **The keyboard follows an act of the author.** A window, a dialog or a
+  panel takes the keyboard when the author asked for it with the key or the
+  click just before. Work that ends later (an export, an index search, a
+  delayed write, a review that arrives) takes nothing: letters go on into the
+  text, and Ctrl+S saves it. VS Code has the same rule for its notifications,
+  and the desktops have it for the windows of an application
+  (`_NET_WM_USER_TIME`, Extended Window Manager Hints).
+- **A result or a failure of the main process is a message.**
+  `WindowProvider.showErrorMessage(title, message, details)` and
+  `showMessage` (`windows/author-messages.ts`) show it beside the text. They
+  have the contract of `window.showErrorMessage(message, ...items)` of VS
+  Code: the promise gives the button that the author pressed, or `undefined`
+  for a message that the author dismissed. A message that nobody answers
+  waits, and so does the work behind it (`askExportAnyway`).
+- **Each message reaches the notification center.** It goes to the main
+  window that the author used last, when that window listens; one that loads,
+  or loads again after a crash, gets the messages that it has not answered.
+  A toast folds into the center, which keeps the title, the text, the
+  `details` (the errors of TeX, a list of files), Copy and the buttons until
+  the author dismisses it. When another window of the application has the
+  keyboard, such as the preferences, that window shows the message too.
+- **No new window for an error.** `dialog.showErrorBox` and a message box
+  without an act before them stop the author, and `showErrorBox` stops the
+  main process as well. A native dialog stays for a question that an act of
+  the author asks (close with unsaved text, delete, rename onto a file), and
+  where no window can show a message: the start, the end, and a window
+  without a renderer ([§17](renderer-recovery.md)).
+- **The result of an act comes to the front only for an author who waits for
+  it.** `WindowProvider.authorActs` counts the keys and mouse buttons that go
+  down; `authorActedSince` says whether there was one since the act, or
+  whether the author went to another application. The exported file and the
+  Project folder (`showResult`, `app/util/show-result.ts`) and the preview of
+  a workspace edit (`CommandProvider.propose`) open by themselves until then.
+  After that they wait in a message with a button.
+- **A dialog gives the keyboard back.** It takes the keyboard when it opens,
+  and the text has it again when the dialog closes, also when the button that
+  opened the dialog is gone by then. The dialogs of `reka-ui` do that; one
+  with a layout of its own has its `FocusScope` around it.
+- **Proof:** `test/author-messages.spec.ts`, `test/show-toast-action.spec.ts`,
+  `test/show-result.spec.ts`, and in the assembled app
+  `e2e/pdf-export.spec.ts` (the author types while an export ends with TeX
+  errors) and `e2e/project-export-failure.spec.ts`.

@@ -29,6 +29,7 @@ import { filePathOfUri } from "source/app/util/file-uri-path";
 import { type Answer, type InvokeMessage } from "source/app/util/handle-ipc-channel";
 import { discoverJustfileCommands } from "source/app/util/justfile-commands";
 import { justRecipeCommand, launchKitty } from "source/app/util/kitty-launch";
+import { LinkUpdates } from "source/app/util/link-update";
 import { openPath, revealPath } from "source/app/util/open-path";
 import type { LanguageToolIgnoredRuleEntry } from "../config/get-config-template";
 import type { RecentFiles } from "../recent-docs";
@@ -384,11 +385,16 @@ export default class CommandProvider extends ProviderContract {
   private readonly _handlers: ApplicationHandlers;
   private readonly _commands: Array<Pick<ZettlrCommand, "shutdown">>;
   private readonly _shownFailures = new WeakSet<Error>();
-  private readonly _startedBy = new AsyncLocalStorage<WebContents>();
+  /** The window that started a command, and what the author had done until then. */
+  private readonly _startedBy = new AsyncLocalStorage<{ window: WebContents; acts: number }>();
   private readonly _proposals = new Map<string, WorkspaceEditProposal>();
+
+  /** The links that follow the moves of files. */
+  readonly linkUpdates: LinkUpdates;
 
   constructor(private readonly _app: AppServiceContainer) {
     super();
+    this.linkUpdates = new LinkUpdates(_app);
     const addLanguageToolIgnoreRule = new AddLanguageToolIgnoreRule(_app);
     const dirBindQuartoManifest = new DirBindQuartoManifest(_app);
     const dirDelete = new DirDelete(_app);
@@ -627,7 +633,7 @@ export default class CommandProvider extends ProviderContract {
           throw new Error("The channel application received a message without a command.");
         }
         return await this._startedBy.run(
-          event.sender,
+          { window: event.sender, acts: this._app.windows.authorActs },
           async () => await this.run(message.command, message.payload),
         );
       },
@@ -665,7 +671,7 @@ export default class CommandProvider extends ProviderContract {
 
   private _startingWindow(): WebContents | undefined {
     const candidates = [
-      this._startedBy.getStore(),
+      this._startedBy.getStore()?.window,
       this._app.windows.getFirstMainWindow()?.webContents,
     ];
     return candidates.find(
@@ -673,14 +679,64 @@ export default class CommandProvider extends ProviderContract {
     );
   }
 
+  /**
+   * Shows the preview of the edit that the author asked for with the command.
+   * An author who has done something else since then keeps the keyboard: the
+   * edit waits in a message (`offer`).
+   */
   propose(proposal: WorkspaceEditProposal): void {
     const window = this._startingWindow();
     if (window === undefined) {
       throw new Error(trans("No window can show the edit: %s", proposal.description));
     }
+    const acts = this._startedBy.getStore()?.acts;
+    if (acts !== undefined && !this._app.windows.authorActedSince(acts)) {
+      this._showProposal(proposal, window);
+    } else {
+      this.offer(proposal.title, proposal.description, async () => await Promise.resolve(proposal));
+    }
+  }
+
+  private _showProposal(proposal: WorkspaceEditProposal, window: WebContents): void {
     this._proposals.set(proposal.id, proposal);
     window.once("destroyed", () => this._proposals.delete(proposal.id));
     sendIPCMessage(window, WORKSPACE_EDIT_PROPOSAL_CHANNEL, proposal);
+  }
+
+  /**
+   * Offers an edit in a message beside the text, with a button that shows the
+   * preview.
+   *
+   * @param   {string}       title        What the edit does
+   * @param   {string}       description  Why there is an edit
+   * @param   {Function}     edit         Gives the edit when the author wants to
+   *                                      see it, if something is left to change
+   * @param   {AbortSignal}  withdrawn    Takes the message away
+   * @param   {Function}     answered     Runs when the message has its answer
+   */
+  offer(
+    title: string,
+    description: string,
+    edit: () => Promise<WorkspaceEditProposal | undefined>,
+    withdrawn?: AbortSignal,
+    answered?: () => void,
+  ): void {
+    const { windows } = this._app;
+    const preview = trans("Show changes");
+    void windows
+      .showMessage({ kind: "info", title, message: description, actions: [preview] }, withdrawn)
+      .then(async (answer) => {
+        answered?.();
+        if (answer !== preview) {
+          return;
+        }
+        const proposal = await edit();
+        const main = windows.getFirstMainWindow();
+        if (proposal !== undefined && main !== undefined) {
+          this._showProposal(proposal, main.webContents);
+        }
+      })
+      .catch((failure: Error) => windows.showErrorMessage(title, failure.message));
   }
 
   takeProposal(id: string): WorkspaceEditProposal {

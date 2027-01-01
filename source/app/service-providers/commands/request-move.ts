@@ -16,7 +16,6 @@ import { trans } from "@common/i18n-main";
 import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
-import { linkUpdateOf } from "source/app/util/link-update";
 import { runEachStep } from "source/app/util/run-each-step";
 import { systemErrorCause } from "source/app/util/system-error-cause";
 import ZettlrCommand from "./zettlr-command";
@@ -58,22 +57,20 @@ export default class RequestMove extends ZettlrCommand {
 
     // Let's check if the destination is a child of the source:
     if (isDirectory && isAtOrInsideRoot(to.path, from.path)) {
-      this._app.windows.prompt({
-        type: "error",
-        title: trans("Cannot move directory"),
-        message: trans("You cannot move a directory into one of its subdirectories."),
-      });
+      this._app.windows.showErrorMessage(
+        trans("Cannot move directory"),
+        trans("You cannot move a directory into one of its subdirectories."),
+      );
       return false;
     }
 
     // Now check if there already is a directory/file with the same name
     const newPath = path.join(to.path, from.name);
     if (await this._app.fsal.pathExists(newPath)) {
-      this._app.windows.prompt({
-        type: "error",
-        title: trans("Cannot move directory or file"),
-        message: trans("The file/directory %s already exists in target.", from.name),
-      });
+      this._app.windows.showErrorMessage(
+        trans("Cannot move directory or file"),
+        trans("The file/directory %s already exists in target.", from.name),
+      );
 
       return false;
     }
@@ -88,7 +85,10 @@ export default class RequestMove extends ZettlrCommand {
 
     // Now we can move the source to the target. The links resolve against the
     // workspace as it is before the move.
-    const proposeLinkUpdate = await linkUpdateOf(this._app, { from: from.path, to: newPath });
+    const offerLinkUpdate = await this._app.commands.linkUpdates.of({
+      from: from.path,
+      to: newPath,
+    });
     await this._app.documents.duringMove(from.path, async () => {
       await this._app.fsal.rename(from.path, newPath).catch((failure: NodeJS.ErrnoException) => {
         throw new Error(
@@ -110,7 +110,7 @@ export default class RequestMove extends ZettlrCommand {
           }
         },
         // Offer the edit that keeps each link naming the file it named before the move
-        proposeLinkUpdate,
+        offerLinkUpdate,
       ]);
     });
 

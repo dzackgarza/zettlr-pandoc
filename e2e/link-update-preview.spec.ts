@@ -28,7 +28,7 @@ import {
   requireInitialized,
   shutdown,
 } from "./support/electron-app";
-import { PREVIEW, previewRows, textOnceItIs } from "./support/workspace-edit-preview";
+import { previewRows, showOfferedPreview, textOnceItIs } from "./support/workspace-edit-preview";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-link-update-preview-e2e-latest");
 
@@ -110,6 +110,7 @@ describe("assembled app: a move asks before it changes a link (#6)", function ()
 
   it("shows the links that a move changes, and changes them when the author applies", async function () {
     const activePage = requireInitialized(page, "The editor window must be open");
+    await activePage.locator(".cm-content").click();
     const moved = await activePage.evaluate(
       async (payload) =>
         await window.ipc.invoke("application", { command: "request-move", payload }),
@@ -125,8 +126,7 @@ describe("assembled app: a move asks before it changes a link (#6)", function ()
     assert.equal(await readFile(path.join(workspace, "index.md"), "utf8"), INDEX);
     assert.equal(await readFile(movedChain, "utf8"), CHAIN);
 
-    const preview = activePage.locator(PREVIEW);
-    await preview.waitFor({ state: "visible", timeout: 30_000 });
+    const preview = await showOfferedPreview(activePage);
     screenshots.set("move-preview.png", await activePage.screenshot());
     assert.deepEqual(await previewRows(activePage), [
       {
@@ -157,6 +157,8 @@ describe("assembled app: a move asks before it changes a link (#6)", function ()
 
     await preview.locator("[data-apply]").click();
     await preview.waitFor({ state: "detached", timeout: 30_000 });
+    // The keyboard is in the text again.
+    await activePage.locator(".cm-content:focus").waitFor({ timeout: 30_000 });
 
     const index = INDEX.replace("[[./programs/chain.md]]", "[[chain]]").replace(
       "./programs/chain.md#second-step",
@@ -178,8 +180,7 @@ describe("assembled app: a move asks before it changes a link (#6)", function ()
       { path: path.join(workspace, "notes", "the plan.md"), name: "the outline.md" },
     );
 
-    const preview = activePage.locator(PREVIEW);
-    await preview.waitFor({ state: "visible", timeout: 30_000 });
+    const preview = await showOfferedPreview(activePage);
     await renamed;
     const before = await readFile(path.join(workspace, "index.md"), "utf8");
     assert.deepEqual(await previewRows(activePage), [
@@ -214,8 +215,7 @@ describe("assembled app: a move asks before it changes a link (#6)", function ()
     assert.equal(renamed, true);
     assert.ok((await stat(path.join(workspace, "sources", "basis.md"))).isFile());
 
-    const preview = activePage.locator(PREVIEW);
-    await preview.waitFor({ state: "visible", timeout: 30_000 });
+    const preview = await showOfferedPreview(activePage);
     assert.deepEqual(
       (await previewRows(activePage)).map((row) => row.documentPath),
       [path.join(workspace, "index.md"), path.join(workspace, "archive", "2026", "chain.md")],

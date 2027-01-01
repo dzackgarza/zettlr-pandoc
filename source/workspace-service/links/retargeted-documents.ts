@@ -17,16 +17,11 @@
  * END HEADER
  */
 
-import {
-  movedPath,
-  type PathMove,
-  retargetedFileLink,
-  retargetedLink,
-  retargetLinks,
-} from "@common/util/replace-links";
+import { movedPath, type PathMove } from "@common/util/path-move";
+import { retargetedFileLink, retargetedLink, retargetLinks } from "@common/util/replace-links";
+import type { ReplacedText } from "@common/util/text-changes";
 import type { UnsavedTexts } from "@dts/common/documents";
 import type { WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
-import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import {
   type WikilinkDocument,
@@ -36,6 +31,15 @@ import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import { readDocumentFile } from "@providers/fsal/util/document-file";
 import { existsSync } from "fs";
 import type { IndexedMarkdownFile } from "../workspace-index/indexed-file";
+
+/** A document whose links change with a move. */
+export interface RetargetedDocument {
+  /** The path after the move */
+  documentPath: string;
+  source: string;
+  /** The new link targets, as changes of the source */
+  edits: ReplacedText[];
+}
 
 /**
  * Computes the documents that `move` changes. `documents` are the documents
@@ -49,7 +53,7 @@ export async function retargetedDocuments(
   nameOf: (filePath: string, descriptor: IndexedMarkdownFile) => WikilinkDocument,
   unsavedTexts: UnsavedTexts,
   linkFormat: WikilinkFormat,
-): Promise<ProposedDocument[]> {
+): Promise<RetargetedDocument[]> {
   // The move replaces a file that is at a destination.
   const kept = [...documents].filter(([filePath]) => {
     const isMoved = movedPath(filePath, move) !== filePath;
@@ -61,7 +65,7 @@ export async function retargetedDocuments(
       .filter((document) => hasMarkdownExt(document.path)),
   );
 
-  const proposed: ProposedDocument[] = [];
+  const retargeted: RetargetedDocument[] = [];
   for (const [sourcePath, { links, fileLinks }] of kept) {
     // The index has the links of the file on disk. An unsaved document can have
     // other links.
@@ -77,7 +81,6 @@ export async function retargetedDocuments(
       continue;
     }
     const source = unsavedTexts[sourcePath] ?? (await readDocumentFile(sourcePath)).text;
-    let target = source;
     const replacements = retargetLinks(
       source,
       sourcePath,
@@ -87,15 +90,14 @@ export async function retargetedDocuments(
       linkFormat,
       existsSync,
     );
-    // From the end, so that each range is a range of the source.
-    for (const { from, to, text } of replacements.reverse()) {
-      target = target.slice(0, from) + text + target.slice(to);
-    }
-    if (target !== source) {
-      proposed.push({ documentPath: movedPath(sourcePath, move), source, target });
+    const edits = replacements
+      .filter(({ from, to, text }) => source.slice(from, to) !== text)
+      .map(({ from, to, text }) => ({ from, to, insert: text }));
+    if (edits.length > 0) {
+      retargeted.push({ documentPath: movedPath(sourcePath, move), source, edits });
     }
   }
-  return proposed;
+  return retargeted;
 }
 
 /** Whether a document moves to `filePath`. */

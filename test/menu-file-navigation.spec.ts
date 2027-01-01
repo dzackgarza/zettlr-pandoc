@@ -170,7 +170,7 @@ function clickMenuItem(
     showAboutWindow: () => {},
     showDefaultsWindow: () => {},
     showErrorMessage: (title: string, message: string) => {
-      throw new Error(`The menu item opened the error window "${title}": ${message}`);
+      throw new Error(`The menu item gave the message "${title}": ${message}`);
     },
     showLogWindow: () => {},
     showPreferences: () => {},
@@ -317,7 +317,7 @@ describe("File ▸ Recent files", function () {
     await rm(workspace, { recursive: true, force: true });
   });
 
-  it("win32/linux: a recent file that another program removed gives one error window that names it", async function () {
+  it("win32/linux: a recent file that another program removed gives one message that names it", async function () {
     const gone = path.join(workspace, "orbits.md");
     await writeFile(gone, "# Orbits\n");
     // The real list and the real document manager: the author opened the
@@ -362,7 +362,7 @@ describe("File ▸ Recent files", function () {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
 
-    assert.equal(shown.length, 1, "one refused open opens one error window");
+    assert.equal(shown.length, 1, "one refused open gives one message");
     assert.ok(shown[0].message.includes(gone), `the message names ${gone}: ${shown[0].message}`);
     await documents.shutdown();
   });

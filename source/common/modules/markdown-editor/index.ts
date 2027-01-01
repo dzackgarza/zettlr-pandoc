@@ -347,8 +347,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
    * be one of another text than that of the state.
    */
   private documentLoads = true;
-  /** The review that already took the focus. */
-  private focusedReviewId: string | null = null;
 
   /** Holds the inline review and annotation controls once a host supplies them. */
   private readonly collaborationControlsCompartment = new Compartment();
@@ -1394,13 +1392,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
           : this.reviewDiffCompartment.reconfigure(reviewChunksExtension({ suggestions })),
       ],
     });
-    // Focus follows a review's arrival only. Every later broadcast of the
-    // same review (a note, a reply) would otherwise pull focus out of the
-    // note or reply field the owner is typing in.
-    if (this.focusedReviewId !== review.id) {
-      this.focusedReviewId = review.id;
-      this.focus();
-    }
   }
 
   clearReviewDiffSession(sessionId?: string): void {
@@ -1411,7 +1402,6 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
       return;
     }
     this.reviewDiffSession = null;
-    this.focusedReviewId = null;
     if (getReviewChunksState(this.state) !== undefined) {
       this.dispatch({
         effects: [

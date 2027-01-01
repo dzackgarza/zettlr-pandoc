@@ -101,8 +101,8 @@ const LATEX = "LaTeX.yaml";
 const WORD = "Microsoft Word.yaml";
 const WORKING_DIRECTORY = "Working directory";
 
-/** An error window that the export opened. */
-interface ErrorWindow {
+/** An error that the export showed. */
+interface ErrorMessage {
   title: string;
   message: string;
   contents: string | undefined;
@@ -119,7 +119,7 @@ describe("Export of one document", function () {
   let assets: AssetsProvider;
   let config: ConfigProvider;
   let services: DocumentExportServices;
-  const errorWindows: ErrorWindow[] = [];
+  const errorMessages: ErrorMessage[] = [];
   /** The undefined references of each question of an export. */
   const asked: string[][] = [];
   let exportAnyway = false;
@@ -136,9 +136,9 @@ describe("Export of one document", function () {
     assert.equal(documents.isModified(documentPath), true);
   }
 
-  /** The text of each error window, in one string. */
+  /** The text of each message, in one string. */
   function shownText(): string {
-    return errorWindows.map((shown) => `${shown.message}\n${shown.contents}`).join("\n");
+    return errorMessages.map((shown) => `${shown.message}\n${shown.contents}`).join("\n");
   }
 
   before(async function () {
@@ -183,7 +183,7 @@ describe("Export of one document", function () {
   });
 
   beforeEach(async function () {
-    errorWindows.length = 0;
+    errorMessages.length = 0;
     await just.forget();
     config.set("export.cslStyle", "");
     config.set("export.cslLibrary", "");
@@ -221,12 +221,17 @@ describe("Export of one document", function () {
         askDir: async () => {
           throw new Error("No export of this spec asks for a folder");
         },
+        authorActs: 0,
+        authorActedSince: () => false,
+        showMessage: async () => {
+          throw new Error("No export of this spec offers its result in a message");
+        },
         askExportAnyway: async (references: string[]) => {
           asked.push(references);
           return exportAnyway;
         },
         showErrorMessage: (title: string, message: string, contents?: string) => {
-          errorWindows.push({ title, message, contents });
+          errorMessages.push({ title, message, contents });
         },
       },
     };
@@ -253,7 +258,7 @@ describe("Export of one document", function () {
     it("puts the unsaved text and the figures of the document into a textbundle", async function () {
       await exportDocument(services, { file: document, item: TEXTBUNDLE, exportTo: "cwd" });
 
-      assert.deepEqual(errorWindows, []);
+      assert.deepEqual(errorMessages, []);
       const bundle = path.join(root, "Lattices.textbundle");
       const text = await readFile(path.join(bundle, "text.md"), "utf8");
       assert.equal(text.startsWith(UNSAVED), true, "the bundle has the text on disk");
@@ -267,7 +272,7 @@ describe("Export of one document", function () {
     it("runs the PDF recipe on the unsaved text in the folder of the document", async function () {
       await exportDocument(services, { file: document, item: PDF, exportTo: "cwd" });
 
-      assert.deepEqual(errorWindows, []);
+      assert.deepEqual(errorMessages, []);
       assert.equal((await just.onlyRun()).cwd, root);
       assert.equal(await just.inputText(), `${UNSAVED}${DOCUMENT}`);
       assert.equal(existsSync(path.join(root, "Lattices.pdf")), true);
@@ -301,7 +306,7 @@ describe("Export of one document", function () {
       process.env.TMPDIR = temporaryDirectoryOfRun;
     }
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     // The services of this spec start a thread, whose TypeScript loader (tsx)
     // makes a directory of its own there. The app has no such loader.
     const left = await readdir(temporaryDirectoryOfExport);
@@ -322,7 +327,7 @@ describe("Export of one document", function () {
       process.env.TMPDIR = temporaryDirectoryOfRun;
     }
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     assert.deepEqual(
       (await readdir(own)).filter((name) => !/^tsx-\d+$/u.test(name)),
       [],
@@ -332,7 +337,7 @@ describe("Export of one document", function () {
   it("gives the PDF recipe the name of a document whose text is on disk", async function () {
     await exportDocument(services, { file: document, item: PDF, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     assert.deepEqual(await just.onlyRun(), {
       cwd: root,
       argv: ["--justfile", RECIPE_FILE, "compile-pandoc", "Lattices.md", "Lattices"],
@@ -344,7 +349,7 @@ describe("Export of one document", function () {
 
     await exportDocument(services, { file: document, item: PDF, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     assert.equal(notifications.shown.length, 1, "one notification of the export");
     assert.equal(notifications.shown[0].body, `Exported to ${path.join(root, "Lattices.pdf")}`);
   });
@@ -357,7 +362,7 @@ describe("Export of one document", function () {
 
     await exportDocument(services, { file: document, item: PDF, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, [
+    assert.deepEqual(errorMessages, [
       {
         title: "Export failed",
         message: "The export of Lattices.md wrote no file.",
@@ -403,7 +408,7 @@ describe("Export of one document", function () {
 
       assert.deepEqual(asked, [["Undefined.md:1: Undefined reference `@thm:genus`."]]);
       assert.deepEqual(await just.runs(), []);
-      assert.deepEqual(errorWindows, []);
+      assert.deepEqual(errorMessages, []);
     });
 
     it("exports at once a text that has no lint yet, and names what the recipe found", async function () {
@@ -412,7 +417,7 @@ describe("Export of one document", function () {
 
       assert.deepEqual(asked, []);
       assert.deepEqual(
-        errorWindows.map(({ title, contents }) => [title, contents]),
+        errorMessages.map(({ title, contents }) => [title, contents]),
         [["The PDF has undefined references", "Reference `thm:genus'"]],
       );
     });
@@ -425,7 +430,7 @@ describe("Export of one document", function () {
       await exportDocument(services, { file: notes, item: PDF, exportTo: "cwd" });
 
       assert.equal(existsSync(path.join(root, "Undefined.pdf")), true);
-      assert.deepEqual(errorWindows, []);
+      assert.deepEqual(errorMessages, []);
       assert.equal(notifications.shown.length, 1);
     });
   });
@@ -435,7 +440,7 @@ describe("Export of one document", function () {
     await just.print(RECIPE_OUTPUT_WITH_UNDEFINED_REFERENCE);
     await exportDocument(services, { file: document, item: PDF, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, [
+    assert.deepEqual(errorMessages, [
       {
         title: "The PDF has undefined references",
         message: `The export wrote ${path.join(root, "Lattices.pdf")}. It shows the key of each reference that has no target.`,
@@ -452,7 +457,7 @@ describe("Export of one document", function () {
     await exportDocument(services, { file: document, item: PDF, exportTo: "cwd" });
 
     assert.equal(existsSync(path.join(root, "Lattices.pdf")), true, "the export wrote the PDF");
-    assert.deepEqual(errorWindows, [
+    assert.deepEqual(errorMessages, [
       {
         title: "The PDF has TeX errors",
         message: `The export wrote ${path.join(root, "Lattices.pdf")}. TeX reported errors, so the PDF can lack text. A line number is a line of the TeX file that the recipe built.`,
@@ -470,7 +475,7 @@ describe("Export of one document", function () {
       exportTo: "cwd",
     });
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     assert.equal(
       await readFile(path.join(root, "Sections.txt"), "utf8"),
       `${path.join(root, "sections")}\n`,
@@ -484,7 +489,7 @@ describe("Export of one document", function () {
       exportTo: "cwd",
     });
 
-    assert.equal(errorWindows.length, 1, "one refused export opens one error window");
+    assert.equal(errorMessages.length, 1, "one refused export gives one message");
     assert.equal(shownText().includes(path.join(root, "no-such-folder")), true);
     assert.deepEqual(await just.runs(), []);
   });
@@ -495,7 +500,7 @@ describe("Export of one document", function () {
 
     await exportDocument(services, { file: document, item: LATEX, exportTo: "cwd" });
 
-    assert.equal(errorWindows.length, 1, "one refused export opens one error window");
+    assert.equal(errorMessages.length, 1, "one refused export gives one message");
     assert.equal(shownText().includes(style), true);
     assert.equal(existsSync(path.join(root, "Lattices.tex")), false);
   });
@@ -506,7 +511,7 @@ describe("Export of one document", function () {
 
     await exportDocument(services, { file: document, item: LATEX, exportTo: "cwd" });
 
-    assert.equal(errorWindows.length, 1, "one refused export opens one error window");
+    assert.equal(errorMessages.length, 1, "one refused export gives one message");
     assert.equal(shownText().includes(library), true);
     assert.equal(existsSync(path.join(root, "Lattices.tex")), false);
   });
@@ -517,7 +522,7 @@ describe("Export of one document", function () {
 
     await exportDocument(services, { file: forms, item: LATEX, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     const tex = await readFile(path.join(root, "Forms.tex"), "utf8");
     assert.equal(tex.includes("\nThe form \\(q(x) = x^2\\) has\n"), true, "inline math");
     // Pandoc writes display math with the line breaks of its source.
@@ -530,7 +535,7 @@ describe("Export of one document", function () {
 
     await exportDocument(services, { file: adeles, item: LATEX, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     // The template of ~/.pandoc loads the macro style of that directory, as
     // the PDF recipe does. TeX finds the style where the author's TeX finds
     // it: in the styles of ~/.pandoc.
@@ -548,7 +553,7 @@ describe("Export of one document", function () {
   it("exports a wikilink to LaTeX as a link to the heading that the editor resolves", async function () {
     await exportDocument(services, { file: document, item: LATEX, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     const tex = await readFile(path.join(root, "Lattices.tex"), "utf8");
     assert.equal(tex.includes("See \\hyperref[genus]{Lattices\\#Genus}."), true, tex);
   });
@@ -563,7 +568,7 @@ describe("Export of one document", function () {
 
     await exportDocument(services, { file: local, item: LATEX, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     const tex = await readFile(path.join(root, "Local.tex"), "utf8");
     assert.equal(tex.includes("See \\hyperref[local-genus]{the local genus}."), true, tex);
   });
@@ -574,7 +579,7 @@ describe("Export of one document", function () {
 
     await exportDocument(services, { file: genera, item: LATEX, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     const tex = await readFile(path.join(root, "Genera.tex"), "utf8");
     assert.equal(tex.includes("The genus of a form: Lattices\\#Genus."), true, tex);
   });
@@ -585,7 +590,7 @@ describe("Export of one document", function () {
 
     await exportDocument(services, { file: forms, item: WORD, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     const xml = execFileSync("unzip", ["-p", path.join(root, "Forms.docx"), "word/document.xml"], {
       encoding: "utf8",
     });
@@ -603,7 +608,7 @@ describe("Export of one document", function () {
       exportDocument(services, { file: document, item: LATEX, exportTo: "cwd" }),
     ]);
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     assert.equal(existsSync(path.join(root, "Forms.docx")), true);
     const tex = await readFile(path.join(root, "Lattices.tex"), "utf8");
     assert.equal(tex.includes("free abelian group"), true, tex);
@@ -615,7 +620,7 @@ describe("Export of one document", function () {
 
     await exportDocument(services, { file: reals, item: WORD, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     const xml = execFileSync("unzip", ["-p", path.join(root, "Reals.docx"), "word/document.xml"], {
       encoding: "utf8",
     });

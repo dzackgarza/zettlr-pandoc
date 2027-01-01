@@ -14,7 +14,9 @@
  *                  toast times out (hovering pauses the timer) and then
  *                  folds into the log, which the notification center
  *                  shows. Dismissing a toast or a log entry removes the
- *                  message from both. While the center is open, a new
+ *                  message from both. A message may have a title, and
+ *                  details (the errors of TeX, a list of files) in a block
+ *                  that scrolls. While the center is open, a new
  *                  message goes to the center only. Messages never block
  *                  and never stay on screen indefinitely.
  *
@@ -43,9 +45,20 @@ export interface ToastAction {
 export interface NotificationEntry {
   id: number;
   kind: "info" | "error";
+  title?: string;
   message: string;
+  details?: string;
   time: Date;
   actions: readonly ToastAction[];
+  /** Runs when the message leaves the log without one of its actions */
+  onDismiss?: () => void;
+}
+
+/**
+ * The text of a message as the author copies it.
+ */
+export function notificationText({ title, message, details }: NotificationEntry): string {
+  return [title, message, details].filter((part) => part !== undefined).join("\n\n");
 }
 
 const entries: NotificationEntry[] = [];
@@ -93,17 +106,21 @@ export function setNotificationCenterOpen(open: boolean): void {
   }
 }
 
+/** Takes one message from the log and its toast from the screen. */
+function remove(id: number): NotificationEntry | undefined {
+  visibleToasts.get(id)?.remove();
+  visibleToasts.delete(id);
+  const index = entries.findIndex((entry) => entry.id === id);
+  const [removed] = index === -1 ? [] : entries.splice(index, 1);
+  notifyListeners();
+  return removed;
+}
+
 /**
  * Removes one message from the log and its toast from the screen.
  */
 export function dismissNotification(id: number): void {
-  visibleToasts.get(id)?.remove();
-  visibleToasts.delete(id);
-  const index = entries.findIndex((entry) => entry.id === id);
-  if (index !== -1) {
-    entries.splice(index, 1);
-  }
-  notifyListeners();
+  remove(id)?.onDismiss?.();
 }
 
 /**
@@ -114,8 +131,11 @@ export function dismissAllNotifications(): void {
     toast.remove();
   }
   visibleToasts.clear();
-  entries.splice(0, entries.length);
+  const dismissed = entries.splice(0, entries.length);
   notifyListeners();
+  for (const entry of dismissed) {
+    entry.onDismiss?.();
+  }
 }
 
 /**
@@ -127,7 +147,7 @@ export function runNotificationAction(id: number, index: number): void {
   if (action === undefined) {
     throw new Error(`Notification ${id} has no action ${index}`);
   }
-  dismissNotification(id);
+  remove(id);
   action.onAction();
 }
 
@@ -194,12 +214,26 @@ function renderToast(entry: NotificationEntry, timeout: number): HTMLElement {
   ].join(";");
 
   const text = document.createElement("span");
-  text.textContent = entry.message;
+  if (entry.title !== undefined) {
+    const title = document.createElement("strong");
+    title.textContent = entry.title;
+    title.style.display = "block";
+    text.append(title);
+  }
+  text.append(entry.message);
   // The text keeps a line of readable length: controls that leave it less
   // go to a row of their own below it.
   text.style.cssText =
     "flex: 1 1 20em; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text";
   toast.append(text);
+
+  if (entry.details !== undefined) {
+    const details = document.createElement("pre");
+    details.textContent = entry.details;
+    details.style.cssText =
+      "flex: 1 0 100%; order: 1; box-sizing: border-box; max-height: 30vh; margin: 0; padding: 8px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.4 monospace; background: rgba(0, 0, 0, .2); border-radius: 6px";
+    toast.append(details);
+  }
 
   const controls = document.createElement("span");
   controls.style.cssText =
@@ -214,7 +248,7 @@ function renderToast(entry: NotificationEntry, timeout: number): HTMLElement {
     copy.style.cssText =
       "flex: 0 0 auto; padding: 3px 10px; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; cursor: pointer; font: inherit";
     copy.addEventListener("click", () => {
-      copyNotificationText(entry.message, copy);
+      copyNotificationText(notificationText(entry), copy);
     });
     controls.append(copy);
   }
@@ -276,10 +310,43 @@ function renderToast(entry: NotificationEntry, timeout: number): HTMLElement {
   return toast;
 }
 
+/** A message for the notification log. */
+export interface Notification
+  extends Pick<NotificationEntry, "message" | "title" | "details" | "onDismiss"> {
+  kind?: NotificationEntry["kind"];
+  actions?: readonly ToastAction[];
+  /** The time that the toast is on the screen, in ms */
+  timeout?: number;
+  /** False for a message that only the log gets */
+  toast?: boolean;
+}
+
 /**
  * Adds one message to the notification log and, while the notification
- * center is closed, shows it as a toast for `timeout` ms. The message text
- * stays selectable.
+ * center is closed, shows it as a toast. The text stays selectable.
+ *
+ * @return  {number}  The message, for `dismissNotification`
+ */
+export function showNotification({
+  kind = "info",
+  actions = [],
+  timeout = 6000,
+  toast = true,
+  ...content
+}: Notification): number {
+  const entry: NotificationEntry = { ...content, id: nextId++, kind, time: new Date(), actions };
+  entries.push(entry);
+  if (toast && !centerOpen) {
+    const element = renderToast(entry, timeout);
+    visibleToasts.set(entry.id, element);
+    toastContainer().appendChild(element);
+  }
+  notifyListeners();
+  return entry.id;
+}
+
+/**
+ * Shows a message that is one text (`showNotification`).
  *
  * @param   {string}                     message  The message to show
  * @param   {'info'|'error'}             kind     The visual severity
@@ -294,13 +361,5 @@ export default function showToast(
   timeout = 6000,
   ...actions: ToastAction[]
 ): number {
-  const entry: NotificationEntry = { id: nextId++, kind, message, time: new Date(), actions };
-  entries.push(entry);
-  if (!centerOpen) {
-    const toast = renderToast(entry, timeout);
-    visibleToasts.set(entry.id, toast);
-    toastContainer().appendChild(toast);
-  }
-  notifyListeners();
-  return entry.id;
+  return showNotification({ message, kind, timeout, actions });
 }

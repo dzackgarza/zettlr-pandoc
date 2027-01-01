@@ -17,9 +17,13 @@
   document when a file cannot be written, and then saves each open document
   that it changed. Cancel, Escape and a click outside the dialog drop the
   proposal. A proposal goes away with its window.
-- **A move changes each link to the moved file.** `linkUpdateOf`
+- **A move changes each link to the moved file.** `LinkUpdates`
   (`app/util/link-update.ts`, [§8](wikilinks.md)) asks before the move and
-  proposes after it. It rewrites a wikilink and a
+  offers the edit after it, in a message beside the text
+  (`CommandProvider.offer`, [§33](messages.md)): the author goes on writing, and
+  its button shows the preview. `LinkUpdates` keeps the edit until then: it
+  moves along with what the author types, and a second rename joins it. It
+  rewrites a wikilink and a
   Markdown link to a file (`[text](./file.md)`, a link reference
   definition) whose target is the moved file.
 - **The reference rename uses the same dialog.** `MainEditor.vue` shows the
@@ -45,4 +49,4 @@
   `e2e/search-replace.spec.ts`,
   `e2e/reference-rename-preview.spec.ts`, `e2e/wikilinks.spec.ts`,
   `e2e/move-with-unwritable-review-state.spec.ts`,
-  `test/workspace-edit-proposal.spec.ts`, `test/replace-links.spec.ts`.
+  `test/link-updates.spec.ts`, `test/workspace-edit-proposal.spec.ts`, `test/replace-links.spec.ts`.

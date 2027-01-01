@@ -4,85 +4,88 @@
       class="annotation-create-backdrop"
       v-on:mousedown.self="cancel()"
     >
-      <div
-        class="annotation-create-dialog self-painted-controls"
-        role="dialog"
-        aria-modal="true"
-        v-bind:aria-label="trans('AI Annotation')"
-        v-on:keydown="handleDialogKeydown"
-      >
-        <div class="header">
-          <h2>{{ trans('AI Annotation') }}</h2>
-          <button
-            data-close
-            v-bind:aria-label="trans('Cancel')"
-            v-on:click="cancel()"
-          >
-            &times;
-          </button>
-        </div>
-
-        <div class="field">
-          <span class="field-label">{{ trans('Excerpt') }}</span>
-          <blockquote
-            class="excerpt"
-            data-excerpt
-            v-bind:class="{ stale: draftAnchor.state !== 'range' }"
-            v-html="excerptHtml"
-          />
-          <p
-            v-if="draftAnchor.state !== 'range'"
-            class="stale-notice"
-            data-stale-notice
-          >
-            {{ trans('The selected text was deleted. Cancel and reselect to annotate.') }}
-          </p>
-        </div>
-
-        <div class="field">
-          <label
-            class="field-label"
-            for="annotation-instruction"
-          >{{ trans('Instruction for AI') }}</label>
-          <textarea
-            id="annotation-instruction"
-            ref="instructionInput"
-            v-model="instruction"
-            data-instruction
-            v-bind:maxlength="MAX_INSTRUCTION_LENGTH"
-            v-bind:placeholder="trans('What should the AI do with this text?')"
-            v-on:keydown="handleInstructionKeydown"
-          />
-          <span
-            class="counter"
-            data-counter
-          >{{ instruction.length }}/{{ MAX_INSTRUCTION_LENGTH }}</span>
-        </div>
-
-        <p
-          v-if="refusalMessage !== null"
-          class="refusal"
-          data-refusal
+      <!-- Holds the keyboard, and gives it back to the text when the dialog closes. -->
+      <FocusScope as-child trapped loop @mount-auto-focus.prevent="focusFirst()">
+        <div
+          class="annotation-create-dialog self-painted-controls"
+          role="dialog"
+          aria-modal="true"
+          v-bind:aria-label="trans('AI Annotation')"
+          v-on:keydown="handleDialogKeydown"
         >
-          {{ refusalMessage }}
-        </p>
+          <div class="header">
+            <h2>{{ trans('AI Annotation') }}</h2>
+            <button
+              data-close
+              v-bind:aria-label="trans('Cancel')"
+              v-on:click="cancel()"
+            >
+              &times;
+            </button>
+          </div>
 
-        <div class="button-row">
-          <button
-            data-cancel
-            v-on:click="cancel()"
+          <div class="field">
+            <span class="field-label">{{ trans('Excerpt') }}</span>
+            <blockquote
+              class="excerpt"
+              data-excerpt
+              v-bind:class="{ stale: draftAnchor.state !== 'range' }"
+              v-html="excerptHtml"
+            />
+            <p
+              v-if="draftAnchor.state !== 'range'"
+              class="stale-notice"
+              data-stale-notice
+            >
+              {{ trans('The selected text was deleted. Cancel and reselect to annotate.') }}
+            </p>
+          </div>
+
+          <div class="field">
+            <label
+              class="field-label"
+              for="annotation-instruction"
+            >{{ trans('Instruction for AI') }}</label>
+            <textarea
+              id="annotation-instruction"
+              ref="instructionInput"
+              v-model="instruction"
+              data-instruction
+              v-bind:maxlength="MAX_INSTRUCTION_LENGTH"
+              v-bind:placeholder="trans('What should the AI do with this text?')"
+              v-on:keydown="handleInstructionKeydown"
+            />
+            <span
+              class="counter"
+              data-counter
+            >{{ instruction.length }}/{{ MAX_INSTRUCTION_LENGTH }}</span>
+          </div>
+
+          <p
+            v-if="refusalMessage !== null"
+            class="refusal"
+            data-refusal
           >
-            {{ trans('Cancel') }}
-          </button>
-          <button
-            data-save
-            v-bind:disabled="!canSave"
-            v-on:click="save()"
-          >
-            {{ trans('Save annotation') }}
-          </button>
+            {{ refusalMessage }}
+          </p>
+
+          <div class="button-row">
+            <button
+              data-cancel
+              v-on:click="cancel()"
+            >
+              {{ trans('Cancel') }}
+            </button>
+            <button
+              data-save
+              v-bind:disabled="!canSave"
+              v-on:click="save()"
+            >
+              {{ trans('Save annotation') }}
+            </button>
+          </div>
         </div>
-      </div>
+      </FocusScope>
     </div>
   </Teleport>
 </template>
@@ -148,6 +151,7 @@ import type {
 } from "@dzack/pandoc-editor/types/annotation-domain";
 import { texCommandsAt } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
+import { FocusScope } from "reka-ui";
 import { useDocumentCollaborationStore } from "source/pinia";
 import type { AnnotationPlacement } from "source/pinia/document-collaboration-store";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
@@ -290,9 +294,11 @@ onMounted(() => {
         excerptHtml.value = unrenderedPreviewHtml(props.quotedText, failure, trans);
       },
     );
-
-  instructionInput.value?.focus();
 });
+
+function focusFirst(): void {
+  instructionInput.value?.focus();
+}
 
 onBeforeUnmount(() => {
   props.editor.dispatch({ effects: draftTrackerCompartment.reconfigure([]) });

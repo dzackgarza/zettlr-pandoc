@@ -25,6 +25,9 @@ interface TextChange {
   insert?: string;
 }
 
+/** A change with its range and its text. */
+export type ReplacedText = Required<TextChange>;
+
 /**
  * The line diff of a reload gives up above this number of changed lines. The
  * cost of the diff follows the square of the number: 1000 changed lines of

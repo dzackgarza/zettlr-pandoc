@@ -23,11 +23,11 @@ import {
   type LinkOrImage,
   type ZettelkastenLink,
 } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
-import { isAtOrInsideRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { type WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import path from "path";
 import { unescape } from "querystring";
+import { movedPath, type PathMove } from "./path-move";
 
 /** One rewritten link target: the range of the old target and its new text. */
 export interface LinkReplacement {
@@ -69,19 +69,6 @@ function linkReplacements(
     });
   }
   return replacements.sort((a, b) => a.from - b.from);
-}
-
-/** A file or a directory that moved from `from` to `to`. */
-export interface PathMove {
-  from: string;
-  to: string;
-}
-
-/** Where `filePath` is after `move`: moved with it, or where it was. */
-export function movedPath(filePath: string, move: PathMove): string {
-  return isAtOrInsideRoot(filePath, move.from)
-    ? move.to + filePath.slice(move.from.length)
-    : filePath;
 }
 
 /**

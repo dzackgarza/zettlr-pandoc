@@ -10,7 +10,7 @@
  * Description:     The application writes the settings to config.json one
  *                  second after their last change. Here a folder stands at
  *                  the path of config.json, so the write fails. The author
- *                  gets one error window that names the file: the change
+ *                  gets one message that names the file: the change
  *                  holds only until the application closes.
  *
  * END HEADER
@@ -22,10 +22,10 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Browser, Page } from "playwright";
+import { dismissMessage, onlyErrorMessage } from "./support/author-messages";
 import {
   assertCleanExit,
   attach,
-  clickToClose,
   createFixture,
   delay,
   findEditorPage,
@@ -35,16 +35,6 @@ import {
 } from "./support/electron-app";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-settings-write-refused-e2e-latest");
-
-/** The time in which a second error window of one write appears. */
-const SECOND_WINDOW_MS = 3_000;
-
-/** Each open error window of the application. */
-async function errorWindows(browser: Browser): Promise<Page[]> {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const counts = await Promise.all(pages.map(async (page) => await page.locator("#error").count()));
-  return pages.filter((_page, index) => counts[index] > 0);
-}
 
 describe("a change of a setting that the disk refuses", function () {
   let appProcess: ChildProcess | undefined;
@@ -88,7 +78,7 @@ describe("a change of a setting that the disk refuses", function () {
     assertCleanExit(getOutput());
   });
 
-  it("names config.json in one error window", async function () {
+  it("names config.json in one message", async function () {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
     const running = requireInitialized(browser, "The application must be running");
 
@@ -100,20 +90,11 @@ describe("a change of a setting that the disk refuses", function () {
     const refusal = await editorPage.evaluate(() => window.config.submit("editor.fontSize", 19));
     assert.equal(refusal, null, "the application takes the new value");
 
-    const deadline = Date.now() + 30_000;
-    while ((await errorWindows(running)).length === 0) {
-      assert.ok(Date.now() < deadline, "no error window appeared within 30 s");
-      await delay(100);
-    }
-    await delay(SECOND_WINDOW_MS);
-    const open = await errorWindows(running);
-    assert.equal(open.length, 1, "one refused write opens one error window");
-    const [shown] = open;
-    await shown.locator("#error").waitFor({ state: "visible", timeout: 20_000 });
+    const shown = await onlyErrorMessage(editorPage, 30_000);
     screenshots.set("settings-write-refused.png", await shown.screenshot());
-    const text = await shown.locator("#error").innerText();
-    assert.ok(text.includes(configFile), `the error window does not name ${configFile}:\n${text}`);
+    const text = await shown.innerText();
+    assert.ok(text.includes(configFile), `the message does not name ${configFile}:\n${text}`);
 
-    await clickToClose(shown, shown.getByRole("button", { name: "Ok" }));
+    await dismissMessage(shown);
   });
 });

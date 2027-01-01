@@ -17,10 +17,9 @@
  */
 
 import { type DocumentLabel, documentLabel, listedFileName } from "@common/util/document-title";
-import { movedPath } from "@common/util/replace-links";
+import { movedPath } from "@common/util/path-move";
 import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type { ZettelkastenLink } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
-import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { innermostRoot } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import {
   fragmentHeadingIndex,
@@ -43,7 +42,7 @@ import type {
   WikilinkEdge,
   WorkspaceLinksIPCContract,
 } from "./ipc-contract";
-import { retargetedDocuments } from "./retargeted-documents";
+import { type RetargetedDocument, retargetedDocuments } from "./retargeted-documents";
 
 /** What the author can write a link to. */
 export interface LinkTarget {
@@ -294,7 +293,7 @@ export class WorkspaceLinks {
     move,
     unsavedTexts,
   }: WorkspaceLinksIPCContract["retarget-links"]["request"]["payload"]): Promise<
-    ProposedDocument[]
+    RetargetedDocument[]
   > {
     const { openWorkspaces } = this.config.get("app");
     const openWorkspacesAfter = openWorkspaces.map((root) => movedPath(root, move));

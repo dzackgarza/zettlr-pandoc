@@ -122,8 +122,8 @@ const FORMATS = [
   "Reveal.js.yaml",
 ];
 
-/** An error window that the export opened. */
-interface ErrorWindow {
+/** An error that the export showed. */
+interface ErrorMessage {
   title: string;
   message: string;
   contents: string | undefined;
@@ -141,7 +141,7 @@ describe("Bibliography of an export", function () {
   let assets: AssetsProvider;
   let services: DocumentExportServices;
   let globalLibrary: string | undefined;
-  const errorWindows: ErrorWindow[] = [];
+  const errorMessages: ErrorMessage[] = [];
 
   /** The words of a file that an export wrote: the title of each work that it lists. */
   async function wordsOf(file: string): Promise<string> {
@@ -165,10 +165,10 @@ describe("Bibliography of an export", function () {
     const head = frontMatter.length === 0 ? [] : ["---", ...frontMatter, "---", ""];
     const cited = keys.map((key) => `The work [@${key}].`);
     await writeFile(file, [...head, "# Forms", "", ...cited, ""].join("\n"));
-    errorWindows.length = 0;
+    errorMessages.length = 0;
     const before = new Set(await readdir(folder));
     await exportDocument(services, { file, item, exportTo: "cwd" });
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     const written = (await readdir(folder)).filter((name) => !before.has(name));
     assert.equal(written.length, 1, `${item} wrote ${written.join()}`);
     const words = await wordsOf(path.join(folder, written[0]));
@@ -258,18 +258,23 @@ describe("Bibliography of an export", function () {
         askDir: async () => {
           throw new Error("No export of this spec asks for a folder");
         },
+        authorActs: 0,
+        authorActedSince: () => false,
+        showMessage: async () => {
+          throw new Error("No export of this spec offers its result in a message");
+        },
         askExportAnyway: async () => {
           throw new Error("No export of this spec has an undefined reference");
         },
         showErrorMessage: (title: string, message: string, contents?: string) => {
-          errorWindows.push({ title, message, contents });
+          errorMessages.push({ title, message, contents });
         },
       },
     };
   });
 
   beforeEach(function () {
-    errorWindows.length = 0;
+    errorMessages.length = 0;
   });
 
   after(async function () {
@@ -289,7 +294,7 @@ describe("Bibliography of an export", function () {
     const chapter = path.join(root, "book", "packings.md");
     await exportDocument(services, { file: chapter, item: PDF, exportTo: "cwd" });
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     const text = await pdfText(path.join(root, "book", "packings.pdf"));
     assert.ok(
       text.includes("Conway and Neil J. A. Sloane. Sphere Packings, Lattices and Groups"),
@@ -375,10 +380,10 @@ describe("Bibliography of an export", function () {
       () => undefined,
     );
     assert.ok(
-      errorWindows.some(({ title, message, contents }) =>
+      errorMessages.some(({ title, message, contents }) =>
         `${title} ${message} ${contents ?? ""}`.includes(path.join(root, "notes", "gone.bib")),
       ),
-      JSON.stringify(errorWindows),
+      JSON.stringify(errorMessages),
     );
     assert.deepEqual(await readdir(path.join(root, "notes")), before);
   });

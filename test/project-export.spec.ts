@@ -36,7 +36,7 @@ import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
 import { createLintHome, openLintService, removeLintHome } from "./document-lint-service";
 import { type BootedWorkspace, bootFilteredFsal, bootFsal } from "./fsal-seam";
-import { home, messageBoxes, notifications, userData } from "./headless-electron-harness.cjs";
+import { home, notifications, userData } from "./headless-electron-harness.cjs";
 import {
   installRecordingJust,
   RECIPE_OUTPUT_WITH_TEX_ERROR,
@@ -70,8 +70,8 @@ interface ProjectFixture {
   cslStyle: string;
 }
 
-/** An error window that the command opened. */
-interface ErrorWindow {
+/** An error that the command showed. */
+interface ErrorMessage {
   title: string;
   message: string;
   contents: string | undefined;
@@ -86,7 +86,7 @@ describe("Project export", function () {
   let config: ConfigProvider;
   let commandItems: SettingsExportItem[];
   let services: ProjectExportServices;
-  const errorWindows: ErrorWindow[] = [];
+  const errorMessages: ErrorMessage[] = [];
   /** The undefined references of each question of an export. */
   const asked: string[][] = [];
   let exportAnyway = false;
@@ -265,22 +265,25 @@ describe("Project export", function () {
       lrt: new LongRunningTaskProvider(log),
       workspaceService: booted.service,
       windows: {
+        authorActs: 0,
+        authorActedSince: () => false,
+        showMessage: async () => {
+          throw new Error("No export of this spec offers its result in a message");
+        },
         askExportAnyway: async (references: string[]) => {
           asked.push(references);
           return exportAnyway;
         },
         showErrorMessage: (title: string, message: string, contents?: string) => {
-          errorWindows.push({ title, message, contents });
+          errorMessages.push({ title, message, contents });
         },
       },
     };
   });
 
   beforeEach(function () {
-    errorWindows.length = 0;
+    errorMessages.length = 0;
     notifications.shown.length = 0;
-    messageBoxes.shown.length = 0;
-    messageBoxes.answer = undefined;
   });
 
   after(async function () {
@@ -297,7 +300,7 @@ describe("Project export", function () {
 
     assert.equal(exported, true);
     assert.equal(notifications.shown.length, 1);
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
   });
 
   it("shows no success message when a profile did not export", async function () {
@@ -316,8 +319,8 @@ describe("Project export", function () {
   it("names each profile that did not export in one message", async function () {
     await exportProject(services, twoFailed);
 
-    assert.equal(errorWindows.length, 1, "one failure of an export opens one error window");
-    const [shown] = errorWindows;
+    assert.equal(errorMessages.length, 1, "one failure of an export gives one message");
+    const [shown] = errorMessages;
     for (const part of ["First command", "Second command", NO_ENGINE, NO_TEMPLATE]) {
       assert.ok(
         `${shown.message}\n${shown.contents}`.includes(part),
@@ -361,7 +364,7 @@ describe("Project export", function () {
   it("gives a command a Project folder with an apostrophe in its name", async function () {
     const exported = await exportProject(services, apostrophe);
 
-    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(errorMessages, []);
     assert.equal(exported, true);
     assert.match(await readFile(path.join(apostrophe, "listing.txt"), "utf8"), /^chapter\.md$/m);
   });
@@ -370,19 +373,18 @@ describe("Project export", function () {
     const exported = await exportProject(services, styleIsNoFile);
 
     assert.equal(exported, false);
-    assert.equal(errorWindows.length, 1, "one failure of an export opens one error window");
-    const [shown] = errorWindows;
+    assert.equal(errorMessages.length, 1, "one failure of an export gives one message");
+    const [shown] = errorMessages;
     assert.equal(`${shown.message}\n${shown.contents}`.includes(absentStyle), true);
     assert.equal(existsSync(path.join(styleIsNoFile, "style-is-no-file.tex")), false);
   });
 
   it("names a chapter folder that refuses its content in the message of missing files", async function () {
-    messageBoxes.answer = 0;
     await exportProject(services, refusedFolder);
 
-    assert.equal(messageBoxes.shown.length, 1, "the export shows one message of missing files");
-    const [shown] = messageBoxes.shown;
-    const text = `${shown.message}\n${shown.detail}`;
+    assert.equal(errorMessages.length, 1, "the export shows one message of missing files");
+    const [shown] = errorMessages;
+    const text = `${shown.message}\n${shown.contents}`;
     assert.ok(text.includes("part/two.md"), `the message does not name the chapter: ${text}`);
     assert.ok(text.includes(refusedPart), `the message does not name the folder: ${text}`);
     assert.ok(text.includes("EACCES"), `the message does not give the cause: ${text}`);
@@ -411,7 +413,7 @@ describe("Project export", function () {
     it("gives the recipe the template for a PDF of several chapters", async function () {
       const exported = await exportProject(services, pdfOfChapters);
 
-      assert.deepEqual(errorWindows, []);
+      assert.deepEqual(errorMessages, []);
       assert.equal(exported, true);
       assert.deepEqual(await recipeRuns(), [
         [
@@ -433,7 +435,7 @@ describe("Project export", function () {
 
       assert.equal(exported, true, "each profile exported");
       assert.equal(existsSync(path.join(pdfOfChapters, "pdf-of-chapters.pdf")), true);
-      assert.deepEqual(errorWindows, [
+      assert.deepEqual(errorMessages, [
         {
           title: "The PDF has TeX errors",
           message: `The Project "pdf-of-chapters" is exported to ${pdfOfChapters}. TeX reported errors, so the PDF can lack text. A line number is a line of the TeX file that the recipe built.`,
@@ -469,7 +471,7 @@ describe("Project export", function () {
         exportAnyway = true;
         assert.equal(await exportProject(services, pdfOfChapters), true);
         assert.equal(asked.length, 2);
-        assert.deepEqual(errorWindows, []);
+        assert.deepEqual(errorMessages, []);
       } finally {
         services.workspaceService = workspaceService;
         await writeFile(chapter, before);
@@ -484,8 +486,8 @@ describe("Project export", function () {
       const exported = await exportProject(services, failedBesidePdf);
 
       assert.equal(exported, false, "one profile did not export");
-      assert.equal(errorWindows.length, 1, "one export opens one error window");
-      const [shown] = errorWindows;
+      assert.equal(errorMessages.length, 1, "one export gives one message");
+      const [shown] = errorMessages;
       assert.equal(
         shown.message,
         'Could not export the Project "failed-beside-pdf" with First command. The other profiles exported.',
@@ -505,7 +507,7 @@ describe("Project export", function () {
       const exported = await exportProject(services, pdfOfChapters);
       await rm(stale);
 
-      assert.deepEqual(errorWindows, []);
+      assert.deepEqual(errorMessages, []);
       assert.equal(exported, true);
       assert.deepEqual(await recipeRuns(), [
         [
@@ -523,7 +525,7 @@ describe("Project export", function () {
     it("gives the recipe the template for a PDF of one chapter", async function () {
       const exported = await exportProject(services, pdfOfOneChapter);
 
-      assert.deepEqual(errorWindows, []);
+      assert.deepEqual(errorMessages, []);
       assert.equal(exported, true);
       assert.deepEqual(await recipeRuns(), [
         ["--justfile", RECIPE_FILE, "compile-pandoc", "chapter.md", "pdf-of-one-chapter", template],
@@ -555,7 +557,6 @@ describe("Project export", function () {
         }),
       );
       const filtered = await bootFilteredFsal(filteredRoot);
-      messageBoxes.answer = 0;
 
       const exported = await exportProject(
         { ...services, fsal: filtered.fsal, workspaceService: filtered.service },
@@ -564,7 +565,7 @@ describe("Project export", function () {
       await filtered.shutdown();
       await rm(filteredRoot, { recursive: true });
 
-      assert.deepEqual(messageBoxes.shown, [], "the export says that no chapter is missing");
+      assert.deepEqual(errorMessages, [], "the export says that no chapter is missing");
       assert.equal(exported, true);
       assert.deepEqual(await recipeRuns(), [
         [
@@ -582,7 +583,7 @@ describe("Project export", function () {
     it("makes a LaTeX document with the template", async function () {
       const exported = await exportProject(services, latex);
 
-      assert.deepEqual(errorWindows, []);
+      assert.deepEqual(errorMessages, []);
       assert.equal(exported, true);
       const document = await readFile(path.join(latex, "latex.tex"), "utf8");
       assert.equal(document.split("\n")[0], TEMPLATE_MARK);

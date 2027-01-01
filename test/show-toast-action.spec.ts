@@ -28,8 +28,10 @@ import showToast, {
   dismissAllNotifications,
   dismissNotification,
   notificationEntries,
+  notificationText,
   runNotificationAction,
   setNotificationCenterOpen,
+  showNotification,
 } from "source/common/util/show-toast";
 
 const CONTAINER_ID = "zettlr-toast-container";
@@ -201,5 +203,51 @@ describe("Toast action affordance (review A5)", function () {
       notificationEntries().map((entry) => entry.message),
       ["Before opening.", "While open."],
     );
+  });
+
+  it("shows the title and the details of a message, and copies them with it", function () {
+    showNotification({
+      kind: "error",
+      title: "The PDF has TeX errors",
+      message: "The export wrote a.pdf.",
+      details: "! Undefined control sequence.\nl.4 \\nosuchmacro",
+    });
+    const [toast] = toasts();
+    assert.equal(toast.querySelector("strong")?.textContent, "The PDF has TeX errors");
+    assert.equal(
+      toast.querySelector("pre")?.textContent,
+      "! Undefined control sequence.\nl.4 \\nosuchmacro",
+    );
+    assert.equal(
+      notificationText(notificationEntries()[0]),
+      "The PDF has TeX errors\n\nThe export wrote a.pdf.\n\n! Undefined control sequence.\nl.4 \\nosuchmacro",
+    );
+  });
+
+  it("tells a message that the author dismissed it, and not when a button ran", function () {
+    const heard: string[] = [];
+    const ask = (name: string): number =>
+      showNotification({
+        message: name,
+        actions: [{ label: "Go on", onAction: () => heard.push(`${name} runs`) }],
+        onDismiss: () => heard.push(`${name} dismissed`),
+      });
+    runNotificationAction(ask("first"), 0);
+    dismissNotification(ask("second"));
+    ask("third");
+    ask("fourth");
+    dismissAllNotifications();
+    assert.deepEqual(heard, [
+      "first runs",
+      "second dismissed",
+      "third dismissed",
+      "fourth dismissed",
+    ]);
+  });
+
+  it("puts a message without a toast into the log only", function () {
+    showNotification({ message: "shown in the preferences", toast: false });
+    assert.equal(toasts().length, 0);
+    assert.equal(notificationEntries().length, 1);
   });
 });

@@ -35,11 +35,10 @@ export default class DirNew extends ZettlrCommand {
 
     if (sanitizedName.length === 0) {
       this._app.log.error("New directory name was empty after sanitization.", arg);
-      this._app.windows.prompt({
-        type: "error",
-        title: trans("Could not create directory"),
-        message: trans("Could not create directory"),
-      });
+      this._app.windows.showErrorMessage(
+        trans("Could not create directory"),
+        trans("Could not create directory"),
+      );
       return false;
     }
 
@@ -48,11 +47,10 @@ export default class DirNew extends ZettlrCommand {
     try {
       await this._app.fsal.createDir(dirPath);
     } catch (err: unknown) {
-      this._app.windows.prompt({
-        type: "error",
-        title: trans("Could not create directory"),
-        message: err instanceof Error ? err.message : "unknown error",
-      });
+      this._app.windows.showErrorMessage(
+        trans("Could not create directory"),
+        err instanceof Error ? err.message : "unknown error",
+      );
       return false;
     }
 

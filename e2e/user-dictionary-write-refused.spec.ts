@@ -10,7 +10,7 @@
  * Description:     The application writes the user dictionary (user.dic)
  *                  after each added word. Here a folder stands at the path
  *                  of user.dic, so the write fails. The author gets one
- *                  error window that names the file. When the path takes a
+ *                  message that names the file. When the path takes a
  *                  file again, the next added word writes the dictionary
  *                  with each word that the author added.
  *
@@ -24,10 +24,10 @@ import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Browser, Page } from "playwright";
+import { dismissMessage, onlyErrorMessage } from "./support/author-messages";
 import {
   assertCleanExit,
   attach,
-  clickToClose,
   createFixture,
   delay,
   findEditorPage,
@@ -38,16 +38,6 @@ import {
 import { invokeWorkspaceService } from "./support/workspace-service";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-user-dictionary-write-refused-e2e-latest");
-
-/** The time in which a second error window of one write appears. */
-const SECOND_WINDOW_MS = 3_000;
-
-/** Each open error window of the application. */
-async function errorWindows(browser: Browser): Promise<Page[]> {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const counts = await Promise.all(pages.map(async (page) => await page.locator("#error").count()));
-  return pages.filter((_page, index) => counts[index] > 0);
-}
 
 /** The words of the user dictionary file. */
 async function wordsOnDisk(file: string): Promise<string[]> {
@@ -107,8 +97,8 @@ describe("a word that the disk refuses for the user dictionary", function () {
     assert.deepEqual(added, [true], `the application takes the word ${word}`);
   }
 
-  it("names user.dic in one error window and saves the word with the next one", async function () {
-    const running = requireInitialized(browser, "The application must be running");
+  it("names user.dic in one message and saves the word with the next one", async function () {
+    const editorPage = requireInitialized(page, "The editor page must be initialized");
     // The workspace service writes the file while the window opens.
     const firstWrite = Date.now() + 30_000;
     while (!existsSync(dictionaryFile)) {
@@ -122,23 +112,14 @@ describe("a word that the disk refuses for the user dictionary", function () {
     await mkdir(dictionaryFile);
     await addWord("Coxeter");
 
-    const deadline = Date.now() + 30_000;
-    while ((await errorWindows(running)).length === 0) {
-      assert.ok(Date.now() < deadline, "no error window appeared within 30 s");
-      await delay(100);
-    }
-    await delay(SECOND_WINDOW_MS);
-    const open = await errorWindows(running);
-    assert.equal(open.length, 1, "one refused write opens one error window");
-    const [shown] = open;
-    await shown.locator("#error").waitFor({ state: "visible", timeout: 20_000 });
+    const shown = await onlyErrorMessage(editorPage, 30_000);
     screenshots.set("user-dictionary-write-refused.png", await shown.screenshot());
-    const text = await shown.locator("#error").innerText();
+    const text = await shown.innerText();
     assert.ok(
       text.includes(dictionaryFile),
-      `the error window does not name ${dictionaryFile}:\n${text}`,
+      `the message does not name ${dictionaryFile}:\n${text}`,
     );
-    await clickToClose(shown, shown.getByRole("button", { name: "Ok" }));
+    await dismissMessage(shown);
 
     // The path takes a file again: the next word writes the whole dictionary.
     await rm(dictionaryFile, { recursive: true });

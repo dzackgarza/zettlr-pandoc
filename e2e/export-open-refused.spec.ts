@@ -13,7 +13,7 @@
  *                  nothing: the `xdg-open` of the run stops with an error.
  *                  The export is a success all the same, the command
  *                  answers, and each refused open gives the author one
- *                  error window that names the file.
+ *                  message that names the file.
  *
  * END HEADER
  */
@@ -25,10 +25,10 @@ import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Browser, Page } from "playwright";
+import { dismissMessage, onlyErrorMessage } from "./support/author-messages";
 import {
   assertCleanExit,
   attach,
-  clickToClose,
   createFixture,
   delay,
   findEditorPage,
@@ -43,38 +43,6 @@ const PROFILE = "Plain Text.yaml";
 
 /** The status of a finished task (`TaskStatus.finished`). */
 const FINISHED = 1;
-
-/** The time in which a second error window of one open appears. */
-const SECOND_WINDOW_MS = 2_000;
-
-/** Each open error window of the application. */
-async function errorWindows(browser: Browser): Promise<Page[]> {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const counts = await Promise.all(pages.map(async (page) => await page.locator("#error").count()));
-  return pages.filter((_page, index) => counts[index] > 0);
-}
-
-/**
- * The one error window that appears within the time limit. The function
- * waits for a second window and fails when one appears.
- */
-async function onlyErrorWindow(browser: Browser, timeoutMs: number): Promise<Page> {
-  const deadline = Date.now() + timeoutMs;
-  while ((await errorWindows(browser)).length === 0) {
-    assert.ok(Date.now() < deadline, `no error window appeared within ${timeoutMs}ms`);
-    await delay(100);
-  }
-  await delay(SECOND_WINDOW_MS);
-  const open = await errorWindows(browser);
-  assert.equal(open.length, 1, "one refused open opens one error window");
-  await open[0].locator("#error").waitFor({ state: "visible", timeout: 20_000 });
-  return open[0];
-}
-
-/** Closes an error window with its button. */
-async function closeErrorWindow(shown: Page): Promise<void> {
-  await clickToClose(shown, shown.getByRole("button", { name: "Ok" }));
-}
 
 /** What `get-tasks` of the task provider answers for one task. */
 interface TaskState {
@@ -149,7 +117,6 @@ describe("an export whose file the desktop does not open", function () {
 
   it("exports the document and names the file that it could not open", async function () {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
-    const runningBrowser = requireInitialized(browser, "The application must be running");
     const exported = path.join(workspace, "note.txt");
 
     // The call that the export launcher of the main window makes.
@@ -164,11 +131,11 @@ describe("an export whose file the desktop does not open", function () {
     );
 
     assert.equal(existsSync(exported), true, "the document was exported");
-    const shown = await onlyErrorWindow(runningBrowser, 30_000);
+    const shown = await onlyErrorMessage(editorPage, 30_000);
     screenshots.set("export-open-refused.png", await shown.screenshot());
-    const text = await shown.locator("#error").innerText();
-    assert.ok(text.includes(exported), `the error window does not name ${exported}:\n${text}`);
-    await closeErrorWindow(shown);
+    const text = await shown.innerText();
+    assert.ok(text.includes(exported), `the message does not name ${exported}:\n${text}`);
+    await dismissMessage(shown);
 
     const [task] = (await tasks()).filter((candidate) => candidate.title.includes("note.md"));
     assert.equal(task.status, FINISHED, "the export is a finished task, not a failed one");
@@ -176,7 +143,6 @@ describe("an export whose file the desktop does not open", function () {
 
   it("names the file when a click on the finished export cannot open it", async function () {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
-    const runningBrowser = requireInitialized(browser, "The application must be running");
     const exported = path.join(workspace, "note.txt");
     const [task] = (await tasks()).filter((candidate) => candidate.title.includes("note.md"));
     assert.equal(task.interactable, true);
@@ -186,10 +152,10 @@ describe("an export whose file the desktop does not open", function () {
       window.ipc.send("lrt-provider", { command: "interact-task", payload: { id } });
     }, task.id);
 
-    const shown = await onlyErrorWindow(runningBrowser, 30_000);
+    const shown = await onlyErrorMessage(editorPage, 30_000);
     screenshots.set("task-open-refused.png", await shown.screenshot());
-    const text = await shown.locator("#error").innerText();
-    assert.ok(text.includes(exported), `the error window does not name ${exported}:\n${text}`);
-    await closeErrorWindow(shown);
+    const text = await shown.innerText();
+    assert.ok(text.includes(exported), `the message does not name ${exported}:\n${text}`);
+    await dismissMessage(shown);
   });
 });

@@ -18,6 +18,7 @@
 import { trans } from "@common/i18n-main";
 import PersistentDataContainer from "@common/modules/persistent-data-container";
 import { replyIPCMessage, sendIPCMessage } from "@common/util/broadcast-ipc-message";
+import type { AuthorMessage } from "@dts/common/author-message";
 import { DP_EVENTS } from "@dts/common/documents";
 import type { PreferenceNavigationTarget } from "@dts/common/preferences";
 import type { IpcBroadcastArgs, IpcBroadcastContracts } from "@dts/renderer/ipc-bridge";
@@ -27,7 +28,7 @@ import type DocumentManager from "@providers/documents";
 import type LogProvider from "@providers/log";
 import ProviderContract, { type IPCAPI } from "@providers/provider-contract";
 import * as bcp47 from "bcp-47";
-import { app, BrowserWindow, type FileFilter, screen } from "electron";
+import { app, BrowserWindow, type FileFilter, type InputEvent, screen } from "electron";
 import EventEmitter from "events";
 import path from "path";
 import { checkedEnvironment } from "source/app/util/environment-check";
@@ -39,10 +40,10 @@ import {
 } from "source/app/util/handle-ipc-channel";
 import { showStoreWriteFailure } from "source/app/util/show-store-write-failure";
 import type { PasteModalResult } from "../commands/save-image-from-clipboard";
+import { AuthorMessages } from "./author-messages";
 import { closeWithDocuments } from "./close-with-documents";
 import createAboutWindow from "./create-about-window";
 import createAssetsWindow from "./create-assets-window";
-import createErrorModal from "./create-error-modal";
 import createLogWindow from "./create-log-window";
 import createMainWindow from "./create-main-window";
 import createPasteImageModal from "./create-paste-image-modal";
@@ -53,10 +54,8 @@ import createStatsWindow from "./create-stats-window";
 import createTagManagerWindow from "./create-tag-manager-window";
 import createUpdateWindow from "./create-update-window";
 import askDirectoryDialog from "./dialog/ask-directory";
-import askExportAnyway from "./dialog/ask-export-anyway";
 import askFileDialog from "./dialog/ask-file";
 import askSaveChanges from "./dialog/ask-save-changes";
-import promptDialog, { type PromptOptions } from "./dialog/prompt";
 import saveFileDialog from "./dialog/save-dialog";
 import shouldCloseAllDialog from "./dialog/should-close-all";
 import shouldOverwriteFileDialog from "./dialog/should-overwrite-file";
@@ -106,6 +105,14 @@ export type WindowControlsBroadcast = {
   payload: boolean;
 };
 
+/** The input events that start an act of the author: a key or a button goes down. */
+const AUTHOR_ACTS: ReadonlySet<InputEvent["type"]> = new Set([
+  "rawKeyDown",
+  "keyDown",
+  "mouseDown",
+  "touchStart",
+]);
+
 export default class WindowProvider extends ProviderContract {
   private readonly _mainWindows: Record<string, BrowserWindow>;
   private _printWindow: BrowserWindow | null;
@@ -118,7 +125,6 @@ export default class WindowProvider extends ProviderContract {
   private _aboutWindow: BrowserWindow | null;
   private _tagManager: BrowserWindow | null;
   private _pasteImageModal: BrowserWindow | null;
-  private _errorModal: BrowserWindow | null;
   private _printWindowFile: string | undefined;
   private _windowState: Map<string, WindowPosition>;
   private readonly _configFile: string;
@@ -127,6 +133,9 @@ export default class WindowProvider extends ProviderContract {
   private suppressWindowOpening: boolean;
   /** The windows opened since the last question: each ends with the keyboard in it. */
   private _windowsToFocus: Array<Promise<void>> = [];
+  private readonly _messages: AuthorMessages;
+  /** The keys and mouse buttons that the author has pressed in the windows. */
+  private _authorActs = 0;
   private readonly _launchedMinimized: boolean;
   private readonly _emitter: EventEmitter;
   private readonly _lastMainWindow: { windowId: string | undefined };
@@ -145,7 +154,6 @@ export default class WindowProvider extends ProviderContract {
     this._aboutWindow = null;
     this._tagManager = null;
     this._pasteImageModal = null;
-    this._errorModal = null;
     this._printWindowFile = undefined;
     this._logWindow = null;
     this._statsWindow = null;
@@ -196,6 +204,19 @@ export default class WindowProvider extends ProviderContract {
     } else {
       this._hasRTLLocale = false;
     }
+
+    this._messages = new AuthorMessages({
+      main: () => this._mainWindowsByUse().map((window) => window.webContents),
+      focused: () => BrowserWindow.getFocusedWindow()?.webContents,
+    });
+
+    app.on("web-contents-created", (_event, webContents) => {
+      webContents.on("input-event", (_inputEvent, { type }) => {
+        if (AUTHOR_ACTS.has(type)) {
+          this._authorActs++;
+        }
+      });
+    });
 
     // The messages of the main process reach a window in the order in which it
     // sent them, on whatever channel. A window that has the answer has each
@@ -786,26 +807,27 @@ export default class WindowProvider extends ProviderContract {
   }
 
   /**
-   * Returns the first existing main window. This function will return the
-   * focused window, if that happens to be a main window, otherwise the first
-   * main window that is open.
+   * Returns the main window that the author used last, or another one when
+   * that window is gone.
    *
    * @return  {BrowserWindow|undefined}  The window, or undefined
    */
   getFirstMainWindow(): BrowserWindow | undefined {
-    if (this._lastMainWindow.windowId !== undefined) {
-      const window = this._mainWindows[this._lastMainWindow.windowId];
-      if (window !== undefined) {
-        return window;
-      }
-    }
+    return this._mainWindowsByUse()[0];
+  }
 
-    const allWindows = BrowserWindow.getAllWindows();
-    for (const win of allWindows) {
-      if (this.getMainWindowKey(win) !== undefined) {
-        return win;
-      }
-    }
+  /**
+   * The open main windows, the one that the author used last first.
+   */
+  private _mainWindowsByUse(): BrowserWindow[] {
+    const { windowId } = this._lastMainWindow;
+    const open = BrowserWindow.getAllWindows().filter(
+      (window) => this.getMainWindowKey(window) !== undefined,
+    );
+    const lastUsed = windowId === undefined ? undefined : this._mainWindows[windowId];
+    return lastUsed === undefined
+      ? open
+      : [lastUsed, ...open.filter((window) => window !== lastUsed)];
   }
 
   /**
@@ -987,42 +1009,46 @@ export default class WindowProvider extends ProviderContract {
   }
 
   /**
-   * Shows an error message.
+   * Shows a message to the author (`AuthorMessages`). It waits beside the text
+   * and takes no keyboard.
    *
-   * @param   {string}  title     The message's title
-   * @param   {string}  message   The actual message
-   * @param   {string}  contents  Optional further contents
+   * @param   {AuthorMessage}  message    The message
+   * @param   {AbortSignal}    withdrawn  Takes the message away
+   *
+   * @return  {Promise<string|undefined>}  The button that the author pressed;
+   *                                       undefined for a dismissed message
    */
-  showErrorMessage(title: string, message: string, contents?: string): void {
-    const firstMainWin = this.getFirstMainWindow();
-    if (firstMainWin === undefined) {
-      this._logger.error(
-        "[Application] Could not display error message, because the main window was not open!",
-        message,
-      );
-      return;
-    }
+  async showMessage(message: AuthorMessage, withdrawn?: AbortSignal): Promise<string | undefined> {
+    return await this._messages.show(message, withdrawn);
+  }
 
-    if (this._errorModal !== null) {
-      this._errorModal.close();
-      // Dereference
-      this._errorModal = null;
-    }
+  /**
+   * Shows an error to the author, as `showMessage` does.
+   *
+   * @param   {string}  title     What failed
+   * @param   {string}  message   The cause
+   * @param   {string}  details   Further text that the author can read and copy
+   */
+  showErrorMessage(title: string, message: string, details?: string): void {
+    void this.showMessage({ kind: "error", title, message, details, actions: [] });
+  }
 
-    this._errorModal = createErrorModal(
-      this._logger,
-      this._config,
-      firstMainWin,
-      title,
-      message,
-      contents,
-    );
-    this._expectFocus(this._errorModal);
+  /**
+   * What the author did so far, for `authorActedSince`.
+   */
+  get authorActs(): number {
+    return this._authorActs;
+  }
 
-    // Dereference the window as soon as it is closed
-    this._errorModal.on("closed", () => {
-      this._errorModal = null;
-    });
+  /**
+   * Whether the author has done something else since `acts`: pressed a key or
+   * a mouse button, or gone to another application. The result of an act comes
+   * to the front by itself only until then, as the desktops have it for the
+   * windows that an application opens (`_NET_WM_USER_TIME` of the Extended
+   * Window Manager Hints). After that it waits in a message.
+   */
+  authorActedSince(acts: number): boolean {
+    return this._authorActs !== acts || BrowserWindow.getFocusedWindow() === null;
   }
 
   /**
@@ -1199,18 +1225,29 @@ export default class WindowProvider extends ProviderContract {
   }
 
   /**
-   * Asks whether to export documents with references that have no target.
+   * Asks whether to export documents with references that have no target. The
+   * search for them takes a while, so the question is a message.
    *
    * @param   {string[]}          references  One line for each reference
    *
    * @return  {Promise<boolean>}              Whether the export goes on
    */
   async askExportAnyway(references: string[]): Promise<boolean> {
-    const firstMainWin = this.getFirstMainWindow();
-    if (firstMainWin === undefined) {
-      throw new Error("Could not ask about the export: No main window was open!");
-    }
-    return await askExportAnyway(firstMainWin, references);
+    const goOn = trans("Export anyway");
+    const answer = await this.showMessage({
+      kind: "error",
+      title: trans("Undefined references"),
+      message:
+        references.length === 1
+          ? trans("One reference has no target. The export will show its key in place of it.")
+          : trans(
+              "%s references have no target. The export will show their keys in place of them.",
+              references.length,
+            ),
+      details: references.join("\n"),
+      actions: [goOn],
+    });
+    return answer === goOn;
   }
 
   /**
@@ -1284,17 +1321,5 @@ export default class WindowProvider extends ProviderContract {
       }
       return await saveFileDialog(this._logger, this._config, firstMainWin, fileOrPathName);
     }
-  }
-
-  /**
-   * This function prompts the user with information.
-   * @param  {PromptOptions} options What the prompt shows
-   */
-  prompt(options: PromptOptions): void {
-    const firstMainWin = this.getFirstMainWindow();
-    if (firstMainWin === undefined) {
-      return;
-    }
-    promptDialog(this._logger, firstMainWin, options);
   }
 }

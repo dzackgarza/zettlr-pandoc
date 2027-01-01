@@ -26,7 +26,7 @@ import {
   preserveArtifacts,
   shutdown,
 } from "./support/electron-app";
-import { answerPreview, textOnceItIs } from "./support/workspace-edit-preview";
+import { answerPreview, showOfferedPreview, textOnceItIs } from "./support/workspace-edit-preview";
 
 const INDEX = `# Index
 
@@ -134,6 +134,7 @@ describe("assembled app: wikilinks follow their documents", function () {
       },
     );
     assert.equal(moved, true);
+    await showOfferedPreview(page);
     await answerPreview(page, "apply");
 
     const index = INDEX.replace("[[./programs/chain.md]]", "[[chain]]");
@@ -154,6 +155,7 @@ describe("assembled app: wikilinks follow their documents", function () {
       { path: path.join(workspace, "other"), name: "x" },
     );
     assert.equal(renamed, true);
+    await showOfferedPreview(page);
     await answerPreview(page, "apply");
 
     const index = INDEX.replace("[[./programs/chain.md]]", "[[chain]]").replace(

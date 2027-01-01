@@ -8,7 +8,7 @@
  * License:         GNU GPL v3
  *
  * Description:     The main process as a provider of the workspace service
- *                  sees it: the logfile, the error window for a file that
+ *                  sees it: the logfile, the message for a file that
  *                  could not be written, and the desktop.
  *
  * END HEADER

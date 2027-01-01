@@ -50,11 +50,7 @@ export default class FileDuplicate extends ZettlrCommand {
     if (dir === undefined) {
       // (3) Fail
       this._app.log.error("Could not create file, because no directory was found");
-      this._app.windows.prompt({
-        type: "error",
-        title: trans("Could not create file"),
-        message: "No directory provided",
-      });
+      this._app.windows.showErrorMessage(trans("Could not create file"), "No directory provided");
       return;
     }
 

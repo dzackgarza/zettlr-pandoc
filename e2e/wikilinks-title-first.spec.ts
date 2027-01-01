@@ -21,7 +21,7 @@ import {
   preserveArtifacts,
   shutdown,
 } from "./support/electron-app";
-import { answerPreview, textOnceItIs } from "./support/workspace-edit-preview";
+import { answerPreview, showOfferedPreview, textOnceItIs } from "./support/workspace-edit-preview";
 
 const INDEX = "# Index\n\nSee [[the lattices|old/lattices]].\n";
 
@@ -97,6 +97,7 @@ describe("assembled app: wikilinks of the format title|link", function () {
       { path: path.join(workspace, "old"), name: "algebra" },
     );
     assert.equal(renamed, true);
+    await showOfferedPreview(page);
     await answerPreview(page, "apply");
 
     const index = "# Index\n\nSee [[the lattices|lattices]].\n";

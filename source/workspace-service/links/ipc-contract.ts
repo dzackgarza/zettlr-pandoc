@@ -14,11 +14,11 @@
  * END HEADER
  */
 
-import type { PathMove } from "@common/util/replace-links";
+import type { PathMove } from "@common/util/path-move";
 import type { UnsavedTexts } from "@dts/common/documents";
-import type { ProposedDocument } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import type { WikilinkResolution } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import type { ExportInput, WikilinkExportMap } from "./export-map";
+import type { RetargetedDocument } from "./retargeted-documents";
 
 /** A wikilink target, and the document it resolves to when it names exactly one. */
 export interface WikilinkEdge {
@@ -90,6 +90,6 @@ export type WorkspaceLinksIPCContract = {
    */
   "retarget-links": {
     request: { payload: { move: PathMove; unsavedTexts: UnsavedTexts } };
-    response: ProposedDocument[];
+    response: RetargetedDocument[];
   };
 };

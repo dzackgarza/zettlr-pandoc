@@ -14,7 +14,8 @@
  */
 
 import "./headless-electron-harness.cjs";
-import type { PathMove } from "@common/util/replace-links";
+import { ChangeSet, Text } from "@codemirror/state";
+import type { PathMove } from "@common/util/path-move";
 import { strict as assert } from "assert";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
@@ -42,7 +43,7 @@ describe("The links of the workspaces", function () {
     unsavedTexts: Record<string, string> = {},
   ): Promise<Record<string, string>> {
     const move: PathMove = { from: at(from), to: at(to) };
-    const proposed = await booted.service.invoke("workspace-links", {
+    const retargeted = await booted.service.invoke("workspace-links", {
       command: "retarget-links",
       payload: {
         move,
@@ -52,7 +53,12 @@ describe("The links of the workspaces", function () {
       },
     });
     return Object.fromEntries(
-      proposed.map(({ documentPath, target }) => [path.relative(root, documentPath), target]),
+      retargeted.map(({ documentPath, source, edits }) => [
+        path.relative(root, documentPath),
+        ChangeSet.of(edits, source.length)
+          .apply(Text.of(source.split("\n")))
+          .toString(),
+      ]),
     );
   }
 

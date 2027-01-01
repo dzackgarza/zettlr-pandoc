@@ -3,8 +3,9 @@
  * and wait for the text that the answer gives a file.
  */
 
+import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
-import { type Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { delay } from "./electron-app";
 
 export const PREVIEW = ".workspace-edit-preview";
@@ -34,6 +35,22 @@ export async function previewRows(page: Page): Promise<PreviewRow[]> {
       return { documentPath, changes };
     }),
   );
+}
+
+/**
+ * Waits for the message that offers the link update of a move or a rename, and
+ * presses its button, which shows the preview. Until then no dialog is open.
+ */
+export async function showOfferedPreview(page: Page): Promise<Locator> {
+  const show = page.locator("#zettlr-toast-container").getByRole("button", {
+    name: "Show changes",
+  });
+  await show.waitFor({ state: "visible", timeout: 30_000 });
+  assert.equal(await page.locator(PREVIEW).count(), 0, "no dialog opens by itself");
+  await show.click();
+  const preview = page.locator(PREVIEW);
+  await preview.waitFor({ state: "visible", timeout: 30_000 });
+  return preview;
 }
 
 /**

@@ -4,69 +4,72 @@
       class="workspace-edit-backdrop"
       v-on:mousedown.self="emit('cancel')"
     >
-      <div
-        class="workspace-edit-preview self-painted-controls"
-        role="dialog"
-        aria-modal="true"
-        v-bind:aria-label="props.title"
-      >
-        <h2>{{ props.title }}</h2>
-        <slot name="identity"></slot>
-        <p class="description">
-          {{ props.description }}
-        </p>
-        <p class="totals">
-          {{ totals }}
-        </p>
+      <!-- Holds the keyboard, and gives it back to the text when the dialog closes. -->
+      <FocusScope as-child trapped loop @mount-auto-focus.prevent="focusFirst()">
+        <div
+          class="workspace-edit-preview self-painted-controls"
+          role="dialog"
+          aria-modal="true"
+          v-bind:aria-label="props.title"
+        >
+          <h2>{{ props.title }}</h2>
+          <slot name="identity"></slot>
+          <p class="description">
+            {{ props.description }}
+          </p>
+          <p class="totals">
+            {{ totals }}
+          </p>
 
-        <ul class="document-list">
-          <li
-            v-for="document in props.documents"
-            v-bind:key="document.documentPath"
-            v-bind:data-preview-path="document.documentPath"
-          >
-            <!-- dir=rtl ellipsizes the head of the path; the bdi keeps the
-                 ltr path text itself from being reordered. -->
-            <div class="path" dir="rtl" v-bind:title="document.documentPath">
-              <bdi>{{ document.documentPath }}</bdi>
-            </div>
-            <ol class="changes">
-              <li
-                v-for="change in document.changes"
-                v-bind:key="change.line"
-                data-preview-change
-              >
-                <span class="line-number">{{ change.line }}</span>
-                <div class="lines">
-                  <pre class="before" data-preview-before>{{ change.before }}</pre>
-                  <pre class="after" data-preview-after>{{ change.after }}</pre>
-                </div>
-              </li>
-            </ol>
-          </li>
-        </ul>
-
-        <div class="button-row">
-          <button
-            ref="cancelButton"
-            type="button"
-            data-cancel
-            v-on:click="emit('cancel')"
-          >
-            {{ trans('Cancel') }}
-          </button>
-          <slot name="actions">
-            <button
-              ref="applyButton"
-              type="button"
-              data-apply
-              v-on:click="emit('apply')"
+          <ul class="document-list">
+            <li
+              v-for="document in props.documents"
+              v-bind:key="document.documentPath"
+              v-bind:data-preview-path="document.documentPath"
             >
-              {{ trans('Apply') }}
+              <!-- dir=rtl ellipsizes the head of the path; the bdi keeps the
+                   ltr path text itself from being reordered. -->
+              <div class="path" dir="rtl" v-bind:title="document.documentPath">
+                <bdi>{{ document.documentPath }}</bdi>
+              </div>
+              <ol class="changes">
+                <li
+                  v-for="change in document.changes"
+                  v-bind:key="change.line"
+                  data-preview-change
+                >
+                  <span class="line-number">{{ change.line }}</span>
+                  <div class="lines">
+                    <pre class="before" data-preview-before>{{ change.before }}</pre>
+                    <pre class="after" data-preview-after>{{ change.after }}</pre>
+                  </div>
+                </li>
+              </ol>
+            </li>
+          </ul>
+
+          <div class="button-row">
+            <button
+              ref="cancelButton"
+              type="button"
+              data-cancel
+              v-on:click="emit('cancel')"
+            >
+              {{ trans('Cancel') }}
             </button>
-          </slot>
+            <slot name="actions">
+              <button
+                ref="applyButton"
+                type="button"
+                data-apply
+                v-on:click="emit('apply')"
+              >
+                {{ trans('Apply') }}
+              </button>
+            </slot>
+          </div>
         </div>
-      </div>
+      </FocusScope>
     </div>
   </Teleport>
 </template>
@@ -96,6 +99,7 @@
 <script setup lang="ts">
 import { trans } from '@common/i18n-renderer'
 import type { WorkspaceEditDocumentPreview } from '@dzack/pandoc-editor/references/workspace-edit-preview'
+import { FocusScope } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const props = defineProps<{
@@ -131,12 +135,12 @@ function handleKeydown (event: KeyboardEvent): void {
   }
 }
 
-onMounted(() => {
-  document.addEventListener('keydown', handleKeydown)
-  // The actions of a host replace text for good, so none of them has the focus.
-  const initial = applyButton.value ?? cancelButton.value
-  initial?.focus()
-})
+// The actions of a host replace text for good, so none of them has the focus.
+function focusFirst (): void {
+  (applyButton.value ?? cancelButton.value)?.focus()
+}
+
+onMounted(() => document.addEventListener('keydown', handleKeydown))
 onBeforeUnmount(() => document.removeEventListener('keydown', handleKeydown))
 </script>
 

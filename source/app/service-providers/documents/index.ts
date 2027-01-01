@@ -2401,24 +2401,13 @@ export default class DocumentManager
     // without touching the authority's own state.
     let candidateText = doc.document;
     const candidateChanges: ChangeSet[] = [];
-    let updates: readonly Update[];
-    try {
-      updates = rebaseUpdates(
-        clientUpdates.map(deserializeUpdate),
-        doc.updates.slice(clientVersion - doc.minimumVersion).map(deserializeUpdate),
-      );
-      for (const { changes } of updates) {
-        candidateText = changes.apply(candidateText);
-        candidateChanges.push(changes);
-      }
-    } catch (err: unknown) {
-      dialog.showErrorBox(
-        "Document out of sync",
-        `Your modifications could not be applied to the document in memory.
-This means that saving might fail. Please report this bug to us, copy the
-current contents from the editor somewhere else, and restart the application.`,
-      );
-      throw err;
+    const updates: readonly Update[] = rebaseUpdates(
+      clientUpdates.map(deserializeUpdate),
+      doc.updates.slice(clientVersion - doc.minimumVersion).map(deserializeUpdate),
+    );
+    for (const { changes } of updates) {
+      candidateText = changes.apply(candidateText);
+      candidateChanges.push(changes);
     }
     if (updates.length === 0) {
       return true; // The document took each of them before
@@ -3491,9 +3480,6 @@ current contents from the editor somewhere else, and restart the application.`,
         windowId,
         leafId,
       });
-      // Ensure the renderer picks up the correct (new) active file path, if
-      // that has changed (noop in othe cases; see #5574).
-      this._broadcastTabs(DP_EVENTS.ACTIVE_FILE, { windowId, leafId });
     }
   }
 

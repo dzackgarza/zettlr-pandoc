@@ -5,7 +5,7 @@
   file or folder and the cause. It does not write the cause to the log and
   answer `false`: `false` is a value of the contract of some commands, and a
   caller cannot tell it from a failure. The one exception is a command that
-  showed the cause itself, in a native dialog or in the error window ("A
+  showed the cause itself, in a native dialog or in a message of its own ("A
   command that prompts answers its contract", below): `dir-new`,
   `dir-rename`, `file-duplicate`, `file-rename`, `request-move` and the
   Project export return after their prompt.
@@ -33,14 +33,14 @@
   `app/util/show-refusal-in-window.ts`); each caller in the window logs the
   rejection and stops. Proof: `e2e/follow-link-refused.spec.ts`.
 - **A command that prompts answers its contract.** A command that showed the
-  cause itself in a native dialog or in the error window (`dir-rename`, the
+  cause itself in a native dialog or in a message of its own (`dir-rename`, the
   Project export) returns its value and does not throw as well.
 - **A Project export gives one message for all its profiles.** One profile
   that does not export does not stop the other profiles. When a profile did
-  not export, `dir-project-export` opens one error window that names each
+  not export, `dir-project-export` shows one message that names each
   such profile with its cause, shows no success notification and answers
-  `false`. A new error window closes the one before it, so a command that
-  can fail in more than one part collects the causes and opens one window.
+  `false`. A command that can fail in more than one part collects the causes
+  in the details of one message ([§33](messages.md)).
 - **Proof:** `e2e/command-refusal.spec.ts`,
   `e2e/project-settings-refusal.spec.ts`, `test/project-export.spec.ts`,
   `e2e/project-export-failure.spec.ts`.

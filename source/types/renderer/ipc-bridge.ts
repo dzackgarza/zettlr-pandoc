@@ -63,6 +63,14 @@ import type { SplashStepBroadcast } from "source/app/util/splash-screen";
 import type { I18nIPCResponse } from "source/common/i18n-main";
 import type { IgnoreRuleSources } from "source/common/util/ignore-rules";
 import type {
+  AUTHOR_MESSAGE_ANSWER_CHANNEL,
+  AUTHOR_MESSAGE_CHANNEL,
+  AUTHOR_MESSAGE_WITHDRAWN_CHANNEL,
+  AUTHOR_MESSAGES_READY_CHANNEL,
+  AuthorMessageAnswer,
+  AuthorMessageBroadcast,
+} from "source/types/common/author-message";
+import type {
   COMMAND_FAILED_CHANNEL,
   CommandFailedBroadcast,
 } from "source/types/common/command-failure";
@@ -157,6 +165,8 @@ export interface IpcBroadcastContracts {
   [COLLABORATION_FILE_UNWRITABLE_CHANNEL]: [message: CollaborationFileUnwritableBroadcast];
   [BACKUP_FAILED_CHANNEL]: [message: BackupFailedBroadcast];
   [COMMAND_FAILED_CHANNEL]: [failure: CommandFailedBroadcast];
+  [AUTHOR_MESSAGE_CHANNEL]: [message: AuthorMessageBroadcast];
+  [AUTHOR_MESSAGE_WITHDRAWN_CHANNEL]: [id: number];
   [WORKSPACE_EDIT_PROPOSAL_CHANNEL]: [proposal: WorkspaceEditProposal];
   "documents-update": [update: DocumentsUpdateBroadcast];
   "config-provider": [message: ConfigProviderBroadcast];
@@ -199,6 +209,8 @@ export interface IpcSendContracts {
   echo: [token: number];
   /** Asks for a port to the workspace service; the answer has the same nonce. */
   "workspace-service-port": [nonce: string];
+  [AUTHOR_MESSAGES_READY_CHANNEL]: [];
+  [AUTHOR_MESSAGE_ANSWER_CHANNEL]: [answer: AuthorMessageAnswer];
 }
 
 export type IpcSendArgs<C extends keyof IpcSendContracts> = CarriedByIpc<IpcSendContracts>[C];

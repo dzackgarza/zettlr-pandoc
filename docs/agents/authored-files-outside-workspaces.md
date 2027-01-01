@@ -33,7 +33,7 @@
   for ever. The promise of `openPath` settles when `xdg-open` ends; outside a
   desktop that `xdg-open` knows (Hyprland), that is when the author closes
   the application. A caller that has no work after the open does not wait:
-  it shows the refusal in an error window that names the file (the export
+  it shows the refusal in a message that names the file (the export
   commands, a file that the app does not open itself). A command that is
   only the open waits, and its refusal is shown once: by the dispatcher
   ([§15](failed-commands.md)) or by `showRefusal` in the window that asked.

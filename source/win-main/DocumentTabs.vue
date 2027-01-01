@@ -245,8 +245,6 @@ const stopShortcuts = onWindowShortcut((shortcut) => {
 
     wrapper.appendChild(input);
 
-    const keyboardFrom = document.activeElement;
-
     // Then do the magic
     const instance = tippy(containerElement, {
       content: wrapper,
@@ -278,9 +276,7 @@ const stopShortcuts = onWindowShortcut((shortcut) => {
           }),
         ).catch((e) => reportError(e));
       }
-      if (keyboardFrom instanceof HTMLElement) {
-        keyboardFrom.focus({ preventScroll: true });
-      }
+      documentTreeStore.focusPane(props.leafId);
       instance.hide();
     });
   }

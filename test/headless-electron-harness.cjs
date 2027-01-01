@@ -26,6 +26,7 @@ const Module = require("module");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { EventEmitter } = require("events");
 
 // Per-process, because this path is a real app-data directory: the harness
 // writes documents.yaml here and the providers read it back on boot. A fixed
@@ -174,6 +175,19 @@ function sentMessagesFor(window) {
   return messages;
 }
 
+/**
+ * One ipcMain for each module that loads the stub, as in Electron: a spec
+ * emits a message of a window, and the listeners of the providers get it.
+ */
+const ipcMain = Object.assign(new EventEmitter().setMaxListeners(0), {
+  handle(channel, listener) {
+    ipcMainHandlers.set(channel, listener);
+  },
+  removeHandler(channel) {
+    ipcMainHandlers.delete(channel);
+  },
+});
+
 const orig = Module._load;
 Module._load = function (request, ...rest) {
   if (request === "electron") {
@@ -202,15 +216,7 @@ Module._load = function (request, ...rest) {
         },
         whenReady: async () => {},
       },
-      ipcMain: {
-        handle(channel, listener) {
-          ipcMainHandlers.set(channel, listener);
-        },
-        on() {},
-        removeHandler(channel) {
-          ipcMainHandlers.delete(channel);
-        },
-      },
+      ipcMain,
       dialog: {
         showErrorBox(title, content) {
           errorBoxes.push({ title, content });

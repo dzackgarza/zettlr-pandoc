@@ -58,7 +58,7 @@
   recipe, pandoc and pdflatex: the active document from the PDF row of the
   export launcher, and a Project from "Export Project" in the menu of its
   folder. It reads the text of each PDF (`pdftotext`), so the chapters are
-  proven in the order of the Project, and it shows the error window and the
+  proven in the order of the Project, and it shows the message and the
   log entry of a recipe that fails. The recipe runs latexmk in force mode: a
   TeX error in a document does not fail it, so the spec forces the failure
   with a template that the recipe does not have.
@@ -69,11 +69,11 @@
   so the export completes and opens the file. `runRecipeExport` reads the
   errors of TeX from the output of such a run (`texErrorsOfRecipeRun`,
   `exporter/tex-errors.ts`) into `ExporterOutput.texErrors`, each error one
-  time. With such errors the export of a document and of a Project opens one
-  error window ("The PDF has TeX errors", `exporter/pdf-faults.ts`) with the
+  time. With such errors the export of a document and of a Project shows one
+  message ("The PDF has TeX errors", `exporter/pdf-faults.ts`) with the
   path of the PDF and each error, and
   shows no message of a clean export; a Project names such a profile in the
-  one window of a profile that did not export. An export does not read exit
+  one message of a profile that did not export. An export does not read exit
   code 0 of the recipe alone as a PDF without a fault. Proof:
   `test/export-tex-errors.spec.ts`, `test/export-document.spec.ts`,
   `test/project-export.spec.ts`, and with the real recipe
@@ -82,8 +82,9 @@
   knows it, so an author must not wait for LaTeX to hear of it.
   `undefinedReferences` (`exporter/undefined-references.ts`) reads what the lint
   has found in each input, and `WindowProvider.askExportAnyway` names it with
-  "Export anyway" and "Cancel", as the debugger of VS Code asks for a build
-  with errors ("Debug Anyway"). A Project asks one time for all its profiles.
+  "Export anyway", as the debugger of VS Code asks for a build with errors
+  ("Debug Anyway"). The question is a message that waits beside the text
+  ([§33](messages.md)); dismissing it ends the export. A Project asks one time for all its profiles.
   It starts no lint and waits for none: Flowmark needs a minute for a thesis,
   and a Project has many chapters. A document that has no lint of its present
   text yet exports at once, and the recipe names what it finds (next point).
@@ -92,9 +93,9 @@
   a terminal or a hosted run. The application sets
   `PANDOC_UNDEFINED_REFERENCES=warn`: the author gets the PDF, with the key at
   each such place, and the list between the two marker lines of the recipe.
-  One that the lint did not know opens one window with the path of the PDF.
+  One that the lint did not know gives one message with the path of the PDF.
 - **An export says one thing: the file and its path, or no file.** A recipe
-  that fails wrote no file; the window then has the errors of TeX first and
+  that fails wrote no file; the message then has the errors of TeX first and
   the rest of the output after them. Proof of these three:
   `test/export-document.spec.ts`, `test/project-export.spec.ts`; of the
   recipe `tests/test-compile-pandoc.sh` of `pandoc-config`.

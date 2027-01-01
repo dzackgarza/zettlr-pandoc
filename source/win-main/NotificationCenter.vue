@@ -59,7 +59,11 @@
           v-bind:class="['notification-entry', entry.kind]"
         >
           <time v-bind:datetime="entry.time.toISOString()">{{ entry.time.toLocaleTimeString() }}</time>
-          <span class="notification-message">{{ entry.message }}</span>
+          <span class="notification-message"><strong v-if="entry.title !== undefined">{{ entry.title }}</strong>{{ entry.message }}</span>
+          <pre
+            v-if="entry.details !== undefined"
+            class="notification-details"
+          >{{ entry.details }}</pre>
           <span
             class="notification-controls"
             v-on:mousedown.prevent
@@ -68,7 +72,7 @@
               v-if="entry.kind === 'error'"
               type="button"
               data-notification-copy
-              v-on:click="copyNotificationText(entry.message, $event.currentTarget as HTMLButtonElement)"
+              v-on:click="copyNotificationText(notificationText(entry), $event.currentTarget as HTMLButtonElement)"
             >
               Copy
             </button>
@@ -111,8 +115,9 @@
  * Description:     The status bar's notification item and the panel it
  *                  opens. The item shows the number of messages in the
  *                  notification log (show-toast.ts); the panel lists them,
- *                  newest first, with their time, text, Copy for errors,
- *                  the action button and a per-message dismiss, and it
+ *                  newest first, with their time, title, text, details,
+ *                  Copy for errors, the action buttons and a per-message
+ *                  dismiss, and it
  *                  dismisses all messages at once. Escape or the item
  *                  closes the panel.
  *
@@ -126,6 +131,7 @@ import {
   dismissNotification,
   type NotificationEntry,
   notificationEntries,
+  notificationText,
   onNotificationsChanged,
   runNotificationAction,
   setNotificationCenterOpen,
@@ -268,6 +274,25 @@ body #notification-center {
   .notification-message {
     flex: 1 1 20em;
     min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .notification-message strong {
+    display: block;
+  }
+
+  .notification-details {
+    flex: 1 0 100%;
+    order: 1;
+    box-sizing: border-box;
+    max-height: 30vh;
+    margin: 0;
+    padding: 8px;
+    overflow: auto;
+    border: 1px solid var(--chrome-border);
+    border-radius: 6px;
+    font: 12px/1.4 monospace;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

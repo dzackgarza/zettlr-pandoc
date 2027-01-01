@@ -186,18 +186,13 @@ export default class FileNew extends ZettlrCommand {
     } catch (err: unknown) {
       if (err instanceof Error) {
         this._app.log.error(`Could not create file: ${err.message}`);
-        this._app.windows.prompt({
-          type: "error",
-          title: trans("Could not create file"),
-          message: err.message,
-        });
+        this._app.windows.showErrorMessage(trans("Could not create file"), err.message);
       } else {
         this._app.log.error("Unknown error during file creation");
-        this._app.windows.prompt({
-          type: "error",
-          title: trans("Could not create file"),
-          message: trans("An unknown error occurred."),
-        });
+        this._app.windows.showErrorMessage(
+          trans("Could not create file"),
+          trans("An unknown error occurred."),
+        );
       }
     }
     return undefined;

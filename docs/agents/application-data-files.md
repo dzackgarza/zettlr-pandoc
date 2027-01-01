@@ -9,8 +9,8 @@
   unsaved text are rows of a database ([§14](document-identity.md)).
 - **A write that fails is shown.** The constructor of a container requires a
   `StoreWriteFailureHandler`. In the app it is `showStoreWriteFailure`
-  (`app/util/show-store-write-failure.ts`): it logs the failure and opens one
-  error window that names the file and the cause. The data stays in memory,
+  (`app/util/show-store-write-failure.ts`): it logs the failure and shows one
+  message ([§33](messages.md)) that names the file and the cause. The data stays in memory,
   so the change holds until the application closes. A new container gets the
   same handler; a spec gives `unexpectedStoreWriteFailure`
   (`test/store-write-failure.ts`), which stops the spec.

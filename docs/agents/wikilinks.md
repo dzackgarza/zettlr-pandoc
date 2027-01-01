@@ -24,7 +24,7 @@
   resolves to the linking document; related files and the graph leave that
   self link out.
 - **A move changes only the links whose document it changed.** The request
-  `retarget-links` comes before the move (`linkUpdateOf`,
+  `retarget-links` comes before the move (`LinkUpdates`,
   `app/util/link-update.ts`), as `workspace/willRenameFiles` of the language
   server protocol does: the names after the move follow from the names before
   it. It reads an open document from its text. The author sees the edit after
