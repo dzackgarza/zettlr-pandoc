@@ -24,14 +24,23 @@ import { isTypedProse } from "../util/construct-at";
 // These characters can be directly followed by a starting magic quote
 const startChars = " ([{-–—\n\r\t\v\f/\\";
 
+/** White space, and the brackets, quotes and emphasis signs that may open a word. */
+const WORD_START = /(?:^|\s)["'“‘„‚«‹([{*_]*$/u;
+
 /**
  * Whether a key of the table that ends a word begins inside it, as `m2` does in
- * `item2`. A unit after its number begins a word: `10km2`.
+ * `item2` and `1/2` in `src/1/2`. LibreOffice Writer replaces an entry only if
+ * white space stands before it, apart from opening quotes and brackets
+ * (`SvxAutocorrWordList::WordMatches`), and so leaves each name and path alone.
+ * A unit after its number is a word of its own too: `10km2`. Dashes, dots
+ * and signs close a word, but not where a path goes on, as in `src/...`.
  */
 function beginsInWord(before: string, key: string): boolean {
-  return (
-    /^[\p{L}\p{N}]/u.test(key) && (/\p{L}$/u.test(before) || /\p{N}\p{N}$/u.test(before + key[0]))
-  );
+  if (!/^[\p{L}\p{N}]/u.test(key)) {
+    return /[/\\]$/u.test(before);
+  }
+  const number = /^\p{L}/u.test(key) ? /\d[\d.,]*$/u : /$/u;
+  return !WORD_START.test(before.replace(number, ""));
 }
 
 /**

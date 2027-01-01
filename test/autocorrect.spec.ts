@@ -64,6 +64,9 @@ describe("Autocorrect", function () {
       ["a -> b --> c ", "a -> b → c "],
       ["10 km2 or 10km2 ", "10 km² or 10km² "],
       ["see (c) x ", "see © x "],
+      ['1/2 (1/2 of *1/2 and "3/4 ', '½ (½ of *½ and "¾ '],
+      ["1.5 m2 or 1.5m2 ", "1.5 m² or 1.5m² "],
+      ["and/or... ", "and/or… "],
       ["*a -- b* ", "*a – b* "],
       ["[a -- b](x.md) ", "[a – b](x.md) "],
       ["`x` -- y ", "`x` – y "],
@@ -85,7 +88,7 @@ describe("Autocorrect", function () {
   });
 
   it("leaves a word alone that only ends in a key", function () {
-    for (const keys of ["item2 form3 lem2 ", "11/2 ", "x1/2 "]) {
+    for (const keys of ["item2 form3 lem2 ", "11/2 ", "x1/2 ", "h2-m2 ", "a_m2 "]) {
       assert.equal(typed(keys), keys);
     }
     assert.equal(typed("item2 ", { replacePartsOfWords: true }), "item² ");
@@ -104,7 +107,17 @@ describe("Autocorrect", function () {
       "![a](b.png){width=1/2 } ",
     ],
     "a tag": ["a #item2 x ", "a #m2 x "],
+    "the path of a file": [
+      "in src/1/2 x ",
+      "in ~/.m2 x ",
+      "in ../notes/km2 x ",
+      "in C:\\data\\m3 x ",
+      "in /srv/v1/2\n",
+      "in packages/... x ",
+      "in app/(c) x ",
+    ],
     "an address": [
+      "see e.org/km2 x ",
       "see http://e.org/km2 x ",
       "see www.e.org/a-- x ",
       "[a](b-- c",
