@@ -182,6 +182,13 @@ export interface CollaborationDocumentAuthority {
    */
   readSavedDiskSha256: (documentId: string) => string | undefined;
 
+  /**
+   * Whether the document is open with a text that is not the one of its last
+   * load or save. The answer costs the size of the edits since then, not the
+   * size of the text.
+   */
+  hasTextOfAuthor: (documentId: string) => boolean;
+
   prepareWorkingTextReplacement: (documentId: string, nextText: string) => PreparedDocumentMutation;
 
   commitWorkingTextReplacement: (prepared: PreparedDocumentMutation) => void;
@@ -454,8 +461,8 @@ export class CollaborationApplicationService {
    * Store the state of a document whole. The rows of its later edits are
    * covered by it, so a scheduled backup has nothing left to do.
    */
-  private writeState(documentId: string, record: CollaborationSidecarData): void {
-    if (this.store.write(record)) {
+  private writeState(documentId: string, record: CollaborationSidecarData, unsaved = false): void {
+    if (this.store.write(record, unsaved)) {
       this.stored.add(documentId);
     } else {
       this.stored.delete(documentId);
@@ -840,16 +847,16 @@ export class CollaborationApplicationService {
       return;
     }
     this.cancelBackup(documentId);
-    if (this.deps.authority.readWorkingText(documentId) === undefined) {
+    if (this.deps.authority.readDocumentVersion(documentId) === undefined) {
       return;
     }
-    const record = this.currentRecord(documentId);
     try {
-      if (this.hasRecords(documentId)) {
-        this.writeState(documentId, record);
-      } else if (this.stored.has(documentId)) {
+      if (!this.hasRecords(documentId) && this.stored.has(documentId)) {
         this.store.flush();
-      } else {
+        return;
+      }
+      const record = this.currentRecord(documentId);
+      if (!this.hasRecords(documentId)) {
         // A document that opened without its stored review or annotations
         // leaves them for its next load. The read throws for state that this
         // version cannot read.
@@ -857,10 +864,14 @@ export class CollaborationApplicationService {
         if (left !== undefined && holdsRecords(left)) {
           throw new Error("The stored review or annotations of the document were not attached.");
         }
-        this.writeState(documentId, record);
       }
+      this.writeState(documentId, record, this.deps.authority.hasTextOfAuthor(documentId));
     } catch (error) {
-      this.reportFailedBackup(documentId, record.documentPath, error);
+      this.reportFailedBackup(
+        documentId,
+        this.deps.authority.resolveDocumentPath(documentId) ?? documentId,
+        error,
+      );
     }
   }
 

@@ -391,6 +391,8 @@ interface Document {
    * file or if the file remains the same on disk as in buffer.
    */
   lastSavedContent: string;
+  /** The hash of `content`, which `readSavedDiskSha256` took last. */
+  savedHash?: { content: string; sha256: string };
   /**
    * Holds all updates between minimumVersion and currentVersion in a granular
    * form.
@@ -4063,7 +4065,24 @@ export default class DocumentManager
       filePath === undefined
         ? undefined
         : this.documents.find((candidate) => candidate.filePath === filePath);
-    return doc === undefined ? undefined : sha256Text(normalizeText(doc.lastSavedContent));
+    if (doc === undefined) {
+      return undefined;
+    }
+    // Each backup of unsaved text asks for this, so the hash is taken once
+    // for each text that the document is loaded from or saved to.
+    if (doc.savedHash?.content !== doc.lastSavedContent) {
+      doc.savedHash = {
+        content: doc.lastSavedContent,
+        sha256: sha256Text(normalizeText(doc.lastSavedContent)),
+      };
+    }
+    return doc.savedHash.sha256;
+  }
+
+  public hasTextOfAuthor(documentId: string): boolean {
+    const filePath = this.getDocumentPath(documentId);
+    const doc = this.documents.find((candidate) => candidate.filePath === filePath);
+    return doc !== undefined && hasTextOfAuthor(doc);
   }
 
   /**
@@ -4583,6 +4602,9 @@ export default class DocumentManager
       written = true;
       doc.savedText = savedText;
       doc.lastSavedContent = content;
+      if (!/^\uFEFF|\r/.test(content)) {
+        doc.savedHash = { content, sha256: savedSha256 }; // As `normalizeText` leaves it
+      }
       this._setDiskState(filePath, undefined);
       this._broadcastModifiedStates();
       // The next remote change is compared with this state. A file that can be

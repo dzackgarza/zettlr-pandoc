@@ -106,6 +106,10 @@ export class DocumentAuthority implements CollaborationDocumentAuthority {
     return documentId === this.documentId ? sha256Text(this.diskText) : undefined;
   }
 
+  hasTextOfAuthor(documentId: string): boolean {
+    return documentId === this.documentId && this.text.toString() !== this.diskText;
+  }
+
   prepareWorkingTextReplacement(documentId: string, nextText: string): PreparedDocumentMutation {
     assert.equal(documentId, this.documentId);
     const currentText = this.text.toString();

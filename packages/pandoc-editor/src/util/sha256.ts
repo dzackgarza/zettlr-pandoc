@@ -11,13 +11,14 @@
  *
  *                  Content hashes are a wire contract: the renderer computes
  *                  the hash it binds a review decision to, and main compares
- *                  that string against its own working text. Two
- *                  implementations — node:crypto in main, something else in
- *                  the renderer — would be two chances to disagree over
- *                  encoding, and a disagreement here reads as a mismatched
- *                  precondition rather than as a bug. @noble/hashes runs
- *                  identically in both processes, so there is one
- *                  implementation and nothing to keep in step.
+ *                  that string against its own working text. Every caller
+ *                  takes this function, so there is one encoding of the
+ *                  text. The digest itself comes from Node.js where it is
+ *                  there: main hashes whole documents while the user types,
+ *                  and OpenSSL does that seventy times as fast as
+ *                  JavaScript. A window has no synchronous digest of its
+ *                  own (Web Crypto answers with a promise), so it takes the
+ *                  one of @noble/hashes.
  *
  * END HEADER
  */
@@ -25,7 +26,13 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
+const node = globalThis.process?.getBuiltinModule?.("node:crypto");
+
 /** The lowercase hex SHA-256 of `text` encoded as UTF-8. */
-export function sha256Text(text: string): string {
+export const sha256Text: (text: string) => string =
+  node === undefined ? sha256InJavaScript : (text) => node.hash("sha256", text);
+
+/** The digest of a process without Node.js. Exported for its test. */
+export function sha256InJavaScript(text: string): string {
   return bytesToHex(sha256(utf8ToBytes(text)));
 }

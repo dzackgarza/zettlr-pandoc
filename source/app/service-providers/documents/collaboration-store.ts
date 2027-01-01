@@ -197,9 +197,12 @@ export function holdsRecords(record: CollaborationSidecarData): boolean {
   return record.review !== null || record.annotations.items.length > 0;
 }
 
-/** Whether a document has state to keep: its records, or text that is in no file. */
-function holdsState(record: CollaborationSidecarData): boolean {
-  return holdsRecords(record) || holdsUnsavedText(record);
+/**
+ * Whether a document has state to keep: its records, or text that is in no
+ * file. A caller that knows that the text is unsaved spares the hash of it.
+ */
+function holdsState(record: CollaborationSidecarData, unsaved = false): boolean {
+  return unsaved || holdsRecords(record) || holdsUnsavedText(record);
 }
 
 /** Holds for a row of `document` that has a review or an annotation. */
@@ -439,10 +442,10 @@ export class CollaborationStore {
    * and no unsaved text has nothing to restore, so its rows go: this is the
    * one place of that rule. Answers whether the document has rows now.
    */
-  write(record: CollaborationSidecarData): boolean {
+  write(record: CollaborationSidecarData, unsaved = false): boolean {
     const database = this.open();
     this.assertReadable(record.documentPath);
-    return inTransaction(database, () => this.store(database, record), {
+    return inTransaction(database, () => this.store(database, record, unsaved), {
       survivesPowerLoss: true,
     });
   }
@@ -465,9 +468,13 @@ export class CollaborationStore {
   }
 
   /** Runs in a transaction of the caller. */
-  private store(database: DatabaseSync, record: CollaborationSidecarData): boolean {
+  private store(
+    database: DatabaseSync,
+    record: CollaborationSidecarData,
+    unsaved = false,
+  ): boolean {
     const documentPath = path.resolve(record.documentPath);
-    if (!holdsState(record)) {
+    if (!holdsState(record, unsaved)) {
       database.prepare("DELETE FROM document WHERE path = ?").run(documentPath);
       return false;
     }
