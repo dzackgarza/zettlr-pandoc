@@ -185,7 +185,9 @@ function letters(name: Name, count: number, usePrefix: boolean): string {
 
 function yearOf(item: CSLItem, source: SourceFields): string {
   const issued = item.issued as { "date-parts"?: unknown[][] } | undefined;
-  return source.year ?? String(issued?.["date-parts"]?.[0]?.[0] ?? "");
+  const start = issued?.["date-parts"]?.[0]?.[0];
+  // The year 0 is the open start of a range: biblatex prints no year for it.
+  return source.year ?? (Number(start ?? 0) === 0 ? "" : String(start));
 }
 
 /** The names that stand for a work, and whether `+` stands for more of them. */

@@ -244,7 +244,8 @@
     "@codemirror/commands@6.11.1": "patches/@codemirror%2Fcommands@6.11.1.patch",
     "@replit/codemirror-vim-core@0.1.0": "patches/@replit%2Fcodemirror-vim-core@0.1.0.patch",
     "commander@11.1.0": "patches/commander@11.1.0.patch",
-    "@codemirror/autocomplete@6.20.3": "patches/@codemirror%2Fautocomplete@6.20.3.patch"
+    "@codemirror/autocomplete@6.20.3": "patches/@codemirror%2Fautocomplete@6.20.3.patch",
+    "citeproc@2.4.63": "patches/citeproc@2.4.63.patch"
   },
   "workspaces": [
     "packages/*"

@@ -73,6 +73,14 @@ const WORKS: CSLItem[] = [
     title: "Moduli",
     issued: { literal: "in press" },
   },
+  // A range without its start (`date = {/1990}`): the year 0 is none.
+  {
+    id: "weil1990",
+    type: "book",
+    author: [{ family: "Weil" }],
+    title: "Lectures",
+    issued: { "date-parts": [[0], [1990]] },
+  },
 ];
 
 /** Every file of the workspace is read, so no answer comes in parts. */
@@ -830,12 +838,13 @@ describe("The language server", function () {
         ["ito2019", "Compositio - Compositio"],
         ["lin2001", "Lin, NSF (2001) - Lattices"],
         ["soto2020", "Soto (in press) - Moduli"],
+        ["weil1990", "Weil (1990) - Lectures"],
       ],
     );
     const place = ({ label, sortText }: Completion): string => sortText ?? label;
     assert.deepEqual(
       works?.sort((a, b) => place(a).localeCompare(place(b))).map(({ label }) => label),
-      ["soto2020", "ito2019", "lin2001"],
+      ["soto2020", "ito2019", "lin2001", "weil1990"],
     );
   });
 

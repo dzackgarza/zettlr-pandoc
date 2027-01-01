@@ -47,8 +47,11 @@ function issued(date: unknown): string {
     return "";
   }
   const dateParts = (date as { "date-parts"?: unknown })["date-parts"];
-  if (Array.isArray(dateParts) && Array.isArray(dateParts[0])) {
-    const year: unknown = dateParts[0][0];
+  if (Array.isArray(dateParts)) {
+    // A range with an open start has the year 0 there: its end is its date.
+    const year: unknown = dateParts
+      .map((part: unknown): unknown => (Array.isArray(part) ? part[0] : undefined))
+      .find((start) => Number(start ?? 0) !== 0);
     if (typeof year === "number" || typeof year === "string") {
       return ` (${year})`;
     }

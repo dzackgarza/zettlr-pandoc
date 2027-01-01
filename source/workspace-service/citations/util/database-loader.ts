@@ -38,7 +38,7 @@ export interface LoaderLog {
  * Bump when the cached record's shape or the parser producing it changes:
  * a version mismatch is a cache miss, never an error.
  */
-const BIB_CACHE_VERSION = 3;
+const BIB_CACHE_VERSION = 4;
 
 /** What a .bib parse costs is what this file exists to avoid re-paying. */
 interface BibCacheFile {
@@ -339,6 +339,21 @@ async function loadBibTeX(
 }
 
 /**
+ * The open end of a range of dates is an empty list of parts in what the
+ * converter gives, which CSL JSON does not allow. Pandoc writes the year 0
+ * there, and citeproc reads that.
+ */
+function closeOpenRanges(item: CSLItem): CSLItem {
+  for (const value of Object.values(item)) {
+    if (typeof value === "object" && value !== null && "date-parts" in value) {
+      const date = value as { "date-parts": unknown[][] };
+      date["date-parts"] = date["date-parts"].map((parts) => (parts.length === 0 ? [0] : parts));
+    }
+  }
+  return item;
+}
+
+/**
  * Loads a BibLaTeX database
  *
  * @param   {string}                   databasePath  The database file
@@ -369,7 +384,7 @@ async function loadBibLaTeX(
   for (const [key, item] of Object.entries(cslOutput)) {
     // NOTE: This is a type difference between CSLEntry and CSLItem, but the
     // library does assign the type property currently (I checked the source).
-    record.cslData[key] = item as CSLItem;
+    record.cslData[key] = closeOpenRanges(item as CSLItem);
   }
 
   // The BibLaTeX parser reads the `file` field as LaTeX text, which changes

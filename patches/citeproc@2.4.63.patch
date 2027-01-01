@@ -1,0 +1,97 @@
+diff --git a/citeproc_commonjs.js b/citeproc_commonjs.js
+index 42f0b50..8c8ce72 100644
+--- a/citeproc_commonjs.js
++++ b/citeproc_commonjs.js
+@@ -9947,6 +9947,10 @@ CSL.Node.date = {
+                             part = this.dateparts[pos];
+                             if ("undefined" !== typeof state.tmp.date_object[(part +  "_end")]) {
+                                 dp.push(part);
++                            } else if ("undefined" !== typeof state.tmp.date_object.year_end
++                                && "undefined" !== typeof state.tmp.date_object[part]) {
++                                // The start of a range can be more exact than its end.
++                                dp.push(part);
+                             } else if (part === "month" && "undefined" !== typeof state.tmp.date_object.season_end) {
+                                 dp.push(part);
+                             }
+@@ -9983,6 +9987,12 @@ CSL.Node.date = {
+ 
+                         // XXXXX: was that it?
+                         state.tmp.date_collapse_at = dp.slice(mypos);
++                        if (!state.tmp.date_collapse_at.some(function (part) {
++                            return "undefined" !== typeof state.tmp.date_object[(part + "_end")];
++                        })) {
++                            // Only the start has these parts, so they stand alone.
++                            state.tmp.date_collapse_at = [];
++                        }
+                         //
+                         // The collapse itself will be done by appending
+                         // string output for the date, less suffix,
+@@ -10138,7 +10148,11 @@ CSL.Node["date-part"] = {
+                     }
+                 }
+             }
+-            if ("undefined" !== typeof value) {
++            // The end of a range can be more exact than its start.
++            var only_end = "undefined" === typeof value
++                && "undefined" !== typeof value_end
++                && state.tmp.date_collapse_at.indexOf(this.strings.name) > -1;
++            if ("undefined" !== typeof value || only_end) {
+                 bc = false;
+                 ad = false;
+                 bc_end = false;
+@@ -10182,7 +10196,7 @@ CSL.Node["date-part"] = {
+                             }
+                         }
+                     }
+-                    value = formatAndStrip.call(this, myform, gender, value);
++                    value = only_end ? "" : formatAndStrip.call(this, myform, gender, value);
+                     value_end = formatAndStrip.call(this, myform_end, gender, value_end);
+                 }
+                 state.output.openLevel("empty");
+@@ -10240,7 +10254,12 @@ CSL.Node["date-part"] = {
+                             blob.strings.suffix = "";
+                         }
+ 
+-                        if (this.strings["range-delimiter"]) {
++                        var has_start = state.tmp.date_collapse_at.some(function (part) {
++                            return "undefined" !== typeof state.tmp.date_object[part];
++                        });
++                        if (!has_start) {
++                            // Only the end has these parts, so they stand alone.
++                        } else if (this.strings["range-delimiter"]) {
+                             state.output.append(this.strings["range-delimiter"]);
+                         } else {
+                             state.output.append(state.getTerm("year-range-delimiter"), "empty");
+@@ -10257,6 +10276,18 @@ CSL.Node["date-part"] = {
+                     } else {
+                         last_string_output = value;
+                         state.output.append(value, this);
++                        // The range delimiter follows the last part of the start.
++                        if (!only_end && state.tmp.date_collapse_at.indexOf(this.strings.name) > -1
++                            && state.tmp.date_collapse_at.every(function (part) {
++                                return state.tmp.donesies.indexOf(part) > -1
++                                    || "undefined" === typeof state.tmp.date_object[part];
++                            })) {
++                            curr = state.output.current.value();
++                            blob = curr.blobs[(curr.blobs.length - 1)];
++                            if (blob) {
++                                blob.strings.suffix = "";
++                            }
++                        }
+                         // print("collapse_at: "+state.tmp.date_collapse_at);
+                         if (state.tmp.date_collapse_at.indexOf(this.strings.name) > -1) {
+                             //
+@@ -18982,10 +19013,9 @@ CSL.Engine.prototype.dateParseArray = function (date_obj) {
+     for (field in date_obj) {
+         if (field === "date-parts") {
+             dp = date_obj["date-parts"];
+-            if (dp.length > 1) {
+-                if (dp[0].length !== dp[1].length) {
+-                    CSL.error("CSL data error: element mismatch in date range input.");
+-                }
++            // A range without a start is the date of its end, as in Pandoc.
++            if (dp.length > 1 && !parseInt(dp[0][0], 10)) {
++                dp = dp.slice(1);
+             }
+             exts = ["", "_end"];
+             for (var i = 0, ilen = dp.length; i < ilen; i += 1) {

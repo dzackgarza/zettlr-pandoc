@@ -74,6 +74,15 @@
   (`test/fixtures/citation-labels.json`, the same file as in
   pandoc-config): `test/citation-labels.spec.ts` and
   pandoc-config's `tests/test-compile-html.sh`.
+- **Each date of biblatex is a date for citeproc.** A range can be open
+  (`date = {2001/}`, `{/2001}`), and its two ends can differ in precision
+  (`{2001/2002-05}`). citeproc refused both, with the source of the citation in
+  place of its text. Now it prints them as Pandoc does
+  (`patches/citeproc@2.4.63.patch`), and the loader writes an open end as the
+  year 0, as the CSL JSON of Pandoc has it (`closeOpenRanges` in
+  `database-loader.ts`). A version update of citeproc must keep the patch
+  until the package has the change. Proof: `test/citation-date-ranges.spec.ts`,
+  which asks Pandoc for the same dates (#361).
 - **A label can have a letter that only the document knows.** Works with equal
   labels get a, b, … among the works that one document cites. So a citation is
   rendered from a `CitationSource` (`common/util/rendered-citations.ts`): the

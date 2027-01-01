@@ -247,6 +247,7 @@
   "patchedDependencies": {
     "chokidar@5.0.0": "patches/chokidar@5.0.0.patch",
     "@codemirror/autocomplete@6.20.3": "patches/@codemirror%2Fautocomplete@6.20.3.patch",
+    "citeproc@2.4.63": "patches/citeproc@2.4.63.patch",
     "@tikz-editor/lang-tikz@0.5.1": "patches/@tikz-editor%2Flang-tikz@0.5.1.patch",
     "@replit/codemirror-vim-core@0.1.0": "patches/@replit%2Fcodemirror-vim-core@0.1.0.patch",
     "commander@11.1.0": "patches/commander@11.1.0.patch",

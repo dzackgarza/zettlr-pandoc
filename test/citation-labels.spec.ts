@@ -62,8 +62,7 @@ describe("The alphabetic labels of cited works", function () {
     note = path.join(directory, "note.md");
     await writeFile(stylePath, LABEL_STYLE);
     labels = JSON.parse(await readFile(LIBRARY.replace(/bib$/, "json"), "utf8"));
-    // citeproc-js reads no range of dates with an open end.
-    keys = Object.keys(labels).filter((key) => key !== "r5");
+    keys = Object.keys(labels);
     await writeFile(note, citing(keys));
     engine = new CitationsUnderTest(new CitationSettings({ cslLibrary: "", cslStyle: stylePath }), {
       home: path.join(directory, "home"),
