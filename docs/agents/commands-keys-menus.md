@@ -95,7 +95,12 @@
   - A press of the mouse on a button leaves the keyboard in the text
     (`register-keyboard-place.ts`), as the actions of Visual Studio Code do: it
     prevents the default of `mousedown`. Tab still reaches the button. What
-    needs the keyboard, a field or a list, takes it itself. The chrome of the
+    needs the keyboard, a field or a list, takes it itself. The same holds for a
+    field of a document and the buttons and options beside it (the search bar,
+    the note of a proposed change), and for the workspace search, which is a
+    `role="search"`: as in the search of Visual Studio Code, the next letters go
+    on in the field (#362). Such a field is not blurred by the press, so a
+    button that needs its text takes it along. The chrome of the
     window (toolbar, menu bar, status bar, activity bar, notifications)
     prevents the default on its whole surface, so a field keeps the keyboard
     too.

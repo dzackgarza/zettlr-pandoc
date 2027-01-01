@@ -23,6 +23,8 @@ import {
   documentSearch,
   openReplacePanel,
 } from "source/common/modules/markdown-editor/search-panel";
+import registerKeyboardPlace from "source/common/modules/window-register/register-keyboard-place";
+import { setKeyboardHome } from "source/common/util/keyboard-place";
 
 const TEXT = "An even lattice.\nA lattice and its dual lattice.\nNo match here.\n";
 
@@ -139,6 +141,83 @@ describe("The search panel of a document", function () {
     openReplacePanel(view);
     assert.equal(document.activeElement, control("input", "replace"));
     assert.equal(control("input", "search").value, "lattice");
+  });
+
+  // The mouse presses, and without a prevented press the element gets the focus,
+  // as in Chromium. The name of an option stands for its box.
+  function click(element: HTMLElement): void {
+    const press = new window.MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    if (element.dispatchEvent(press)) {
+      element.focus();
+    }
+    element.click();
+  }
+
+  describe("after a click of the mouse on one of its controls (#362)", function () {
+    before(registerKeyboardPlace);
+
+    beforeEach(function () {
+      open(TEXT, EditorState.allowMultipleSelections.of(true));
+      setKeyboardHome({ has: (element) => view.dom.contains(element), take: () => view.focus() });
+      type("search", "lattice");
+    });
+
+    afterEach(() => setKeyboardHome(undefined));
+
+    const controls = (): Array<[string, HTMLElement]> => {
+      const box = control("input", "case");
+      assert.ok(box.parentElement);
+      return [
+        ["next", control("button", "next")],
+        ["prev", control("button", "prev")],
+        ["replace", control("button", "replace")],
+        ["replaceAll", control("button", "replaceAll")],
+        ["the box of an option", box],
+        ["the name of an option", box.parentElement],
+      ];
+    };
+
+    it("leaves the keyboard in the field that the author writes in", function () {
+      for (const name of ["search", "replace"]) {
+        const field = control("input", name);
+        for (const [what, element] of controls()) {
+          field.focus();
+          click(element);
+          assert.equal(document.activeElement, field, `${name}, ${what}`);
+        }
+      }
+    });
+
+    it("leaves the keyboard in the text", function () {
+      for (const [what, element] of controls()) {
+        view.contentDOM.focus();
+        click(element);
+        assert.equal(document.activeElement, view.contentDOM, what);
+      }
+    });
+
+    it("gives the keyboard to the search if the author wrote in neither", function () {
+      for (const [what, element] of controls()) {
+        control("button", "close").focus();
+        click(element);
+        assert.equal(document.activeElement, control("input", "search"), what);
+      }
+    });
+
+    it("sets the option once", function () {
+      const box = control("input", "case");
+      assert.ok(box.parentElement);
+      click(box.parentElement);
+      assert.equal(box.checked, true);
+      click(box);
+      assert.equal(box.checked, false);
+    });
+
+    it("gives the keyboard to the text with all the matches selected, as VS Code does", function () {
+      click(control("button", "select"));
+      assert.equal(document.activeElement, view.contentDOM);
+      assert.equal(view.state.selection.ranges.length, 3);
+    });
   });
 
   it("replaces nothing in a document that is only for reading", function () {

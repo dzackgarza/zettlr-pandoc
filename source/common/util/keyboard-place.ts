@@ -69,13 +69,18 @@ export function isKeyOfText({ altKey, ctrlKey, key, metaKey }: KeyboardEvent): b
   );
 }
 
-/** Whether the text of a document has the keyboard, and not a field or a button in it. */
-export function textHasKeyboard(): boolean {
+/**
+ * Whether the author goes on to write where the keyboard is after a press on a
+ * button: in the text of a document or a field beside it, such as that of its
+ * search bar, or in a field of the search view that has the button.
+ */
+export function goesOnWritingAfter(button: Element): boolean {
   const { activeElement } = document;
   return (
     activeElement instanceof HTMLElement &&
-    activeElement.isContentEditable &&
-    home?.has(activeElement) === true
+    (activeElement.isContentEditable || activeElement.matches(":read-write")) &&
+    (home?.has(activeElement) === true ||
+      activeElement.closest("[role='search']")?.contains(button) === true)
   );
 }
 

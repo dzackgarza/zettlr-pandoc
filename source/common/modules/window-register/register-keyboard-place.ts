@@ -18,27 +18,29 @@
 import { reportError } from "@common/util/error-reporting";
 import {
   askHomeAgain,
+  goesOnWritingAfter,
   hasKeyboardHome,
   isKeyOfText,
   keyboardCameTo,
   settleKeyboard,
-  textHasKeyboard,
   textIsSelectedElsewhere,
 } from "@common/util/keyboard-place";
 import { holdKeys, holdsKeys, isTypeAheadField } from "@common/util/type-ahead";
 import { isOnScrollbar } from "@dzack/pandoc-editor/util/scrollbar-press";
 
 /** What a press of the mouse does without a use for the keyboard. */
-const BUTTONS = "button, summary, [role='button'], [role='tab']";
+const BOX = "input[type='checkbox'], input[type='radio']";
+const BUTTONS = `button, summary, [role='button'], [role='tab'], ${BOX}, label:has(${BOX})`;
 
 /**
- * Whether a press is on a button that leaves the keyboard in the text, as the
- * actions of VS Code do (`ActionViewItem` prevents the default of the press).
+ * Whether a press is on a button that leaves the keyboard where the author
+ * writes, as the actions of VS Code do (`ActionViewItem` prevents the default of
+ * the press).
  */
 function isOnAction({ target }: MouseEvent): boolean {
   const button = target instanceof Element ? target.closest<HTMLElement>(BUTTONS) : null;
   // A prevented press starts no drag.
-  return button !== null && !button.draggable && textHasKeyboard();
+  return button !== null && !button.draggable && goesOnWritingAfter(button);
 }
 
 export default function registerKeyboardPlace(): void {

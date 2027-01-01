@@ -28,7 +28,7 @@
         type="button"
         class="input-reset-button"
         v-bind:title="resetLabel"
-        v-on:click="emit('update:modelValue', typeof reset === 'boolean' ? '' : reset)"
+        v-on:click="resetValue"
       >
         <cds-icon shape="times"></cds-icon>
       </button>
@@ -102,6 +102,12 @@ function focus(): void {
 
 function select(): void {
   textField.value?.select();
+}
+
+/** As the button of a native search field, it leaves the keyboard in the field. */
+function resetValue(): void {
+  emit("update:modelValue", typeof props.reset === "string" ? props.reset : "");
+  focus();
 }
 
 defineExpose({ select, focus });

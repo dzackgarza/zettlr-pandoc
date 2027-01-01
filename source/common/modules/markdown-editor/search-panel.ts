@@ -223,6 +223,17 @@ function checkbox(name: string): HTMLInputElement {
   return element("input", { type: "checkbox", name });
 }
 
+/** An option with its name. Chromium focuses the box after a click on the name. */
+function option(field: HTMLInputElement, name: string): HTMLLabelElement {
+  const onclick = (event: MouseEvent): void => {
+    if (event.target !== field) {
+      event.preventDefault();
+      field.click();
+    }
+  };
+  return element("label", { onclick }, field, name);
+}
+
 function searchPanel(view: EditorView): Panel {
   const searchField = textField("search", trans("Find"));
   // CodeMirror focuses the field with this attribute when Find is called.
@@ -275,10 +286,14 @@ function searchPanel(view: EditorView): Panel {
     searchField,
     button("next", trans("next"), () => findNext(view)),
     button("prev", trans("previous"), () => findPrevious(view)),
-    button("select", trans("all"), () => selectMatches(view)),
-    element("label", {}, caseField, trans("match case")),
-    element("label", {}, regexpField, trans("regexp")),
-    element("label", {}, wordField, trans("by word")),
+    button("select", trans("all"), () => {
+      // As in VS Code, so that the next letters replace the selected matches.
+      selectMatches(view);
+      view.focus();
+    }),
+    option(caseField, trans("match case")),
+    option(regexpField, trans("regexp")),
+    option(wordField, trans("by word")),
     // Its length changes with each search, so no control stands after it.
     status,
     ...(view.state.readOnly
@@ -291,6 +306,15 @@ function searchPanel(view: EditorView): Panel {
         ]),
     close,
   );
+  // A press on a control leaves the keyboard in the field or in the text that
+  // the author writes in (`registerKeyboardPlace`). If it is at neither, the
+  // next letters are for the search.
+  const writingPlaces: Array<Element | null> = [view.contentDOM, searchField, replaceField];
+  dom.addEventListener("mousedown", () => {
+    if (!writingPlaces.includes(view.root.activeElement)) {
+      searchField.focus();
+    }
+  });
   dom.addEventListener("keydown", (event) => {
     if (runScopeHandlers(view, event, "search-panel")) {
       event.preventDefault();

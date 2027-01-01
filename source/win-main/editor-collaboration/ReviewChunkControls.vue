@@ -26,7 +26,7 @@
         class="annotation-button suggestion-decision accept"
         v-bind:title="trans('Accept this change')"
         v-bind:disabled="busy"
-        v-on:click="emit('decide', card.suggestionId, 'accept')"
+        v-on:click="decide('accept')"
       >
         <cds-icon
           shape="check"
@@ -39,7 +39,7 @@
         class="annotation-button suggestion-decision reject"
         v-bind:title="trans('Reject this change')"
         v-bind:disabled="busy"
-        v-on:click="emit('decide', card.suggestionId, 'reject')"
+        v-on:click="decide('reject')"
       >
         <cds-icon
           shape="times"
@@ -91,7 +91,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: "decide", chunkId: string, decision: "accept" | "reject"): void;
+  (e: "decide", chunkId: string, decision: "accept" | "reject", note?: string): void;
   (e: "comment-chunk", chunkId: string, text: string): void;
 }>();
 
@@ -112,6 +112,11 @@ watch(
     }
   },
 );
+
+/** A press on the button leaves the keyboard in the note field, so its text goes with it. */
+function decide(decision: "accept" | "reject"): void {
+  emit("decide", props.card.suggestionId, decision, chunkNoteCommit(props.card, draft.value));
+}
 
 function commitNote(): void {
   const text = chunkNoteCommit(props.card, draft.value);

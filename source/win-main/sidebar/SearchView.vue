@@ -1,5 +1,8 @@
 <template>
-  <div id="search-view">
+  <div
+    id="search-view"
+    role="search"
+  >
     <div class="search-view-actions">
       <button
         type="button"

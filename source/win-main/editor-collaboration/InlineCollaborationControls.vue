@@ -156,8 +156,16 @@ function runReviewAction(action: (path: string) => Promise<{ ok: true } | Review
     });
 }
 
-function decide(chunkId: string, decision: "accept" | "reject"): void {
-  runReviewAction((path) => collaborationStore.decideReviewChunk(path, chunkId, decision));
+function decide(chunkId: string, decision: "accept" | "reject", note?: string): void {
+  runReviewAction(async (path) => {
+    const noted =
+      note === undefined
+        ? undefined
+        : await collaborationStore.commentReviewChunk(path, chunkId, note);
+    return noted?.ok === false
+      ? noted
+      : await collaborationStore.decideReviewChunk(path, chunkId, decision);
+  });
 }
 
 function commentChunk(chunkId: string, text: string): void {
