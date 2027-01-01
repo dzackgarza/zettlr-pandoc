@@ -6,7 +6,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
-import { foldedRanges, syntaxTree } from "../language";
+import { syntaxTree } from "../language";
 import { SpaceWidget } from "../renderers/render-emphasis";
 import { rangeInPreviewSuppression } from "../util/range-in-preview-suppression";
 import { revealingSelectionField } from "../util/revealing-selection";
@@ -43,6 +43,8 @@ function render(
 ): RangeSet<Decoration> {
   const ranges: Array<Range<Decoration>> = [];
   const requestedDoc = view.state.doc;
+  // The lines that can answer for an indentation that has no measurement yet.
+  const unmeasured = new Map<string, Array<{ line: number; textStart: number }>>();
 
   for (const { from, to } of view.visibleRanges) {
     for (let pos = from; pos <= to; ) {
@@ -84,37 +86,42 @@ function render(
         continue;
       }
 
-      view.requestMeasure({
-        read(view) {
-          if (view.state.doc !== requestedDoc) {
-            return false;
-          }
-          const pos = textStart;
+      const lines = unmeasured.get(measurementKey) ?? [];
+      lines.push({ line: line.from, textStart });
+      unmeasured.set(measurementKey, lines);
+    }
+  }
 
-          const folded = foldedRanges(view.state).iter(pos);
-          while (folded.value) {
-            if (pos >= folded.from && pos <= folded.to) {
-              return false;
-            }
-            folded.next();
+  if (unmeasured.size > 0) {
+    view.requestMeasure({
+      read(view) {
+        if (view.state.doc !== requestedDoc) {
+          return false;
+        }
+        const before = measurements.size;
+        for (const [measurementKey, lines] of unmeasured) {
+          // A fold or a drawing that takes the place of several lines draws no
+          // text of any line but its first. A position in it has the place of
+          // the end of the drawing.
+          const drawn = lines.find(({ line }) => view.lineBlockAt(line).from === line);
+          if (drawn === undefined) {
+            continue;
           }
-
           // From the start of the line itself: a line in a box starts further
           // to the right, and the lines outside it share this measurement.
-          const start = view.coordsAtPos(pos - columnLineTextStart);
-          const coords = view.coordsAtPos(pos);
-          if (start === null || coords === null) {
-            return false;
+          const start = view.coordsAtPos(drawn.line);
+          const text = view.coordsAtPos(drawn.textStart);
+          if (start !== null && text !== null) {
+            measurements.set(measurementKey, text.left - start.left + BASE_PADDING);
           }
-          measurements.set(measurementKey, coords.left - start.left + BASE_PADDING);
-          return true;
-        },
-        write(changed) {
-          if (changed) measured();
-        },
-        key: measurementKey,
-      });
-    }
+        }
+        return measurements.size > before;
+      },
+      write(changed) {
+        if (changed) measured();
+      },
+      key: render,
+    });
   }
 
   return Decoration.set(ranges, true);

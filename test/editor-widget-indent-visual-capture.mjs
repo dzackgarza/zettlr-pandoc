@@ -20,6 +20,7 @@ const scenes = [
   { name: "list-math-light-wide", scene: "list-math", dark: false, width: 1200, height: 800 },
   { name: "list-math-dark-wide", scene: "list-math", dark: true, width: 1200, height: 800 },
   { name: "list-math-light-narrow", scene: "list-math", dark: false, width: 520, height: 900 },
+  { name: "list-display-light", scene: "list-display", dark: false, width: 1200, height: 800 },
   { name: "quote-div-light", scene: "quote-div", dark: false, width: 1200, height: 800 },
   { name: "table-mermaid-light", scene: "table-mermaid", dark: false, width: 1200, height: 800 },
 ];
@@ -78,10 +79,26 @@ async function capture(view, spec) {
             : null,
       };
     });
+    // Of each line that starts with spaces: where the spaces end, and where
+    // the rows after the first one start.
+    const hangingLines = lines
+      .filter((line) => /^ +/.test(line.textContent))
+      .map((line) => {
+        const spaces = document.createRange();
+        const text = document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode();
+        spaces.setStart(text, 0);
+        spaces.setEnd(text, /^ +/.exec(text.data)[0].length);
+        const left = line.getBoundingClientRect().left;
+        return {
+          spacesEnd: Math.round(spaces.getBoundingClientRect().right - left),
+          rowStart: Math.round(Number.parseFloat(getComputedStyle(line).paddingLeft)),
+        };
+      });
     const table = document.querySelector(".cm-content table");
     const mermaidSvg = document.querySelector(".cm-content svg");
     return {
       indentedLineCount,
+      hangingLines,
       widgetCount: widgets.length,
       widgets,
       tableCellTexts:

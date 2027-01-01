@@ -74,6 +74,25 @@ Text of the box.
 The trailing paragraph keeps the caret away from the scenes.
 `;
 
+const listDisplay = `# A display in a list item
+
+- An item with a display of several lines:
+
+  \\begin{align}
+  a^{2} + b^{2} = c^{2}
+  \\end{align}
+
+The trailing paragraph keeps the caret away from the scenes.
+`;
+
+const docs = new Map([
+  ["indent-edit", indentEdit],
+  ["list-math", listMath],
+  ["list-display", listDisplay],
+  ["quote-div", quoteDiv],
+  ["table-mermaid", tableMermaid],
+]);
+
 async function waitForVisualIndent(view: EditorView, scene: string): Promise<void> {
   for (let round = 0; round < 60; round++) {
     if (scene === "quote-div") {
@@ -108,14 +127,10 @@ async function mount(): Promise<void> {
 
   const scene = document.body.dataset.scene ?? "list-math";
   const dark = document.body.dataset.dark === "true";
-  const doc =
-    scene === "quote-div"
-      ? quoteDiv
-      : scene === "table-mermaid"
-        ? tableMermaid
-        : scene === "indent-edit"
-          ? indentEdit
-          : listMath;
+  const doc = docs.get(scene);
+  if (doc === undefined) {
+    throw new Error(`No scene ${scene}`);
+  }
 
   const state = EditorState.create({
     doc,

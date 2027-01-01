@@ -46,6 +46,7 @@ interface WidgetDiagnostics {
 
 interface SceneDiagnostics {
   indentedLineCount: number;
+  hangingLines: Array<{ spacesEnd: number; rowStart: number }>;
   widgetCount: number;
   widgets: WidgetDiagnostics[];
   tableCellTexts: string[] | null;
@@ -58,6 +59,7 @@ const SCENES = [
   "list-math-light-wide",
   "list-math-dark-wide",
   "list-math-light-narrow",
+  "list-display-light",
   "quote-div-light",
   "table-mermaid-light",
 ];
@@ -147,6 +149,16 @@ describe("Widget renderers under the visual-indent plugin (issue #15)", function
             `(line text-indent ${widget.lineTextIndent ?? "none"}) and overdraws the text before it`,
         );
       }
+    }
+  });
+
+  it("indents a display of several lines in a list item by the width of its spaces", function () {
+    const observed = diagnostics.get("list-display-light");
+    assert.ok(observed !== undefined, "list-display diagnostics missing");
+    assert.equal(observed.widgetCount, 1);
+    assert.equal(observed.hangingLines.length, 1);
+    for (const { spacesEnd, rowStart } of observed.hangingLines) {
+      assert.equal(rowStart, spacesEnd);
     }
   });
 
