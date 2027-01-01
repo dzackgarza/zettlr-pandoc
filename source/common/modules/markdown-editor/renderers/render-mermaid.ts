@@ -18,6 +18,7 @@ import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
+import { codeBlockSource } from "@dzack/pandoc-editor/util/code-block-source";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { type SyntaxNodeRef } from "@lezer/common";
 import mermaid, { type MermaidConfig } from "mermaid";
@@ -144,18 +145,16 @@ function createWidget(state: EditorState, node: SyntaxNodeRef): MermaidWidget | 
     return undefined;
   }
 
-  const codeText = node.node.getChild("CodeText");
+  const code = codeBlockSource(node.node, state.sliceDoc.bind(state));
 
-  if (codeText === null) {
+  if (code === null) {
     return undefined;
   }
-
-  const graph = state.sliceDoc(codeText.from, codeText.to);
 
   // NOTE: We have to pass the current value of the darkMode config value to
   // see in what mode the mermaid graph has actually been rendered to re-render
   // the graph if necessary
-  return new MermaidWidget(graph, state.field(configField).darkMode);
+  return new MermaidWidget(code.source, state.field(configField).darkMode);
 }
 
 export const renderMermaid = renderBlockWidgets(["FencedCode"], shouldHandleNode, createWidget, {

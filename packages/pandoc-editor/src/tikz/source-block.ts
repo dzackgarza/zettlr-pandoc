@@ -45,22 +45,6 @@ export interface TikzSourceBlock {
   definitions?: string;
 }
 
-export function contiguousSourceLineRanges(
-  source: string,
-  sourceFrom: number,
-): Array<{ from: number; to: number }> {
-  const ranges: Array<{ from: number; to: number }> = [];
-  let offset = 0;
-  for (const line of source.split("\n")) {
-    ranges.push({
-      from: sourceFrom + offset,
-      to: sourceFrom + offset + line.length,
-    });
-    offset += line.length + 1;
-  }
-  return ranges;
-}
-
 const ENVIRONMENT_OPEN_RE = /^\\begin\{([A-Za-z]+\*?)\}/u;
 
 /**

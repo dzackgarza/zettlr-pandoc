@@ -1,7 +1,8 @@
 import { markdownToAST } from "../markdown-utils/index";
 import { type ASTNode, childNodes } from "../markdown-utils/markdown-ast/index";
+import type { CodeBlockSource } from "../util/code-block-source";
 import { TexCommands, texDefinitionsIn } from "../util/tex-commands";
-import { contiguousSourceLineRanges, rawTikzBlocks, type TikzSourceBlock } from "./source-block";
+import { rawTikzBlocks, type TikzSourceBlock } from "./source-block";
 
 export function tikzLanguageForFenceInfo(infoText: string): "tikz" | "tikzcd" | null {
   const trimmed = infoText.trim();
@@ -22,6 +23,33 @@ export function usesOwnedTikzTemplate(block: TikzSourceBlock): boolean {
   return !(declaresDocumentClass && hasDocumentBody);
 }
 
+/** The TikZ source of a fenced block, or undefined when its code is not TikZ or is empty. */
+export function fencedTikzBlock(
+  { from, to }: { from: number; to: number },
+  info: string,
+  { source, sourceLineRanges }: CodeBlockSource,
+  definitionsUsedBy: (source: string) => string,
+): TikzSourceBlock | undefined {
+  const language = tikzLanguageForFenceInfo(info);
+  const first = sourceLineRanges.at(0);
+  const last = sourceLineRanges.at(-1);
+  if (language === null || first === undefined || last === undefined) {
+    return undefined;
+  }
+  return {
+    from,
+    to,
+    sourceFrom: first.from,
+    sourceTo: last.to,
+    source,
+    sourceLineRanges,
+    kind: "fence",
+    language,
+    authored: { from: first.from, to: last.to, language },
+    definitions: definitionsUsedBy(source),
+  };
+}
+
 function walkAST(node: ASTNode, visit: (node: ASTNode) => void): void {
   visit(node);
   for (const child of childNodes(node)) {
@@ -29,34 +57,15 @@ function walkAST(node: ASTNode, visit: (node: ASTNode) => void): void {
   }
 }
 
-function fencedSourceOffset(markdown: string, node: ASTNode & { source: string }): number {
-  const raw = markdown.slice(node.from, node.to);
-  const relative = raw.indexOf(node.source);
-  return relative < 0 ? node.from : node.from + relative;
-}
-
 export function tikzSourceBlocksInMarkdown(markdown: string): TikzSourceBlock[] {
   const blocks: TikzSourceBlock[] = [];
   const texCommands = new TexCommands();
   walkAST(markdownToAST(markdown), (node) => {
     if (node.type === "FencedCode") {
-      const language = tikzLanguageForFenceInfo(node.info);
-      if (language === null) {
-        return;
+      const block = fencedTikzBlock(node, node.info, node, (source) => texCommands.usedBy(source));
+      if (block !== undefined) {
+        blocks.push(block);
       }
-      const sourceFrom = fencedSourceOffset(markdown, node);
-      blocks.push({
-        from: node.from,
-        to: node.to,
-        sourceFrom,
-        sourceTo: sourceFrom + node.source.length,
-        source: node.source,
-        sourceLineRanges: contiguousSourceLineRanges(node.source, sourceFrom),
-        kind: "fence",
-        language,
-        authored: { from: sourceFrom, to: sourceFrom + node.source.length, language },
-        definitions: texCommands.usedBy(node.source),
-      });
       return;
     }
 

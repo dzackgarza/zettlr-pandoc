@@ -16,8 +16,8 @@
  * END HEADER
  */
 
-import { contiguousSourceLineRanges } from "@dzack/pandoc-editor/tikz/source-block";
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
+import { contiguousSourceLineRanges } from "@dzack/pandoc-editor/util/code-block-source";
 import { strict as assert } from "assert";
 import type { TikzFigureSource } from "../src/host";
 import { TikzLivePreviewController, type TikzLivePreviewTarget } from "../src/live-preview";

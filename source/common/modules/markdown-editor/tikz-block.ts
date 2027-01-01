@@ -18,15 +18,15 @@
 import type { EditorState } from "@codemirror/state";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import {
-  contiguousSourceLineRanges,
   type RawTexBlock,
   rawTikzBlocks,
   type TikzSourceBlock,
 } from "@dzack/pandoc-editor/tikz/source-block";
 import {
-  tikzLanguageForFenceInfo,
+  fencedTikzBlock,
   usesOwnedTikzTemplate,
 } from "@dzack/pandoc-editor/tikz/tikz-source-blocks";
+import { codeBlockSource } from "@dzack/pandoc-editor/util/code-block-source";
 import { texCommandsAt } from "@dzack/pandoc-editor/util/document-tex-commands";
 import {
   rawBlockLineRangesFromNode,
@@ -54,41 +54,15 @@ export function tikzBlocksForNode(state: EditorState, node: SyntaxNodeRef): Tikz
   if (node.type.name === "RawBlock") {
     return rawTikzBlocks(rawTexBlockOf(state, node), texCommandsAt(state, node.from));
   }
-  const block = fencedTikzBlock(state, node);
+  const info = node.type.name === "FencedCode" ? node.node.getChild("CodeInfo") : null;
+  const code = info === null ? null : codeBlockSource(node.node, state.sliceDoc.bind(state));
+  if (info === null || code === null) {
+    return [];
+  }
+  const block = fencedTikzBlock(node, state.sliceDoc(info.from, info.to), code, (source) =>
+    texCommandsAt(state, node.from).usedBy(source),
+  );
   return block === undefined ? [] : [block];
-}
-
-function fencedTikzBlock(state: EditorState, node: SyntaxNodeRef): TikzSourceBlock | undefined {
-  if (node.type.name !== "FencedCode") {
-    return undefined;
-  }
-
-  const info = node.node.getChild("CodeInfo");
-  if (info === null) {
-    return undefined;
-  }
-  const language = tikzLanguageForFenceInfo(state.sliceDoc(info.from, info.to));
-  if (language === null) {
-    return undefined;
-  }
-
-  const body = node.node.getChild("CodeText");
-  if (body === null) {
-    return undefined;
-  }
-  const source = state.sliceDoc(body.from, body.to);
-  return {
-    from: node.from,
-    to: node.to,
-    sourceFrom: body.from,
-    sourceTo: body.to,
-    source,
-    sourceLineRanges: contiguousSourceLineRanges(source, body.from),
-    kind: "fence",
-    language,
-    authored: { from: body.from, to: body.to, language },
-    definitions: texCommandsAt(state, node.from).usedBy(source),
-  };
 }
 
 /**

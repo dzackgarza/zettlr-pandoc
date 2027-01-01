@@ -36,6 +36,7 @@ import { type SyntaxNode } from "@lezer/common";
 import { scanPandocAttributeList } from "@lezer/markdown";
 import { type Citation, citationKeyRanges, nodeToCiteItem } from "../../parser/citation-parser";
 import type { SourceRange } from "../../references/types";
+import { codeBlockSource } from "../../util/code-block-source";
 import { mathDisplayForOpen } from "../../util/math-delimiters";
 import {
   type ParsedPandocAttributes,
@@ -339,6 +340,8 @@ export interface FencedCode extends MDNode {
    * is significant and it shouldn't count towards word counts, etc.)
    */
   source: string;
+  /** The place in the document of each line of the source. */
+  sourceLineRanges: Array<{ from: number; to: number }>;
 }
 
 /**
@@ -1075,7 +1078,7 @@ export function parseNode(node: SyntaxNode, markdown: MarkdownSource): ASTNode {
           info = mark;
         }
       }
-      const source = node.getChild("CodeText");
+      const code = codeBlockSource(node, (from, to) => markdown.substring(from, to));
       const astNode: FencedCode = {
         type: "FencedCode",
         name: "FencedCode",
@@ -1085,7 +1088,8 @@ export function parseNode(node: SyntaxNode, markdown: MarkdownSource): ASTNode {
         attributeRange: info !== null ? infoAttributeRange(markdown, info) : undefined,
         whitespaceBefore: getWhitespaceBeforeNode(node, markdown),
         info: info !== null ? markdown.substring(info.from, info.to) : "",
-        source: source !== null ? markdown.substring(source.from, source.to) : "",
+        source: code?.source ?? "",
+        sourceLineRanges: code?.sourceLineRanges ?? [],
       };
       return astNode;
     }
