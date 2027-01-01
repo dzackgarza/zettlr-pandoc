@@ -20,4 +20,12 @@
   window; its `dragend` comes before the answer to the second of two echoes from
   the main process, and then no second drag begins. The position of the events
   tells nothing here: it is zero in both cases.
-- **Proof:** `e2e/file-manager-modes.spec.ts`.
+- **A dragged section lands between whole sections.** It moves with everything
+  below its heading, as a subtree of Org mode does, and no other section gets
+  another parent (`sectionLanding`, `commands/move-section.ts`). The line in the
+  outline stands where the section lands, not below the row under the pointer.
+  `ToCTab.vue` works out the place for the whole list, so the space below the
+  last row is the end of the document, and the `dragend` of each drag removes
+  the line.
+- **Proof:** `e2e/file-manager-modes.spec.ts`, and for sections
+  `test/move-section.spec.ts` and `e2e/keyboard-returns-to-text.spec.ts`.

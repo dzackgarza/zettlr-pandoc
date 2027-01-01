@@ -44,7 +44,9 @@
   document, as at the end of an HTML dialog, and else to the document that the
   author used last (`setKeyboardHome` of the main window). It waits for the
   release of the mouse, for a change that runs in `holdKeys`, and for text
-  that the author selects outside the documents. So a dialog, a menu, a
+  that the author selects outside the documents. In a window without
+  documents, such as the preferences, only an element that goes away gives the
+  keyboard back. So a dialog, a menu, a
   popover or a command gives nothing back by itself: a repair in one of them
   leaves the next one broken (#274, #324, #347). `ModalFocus` around a dialog
   with a layout of its own keeps the Tab key inside it and holds the keys

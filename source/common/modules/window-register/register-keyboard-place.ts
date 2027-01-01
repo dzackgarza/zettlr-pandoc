@@ -18,6 +18,7 @@
 import { reportError } from "@common/util/error-reporting";
 import {
   askHomeAgain,
+  hasKeyboardHome,
   keyboardCameTo,
   settleKeyboard,
   textHasKeyboard,
@@ -109,7 +110,14 @@ export default function registerKeyboardPlace(): void {
     },
     { capture },
   );
-  window.addEventListener("focus", settleSoon);
+  // In a window without documents, such as the preferences, a press beside a
+  // field takes the keyboard from it, as on each page of the web.
+  const settleSoonAtHome = (): void => {
+    if (hasKeyboardHome()) {
+      settleSoon();
+    }
+  };
+  window.addEventListener("focus", settleSoonAtHome);
 
   window.addEventListener(
     "pointerdown",
@@ -125,7 +133,7 @@ export default function registerKeyboardPlace(): void {
       () => {
         pressed = false;
         askHomeAgain();
-        settleSoon();
+        settleSoonAtHome();
       },
       { capture },
     );
@@ -143,7 +151,7 @@ export default function registerKeyboardPlace(): void {
       if (!event.isTrusted || holdsKeys() || event.isComposing || !isKeyOfText(event)) {
         return;
       }
-      if (settleKeyboard()) {
+      if (hasKeyboardHome() && settleKeyboard()) {
         event.preventDefault();
         event.stopImmediatePropagation();
         holdKeys(async () => {}, event).catch((err) => reportError(err));

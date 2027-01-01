@@ -44,6 +44,11 @@ export function setKeyboardHome(documents: KeyboardHome | undefined): void {
   home = documents;
 }
 
+/** Whether this window shows documents. */
+export function hasKeyboardHome(): boolean {
+  return home !== undefined;
+}
+
 /** An element has the keyboard now. */
 export function keyboardCameTo(element: HTMLElement): void {
   askedHome = false;
