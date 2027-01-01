@@ -25,6 +25,7 @@ import {
 } from "source/common/modules/markdown-editor/search-panel";
 import registerKeyboardPlace from "source/common/modules/window-register/register-keyboard-place";
 import { setKeyboardHome } from "source/common/util/keyboard-place";
+import { setTimeout } from "timers/promises";
 
 const TEXT = "An even lattice.\nA lattice and its dual lattice.\nNo match here.\n";
 
@@ -154,7 +155,27 @@ describe("The search panel of a document", function () {
   }
 
   describe("after a click of the mouse on one of its controls (#362)", function () {
-    before(registerKeyboardPlace);
+    let registered: AbortController;
+
+    // The specs of a run share one window, and a window of the application keeps
+    // these listeners for its life. They go with this suite.
+    before(function () {
+      registered = new window.AbortController();
+      const { addEventListener } = window;
+      window.addEventListener = (
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options: AddEventListenerOptions = {},
+      ) => addEventListener.call(window, type, listener, { ...options, signal: registered.signal });
+      registerKeyboardPlace();
+      window.addEventListener = addEventListener;
+    });
+
+    after(async function () {
+      registered.abort();
+      // What the last press started looks for a place after it.
+      await setTimeout(0);
+    });
 
     beforeEach(function () {
       open(TEXT, EditorState.allowMultipleSelections.of(true));
