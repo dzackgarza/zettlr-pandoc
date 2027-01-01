@@ -47,13 +47,15 @@ const INTRO = [
   "",
   "See @sec:missing, @sec:methods and @sec:intro.",
   "",
+  "The steps of @sec:method follow.",
+  "",
 ].join("\n");
 /** The line of the label `sec:method` in the open document, from 1. */
 const METHOD_LINE = 3;
 const DUPLICATE = "# Also an intro {#sec:intro}\n";
 const METHODS = "# Methods {#sec:methods}\n";
 
-const OFFER = '.application-menu .menu-item[data-id="apply-workspace-rename"]';
+const OFFER = ".cm-editor .reference-rename-offer";
 const ERROR_TOAST = "#zettlr-toast-container .zettlr-toast.error";
 
 type EditorContentElement = HTMLElement & { cmTile?: { root: { view: EditorView } } };

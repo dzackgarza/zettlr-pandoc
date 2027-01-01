@@ -666,8 +666,11 @@ const badgeTheme = EditorView.baseTheme({
     gap: "0.35em",
     visibility: "hidden",
     // The size of a group does not depend on its place: without this a group
-    // near the right edge of the layer would wrap its badges there.
+    // near the right edge of the layer would wrap its badges there. Neither
+    // does a group without a place reach past the layer, where it would give
+    // the editor a horizontal scroll.
     width: "max-content",
+    maxWidth: "100%",
   },
   ".reference-badge-group.positioned": {
     visibility: "visible",
