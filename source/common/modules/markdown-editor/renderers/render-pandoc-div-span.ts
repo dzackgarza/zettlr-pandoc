@@ -436,6 +436,15 @@ const pandocDivHeaderField = incrementalNodeDecorations({
   },
 });
 
+/**
+ * The box around the lines of a div, in each state of the div. It is the same
+ * element in all of them, with other attributes: another tag would be another
+ * element, and each time the cursor enters or leaves a div the browser would
+ * take all its lines, equations and figures out of the page, put them into the
+ * new box, and lay them out again.
+ */
+const DIV_WRAPPER = "pandoc-div-wrapper";
+
 function createDivDecorations(view: EditorView): RangeSet<BlockWrapper> {
   const ranges: Range<BlockWrapper>[] = [];
   const includeAdjacent = view.state.field(configField).previewModeShowSyntaxWhenCursorIsAdjacent;
@@ -449,7 +458,7 @@ function createDivDecorations(view: EditorView): RangeSet<BlockWrapper> {
       const attributes = presentationAttributes(div, state);
       attributes.class = `${attributes.class} ${VISUAL_INDENT_EXEMPT_CLASS}`;
       const wrapper = BlockWrapper.create({
-        tagName: "pandoc-div-active-wrapper",
+        tagName: DIV_WRAPPER,
         attributes,
         rank: wrapperRank(div),
       });
@@ -462,7 +471,7 @@ function createDivDecorations(view: EditorView): RangeSet<BlockWrapper> {
       const attributes = contentAttributes(div, state);
       attributes.class = `${attributes.class} ${VISUAL_INDENT_EXEMPT_CLASS}`;
       const wrapper = BlockWrapper.create({
-        tagName: state === "ancestor" ? "pandoc-div-ancestor-wrapper" : "pandoc-div-wrapper",
+        tagName: DIV_WRAPPER,
         attributes,
         rank: wrapperRank(div),
       });
@@ -472,9 +481,6 @@ function createDivDecorations(view: EditorView): RangeSet<BlockWrapper> {
 
   return BlockWrapper.set(ranges, true);
 }
-
-const CONTENT_WRAPPERS =
-  "pandoc-div-wrapper, pandoc-div-ancestor-wrapper, pandoc-div-active-wrapper";
 
 /**
  * The div whose content a panel shows. Each div around a place has one wrapper
@@ -486,9 +492,9 @@ function divOfPanel(view: EditorView, panel: Element): PandocDivModel | undefine
   const position = view.posAtDOM(panel);
   let depth = 0;
   for (
-    let outer = panel.parentElement?.closest(CONTENT_WRAPPERS);
+    let outer = panel.parentElement?.closest(DIV_WRAPPER);
     outer !== null && outer !== undefined;
-    outer = outer.parentElement?.closest(CONTENT_WRAPPERS)
+    outer = outer.parentElement?.closest(DIV_WRAPPER)
   ) {
     depth++;
   }
@@ -607,6 +613,16 @@ const SEMANTIC_FAMILY_ACCENTS = Object.fromEntries(
   ]),
 );
 
+// The text has the same place and width in each state of the div, and the rule
+// at its edge lies within the same room. So the lines stay where they are, and
+// break where they did, when the cursor enters the div. Not a custom property:
+// each element in the box inherits it, so the browser would compute the style
+// of all of them again for an edge that changes.
+const ruleAtEdge = (width: number) => ({
+  borderLeftWidth: `${width}px`,
+  paddingLeft: `calc(0.9em + ${3 - width}px)`,
+});
+
 export const renderPandoc = [
   documentTexCommands,
   pandocDivHeaderField,
@@ -616,7 +632,7 @@ export const renderPandoc = [
     // attributes are applied correctly. We use `!important`
     // here so that any styling defined by the div does not
     // apply.
-    "pandoc-div-wrapper, pandoc-div-ancestor-wrapper, pandoc-div-active-wrapper": {
+    "pandoc-div-wrapper": {
       display: "block !important",
       flex: "initial !important",
       height: "initial !important",
@@ -626,14 +642,13 @@ export const renderPandoc = [
       boxSizing: "border-box",
       whiteSpace: "pre-wrap !important",
       overflowWrap: "anywhere !important",
-    },
-    "pandoc-div-wrapper": {
       "--pandoc-div-accent": "var(--zettlr-editor-pandoc-div-generic)",
       "--pandoc-div-surface": "color-mix(in srgb, var(--pandoc-div-accent) 7%, transparent)",
       position: "relative",
       margin: "0",
-      padding: "0 0.8em 0 0.9em",
-      borderLeft: "3px solid var(--pandoc-div-accent)",
+      padding: "0 0.8em 0 0",
+      borderLeft: "0 solid var(--pandoc-div-accent)",
+      ...ruleAtEdge(3),
       borderRadius: "0 0.35em 0.35em 0",
       backgroundColor: "var(--pandoc-div-surface)",
     },
@@ -649,11 +664,10 @@ export const renderPandoc = [
     },
     // The visual-indent line decorations are reverted through the
     // VISUAL_INDENT_EXEMPT_CLASS contract owned by the visual-indent plugin.
-    "pandoc-div-wrapper .cm-line, pandoc-div-ancestor-wrapper .cm-line, pandoc-div-active-wrapper .cm-line":
-      {
-        whiteSpace: "pre-wrap !important",
-        overflowWrap: "anywhere !important",
-      },
+    "pandoc-div-wrapper .cm-line": {
+      whiteSpace: "pre-wrap !important",
+      overflowWrap: "anywhere !important",
+    },
     "pandoc-div-open-wrapper, pandoc-div-close-wrapper": {
       display: "block",
     },
@@ -722,14 +736,9 @@ export const renderPandoc = [
         outline: "2px solid var(--pandoc-div-accent)",
         outlineOffset: "2px",
       },
-    "pandoc-div-ancestor-wrapper": {
-      marginLeft: "0.25em",
-      paddingLeft: "0.7em",
-      borderLeft: "1px solid color-mix(in srgb, currentColor 22%, transparent)",
-    },
     'pandoc-div-wrapper[data-pandoc-div-depth="1"], pandoc-div-wrapper[data-pandoc-div-depth="2"], pandoc-div-wrapper[data-pandoc-div-depth="3"]':
       {
-        borderLeftWidth: "2px",
+        ...ruleAtEdge(2),
         backgroundColor: "transparent",
       },
     'pandoc-div-open-wrapper[data-pandoc-div-depth="1"] .pandoc-div-header-label, pandoc-div-open-wrapper[data-pandoc-div-depth="2"] .pandoc-div-header-label, pandoc-div-open-wrapper[data-pandoc-div-depth="3"] .pandoc-div-header-label':
@@ -737,10 +746,18 @@ export const renderPandoc = [
         fontSize: "0.68rem",
         fontWeight: "550",
       },
-    "pandoc-div-active-wrapper": {
-      margin: "0",
-      paddingLeft: "0.65em",
-      borderLeft: "2px solid color-mix(in srgb, currentColor 28%, transparent)",
+    'pandoc-div-wrapper[data-pandoc-div-state="ancestor"]': {
+      ...ruleAtEdge(1),
+      borderLeftStyle: "solid",
+      borderLeftColor: "color-mix(in srgb, currentColor 22%, transparent)",
+      borderRadius: "0",
+      backgroundColor: "transparent",
+    },
+    'pandoc-div-wrapper[data-pandoc-div-state="active"]': {
+      ...ruleAtEdge(2),
+      borderLeftStyle: "solid",
+      borderLeftColor: "color-mix(in srgb, currentColor 28%, transparent)",
+      borderRadius: "0",
       backgroundColor: "color-mix(in srgb, currentColor 2.5%, transparent)",
     },
     // The classes `.mark`, `.underline`, and

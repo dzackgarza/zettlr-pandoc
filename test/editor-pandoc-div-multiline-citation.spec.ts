@@ -78,7 +78,9 @@ outside`;
     });
 
     assert.ok(view !== undefined);
-    assert.ok(view.dom.querySelector("pandoc-div-active-wrapper") !== null);
+    assert.ok(
+      view.dom.querySelector('pandoc-div-wrapper[data-pandoc-div-state="active"]') !== null,
+    );
     await settleCitationWidgets(view.dom);
     assert.deepStrictEqual(renderedCitations(view), ["Ols04"]);
   });
@@ -90,7 +92,9 @@ outside`;
     });
 
     assert.ok(view !== undefined);
-    assert.ok(view.dom.querySelector("pandoc-div-wrapper") !== null);
+    assert.ok(
+      view.dom.querySelector('pandoc-div-wrapper[data-pandoc-div-state="inactive"]') !== null,
+    );
     await settleCitationWidgets(view.dom);
     assert.deepStrictEqual(renderedCitations(view), ["Ols04"]);
   });

@@ -30,9 +30,11 @@ const DOCUMENT = `Let L be a lattice
 
 ::: {.theorem title="Existence"}
 There is one.
+It has rank two.
 
 ::: {.proof}
 Take the first.
+Its genus is known.
 :::
 :::
 
@@ -61,11 +63,11 @@ The end.
 describe("Editor changes only the line that the author writes in", function () {
   let view: EditorView;
 
-  beforeEach(function () {
-    view = new EditorView({
+  function open(doc: string, anchor: number): EditorView {
+    const opened = new EditorView({
       state: EditorState.create({
-        doc: DOCUMENT,
-        selection: { anchor: DOCUMENT.indexOf("\n") },
+        doc,
+        selection: { anchor },
         extensions: [
           configField,
           markdownParser(),
@@ -78,7 +80,14 @@ describe("Editor changes only the line that the author writes in", function () {
       }),
       parent: document.body,
     });
-    assert.ok(forceParsing(view, DOCUMENT.length, 5000));
+    assert.ok(forceParsing(opened, doc.length, 5000));
+    return opened;
+  }
+
+  beforeEach(async function () {
+    view = open(DOCUMENT, DOCUMENT.indexOf("\n"));
+    // The marks in the margin follow the text in an idle moment.
+    await new Promise((resolve) => requestIdleCallback(resolve));
   });
 
   afterEach(function () {
@@ -127,6 +136,61 @@ describe("Editor changes only the line that the author writes in", function () {
     const after = below();
     assert.equal(after.length, before.length);
     assert.ok(after.every((element, index) => element === before[index]));
+  });
+
+  it("keeps the lines in a box in the page while the cursor enters and leaves it", function () {
+    const lineOf = (text: string): Element | undefined =>
+      [...view.contentDOM.querySelectorAll(".cm-line")].find((line) => line.textContent === text);
+    const inside = ["It has rank two.", "Its genus is known."].map((text) => {
+      const line = lineOf(text);
+      assert.ok(line !== undefined);
+      return line;
+    });
+    const box = inside[0].parentElement;
+    assert.ok(box !== null);
+    const observer = new MutationObserver(() => {});
+    observer.observe(view.dom, { childList: true, subtree: true });
+
+    const states: Array<string | null> = [];
+    for (const text of [
+      "It has rank two.",
+      "Its genus is known.",
+      "The end.",
+      "It has rank two.",
+    ]) {
+      view.dispatch({ selection: { anchor: DOCUMENT.indexOf(text) } });
+      states.push(box.getAttribute("data-pandoc-div-state"));
+      assert.ok(lineOf("It has rank two.") === inside[0], text);
+      assert.ok(lineOf("Its genus is known.") === inside[1], text);
+      assert.ok(inside[0].parentElement === box, text);
+    }
+    assert.deepEqual(states, ["active", "ancestor", "inactive", "active"]);
+
+    const moved = observer
+      .takeRecords()
+      .flatMap((record) => [...record.removedNodes])
+      .filter((node) => inside.some((line) => node.contains(line)));
+    observer.disconnect();
+    assert.equal(moved.length, 0);
+  });
+
+  it("shows the page that an editor shows that is opened on the text", function () {
+    // The cursor goes through the document, and on each third line that line goes.
+    view.dispatch({ selection: { anchor: 0 } });
+    for (let step = 0; view.state.selection.main.head < view.state.doc.length; step++) {
+      const { doc, selection } = view.state;
+      const line = doc.lineAt(selection.main.head);
+      const next = Math.min(line.to + 1, doc.length);
+      view.dispatch(
+        step % 3 === 2 && next > line.from
+          ? { changes: { from: line.from, to: next }, selection: { anchor: line.from } }
+          : { selection: { anchor: next } },
+      );
+      assert.ok(forceParsing(view, view.state.doc.length, 5000));
+      const opened = open(view.state.doc.toString(), view.state.selection.main.head);
+      assert.equal(view.contentDOM.innerHTML, opened.contentDOM.innerHTML, `step ${step}`);
+      opened.destroy();
+    }
   });
 
   it("opens the source of the box whose label is chosen", function () {

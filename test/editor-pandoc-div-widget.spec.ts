@@ -76,11 +76,11 @@ outside`;
 
   function activeHybridDiv(view: EditorView): Element {
     const active = view.dom.querySelector(
-      'pandoc-div-active-wrapper[data-pandoc-div-family="result"]',
+      'pandoc-div-wrapper[data-pandoc-div-state="active"][data-pandoc-div-family="result"]',
     );
     assert.ok(active !== null, "the theorem shell must be raw while its content is being edited");
     assert.equal(
-      view.dom.querySelector("pandoc-div-wrapper"),
+      view.dom.querySelector('pandoc-div-wrapper[data-pandoc-div-state="inactive"]'),
       null,
       "the semantic panel must be disabled while editing inside it",
     );
@@ -447,13 +447,14 @@ outside`;
 
     for (const anchor of positions) {
       view.dispatch({ selection: { anchor } });
-      const active = view.dom.querySelector(
-        'pandoc-div-active-wrapper[data-pandoc-div-state="active"]',
-      );
+      const active = view.dom.querySelector('pandoc-div-wrapper[data-pandoc-div-state="active"]');
       assert.ok(active !== null, `expected raw editing state at ${anchor}`);
       assert.match(active?.textContent ?? "", /::: \{\.definition #term\}/);
       assert.match(active?.textContent ?? "", /A set\./);
-      assert.equal(view.dom.querySelector("pandoc-div-wrapper"), null);
+      assert.equal(
+        view.dom.querySelector('pandoc-div-wrapper[data-pandoc-div-state="inactive"]'),
+        null,
+      );
       assert.equal(view.state.doc.toString(), doc);
       assert.equal(view.state.selection.main.anchor, anchor);
     }
@@ -462,7 +463,10 @@ outside`;
     assert.ok(
       view.dom.querySelector('pandoc-div-wrapper[data-pandoc-div-state="inactive"]') !== null,
     );
-    assert.equal(view.dom.querySelector("pandoc-div-active-wrapper"), null);
+    assert.equal(
+      view.dom.querySelector('pandoc-div-wrapper[data-pandoc-div-state="active"]'),
+      null,
+    );
   });
 
   it("makes only the deepest selected div active and keeps its container lightweight", function () {
@@ -471,22 +475,33 @@ outside`;
     const view = createEditor(doc, innerPosition);
 
     const active = view.dom.querySelector(
-      'pandoc-div-active-wrapper[data-pandoc-div-family="proof"]',
+      'pandoc-div-wrapper[data-pandoc-div-state="active"][data-pandoc-div-family="proof"]',
     );
     const ancestor = view.dom.querySelector(
-      'pandoc-div-ancestor-wrapper[data-pandoc-div-family="result"]',
+      'pandoc-div-wrapper[data-pandoc-div-state="ancestor"][data-pandoc-div-family="result"]',
     );
     assert.ok(active !== null, "the inner proof should be the sole raw div");
     assert.ok(ancestor !== null, "the containing theorem should remain a rendered guide");
-    assert.equal(view.dom.querySelectorAll("pandoc-div-active-wrapper").length, 1);
-    assert.equal(view.dom.querySelector("pandoc-div-wrapper.theorem"), null);
+    assert.equal(
+      view.dom.querySelectorAll('pandoc-div-wrapper[data-pandoc-div-state="active"]').length,
+      1,
+    );
+    assert.equal(
+      view.dom.querySelector('pandoc-div-wrapper.theorem[data-pandoc-div-state="inactive"]'),
+      null,
+    );
 
     view.dispatch({ selection: { anchor: doc.indexOf("::: theorem") + 1 } });
     assert.ok(
-      view.dom.querySelector('pandoc-div-active-wrapper[data-pandoc-div-family="result"]') !== null,
+      view.dom.querySelector(
+        'pandoc-div-wrapper[data-pandoc-div-state="active"][data-pandoc-div-family="result"]',
+      ) !== null,
       "selecting the outer fence should activate the outer div",
     );
-    assert.equal(view.dom.querySelectorAll("pandoc-div-active-wrapper").length, 1);
+    assert.equal(
+      view.dom.querySelectorAll('pandoc-div-wrapper[data-pandoc-div-state="active"]').length,
+      1,
+    );
   });
 
   it("uses the first recognized authored class for each semantic family", function () {
@@ -548,10 +563,14 @@ outside`;
     });
 
     assert.ok(
-      view.dom.querySelector('pandoc-div-active-wrapper[data-pandoc-div-family="result"]') !== null,
+      view.dom.querySelector(
+        'pandoc-div-wrapper[data-pandoc-div-state="active"][data-pandoc-div-family="result"]',
+      ) !== null,
     );
     assert.ok(
-      view.dom.querySelector('pandoc-div-active-wrapper[data-pandoc-div-family="proof"]') !== null,
+      view.dom.querySelector(
+        'pandoc-div-wrapper[data-pandoc-div-state="active"][data-pandoc-div-family="proof"]',
+      ) !== null,
     );
   });
 
@@ -559,7 +578,10 @@ outside`;
     const doc = "::: definition\nBody.\n:::\n\noutside";
     const view = createEditor(doc, doc.length, [markdownParser()]);
 
-    assert.equal(view.dom.querySelector("pandoc-div-wrapper"), null);
+    assert.equal(
+      view.dom.querySelector('pandoc-div-wrapper[data-pandoc-div-state="inactive"]'),
+      null,
+    );
     assert.equal(view.dom.querySelector("pandoc-div-open-wrapper"), null);
     assert.match(view.dom.textContent ?? "", /::: definition/);
   });
@@ -576,8 +598,9 @@ outside`;
 
     assert.equal(view.state.selection.main.anchor, 0);
     assert.ok(
-      view.dom.querySelector('pandoc-div-active-wrapper[data-pandoc-div-family="definition"]') !==
-        null,
+      view.dom.querySelector(
+        'pandoc-div-wrapper[data-pandoc-div-state="active"][data-pandoc-div-family="definition"]',
+      ) !== null,
     );
 
     view.dispatch({ selection: { anchor: doc.length } });
@@ -592,7 +615,10 @@ outside`;
     const doc = "::: {.definition}\nUnclosed *content*";
     const view = createEditor(doc, doc.length, [markdownParser(), renderPandoc, renderEmphasis]);
 
-    assert.equal(view.dom.querySelector("pandoc-div-wrapper"), null);
+    assert.equal(
+      view.dom.querySelector('pandoc-div-wrapper[data-pandoc-div-state="inactive"]'),
+      null,
+    );
     assert.match(view.dom.textContent ?? "", /::: \{\.definition\}/);
   });
 

@@ -1,8 +1,112 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index f1d7845..13f5f7c 100644
+index f1d7845..fb48457 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -4748,6 +4748,7 @@ class MouseSelection {
+@@ -1954,12 +1954,35 @@ class BlockWrapperTile extends CompositeTile {
+         return side < 0 ? this.children[0].covers(-1) : this.lastChild.covers(1);
+     }
+     get domAttrs() { return this.wrapper.attributes; }
+-    static of(wrapper, dom) {
+-        let tile = new BlockWrapperTile(dom || document.createElement(wrapper.tagName), wrapper);
+-        if (!dom)
+-            tile.flags |= 4 /* TileFlag.AttrsDirty */;
++    static of(wrapper) {
++        let tile = new BlockWrapperTile(document.createElement(wrapper.tagName), wrapper);
++        tile.flags |= 4 /* TileFlag.AttrsDirty */;
+         return tile;
+     }
++    // Take the element that holds the most text of the lines in this one
++    // that did not change. They stay in the page then, and only the
++    // attributes of the box change. In another element the browser would
++    // take all of them out of the page, put them back, and lay them out
++    // again. Returns the length of that text.
++    takeDOM(reused) {
++        let kept = this.children.map(child => child instanceof BlockWrapperTile ? child.takeDOM(reused)
++            : reused.get(child) == 1 /* Reused.Full */ ? child.length + 1 : 0);
++        let found = new Map, best = null;
++        this.children.forEach((child, i) => {
++            let old = child.dom.parentNode && Tile.get(child.dom.parentNode);
++            if (!(old instanceof BlockWrapperTile) || reused.has(old) || old.wrapper.tagName != this.wrapper.tagName)
++                return;
++            found.set(old, (found.get(old) || 0) + kept[i]);
++            if (!best || found.get(old) > found.get(best))
++                best = old;
++        });
++        if (best) {
++            reused.set(best, 2 /* Reused.DOM */);
++            reused.set(this, 1 /* Reused.Full */); // The element has this tile now
++            this.setDOM(best.dom);
++        }
++        return kept.reduce((a, b) => a + b, 0);
++    }
+ }
+ class LineTile extends CompositeTile {
+     constructor(dom, attrs) {
+@@ -2447,7 +2470,6 @@ class TileBuilder {
+         this.wrapperPos = this.pos;
+     }
+     getBlockPos() {
+-        var _a;
+         this.updateBlockWrappers();
+         let parent = this.root;
+         for (let wrap of this.wrappers) {
+@@ -2456,7 +2478,7 @@ class TileBuilder {
+                 parent = last;
+             }
+             else {
+-                let tile = BlockWrapperTile.of(wrap.wrapper, (_a = this.cache.find(BlockWrapperTile, t => t.wrapper.eq(wrap.wrapper))) === null || _a === void 0 ? void 0 : _a.dom);
++                let tile = BlockWrapperTile.of(wrap.wrapper);
+                 parent.append(tile);
+                 parent = tile;
+             }
+@@ -2662,6 +2684,9 @@ class TileUpdate {
+         }
+         if (this.builder.curLine)
+             this.builder.endLine();
++        for (let child of this.builder.root.children)
++            if (child instanceof BlockWrapperTile)
++                child.takeDOM(this.cache.reused);
+         return this.builder.root;
+     }
+     preserve(length, incStart, incEnd) {
+@@ -2972,16 +2997,17 @@ class DocView {
+         let decoDiff = findChangedDeco(prevDeco, this.decorations, update.changes);
+         if (decoDiff.length)
+             changedRanges = ChangedRange.extendWithRanges(changedRanges, decoDiff);
+-        let blockDiff = findChangedWrappers(prevWrappers, this.blockWrappers, update.changes);
+-        if (blockDiff.length)
+-            changedRanges = ChangedRange.extendWithRanges(changedRanges, blockDiff);
++        // A wrapper lies around lines and is no part of them. So a change
++        // of wrappers makes a new tree over the same lines, and does not
++        // mark the lines in the wrapper as changed.
++        let wrappersChanged = findChangedWrappers(prevWrappers, this.blockWrappers, update.changes).length > 0;
+         if (composition && !changedRanges.some(r => r.fromA <= composition.range.fromA && r.toA >= composition.range.toA))
+             changedRanges = composition.range.addToSet(changedRanges.slice());
+-        if ((this.tile.flags & 2 /* TileFlag.Synced */) && changedRanges.length == 0) {
++        if ((this.tile.flags & 2 /* TileFlag.Synced */) && changedRanges.length == 0 && !wrappersChanged) {
+             return false;
+         }
+         else {
+-            this.updateInner(changedRanges, composition);
++            this.updateInner(changedRanges, composition, wrappersChanged);
+             if (update.transactions.length)
+                 this.lastUpdate = Date.now();
+             return true;
+@@ -2989,11 +3015,11 @@ class DocView {
+     }
+     // Used by update and the constructor do perform the actual DOM
+     // update
+-    updateInner(changes, composition) {
++    updateInner(changes, composition, wrappersChanged = false) {
+         this.view.viewState.mustMeasureContent = true;
+         let { observer } = this.view;
+         observer.ignore(() => {
+-            if (composition || changes.length) {
++            if (composition || changes.length || wrappersChanged) {
+                 let oldTile = this.tile;
+                 let builder = new TileUpdate(this.view, oldTile, this.blockWrappers, this.decorations, this.dynamicDecorationMap);
+                 if (composition && Tile.get(composition.text))
+@@ -4748,6 +4774,7 @@ class MouseSelection {
          this.scrollSpeed = { x: 0, y: 0 };
          this.scrolling = -1;
          this.lastEvent = startEvent;
@@ -10,7 +114,7 @@ index f1d7845..13f5f7c 100644
          this.scrollParents = scrollableParents(view.contentDOM);
          this.atoms = view.state.facet(atomicRanges).map(f => f(view));
          let doc = view.contentDOM.ownerDocument;
-@@ -4768,6 +4769,13 @@ class MouseSelection {
+@@ -4768,6 +4795,13 @@ class MouseSelection {
              return this.destroy();
          if (this.dragging || this.dragging == null && dist(this.startEvent, event) < 10)
              return;
@@ -24,7 +128,7 @@ index f1d7845..13f5f7c 100644
          this.select(this.lastEvent = event);
          let sx = 0, sy = 0;
          let left = 0, top = 0, right = this.view.win.innerWidth, bottom = this.view.win.innerHeight;
-@@ -5885,11 +5893,11 @@ class HeightMapBranch extends HeightMap {
+@@ -5885,11 +5919,11 @@ class HeightMapBranch extends HeightMap {
          else {
              let mid = this.lineAt(rightOffset, QueryType.ByPos, oracle, top, offset);
              if (from < mid.from)
@@ -38,7 +142,23 @@ index f1d7845..13f5f7c 100644
          }
      }
      replace(from, to, nodes) {
-@@ -6294,7 +6302,14 @@ class ViewState {
+@@ -6224,6 +6258,7 @@ class ViewState {
+         // The height at the anchor position. Set by the DOM update phase.
+         // -1 means no height available.
+         this.scrollAnchorHeight = -1;
++        this.scrollAnchorAtEdit = false;
+         // See VP.MaxDOMHeight
+         this.scaler = IdScaler;
+         this.scrollTarget = null;
+@@ -6289,16 +6324,27 @@ class ViewState {
+         let contentChanges = update.changedRanges;
+         let heightChanges = ChangedRange.extendWithRanges(contentChanges, heightRelevantDecoChanges(prevDeco, this.stateDeco, update ? update.changes : state.ChangeSet.empty(this.state.doc.length)));
+         let prevHeight = this.heightMap.height;
+-        let scrollAnchor = this.scrolledToBottom ? null : this.scrollAnchorAt(this.scrollOffset);
++        let atEdit = contentChanges.length ? this.lineInPage(contentChanges[0].fromA, this.scrollOffset)
++            : update.selectionSet ? this.lineInPage(this.state.selection.main.head, this.scrollOffset) : null;
++        let scrollAnchor = atEdit || (this.scrolledToBottom ? null : this.scrollAnchorAt(this.scrollOffset));
+         clearHeightChangeFlag();
          this.heightMap = this.heightMap.applyChanges(this.stateDeco, update.startState.doc, this.heightOracle.setDoc(this.state.doc), heightChanges);
          if (this.heightMap.height != prevHeight || heightChangeFlag)
              update.flags |= 2 /* UpdateFlag.Height */;
@@ -51,10 +171,16 @@ index f1d7845..13f5f7c 100644
 +                this.scrollAnchorPos = update.changes.mapPos(this.scrollAnchorPos, -1);
 +        }
 +        else if (scrollAnchor) {
++            this.scrollAnchorAtEdit = !!atEdit;
              this.scrollAnchorPos = update.changes.mapPos(scrollAnchor.from, -1);
              this.scrollAnchorHeight = scrollAnchor.top;
          }
-@@ -6328,8 +6343,12 @@ class ViewState {
+         else {
++            this.scrollAnchorAtEdit = false;
+             this.scrollAnchorPos = -1;
+             this.scrollAnchorHeight = prevHeight;
+         }
+@@ -6328,8 +6374,12 @@ class ViewState {
          this.defaultTextDirection = style.direction == "rtl" ? exports.Direction.RTL : exports.Direction.LTR;
          let refresh = this.heightOracle.mustRefreshForWrapping(whiteSpace) || this.mustMeasureContent === "refresh";
          let domRect = dom.getBoundingClientRect();
@@ -69,7 +195,25 @@ index f1d7845..13f5f7c 100644
          this.mustMeasureContent = false;
          let result = 0, bias = 0;
          if (domRect.width && domRect.height) {
-@@ -7896,6 +7915,11 @@ class EditorView {
+@@ -6653,6 +6703,17 @@ class ViewState {
+         let block = this.lineBlockAtHeight(scrollOffset + 8);
+         return block.from >= this.viewport.from || this.viewportLines[0].top - scrollOffset > 200 ? block : this.viewportLines[0];
+     }
++    /**
++    The line that the author works in, when it starts in the page. It keeps
++    its place on the screen when lines above it change their height, as the
++    notebook editor of Visual Studio Code keeps the cell in edit.
++    */
++    lineInPage(pos, scrollOffset) {
++        if (!this.view.hasFocus)
++            return null;
++        let block = this.lineBlockAt(pos);
++        return block.top >= scrollOffset && block.top < scrollOffset + this.editorHeight ? block : null;
++    }
+     elementAtHeight(height) {
+         return scaleBlock(this.heightMap.blockAt(this.scaler.fromDOM(height), this.heightOracle, 0, 0), this.scaler);
+     }
+@@ -7896,6 +7957,11 @@ class EditorView {
          @internal
          */
          this.measureRequests = [];
@@ -81,28 +225,38 @@ index f1d7845..13f5f7c 100644
          this.contentDOM = document.createElement("div");
          this.scrollDOM = document.createElement("div");
          this.scrollDOM.tabIndex = -1;
-@@ -8149,7 +8173,7 @@ class EditorView {
+@@ -8149,16 +8215,26 @@ class EditorView {
          this.measureScheduled = 0; // Prevent requestMeasure calls from scheduling another animation frame
          if (flush)
              this.observer.forceFlush();
 -        let updated = null;
 +        let updated = null, unsettled = false;
          let scroll = this.viewState.scrollParent, scrollOffset = this.viewState.getScrollOffset();
-         let { scrollAnchorPos, scrollAnchorHeight } = this.viewState;
-         if (Math.abs(scrollOffset - this.viewState.scrollOffset) > 1)
-@@ -8158,7 +8182,10 @@ class EditorView {
+-        let { scrollAnchorPos, scrollAnchorHeight } = this.viewState;
+-        if (Math.abs(scrollOffset - this.viewState.scrollOffset) > 1)
++        let { scrollAnchorPos, scrollAnchorHeight, scrollAnchorAtEdit } = this.viewState;
++        let scrolled = Math.abs(scrollOffset - this.viewState.scrollOffset) > 1;
++        if (scrolled)
+             scrollAnchorHeight = -1;
+         this.viewState.scrollAnchorHeight = -1;
          try {
              for (let i = 0;; i++) {
                  if (scrollAnchorHeight < 0) {
 -                    if (isScrolledToBottom(scroll || this.win)) {
++                    let atCaret = scrolled ? null : this.viewState.lineInPage(this.state.selection.main.head, scrollOffset);
++                    scrollAnchorAtEdit = !!atCaret;
 +                    // A widget that grew since the last measure moved the end
 +                    // away from a position that was at the end.
-+                    if (isScrolledToBottom(scroll || this.win) ||
++                    if (atCaret) {
++                        scrollAnchorPos = atCaret.from;
++                        scrollAnchorHeight = atCaret.top;
++                    }
++                    else if (isScrolledToBottom(scroll || this.win) ||
 +                        this.viewState.scrolledToBottom && Math.abs(scrollOffset - this.viewState.scrollOffset) <= 1) {
                          scrollAnchorPos = -1;
                          scrollAnchorHeight = this.viewState.heightMap.height;
                      }
-@@ -8176,6 +8203,13 @@ class EditorView {
+@@ -8176,6 +8252,14 @@ class EditorView {
                      console.warn(this.measureRequests.length
                          ? "Measure loop restarted more than 5 times"
                          : "Viewport failed to stabilize");
@@ -111,12 +265,22 @@ index f1d7845..13f5f7c 100644
 +                    if (!this.measureContinues) {
 +                        this.viewState.scrollAnchorPos = scrollAnchorPos;
 +                        this.viewState.scrollAnchorHeight = scrollAnchorHeight;
++                        this.viewState.scrollAnchorAtEdit = scrollAnchorAtEdit;
 +                        unsettled = true;
 +                    }
                      break;
                  }
                  let measuring = [];
-@@ -8255,6 +8289,9 @@ class EditorView {
+@@ -8222,6 +8306,8 @@ class EditorView {
+                 if (!update.viewportChanged && this.measureRequests.length == 0) {
+                     if (this.viewState.editorHeight) {
+                         if (this.viewState.scrollTarget) {
++                            if (scrollAnchorAtEdit && scroll)
++                                scroll.scrollTop += (this.viewState.lineBlockAt(scrollAnchorPos).top - scrollAnchorHeight) / this.scaleY;
+                             this.docView.scrollIntoView(this.viewState.scrollTarget);
+                             this.viewState.scrollTarget = null;
+                             scrollAnchorHeight = -1;
+@@ -8255,6 +8341,9 @@ class EditorView {
              this.updateState = 0 /* UpdateState.Idle */;
              this.measureScheduled = -1;
          }
@@ -127,10 +291,114 @@ index f1d7845..13f5f7c 100644
              for (let listener of this.state.facet(updateListener))
                  listener(updated);
 diff --git a/dist/index.js b/dist/index.js
-index c2513c7..6d5bad6 100644
+index c2513c7..0918003 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -4744,6 +4744,7 @@ class MouseSelection {
+@@ -1950,12 +1950,35 @@ class BlockWrapperTile extends CompositeTile {
+         return side < 0 ? this.children[0].covers(-1) : this.lastChild.covers(1);
+     }
+     get domAttrs() { return this.wrapper.attributes; }
+-    static of(wrapper, dom) {
+-        let tile = new BlockWrapperTile(dom || document.createElement(wrapper.tagName), wrapper);
+-        if (!dom)
+-            tile.flags |= 4 /* TileFlag.AttrsDirty */;
++    static of(wrapper) {
++        let tile = new BlockWrapperTile(document.createElement(wrapper.tagName), wrapper);
++        tile.flags |= 4 /* TileFlag.AttrsDirty */;
+         return tile;
+     }
++    // Take the element that holds the most text of the lines in this one
++    // that did not change. They stay in the page then, and only the
++    // attributes of the box change. In another element the browser would
++    // take all of them out of the page, put them back, and lay them out
++    // again. Returns the length of that text.
++    takeDOM(reused) {
++        let kept = this.children.map(child => child instanceof BlockWrapperTile ? child.takeDOM(reused)
++            : reused.get(child) == 1 /* Reused.Full */ ? child.length + 1 : 0);
++        let found = new Map, best = null;
++        this.children.forEach((child, i) => {
++            let old = child.dom.parentNode && Tile.get(child.dom.parentNode);
++            if (!(old instanceof BlockWrapperTile) || reused.has(old) || old.wrapper.tagName != this.wrapper.tagName)
++                return;
++            found.set(old, (found.get(old) || 0) + kept[i]);
++            if (!best || found.get(old) > found.get(best))
++                best = old;
++        });
++        if (best) {
++            reused.set(best, 2 /* Reused.DOM */);
++            reused.set(this, 1 /* Reused.Full */); // The element has this tile now
++            this.setDOM(best.dom);
++        }
++        return kept.reduce((a, b) => a + b, 0);
++    }
+ }
+ class LineTile extends CompositeTile {
+     constructor(dom, attrs) {
+@@ -2443,7 +2466,6 @@ class TileBuilder {
+         this.wrapperPos = this.pos;
+     }
+     getBlockPos() {
+-        var _a;
+         this.updateBlockWrappers();
+         let parent = this.root;
+         for (let wrap of this.wrappers) {
+@@ -2452,7 +2474,7 @@ class TileBuilder {
+                 parent = last;
+             }
+             else {
+-                let tile = BlockWrapperTile.of(wrap.wrapper, (_a = this.cache.find(BlockWrapperTile, t => t.wrapper.eq(wrap.wrapper))) === null || _a === void 0 ? void 0 : _a.dom);
++                let tile = BlockWrapperTile.of(wrap.wrapper);
+                 parent.append(tile);
+                 parent = tile;
+             }
+@@ -2658,6 +2680,9 @@ class TileUpdate {
+         }
+         if (this.builder.curLine)
+             this.builder.endLine();
++        for (let child of this.builder.root.children)
++            if (child instanceof BlockWrapperTile)
++                child.takeDOM(this.cache.reused);
+         return this.builder.root;
+     }
+     preserve(length, incStart, incEnd) {
+@@ -2968,16 +2993,17 @@ class DocView {
+         let decoDiff = findChangedDeco(prevDeco, this.decorations, update.changes);
+         if (decoDiff.length)
+             changedRanges = ChangedRange.extendWithRanges(changedRanges, decoDiff);
+-        let blockDiff = findChangedWrappers(prevWrappers, this.blockWrappers, update.changes);
+-        if (blockDiff.length)
+-            changedRanges = ChangedRange.extendWithRanges(changedRanges, blockDiff);
++        // A wrapper lies around lines and is no part of them. So a change
++        // of wrappers makes a new tree over the same lines, and does not
++        // mark the lines in the wrapper as changed.
++        let wrappersChanged = findChangedWrappers(prevWrappers, this.blockWrappers, update.changes).length > 0;
+         if (composition && !changedRanges.some(r => r.fromA <= composition.range.fromA && r.toA >= composition.range.toA))
+             changedRanges = composition.range.addToSet(changedRanges.slice());
+-        if ((this.tile.flags & 2 /* TileFlag.Synced */) && changedRanges.length == 0) {
++        if ((this.tile.flags & 2 /* TileFlag.Synced */) && changedRanges.length == 0 && !wrappersChanged) {
+             return false;
+         }
+         else {
+-            this.updateInner(changedRanges, composition);
++            this.updateInner(changedRanges, composition, wrappersChanged);
+             if (update.transactions.length)
+                 this.lastUpdate = Date.now();
+             return true;
+@@ -2985,11 +3011,11 @@ class DocView {
+     }
+     // Used by update and the constructor do perform the actual DOM
+     // update
+-    updateInner(changes, composition) {
++    updateInner(changes, composition, wrappersChanged = false) {
+         this.view.viewState.mustMeasureContent = true;
+         let { observer } = this.view;
+         observer.ignore(() => {
+-            if (composition || changes.length) {
++            if (composition || changes.length || wrappersChanged) {
+                 let oldTile = this.tile;
+                 let builder = new TileUpdate(this.view, oldTile, this.blockWrappers, this.decorations, this.dynamicDecorationMap);
+                 if (composition && Tile.get(composition.text))
+@@ -4744,6 +4770,7 @@ class MouseSelection {
          this.scrollSpeed = { x: 0, y: 0 };
          this.scrolling = -1;
          this.lastEvent = startEvent;
@@ -138,7 +406,7 @@ index c2513c7..6d5bad6 100644
          this.scrollParents = scrollableParents(view.contentDOM);
          this.atoms = view.state.facet(atomicRanges).map(f => f(view));
          let doc = view.contentDOM.ownerDocument;
-@@ -4764,6 +4765,13 @@ class MouseSelection {
+@@ -4764,6 +4791,13 @@ class MouseSelection {
              return this.destroy();
          if (this.dragging || this.dragging == null && dist(this.startEvent, event) < 10)
              return;
@@ -152,7 +420,7 @@ index c2513c7..6d5bad6 100644
          this.select(this.lastEvent = event);
          let sx = 0, sy = 0;
          let left = 0, top = 0, right = this.view.win.innerWidth, bottom = this.view.win.innerHeight;
-@@ -5880,11 +5888,11 @@ class HeightMapBranch extends HeightMap {
+@@ -5880,11 +5914,11 @@ class HeightMapBranch extends HeightMap {
          else {
              let mid = this.lineAt(rightOffset, QueryType.ByPos, oracle, top, offset);
              if (from < mid.from)
@@ -166,7 +434,23 @@ index c2513c7..6d5bad6 100644
          }
      }
      replace(from, to, nodes) {
-@@ -6289,7 +6297,14 @@ class ViewState {
+@@ -6219,6 +6253,7 @@ class ViewState {
+         // The height at the anchor position. Set by the DOM update phase.
+         // -1 means no height available.
+         this.scrollAnchorHeight = -1;
++        this.scrollAnchorAtEdit = false;
+         // See VP.MaxDOMHeight
+         this.scaler = IdScaler;
+         this.scrollTarget = null;
+@@ -6284,16 +6319,27 @@ class ViewState {
+         let contentChanges = update.changedRanges;
+         let heightChanges = ChangedRange.extendWithRanges(contentChanges, heightRelevantDecoChanges(prevDeco, this.stateDeco, update ? update.changes : ChangeSet.empty(this.state.doc.length)));
+         let prevHeight = this.heightMap.height;
+-        let scrollAnchor = this.scrolledToBottom ? null : this.scrollAnchorAt(this.scrollOffset);
++        let atEdit = contentChanges.length ? this.lineInPage(contentChanges[0].fromA, this.scrollOffset)
++            : update.selectionSet ? this.lineInPage(this.state.selection.main.head, this.scrollOffset) : null;
++        let scrollAnchor = atEdit || (this.scrolledToBottom ? null : this.scrollAnchorAt(this.scrollOffset));
+         clearHeightChangeFlag();
          this.heightMap = this.heightMap.applyChanges(this.stateDeco, update.startState.doc, this.heightOracle.setDoc(this.state.doc), heightChanges);
          if (this.heightMap.height != prevHeight || heightChangeFlag)
              update.flags |= 2 /* UpdateFlag.Height */;
@@ -179,10 +463,16 @@ index c2513c7..6d5bad6 100644
 +                this.scrollAnchorPos = update.changes.mapPos(this.scrollAnchorPos, -1);
 +        }
 +        else if (scrollAnchor) {
++            this.scrollAnchorAtEdit = !!atEdit;
              this.scrollAnchorPos = update.changes.mapPos(scrollAnchor.from, -1);
              this.scrollAnchorHeight = scrollAnchor.top;
          }
-@@ -6323,8 +6338,12 @@ class ViewState {
+         else {
++            this.scrollAnchorAtEdit = false;
+             this.scrollAnchorPos = -1;
+             this.scrollAnchorHeight = prevHeight;
+         }
+@@ -6323,8 +6369,12 @@ class ViewState {
          this.defaultTextDirection = style.direction == "rtl" ? Direction.RTL : Direction.LTR;
          let refresh = this.heightOracle.mustRefreshForWrapping(whiteSpace) || this.mustMeasureContent === "refresh";
          let domRect = dom.getBoundingClientRect();
@@ -197,7 +487,25 @@ index c2513c7..6d5bad6 100644
          this.mustMeasureContent = false;
          let result = 0, bias = 0;
          if (domRect.width && domRect.height) {
-@@ -7891,6 +7910,11 @@ class EditorView {
+@@ -6648,6 +6698,17 @@ class ViewState {
+         let block = this.lineBlockAtHeight(scrollOffset + 8);
+         return block.from >= this.viewport.from || this.viewportLines[0].top - scrollOffset > 200 ? block : this.viewportLines[0];
+     }
++    /**
++    The line that the author works in, when it starts in the page. It keeps
++    its place on the screen when lines above it change their height, as the
++    notebook editor of Visual Studio Code keeps the cell in edit.
++    */
++    lineInPage(pos, scrollOffset) {
++        if (!this.view.hasFocus)
++            return null;
++        let block = this.lineBlockAt(pos);
++        return block.top >= scrollOffset && block.top < scrollOffset + this.editorHeight ? block : null;
++    }
+     elementAtHeight(height) {
+         return scaleBlock(this.heightMap.blockAt(this.scaler.fromDOM(height), this.heightOracle, 0, 0), this.scaler);
+     }
+@@ -7891,6 +7952,11 @@ class EditorView {
          @internal
          */
          this.measureRequests = [];
@@ -209,28 +517,38 @@ index c2513c7..6d5bad6 100644
          this.contentDOM = document.createElement("div");
          this.scrollDOM = document.createElement("div");
          this.scrollDOM.tabIndex = -1;
-@@ -8144,7 +8168,7 @@ class EditorView {
+@@ -8144,16 +8210,26 @@ class EditorView {
          this.measureScheduled = 0; // Prevent requestMeasure calls from scheduling another animation frame
          if (flush)
              this.observer.forceFlush();
 -        let updated = null;
 +        let updated = null, unsettled = false;
          let scroll = this.viewState.scrollParent, scrollOffset = this.viewState.getScrollOffset();
-         let { scrollAnchorPos, scrollAnchorHeight } = this.viewState;
-         if (Math.abs(scrollOffset - this.viewState.scrollOffset) > 1)
-@@ -8153,7 +8177,10 @@ class EditorView {
+-        let { scrollAnchorPos, scrollAnchorHeight } = this.viewState;
+-        if (Math.abs(scrollOffset - this.viewState.scrollOffset) > 1)
++        let { scrollAnchorPos, scrollAnchorHeight, scrollAnchorAtEdit } = this.viewState;
++        let scrolled = Math.abs(scrollOffset - this.viewState.scrollOffset) > 1;
++        if (scrolled)
+             scrollAnchorHeight = -1;
+         this.viewState.scrollAnchorHeight = -1;
          try {
              for (let i = 0;; i++) {
                  if (scrollAnchorHeight < 0) {
 -                    if (isScrolledToBottom(scroll || this.win)) {
++                    let atCaret = scrolled ? null : this.viewState.lineInPage(this.state.selection.main.head, scrollOffset);
++                    scrollAnchorAtEdit = !!atCaret;
 +                    // A widget that grew since the last measure moved the end
 +                    // away from a position that was at the end.
-+                    if (isScrolledToBottom(scroll || this.win) ||
++                    if (atCaret) {
++                        scrollAnchorPos = atCaret.from;
++                        scrollAnchorHeight = atCaret.top;
++                    }
++                    else if (isScrolledToBottom(scroll || this.win) ||
 +                        this.viewState.scrolledToBottom && Math.abs(scrollOffset - this.viewState.scrollOffset) <= 1) {
                          scrollAnchorPos = -1;
                          scrollAnchorHeight = this.viewState.heightMap.height;
                      }
-@@ -8171,6 +8198,13 @@ class EditorView {
+@@ -8171,6 +8247,14 @@ class EditorView {
                      console.warn(this.measureRequests.length
                          ? "Measure loop restarted more than 5 times"
                          : "Viewport failed to stabilize");
@@ -239,12 +557,22 @@ index c2513c7..6d5bad6 100644
 +                    if (!this.measureContinues) {
 +                        this.viewState.scrollAnchorPos = scrollAnchorPos;
 +                        this.viewState.scrollAnchorHeight = scrollAnchorHeight;
++                        this.viewState.scrollAnchorAtEdit = scrollAnchorAtEdit;
 +                        unsettled = true;
 +                    }
                      break;
                  }
                  let measuring = [];
-@@ -8250,6 +8284,9 @@ class EditorView {
+@@ -8217,6 +8301,8 @@ class EditorView {
+                 if (!update.viewportChanged && this.measureRequests.length == 0) {
+                     if (this.viewState.editorHeight) {
+                         if (this.viewState.scrollTarget) {
++                            if (scrollAnchorAtEdit && scroll)
++                                scroll.scrollTop += (this.viewState.lineBlockAt(scrollAnchorPos).top - scrollAnchorHeight) / this.scaleY;
+                             this.docView.scrollIntoView(this.viewState.scrollTarget);
+                             this.viewState.scrollTarget = null;
+                             scrollAnchorHeight = -1;
+@@ -8250,6 +8336,9 @@ class EditorView {
              this.updateState = 0 /* UpdateState.Idle */;
              this.measureScheduled = -1;
          }
