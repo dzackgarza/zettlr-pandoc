@@ -80,6 +80,22 @@ describe("Page Up and Page Down", function () {
     assert.equal(lineOf(view), last, "nothing goes on after the key");
   });
 
+  it("draws one page for each picture while the key is held", async function () {
+    const view = editor();
+    press(view, "PageDown");
+    await frame();
+    await frame();
+    let drawn = 0;
+    const listener = EditorView.updateListener.of((update) => {
+      drawn += update.selectionSet ? 1 : 0;
+    });
+    view.dispatch({ effects: StateEffect.appendConfig.of(listener) });
+    press(view, "PageDown", { repeat: true });
+    press(view, "PageDown", { repeat: true });
+    await frame();
+    assert.equal(drawn, 1);
+  });
+
   // The measure moves the scroll position to the new page. In a later frame, a
   // picture would show the old place, where no line is drawn any more.
   it("scrolls to the page in the frame that turns it", async function () {

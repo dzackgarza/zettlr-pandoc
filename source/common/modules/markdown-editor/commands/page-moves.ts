@@ -10,7 +10,8 @@
  * events that came since the last frame as one, with the sum of their
  * distances, in the frame that shows them. A page of the text is as much
  * movement as that. A press turns the page at once. The presses of a held key
- * that come before the next frame turn their pages together in that frame.
+ * wait for the next frame and turn their pages together there. So each page
+ * that is drawn is seen.
  *
  * What the caret comes to by a page stays drawn, and no panel opens for it:
  * see `revealingSelectionField`.
@@ -92,9 +93,10 @@ class PageMoves {
     }
     this.extend = extend;
     this.pages += pages;
-    if (!this.held || this.frame === null) {
+    if (this.held) {
+      this.turnInNextFrame();
+    } else {
       this.turn();
-      this.nextFrame();
     }
   }
 
@@ -121,7 +123,7 @@ class PageMoves {
     }
   }
 
-  private nextFrame(): void {
+  private turnInNextFrame(): void {
     this.frame ??= requestAnimationFrame(() => {
       this.frame = null;
       if (this.pages !== 0) {
@@ -131,7 +133,6 @@ class PageMoves {
         // and this frame would show the old place without its lines. So the
         // measure is made here. A question for coordinates makes it.
         this.view.coordsAtPos(this.view.state.selection.main.head);
-        this.nextFrame();
       }
     });
   }
