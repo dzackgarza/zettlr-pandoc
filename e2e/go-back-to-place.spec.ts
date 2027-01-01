@@ -122,11 +122,14 @@ describe("going back to the place that a jump left", function () {
   it("changes nothing before the first jump", async function () {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
     await editorPage.locator(".cm-line", { hasText: "Line 3 of genus." }).click();
-    const status = await editorPage.locator("#main-statusbar").innerText();
-    assert.match(status, /characters/);
+    // Only the place counts: the rest of the status bar follows other work, such
+    // as the update of Flowmark that each start begins.
+    const place = editorPage.locator('#main-statusbar [data-statusbar-item="cursor"]');
+    const before = await place.innerText();
+    assert.match(before, /^Ln 3, /);
     await back(editorPage);
     await delay(1_000);
-    assert.equal(await editorPage.locator("#main-statusbar").innerText(), status);
+    assert.equal(await place.innerText(), before);
     await caretOn(editorPage, "Line 3 of genus.");
   });
 
