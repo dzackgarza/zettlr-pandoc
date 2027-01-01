@@ -168,6 +168,11 @@ export class WorkspaceIndex implements ServiceProvider {
   private unfinishedIndexes = 0;
   private readonly watchers = new Map<string, FSALWatchdog>();
   /**
+   * The roots that an index listed, each with the watcher that has reported
+   * its changes since. A root with another watcher was closed between.
+   */
+  private readonly indexedRoots = new Map<string, FSALWatchdog>();
+  /**
    * Each workspace that is listed as missing, with the causes that its row
    * shows. A missing workspace has no children, no watcher and no rules.
    */
@@ -350,7 +355,8 @@ export class WorkspaceIndex implements ServiceProvider {
       }
 
       if (which === "zkn.idRE" || which === "zkn.linkFormat") {
-        this.reindex(); // The parser reads the files another way.
+        this.indexedRoots.clear(); // The parser reads the files another way.
+        this.reindex();
       }
     });
   }
@@ -1328,14 +1334,31 @@ export class WorkspaceIndex implements ServiceProvider {
     });
   }
 
-  /** Lists the open roots and reads the descriptor of each listed path. */
+  /**
+   * Lists the open roots that have no list yet, and reads the descriptor of
+   * each path. The list of any other root is complete: its watcher reports
+   * each change. So an opened file costs the read of this file, not that of
+   * each open folder.
+   */
   private async indexOpenRoots(task: ServiceTask): Promise<void> {
     const { openFiles, openWorkspaces } = this._config.get().app;
     // A path that a watcher adds during the walk is not in this set, so it
     // stays listed when the walk did not see it.
     const listedBefore = [...this.listed.values()];
     const paths = new Set<string>();
-    for (const file of openFiles) {
+    const kept: string[] = [];
+    const isNew = (rootPath: string): boolean => {
+      const watcher = this.watchers.get(rootPath);
+      if (watcher !== undefined && this.indexedRoots.get(rootPath) === watcher) {
+        kept.push(rootPath);
+        return false;
+      }
+      if (watcher !== undefined) {
+        this.indexedRoots.set(rootPath, watcher);
+      }
+      return true;
+    };
+    for (const file of openFiles.filter(isNew)) {
       const examination = examinePath(file, true);
       if (examination.examined && examination.stats?.isFile() === true) {
         paths.add(file);
@@ -1345,13 +1368,16 @@ export class WorkspaceIndex implements ServiceProvider {
         );
       }
     }
-    for (const workspace of openWorkspaces) {
+    for (const workspace of openWorkspaces.filter(isNew)) {
       for (const listedPath of (await this.readDirectoryRecursively(workspace)).paths) {
         paths.add(listedPath);
       }
     }
     for (const { path: listedPath, type } of listedBefore) {
-      if (!paths.has(listedPath)) {
+      if (
+        !paths.has(listedPath) &&
+        !kept.some((rootPath) => isAtOrInsideRoot(listedPath, rootPath))
+      ) {
         this.publishIndexEvent({
           event: type === "directory" ? "unlinkDir" : "unlink",
           path: listedPath,

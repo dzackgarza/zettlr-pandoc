@@ -91,8 +91,11 @@
   a listed path that the scan did not meet and that is gone is dropped
   (`dropVanishedPaths`). Follows Watchman, which watches a directory before
   it reads it. chokidar reads first, so `patches/chokidar@5.0.0.patch` turns
-  the two around in `_handleDir` (#316). Proof:
-  `test/fsal-watcher-events.spec.ts`.
+  the two around in `_handleDir` (#316). So the list of a watched root is
+  complete, and a later index reads only the roots that were opened since
+  (`indexedRoots`): a file that the author opens beside large folders costs
+  the read of this file, and no search waits for the folders. Proof:
+  `test/fsal-watcher-events.spec.ts`, `test/fsal-reindex.spec.ts`.
 - **A file that the watcher reported as changed is read again.** chokidar
   reports one `change` of a path in 50 ms and drops the others
   (`FSWatcher._emit`), so a second write of a file in that time has no event

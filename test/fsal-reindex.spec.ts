@@ -91,6 +91,33 @@ describe("The index of the workspaces", function () {
     );
   });
 
+  it("lists a folder that the author opens, and drops it when the author closes it", async function () {
+    const other = await mkdtemp(path.join(tmpdir(), "zettlr-fsal-reindex-other-"));
+    const zariski = path.join(other, "zariski.md");
+    await writeFile(zariski, "# Zariski\n");
+    const before = (await booted.indexed()).map((descriptor) => descriptor.path);
+    const nextIndex = async (change: () => void): Promise<string[]> => {
+      const indexed = new Promise<void>((resolve) => {
+        const stopListening = booted.service.on("workspace-indexed", () => {
+          stopListening();
+          resolve();
+        });
+      });
+      change();
+      await indexed;
+      return (await booted.indexed()).map((descriptor) => descriptor.path);
+    };
+    try {
+      const opened = await nextIndex(() => booted.config.addPath(other));
+      assert.deepEqual(opened.toSorted(), [...before, other, zariski].toSorted());
+
+      const closed = await nextIndex(() => booted.config.removePath(other));
+      assert.deepEqual(closed.toSorted(), before.toSorted());
+    } finally {
+      await rm(other, { recursive: true, force: true });
+    }
+  });
+
   it("reads the other files when it cannot read one of them (#257)", async function () {
     const other = await mkdtemp(path.join(tmpdir(), "zettlr-fsal-reindex-other-"));
     const refused = path.join(other, "refused.md");
