@@ -1,0 +1,868 @@
+diff --git a/vim.js b/vim.js
+index 3cafa6b..8bd438e 100644
+--- a/vim.js
++++ b/vim.js
+@@ -140,9 +140,9 @@ export function initVim(CM) {
+     { keys: "g0", type: "motion", motion: "moveToStartOfDisplayLine" },
+     { keys: '0', type: 'motion', motion: 'moveToStartOfLine' },
+     { keys: '^', type: 'motion', motion: 'moveToFirstNonWhiteSpaceCharacter' },
+-    { keys: '+', type: 'motion', motion: 'moveByLines', motionArgs: { forward: true, toFirstChar:true }},
+-    { keys: '-', type: 'motion', motion: 'moveByLines', motionArgs: { forward: false, toFirstChar:true }},
+-    { keys: '_', type: 'motion', motion: 'moveByLines', motionArgs: { forward: true, toFirstChar:true, repeatOffset:-1 }},
++    { keys: '+', type: 'motion', motion: 'moveByLines', motionArgs: { forward: true, toFirstChar:true, linewise: true }},
++    { keys: '-', type: 'motion', motion: 'moveByLines', motionArgs: { forward: false, toFirstChar:true, linewise: true }},
++    { keys: '_', type: 'motion', motion: 'moveByLines', motionArgs: { forward: true, toFirstChar:true, linewise: true, repeatOffset:-1 }},
+     { keys: '$', type: 'motion', motion: 'moveToEol', motionArgs: { inclusive: true }},
+     { keys: '%', type: 'motion', motion: 'moveToMatchedSymbol', motionArgs: { inclusive: true, toJumplist: true }},
+     { keys: 'f<character>', type: 'motion', motion: 'moveToCharacter', motionArgs: { forward: true , inclusive: true }},
+@@ -2127,6 +2127,8 @@ export function initVim(CM) {
+             visualLine: vim.visualLine
+           };
+         }
++        // The next repeat of the command decides on its own range.
++        operatorArgs = copyArgs(operatorArgs);
+         var curStart, curEnd, linewise;
+         /** @type {'block'|'line'|'char'}*/ var mode;
+         var cmSel;
+@@ -2143,6 +2145,10 @@ export function initVim(CM) {
+             anchor: newPositions.start,
+             head: newPositions.end
+           }, mode);
++          if (mode == 'char' && curEnd.line < cm.lastLine() && curEnd.ch >= lineLength(cm, curEnd.line)) {
++            // The selection ends on the line break, and so includes it.
++            cmSel.ranges[0].head = new Pos(curEnd.line + 1, 0);
++          }
+           if (linewise) {
+             var ranges = cmSel.ranges;
+             if (mode == 'block') {
+@@ -2164,15 +2170,21 @@ export function initVim(CM) {
+             curEnd = tmp;
+           }
+           linewise = motionArgs.linewise || operatorArgs.linewise;
++          var inclusive = !!motionArgs.inclusive;
++          if (!linewise && !vim.insertMode &&
++              (motion != 'textObjectManipulation' || /w/i.test(motionArgs.selectedCharacter || ''))) {
++            var operated = operatedRange(cm, operator, curStart, curEnd, inclusive);
++            curEnd = operated.end;
++            inclusive = operated.inclusive;
++            linewise = operated.linewise;
++          }
++          operatorArgs.start = copyCursor(curStart);
+           if (linewise) {
+             // Expand selection to entire line.
+             expandSelectionToLine(cm, curStart, curEnd);
+-          } else if (motionArgs.forward) {
+-            // Clip to trailing newlines only if the motion goes forward.
+-            clipToLine(cm, curStart, curEnd);
+           }
+           mode = 'char';
+-          var exclusive = !motionArgs.inclusive || linewise;
++          var exclusive = !inclusive || linewise;
+           var newPositions = updateSelectionForSurrogateCharacters(cm, curStart, curEnd);
+           cmSel = makeCmSelection(cm, {
+             anchor: newPositions.start,
+@@ -2191,7 +2203,7 @@ export function initVim(CM) {
+           exitVisualMode(cm, operatorMoveTo != null);
+         }
+         if (operatorMoveTo) {
+-          cm.setCursor(operatorMoveTo);
++          cm.setCursor(clipCursorToContent(cm, operatorMoveTo));
+         }
+       }
+     },
+@@ -2214,21 +2226,23 @@ export function initVim(CM) {
+   var motions = {
+     moveToTopLine: function(cm, _head, motionArgs) {
+       var line = getUserVisibleLines(cm).top + motionArgs.repeat -1;
+-      return new Pos(line, findFirstNonWhiteSpaceCharacter(cm.getLine(line)));
++      return new Pos(line, firstNonBlank(cm.getLine(line)));
+     },
+     moveToMiddleLine: function(cm) {
+       var range = getUserVisibleLines(cm);
+       var line = Math.floor((range.top + range.bottom) * 0.5);
+-      return new Pos(line, findFirstNonWhiteSpaceCharacter(cm.getLine(line)));
++      return new Pos(line, firstNonBlank(cm.getLine(line)));
+     },
+     moveToBottomLine: function(cm, _head, motionArgs) {
+       var line = getUserVisibleLines(cm).bottom - motionArgs.repeat +1;
+-      return new Pos(line, findFirstNonWhiteSpaceCharacter(cm.getLine(line)));
++      return new Pos(line, firstNonBlank(cm.getLine(line)));
+     },
+-    expandToLine: function(_cm, head, motionArgs) {
++    expandToLine: function(cm, head, motionArgs) {
+       // Expands forward to end of line, and then to next line if repeat is
+       // >1. Does not handle backward motion!
+       var cur = head;
++      // On the last line, "2dd" finds no line to go to and fails.
++      if (motionArgs.repeat > 1 && cur.line == cm.lastLine()) return null;
+       return new Pos(cur.line + motionArgs.repeat - 1, Infinity);
+     },
+     findNext: function(cm, _head, motionArgs) {
+@@ -2332,7 +2346,7 @@ export function initVim(CM) {
+     goToMark: function(cm, _head, motionArgs, vim) {
+       var pos = getMarkPos(cm, vim, motionArgs.selectedCharacter || "");
+       if (pos) {
+-        return motionArgs.linewise ? { line: pos.line, ch: findFirstNonWhiteSpaceCharacter(cm.getLine(pos.line)) } : pos;
++        return motionArgs.linewise ? { line: pos.line, ch: firstNonBlank(cm.getLine(pos.line)) } : pos;
+       }
+       return null;
+     },
+@@ -2386,7 +2400,7 @@ export function initVim(CM) {
+         // Vim places the cursor on the first non-whitespace character of
+         // the line if there is one, else it places the cursor at the end
+         // of the line, regardless of whether a mark was found.
+-        best = new Pos(best.line, findFirstNonWhiteSpaceCharacter(cm.getLine(best.line)));
++        best = new Pos(best.line, firstNonBlank(cm.getLine(best.line)));
+       }
+       return best;
+     },
+@@ -2433,7 +2447,7 @@ export function initVim(CM) {
+           return moveToEol(cm, head, motionArgs, vim, true);
+       }
+       if (motionArgs.toFirstChar){
+-        endCh=findFirstNonWhiteSpaceCharacter(cm.getLine(line));
++        endCh=firstNonBlank(cm.getLine(line));
+         vim.lastHPos = endCh;
+       }
+       vim.lastHSPos = cm.charCoords(new Pos(line, endCh),'div').left;
+@@ -2470,8 +2484,7 @@ export function initVim(CM) {
+       return cm.findPosV(curStart, (motionArgs.forward ? repeat : -repeat), 'page');
+     },
+     moveByParagraph: function(cm, head, motionArgs) {
+-      var dir = motionArgs.forward ? 1 : -1;
+-      return findParagraph(cm, head, motionArgs.repeat, dir).start;
++      return moveByParagraph(cm, head, motionArgs);
+     },
+     moveBySentence: function(cm, head, motionArgs) {
+       var dir = motionArgs.forward ? 1 : -1;
+@@ -2494,9 +2507,11 @@ export function initVim(CM) {
+       cm.scrollTo(null, scrollbox.top + dest.top - orig.top);
+       return curEnd;
+     },
+-    moveByWords: function(cm, head, motionArgs) {
+-      return moveToWord(cm, head, motionArgs.repeat, !!motionArgs.forward,
+-          !!motionArgs.wordEnd, !!motionArgs.bigWord);
++    moveByWords: function(cm, head, motionArgs, vim, inputState) {
++      if (vim.insertMode) {
++        return beforeWord(cm, head);
++      }
++      return moveByWord(cm, head, motionArgs, inputState && inputState.operator);
+     },
+     moveTillCharacter: function(cm, head, motionArgs) {
+       var repeat = motionArgs.repeat;
+@@ -2512,7 +2527,7 @@ export function initVim(CM) {
+       var repeat = motionArgs.repeat;
+       recordLastCharacterSearch(0, motionArgs);
+       return moveToCharacter(cm, repeat, motionArgs.forward,
+-          motionArgs.selectedCharacter, head) || head;
++          motionArgs.selectedCharacter, head) || null;
+     },
+     moveToSymbol: function(cm, head, motionArgs) {
+       var repeat = motionArgs.repeat;
+@@ -2528,6 +2543,8 @@ export function initVim(CM) {
+       return moveToColumn(cm, repeat);
+     },
+     moveToEol: function(cm, head, motionArgs, vim) {
++      // On the last line, "2$" finds no line to go to and fails.
++      if (motionArgs.repeat > 1 && head.line == cm.lastLine()) return null;
+       return moveToEol(cm, head, motionArgs, vim, false);
+     },
+     moveToFirstNonWhiteSpaceCharacter: function(cm, head) {
+@@ -2535,7 +2552,7 @@ export function initVim(CM) {
+       // whitespace-only lines
+       var cursor = head;
+       return new Pos(cursor.line,
+-                  findFirstNonWhiteSpaceCharacter(cm.getLine(cursor.line)));
++                  firstNonBlank(cm.getLine(cursor.line)));
+     },
+     moveToMatchedSymbol: function(cm, head) {
+       var cursor = head;
+@@ -2558,7 +2575,7 @@ export function initVim(CM) {
+         var matched = cm.findMatchingBracket(new Pos(line, ch), {bracketRegex: re});
+         return matched.to;
+       } else {
+-        return cursor;
++        return null;
+       }
+     },
+     moveToStartOfLine: function(_cm, head) {
+@@ -2570,7 +2587,7 @@ export function initVim(CM) {
+         lineNum = motionArgs.repeat - cm.getOption('firstLineNumber');
+       }
+       return new Pos(lineNum,
+-                  findFirstNonWhiteSpaceCharacter(cm.getLine(lineNum)));
++                  firstNonBlank(cm.getLine(lineNum)));
+     },
+     moveToStartOfDisplayLine: function(cm) {
+       cm.execCommand("goLineLeft");
+@@ -2624,20 +2641,7 @@ export function initVim(CM) {
+         move = true;
+         tmp = findBeginningAndEnd(cm, head, character, inclusive);
+       } else if (character === 'W' || character === 'w') {
+-        var repeat = motionArgs.repeat || 1;
+-        while (repeat-- > 0) {
+-          var repeated = expandWordUnderCursor(cm, {
+-            inclusive,
+-            innerWord: !inclusive,
+-            bigWord: character === 'W',
+-            noSymbol: character === 'W',
+-            multiline: true
+-          }, tmp && tmp.end);
+-          if (repeated) {
+-            if (!tmp) tmp = repeated;
+-            tmp.end = repeated.end;
+-          }
+-        }
++        return selectWords(cm, head, motionArgs, inclusive, character === 'W');
+       } else if (character === 'p') {
+         tmp = findParagraph(cm, head, motionArgs.repeat, 0, inclusive);
+         motionArgs.linewise = true;
+@@ -2686,16 +2690,21 @@ export function initVim(CM) {
+       motionArgs.inclusive = forward ? true : false;
+       var curEnd = moveToCharacter(cm, repeat, forward, lastSearch.selectedCharacter, offsetCursor(head, 0, -increment));
+       if (!curEnd) {
+-        return head;
++        return null;
+       }
+       curEnd.ch += increment;
+       return curEnd;
+     }
+   };
+ 
+-  /** @arg {string} name  @arg {import("./types").MotionFn} fn */
++  /**
++   * Returns the motion that `fn` replaces, so that `fn` can call it.
++   * @arg {string} name  @arg {import("./types").MotionFn} fn
++   */
+   function defineMotion(name, fn) {
++    var replaced = motions[name];
+     motions[name] = fn;
++    return replaced;
+   }
+ 
+   /** @arg {string} val @arg {number} times */
+@@ -2720,15 +2729,6 @@ export function initVim(CM) {
+           head = ranges[0].head;
+       if (!vim.visualMode) {
+         text = cm.getRange(anchor, head);
+-        var lastState = vim.lastEditInputState;
+-        if (lastState?.motion == "moveByWords" && !isWhiteSpaceString(text)) {
+-          // Exclude trailing whitespace if the range is not all whitespace.
+-          var match = (/\s+$/).exec(text);
+-          if (match && lastState.motionArgs && lastState.motionArgs.forward) {
+-            head = offsetCursor(head, 0, - match[0].length);
+-            text = text.slice(0, - match[0].length);
+-          }
+-        }
+         if (args.linewise) {
+           anchor = new Pos(anchor.line, findFirstNonWhiteSpaceCharacter(cm.getLine(anchor.line)));
+           if (head.line > anchor.line) {
+@@ -2761,18 +2761,16 @@ export function initVim(CM) {
+       if (!vim.visualBlock) {
+         var anchor = ranges[0].anchor,
+             head = ranges[0].head;
+-        if (args.linewise &&
+-            head.line != cm.firstLine() &&
+-            anchor.line == cm.lastLine() &&
+-            anchor.line == head.line - 1) {
+-          // Special case for dd on last line (and first line).
++        text = cm.getRange(anchor, head);
++        if (args.linewise) text = asLines(cm, text, ranges);
++        if (args.linewise && head.line > cm.lastLine()) {
++          // The last line goes with the line break before it.
+           if (anchor.line == cm.firstLine()) {
+             anchor.ch = 0;
+           } else {
+             anchor = new Pos(anchor.line - 1, lineLength(cm, anchor.line - 1));
+           }
+         }
+-        text = cm.getRange(anchor, head);
+         cm.replaceRange('', anchor, head);
+         finalHead = anchor;
+         if (args.linewise) {
+@@ -2901,10 +2899,10 @@ export function initVim(CM) {
+       var text = cm.getSelection();
+       var endPos = vim.visualMode
+         ? cursorMin(vim.sel.anchor, vim.sel.head, ranges[0].head, ranges[0].anchor)
+-        : oldAnchor;
++        : args.start || oldAnchor;
+       vimGlobalState.registerController.pushText(
+           args.registerName, 'yank',
+-          text, args.linewise, vim.visualBlock);
++          args.linewise ? asLines(cm, text, ranges) : text, args.linewise, vim.visualBlock);
+       
+       var lineCount = Math.abs(cm.getCursor("end").line - cm.getCursor("start").line) || 1;      
+       showConfirm(cm, lineCount + ' lines yanked' + (args.registerName ? ' into "' + args.registerName : ''), false, 1500);
+@@ -3063,7 +3061,7 @@ export function initVim(CM) {
+         var newPosition = updateSelectionForSurrogateCharacters(cm, head, offsetCursor(head, 0, 1));
+         head = newPosition.end;
+       } else if (insertAt == 'firstNonBlank') {
+-        var newPosition = updateSelectionForSurrogateCharacters(cm, head, motions.moveToFirstNonWhiteSpaceCharacter(cm, head));
++        var newPosition = updateSelectionForSurrogateCharacters(cm, head, new Pos(head.line, findFirstNonWhiteSpaceCharacter(cm.getLine(head.line))));
+         head = newPosition.end;
+       } else if (insertAt == 'startOfSelectedArea') {
+         if (!vim.visualMode)
+@@ -3205,6 +3203,7 @@ export function initVim(CM) {
+         curEnd = clipCursorToContent(cm, new Pos(curStart.line + repeat - 1,
+                                               Infinity));
+       }
++      if (!vim.visualMode && repeat == 2 && curStart.line == cm.lastLine()) return; // no line to join
+       var finalCh = 0;
+       for (var i = curStart.line; i < curEnd.line; i++) {
+         finalCh = lineLength(cm, curStart.line);
+@@ -3215,7 +3214,8 @@ export function initVim(CM) {
+           nextStartCh = nextLine.search(/\S/);
+           if (nextStartCh == -1) {
+             nextStartCh = nextLine.length;
+-          } else {
++          } else if (nextLine.charAt(nextStartCh) != ')' && /\S$/.test(cm.getLine(curStart.line))) {
++            // As in Vim: no space after a line that is empty or ends with one.
+             text = " ";
+           }
+         }
+@@ -3321,8 +3321,8 @@ export function initVim(CM) {
+         } else {
+           cur.ch = 0;
+         }
+-      } else {
+-        cur.ch += actionArgs.after ? 1 : 0;
++      } else if (actionArgs.after) {
++        cur.ch = Math.min(lineLength(cm, cur.line), cur.ch + 1);
+       }
+       var curPosFinal;
+       if (vim.visualMode) {
+@@ -3389,11 +3389,11 @@ export function initVim(CM) {
+           // Now fine tune the cursor to where we want it.
+           if (linewise) {
+             var line = actionArgs.after ? cur.line + 1 : cur.line;
+-            curPosFinal = new Pos(line, findFirstNonWhiteSpaceCharacter(cm.getLine(line)));
++            curPosFinal = new Pos(line, firstNonBlank(cm.getLine(line)));
+           } else {
+             curPosFinal = copyCursor(cur);
+             if (!/\n/.test(text)) {
+-              curPosFinal.ch += text.length - (actionArgs.after ? 1 : 0);
++              curPosFinal.ch += text.length - 1;
+             }
+           }
+         }
+@@ -3965,40 +3965,34 @@ export function initVim(CM) {
+     if (!vim.insertMode) CM.signal(cm, "vim-mode-change", {mode: "normal"});
+   }
+ 
+-  /** 
+-   * Remove any trailing newlines from the selection. For
+-   * example, with the caret at the start of the last word on the line,
+-   * 'dw' should word, but not the newline, while 'w' should advance the
+-   * caret to the first character of the next line.
++  /**
++   * What an operator works on after a characterwise motion, as Vim's
++   * do_pending_operator() and op_delete() decide it (:help exclusive-linewise).
++   *
++   * An exclusive motion that ends at the start of a line ends at the end of the
++   * line before it, and works on whole lines when nothing but blanks stands
++   * before its start. A deletion over several lines that leaves only blanks
++   * takes the whole lines.
+    * @arg {CodeMirror} cm
+-   * @arg {Pos} curStart
+-   * @arg {Pos} curEnd
++   * @arg {string} operator
++   * @arg {Pos} start
++   * @arg {Pos} end
++   * @arg {boolean} inclusive
++   * @return {{end: Pos, inclusive: boolean, linewise: boolean}}
+    */
+-  function clipToLine(cm, curStart, curEnd) {
+-    var selection = cm.getRange(curStart, curEnd);
+-    // Only clip if the selection ends with trailing newline + whitespace
+-    if (/\n\s*$/.test(selection)) {
+-      var lines = selection.split('\n');
+-      // We know this is all whitespace.
+-      lines.pop();
+-
+-      // Cases:
+-      // 1. Last word is an empty line - do not clip the trailing '\n'
+-      // 2. Last word is not an empty line - clip the trailing '\n'
+-      // Find the line containing the last word, and clip all whitespace up
+-      // to it.
+-      for (var line = lines.pop(); lines.length > 0 && line && isWhiteSpaceString(line); line = lines.pop()) {
+-        curEnd.line--;
+-        curEnd.ch = 0;
+-      }
+-      // If the last word is not an empty line, clip an additional newline
+-      if (line) {
+-        curEnd.line--;
+-        curEnd.ch = lineLength(cm, curEnd.line);
+-      } else {
+-        curEnd.ch = 0;
+-      }
+-    }
++  function operatedRange(cm, operator, start, end, inclusive) {
++    end = cm.clipPos(end);
++    var linewise = false;
++    var inIndent = isWhiteSpaceString(cm.getLine(start.line).slice(0, start.ch));
++    if (!inclusive && end.ch == 0 && end.line > start.line) {
++      end = new Pos(end.line - 1, lineLength(cm, end.line - 1));
++      linewise = inIndent;
++    }
++    if (operator == 'delete' && end.line > start.line && inIndent &&
++        isWhiteSpaceString(cm.getLine(end.line).slice(end.ch + (inclusive ? 1 : 0)))) {
++      linewise = true;
++    }
++    return { end: end, inclusive: inclusive, linewise: linewise };
+   }
+ 
+   // Expand the selection to line ends.
+@@ -4009,6 +4003,25 @@ export function initVim(CM) {
+     curEnd.line++;
+   }
+ 
++  /**
++   * Where a motion to the first non-blank of a line ends: on the last blank of
++   * a line that has nothing else, and not on its line break.
++   * @arg {string} text
++   */
++  function firstNonBlank(text) {
++    return Math.min(findFirstNonWhiteSpaceCharacter(text), Math.max(0, text.length - 1));
++  }
++
++  /**
++   * The text that a linewise operator puts into the register: whole lines, the
++   * last line of the document with a line break too.
++   * @arg {CodeMirror} cm  @arg {string} text  @arg {CM5RangeInterface[]} ranges
++   */
++  function asLines(cm, text, ranges) {
++    var end = cursorMax(ranges[0].anchor, ranges[0].head);
++    return end.line > cm.lastLine() ? text + '\n' : text;
++  }
++
+   /** @arg {string} [text] */
+   function findFirstNonWhiteSpaceCharacter(text) {
+     if (!text) {
+@@ -4367,59 +4380,317 @@ export function initVim(CM) {
+   }
+ 
+   /**
+-   * @arg {CodeMirror} cm CodeMirror object.
+-   * @arg {Pos} cur The position to start from.
+-   * @arg {number} repeat Number of words to move past.
+-   * @arg {boolean} forward True to search forward. False to search
+-   *     backward.
+-   * @arg {boolean} wordEnd True to move to end of word. False to move to
+-   *     beginning of word.
+-   * @arg {boolean} bigWord True if punctuation count as part of the word.
+-   *     False if only alphabet characters count as part of the word.
+-   * @return {Pos|undefined} The position the cursor should move to.
++   * The word motions and the word text objects are those of Vim: this class and
++   * the functions after it follow `inc()`, `dec()` and the functions of the
++   * same names in Vim's textobject.c. A cursor also stops on the line break
++   * (the NUL there), which is what makes an empty line a word of its own.
+    */
+-  function moveToWord(cm, cur, repeat, forward, wordEnd, bigWord) {
+-    var curStart = copyCursor(cur);
+-    var words = [];
+-    if (forward && !wordEnd || !forward && wordEnd) {
+-      repeat++;
+-    }
+-    // For 'e', empty lines are not considered words, go figure.
+-    var emptyLineIsWord = !(forward && wordEnd);
+-    for (var i = 0; i < repeat; i++) {
+-      var word = findWord(cm, cur, forward, bigWord, emptyLineIsWord);
+-      if (!word) {
+-        var eodCh = lineLength(cm, cm.lastLine());
+-        words.push(forward
+-            ? {line: cm.lastLine(), from: eodCh, to: eodCh}
+-            : {line: 0, from: 0, to: 0});
+-        break;
+-      }
+-      words.push(word);
+-      cur = new Pos(word.line, forward ? (word.to - 1) : word.from);
+-    }
+-    var shortCircuit = words.length != repeat;
+-    var firstWord = words[0];
+-    var lastWord = words.pop();
+-    if (forward && !wordEnd) {
+-      // w
+-      if (!shortCircuit && (firstWord.from != curStart.ch || firstWord.line != curStart.line)) {
+-        // We did not start in the middle of a word. Discard the extra word at the end.
+-        lastWord = words.pop();
+-      }
+-      return lastWord && new Pos(lastWord.line, lastWord.from);
+-    } else if (forward && wordEnd) {
+-      return lastWord && new Pos(lastWord.line, lastWord.to - 1);
+-    } else if (!forward && wordEnd) {
+-      // ge
+-      if (!shortCircuit && (firstWord.to != curStart.ch || firstWord.line != curStart.line)) {
+-        // We did not start in the middle of a word. Discard the extra word at the end.
+-        lastWord = words.pop();
+-      }
+-      return lastWord && new Pos(lastWord.line, lastWord.to);
++  class WordCursor {
++    /** @arg {CodeMirror} cm  @arg {Pos} pos  @arg {boolean} bigWord */
++    constructor(cm, pos, bigWord) {
++      this.cm = cm;
++      this.bigWord = bigWord;
++      this.goTo(pos);
++    }
++    /** @arg {Pos} pos */
++    goTo(pos) {
++      this.line = pos.line;
++      this.text = this.cm.getLine(pos.line);
++      this.ch = Math.min(pos.ch, this.text.length);
++    }
++    get pos() { return new Pos(this.line, this.ch); }
++    get onBreak() { return this.ch >= this.text.length; }
++    get onEmptyLine() { return this.text == ''; }
++    get onLastLine() { return this.line == this.cm.lastLine(); }
++    get character() { return this.onBreak ? '' : String.fromCodePoint(this.text.codePointAt(this.ch) || 0); }
++    /** 0 for a blank or a line break, 2 for a word character, 1 for others. */
++    get cls() {
++      var character = this.character;
++      if (character == '' || /\s/.test(character)) return 0;
++      return !this.bigWord && CM.isWordChar(character) ? 2 : 1;
++    }
++    /** @return {number} 0, 1 on the next line, 2 on a line break, -1 at the end */
++    inc() {
++      if (!this.onBreak) {
++        this.ch += this.character.length;
++        return this.onBreak ? 2 : 0;
++      }
++      if (this.onLastLine) return -1;
++      this.goTo(new Pos(this.line + 1, 0));
++      return 1;
++    }
++    /** As inc(), but skips the line break of a line that is not empty. */
++    incl() {
++      var moved = this.inc();
++      return moved >= 1 && this.ch > 0 ? this.inc() : moved;
++    }
++    /** @return {number} 0, 1 on the line break before, -1 at the start */
++    dec() {
++      if (this.ch > 0) {
++        this.ch -= /[\uDC00-\uDFFF]/.test(this.text.charAt(this.ch - 1)) && this.ch > 1 ? 2 : 1;
++        return 0;
++      }
++      if (this.line == this.cm.firstLine()) return -1;
++      this.goTo(new Pos(this.line - 1, Infinity));
++      return 1;
++    }
++    /** As dec(), but skips the line break of a line that is not empty. */
++    decl() {
++      var moved = this.dec();
++      return moved == 1 && this.ch > 0 ? this.dec() : moved;
++    }
++    /** One character to the left in the line. */
++    oneLeft() {
++      if (this.ch == 0) return false;
++      this.dec();
++      return true;
++    }
++    /** Leaves the characters of a class. False at an end of the document.
++     * @arg {number} cls  @arg {boolean} forward */
++    skip(cls, forward) {
++      while (this.cls == cls) {
++        if ((forward ? this.inc() : this.dec()) == -1) return false;
++      }
++      return true;
++    }
++    /** `w`. With `eol`, the last word ends at its line break.
++     * @arg {number} count  @arg {boolean} eol  @return {boolean} */
++    forwardWord(count, eol) {
++      while (--count >= 0) {
++        var cls = this.cls;
++        var lastLine = this.onLastLine;
++        var moved = this.inc();
++        if (moved == -1 || (moved >= 1 && lastLine)) return false;
++        if (moved >= 1 && eol && count == 0) return true;
++        if (cls != 0) {
++          while (this.cls == cls) {
++            moved = this.inc();
++            if (moved == -1 || (moved >= 1 && eol && count == 0)) return true;
++          }
++        }
++        while (this.cls == 0) {
++          if (this.onEmptyLine) break;
++          moved = this.inc();
++          if (moved == -1 || (moved >= 1 && (lastLine || (eol && count == 0)))) return true;
++        }
++      }
++      return true;
++    }
++    /** `b`. With `stop`, the start of the word under the cursor counts.
++     * @arg {number} count  @arg {boolean} stop  @return {boolean} */
++    backwardWord(count, stop) {
++      word: while (--count >= 0) {
++        var cls = this.cls;
++        if (this.dec() == -1) return false;
++        if (!stop || cls == this.cls || cls == 0) {
++          while (this.cls == 0) {
++            if (this.onEmptyLine) {
++              stop = false;
++              continue word;
++            }
++            if (this.dec() == -1) return true;
++          }
++          if (!this.skip(this.cls, false)) return true;
++        }
++        this.inc();
++        stop = false;
++      }
++      return true;
++    }
++    /** `e`. With `stop`, the end of the word under the cursor counts; with
++     * `empty`, an empty line ends the motion.
++     * @arg {number} count  @arg {boolean} stop  @arg {boolean} empty  @return {boolean} */
++    endOfWord(count, stop, empty) {
++      word: while (--count >= 0) {
++        var cls = this.cls;
++        if (this.inc() == -1) return false;
++        if (this.cls == cls && cls != 0) {
++          if (!this.skip(cls, true)) return false;
++        } else if (!stop || cls == 0) {
++          while (this.cls == 0) {
++            if (empty && this.onEmptyLine) {
++              stop = false;
++              continue word;
++            }
++            if (this.inc() == -1) return false;
++          }
++          if (!this.skip(this.cls, true)) return false;
++        }
++        this.dec();
++        stop = false;
++      }
++      return true;
++    }
++    /** `ge`. With `eol`, the motion stops at a line break.
++     * @arg {number} count  @arg {boolean} eol  @return {boolean} */
++    backwardEndOfWord(count, eol) {
++      while (--count >= 0) {
++        var cls = this.cls;
++        var moved = this.dec();
++        if (moved == -1) return false;
++        if (eol && moved == 1) return true;
++        if (cls != 0) {
++          while (this.cls == cls) {
++            moved = this.dec();
++            if (moved == -1 || (eol && moved == 1)) return true;
++          }
++        }
++        while (this.cls == 0) {
++          if (this.onEmptyLine) break;
++          moved = this.dec();
++          if (moved == -1 || (eol && moved == 1)) return true;
++        }
++      }
++      return true;
++    }
++    /** To the start of the word or of the blanks under the cursor. */
++    startInLine() {
++      var cls = this.cls;
++      while (this.ch > 0) {
++        this.dec();
++        if (this.cls != cls) {
++          this.inc();
++          return;
++        }
++      }
++    }
++  }
++
++  /**
++   * A failed motion cancels its operator, and the cursor stays where the motion
++   * came to.
++   * @arg {CodeMirror} cm  @arg {Pos} pos  @return {null}
++   */
++  function cancelled(cm, pos) {
++    cm.setCursor(clipCursorToContent(cm, pos));
++    return null;
++  }
++
++  /**
++   * The motions `w`, `b`, `e`, `ge` and their big words, as in nv_wordcmd(),
++   * nv_bck_word() and nv_g_cmd() of Vim.
++   * @arg {CodeMirror} cm
++   * @arg {Pos} head
++   * @arg {MotionArgs} motionArgs
++   * @arg {string|null|undefined} operator
++   * @return {Pos|null} Null when the motion fails and so cancels the operator.
++   */
++  function moveByWord(cm, head, motionArgs, operator) {
++    var cursor = new WordCursor(cm, head, !!motionArgs.bigWord);
++    var count = motionArgs.repeat;
++    var wordEnd = !!motionArgs.wordEnd;
++    motionArgs.inclusive = wordEnd;
++    if (!motionArgs.forward) {
++      var found = wordEnd ? cursor.backwardEndOfWord(count, false) : cursor.backwardWord(count, false);
++      return found || !operator ? cursor.pos : cancelled(cm, cursor.pos);
++    }
++    // "cw" on a word changes up to its end, as "ce" does, also when the cursor
++    // is on its last character.
++    var stop = false;
++    if (operator == 'change' && !wordEnd && cursor.cls != 0) {
++      motionArgs.inclusive = wordEnd = stop = true;
++    }
++    if (wordEnd) {
++      cursor.endOfWord(count, stop, false);
+     } else {
+-      // b
+-      return lastWord && new Pos(lastWord.line, lastWord.from);
++      cursor.forwardWord(count, !!operator);
++    }
++    if (operator && cursor.ch > 0 && cursor.onBreak && cursorIsBefore(head, cursor.pos)) {
++      cursor.dec();
++      motionArgs.inclusive = true;
++    }
++    return cursor.pos;
++  }
++
++  /**
++   * Where CTRL-W of the Insert mode deletes to: over blanks, then over a word,
++   * and at the start of a line over the line break.
++   * @arg {CodeMirror} cm  @arg {Pos} head  @return {Pos}
++   */
++  function beforeWord(cm, head) {
++    var cursor = new WordCursor(cm, head, false);
++    if (!cursor.oneLeft()) {
++      cursor.dec();
++      return cursor.pos;
++    }
++    while (cursor.cls == 0 && cursor.oneLeft()) { /* over the blanks */ }
++    cursor.startInLine();
++    return cursor.pos;
++  }
++
++  /**
++   * The text objects `iw`, `aw`, `iW` and `aW`, as current_word() of Vim.
++   * @arg {CodeMirrorV} cm
++   * @arg {Pos} head
++   * @arg {MotionArgs} motionArgs
++   * @arg {boolean} include Whether the white space belongs to the object.
++   * @arg {boolean} bigWord
++   * @return {[Pos, Pos]|null} Null when an operator has nothing to work on.
++   */
++  function selectWords(cm, head, motionArgs, include, bigWord) {
++    var vim = cm.state.vim;
++    var visual = vim.visualMode;
++    var start = visual ? vim.sel.anchor : head;
++    var cursor = new WordCursor(cm, visual ? vim.sel.head : head, bigWord);
++    var count = motionArgs.repeat || 1;
++    var includeWhite = false;
++    motionArgs.inclusive = true;
++    if (visual && vim.visualLine) {
++      vim.visualLine = false;
++      CM.signal(cm, "vim-mode-change", {mode: "visual", subMode: ""});
++    }
++    var found = select();
++    return visual || found ? [start, cursor.pos] : cancelled(cm, cursor.pos);
++
++    function select() {
++      if (!visual || cursorEqual(start, cursor.pos)) {
++        cursor.startInLine();
++        var wordStart = cursor.pos;
++        if ((cursor.cls == 0) == include) {
++          if (!cursor.endOfWord(1, true, true)) return false;
++        } else {
++          cursor.forwardWord(1, true);
++          if (cursor.ch == 0) {
++            cursor.decl();
++          } else {
++            cursor.oneLeft();
++          }
++          includeWhite = include;
++        }
++        start = wordStart;
++        count--;
++      }
++      for (; count > 0; count--) {
++        motionArgs.inclusive = true;
++        if (visual && cursorIsBefore(cursor.pos, start)) {
++          if (cursor.decl() == -1) return false;
++          if (include != (cursor.cls != 0)) {
++            if (!cursor.backwardWord(1, true)) return false;
++          } else {
++            if (!cursor.backwardEndOfWord(1, true)) return false;
++            cursor.incl();
++          }
++        } else {
++          if (cursor.incl() == -1) return false;
++          if (include != (cursor.cls == 0)) {
++            if (!cursor.forwardWord(1, true) && count > 1) return false;
++            // The end just after a line break leaves the line break out.
++            if (!cursor.oneLeft()) motionArgs.inclusive = false;
++          } else if (!cursor.endOfWord(1, true, true)) {
++            return false;
++          }
++        }
++      }
++      if (includeWhite && (cursor.cls != 0 || (cursor.ch == 0 && !motionArgs.inclusive))) {
++        // No white space follows: the object takes the one before it, but not
++        // the indentation of the line.
++        var before = new WordCursor(cm, start, bigWord);
++        if (before.oneLeft()) {
++          before.startInLine();
++          if (before.cls == 0 && before.ch > 0) start = before.pos;
++        }
++      }
++      return true;
+     }
+   }
+ 
+@@ -4507,7 +4778,7 @@ export function initVim(CM) {
+         idx -= 1;
+       }
+     } else {
+-      idx = line.lastIndexOf(character, start - 1);
++      idx = start > 0 ? line.lastIndexOf(character, start - 1) : -1;
+       if (idx != -1 && !includeChar) {
+         idx += 1;
+       }
+@@ -4515,6 +4786,34 @@ export function initVim(CM) {
+     return idx;
+   }
+ 
++  /**
++   * The motions `{` and `}`, as findpar() of Vim.
++   * @arg {CodeMirror} cm  @arg {Pos} head  @arg {MotionArgs} motionArgs
++   * @return {Pos|null}
++   */
++  function moveByParagraph(cm, head, motionArgs) {
++    var dir = motionArgs.forward ? 1 : -1;
++    var line = head.line;
++    motionArgs.inclusive = false;
++    for (var count = motionArgs.repeat; count > 0; count--) {
++      var leftBlankLines = false;
++      for (var first = true; ; first = false) {
++        if (cm.getLine(line)) leftBlankLines = true;
++        else if (!first && leftBlankLines) break;
++        if (line + dir < cm.firstLine() || line + dir > cm.lastLine()) {
++          if (count > 1) return null;
++          break;
++        }
++        line += dir;
++      }
++    }
++    if (motionArgs.forward && line == cm.lastLine() && cm.getLine(line)) {
++      motionArgs.inclusive = true;
++      return new Pos(line, lineLength(cm, line) - 1);
++    }
++    return new Pos(line, 0);
++  }
++
+   /** @arg {CodeMirrorV} cm 
+    * @arg {Pos} head 
+    * @arg {number} repeat 
+@@ -4532,14 +4831,6 @@ export function initVim(CM) {
+       if (any) { return isEmpty(i) != isEmpty(i + dir); }
+       return !isEmpty(i) && isEmpty(i + dir);
+     }
+-    if (dir) {
+-      while (min <= i && i <= max && repeat > 0) {
+-        if (isBoundary(i, dir)) { repeat--; }
+-        i += dir;
+-      }
+-      return {start: new Pos(i, 0), end: head};
+-    }
+-
+     var vim = cm.state.vim;
+     if (vim.visualLine && isBoundary(line, 1, true)) {
+       var anchor = vim.sel.anchor;
