@@ -16,8 +16,13 @@
  * END HEADER
  */
 
-import type { DocumentReferenceSnapshot } from "@dzack/pandoc-editor/references/types";
-import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
+import { LATEX_EXT } from "@common/util/file-extention-checks";
+import { texReferenceSnapshot } from "@dzack/pandoc-editor/references/tex-references";
+import type {
+  DocumentReferenceSnapshot,
+  ReferenceOccurrence,
+} from "@dzack/pandoc-editor/references/types";
+import { hasExt, hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import type { WorkspaceDefinitions } from "source/app/util/flowmark-lint-context";
 import { digest } from "../digest";
 import type { DocumentTexts } from "../language-server/document-texts";
@@ -33,9 +38,14 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
   private digestOfAll: string | undefined;
   private readonly definitionsListeners: DefinitionsListener[] = [];
   private readonly listeners: Array<() => void> = [];
+  /** The open LaTeX files whose text changed since it was read here. */
+  private readonly unread = new Set<string>();
 
   constructor(
-    private readonly files: Pick<WorkspaceIndex, "onEvents" | "listedDescriptor">,
+    private readonly files: Pick<
+      WorkspaceIndex,
+      "onEvents" | "listedDescriptor" | "onUnlistedLatex" | "unlistedLatexFile"
+    >,
     private readonly texts: Pick<DocumentTexts, "onChange" | "openPaths" | "openText">,
     private readonly config: Pick<ServiceConfig, "get" | "on">,
   ) {
@@ -44,8 +54,15 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
     files.onEvents((events) => {
       this.follow(events.map((event) => ("path" in event ? event.path : event.descriptor.path)));
     });
+    files.onUnlistedLatex((paths) => {
+      this.follow(paths);
+    });
     texts.onChange((filePath) => {
-      this.follow([filePath]);
+      if (hasExt(filePath, LATEX_EXT) && texts.openText(filePath) !== undefined) {
+        this.unread.add(filePath);
+      } else {
+        this.follow([filePath]);
+      }
     });
     config.on("update", (option) => {
       if (option === "zkn.linkFormat") {
@@ -75,12 +92,39 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
 
   /** What the present text at this path defines and refers to. */
   private read(filePath: string): DocumentReferenceSnapshot | undefined {
-    const open = hasMarkdownExt(filePath) ? this.texts.openText(filePath) : undefined;
-    if (open !== undefined) {
+    const open = this.texts.openText(filePath);
+    if (open !== undefined && hasMarkdownExt(filePath)) {
       return open.references(this.config.get("zkn.linkFormat"));
     }
-    const descriptor = this.files.listedDescriptor(filePath);
-    return descriptor?.type === "file" ? descriptor.references : undefined;
+    if (open !== undefined && hasExt(filePath, LATEX_EXT)) {
+      return texReferenceSnapshot(filePath, open.text.toString());
+    }
+    const descriptor =
+      this.files.listedDescriptor(filePath) ?? this.files.unlistedLatexFile(filePath);
+    return descriptor?.type === "file" || descriptor?.type === "code"
+      ? descriptor.references
+      : undefined;
+  }
+
+  /**
+   * Reads the open LaTeX files that changed. Nothing in the window of a LaTeX
+   * file shows its references, so a change of its text is read when an author
+   * asks for the references of a label, and not for each key.
+   */
+  private readOpenLatex(): void {
+    const paths = [...this.unread];
+    this.unread.clear();
+    this.follow(paths);
+  }
+
+  override documentsNaming(labels: string[]): string[] {
+    this.readOpenLatex();
+    return super.documentsNaming(labels);
+  }
+
+  override occurrencesOf(label: string): ReferenceOccurrence[] {
+    this.readOpenLatex();
+    return super.occurrencesOf(label);
   }
 
   /** Takes the references of the present texts, and the Projects, at these paths. */
@@ -116,7 +160,9 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
     const labels = [
       ...new Set(
         [previous, snapshot].flatMap((part) =>
-          part === undefined ? [] : [...part.definitions, ...part.misnamed].map(({ key }) => key),
+          part === undefined
+            ? []
+            : [...part.definitions, ...part.misnamed, ...part.texLabels].map(({ key }) => key),
         ),
       ),
     ];
@@ -141,7 +187,8 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
 
   /**
    * A digest of the documents that define a label, of the terms that they give,
-   * and of the documents that give a block this label with an unknown prefix.
+   * of the documents that give a block this label with an unknown prefix, and
+   * of whether TeX gives the label.
    */
   definitionsDigest(label: string): string {
     let value = this.digests.get(label);
@@ -155,6 +202,7 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
             .map((definition) => definition.terms?.map((form) => form.selector) ?? null),
         ),
         [...(this.misnamed.get(label) ?? [])].sort(),
+        this.texLabels.has(label),
       ]);
       this.digests.set(label, value);
     }

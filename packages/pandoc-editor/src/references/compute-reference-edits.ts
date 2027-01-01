@@ -21,8 +21,8 @@
  *   - `family-changed`: `newKey` parses to a supported family differing from
  *     `oldKey`'s family. Renames are prefix-preserving: `thm:a` -> `lem:b`
  *     is always rejected.
- *   - `collision`: `newKey` already has at least one definition anywhere in
- *     the workspace (including `newKey === oldKey`: renaming a key onto
+ *   - `collision`: `newKey` already has at least one definition or `\label`
+ *     anywhere in the given documents (including `newKey === oldKey`: renaming a key onto
  *     itself is a collision with itself, never a silent no-op). The
  *     rejection names every colliding definition's documentPath.
  *   - `unknown-key`: `oldKey` has no definition in the given snapshots.
@@ -36,7 +36,10 @@
  *     `@oldKey` including the `@` sigil), `insert` is `'@' + newKey`. This
  *     covers bare occurrences and occurrences inside bracketed clusters;
  *     cluster punctuation, sibling keys, prefixes, suffixes, and locators
- *     are never touched.
+ *     are never touched. In TeX (`\cref{thm:a,lem:b}`) the range is the key
+ *     alone, and so is the insert.
+ *   - One edit per `\label` of TeX with `oldKey` (`texLabels`), because the
+ *     references of TeX find it.
  *   - DUPLICATE-RENAME SEMANTICS (pinned reading of the issue #1 contract):
  *     renaming a duplicated key edits ALL of its definitions and ALL of its
  *     occurrences across every document. The typed model mandates that
@@ -144,7 +147,9 @@ export function previewReferenceRename(
   // 3. Collision: the replacement key must be defined nowhere (a self-rename
   // collides with itself, never a silent no-op).
   const collidingPaths = snapshots
-    .filter((snapshot) => snapshot.definitions.some((definition) => definition.key === newKey))
+    .filter(({ definitions, texLabels }) =>
+      [...definitions, ...texLabels].some(({ key }) => key === newKey),
+    )
     .map((snapshot) => snapshot.documentPath);
   if (collidingPaths.length > 0) {
     return {
@@ -183,6 +188,19 @@ export function previewReferenceRename(
             insert: sigil + newKey,
           },
           inverseInsert: sigil + oldKey,
+        });
+      }
+    }
+
+    for (const label of snapshot.texLabels) {
+      if (label.key === oldKey) {
+        documentEdits.push({
+          edit: {
+            documentPath: snapshot.documentPath,
+            range: { ...label.range },
+            insert: newKey,
+          },
+          inverseInsert: oldKey,
         });
       }
     }

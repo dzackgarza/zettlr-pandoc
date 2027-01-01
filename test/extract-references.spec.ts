@@ -502,6 +502,56 @@ The theorem body.
     );
   });
 
+  it("finds each key of each reference in TeX, in raw TeX and in formulas", function () {
+    const text = [
+      "By \\cref{thm:a, lem:b}, \\Cref[see][p.~2]{thm:c} and \\hyperref[thm:d]{\\autoref{thm:e}}.",
+      "Of $x \\eqref{eq:f}$ and \\[ y \\ref*{eq:g} \\] to \\crefrange{eq:h}{eq:i}, by \\mythmref{thm:j}.",
+      "No `\\cref{thm:code}`, \\href{https://a.b}{x} or \\cite{Ols04}, but `\\cref{thm:k}`{=latex}.",
+      "",
+      "> \\begin{proof}",
+      "> By \\cref{thm:l, % and more",
+      "> thm:m} and \\verb|\\ref{thm:verbatim}|, 5\\% of \\ref{thm:n}. % \\ref{thm:comment}",
+      "> \\end{proof}",
+      "",
+      "```{=latex}",
+      "\\begin{verbatim}",
+      "\\ref{thm:shown}",
+      "\\end{verbatim}",
+      "\\ref{thm:o}",
+      "```",
+      "",
+    ].join("\n");
+    const { occurrences } = extractReferences("/a.md", text);
+    assert.deepStrictEqual(
+      occurrences.map(({ key }) => key),
+      [..."abcdefghijklmno"].map(
+        (name) => ("fghi".includes(name) ? "eq:" : name === "b" ? "lem:" : "thm:") + name,
+      ),
+    );
+    for (const { key, range } of occurrences) {
+      assert.equal(text.slice(range.from, range.to), key);
+    }
+    assert.equal(occurrences[1].clusterRaw, "\\cref{thm:a, lem:b}");
+  });
+
+  it("tells a label of TeX that only a reference in TeX finds from a definition", function () {
+    const text = [
+      "\\begin{theorem}\\label{thm:raw}",
+      "\\begin{equation}\\label{eq:row} x \\end{equation}",
+      "\\end{theorem}",
+      "",
+    ].join("\n");
+    const { definitions, texLabels } = extractReferences("/a.md", text);
+    assert.deepStrictEqual(
+      definitions.map(({ key }) => key),
+      ["eq:row"],
+    );
+    assert.deepStrictEqual(
+      texLabels.map(({ key, range }) => [key, text.slice(range.from, range.to)]),
+      [["thm:raw", "thm:raw"]],
+    );
+  });
+
   it("reads a raw-attribute code block as raw content, not as an attribute list", function () {
     const content = [
       "```{=html}",

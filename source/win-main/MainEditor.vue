@@ -65,6 +65,22 @@
           <span class="arrow">→</span>
           <code data-rename-new-key>{{ renamePreviewPrompt.intent.newKey }}</code>
         </p>
+        <details
+          v-if="renamePreviewPrompt.kept.length > 0"
+          data-rename-kept
+        >
+          <summary>
+            {{ trans('These LaTeX files keep the key, because their document has a \\label with it: %s', renamePreviewPrompt.kept.length) }}
+          </summary>
+          <ul>
+            <li
+              v-for="file in renamePreviewPrompt.kept"
+              :key="file"
+            >
+              {{ file }}
+            </li>
+          </ul>
+        </details>
       </template>
     </WorkspaceEditPreviewDialog>
     <AnnotationCreateDialog
@@ -1497,7 +1513,8 @@ function promptWorkspaceRename(document: PaneDocument, intent: ReferenceKeyEditP
 /**
  * The pending rename preview shown by the dialog (#6): the confirmed
  * intent, the id under which the main process keeps the previewed edit,
- * and each changed line of each document. Nothing commits while this is
+ * each changed line of each document, and the LaTeX files that keep the
+ * key. Nothing commits while this is
  * pending — Apply commits the edit of the id, Cancel restores the authored
  * local edit.
  */
@@ -1506,6 +1523,7 @@ interface RenamePreviewPrompt {
   intent: ReferenceKeyEditPromptIntent;
   id: string;
   documents: WorkspaceEditDocumentPreview[];
+  kept: string[];
 }
 
 const renamePreviewPrompt = shallowRef<RenamePreviewPrompt | undefined>(undefined);
@@ -1546,7 +1564,8 @@ async function runWorkspaceRename(
     return;
   }
 
-  renamePreviewPrompt.value = { document, intent, id: preview.id, documents: preview.documents };
+  const { id, documents, kept } = preview;
+  renamePreviewPrompt.value = { document, intent, id, documents, kept };
 }
 
 /**

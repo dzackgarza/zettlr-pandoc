@@ -39,8 +39,15 @@ export interface IndexedMarkdownFile extends MDFileDescriptor {
   parsedWith?: string;
 }
 
+export interface IndexedCodeFile extends CodeFileDescriptor {
+  /** The labels and the references of a LaTeX file; no other code file has them. */
+  references?: DocumentReferenceSnapshot;
+  /** The identity of the reader that read them, as `parsedWith` of a Markdown file. */
+  parsedWith?: string;
+}
+
 export type IndexedDescriptor =
-  DirDescriptor | IndexedMarkdownFile | CodeFileDescriptor | OtherFileDescriptor;
+  DirDescriptor | IndexedMarkdownFile | IndexedCodeFile | OtherFileDescriptor;
 
 export type IndexRemoval = {
   event: "unlink" | "unlinkDir";
@@ -53,6 +60,10 @@ export type IndexEvent =
 
 /** The descriptor of a listed path, without what only this process reads. */
 export function describe(indexed: IndexedDescriptor): AnyDescriptor {
+  if (indexed.type === "code") {
+    const { references, parsedWith, ...descriptor } = indexed;
+    return descriptor;
+  }
   if (indexed.type !== "file") {
     return indexed;
   }

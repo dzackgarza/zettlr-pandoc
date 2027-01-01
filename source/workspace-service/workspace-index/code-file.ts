@@ -12,40 +12,40 @@
  * END HEADER
  */
 
-import safeAssign from "@common/util/safe-assign";
-// Import the interfaces that we need
-import type { CodeFileDescriptor } from "@dts/common/fsal";
+import { LATEX_EXT } from "@common/util/file-extention-checks";
+import { texReferenceSnapshot } from "@dzack/pandoc-editor/references/tex-references";
+import { hasExt } from "@dzack/pandoc-editor/util/file-extension";
 import { getFilesystemMetadata } from "@providers/fsal/util/get-fs-metadata";
 import path from "path";
 import type DescriptorCache from "./descriptor-cache";
+import type { IndexedCodeFile } from "./indexed-file";
 import { readFileText } from "./read-file-text";
 
 /**
- * Applies a cached file, saving time where the file is not being parsed.
- * @param {CodeFileDescriptor} origFile The file object
- * @param {any} cachedFile The cache object to apply
+ * The version of what the index reads in a LaTeX file. A change to it must
+ * move it, so that cached descriptors of another version are read again.
  */
-function applyCache(
-  cachedFile: CodeFileDescriptor,
-  origFile: CodeFileDescriptor,
-): CodeFileDescriptor {
-  return safeAssign(cachedFile, origFile);
+const LATEX_READER = "latex-1";
+
+/** The identity of the reader of a code file; only a LaTeX file has one. */
+export function codeFileReader(filePath: string): string | undefined {
+  return hasExt(filePath, LATEX_EXT) ? LATEX_READER : undefined;
 }
 
 /**
  * Caches a file, but removes circular structures beforehand.
- * @param {CodeFileDescriptor} origFile The file to cache
+ * @param {IndexedCodeFile} origFile The file to cache
  */
-function cacheFile(origFile: CodeFileDescriptor, cacheAdapter: DescriptorCache): void {
+function cacheFile(origFile: IndexedCodeFile, cacheAdapter: DescriptorCache): void {
   cacheAdapter.set(origFile.path, structuredClone(origFile));
 }
 
 export async function parse(
   filePath: string,
   cache: DescriptorCache | null,
-): Promise<CodeFileDescriptor> {
+): Promise<IndexedCodeFile> {
   // First of all, prepare the file descriptor
-  let file: CodeFileDescriptor = {
+  let file: IndexedCodeFile = {
     dir: path.dirname(filePath), // Containing dir
     path: filePath,
     name: path.basename(filePath),
@@ -77,9 +77,10 @@ export async function parse(
   if (
     cachedFile !== undefined &&
     cachedFile.modtime === file.modtime &&
-    cachedFile.type === "code"
+    cachedFile.type === "code" &&
+    cachedFile.parsedWith === codeFileReader(filePath)
   ) {
-    file = applyCache(cachedFile, file);
+    file = { ...cachedFile, ...file };
     hasCache = true;
   }
 
@@ -91,6 +92,11 @@ export async function parse(
       file.readError = content;
       cache?.del(file.path);
       return file;
+    }
+    const reader = codeFileReader(filePath);
+    if (reader !== undefined) {
+      file.parsedWith = reader;
+      file.references = texReferenceSnapshot(filePath, content);
     }
     if (cache !== null) {
       cacheFile(file, cache);

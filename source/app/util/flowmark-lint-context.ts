@@ -63,6 +63,8 @@ export interface WorkspaceDefinitions {
   sites: ReadonlyMap<string, readonly string[]>;
   /** The documents that give a block each label with an unknown prefix. */
   misnamed: ReadonlyMap<string, readonly string[]>;
+  /** The documents that give each label in TeX, where only a reference in TeX finds it. */
+  texLabels: ReadonlyMap<string, readonly string[]>;
   snapshots: ReadonlyMap<string, DocumentReferenceSnapshot>;
 }
 
@@ -72,8 +74,20 @@ export function flowmarkReferenceContext(
   workspace: WorkspaceDefinitions,
 ): FlowmarkReferenceContext {
   const known = workspace.snapshots.get(documentPath);
-  const { sourceHash, definitions, occurrences, unknownPrefixes } =
+  const snapshot =
     known?.sourceHash === hashDocumentSource(text) ? known : extractReferences(documentPath, text);
+  const { sourceHash, definitions, unknownPrefixes } = snapshot;
+  const ownTexLabels = new Set(snapshot.texLabels.map(({ key }) => key));
+  const definedKeys = new Set(definitions.map(({ key }) => key));
+  // Flowmark resolves a label, not a reference. A label that only TeX gives is
+  // missing to each `@key`, and no reference in TeX to it is a finding.
+  const occurrences = snapshot.occurrences.filter(
+    ({ key, syntaxKind }) =>
+      syntaxKind !== "tex" ||
+      definedKeys.has(key) ||
+      workspace.sites.has(key) ||
+      !(ownTexLabels.has(key) || workspace.texLabels.has(key)),
+  );
   const ownSites = new Map<string, string[]>();
   for (const definition of definitions) {
     const sites = ownSites.get(definition.key);

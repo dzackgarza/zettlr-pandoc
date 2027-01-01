@@ -75,6 +75,7 @@ function makeDescriptor(documentPath: string): IndexedMarkdownFile {
       sourceHash: "",
       definitions: [],
       occurrences: [],
+      texLabels: [],
       misnamed: [],
       unknownPrefixes: [],
       numbered: [],

@@ -215,6 +215,7 @@ function tagsOf(markdown: string): string[] {
       sourceHash: "",
       definitions: [],
       occurrences: [],
+      texLabels: [],
       misnamed: [],
       unknownPrefixes: [],
       numbered: [],

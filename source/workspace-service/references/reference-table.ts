@@ -45,6 +45,7 @@ import type {
   ReferenceDefinition,
   ReferenceOccurrence,
 } from "@dzack/pandoc-editor/references/types";
+import { pathDirname, resolvePath } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { DefinitionSearch } from "./definition-search";
 
 function sameDefinitions(
@@ -65,6 +66,18 @@ function sameMisnamed(a: readonly MisnamedLabel[], b: readonly MisnamedLabel[]):
     a.length === b.length &&
     a.every(({ key, corrected }, index) => key === b[index].key && corrected === b[index].corrected)
   );
+}
+
+function sameTexLabels(
+  a: DocumentReferenceSnapshot | undefined,
+  b: DocumentReferenceSnapshot | undefined,
+): boolean {
+  const named = (snapshot: DocumentReferenceSnapshot | undefined): string =>
+    JSON.stringify([
+      snapshot?.texLabels.map(({ key }) => key) ?? [],
+      snapshot?.texInputs?.toSorted() ?? [],
+    ]);
+  return named(a) === named(b);
 }
 
 /** Puts a document in the lists of the labels that it names now, and out of those from before. */
@@ -111,10 +124,14 @@ export class ReferenceTable {
   readonly sites = new Map<string, string[]>();
   /** The documents with a block that has each label, whose prefix no reference finds. */
   readonly misnamed = new Map<string, string[]>();
+  /** The documents that give each label in TeX, where only a reference in TeX finds it. */
+  readonly texLabels = new Map<string, string[]>();
   /** What the text of each document defines and refers to. */
   readonly snapshots = new Map<string, DocumentReferenceSnapshot>();
   /** The count of the references of each document to each label. */
   private readonly citing = new Map<string, Map<string, number>>();
+  /** The LaTeX files that each LaTeX file is one document with, until an inclusion changes. */
+  private latexDocuments: Map<string, ReadonlySet<string>> | undefined;
   private readonly roots = new Map<string, ProjectRootSpec>();
   /** The LaTeX template of the settings, which prints a document without one of its own. */
   private texTemplate = "";
@@ -146,8 +163,13 @@ export class ReferenceTable {
 
     const definitions =
       !sameDefinitions(previous?.definitions ?? [], snapshot?.definitions ?? []) ||
-      !sameMisnamed(previous?.misnamed ?? [], snapshot?.misnamed ?? []);
+      !sameMisnamed(previous?.misnamed ?? [], snapshot?.misnamed ?? []) ||
+      !sameTexLabels(previous, snapshot);
     if (definitions) {
+      if (previous?.texInputs !== undefined || snapshot?.texInputs !== undefined) {
+        this.latexDocuments = undefined;
+      }
+      moveSite(this.texLabels, documentPath, previous?.texLabels ?? [], snapshot?.texLabels ?? []);
       moveSite(this.sites, documentPath, previous?.definitions ?? [], snapshot?.definitions ?? []);
       moveSite(this.misnamed, documentPath, previous?.misnamed ?? [], snapshot?.misnamed ?? []);
     }
@@ -209,9 +231,76 @@ export class ReferenceTable {
       : undefined;
   }
 
+  /**
+   * The LaTeX files that are one document with a LaTeX file, by the `\input`
+   * and the `\include` of each, as LaTeX reads them: from the folder of the
+   * main file, which is that of the file itself or one above it.
+   */
+  private latexDocumentOf(documentPath: string): ReadonlySet<string> {
+    if (this.latexDocuments === undefined) {
+      const documents = new Map<string, Set<string>>();
+      const files = [...this.snapshots.values()].filter(({ texInputs }) => texInputs !== undefined);
+      for (const { documentPath: file } of files) {
+        documents.set(file, new Set([file]));
+      }
+      for (const { documentPath: file, texInputs = [] } of files) {
+        for (const input of texInputs) {
+          const included = this.includedFile(file, input, documents);
+          const parts = documents.get(file);
+          const others = included === undefined ? undefined : documents.get(included);
+          if (parts === undefined || others === undefined || parts === others) {
+            continue;
+          }
+          for (const part of others) {
+            parts.add(part);
+            documents.set(part, parts);
+          }
+        }
+      }
+      this.latexDocuments = documents;
+    }
+    return this.latexDocuments.get(documentPath) ?? new Set();
+  }
+
+  private includedFile(
+    file: string,
+    input: string,
+    files: ReadonlyMap<string, unknown>,
+  ): string | undefined {
+    for (let folder = pathDirname(file); ; folder = pathDirname(folder)) {
+      const named = resolvePath(folder, input);
+      const found = [named, `${named}.tex`].find((candidate) => files.has(candidate));
+      if (found !== undefined || folder === pathDirname(folder)) {
+        return found;
+      }
+    }
+  }
+
+  /**
+   * The LaTeX files that give a label in the LaTeX document of a file. With
+   * one, each reference to the label in that document finds it there, and none
+   * finds a block of a Markdown document: such a file is a paper of its own,
+   * or the output of an export. A Markdown document is in no LaTeX document.
+   */
+  ownLabelSites(documentPath: string, label: string): string[] {
+    const sites = this.texLabels.get(label);
+    if (sites === undefined || this.snapshots.get(documentPath)?.texInputs === undefined) {
+      return [];
+    }
+    const document = this.latexDocumentOf(documentPath);
+    return [...new Set(sites)].filter((site) => document.has(site));
+  }
+
+  /** The documents that refer to a label, with the count of their references to it. */
+  private citationsOf(label: string): Array<[documentPath: string, count: number]> {
+    return [...(this.citing.get(label) ?? [])].filter(
+      ([documentPath]) => this.ownLabelSites(documentPath, label).length === 0,
+    );
+  }
+
   /** The number of the references to a label in all documents. */
   citationCount(label: string): number {
-    return [...(this.citing.get(label)?.values() ?? [])].reduce((sum, count) => sum + count, 0);
+    return this.citationsOf(label).reduce((sum, [, count]) => sum + count, 0);
   }
 
   /** The documents that define one of these labels or refer to it. */
@@ -220,6 +309,7 @@ export class ReferenceTable {
       ...new Set(
         labels.flatMap((label) => [
           ...(this.sites.get(label) ?? []),
+          ...(this.texLabels.get(label) ?? []),
           ...(this.citing.get(label)?.keys() ?? []),
         ]),
       ),
@@ -260,8 +350,8 @@ export class ReferenceTable {
 
   /** The references to a label, in the order of the documents. */
   occurrencesOf(label: string): ReferenceOccurrence[] {
-    const documents = this.citing.get(label);
-    return documents === undefined
+    const documents = new Map(this.citationsOf(label));
+    return documents.size === 0
       ? []
       : [...this.snapshots.values()]
           .filter(({ documentPath }) => documents.has(documentPath))

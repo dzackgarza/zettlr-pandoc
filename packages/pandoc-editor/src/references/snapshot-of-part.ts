@@ -23,6 +23,7 @@ export function snapshotOfPart(
     ...snapshot,
     definitions: inPart(snapshot.definitions),
     occurrences: inPart(snapshot.occurrences),
+    texLabels: inPart(snapshot.texLabels),
     misnamed: inPart(snapshot.misnamed),
   };
 }

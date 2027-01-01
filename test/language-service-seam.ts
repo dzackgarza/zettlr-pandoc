@@ -21,6 +21,7 @@ import { createPortConnection } from "@common/workspace-connection/port-connecti
 import { type PortEnd, pagePortEnd } from "@common/workspace-connection/port-end";
 import type { DirDescriptor } from "@dts/common/fsal";
 import type { TexCommandVocabulary } from "@dts/common/tex-vocabulary";
+import { texReferenceSnapshot } from "@dzack/pandoc-editor/references/tex-references";
 import path from "path";
 import type { EditorDocument } from "source/common/modules/markdown-editor/plugins/editor-document";
 import type { Dictionaries } from "source/workspace-service/dictionary";
@@ -98,6 +99,7 @@ export function indexedFile(filePath: string): IndexedMarkdownFile {
       sourceHash: "",
       definitions: [],
       occurrences: [],
+      texLabels: [],
       misnamed: [],
       unknownPrefixes: [],
       numbered: [],
@@ -168,6 +170,25 @@ export class IndexedFiles {
 
   listedDescriptors(): Iterable<IndexedDescriptor> {
     return this.files.values();
+  }
+
+  onUnlistedLatex(): void {}
+
+  unlistedLatexFile(): undefined {
+    return undefined;
+  }
+
+  /** The LaTeX file is new or has another text. */
+  writeLatex(filePath: string, text: string): void {
+    const { path: filed, dir, name, size, modtime, creationtime } = indexedFile(filePath);
+    const descriptor: IndexedDescriptor = {
+      ...{ path: filed, dir, name, size, modtime, creationtime },
+      type: "code",
+      ext: path.extname(filePath),
+      references: texReferenceSnapshot(filePath, text),
+    };
+    this.files.set(filePath, descriptor);
+    this.tell([{ event: "add", descriptor }]);
   }
 
   /** The file is new or has other keys. */

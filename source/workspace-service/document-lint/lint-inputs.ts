@@ -95,7 +95,7 @@ export interface LintInputSources {
   /** The cross-reference labels of the workspace. */
   definitions: Pick<
     WorkspaceReferences,
-    "sites" | "misnamed" | "snapshots" | "definitionsDigest" | "allDefinitionsDigest"
+    "sites" | "misnamed" | "texLabels" | "snapshots" | "definitionsDigest" | "allDefinitionsDigest"
   >;
   /** The links of the workspace. */
   links: Pick<WorkspaceLinks, "flowmarkResolution" | "resolveText">;

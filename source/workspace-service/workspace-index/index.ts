@@ -17,7 +17,7 @@
 import { trans } from "@common/i18n-main";
 import { authoredTitle } from "@common/util/document-title";
 import { examinePath, statPath } from "@common/util/examine-path";
-import { hasCodeExt } from "@common/util/file-extention-checks";
+import { hasCodeExt, LATEX_EXT } from "@common/util/file-extention-checks";
 import { FileSearch } from "@common/util/file-search";
 import {
   createIgnoreFilter,
@@ -42,7 +42,7 @@ import type {
   OtherFileDescriptor,
   ProjectDirDescriptor,
 } from "@dts/common/fsal";
-import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
+import { hasExt, hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import {
   innermostRoot,
   isAtOrInsideRoot,
@@ -68,13 +68,14 @@ import type { ServiceConfig } from "../service-config";
 import type { ServiceProvider } from "../service-provider";
 import type { RequestContext, ServiceRegistry } from "../service-registry";
 import { parse as parseAttachment } from "./attachment";
-import { parse as parseCodeFile } from "./code-file";
+import { codeFileReader, parse as parseCodeFile } from "./code-file";
 import DescriptorCache from "./descriptor-cache";
 import { documentPreview } from "./document-preview";
 import getMarkdownFileParser, { type MarkdownFileParser } from "./file-parser";
 import {
   describe,
   type IndexEvent,
+  type IndexedCodeFile,
   type IndexedDescriptor,
   type IndexedMarkdownFile,
   type IndexRemoval,
@@ -93,6 +94,7 @@ import {
   readDirectoryRecursivelyFromDisk,
   visibilityChanges,
 } from "./read-directory";
+import { UnlistedLatex } from "./unlisted-latex";
 import { generateStats } from "./workspace-statistics";
 
 /**
@@ -140,6 +142,14 @@ function isProjectDirectory(
   descriptor: IndexedDescriptor | undefined,
 ): descriptor is ProjectDirDescriptor {
   return descriptor?.type === "directory" && descriptor.settings.project !== null;
+}
+
+/** The filter of the same rules that lists the LaTeX files, and no other file. */
+function latexFilterOf(sources: IgnoreRuleSources): IgnoreFilter {
+  return createIgnoreFilter({
+    ...sources,
+    fileTypes: { ...sources.fileTypes, include: LATEX_EXT },
+  });
 }
 
 export class WorkspaceIndex implements ServiceProvider {
@@ -206,6 +216,10 @@ export class WorkspaceIndex implements ServiceProvider {
     fileTypes: EVERY_FILE_TYPE,
   };
   private ignoreFilter: IgnoreFilter = createIgnoreFilter(this.ignoreSources);
+  private latexFilter: IgnoreFilter = latexFilterOf(this.ignoreSources);
+  private readonly unlistedLatex = new UnlistedLatex(
+    async (absPath) => await this.readUnlistedLatex(absPath),
+  );
   /** The last queued change of the ignore rules. Changes run one after the other. */
   private ignoreUpdate: Promise<void> = Promise.resolve();
 
@@ -307,8 +321,7 @@ export class WorkspaceIndex implements ServiceProvider {
     // The index is queued before a watcher starts: what the watcher finds
     // waits for it (`receiveFoundPath`).
     const synchronized = this.syncRoots().then(async () => {
-      this.ignoreSources = await this.readIgnoreSources();
-      this.ignoreFilter = createIgnoreFilter(this.ignoreSources);
+      this.useIgnoreSources(await this.readIgnoreSources());
       return true;
     });
     this.reindex(
@@ -378,6 +391,19 @@ export class WorkspaceIndex implements ServiceProvider {
   /** The descriptor of a path, if it is listed. */
   listedDescriptor(absPath: string): IndexedDescriptor | undefined {
     return this.listed.get(absPath);
+  }
+
+  /**
+   * Listens for the paths of LaTeX files that the file type settings keep out
+   * of the lists (`UnlistedLatex`), when one appeared, changed or went.
+   */
+  onUnlistedLatex(listener: (paths: string[]) => void): void {
+    this.unlistedLatex.onChange(listener);
+  }
+
+  /** Such a LaTeX file, with its labels and its references. */
+  unlistedLatexFile(absPath: string): IndexedCodeFile | undefined {
+    return this.unlistedLatex.get(absPath);
   }
 
   /**
@@ -635,6 +661,8 @@ export class WorkspaceIndex implements ServiceProvider {
         event: "change",
         descriptor: await this.getDescriptorFor(filePath, false),
       });
+    } else if (this.isUnlistedLatex(filePath)) {
+      await this.unlistedLatex.follow([filePath]);
     }
   }
 
@@ -682,6 +710,11 @@ export class WorkspaceIndex implements ServiceProvider {
     }
     if (event === "unlinkDir") {
       this.boundManifests.delete(absPath);
+    }
+
+    if (this.isUnlistedLatex(absPath)) {
+      void this.unlistedLatex.follow([absPath]);
+      return;
     }
 
     // A path that the ignore rules hide is not listed, so its events stay
@@ -822,6 +855,52 @@ export class WorkspaceIndex implements ServiceProvider {
     );
   }
 
+  private useIgnoreSources(sources: IgnoreRuleSources): void {
+    this.ignoreSources = sources;
+    this.ignoreFilter = createIgnoreFilter(sources);
+    this.latexFilter = latexFilterOf(sources);
+  }
+
+  /** Whether a path is a LaTeX file that only the file type settings hide. */
+  private isUnlistedLatex(absPath: string): boolean {
+    return (
+      hasExt(absPath, LATEX_EXT) &&
+      !this.isListed(absPath, false) &&
+      !this.latexFilter.hides(absPath, false)
+    );
+  }
+
+  private async readUnlistedLatex(absPath: string): Promise<IndexedCodeFile | undefined> {
+    if (!this.isUnlistedLatex(absPath)) {
+      return undefined;
+    }
+    const file = await parseCodeFile(absPath, this._cache).catch((cause: Error) => cause);
+    if (!(file instanceof Error)) {
+      return this.noteReadResult(file);
+    }
+    const examination = examinePath(absPath, true);
+    if (!examination.examined || examination.stats !== undefined) {
+      this._logger.error(`[Workspace index] Could not read ${absPath}`, file);
+    }
+    return undefined;
+  }
+
+  /** Forgets the LaTeX files of each workspace that is closed or missing. */
+  private forgetUnlistedLatex(): void {
+    this.unlistedLatex.keepBelow(
+      this._config.get().app.openWorkspaces.filter((root) => !this.deadWorkspaces.has(root)),
+    );
+  }
+
+  /** Reads the LaTeX files below a workspace root that the lists leave out. */
+  private async followUnlistedLatex(root: string): Promise<void> {
+    const { paths } = await readDirectoryRecursivelyFromDisk(root, this.latexFilter, this._logger);
+    await this.unlistedLatex.followRoot(
+      root,
+      paths.filter((absPath) => this.isUnlistedLatex(absPath)),
+    );
+  }
+
   /**
    * Reads the ignore rules from their sources: the configuration and the rules
    * file of each open workspace. A workspace whose rules file cannot be read
@@ -908,8 +987,7 @@ export class WorkspaceIndex implements ServiceProvider {
     }
 
     const before = this.ignoreFilter;
-    this.ignoreSources = sources;
-    this.ignoreFilter = createIgnoreFilter(sources);
+    this.useIgnoreSources(sources);
     this._registry.broadcast("fsal-ignore-rules", sources);
 
     const roots = new Set(sources.workspaceRules.keys());
@@ -946,6 +1024,7 @@ export class WorkspaceIndex implements ServiceProvider {
           );
         }
       }
+      await this.followUnlistedLatex(root);
     }
   }
 
@@ -1139,6 +1218,7 @@ export class WorkspaceIndex implements ServiceProvider {
     await this.watchers.get(rootPath)?.shutdown();
     this.watchers.delete(rootPath);
     this.markMissing(rootPath, [problem]);
+    this.forgetUnlistedLatex();
     for (const removal of removals) {
       this.publishEvent(removal);
     }
@@ -1166,10 +1246,12 @@ export class WorkspaceIndex implements ServiceProvider {
     // A walk that runs has not listed all of its paths.
     await this.indexed;
     const isDirectory = event === "addDir";
-    const known = this.listed.get(absPath);
+    const known = this.listed.get(absPath) ?? this.unlistedLatex.get(absPath);
     const isKnown =
       known === undefined
-        ? !this.isListed(absPath, isDirectory) && !SETTINGS_FILES.has(path.basename(absPath))
+        ? !this.isListed(absPath, isDirectory) &&
+          !this.isUnlistedLatex(absPath) &&
+          !SETTINGS_FILES.has(path.basename(absPath))
         : isDirectory
           ? known.type === "directory"
           : known.type !== "directory" && known.modtime === stats?.mtimeMs;
@@ -1251,6 +1333,7 @@ export class WorkspaceIndex implements ServiceProvider {
           descriptor,
         });
       }
+      await this.followUnlistedLatex(rootPath);
     })();
     this.indexed = Promise.allSettled([this.indexed, listing]).then(() => undefined);
     await listing;
@@ -1324,7 +1407,8 @@ export class WorkspaceIndex implements ServiceProvider {
         );
       }
     }
-    for (const workspace of openWorkspaces.filter(isNew)) {
+    const newWorkspaces = openWorkspaces.filter(isNew);
+    for (const workspace of newWorkspaces) {
       for (const listedPath of (await this.readDirectoryRecursively(workspace)).paths) {
         paths.add(listedPath);
       }
@@ -1358,6 +1442,13 @@ export class WorkspaceIndex implements ServiceProvider {
       }
       done += 1;
       task.update({ percentage: done / paths.size });
+    }
+
+    this.forgetUnlistedLatex();
+    for (const workspace of newWorkspaces) {
+      if (!this.deadWorkspaces.has(workspace)) {
+        await this.followUnlistedLatex(workspace);
+      }
     }
   }
 
@@ -1556,7 +1647,11 @@ export class WorkspaceIndex implements ServiceProvider {
       const cacheHit = this._cache.get(absPath);
       if (
         cacheHit !== undefined &&
-        (cacheHit.type !== "file" || cacheHit.parsedWith === this.getMarkdownFileParser().identity)
+        (cacheHit.type === "other" ||
+          cacheHit.parsedWith ===
+            (cacheHit.type === "file"
+              ? this.getMarkdownFileParser().identity
+              : codeFileReader(absPath)))
       ) {
         return cacheHit;
       }

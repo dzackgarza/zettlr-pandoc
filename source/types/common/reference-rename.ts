@@ -9,7 +9,13 @@ import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/referenc
  * of its own.
  */
 export type IssuedReferenceRenamePreview =
-  | { status: "ok"; id: string; documents: WorkspaceEditDocumentPreview[] }
+  | {
+      status: "ok";
+      id: string;
+      documents: WorkspaceEditDocumentPreview[];
+      /** The LaTeX files that name the label and keep it, because their document gives it itself. */
+      kept: string[];
+    }
   | { status: "rejected"; reason: ReferenceRenameRejection };
 
 /**

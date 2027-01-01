@@ -89,6 +89,20 @@
   apart (`misnamed`), so that the lint can name the block where another
   document refers to it, and not a gap in the bibliography. No code
   makes or sends the resolutions of a whole workspace.
+- **The references in TeX have one reader**, `tex-references.ts` of the editor
+  package, for the TeX in Markdown (raw, in a formula, in a `{=latex}` code)
+  and for the LaTeX files of the workspace, those that the file list leaves out
+  for their type too ([file filters](file-filters.md)). Its keys are occurrences like those
+  of Pandoc (`syntaxKind: "tex"`), so the list of uses, the counts, the rename
+  and the lint cannot know different forms. It takes each command that the
+  completion of LaTeX Workshop takes: `\hyperref[key]`, and each command with
+  `ref` in its name, with several keys. A `\label` that only TeX gives is no
+  definition, since `@key` cannot find it (`texLabels`): TeX that refers to it
+  is right, and a rename to its key is a collision. A LaTeX file whose own
+  document (the files joined by `\input`) has a `\label` with the key refers
+  to that label. So it is not a use of the Markdown one, and the rename names
+  it as kept. An open LaTeX file is read when a request needs it, not for each
+  typed letter.
 - **The references of a text are `zettlr/documentReferences`**: its
   definitions with their counts, the numbers and the terms of the labels that
   it cites, the cited labels whose block has a wrong prefix (`misnamed`: the

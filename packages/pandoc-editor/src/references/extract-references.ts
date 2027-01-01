@@ -32,6 +32,7 @@ import { isReferenceableDivClass, THEOREM_CLASS_TO_PREFIX } from "./pandoc-quick
 import { numbersTheorem } from "./reference-numbering";
 import { declaredTerms, semanticTerm } from "./semantic-term";
 import { hashDocumentSource } from "./source-hash";
+import { texOccurrences, texReferencesIn } from "./tex-references";
 import {
   CROSSREF_FAMILIES,
   type DocumentReferenceSnapshot,
@@ -43,6 +44,7 @@ import {
   referenceFamilyOf,
   referenceKeyParts,
   type SourceRange,
+  type TexLabel,
   THEOREM_FAMILIES,
 } from "./types";
 
@@ -174,6 +176,13 @@ function imagesIn(node: ASTNode): LinkOrImage[] {
   return node.type === "Image" ? [node] : childNodes(node).flatMap(imagesIn);
 }
 
+/** Whether a code block or a code span is raw TeX: ```` ```{=latex} ```` or `` `…`{=latex} ``. */
+function isRawTexCode(markdown: string, node: InlineCode | FencedCode): boolean {
+  const attribute =
+    node.type === "FencedCode" ? node.info.trim() : markdown.slice(node.to, node.to + 8);
+  return /^\{=(?:latex\}|tex\})/u.test(attribute);
+}
+
 /** Whether Pandoc makes paragraphs of the texts in the items of a list: a blank line is between two of its blocks. */
 function isLoose(markdown: string, items: readonly ASTNode[]): boolean {
   const gaps = (nodes: readonly ASTNode[]): boolean =>
@@ -255,6 +264,7 @@ export function extractReferencesFromAST(
   const sourceHash = hashDocumentSource(markdown);
   const definitions: ReferenceDefinition[] = [];
   const occurrences: ReferenceOccurrence[] = [];
+  const texLabels: TexLabel[] = [];
   const misnamed: MisnamedLabel[] = [];
   const unknownPrefixes = new Set<string>();
   const numbered: NumberedElement[] = [];
@@ -341,30 +351,33 @@ export function extractReferencesFromAST(
     return markdown.slice(lineStart(markdown, node.from), end === -1 ? markdown.length : end);
   };
 
-  /** Counts what a piece of raw TeX numbers, and defines the labels of its rows. */
+  /** Takes the labels of a piece of TeX, and its references. */
+  const readTex = (node: ASTNode): TexLabel[] => {
+    const found = texReferencesIn(markdown.slice(node.from, node.to), node.from);
+    occurrences.push(...texOccurrences(found, documentPath, sourceHash));
+    return found.labels;
+  };
+
+  /**
+   * Counts what a piece of raw TeX numbers, and defines the labels of its rows.
+   * Each other label in it is one for the references of TeX alone.
+   */
   const visitTex = (node: ASTNode, source: string, counts: boolean): void => {
     const rows = numberedTex(source);
     if (counts) {
       numbered.push(...rows.map(({ kind, label }) => ({ kind, ...labelled(label, "eq") })));
     }
-    const text = rows.some(({ label }) => label !== undefined)
-      ? markdown.slice(node.from, node.to)
-      : "";
-    const places = new Map(
-      Array.from(text.matchAll(/(\\label\s*\{)([^{}]*)\}/gu), ({ 1: before, 2: key, index }) => {
-        const from = node.from + index + before.length;
-        return [key, { from, to: from + key.length }];
-      }),
-    );
-    for (const { label } of rows) {
-      const range = label === undefined ? undefined : places.get(label);
-      if (label !== undefined && range !== undefined && referenceFamilyOf(label) === "eq") {
+    const ofRows = new Set(rows.map(({ label }) => label));
+    for (const { key, range } of readTex(node)) {
+      if (ofRows.delete(key) && referenceFamilyOf(key) === "eq") {
         pushDefinition(
-          { key: label, range, classes: [], attributes: {} },
+          { key, range, classes: [], attributes: {} },
           "tex-label",
           undefined,
-          text,
+          markdown.slice(node.from, node.to),
         );
+      } else {
+        texLabels.push({ key, range });
       }
     }
   };
@@ -376,6 +389,7 @@ export function extractReferencesFromAST(
       if (counts) {
         numbered.push({ kind: "eq", label: located.key });
       }
+      texLabels.push(...readTex(node));
       return;
     }
     visitTex(node, node.source, counts);
@@ -600,6 +614,9 @@ export function extractReferencesFromAST(
   };
 
   const visitFencedCode = (node: FencedCode, counts: boolean): void => {
+    if (isRawTexCode(markdown, node)) {
+      texLabels.push(...readTex(node));
+    }
     if (node.attributeRange === undefined) {
       return;
     }
@@ -716,11 +733,15 @@ export function extractReferencesFromAST(
       case "Image":
         visitImage(node);
         break;
-      case "InlineCode":
-        if (isDisplayMath(node)) {
+      case "InlineCode": {
+        const display = mathDisplayForOpen(node.info);
+        if (display === true) {
           visitDisplayMath(node, counts);
+        } else if (display === false || isRawTexCode(markdown, node)) {
+          texLabels.push(...readTex(node));
         }
         break;
+      }
       case "Citation": {
         const cluster = node.value;
         const syntaxKind = cluster.startsWith("[") ? "bracketed" : "bare";
@@ -786,6 +807,7 @@ export function extractReferencesFromAST(
     sourceHash,
     definitions,
     occurrences,
+    texLabels,
     misnamed,
     unknownPrefixes: [...unknownPrefixes],
     numbered,

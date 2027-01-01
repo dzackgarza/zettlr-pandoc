@@ -21,8 +21,13 @@ import type { IssuedReferenceRenamePreview } from "@dts/common/reference-rename"
 import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import { previewReferenceRename } from "@dzack/pandoc-editor/references/compute-reference-edits";
 import { extractReferencesFromAST } from "@dzack/pandoc-editor/references/extract-references";
-import type { WorkspaceReferenceEdit } from "@dzack/pandoc-editor/references/types";
+import { texReferenceSnapshot } from "@dzack/pandoc-editor/references/tex-references";
+import type {
+  DocumentReferenceSnapshot,
+  WorkspaceReferenceEdit,
+} from "@dzack/pandoc-editor/references/types";
 import { editedText, previewOf } from "@dzack/pandoc-editor/references/workspace-edit-preview";
+import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { readDocumentFile } from "@providers/fsal/util/document-file";
 import type { DocumentTexts } from "../language-server/document-texts";
 import type { ServiceConfig } from "../service-config";
@@ -37,7 +42,7 @@ export class ReferenceRename {
   constructor(
     private readonly files: Pick<WorkspaceIndex, "whenIndexed">,
     private readonly texts: Pick<DocumentTexts, "openText">,
-    private readonly references: Pick<ReferenceTable, "documentsNaming">,
+    private readonly references: Pick<ReferenceTable, "documentsNaming" | "ownLabelSites">,
     private readonly config: Pick<ServiceConfig, "get">,
     registry: Pick<ServiceRegistry, "handle">,
   ) {
@@ -55,20 +60,28 @@ export class ReferenceRename {
 
   /**
    * The rename in each document that names one of the two labels, from the
-   * present texts of those documents.
+   * present texts of those documents. A LaTeX document that gives the old
+   * label itself keeps it: its references do not find the renamed block, and
+   * a change would give a paper of its own another label.
    */
   async preview(oldKey: string, newKey: string): Promise<IssuedReferenceRenamePreview> {
     this.previewed = undefined;
     await this.files.whenIndexed();
+    const { references } = this;
+    const markdown = references.documentsNaming([oldKey, newKey]).filter(hasMarkdownExt);
+    const latex = references.documentsNaming([oldKey]).filter((file) => !hasMarkdownExt(file));
+    const [changed = [], kept = []] = [false, true].map((own) =>
+      latex.filter((file) => references.ownLabelSites(file, oldKey).length > 0 === own),
+    );
     const documents = await Promise.all(
-      this.references.documentsNaming([oldKey, newKey]).map(async (documentPath) => {
+      [
+        ...new Set([
+          ...markdown,
+          ...changed.flatMap((file) => [file, ...references.ownLabelSites(file, newKey)]),
+        ]),
+      ].map(async (documentPath) => {
         const source = await this.textOf(documentPath);
-        const ast = markdownToAST(source, null, this.config.get("zkn.linkFormat"));
-        return {
-          documentPath,
-          source,
-          references: extractReferencesFromAST(documentPath, source, ast),
-        };
+        return { documentPath, source, references: this.referencesIn(documentPath, source) };
       }),
     );
     const result = previewReferenceRename(
@@ -85,6 +98,7 @@ export class ReferenceRename {
     return {
       status: "ok",
       id,
+      kept: kept.sort(),
       documents: previewOf(
         documents.map(({ documentPath, source }) => ({
           documentPath,
@@ -96,6 +110,16 @@ export class ReferenceRename {
         })),
       ),
     };
+  }
+
+  private referencesIn(documentPath: string, source: string): DocumentReferenceSnapshot {
+    return hasMarkdownExt(documentPath)
+      ? extractReferencesFromAST(
+          documentPath,
+          source,
+          markdownToAST(source, null, this.config.get("zkn.linkFormat")),
+        )
+      : texReferenceSnapshot(documentPath, source);
   }
 
   /**

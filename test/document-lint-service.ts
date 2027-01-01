@@ -151,13 +151,16 @@ export class LintService {
         this.errors.push({ message: "figure", cause: error });
       },
     });
-    const index: ConstructorParameters<typeof WorkspaceLinks>[0] = {
+    const index: ConstructorParameters<typeof WorkspaceLinks>[0] &
+      ConstructorParameters<typeof WorkspaceReferences>[0] = {
       onEvents: (listener) => {
         this.followers.push(listener);
       },
       onIndexed: () => {},
       listedDescriptor: (listedPath) => this.listed.get(listedPath),
       listedDescriptors: () => this.listed.values(),
+      onUnlistedLatex: () => {},
+      unlistedLatexFile: () => undefined,
       whenIndexed: async () => {},
     };
     const texts = new DocumentTexts();

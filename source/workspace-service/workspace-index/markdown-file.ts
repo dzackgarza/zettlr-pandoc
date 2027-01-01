@@ -91,6 +91,7 @@ export async function parse(
       sourceHash: "",
       definitions: [],
       occurrences: [],
+      texLabels: [],
       misnamed: [],
       unknownPrefixes: [],
       numbered: [],

@@ -35,6 +35,14 @@
   hidden path. A new consumer lists through the index (`list-directory`,
   `read-directory`); it must not walk the
   disk or filter on its own.
+- **The references are the one exception.** The Include list says which types
+  an author wants to see in the file manager, and by default that is Markdown.
+  It does not say which files refer to a label. A rename that passes over a
+  LaTeX file without a word breaks that file. So the index reads the LaTeX
+  files that only the file types hide (`unlisted-latex.ts`), for
+  `WorkspaceReferences` and no other consumer: no listing and no event has
+  them. An ignore rule, a hidden dot folder and a built-in name still hide
+  them, since they hold generated TeX. Proof: `test/unlisted-latex.spec.ts`.
 - **A `change` names a file or a folder.** The watchdog reports a change of
   `.ztr-directory` as a `change` of its folder, so a new sort, display or
   Project of a subfolder reaches the windows as a `change` with the folder

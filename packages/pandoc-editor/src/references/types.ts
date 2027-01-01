@@ -241,22 +241,36 @@ export interface ReferenceDefinition {
 }
 
 /**
+ * A `\label{…}` of TeX that is no `ReferenceDefinition`: one in a LaTeX file,
+ * or one in the raw TeX of a Markdown document that Pandoc does not count,
+ * such as that of a theorem environment. A reference in TeX finds it; a
+ * `@key`, which Pandoc resolves, does not.
+ */
+export interface TexLabel {
+  key: string;
+  /** The argument of the command. */
+  range: SourceRange;
+}
+
+/**
  * A single authored use of a reference key. Bibliography citations (keys
  * without a supported family prefix, e.g. `[@Ols04, Lem. 7.1]`) are never
  * occurrences.
  *
- * - `range` spans the authored `@key` token including the `@` sigil.
+ * - `range` spans the authored `@key` token including the `@` sigil, or one
+ *   key in the argument of a TeX command such as `\cref{thm:a,lem:b}`.
  * - `clusterRaw` is the authored cluster text: the `@key` token itself for
  *   bare occurrences, or the complete bracketed cluster (e.g.
- *   `[@thm:a; @lem:b]`) for bracketed occurrences.
+ *   `[@thm:a; @lem:b]`) for bracketed occurrences, or the TeX command with
+ *   its keys.
  */
 export interface ReferenceOccurrence {
-  /** Wrapping syntax for a braced key or a term selector during rename. */
+  /** What is around the key in `range`. Without it, an `@` is before the key. */
   wrapper?: { before: string; after: string };
   key: string;
   family: ReferenceFamily;
   range: SourceRange;
-  syntaxKind: "bare" | "bracketed";
+  syntaxKind: "bare" | "bracketed" | "tex";
   clusterRaw: string;
   documentPath: string;
   sourceHash: string;
@@ -358,6 +372,13 @@ export interface DocumentReferenceSnapshot {
   sourceHash: string;
   definitions: ReferenceDefinition[];
   occurrences: ReferenceOccurrence[];
+  texLabels: TexLabel[];
+  /**
+   * The files that a LaTeX file includes, as written; undefined for a Markdown
+   * document. LaTeX files that include each other are one document, whose
+   * references find the labels of that document.
+   */
+  texInputs?: string[];
   misnamed: MisnamedLabel[];
   /** The cited keys that start as a label does, with a prefix that is no reference family. */
   unknownPrefixes: string[];

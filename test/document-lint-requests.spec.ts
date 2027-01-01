@@ -198,6 +198,23 @@ describe("the requests of the document lint", function () {
     ok(!hasRule(await service.shown(notePath), missing));
   });
 
+  it("finds a reference in TeX whose label is nowhere, and none whose label TeX gives", async function () {
+    const citing = "It follows from \\cref{thm:raw,thm:nowhere} and @thm:raw.\n";
+    await writeFile(notePath, citing);
+    service = await openLintService(at, []);
+    await service.write("raw.md", "\\begin{theorem}\\label{thm:raw}\nIt holds.\n\\end{theorem}\n");
+    await service.edit(notePath, citing);
+    const shown = await service.shown(notePath);
+    ok(shown !== undefined);
+    const missing = shown.filter(
+      ({ source }) => source === "Flowmark (reference/missing-workspace-definition)",
+    );
+    deepEqual(
+      missing.map(({ from, to }) => citing.slice(from, to)),
+      ["thm:nowhere", "@thm:raw"],
+    );
+  });
+
   it("settles a plan of fixes while the workspace still waits", async function () {
     const others = await documents(60, FIXABLE);
     await writeFile(notePath, FIXABLE);

@@ -483,6 +483,58 @@ describe("The language server", function () {
     );
   });
 
+  it("renames the references of TeX too, and leaves a LaTeX document that has the label itself", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    const inFolder = (name: string): string => path.join(directory, name);
+    const latex = (name: string, text: string): void => {
+      writeFileSync(inFolder(name), text);
+      indexed.writeLatex(inFolder(name), text);
+    };
+    latex("figure.tex", "\\cref{lem:a,thm:old} \\hyperref[thm:old]{here}\n");
+    latex("paper.tex", "\\input{intro}\n\\begin{thm}\\label{thm:old}\\end{thm}\n");
+    latex("intro.tex", "See \\ref{thm:old}.\n");
+    open(client, "slides.tex", "Nothing yet.\n").dispatch({
+      changes: { from: 0, insert: "\\Cref{thm:old} " },
+    });
+    open(client, "a.md", "::: {.theorem #thm:old}\nIt holds.\n:::\n\nBy \\cref{thm:old}.\n");
+    await client.definedLabels(); // Sends the texts before.
+
+    const places = (await client.referenceOccurrences("thm:old")).map(({ documentPath }) =>
+      path.relative(directory, documentPath),
+    );
+    assert.deepEqual(places.sort(), ["a.md", "figure.tex", "figure.tex", "slides.tex"]);
+
+    const preview = await client.renameReference("thm:old", "thm:new");
+    assert.equal(preview.status, "ok");
+    assert.deepEqual(
+      Object.fromEntries(
+        preview.documents.map(({ documentPath, changes }) => [
+          path.relative(directory, documentPath),
+          changes.map(({ after }) => after),
+        ]),
+      ),
+      {
+        "a.md": ["::: {.theorem #thm:new}", "By \\cref{thm:new}."],
+        "figure.tex": ["\\cref{lem:a,thm:new} \\hyperref[thm:new]{here}"],
+        "slides.tex": ["\\Cref{thm:new} Nothing yet."],
+      },
+    );
+    assert.deepEqual(preview.kept, [inFolder("intro.tex"), inFolder("paper.tex")]);
+
+    // The label of the paper is no target of `figure.tex`, so the new key is free there.
+    latex("other.tex", "\\label{thm:free}\n");
+    assert.equal((await client.renameReference("thm:old", "thm:free")).status, "ok");
+    latex("figure.tex", "\\input{other} \\cref{thm:old}\n");
+    assert.deepEqual(await client.renameReference("thm:old", "thm:free"), {
+      status: "rejected",
+      reason: {
+        kind: "collision",
+        newKey: "thm:free",
+        definitionPaths: [inFolder("other.tex")],
+      },
+    });
+  });
+
   it("gives the citations of a text when Pandoc read them, and at once when it read them before", async function () {
     const { listen, toldSince } = listener("onReferencesChanged");
     const client = new LanguageClient((take) => take(connect()));
