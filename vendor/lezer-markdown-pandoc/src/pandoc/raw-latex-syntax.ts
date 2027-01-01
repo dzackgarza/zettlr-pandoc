@@ -13,7 +13,7 @@ import {
   PANDOC_INLINE_COMMAND_STRATEGIES,
   type PandocInlineCommandStrategy,
 } from './pandoc-inline-command-strategies'
-import { stringSource, type CharSource, type LineSource } from './input-lines'
+import { PieceNotes, stringSource, type CharSource, type EndSearch, type LineSource } from './input-lines'
 
 /**
  * Pure recognition of Pandoc-style raw LaTeX environment blocks.
@@ -126,46 +126,83 @@ function escapedAt(source: CharSource, index: number): boolean {
   return count % 2 === 1;
 }
 
-function balancedGroupEnd(
-  source: CharSource,
+/** How a piece of text changes the depth of a nesting, and the least depth in it. */
+interface DepthNote {
+  change: number;
+  least: number;
+}
+
+function addToNote(note: DepthNote, change: 1 | -1): void {
+  note.change += change;
+  note.least = Math.min(note.least, note.change);
+}
+
+/** The depth after a piece with this note, or null when the depth comes to 0 in it. */
+function depthAfter(note: DepthNote, depth: number): number | null {
+  return depth + note.least > 0 ? depth + note.change : null;
+}
+
+type GroupOpener = "[" | "{";
+const GROUP_CLOSER = { "[": "]", "{": "}" } as const;
+
+/** Visit the brackets of one kind, without the escaped ones and those in TeX comments. */
+function visitBrackets(
+  text: string,
   from: number,
-  open: "[" | "{",
-  close: "]" | "}",
-): number | null {
-  if (source.charAt(from) !== open) {
-    return null;
-  }
-  let depth = 0;
-  let inComment = false;
-  for (let cursor = from; ; cursor++) {
-    const char = source.charAt(cursor);
-    if (char === "") {
-      return null;
-    }
-    if (inComment) {
-      if (char === "\n") {
-        inComment = false;
-      }
-      continue;
-    }
-    if (char === "%" && !escapedAt(source, cursor)) {
-      inComment = true;
-      continue;
-    }
-    if (char === open && !escapedAt(source, cursor)) {
-      depth++;
-    }
-    if (char === close && !escapedAt(source, cursor)) {
-      depth--;
-      if (depth === 0) {
-        return cursor + 1;
-      }
+  open: GroupOpener,
+  visit: (change: 1 | -1, end: number) => boolean,
+): void {
+  const close = GROUP_CLOSER[open];
+  for (let cursor = from; cursor < text.length; cursor++) {
+    const char = text[cursor];
+    if ((char !== "%" && char !== open && char !== close) || escapedAt(text, cursor)) continue;
+    if (char === "%") {
+      const newline = text.indexOf("\n", cursor);
+      if (newline < 0) return;
+      cursor = newline;
+    } else if (visit(char === open ? 1 : -1, cursor + 1)) {
+      return;
     }
   }
 }
 
+function groupSearch(open: GroupOpener): EndSearch {
+  const notes = new PieceNotes(text => {
+    const note: DepthNote = { change: 0, least: 0 };
+    visitBrackets(text, 0, open, change => {
+      addToNote(note, change);
+      return false;
+    });
+    return note;
+  });
+  return {
+    scan: (text, from, depth) => {
+      let end: number | null = null;
+      visitBrackets(text, from, open, (change, at) => {
+        depth += change;
+        if (depth === 0) end = at;
+        return depth === 0;
+      });
+      return end === null ? { depth } : { end };
+    },
+    pass: (key, text, depth) => depthAfter(notes.of(key, text), depth),
+  };
+}
+
+const GROUP_SEARCH = { "[": groupSearch("["), "{": groupSearch("{") } as const;
+
+/** The end of the group that opens at `from`, or null when nothing closes it. */
+function balancedGroupEnd(
+  source: string | LineSource,
+  from: number,
+  open: GroupOpener,
+): number | null {
+  const text = typeof source === "string" ? stringSource(source) : source;
+  return text.charAt(from) === open ? text.find(from, GROUP_SEARCH[open]) : null;
+}
+
 function bracketedGroupEnd(text: string, from: number): number | null {
-  return balancedGroupEnd(text, from, '[', ']')
+  return balancedGroupEnd(text, from, '[')
 }
 
 function skipPandocSp(text: string, from: number): number {
@@ -198,7 +235,7 @@ function controlWordEnd(text: string, from: number): number | null {
 function pandocTokEnd(text: string, from: number): number | null {
   let cursor = from
   while (/\s/u.test(text[cursor] ?? '')) cursor++
-  if (text[cursor] === '{') return balancedGroupEnd(text, cursor, '{', '}')
+  if (text[cursor] === '{') return balancedGroupEnd(text, cursor, '{')
   if (text[cursor] === '\\') return controlWordEnd(text, cursor)
   if (cursor >= text.length) return null
   if ('#$%&~_^\\{}'.includes(text[cursor])) return null
@@ -240,7 +277,7 @@ function skipRawoptsEnd(text: string, from: number): number {
 
 function bracedEnd(text: string, from: number): number | null {
   const cursor = skipPandocSp(text, from)
-  return text[cursor] === '{' ? balancedGroupEnd(text, cursor, '{', '}') : null
+  return text[cursor] === '{' ? balancedGroupEnd(text, cursor, '{') : null
 }
 
 function optionalBracketEnd(text: string, from: number): number {
@@ -273,7 +310,7 @@ function consumeCitationArgs(text: string, from: number, multi: boolean): number
       cursor = before
       break
     }
-    const groupEnd = balancedGroupEnd(text, groupStart, '{', '}')
+    const groupEnd = balancedGroupEnd(text, groupStart, '{')
     if (groupEnd === null) return null
     cursor = groupEnd
     consumed++
@@ -497,7 +534,7 @@ function genericBlockCommandEnd(source: LineSource, initialEnd: number): number 
     if (char !== "[" && char !== "{") {
       break;
     }
-    const argumentEnd = balancedGroupEnd(source, argumentStart, char, char === "[" ? "]" : "}");
+    const argumentEnd = balancedGroupEnd(source, argumentStart, char);
     if (argumentEnd === null) {
       break;
     }
@@ -513,7 +550,7 @@ function newCommandDefinitionEnd(source: LineSource, initialEnd: number): number
     cursor = skipWhitespace(source, cursor + 1);
   }
   if (source.charAt(cursor) === "{") {
-    const end = balancedGroupEnd(source, cursor, "{", "}");
+    const end = balancedGroupEnd(source, cursor, "{");
     if (end === null) {
       return null;
     }
@@ -527,14 +564,14 @@ function newCommandDefinitionEnd(source: LineSource, initialEnd: number): number
   }
   cursor = skipWhitespace(source, cursor);
   for (let optional = 0; optional < 2 && source.charAt(cursor) === "["; optional++) {
-    const end = balancedGroupEnd(source, cursor, "[", "]");
+    const end = balancedGroupEnd(source, cursor, "[");
     if (end === null) {
       return null;
     }
     cursor = skipWhitespace(source, end);
   }
   if (source.charAt(cursor) === "{") {
-    return balancedGroupEnd(source, cursor, "{", "}");
+    return balancedGroupEnd(source, cursor, "{");
   }
   return controlSequenceEnd(source, cursor);
 }
@@ -544,20 +581,20 @@ function newEnvironmentDefinitionEnd(source: LineSource, initialEnd: number): nu
   if (source.charAt(cursor) === "*") {
     cursor = skipWhitespace(source, cursor + 1);
   }
-  const nameEnd = balancedGroupEnd(source, cursor, "{", "}");
+  const nameEnd = balancedGroupEnd(source, cursor, "{");
   if (nameEnd === null) {
     return null;
   }
   cursor = skipWhitespace(source, nameEnd);
   for (let optional = 0; optional < 2 && source.charAt(cursor) === "["; optional++) {
-    const end = balancedGroupEnd(source, cursor, "[", "]");
+    const end = balancedGroupEnd(source, cursor, "[");
     if (end === null) {
       return null;
     }
     cursor = skipWhitespace(source, end);
   }
   for (let body = 0; body < 2; body++) {
-    const end = balancedGroupEnd(source, cursor, "{", "}");
+    const end = balancedGroupEnd(source, cursor, "{");
     if (end === null) {
       return null;
     }
@@ -576,7 +613,7 @@ function defCommandEnd(source: LineSource, initialEnd: number): number | null {
   for (;;) {
     const char = source.charAt(cursor);
     if (char === "{") {
-      return balancedGroupEnd(source, cursor, "{", "}");
+      return balancedGroupEnd(source, cursor, "{");
     }
     if (char === "\n" || char === "") {
       return null;
@@ -652,7 +689,6 @@ function genericRawCommandUnitEnd(source: LineSource, from: number): number | nu
         source,
         argumentStart,
         opener,
-        opener === '[' ? ']' : '}',
       );
       if (end === null) return null;
       cursor = end;
@@ -704,19 +740,6 @@ function atLineEnd(source: CharSource, at: number): boolean {
   return char === '' || char === '\n' || (char === '\r' && source.charAt(at + 1) === '\n');
 }
 
-/** Whether the `%` at `index` is escaped, in a line that starts at `lineStart`. */
-function escapedPercent(source: CharSource, index: number, lineStart: number): boolean {
-  let backslashes = 0;
-  for (let cursor = index - 1; cursor >= lineStart && source.charAt(cursor) === "\\"; cursor--) {
-    backslashes++;
-  }
-  return backslashes % 2 === 1;
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /**
  * Return the offset immediately after the balanced closing environment.
  * `text` must start at the authored `\\begin{...}`. Newlines and arbitrary
@@ -729,34 +752,56 @@ export function rawLatexEnvironmentEnd(text: string, environment: string): numbe
     : null;
 }
 
-/** The end of the environment that opens at `from`, or null when no line closes it. */
-function environmentEnd(source: LineSource, from: number, environment: string): number | null {
-  const token = new RegExp(`\\\\(?:begin|end)\\{${escapeRegExp(environment)}\\}`, "gu");
-  let depth = 0;
-  // The line of the last token, and whether a comment has begun in it.
-  let lineStart = from;
-  let commented = false;
-  let read = from;
+const ENVIRONMENT_TOKEN_RE = /\\(begin|end)\{([A-Za-z@]+\*?)\}|%/gu;
 
-  for (let match = source.matchFrom(from, token); match !== null;) {
-    const tokenEnd = match.index + match[0].length;
-    let unread = match.index;
-    while (unread > read && source.charAt(unread - 1) !== "\n") unread--;
-    if (unread > read) {
-      lineStart = unread;
-      commented = false;
+/** Visit each `\\begin` and `\\end` from `from` on that is not in a TeX comment. */
+function visitEnvironments(
+  text: string,
+  from: number,
+  visit: (name: string, change: 1 | -1, end: number) => boolean,
+): void {
+  const token = new RegExp(ENVIRONMENT_TOKEN_RE);
+  token.lastIndex = from;
+  for (let match = token.exec(text); match !== null; match = token.exec(text)) {
+    if (match[0] !== "%") {
+      if (visit(match[2], match[1] === "begin" ? 1 : -1, token.lastIndex)) return;
+    } else if (!escapedAt(text, match.index)) {
+      const newline = text.indexOf("\n", match.index);
+      if (newline < 0) return;
+      token.lastIndex = newline;
     }
-    for (; !commented && unread < tokenEnd; unread++) {
-      commented = source.charAt(unread) === "%" && !escapedPercent(source, unread, lineStart);
-    }
-    if (!commented) {
-      depth += match[0].startsWith("\\begin") ? 1 : -1;
-      if (depth === 0) return tokenEnd;
-    }
-    read = tokenEnd;
-    match = source.matchFrom(read, token);
   }
-  return null;
+}
+
+const environmentNotes = new PieceNotes(text => {
+  const notes = new Map<string, DepthNote>();
+  visitEnvironments(text, 0, (name, change) => {
+    const note = notes.get(name) ?? { change: 0, least: 0 };
+    addToNote(note, change);
+    notes.set(name, note);
+    return false;
+  });
+  return notes;
+});
+
+/** The end of the environment that opens at `from`, or null when nothing closes it. */
+function environmentEnd(source: LineSource, from: number, environment: string): number | null {
+  return source.find(from, {
+    scan: (text, start, depth) => {
+      let end: number | null = null;
+      visitEnvironments(text, start, (name, change, at) => {
+        if (name !== environment) return false;
+        depth += change;
+        if (depth === 0) end = at;
+        return depth === 0;
+      });
+      return end === null ? { depth } : { end };
+    },
+    pass: (key, text, depth) => {
+      const note = environmentNotes.of(key, text).get(environment);
+      return note === undefined ? depth : depthAfter(note, depth);
+    },
+  });
 }
 
 /**

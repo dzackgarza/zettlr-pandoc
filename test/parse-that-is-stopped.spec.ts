@@ -15,6 +15,7 @@
 
 import { strict as assert } from "node:assert";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { tikzLanguage } from "@dzack/pandoc-editor/parser/tikz-parser";
 import { type PartialParse, type Tree, TreeFragment } from "@lezer/common";
 
 const SECTION = [
@@ -82,5 +83,41 @@ describe("A parse that is stopped", function () {
     }
     assert.ok(done !== null, `no end after ${slices} slices of ${slice} steps, of ${steps} steps`);
     assert.equal(nodes(done), nodes(parser.parse(TEXT)));
+  });
+
+  it("keeps the nested languages of a block that an earlier tree has", function () {
+    // A fence makes code of all the text between the code blocks after it. The
+    // parser gets through half of the text before the author takes the fence
+    // away again. From then on the blocks are those of the first tree.
+    const text = TEXT.replaceAll("```python", "```");
+    const from = text.indexOf("## ", text.length / 4);
+    const fence = "```\n";
+    let fragments = TreeFragment.applyChanges(TreeFragment.addTree(parser.parse(text)), [
+      { fromA: from, toA: from, fromB: from, toB: from + fence.length },
+    ]);
+    const typed = parser.startParse(text.slice(0, from) + fence + text.slice(from), fragments);
+    typed.stopAt(text.length / 2);
+    let tree: Tree | null = null;
+    while (tree === null) tree = typed.advance();
+    assert.ok(tree.length < text.length);
+    fragments = TreeFragment.applyChanges(TreeFragment.addTree(tree, fragments, true), [
+      { fromA: from, toA: from + fence.length, fromB: from, toB: from },
+    ]);
+
+    const nested = tikzLanguage.parser;
+    const { startParse } = nested;
+    let parses = 0;
+    nested.startParse = function (...args) {
+      parses += 1;
+      return startParse.apply(this, args);
+    };
+    try {
+      tree = parser.parse(text, fragments);
+    } finally {
+      nested.startParse = startParse;
+    }
+    assert.equal(nodes(tree), nodes(parser.parse(text)));
+    // Only the block beside the change can be read again.
+    assert.ok(parses <= 1, `${parses} figures parsed again`);
   });
 });

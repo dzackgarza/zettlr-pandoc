@@ -10,13 +10,55 @@
  * node again only when the text that it looked at did not change.
  *
  * This interface has no read to the end of the input and no length of the
- * input. A rule that has to look at the whole rest of the document (an
- * environment that is never closed) reads it line by line.
+ * input. A rule whose end can be anywhere in the rest of the document (an
+ * environment or a group that is not closed yet) uses `find`. As the tree of
+ * bracket pairs in VS Code (`bracketPairsTree`), `find` does not read the
+ * unchanged text again after each edit: what a piece of the document does to
+ * the search is kept with the piece, and a piece is read only when it is new or
+ * when the end is in it.
  */
 
 import type { Input } from "@lezer/common";
 
 const FIRST_WINDOW = 2048;
+
+/** A run of whole lines of the input. */
+export interface InputPiece {
+  from: number;
+  to: number;
+  /** The same object in each version of the document that has this text here or elsewhere. */
+  key: object;
+}
+
+/** An input that knows which parts of its text it shares with other versions of it. */
+export interface PiecedInput extends Input {
+  /** The pieces from the one with the position `from` to the end of the input. */
+  pieces(from: number): Iterable<InputPiece>;
+}
+
+/** What a search needs to know of a piece, read one time for each piece. */
+export class PieceNotes<Note> {
+  private readonly kept = new WeakMap<object, Note>();
+
+  constructor(private readonly read: (text: string) => Note) {}
+
+  of(key: object, text: () => string): Note {
+    let note = this.kept.get(key);
+    if (note === undefined) {
+      note = this.read(text());
+      this.kept.set(key, note);
+    }
+    return note;
+  }
+}
+
+/** A search for the end of a construct that may have other ones of its kind in it. */
+export interface EndSearch {
+  /** Read `text` from `from` on. The end, or else the depth at the end of the text. */
+  scan(text: string, from: number, depth: number): { end: number } | { depth: number };
+  /** The depth after a piece, or null when the end is in the piece. */
+  pass(key: object, text: () => string, depth: number): number | null;
+}
 
 export interface InputLine {
   /** Document offset of the first character of the line. */
@@ -37,12 +79,8 @@ export interface CharSource {
 export interface LineSource extends CharSource {
   /** The text from `offset` to the end of its line, without the line feed. */
   lineFrom(offset: number): string;
-  /**
-   * The first match of a global pattern at or after `offset`. The pattern
-   * matches within a line. This reads the text a window at a time, so a rule
-   * that goes far does not take the text apart line by line.
-   */
-  matchFrom(offset: number, pattern: RegExp): RegExpExecArray | null;
+  /** The end that the search finds for the construct that opens at `offset`. */
+  find(offset: number, search: EndSearch): number | null;
 }
 
 /** A complete string as the source of a syntax rule. */
@@ -53,9 +91,9 @@ export function stringSource(text: string): LineSource {
       const newline = text.indexOf("\n", offset);
       return text.slice(offset, newline < 0 ? text.length : newline);
     },
-    matchFrom: (offset, pattern) => {
-      pattern.lastIndex = offset;
-      return pattern.exec(text);
+    find: (offset, search) => {
+      const result = search.scan(text, offset, 0);
+      return "end" in result ? result.end : null;
     },
   };
 }
@@ -94,22 +132,32 @@ export class Lookahead implements LineSource {
     return this.text.slice(offset, newline < 0 ? this.text.length : newline);
   }
 
-  matchFrom(offset: number, pattern: RegExp): RegExpExecArray | null {
-    for (let from = offset;;) {
-      pattern.lastIndex = from;
-      const match = pattern.exec(this.text);
-      if (match !== null) {
-        // The rule knows the line of the match to its end.
-        this.lineFeedFrom(pattern.lastIndex);
-        return match;
+  find(offset: number, search: EndSearch): number | null {
+    let depth = 0;
+    let first = true;
+    for (const piece of inputPieces(this.input, this.start + offset)) {
+      if (!first) {
+        const text = () => this.input.read(piece.from, piece.to);
+        const after = search.pass(piece.key, text, depth);
+        if (after !== null) {
+          depth = after;
+          continue;
+        }
       }
-      // A match can begin in the line that this window cut.
-      from = Math.max(from, this.text.lastIndexOf("\n") + 1);
-      if (!this.readMore()) {
-        this.looked(this.start + this.text.length + 1);
-        return null;
+      const from = first ? this.start : piece.from;
+      const text = this.input.read(from, piece.to);
+      const result = search.scan(text, first ? offset : 0, depth);
+      if ("end" in result) {
+        // The rule knows the line of the end.
+        const newline = text.indexOf("\n", result.end);
+        this.looked(newline < 0 ? piece.to + 1 : from + newline + 1);
+        return from + result.end - this.start;
       }
+      depth = result.depth;
+      first = false;
     }
+    this.looked(this.input.length + 1);
+    return null;
   }
 
   /** The source between two offsets that a rule has read already. */
@@ -148,4 +196,30 @@ export class Lookahead implements LineSource {
     this.looked(this.start + newline + 1);
     return newline;
   }
+}
+
+function inputPieces(input: Input, from: number): Iterable<InputPiece> {
+  return "pieces" in input ? (input as PiecedInput).pieces(from) : windows(input, from);
+}
+
+/**
+ * The pieces of an input that knows no pieces: windows of whole lines, each
+ * twice as long as the one before it. None of them is the same in another
+ * version of the document.
+ */
+function* windows(input: Input, start: number): Generator<InputPiece> {
+  let from = start;
+  let size = FIRST_WINDOW;
+  do {
+    let to = Math.min(input.length, from + size);
+    while (to < input.length) {
+      const chunk = input.chunk(to);
+      const newline = chunk.indexOf("\n");
+      to += newline < 0 ? Math.max(1, chunk.length) : newline + 1;
+      if (newline >= 0) break;
+    }
+    yield { from, to, key: {} };
+    from = to;
+    size *= 2;
+  } while (from < input.length);
 }

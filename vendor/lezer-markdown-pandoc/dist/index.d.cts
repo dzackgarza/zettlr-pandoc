@@ -14,10 +14,25 @@ import { InlineParser as InlineParser$1 } from './markdown';
  * node again only when the text that it looked at did not change.
  *
  * This interface has no read to the end of the input and no length of the
- * input. A rule that has to look at the whole rest of the document (an
- * environment that is never closed) reads it line by line.
+ * input. A rule whose end can be anywhere in the rest of the document (an
+ * environment or a group that is not closed yet) uses `find`. As the tree of
+ * bracket pairs in VS Code (`bracketPairsTree`), `find` does not read the
+ * unchanged text again after each edit: what a piece of the document does to
+ * the search is kept with the piece, and a piece is read only when it is new or
+ * when the end is in it.
  */
 
+/** A search for the end of a construct that may have other ones of its kind in it. */
+interface EndSearch {
+    /** Read `text` from `from` on. The end, or else the depth at the end of the text. */
+    scan(text: string, from: number, depth: number): {
+        end: number;
+    } | {
+        depth: number;
+    };
+    /** The depth after a piece, or null when the end is in the piece. */
+    pass(key: object, text: () => string, depth: number): number | null;
+}
 interface InputLine {
     /** Document offset of the first character of the line. */
     from: number;
@@ -35,12 +50,8 @@ interface CharSource {
 interface LineSource extends CharSource {
     /** The text from `offset` to the end of its line, without the line feed. */
     lineFrom(offset: number): string;
-    /**
-     * The first match of a global pattern at or after `offset`. The pattern
-     * matches within a line. This reads the text a window at a time, so a rule
-     * that goes far does not take the text apart line by line.
-     */
-    matchFrom(offset: number, pattern: RegExp): RegExpExecArray | null;
+    /** The end that the search finds for the construct that opens at `offset`. */
+    find(offset: number, search: EndSearch): number | null;
 }
 /** The input from the document offset `start` on. Offsets are relative to it. */
 declare class Lookahead implements LineSource {
@@ -57,7 +68,7 @@ declare class Lookahead implements LineSource {
     private readMore;
     charAt(offset: number): string;
     lineFrom(offset: number): string;
-    matchFrom(offset: number, pattern: RegExp): RegExpExecArray | null;
+    find(offset: number, search: EndSearch): number | null;
     /** The source between two offsets that a rule has read already. */
     slice(from: number, to: number): string;
     /**
@@ -174,6 +185,12 @@ declare class BlockContext implements PartialParse {
     */
     private lookedTo;
     /**
+    The length of the text read so far that no tree before has the
+    blocks of. It tells whoever drives the parse that a change gave
+    the text another meaning.
+    */
+    anew: number;
+    /**
     The start of the current line.
     */
     lineStart: number;
@@ -187,6 +204,7 @@ declare class BlockContext implements PartialParse {
     */
     get inOpaqueBlock(): boolean;
     advance(): Tree | null;
+    private readBlock;
     stopAt(pos: number): void;
     private reuseFragment;
     /**

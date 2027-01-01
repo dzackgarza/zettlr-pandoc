@@ -14,10 +14,29 @@ import { decodeHTMLStrict } from 'entities';
  * node again only when the text that it looked at did not change.
  *
  * This interface has no read to the end of the input and no length of the
- * input. A rule that has to look at the whole rest of the document (an
- * environment that is never closed) reads it line by line.
+ * input. A rule whose end can be anywhere in the rest of the document (an
+ * environment or a group that is not closed yet) uses `find`. As the tree of
+ * bracket pairs in VS Code (`bracketPairsTree`), `find` does not read the
+ * unchanged text again after each edit: what a piece of the document does to
+ * the search is kept with the piece, and a piece is read only when it is new or
+ * when the end is in it.
  */
 const FIRST_WINDOW = 2048;
+/** What a search needs to know of a piece, read one time for each piece. */
+class PieceNotes {
+    constructor(read) {
+        this.read = read;
+        this.kept = new WeakMap();
+    }
+    of(key, text) {
+        let note = this.kept.get(key);
+        if (note === undefined) {
+            note = this.read(text());
+            this.kept.set(key, note);
+        }
+        return note;
+    }
+}
 /** A complete string as the source of a syntax rule. */
 function stringSource(text) {
     return {
@@ -26,9 +45,9 @@ function stringSource(text) {
             const newline = text.indexOf("\n", offset);
             return text.slice(offset, newline < 0 ? text.length : newline);
         },
-        matchFrom: (offset, pattern) => {
-            pattern.lastIndex = offset;
-            return pattern.exec(text);
+        find: (offset, search) => {
+            const result = search.scan(text, offset, 0);
+            return "end" in result ? result.end : null;
         },
     };
 }
@@ -64,22 +83,32 @@ class Lookahead {
         const newline = this.lineFeedFrom(offset);
         return this.text.slice(offset, newline < 0 ? this.text.length : newline);
     }
-    matchFrom(offset, pattern) {
-        for (let from = offset;;) {
-            pattern.lastIndex = from;
-            const match = pattern.exec(this.text);
-            if (match !== null) {
-                // The rule knows the line of the match to its end.
-                this.lineFeedFrom(pattern.lastIndex);
-                return match;
+    find(offset, search) {
+        let depth = 0;
+        let first = true;
+        for (const piece of inputPieces(this.input, this.start + offset)) {
+            if (!first) {
+                const text = () => this.input.read(piece.from, piece.to);
+                const after = search.pass(piece.key, text, depth);
+                if (after !== null) {
+                    depth = after;
+                    continue;
+                }
             }
-            // A match can begin in the line that this window cut.
-            from = Math.max(from, this.text.lastIndexOf("\n") + 1);
-            if (!this.readMore()) {
-                this.looked(this.start + this.text.length + 1);
-                return null;
+            const from = first ? this.start : piece.from;
+            const text = this.input.read(from, piece.to);
+            const result = search.scan(text, first ? offset : 0, depth);
+            if ("end" in result) {
+                // The rule knows the line of the end.
+                const newline = text.indexOf("\n", result.end);
+                this.looked(newline < 0 ? piece.to + 1 : from + newline + 1);
+                return from + result.end - this.start;
             }
+            depth = result.depth;
+            first = false;
         }
+        this.looked(this.input.length + 1);
+        return null;
     }
     /** The source between two offsets that a rule has read already. */
     slice(from, to) {
@@ -116,6 +145,31 @@ class Lookahead {
         this.looked(this.start + newline + 1);
         return newline;
     }
+}
+function inputPieces(input, from) {
+    return "pieces" in input ? input.pieces(from) : windows(input, from);
+}
+/**
+ * The pieces of an input that knows no pieces: windows of whole lines, each
+ * twice as long as the one before it. None of them is the same in another
+ * version of the document.
+ */
+function* windows(input, start) {
+    let from = start;
+    let size = FIRST_WINDOW;
+    do {
+        let to = Math.min(input.length, from + size);
+        while (to < input.length) {
+            const chunk = input.chunk(to);
+            const newline = chunk.indexOf("\n");
+            to += newline < 0 ? Math.max(1, chunk.length) : newline + 1;
+            if (newline >= 0)
+                break;
+        }
+        yield { from, to, key: {} };
+        from = to;
+        size *= 2;
+    } while (from < input.length);
 }
 
 class CompositeBlock {
@@ -1037,6 +1091,12 @@ class BlockContext {
         */
         this.lookedTo = 0;
         /**
+        The length of the text read so far that no tree before has the
+        blocks of. It tells whoever drives the parse that a change gave
+        the text another meaning.
+        */
+        this.anew = 0;
+        /**
         The range index that absoluteLineStart points into @internal
         */
         this.rangeI = 0;
@@ -1091,6 +1151,12 @@ class BlockContext {
         this.bound = this.parser.endsOpenBlock(line.text);
         if (this.fragments && this.reuseFragment(line.basePos))
             return null;
+        let from = this.absoluteLineStart, tree = this.readBlock();
+        this.anew += this.absoluteLineStart - from;
+        return tree;
+    }
+    readBlock() {
+        let { line } = this;
         start: for (;;) {
             for (let type of this.parser.blockParsers)
                 if (type) {
@@ -4448,41 +4514,47 @@ const FENCE_LINE_END = /^[ \t]*\r?$/u;
 function isFenceLine(text, fence) {
     return text.startsWith(fence) && FENCE_LINE_END.test(text.slice(fence.length));
 }
+/** A whole line `---` or `...`, by the same rule as `isFenceLine`. */
+const CLOSING_FENCE = /(?<![^\n])(?:---|\.\.\.)[ \t]*\r?(?![^\n])/gu;
+function closingFenceFrom(text, from) {
+    var _a, _b;
+    const fence = new RegExp(CLOSING_FENCE);
+    fence.lastIndex = from;
+    return (_b = (_a = fence.exec(text)) === null || _a === void 0 ? void 0 : _a.index) !== null && _b !== void 0 ? _b : null;
+}
+const closingFenceNotes = new PieceNotes(text => closingFenceFrom(text, 0) !== null);
+const closingFenceSearch = {
+    scan: (text, from, depth) => {
+        const end = closingFenceFrom(text, from);
+        return end === null ? { depth } : { end };
+    },
+    pass: (key, text, depth) => closingFenceNotes.of(key, text) ? null : depth,
+};
 /**
  * Non-mutating port of Pandoc Metadata.hs `yamlMetaBlock` / `stopLine`.
  * Lezer cannot roll BlockContext back after `nextLine()`, so recognition must
  * be complete before the block parser advances at all.
  */
 function frontmatterExtent(ctx, openingStart) {
-    let bodyFrom = -1;
-    // The end of the last body line, before its line end (LF or CRLF)
-    let bodyTo = -1;
-    let linesToClose = 0;
-    for (const line of ctx.lookahead(openingStart).lines()) {
-        if (bodyFrom < 0) {
-            if (!isFenceLine(line.text, '---'))
-                return undefined;
-            bodyFrom = line.from + line.text.length + 1;
-            bodyTo = bodyFrom;
-            continue;
-        }
-        linesToClose++;
-        if (linesToClose === 1 && line.text.trim() === '') {
-            // Pandoc: `notFollowedBy blankline` immediately after the opener.
-            return undefined;
-        }
-        if (isFenceLine(line.text, '---') || isFenceLine(line.text, '...')) {
-            return {
-                bodyFrom,
-                bodyTo,
-                closeFrom: line.from,
-                closeTo: line.from + line.text.length,
-                linesToClose,
-            };
-        }
-        bodyTo = line.from + line.text.replace(/\r$/u, '').length;
+    const ahead = ctx.lookahead(openingStart);
+    const [opening, first] = ahead.lines();
+    // Pandoc: `notFollowedBy blankline` immediately after the opener.
+    if (!isFenceLine(opening.text, '---') || first === undefined || first.text.trim() === '') {
+        return undefined;
     }
-    return undefined;
+    const close = ahead.find(first.from - openingStart, closingFenceSearch);
+    if (close === null)
+        return undefined;
+    const closeFrom = openingStart + close;
+    const closeTo = closeFrom + ahead.lineFrom(close).length;
+    const body = ahead.slice(first.from - openingStart, close);
+    return {
+        bodyFrom: first.from,
+        // The body ends before the line end (LF or CRLF) of its last line.
+        bodyTo: first.from + body.replace(/\r?\n$/u, '').length,
+        closeFrom,
+        closeTo,
+    };
 }
 const frontmatterParser = {
     name: 'frontmatter',
@@ -4499,7 +4571,7 @@ const frontmatterParser = {
         if (extent === undefined) {
             return false;
         }
-        for (let i = 0; i < extent.linesToClose; i++) {
+        while (ctx.parsedPos < extent.closeFrom) {
             if (!ctx.nextLine())
                 return false;
         }
@@ -5818,40 +5890,64 @@ function escapedAt(source, index) {
     }
     return count % 2 === 1;
 }
-function balancedGroupEnd(source, from, open, close) {
-    if (source.charAt(from) !== open) {
-        return null;
-    }
-    let depth = 0;
-    let inComment = false;
-    for (let cursor = from;; cursor++) {
-        const char = source.charAt(cursor);
-        if (char === "") {
-            return null;
-        }
-        if (inComment) {
-            if (char === "\n") {
-                inComment = false;
-            }
+function addToNote(note, change) {
+    note.change += change;
+    note.least = Math.min(note.least, note.change);
+}
+/** The depth after a piece with this note, or null when the depth comes to 0 in it. */
+function depthAfter(note, depth) {
+    return depth + note.least > 0 ? depth + note.change : null;
+}
+const GROUP_CLOSER = { "[": "]", "{": "}" };
+/** Visit the brackets of one kind, without the escaped ones and those in TeX comments. */
+function visitBrackets(text, from, open, visit) {
+    const close = GROUP_CLOSER[open];
+    for (let cursor = from; cursor < text.length; cursor++) {
+        const char = text[cursor];
+        if ((char !== "%" && char !== open && char !== close) || escapedAt(text, cursor))
             continue;
+        if (char === "%") {
+            const newline = text.indexOf("\n", cursor);
+            if (newline < 0)
+                return;
+            cursor = newline;
         }
-        if (char === "%" && !escapedAt(source, cursor)) {
-            inComment = true;
-            continue;
-        }
-        if (char === open && !escapedAt(source, cursor)) {
-            depth++;
-        }
-        if (char === close && !escapedAt(source, cursor)) {
-            depth--;
-            if (depth === 0) {
-                return cursor + 1;
-            }
+        else if (visit(char === open ? 1 : -1, cursor + 1)) {
+            return;
         }
     }
 }
+function groupSearch(open) {
+    const notes = new PieceNotes(text => {
+        const note = { change: 0, least: 0 };
+        visitBrackets(text, 0, open, change => {
+            addToNote(note, change);
+            return false;
+        });
+        return note;
+    });
+    return {
+        scan: (text, from, depth) => {
+            let end = null;
+            visitBrackets(text, from, open, (change, at) => {
+                depth += change;
+                if (depth === 0)
+                    end = at;
+                return depth === 0;
+            });
+            return end === null ? { depth } : { end };
+        },
+        pass: (key, text, depth) => depthAfter(notes.of(key, text), depth),
+    };
+}
+const GROUP_SEARCH = { "[": groupSearch("["), "{": groupSearch("{") };
+/** The end of the group that opens at `from`, or null when nothing closes it. */
+function balancedGroupEnd(source, from, open) {
+    const text = typeof source === "string" ? stringSource(source) : source;
+    return text.charAt(from) === open ? text.find(from, GROUP_SEARCH[open]) : null;
+}
 function bracketedGroupEnd(text, from) {
-    return balancedGroupEnd(text, from, '[', ']');
+    return balancedGroupEnd(text, from, '[');
 }
 function skipPandocSp(text, from) {
     let cursor = from;
@@ -5890,7 +5986,7 @@ function pandocTokEnd(text, from) {
     while (/\s/u.test((_a = text[cursor]) !== null && _a !== void 0 ? _a : ''))
         cursor++;
     if (text[cursor] === '{')
-        return balancedGroupEnd(text, cursor, '{', '}');
+        return balancedGroupEnd(text, cursor, '{');
     if (text[cursor] === '\\')
         return controlWordEnd(text, cursor);
     if (cursor >= text.length)
@@ -5935,7 +6031,7 @@ function skipRawoptsEnd(text, from) {
 }
 function bracedEnd(text, from) {
     const cursor = skipPandocSp(text, from);
-    return text[cursor] === '{' ? balancedGroupEnd(text, cursor, '{', '}') : null;
+    return text[cursor] === '{' ? balancedGroupEnd(text, cursor, '{') : null;
 }
 function optionalBracketEnd(text, from) {
     const cursor = skipPandocSp(text, from);
@@ -5968,7 +6064,7 @@ function consumeCitationArgs(text, from, multi) {
             cursor = before;
             break;
         }
-        const groupEnd = balancedGroupEnd(text, groupStart, '{', '}');
+        const groupEnd = balancedGroupEnd(text, groupStart, '{');
         if (groupEnd === null)
             return null;
         cursor = groupEnd;
@@ -6202,7 +6298,7 @@ function genericBlockCommandEnd(source, initialEnd) {
         if (char !== "[" && char !== "{") {
             break;
         }
-        const argumentEnd = balancedGroupEnd(source, argumentStart, char, char === "[" ? "]" : "}");
+        const argumentEnd = balancedGroupEnd(source, argumentStart, char);
         if (argumentEnd === null) {
             break;
         }
@@ -6217,7 +6313,7 @@ function newCommandDefinitionEnd(source, initialEnd) {
         cursor = skipWhitespace(source, cursor + 1);
     }
     if (source.charAt(cursor) === "{") {
-        const end = balancedGroupEnd(source, cursor, "{", "}");
+        const end = balancedGroupEnd(source, cursor, "{");
         if (end === null) {
             return null;
         }
@@ -6232,14 +6328,14 @@ function newCommandDefinitionEnd(source, initialEnd) {
     }
     cursor = skipWhitespace(source, cursor);
     for (let optional = 0; optional < 2 && source.charAt(cursor) === "["; optional++) {
-        const end = balancedGroupEnd(source, cursor, "[", "]");
+        const end = balancedGroupEnd(source, cursor, "[");
         if (end === null) {
             return null;
         }
         cursor = skipWhitespace(source, end);
     }
     if (source.charAt(cursor) === "{") {
-        return balancedGroupEnd(source, cursor, "{", "}");
+        return balancedGroupEnd(source, cursor, "{");
     }
     return controlSequenceEnd(source, cursor);
 }
@@ -6248,20 +6344,20 @@ function newEnvironmentDefinitionEnd(source, initialEnd) {
     if (source.charAt(cursor) === "*") {
         cursor = skipWhitespace(source, cursor + 1);
     }
-    const nameEnd = balancedGroupEnd(source, cursor, "{", "}");
+    const nameEnd = balancedGroupEnd(source, cursor, "{");
     if (nameEnd === null) {
         return null;
     }
     cursor = skipWhitespace(source, nameEnd);
     for (let optional = 0; optional < 2 && source.charAt(cursor) === "["; optional++) {
-        const end = balancedGroupEnd(source, cursor, "[", "]");
+        const end = balancedGroupEnd(source, cursor, "[");
         if (end === null) {
             return null;
         }
         cursor = skipWhitespace(source, end);
     }
     for (let body = 0; body < 2; body++) {
-        const end = balancedGroupEnd(source, cursor, "{", "}");
+        const end = balancedGroupEnd(source, cursor, "{");
         if (end === null) {
             return null;
         }
@@ -6279,7 +6375,7 @@ function defCommandEnd(source, initialEnd) {
     for (;;) {
         const char = source.charAt(cursor);
         if (char === "{") {
-            return balancedGroupEnd(source, cursor, "{", "}");
+            return balancedGroupEnd(source, cursor, "{");
         }
         if (char === "\n" || char === "") {
             return null;
@@ -6343,7 +6439,7 @@ function genericRawCommandUnitEnd(source, from) {
         const argumentStart = skipHorizontalSpace$1(source, cursor);
         const opener = source.charAt(argumentStart);
         if (opener === '[' || opener === '{') {
-            const end = balancedGroupEnd(source, argumentStart, opener, opener === '[' ? ']' : '}');
+            const end = balancedGroupEnd(source, argumentStart, opener);
             if (end === null)
                 return null;
             cursor = end;
@@ -6391,17 +6487,6 @@ function atLineEnd(source, at) {
     const char = source.charAt(at);
     return char === '' || char === '\n' || (char === '\r' && source.charAt(at + 1) === '\n');
 }
-/** Whether the `%` at `index` is escaped, in a line that starts at `lineStart`. */
-function escapedPercent(source, index, lineStart) {
-    let backslashes = 0;
-    for (let cursor = index - 1; cursor >= lineStart && source.charAt(cursor) === "\\"; cursor--) {
-        backslashes++;
-    }
-    return backslashes % 2 === 1;
-}
-function escapeRegExp(text) {
-    return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 /**
  * Return the offset immediately after the balanced closing environment.
  * `text` must start at the authored `\\begin{...}`. Newlines and arbitrary
@@ -6413,35 +6498,55 @@ function rawLatexEnvironmentEnd(text, environment) {
         ? environmentEnd(stringSource(text), 0, environment)
         : null;
 }
-/** The end of the environment that opens at `from`, or null when no line closes it. */
-function environmentEnd(source, from, environment) {
-    const token = new RegExp(`\\\\(?:begin|end)\\{${escapeRegExp(environment)}\\}`, "gu");
-    let depth = 0;
-    // The line of the last token, and whether a comment has begun in it.
-    let lineStart = from;
-    let commented = false;
-    let read = from;
-    for (let match = source.matchFrom(from, token); match !== null;) {
-        const tokenEnd = match.index + match[0].length;
-        let unread = match.index;
-        while (unread > read && source.charAt(unread - 1) !== "\n")
-            unread--;
-        if (unread > read) {
-            lineStart = unread;
-            commented = false;
+const ENVIRONMENT_TOKEN_RE = /\\(begin|end)\{([A-Za-z@]+\*?)\}|%/gu;
+/** Visit each `\\begin` and `\\end` from `from` on that is not in a TeX comment. */
+function visitEnvironments(text, from, visit) {
+    const token = new RegExp(ENVIRONMENT_TOKEN_RE);
+    token.lastIndex = from;
+    for (let match = token.exec(text); match !== null; match = token.exec(text)) {
+        if (match[0] !== "%") {
+            if (visit(match[2], match[1] === "begin" ? 1 : -1, token.lastIndex))
+                return;
         }
-        for (; !commented && unread < tokenEnd; unread++) {
-            commented = source.charAt(unread) === "%" && !escapedPercent(source, unread, lineStart);
+        else if (!escapedAt(text, match.index)) {
+            const newline = text.indexOf("\n", match.index);
+            if (newline < 0)
+                return;
+            token.lastIndex = newline;
         }
-        if (!commented) {
-            depth += match[0].startsWith("\\begin") ? 1 : -1;
-            if (depth === 0)
-                return tokenEnd;
-        }
-        read = tokenEnd;
-        match = source.matchFrom(read, token);
     }
-    return null;
+}
+const environmentNotes = new PieceNotes(text => {
+    const notes = new Map();
+    visitEnvironments(text, 0, (name, change) => {
+        var _a;
+        const note = (_a = notes.get(name)) !== null && _a !== void 0 ? _a : { change: 0, least: 0 };
+        addToNote(note, change);
+        notes.set(name, note);
+        return false;
+    });
+    return notes;
+});
+/** The end of the environment that opens at `from`, or null when nothing closes it. */
+function environmentEnd(source, from, environment) {
+    return source.find(from, {
+        scan: (text, start, depth) => {
+            let end = null;
+            visitEnvironments(text, start, (name, change, at) => {
+                if (name !== environment)
+                    return false;
+                depth += change;
+                if (depth === 0)
+                    end = at;
+                return depth === 0;
+            });
+            return end === null ? { depth } : { end };
+        },
+        pass: (key, text, depth) => {
+            const note = environmentNotes.of(key, text).get(environment);
+            return note === undefined ? depth : depthAfter(note, depth);
+        },
+    });
 }
 /**
  * Recognize the LaTeX math environments that Pandoc's Markdown reader keeps as

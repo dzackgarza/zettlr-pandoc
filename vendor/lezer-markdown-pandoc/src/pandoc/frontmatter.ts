@@ -10,6 +10,7 @@
  */
 
 import type { BlockContext, BlockParser } from '../markdown'
+import { PieceNotes, type EndSearch } from './input-lines'
 
 /**
  * Pandoc `blankline` (`skipMany spaceChar >> newline`) after a fence: spaces
@@ -22,12 +23,30 @@ function isFenceLine (text: string, fence: string): boolean {
   return text.startsWith(fence) && FENCE_LINE_END.test(text.slice(fence.length))
 }
 
+/** A whole line `---` or `...`, by the same rule as `isFenceLine`. */
+const CLOSING_FENCE = /(?<![^\n])(?:---|\.\.\.)[ \t]*\r?(?![^\n])/gu
+
+function closingFenceFrom (text: string, from: number): number | null {
+  const fence = new RegExp(CLOSING_FENCE)
+  fence.lastIndex = from
+  return fence.exec(text)?.index ?? null
+}
+
+const closingFenceNotes = new PieceNotes(text => closingFenceFrom(text, 0) !== null)
+
+const closingFenceSearch: EndSearch = {
+  scan: (text, from, depth) => {
+    const end = closingFenceFrom(text, from)
+    return end === null ? { depth } : { end }
+  },
+  pass: (key, text, depth) => closingFenceNotes.of(key, text) ? null : depth,
+}
+
 interface FrontmatterExtent {
   bodyFrom: number
   bodyTo: number
   closeFrom: number
   closeTo: number
-  linesToClose: number
 }
 
 /**
@@ -36,37 +55,25 @@ interface FrontmatterExtent {
  * be complete before the block parser advances at all.
  */
 function frontmatterExtent (ctx: BlockContext, openingStart: number): FrontmatterExtent | undefined {
-  let bodyFrom = -1
-  // The end of the last body line, before its line end (LF or CRLF)
-  let bodyTo = -1
-  let linesToClose = 0
-
-  for (const line of ctx.lookahead(openingStart).lines()) {
-    if (bodyFrom < 0) {
-      if (!isFenceLine(line.text, '---')) return undefined
-      bodyFrom = line.from + line.text.length + 1
-      bodyTo = bodyFrom
-      continue
-    }
-
-    linesToClose++
-    if (linesToClose === 1 && line.text.trim() === '') {
-      // Pandoc: `notFollowedBy blankline` immediately after the opener.
-      return undefined
-    }
-
-    if (isFenceLine(line.text, '---') || isFenceLine(line.text, '...')) {
-      return {
-        bodyFrom,
-        bodyTo,
-        closeFrom: line.from,
-        closeTo: line.from + line.text.length,
-        linesToClose,
-      }
-    }
-    bodyTo = line.from + line.text.replace(/\r$/u, '').length
+  const ahead = ctx.lookahead(openingStart)
+  const [opening, first] = ahead.lines()
+  // Pandoc: `notFollowedBy blankline` immediately after the opener.
+  if (!isFenceLine(opening.text, '---') || first === undefined || first.text.trim() === '') {
+    return undefined
   }
-  return undefined
+
+  const close = ahead.find(first.from - openingStart, closingFenceSearch)
+  if (close === null) return undefined
+  const closeFrom = openingStart + close
+  const closeTo = closeFrom + ahead.lineFrom(close).length
+  const body = ahead.slice(first.from - openingStart, close)
+  return {
+    bodyFrom: first.from,
+    // The body ends before the line end (LF or CRLF) of its last line.
+    bodyTo: first.from + body.replace(/\r?\n$/u, '').length,
+    closeFrom,
+    closeTo,
+  }
 }
 
 export const frontmatterParser: BlockParser = {
@@ -86,7 +93,7 @@ export const frontmatterParser: BlockParser = {
       return false
     }
 
-    for (let i = 0; i < extent.linesToClose; i++) {
+    while (ctx.parsedPos < extent.closeFrom) {
       if (!ctx.nextLine()) return false
     }
 

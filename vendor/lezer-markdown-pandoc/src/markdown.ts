@@ -805,6 +805,10 @@ export class BlockContext implements PartialParse {
   bound = false
   /// The position up to which the rules looked for the current block
   private lookedTo = 0
+  /// The length of the text read so far that no tree before has the
+  /// blocks of. It tells whoever drives the parse that a change gave
+  /// the text another meaning.
+  anew = 0
 
   /// The start of the current line.
   lineStart: number
@@ -874,6 +878,13 @@ export class BlockContext implements PartialParse {
     this.bound = this.parser.endsOpenBlock(line.text)
     if (this.fragments && this.reuseFragment(line.basePos)) return null
 
+    let from = this.absoluteLineStart, tree = this.readBlock()
+    this.anew += this.absoluteLineStart - from
+    return tree
+  }
+
+  private readBlock() {
+    let {line} = this
     start: for (;;) {
       for (let type of this.parser.blockParsers) if (type) {
         let result = type(this, line)

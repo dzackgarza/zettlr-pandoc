@@ -66,7 +66,7 @@ describe("The parse of a key", function () {
   this.timeout(60_000);
 
   it("ends with the window when the text after it has another meaning", function () {
-    const state = parsedState().update({ changes: { from: 0, to: BEGIN.length } }).state;
+    const state = changed(parsedState(), { from: 0, to: BEGIN.length });
     const { length } = syntaxTree(state);
     assert.ok(length > 0 && length < WINDOW + 2 * SECTION.length, `parsed to ${length}`);
 
