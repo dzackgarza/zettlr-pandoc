@@ -19,11 +19,13 @@ import {
   ChangeSet,
   type ChangeSpec,
   EditorSelection,
+  type EditorState,
   type SelectionRange,
   StateEffect,
   Transaction,
 } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
+import { cellAt } from "../commands/util";
 
 /**
  * This syncAnnotation is used to tag all transactions originating from the main
@@ -72,7 +74,7 @@ function withoutColumn(range: SelectionRange): SelectionRange {
 /**
  * The selection of a cell editor for a selection of the document. The cell
  * editor holds no range outside of its cell: a document with such a range gives
- * it the main range alone.
+ * it the main range alone, and of one that began elsewhere the part in the cell.
  *
  * @param   {EditorSelection}   selection  The selection of the main view
  * @param   {[number, number]}  cell       The range of the cell
@@ -85,12 +87,16 @@ export function selectionInCell(
   [from, to]: [number, number],
 ): EditorSelection | undefined {
   const inside = (range: SelectionRange): boolean => range.from >= from && range.to <= to;
-  if (!inside(selection.main)) {
+  const { main } = selection;
+  if (main.head < from || main.head > to) {
     return undefined;
+  }
+  if (!inside(main)) {
+    return EditorSelection.single(Math.min(Math.max(main.anchor, from), to), main.head);
   }
   return selection.ranges.every(inside)
     ? EditorSelection.create(selection.ranges.map(withoutColumn), selection.mainIndex)
-    : EditorSelection.create([withoutColumn(selection.main)]);
+    : EditorSelection.create([withoutColumn(main)]);
 }
 
 /**
@@ -167,6 +173,54 @@ export function changesInCell(
 }
 
 /**
+ * What the author writes in a cell is written at each other caret of the
+ * document too, as in the document itself: the editor of the cell has the caret
+ * of its own cell alone. The others can be in the rows of a block that Vim
+ * writes in.
+ *
+ * @param   {EditorState}  state  The state of the document
+ * @param   {Transaction}  tr     The transaction of the cell editor
+ *
+ * @return  {object|undefined}    The changes and the selection, after the ones
+ *                                of the transaction
+ */
+function writtenAtOtherCarets(
+  state: EditorState,
+  tr: Transaction,
+): { changes: ChangeSet; selection: EditorSelection } | undefined {
+  const { ranges, mainIndex } = state.selection;
+  const { main } = tr.startState.selection;
+  if (!tr.docChanged || ranges.length === tr.startState.selection.ranges.length) {
+    return undefined;
+  }
+  const others = ranges.filter((_range, index) => index !== mainIndex);
+  const changes: ChangeSpec[] = [];
+  for (const range of others) {
+    const line = state.doc.lineAt(range.head);
+    const [start, end] = cellAt(state, range.head) ?? [line.from, line.to];
+    const there = (pos: number): number => {
+      const moved = pos <= main.from ? range.from + pos - main.from : range.to + pos - main.to;
+      return Math.min(Math.max(moved, start), end);
+    };
+    tr.changes.iterChanges((fromA, toA, _fromB, _toB, insert) => {
+      changes.push({ from: there(fromA), to: there(toA), insert });
+    });
+  }
+  const after = ChangeSet.of(changes, state.doc.length).map(tr.changes);
+  const caret = (pos: number): SelectionRange =>
+    EditorSelection.cursor(after.mapPos(tr.changes.mapPos(pos, 1), 1));
+  return {
+    changes: after,
+    selection: EditorSelection.create(
+      ranges.map((range, index) =>
+        index === mainIndex ? withoutColumn(tr.newSelection.main.map(after)) : caret(range.to),
+      ),
+      mainIndex,
+    ),
+  };
+}
+
+/**
  * Takes the transactions of a cell editor to the document. The caret of the
  * document is the caret of the cell, so that a command of the document acts
  * where the author is.
@@ -181,19 +235,25 @@ export function dispatchFromSubview(
     }
     const annotations = syncAnnotations(tr);
     const effects = sharedEffects(tr);
+    const elsewhere = writtenAtOtherCarets(mainView.state, tr);
+    if (elsewhere !== undefined) {
+      subview.dispatch({ changes: elsewhere.changes, annotations });
+    }
+    const others = elsewhere === undefined ? [] : [{ ...elsewhere, sequential: true }];
     if ((tr.docChanged || effects.length > 0) && effects.length === tr.effects.length) {
       // The transaction keeps its other annotations, and the new ones are
       // appended to them.
-      mainView.dispatch(tr, { annotations });
+      mainView.dispatch(tr, ...others, { annotations });
     } else if (tr.docChanged || effects.length > 0 || tr.selection !== undefined) {
       const { ranges, mainIndex } = tr.newSelection;
-      mainView.dispatch({
+      const spec = {
         changes: tr.changes,
         effects,
         selection: tr.selection && EditorSelection.create(ranges.map(withoutColumn), mainIndex),
         annotations,
         scrollIntoView: tr.scrollIntoView,
-      });
+      };
+      mainView.dispatch(spec, ...others);
     }
   };
 }

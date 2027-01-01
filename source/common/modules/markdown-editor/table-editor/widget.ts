@@ -60,14 +60,14 @@ import type { SyntaxNode } from "@lezer/common";
 import { followLinkAtClick } from "../plugins/click-listeners";
 import { reviewSuggestionsInRange } from "../plugins/review-chunks";
 import { configField } from "../util/configuration";
-import { commandRuns } from "../util/document-keys";
+import { commandRuns, keysAreCommands } from "../util/document-keys";
 import openMarkdownLink from "../util/open-markdown-link";
 import { zettlrHost } from "../zettlr-host";
 import { getCoordinatesForRange, getTableCellOffsets } from "./commands/util";
 import { displayTableContextMenu } from "./context-menu";
 import { cellEditorPlugin, closeSubview, createSubviewForCell, hiddenSpanField } from "./subview";
 import { interceptAnchorClicks } from "./util/anchor-callbacks";
-import { changesInCell, selectionInCell, syncAnnotation } from "./util/data-exchange";
+import { changesInCell, syncAnnotation } from "./util/data-exchange";
 import {
   generateColumnControls,
   generateEmptyTableWidgetElement,
@@ -718,7 +718,7 @@ const writtenInCell = EditorState.transactionFilter.of((transaction) => {
     table &&
     getTableCellOffsets(table)
       .outer.flat()
-      .find((range) => selectionInCell(startState.selection, range) !== undefined);
+      .find(([from, to]) => main.from >= from && main.to <= to);
   const confined = cell && changesInCell(transaction, cell, true);
   return confined === undefined ? transaction : { ...transaction, ...confined };
 });
@@ -1088,10 +1088,15 @@ function updateRow(
         if (caret?.row !== tr.rowIndex || caret.col !== tds[i].cellIndex) {
           return; // The caret went on to another place
         }
-        const newFrom = Math.min(Math.max(sel.from, cellRange.from), cellRange.to);
-        const newTo = Math.min(Math.max(sel.to, cellRange.from), cellRange.to);
-        if (newFrom !== sel.from || newTo !== sel.to) {
-          view.dispatch({ selection: { anchor: newFrom, head: newTo } });
+        // What a command selects may begin in another cell or outside of the
+        // table. It belongs to the document, and the cell shows its part of it.
+        if (sel.empty || !keysAreCommands(view.state)) {
+          const inCell = (pos: number): number =>
+            Math.min(Math.max(pos, cellRange.from), cellRange.to);
+          const [anchor, head] = [inCell(sel.anchor), inCell(sel.head)];
+          if (anchor !== sel.anchor || head !== sel.head) {
+            view.dispatch({ selection: { anchor, head } });
+          }
         }
 
         createSubviewForCell(view, contentWrapper, cellRange);

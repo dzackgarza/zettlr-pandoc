@@ -13,7 +13,7 @@
  * END HEADER
  */
 
-import type { Line, SelectionRange, TransactionSpec } from "@codemirror/state";
+import type { EditorState, Line, SelectionRange, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type { Table } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
@@ -248,6 +248,17 @@ export function getCoordinatesForRange(
   const col = findColumnIndexByRange(range, offsets.outer);
   const row = findRowIndexByRange(range, offsets.outer);
   return col !== undefined && row !== undefined ? { col, row } : undefined;
+}
+
+/** The cell of a table that holds a position, from delimiter to delimiter. */
+export function cellAt(state: EditorState, pos: number): [number, number] | undefined {
+  const table = getTableNodes(syntaxTree(state)).find(({ from, to }) => from <= pos && pos <= to);
+  const ast = table && parseTableNode(table, sourceOf(state));
+  return ast?.type !== "Table"
+    ? undefined
+    : getTableCellOffsets(ast)
+        .outer.flat()
+        .find(([from, to]) => from <= pos && pos <= to);
 }
 
 export function getTableNodes(tree: Tree): SyntaxNode[] {

@@ -26,7 +26,8 @@ const DOC = "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sky | 
 
 /**
  * The text that Vim 9.1 writes with these keys from the word `red`. For `kdd`
- * the row of dashes is no stop: a drawn table does not show it.
+ * the row of dashes is no stop: a drawn table does not show it. So `vkd` and `Vkd`
+ * take one motion more in Vim.
  */
 const texts: Array<[keys: string, text: string]> = [
   ["dd", "Above.\n\n| one | two |\n|-----|-----|\n| sky | ash |\n\nBelow."],
@@ -157,6 +158,53 @@ const texts: Array<[keys: string, text: string]> = [
   ["/a<CR>nx", "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sky | sh |\n\nBelow."],
   ["majj`ax", "Above.\n\n| one | two |\n|-----|-----|\n| ed fox | tan |\n| sky | ash |\n\nBelow."],
   ["kdd", "Above.\n\n|-----|-----|\n| red fox | tan |\n| sky | ash |\n\nBelow."],
+  ["vwd", "Above.\n\n| one | two |\n|-----|-----|\n| ox | tan |\n| sky | ash |\n\nBelow."],
+  ["vwwwd", "Above.\n\n| one | two |\n|-----|-----|\n| an |\n| sky | ash |\n\nBelow."],
+  ["vjd", "Above.\n\n| one | two |\n|-----|-----|\n| ky | ash |\n\nBelow."],
+  ["vkd", "Above.\n\n| ed fox | tan |\n| sky | ash |\n\nBelow."],
+  ["Vjd", "Above.\n\n| one | two |\n|-----|-----|\n\nBelow."],
+  ["Vkd", "Above.\n\n| sky | ash |\n\nBelow."],
+  [
+    "vjy`>p",
+    "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sred fox | tan |\n| sky | ash |\n\nBelow.",
+  ],
+  ["vjcX<Esc>", "Above.\n\n| one | two |\n|-----|-----|\n| Xky | ash |\n\nBelow."],
+  ["vjrX", "Above.\n\n| one | two |\n|-----|-----|\n| XXXXXXXXXXXXXXX\nXXXky | ash |\n\nBelow."],
+  ["vjU", "Above.\n\n| one | two |\n|-----|-----|\n| RED FOX | TAN |\n| Sky | ash |\n\nBelow."],
+  ["vjJ", "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan | | sky | ash |\n\nBelow."],
+  [
+    "Vjy`>p",
+    "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sky | ash |\n| red fox | tan |\n| sky | ash |\n\nBelow.",
+  ],
+  ["vjojd", "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| ky | ash |\n\nBelow."],
+  ["v3ld", "Above.\n\n| one | two |\n|-----|-----|\n| fox | tan |\n| sky | ash |\n\nBelow."],
+  ["veyP", "Above.\n\n| one | two |\n|-----|-----|\n| redred fox | tan |\n| sky | ash |\n\nBelow."],
+  ["vjdu", "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sky | ash |\n\nBelow."],
+  ["<C-v>jd", "Above.\n\n| one | two |\n|-----|-----|\n| ed fox | tan |\n| ky | ash |\n\nBelow."],
+  [
+    "<C-v>jlrX",
+    "Above.\n\n| one | two |\n|-----|-----|\n| XXd fox | tan |\n| XXy | ash |\n\nBelow.",
+  ],
+  [
+    "<C-v>jIX<Esc>",
+    "Above.\n\n| one | two |\n|-----|-----|\n| Xred fox | tan |\n| Xsky | ash |\n\nBelow.",
+  ],
+  [
+    "<C-v>jeAX<Esc>",
+    "Above.\n\n| one | two |\n|-----|-----|\n| redX fox | tan |\n| skyX | ash |\n\nBelow.",
+  ],
+  [
+    "vjcX<Esc>u",
+    "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sky | ash |\n\nBelow.",
+  ],
+  ["Vjd.", "Above.\n\n| one | two |\n|-----|-----|"],
+  ["vd.", "Above.\n\n| one | two |\n|-----|-----|\n| d fox | tan |\n| sky | ash |\n\nBelow."],
+  ["vj<Esc>x", "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| ky | ash |\n\nBelow."],
+  ["VjU", "Above.\n\n| one | two |\n|-----|-----|\n| RED FOX | TAN |\n| SKY | ASH |\n\nBelow."],
+  [
+    "Vj:s/a/X/<CR>",
+    "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tXn |\n| sky | Xsh |\n\nBelow.",
+  ],
 ];
 
 /** Where the caret goes, from the word `red` or the one that stands before. */
@@ -247,6 +295,7 @@ describe("The keys of Vim in a table", function () {
       "<Esc>": { key: "Escape", keyCode: 27 },
       "<BS>": { key: "Backspace", keyCode: 8 },
       "<CR>": { key: "Enter", keyCode: 13 },
+      "<C-v>": { key: "v", keyCode: 86, ctrlKey: true },
       "<C-w>": { key: "w", keyCode: 87, ctrlKey: true },
     };
     for (const name of keys.match(/<[A-Za-z-]+>|./gu) ?? []) {
