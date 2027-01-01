@@ -571,10 +571,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "Clear table",
-        "Delete table"
-      ]
+      "menu": ["Clear table", "Delete table"]
     }
   },
   {
@@ -1852,9 +1849,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "Copy equation code"
-      ]
+      "menu": ["Copy equation code"]
     }
   },
   {
@@ -1875,10 +1870,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "Create reference label…",
-        "Copy equation code"
-      ]
+      "menu": ["Create reference label…", "Copy equation code"]
     }
   },
   {
@@ -6143,12 +6135,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "images/figure.png",
-        "Open link",
-        "Copy link",
-        "Remove link"
-      ]
+      "menu": ["images/figure.png", "Open link", "Copy link", "Remove link"]
     }
   },
   {
@@ -6333,11 +6320,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "Copy image to clipboard",
-        "Open image",
-        "Open in File Browser"
-      ]
+      "menu": ["Copy image to clipboard", "Open image", "Open in File Browser"]
     }
   },
   {
@@ -6911,7 +6894,42 @@
       ],
       "hides": [
         {
-          "text": "undefinedcommand"
+          "text": "\\draw"
+        },
+        {
+          "css": ".tikz-error"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tikz.figure",
+    "contract": {
+      "file": "blocks",
+      "section": "2.12"
+    },
+    "text": "tikz-figure.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [],
+    "expect": {
+      "shows": [
+        {
+          "css": ".latex-figure .latex-figure-row .latex-figure-group:nth-child(2) .tikz-rendered"
+        },
+        {
+          "css": ".latex-figure-caption:has-text(\"Both squares\")"
+        },
+        {
+          "css": ".latex-figure .reference-definition-badge:has-text(\"fig:squares\")"
+        }
+      ],
+      "hides": [
+        {
+          "text": "includegraphics"
+        },
+        {
+          "text": "begin{figure}"
         },
         {
           "css": ".tikz-error"
@@ -7237,15 +7255,15 @@
     "expect": {
       "shows": [
         {
-          "css": ".mermaid-chart svg"
+          "css": ".mermaid-chart:has(.node:has-text(\"Start\")):has(.node:has-text(\"Finish\")) svg"
         }
       ],
       "hides": [
         {
-          "css": ".mermaid-chart .node"
+          "text": "graph LR"
         },
         {
-          "text": "graph LR"
+          "text": "Start --> Finish"
         }
       ]
     }
@@ -7393,9 +7411,7 @@
     "access": "edit",
     "mode": "preview",
     "settings": {
-      "system.iframeWhitelist": [
-        "127.0.0.1"
-      ]
+      "system.iframeWhitelist": ["127.0.0.1"]
     },
     "steps": [],
     "expect": {
@@ -8128,7 +8144,7 @@
           "css": ".yaml-frontmatter-card .yaml-frontmatter-heading:text-is(\"Properties\")"
         },
         {
-          "css": ".yaml-frontmatter-card:has(.yaml-frontmatter-count:text-is(\"1\")) .cm-content:has-text(\"other: value\")"
+          "css": ".yaml-frontmatter-card:has(.yaml-frontmatter-count:text-is(\"1\")) .cm-line:has-text(\"other: value\")"
         }
       ],
       "hides": [
@@ -8163,7 +8179,7 @@
     "expect": {
       "shows": [
         {
-          "css": ".yaml-frontmatter-card .yaml-frontmatter-header[aria-expanded=\"false\"]"
+          "css": ".yaml-frontmatter-card .yaml-frontmatter-header .cm-foldPlaceholder"
         }
       ],
       "hides": [
@@ -8239,10 +8255,6 @@
       {
         "do": "type",
         "text": "date: 2026"
-      },
-      {
-        "do": "key",
-        "key": "ControlOrMeta+Enter"
       }
     ],
     "expect": {
@@ -8285,15 +8297,7 @@
       },
       {
         "do": "key",
-        "key": "ControlOrMeta+Enter"
-      },
-      {
-        "do": "key",
         "key": "ControlOrMeta+z"
-      },
-      {
-        "do": "key",
-        "key": "ControlOrMeta+Enter"
       }
     ],
     "expect": {
@@ -8335,10 +8339,6 @@
         "text": "x"
       },
       {
-        "do": "key",
-        "key": "ControlOrMeta+Enter"
-      },
-      {
         "do": "click",
         "target": {
           "text": "End of the text."
@@ -8377,7 +8377,23 @@
       }
     ],
     "expect": {
-      "menu": []
+      "menu": [
+        "Bold",
+        "Italic",
+        "Link",
+        "Bullet list",
+        "Numbered list",
+        "Task list",
+        "Block quote",
+        "Table",
+        "Cut",
+        "Copy",
+        "Copy as HTML",
+        "Paste",
+        "Paste without style",
+        "Select all",
+        "Transform"
+      ]
     }
   },
   {
@@ -8480,8 +8496,12 @@
       {
         "do": "click",
         "target": {
-          "css": ".yaml-frontmatter-card .cm-content"
+          "css": ".yaml-frontmatter-card .yaml-frontmatter-end"
         }
+      },
+      {
+        "do": "key",
+        "key": "Home"
       },
       {
         "do": "type",
@@ -8489,11 +8509,16 @@
       },
       {
         "do": "key",
-        "key": "ControlOrMeta+Enter"
+        "key": "Enter"
       }
     ],
     "expect": {
-      "source": "---\na: b---\n\nAfter the empty block.\n"
+      "source": "---\na: b\n---\n\nAfter the empty block.\n",
+      "shows": [
+        {
+          "css": ".yaml-frontmatter-card .yaml-frontmatter-count:text-is(\"1\")"
+        }
+      ]
     }
   },
   {
@@ -8778,12 +8803,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "https://example.org/genus",
-        "Open link",
-        "Copy link",
-        "Remove link"
-      ]
+      "menu": ["https://example.org/genus", "Open link", "Copy link", "Remove link"]
     }
   },
   {
@@ -9131,12 +9151,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "https://example.org/table",
-        "Open link",
-        "Copy link",
-        "Remove link"
-      ]
+      "menu": ["https://example.org/table", "Open link", "Copy link", "Remove link"]
     }
   },
   {
@@ -9349,12 +9364,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "name@example.org",
-        "Open link",
-        "Copy link",
-        "Remove link"
-      ]
+      "menu": ["name@example.org", "Open link", "Copy link", "Remove link"]
     }
   },
   {
@@ -9692,12 +9702,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "linked",
-        "Open link",
-        "Copy link",
-        "Remove link"
-      ]
+      "menu": ["linked", "Open link", "Copy link", "Remove link"]
     }
   },
   {
@@ -9718,12 +9723,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "nowhere",
-        "Open link",
-        "Copy link",
-        "Remove link"
-      ]
+      "menu": ["nowhere", "Open link", "Copy link", "Remove link"]
     }
   },
   {
@@ -9987,10 +9987,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "(Artin and Winters 1971)",
-        "Artin and Winters (1971)"
-      ]
+      "menu": ["(Artin and Winters 1971)", "Artin and Winters (1971)"]
     }
   },
   {
@@ -10012,10 +10009,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "[-@fig:]",
-        "fig"
-      ]
+      "menu": ["[-@fig:]", "fig"]
     }
   },
   {
@@ -10356,12 +10350,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "@thm:finite",
-        "Go to definition",
-        "Copy reference",
-        "Remove reference"
-      ]
+      "menu": ["@thm:finite", "Go to definition", "Copy reference", "Remove reference"]
     }
   },
   {
@@ -10387,12 +10376,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "@thm:finite",
-        "Go to definition",
-        "Copy reference",
-        "Remove reference"
-      ]
+      "menu": ["@thm:finite", "Go to definition", "Copy reference", "Remove reference"]
     }
   },
   {
@@ -10745,10 +10729,7 @@
       }
     ],
     "expect": {
-      "menu": [
-        "Rename \"lem:two\" to \"lem:second\" across the workspace…",
-        "Keep this edit only"
-      ]
+      "menu": ["Rename \"lem:two\" to \"lem:second\" across the workspace…", "Keep this edit only"]
     }
   },
   {

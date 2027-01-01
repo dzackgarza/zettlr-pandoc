@@ -144,8 +144,11 @@ describe("assembled editor: click into rendered math to edit it", function () {
       if (content === null || view === undefined) throw new Error("No CodeMirror view is mounted");
       await new Promise((resolve) => view.requestMeasure({ read: resolve }));
       const offsets: Array<{ text: string; offset: number }> = [];
-      for (const element of Array.from(content.children)) {
-        const block = view.lineBlockAt(view.posAtDOM(element, 0));
+      for (const element of Array.from(content.querySelectorAll(".cm-line"))) {
+        const whole = view.lineBlockAt(view.posAtDOM(element, 0));
+        // The space around a wrapper is a part of its own in the block of the
+        // line that follows it. The line itself is the last part.
+        const block = Array.isArray(whole.type) ? whole.type[whole.type.length - 1] : whole;
         const offset = element.getBoundingClientRect().top - (block.top + view.documentTop);
         if (Math.abs(offset) > 1) {
           offsets.push({ text: element.textContent.slice(0, 40), offset });

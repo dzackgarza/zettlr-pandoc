@@ -62,7 +62,7 @@ In one section, a bare `:N` is a line of the renderer file that the section name
 ### 0.4 Events inside a widget
 
 - A widget whose `ignoreEvent` returns true keeps its events. The editor's own click, hover and context-menu handlers do not run for them (node_modules/@codemirror/view/dist/index.js:4867-4877).
-- The window has its own context menu for text inputs and textareas only (source/common/modules/window-register/register-default-context.ts:36-57). It shows nothing for widgets, contenteditable captions or the nested YAML editor.
+- The window has its own context menu for text inputs and textareas only (source/common/modules/window-register/register-default-context.ts:36-57). It shows nothing for widgets, or contenteditable captions.
 
 ### 0.5 Mod-click on visible source
 
@@ -295,13 +295,13 @@ Fenced code (a `FencedCode` node, tikz-block.ts:64-90):
 
 Not recognised:
 
-- Other environments, also `tikzpicture*` (source-block.ts:7, 79). A `figure` or `center` environment around a `tikzpicture` (source-block.ts:75-79).
+- Other environments, also `tikzpicture*` (source-block.ts:7, 79). An environment around a `tikzpicture` is a figure of 2.12.
 - An info string such as `tikz foo` or `TikZ` (tikz-source-blocks.ts:19-20).
 - A fence without content (tikz-block.ts:77-80). Its fence marks and info string are still hidden while it is not touched, when `renderEmphasis` is on (P/renderers/render-emphasis.ts:120-128).
 
 Fence in a blockquote or an indented list item:
 
-- The parser makes a new `CodeText` node after each quote mark or indentation (L/markdown.ts:411-415, 488-494). The renderer reads only the first `CodeText` (tikz-block.ts:77-89). Only the first content line is compiled, with its line end. A `tikzcd` body then fails and shows the error box of 2.8. A complete `tikzpicture` on that line shows as a figure.
+- The parser makes a new `CodeText` node after each quote mark or indentation. The renderer reads all of them (`codeBlockSource` in `packages/pandoc-editor/src/util/code-block-source.ts`), so the source is the text of the code block that Pandoc reads.
 
 ### 2.2 Rendered
 
@@ -404,10 +404,11 @@ Sources: M/tikz-edit-client.ts, M/tikz-edit-sessions.ts, CMD/tikz-edit.ts:55-89,
 - It opens beside the editor when the main caret, or the start of the main selection, is in a TikZ block (M/tikz-block.ts:100-126), in the active tab of a Markdown file (source/win-main/MainEditor.vue:367-383, 802-813). Default width 42 % (MainEditor.vue:26-48).
 - It does not open for a fence that has both `\documentclass{` and `\begin{document}` (tikz-source-blocks.ts:27-34).
 - Header, in order (packages/tikz-render/src/ui/TikzPreviewPane.vue, template): "Edit in Visual TikZ Editor" (disabled with the same tooltip text as 2.5 when the source is not one range); status; spinner; "↻" ("Rebuild TikZ preview"); "⤢" ("Open fullscreen preview") or "↙" ("Exit fullscreen preview (Esc)").
+- Each new figure and each new size of the pane is fitted until the author zooms or moves the figure. After that the scale stays, and the parts that did not change stay in their place (`TikzFigureViewer.vue`, as in Gummi).
 - Escape ends the full screen (`onWindowKeydown` of TikzPreviewPane.vue).
 - Status texts (`status` of TikzPreviewPane.vue): "Render failed", "Last good render", "Rendering…", "Updating…", "Up to date", or empty.
 - Placeholders (packages/tikz-render/src/ui/TikzCompilerPreview.vue): "Rendering TikZ…", "No successful render yet."
-- It shows a figure of the window at once, and renders another source 250 ms after the last change (packages/tikz-render/src/live-preview.ts). An edit outside the block keeps its figure (M/plugins/active-tikz-block.ts).
+- It shows a figure of the window at once, and renders another source 300 ms after the last change, as the Markdown preview of VS Code. A newer source stops the render of an older one (packages/tikz-render/src/live-preview.ts). An edit outside the block keeps its figure (M/plugins/active-tikz-block.ts).
 - Failure texts (`summarizeFailure`): "TikZ line <N>: <message>", "TikZ failed to compile without compiler output.", "TikZ tools not found: …", "TikZ cannot use <tool>: <cause>", "Pandoc returned no diagnostic.", "TikZ render was terminated by <signal>.", "TikZ render did not finish in <N> s and was stopped.". Button "Copy diagnostics".
 
 ### 2.10 Read-only
@@ -433,6 +434,18 @@ Sources: M/tikz-edit-client.ts, M/tikz-edit-sessions.ts, CMD/tikz-edit.ts:55-89,
 | Render service | test/tikz-figure-owner.spec.ts, packages/tikz-render/test/ (tikz-render, tikz-live-preview, tikz-compiler-log) |
 | Live preview pane | e2e/tikz-live-preview.spec.ts:73, 457, 490 |
 
+### 2.12 LaTeX figures
+
+Reader: U/latex-figures.ts. Widget: M/renderers/latex-figure.ts.
+
+- **Syntax:** a raw TeX block that is one `figure`, `wrapfigure` or `center` environment with at least one TikZ picture or `\includegraphics` in it, also in `subfigure`, `minipage`, `\scalebox`, `\resizebox` and other boxes. A block without a picture shows its source.
+- **Rendered:** `div.latex-figure` with the pictures, the images, the captions (`.latex-figure-caption`) and the labels (`.reference-definition-badge`) in the order of the source. Subfigures stand side by side. Formulas in a caption are typeset.
+- **Pictures:** each is drawn as in 2.2, with its buttons (2.5) and its error box (2.8). A box around a picture scales it. What the figure sets before a picture (`\tikzset`, `\newcommand`) holds in it.
+- **Source shows:** touch rule (0.2) on the whole block.
+- **Click:** on a part, the caret at that part of the source.
+- **Live preview pane:** the picture at the caret (2.9).
+- **Tests:** test/latex-figures.spec.ts, test/editor-tikz-widget.spec.ts.
+
 ---
 
 ## 3. Mermaid
@@ -440,7 +453,7 @@ Sources: M/tikz-edit-client.ts, M/tikz-edit-sessions.ts, CMD/tikz-edit.ts:55-89,
 Renderer: M/renderers/render-mermaid.ts.
 
 - **Syntax:** fenced code with the info string exactly `mermaid`, or an attribute block that matches `/^{.*\.mermaid.*}$/i` (:144). `Mermaid` without braces and `mermaid foo` are not recognised. With braces, case is ignored and `.mermaidx` also matches (:144). The first `CodeText` node is used (:148-154).
-- **Fence in a blockquote or an indented list item:** same parser rule as 2.1. Only the first content line is drawn. A line with only the chart type gives an empty drawing.
+- **Fence in a blockquote or an indented list item:** the whole code of the block is drawn, as in 2.1.
 - **Empty fence:** not rendered (:150-152). Fence marks and info string are hidden while not touched, when `renderEmphasis` is on (P/renderers/render-emphasis.ts:120-128).
 - **Rendered:** `span.mermaid-chart` with the sanitised SVG (:71-82).
 - **Theme:** the start theme is "default", also when the app is dark (:27-33, :46). A change of `darkMode` sets "dark" or "default" (:37-43) and redraws (:166).
@@ -622,68 +635,53 @@ Renderer: M/renderers/render-yaml-frontmatter.ts.
 
 ### 8.2 Rendered
 
-- A block `section.yaml-frontmatter-card`, accessible name "YAML document properties" (:224-227).
-- Header button, in order: "›", "Properties", count, status (:229-251).
-- Count: the number of top-level keys. "YAML" when the content is not a mapping or is not valid (:87-98, :125).
-- Status: "Invalid YAML" when the parser finds errors, else hidden (:127-131). The card then has the class `yaml-frontmatter-invalid`.
-- Body: a nested YAML editor with syntax colours and line wrapping. It has its own undo history (:202-219, :253-264). Tab indents.
-- The card is open at first (:232).
+- The lines of the block are lines of the document. Two block wrappers around them make the card: `section.yaml-frontmatter-card`, accessible name "YAML document properties".
+- The opening line is the header, in order: "›", "Properties", count, status. The closing line is empty.
+- Count: the number of top-level keys. "YAML" when the content is not a mapping or is not valid.
+- Status: "Invalid YAML" when the parser finds errors, else absent. The header then has the class `yaml-frontmatter-invalid`.
+- Body: the YAML text with its syntax colours, in the font for code.
+- The card is open at first. Folded, it is the fold of the block (the fold state of CodeMirror), and only the header shows.
 
 ### 8.3 Source shows
 
-- Touch rule (0.2) of the **outer** selection on the whole block (:362-365), or raw mode.
-- A caret in the nested editor does not show the source.
-- A document that the author opens for the first time has its caret at the start of the line after the block, as in Obsidian, so the card shows from the first frame and the text does not move at the first click.
+- Touch rule (0.2) for each marker line on its own: the opening or the closing `---` shows while the selection touches it. The text between them is always shown. Raw mode shows all of it.
+- A document that the author opens for the first time has its caret at the start of the line after the block, as in Obsidian, so the text does not move at the first click.
 
 ### 8.4 Click, hover, right-click
 
 | Action | Result |
 | --- | --- |
-| Click on the header | closes or opens the body; closing also writes the draft (:267-277). The state is not stored |
-| Click in the body | caret in the nested editor |
-| Shift-click in the body | extends the selection of the nested editor (CodeMirror default) |
-| Mod-click in the body | CodeMirror default; no link action of the app (the nested extensions have none, :202-219) |
+| Click on the header | folds the block or opens it again. The caret stays where it is, and the keyboard stays in the text |
+| Click on the header while it shows its source | the caret, as in text. The "›" still folds |
+| Any click in the body | as in the text of the document |
 | Hover | no tooltip |
-| Right-click | no menu of the app (:323-325; 0.4). The platform shows none |
+| Right-click | the default menu of visible source (0.7) |
 
-- No click on the card shows the source.
+### 8.5 Edits
 
-### 8.5 Edits in place
-
-- Typing changes the nested editor first. Count and status follow at once (:209-216).
-- The draft goes to the document:
-  - 250 ms after the last change (:36, :197-200);
-  - when the focus leaves the card (:279-284);
-  - on Ctrl+Enter or Cmd+Enter (:286-296);
-  - on a mouse press outside the card (:302-309);
-  - when the body is closed (:272-273).
-- It replaces only the lines between the two markers, in one dispatch (:188-194). No change: no dispatch (:184-186).
-- Text that is not valid YAML is also written. There is no check (:168-195).
-- When the widget is removed, the timer stops and a waiting draft is not written (:327-328).
-- After its own write, the card and the nested history stay (:149-155).
-- Undo in the nested editor: its own history, CodeMirror defaults. In the outer editor each write is one transaction; see 0.9.
-- A change of the block by other means gives a new card (:149-155).
+- The text of the card is text of the document: one caret, one undo history, one keymap. Count and status follow each change.
+- A letter typed into a folded card opens the fold first, as in Vim.
+- Text that is not valid YAML stays. There is no check.
 
 ### 8.6 Loading, empty, failure
 
 - Loading: none.
-- Content with only a comment: valid, not a mapping, count "YAML" (:93-97).
-- Empty block (`---` directly followed by `---`): a card with an empty body and the count "YAML" (frontmatter.ts:62, 107-111; :361-372). A write puts the draft directly before the closing `---`, with no line end (:188-194).
+- Content with only a comment: valid, not a mapping, count "YAML".
+- Empty block (`---` directly followed by `---`): a card with the count "YAML" and an empty closing line.
 - Invalid YAML: see 8.2. No other failure text.
 
 ### 8.7 Services, read-only, tests
 
 - Services and keys: none beyond 0.1 and 0.2.
-- Read-only: not handled (0.10).
-- The block can be folded (P/parser/markdown-parser.ts:176-182).
+- Read-only: as the text of the document.
 
 | Behaviour | Test |
 | --- | --- |
-| Card, count, write, invalid state | test/editor-yaml-frontmatter-widget.spec.ts:83, 100, 111, 152, 162, 171, 187 |
-| Clicks in the card | test/editor-yaml-frontmatter-click.spec.ts:63, 79, 90 |
-| Syntax against Pandoc | test/pandoc-core-syntax-differential-oracle.spec.ts:167 |
+| Card, count, edits, invalid state, fold | test/editor-yaml-frontmatter-widget.spec.ts |
+| Clicks in the card | test/editor-yaml-frontmatter-click.spec.ts |
+| Syntax against Pandoc | test/pandoc-core-syntax-differential-oracle.spec.ts |
 | Redraw on edits | test/editor-incremental-rendering.spec.ts |
-| In the app | e2e/yaml-frontmatter-card.spec.ts:96 |
+| In the app | e2e/yaml-frontmatter-card.spec.ts |
 | Other readers of the block | test/extract-yaml-frontmatter.spec.ts, test/frontmatter-reading.spec.ts |
 
 ---
@@ -694,15 +692,15 @@ The packaged application settled each point. The case of [cases.json](../../../p
 
 | # | Point | Result in the application | Case |
 | --- | --- | --- | --- |
-| 1 | Undo grouping of the in-place writes (0.9) | Each write is one undo step of its own. Text typed at another place before it stays. | `images.caption-undo`, `front-matter.undo-outside` |
+| 1 | Undo grouping of the in-place writes (0.9) | Each write is one undo step of its own. Text typed at another place before it stays. | `images.caption-undo` |
 | 2 | Right-click on a `.tikz` image, a TikZ figure, a Mermaid chart and an iframe placeholder (1.12, 2.4, 3, 4) | The menu of the text that the drawn element stands for opens ([issue 299](https://github.com/dzackgarza/zettlr-pandoc/issues/299)). | `images.tikz-file-menu`, `tikz.menu`, `mermaid.menu`, `frames.menu` |
-| 2 | Right-click on the YAML card (8.4) | No menu opens. | `front-matter.menu` |
+| 2 | Right-click on the YAML card (8.4) | The menu of the text opens. | `front-matter.menu` |
 | 3 | Image with an empty address (1.5) | It shows as an image that does not load. The caption is "Image not found: " with no address after it. | `images.empty-address` |
 | 4 | Second caption edit in a reused image widget (1.9) | It is not written. The caption shows the new text and the source keeps the first edit. | `images.caption-twice` |
-| 5 | TikZ and Mermaid fences in a blockquote (2.1, 3) | Only the first content line is drawn. A `tikzcd` body fails, also when its first line is complete. A chart with only its type on that line shows as an empty drawing. | `tikz.quoted`, `mermaid.quoted` |
+| 5 | TikZ and Mermaid fences in a blockquote (2.1, 3) | The whole code of the block is drawn. | `tikz.quoted`, `mermaid.quoted` |
 | 6 | Iframe with an address that `new URL` refuses (4) | The document does not open. A toast says `Could not load "<file>": Failed to construct 'URL': Invalid URL`. | None: a case needs an open document |
 | 7 | Frame whose page does not load (4) | An empty frame, with no text. | `frames.allowed` |
-| 8 | Empty front matter block (8.6) | A card with the count "YAML" and an empty body. A write puts the draft and the closing `---` on one line, so the block has no end line. | `front-matter.empty`, `front-matter.empty-edit` |
+| 8 | Empty front matter block (8.6) | A card with the count "YAML" and an empty closing line. Text gets a line of its own with Enter. | `front-matter.empty`, `front-matter.empty-edit` |
 
 ## 10. Raw TeX that is no figure and no formula
 
