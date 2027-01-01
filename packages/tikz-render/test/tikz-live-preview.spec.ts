@@ -62,6 +62,8 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 interface Figures extends TikzFigureSource {
   /** Tells the views that no figure is valid any longer. */
   invalidate: () => void;
+  /** The sources that the author replaced while their compile ran. */
+  replacedSources: string[];
 }
 
 /** The figures of a window that asks `render` for each one that it does not know. */
@@ -70,6 +72,7 @@ function figuresOf(
   known: Record<string, TikzRenderResult> = {},
 ): Figures {
   const listeners = new Set<(gone: (key: string) => boolean) => void>();
+  const replacedSources: string[] = [];
   const figure = (source: string, result: TikzRenderResult) => ({
     key: source,
     result,
@@ -79,6 +82,10 @@ function figuresOf(
     known: ({ source }) =>
       known[source] === undefined ? undefined : figure(source, known[source]),
     figure: async (request, signal) => figure(request.source, await render(request, signal)),
+    replacedSources,
+    replaced: ({ source }) => {
+      replacedSources.push(source);
+    },
     onInvalidated: (listener) => {
       listeners.add(listener);
       return () => {
@@ -127,45 +134,58 @@ describe("TikZ live preview controller", function () {
     controller.dispose();
   });
 
-  it("keeps one render in flight and replaces queued intermediate source with the newest edit", async function () {
-    const requests: TikzRenderRequest[] = [];
-    const first = deferred<TikzRenderResult>();
-    const second = deferred<TikzRenderResult>();
-    const controller = new TikzLivePreviewController(
-      figuresOf((request) => {
-        requests.push(request);
-        return requests.length === 1 ? first.promise : second.promise;
-      }),
-      failTest,
-      8,
-    );
+  it("asks for the newest source at the pause, without the end of the older compile", async function () {
+    const asked: Array<{ source: string; signal: AbortSignal }> = [];
+    const answers = new Map<string, ReturnType<typeof deferred<TikzRenderResult>>>();
+    const figures = figuresOf(async ({ source }, signal) => {
+      asked.push({ source, signal });
+      const answer = deferred<TikzRenderResult>();
+      answers.set(source, answer);
+      return await answer.promise;
+    });
+    const controller = new TikzLivePreviewController(figures, failTest, 8);
 
     controller.setTarget(target("A"));
     await sleep(20);
-    assert.deepStrictEqual(
-      requests.map((request) => request.source),
-      ["A"],
-    );
-
     controller.setTarget(target("AB"));
-    await sleep(12); // AB becomes queued behind A.
-    controller.setTarget(target("ABC")); // AB is immediately superseded.
-    await sleep(12);
+    assert.strictEqual(asked[0].signal.aborted, false, "the older one goes on until the pause");
+    controller.setTarget(target("ABC"));
+    await sleep(20);
     assert.deepStrictEqual(
-      requests.map((request) => request.source),
-      ["A"],
-      "no second compile starts while A is live",
+      asked.map(({ source, signal }) => [source, signal.aborted]),
+      [
+        ["A", true],
+        ["ABC", false],
+      ],
     );
+    assert.deepStrictEqual(figures.replacedSources, ["A"]);
 
+    answers.get("ABC")?.resolve(success("abc"));
+    await sleep(5);
+    answers.get("A")?.resolve(success("a"));
+    await sleep(5);
+    assert.strictEqual(controller.state.lastGood?.source, "ABC");
+    assert.strictEqual(controller.state.pending, false);
+    controller.dispose();
+  });
+
+  it("shows the older figure that is ready before the pause", async function () {
+    const first = deferred<TikzRenderResult>();
+    const figures = figuresOf(async ({ source }) =>
+      source === "A" ? await first.promise : success(source),
+    );
+    const controller = new TikzLivePreviewController(figures, failTest, 20);
+
+    controller.setTarget(target("A"));
+    await sleep(40);
+    controller.setTarget(target("AB"));
     first.resolve(success("a"));
     await sleep(5);
-    assert.deepStrictEqual(
-      requests.map((request) => request.source),
-      ["A", "ABC"],
-      "only the newest queued source starts next",
-    );
-    second.resolve(success("abc"));
-    await sleep(5);
+    assert.strictEqual(controller.state.lastGood?.source, "A");
+    assert.strictEqual(controller.state.stale, true);
+    await sleep(40);
+    assert.strictEqual(controller.state.lastGood?.source, "AB");
+    assert.deepStrictEqual(figures.replacedSources, []);
     controller.dispose();
   });
 

@@ -121,7 +121,11 @@ async function writeBibCache(
   };
   try {
     await fs.mkdir(cacheDir, { recursive: true });
-    await writeFileAtomic(bibCachePath(cacheDir, databasePath), JSON.stringify(payload));
+    // The citations wait for this call, so it waits for no disk: `readBibCache`
+    // ignores a file that a crash of the machine left incomplete.
+    await writeFileAtomic(bibCachePath(cacheDir, databasePath), JSON.stringify(payload), {
+      fsync: false,
+    });
   } catch (err) {
     // A failed cache write costs the next boot a parse, nothing more — but
     // it should not fail THIS load, which already has its record.

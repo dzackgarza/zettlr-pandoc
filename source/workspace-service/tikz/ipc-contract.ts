@@ -27,4 +27,9 @@ export type TikzFiguresIPCContract = {
     request: { payload: TikzRenderRequest };
     response: TikzFigure;
   };
+  /** The author wrote another text in the place of this figure. */
+  replaced: {
+    request: { payload: TikzRenderRequest };
+    response: void;
+  };
 };

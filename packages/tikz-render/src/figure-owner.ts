@@ -16,8 +16,8 @@
  *                  priority first. A waiting compile that no caller wants any
  *                  longer leaves the queue. A running one goes on to its
  *                  end and its answer is kept, as long as its document is
- *                  open or in the workspace: a view that scrolls away and
- *                  comes back finds the figure.
+ *                  open or in the workspace and has the figure: a view that
+ *                  scrolls away and comes back finds the figure.
  *
  *                  An answered figure stays valid until one of its files
  *                  changes. The owner watches the files, so a repeat request
@@ -39,6 +39,7 @@ import { mkdir, readFile } from "fs/promises";
 import { LRUCache } from "lru-cache";
 import path from "path";
 import writeFileAtomic from "write-file-atomic";
+import { z } from "zod";
 import {
   type CompileTurn,
   compileFigure,
@@ -47,12 +48,11 @@ import {
 } from "./internal/compile-figure";
 import {
   type InputLookup,
-  isFile,
+  inputLookupSchema,
   isMissing,
   lookUp,
   lookupsHold,
   lookupValue,
-  parseLookups,
 } from "./internal/input-lookups";
 import { InputWatches } from "./internal/input-watches";
 import {
@@ -119,7 +119,7 @@ export interface TikzFigureInput {
 /** The rendered figure in the cache directory. */
 interface StoredFigure {
   ok: true;
-  htmlPath: string;
+  renderPath: string;
   svgPath: string;
 }
 
@@ -165,7 +165,7 @@ interface Flight {
   /** Settles with `produced`: no process of the figure runs then. */
   ended: Promise<void>;
   callers: number;
-  /** The documents that asked for the figure and are still there. */
+  /** The documents that asked for the figure and still have it. */
   documents: Set<string>;
 }
 
@@ -227,20 +227,16 @@ export class TikzFigures {
       if (!outcome.ok) {
         return this.settled(key, outcome);
       }
-      const html = await readFile(outcome.htmlPath, "utf8").catch((error: unknown) => {
-        if (isMissing(error)) {
-          return undefined; // Somebody emptied the cache directory.
-        }
-        throw error;
-      });
-      if (html === undefined) {
+      const render = await readRender(outcome.renderPath);
+      if (render === undefined) {
         this.answered.delete(key);
         continue;
       }
+      const { html } = render;
       return this.settled(key, {
         ok: true,
         html,
-        svg: storedMarkup(html, outcome.htmlPath),
+        svg: storedMarkup(html, outcome.renderPath),
         svgPath: outcome.svgPath,
         texFontSizePt: isFullDocument(request)
           ? latexBaseFontSizePt(request.source)
@@ -451,12 +447,24 @@ export class TikzFigures {
 
   /**
    * Ends a compile that no caller waits for, unless it runs for a document
-   * that is still there: a view that scrolls back and the lint of the next
-   * text ask for the same figure.
+   * that still has the figure: a view that scrolls back and the lint of the
+   * next text ask for the same figure.
    */
   private stopUnwanted({ callers, documents, work }: Flight): void {
     if (callers === 0 && !(work.begun && documents.size > 0)) {
       work.stop.abort(new DOMException("Nobody waits for this TikZ figure", "AbortError"));
+    }
+  }
+
+  /**
+   * Call when the author wrote another text in the place of a figure: its
+   * document does not want it any longer. The compile of the new text then
+   * shares neither the queue nor the processors with the one of the old text.
+   */
+  async replaced(request: TikzRenderRequest): Promise<void> {
+    const flight = this.flights.get(figureKey(request, await this.currentContext()));
+    if (flight?.documents.delete(request.docPath) === true) {
+      this.stopUnwanted(flight);
     }
   }
 
@@ -561,14 +569,32 @@ export class TikzFigures {
   }
 }
 
-function storedMarkup(html: string, htmlPath: string): string {
+function storedMarkup(html: string, renderPath: string): string {
   const svg = figureMarkup(html);
   if (svg === undefined) {
     throw new Error(
-      `The stored TikZ render ${htmlPath} holds no figure. Rebuild the figure to replace it.`,
+      `The stored TikZ render ${renderPath} holds no figure. Rebuild the figure to replace it.`,
     );
   }
   return svg;
+}
+
+/**
+ * Writes a file of the cache, and waits for no disk to have it, because the
+ * author waits for the figure. So a crash of the machine can leave a file that
+ * is not whole. Whoever reads a file of the cache checks it, as ccache does.
+ */
+async function writeCached(file: string, text: string): Promise<void> {
+  await writeFileAtomic(file, text, { fsync: false });
+}
+
+async function readCached(file: string): Promise<string | undefined> {
+  return await readFile(file, "utf8").catch((error: unknown) => {
+    if (isMissing(error)) {
+      return undefined; // Nothing was stored, or somebody emptied the cache directory.
+    }
+    throw error;
+  });
 }
 
 /** The file that the lightbox shows: another file for another figure of the key. */
@@ -578,17 +604,35 @@ async function lightboxFile(
   svg: string,
 ): Promise<string> {
   const svgPath = path.join(cacheDir, `lightbox-${sha1(`${key}\0${svg}`)}.svg`);
-  if (!(await isFile(svgPath))) {
-    await writeFileAtomic(svgPath, `<?xml version="1.0" encoding="UTF-8"?>\n${svg}\n`);
+  const text = `<?xml version="1.0" encoding="UTF-8"?>\n${svg}\n`;
+  if ((await readCached(svgPath)) !== text) {
+    await writeCached(svgPath, text);
   }
   return svgPath;
 }
 
-function storedPaths(key: string, { cacheDir }: TikzRenderConfig) {
-  return {
-    html: path.join(cacheDir, `render-${key}.html`),
-    lookups: path.join(cacheDir, `render-${key}.lookups.jsonl`),
-  };
+/** What is stored of a figure. It is one JSON text, which cannot be read when a part is missing. */
+const storedRenderSchema = z.object({ lookups: z.array(inputLookupSchema), html: z.string() });
+type StoredRender = z.infer<typeof storedRenderSchema>;
+
+function renderFile(key: string, { cacheDir }: TikzRenderConfig): string {
+  return path.join(cacheDir, `render-${key}.json`);
+}
+
+/** The render that a file of the cache holds, if the file is there and whole. */
+async function readRender(file: string): Promise<StoredRender | undefined> {
+  const text = await readCached(file);
+  if (text === undefined) {
+    return undefined;
+  }
+  try {
+    return storedRenderSchema.parse(JSON.parse(text));
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof z.ZodError) {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 /** The figure that an earlier compile left in the cache directory, if its files did not change. */
@@ -596,18 +640,15 @@ async function storedFigure(
   key: string,
   config: TikzRenderConfig,
 ): Promise<{ figure: StoredFigure; lookups: InputLookup[] } | undefined> {
-  const paths = storedPaths(key, config);
-  if (!(await isFile(paths.html)) || !(await isFile(paths.lookups))) {
+  const renderPath = renderFile(key, config);
+  const render = await readRender(renderPath);
+  if (render === undefined || !(await lookupsHold(render.lookups))) {
     return undefined;
   }
-  const lookups = parseLookups(await readFile(paths.lookups, "utf8"));
-  if (!(await lookupsHold(lookups))) {
-    return undefined;
-  }
-  const svg = storedMarkup(await readFile(paths.html, "utf8"), paths.html);
+  const svg = storedMarkup(render.html, renderPath);
   return {
-    figure: { ok: true, htmlPath: paths.html, svgPath: await lightboxFile(key, config, svg) },
-    lookups,
+    figure: { ok: true, renderPath, svgPath: await lightboxFile(key, config, svg) },
+    lookups: render.lookups,
   };
 }
 
@@ -615,13 +656,12 @@ async function storeFigure(
   key: string,
   config: TikzRenderConfig,
   html: string,
-  lookups: readonly InputLookup[],
+  lookups: InputLookup[],
 ): Promise<StoredFigure> {
   await mkdir(config.cacheDir, { recursive: true });
-  const paths = storedPaths(key, config);
-  const svgPath = await lightboxFile(key, config, storedMarkup(html, paths.html));
-  // The HTML is the last file, so a figure never has the lookups of an older one.
-  await writeFileAtomic(paths.lookups, lookups.map((lookup) => JSON.stringify(lookup)).join("\n"));
-  await writeFileAtomic(paths.html, html);
-  return { ok: true, htmlPath: paths.html, svgPath };
+  const renderPath = renderFile(key, config);
+  const svgPath = await lightboxFile(key, config, storedMarkup(html, renderPath));
+  const render: StoredRender = { lookups, html };
+  await writeCached(renderPath, JSON.stringify(render));
+  return { ok: true, renderPath, svgPath };
 }

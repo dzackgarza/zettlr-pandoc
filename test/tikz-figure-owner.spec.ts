@@ -94,7 +94,7 @@ describe("The owner of the TikZ figures", function () {
     await mkdir(path.join(root, "data", "filters"));
     await writeFile(path.join(root, "data", "filters", "tikzcd.lua"), "return {}\n");
     await writeFile(path.join(templates, "standalone-tikz.tex"), "\\documentclass{standalone}\n");
-    for (const tool of ["pandoc", "pdflatex", "pdf2svg"]) {
+    for (const tool of ["pandoc", "lualatex", "pdf2svg"]) {
       await writeFile(path.join(bin, tool), PANDOC, { mode: 0o755 });
     }
     config = {
@@ -194,6 +194,51 @@ describe("The owner of the TikZ figures", function () {
       (await figures.check(figure("b"), { priority: PROCESS_PRIORITY.workspace })).result.ok,
     );
     assert.deepEqual(await runs(), ["start figure-a", "start figure-b", "end figure-b"]);
+  });
+
+  it("stops the compile of a text that the author replaced, unless somebody else wants it", async function () {
+    await input("a", "hold");
+    const left = new AbortController();
+    const older = figures.figure(figure("a"), {
+      priority: PROCESS_PRIORITY.shown,
+      signal: left.signal,
+    });
+    await started("a");
+    const reason = new Error("The author typed");
+    left.abort(reason);
+    await assert.rejects(older, reason);
+    await figures.replaced(figure("a"));
+    await input("b", "hold");
+    const linted = figures.check(figure("b"), { priority: PROCESS_PRIORITY.edited });
+    // The one place is free again, and "a" was never released.
+    await started("b");
+    await figures.replaced(figure("b"));
+    await writeFile(path.join(root, "release"), "");
+    assert.ok((await linted).result.ok);
+    assert.deepEqual(await runs(), ["start figure-a", "start figure-b", "end figure-b"]);
+  });
+
+  it("compiles again when a crash of the machine left a stored figure incomplete", async function () {
+    await input("a", "drawn");
+    const before = await figures.figure(figure("a"), { priority: PROCESS_PRIORITY.shown });
+    assert.ok(before.result.ok);
+    await figures.close();
+    const stored = path.join(config.cacheDir, `render-${before.key}.json`);
+    const whole = await readFile(stored, "utf8");
+    for (const part of ["", whole.slice(0, whole.length / 2)]) {
+      await writeFile(stored, part);
+      await writeFile(before.result.svgPath, "");
+      const later = owner();
+      try {
+        const again = await later.figure(figure("a"), { priority: PROCESS_PRIORITY.shown });
+        assert.deepEqual(again, before);
+        assert.equal(await readFile(stored, "utf8"), whole);
+        assert.ok((await readFile(before.result.svgPath, "utf8")).includes("drawn"));
+      } finally {
+        await later.close();
+      }
+    }
+    assert.equal((await runs()).length, 6);
   });
 
   it("goes on with a compile whose document is still open in another view", async function () {

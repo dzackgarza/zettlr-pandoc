@@ -160,7 +160,8 @@ function toolPresent(tool: string): boolean {
   return spawnSync("which", [tool]).status === 0;
 }
 
-const toolchainPresent = toolPresent("pdflatex") && toolPresent("pdf2svg");
+// The filter of the fixtures runs pdflatex; the package asks for the lualatex of the real one.
+const toolchainPresent = ["lualatex", "pdflatex", "pdf2svg"].every(toolPresent);
 
 function hostToolPath(tool: string): string {
   const found = spawnSync("which", [tool], { encoding: "utf8" });
@@ -287,7 +288,7 @@ describe("TikZ render service (issue #14)", function () {
     await rm(cacheDir, { recursive: true, force: true });
   });
 
-  it("reports missing pdflatex/pdf2svg as a typed result, never silence", async function () {
+  it("reports missing lualatex/pdf2svg as a typed result, never silence", async function () {
     this.timeout(60000);
     const emptyBin = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-nobin-"));
     try {
@@ -307,7 +308,7 @@ describe("TikZ render service (issue #14)", function () {
         `expected missing-tools, got ${JSON.stringify(result).slice(0, 200)}`,
       );
       if (!result.ok && result.kind === "missing-tools") {
-        assert.ok(result.missing.includes("pdflatex"), "pdflatex must be named missing");
+        assert.ok(result.missing.includes("lualatex"), "lualatex must be named missing");
         assert.ok(result.missing.includes("pdf2svg"), "pdf2svg must be named missing");
       }
     } finally {
@@ -628,7 +629,7 @@ describe("TikZ render service (issue #14)", function () {
     if (!toolchainPresent) this.skip();
     const binDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-install-"));
     try {
-      for (const tool of ["pandoc", "pdflatex"]) {
+      for (const tool of ["pandoc", "lualatex", "pdflatex"]) {
         await symlink(hostToolPath(tool), path.join(binDir, tool));
       }
       const figuresDir = path.join(binDir, "figures");

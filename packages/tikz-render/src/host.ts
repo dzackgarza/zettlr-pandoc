@@ -13,6 +13,8 @@ export interface TikzFigureSource {
   known: (request: TikzRenderRequest) => TikzFigure | undefined;
   /** Asks the owner of the figures. An aborted signal gives up the figure. */
   figure: (request: TikzRenderRequest, signal: AbortSignal) => Promise<TikzFigure>;
+  /** The document has another text in the place of this figure: nothing compiles it for that place. */
+  replaced: (request: TikzRenderRequest) => void;
   /**
    * Tells which figures are not valid any longer. A view that shows one asks
    * for it again. Returns the removal of the listener.

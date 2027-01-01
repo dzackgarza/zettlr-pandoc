@@ -25,6 +25,7 @@ import TikzPreviewPane from "@dzack/tikz-render/ui/TikzPreviewPane.vue";
 | `host`                                                  | `TikzFigureSource` and `TikzPreviewHost`: what the views need from their application.                                                                              |
 | `ui/TikzPreviewPane.vue`                                | The preview pane: figure, compiler status, rebuild, fullscreen. The `actions` slot takes controls of the application.                                              |
 | `ui/TikzCompilerPreview.vue`, `ui/TikzFigureViewer.vue` | The parts of the pane.                                                                                                                                             |
+| `figure-frame` | The place of the coordinates of a picture in its SVG, and where the next figure stands so that the unchanged parts do not move. |
 
 An application makes one `TikzFigures` and asks it for each figure:
 
@@ -41,8 +42,9 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
 - Requests for one figure share one compile, at the highest `priority` that a
   caller gave. An aborted `signal` gives up the figure. A waiting compile that
   no caller wants leaves the queue. A running one goes on to its end and its
-  answer is kept. Call `documentGone` when a document closed or left the
-  workspace: a compile that runs for it alone then ends.
+  answer is kept. Call `replaced` when the author wrote another text in the
+  place of the figure, and `documentGone` when a document closed or left the
+  workspace: a compile that runs for that document alone then ends.
 - `enqueue` gives a compile its turn: the signal that ends it, and the share of
   the processors for its programs (`osPriority`, a value of
   `os.constants.priority`).
@@ -100,13 +102,15 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
   the HTML is a `compile-error`. The path of the lightbox SVG holds a hash
   of the SVG, so a figure that a rebuild changed reaches a viewer that
   shows the old one.
-- **Stored renders.** A good render writes the HTML of the filter to
-  `render-<key>.html` in `cacheDir`, and the lookup record of the filter to
-  `render-<key>.lookups.jsonl`. The key holds the protocol number, the kind,
+- **Stored renders.** A good render writes `render-<key>.json` in `cacheDir`:
+  the HTML of the filter and the lookup record of the filter. The author waits
+  for the figure, so the write does not wait until the disk has it (no
+  `fsync`). A crash of the machine can leave such a file incomplete; it is then no JSON
+  text, and the figure compiles again. The key holds the protocol number, the kind,
   the language, the directory of `docPath`, the source, the figures source
   directory and the hash of the template graph. The record is what the
-  filter wrote to `TIKZ_INPUT_LOOKUPS_FILE` during the render, one JSON
-  object in each line: `file` (a path that the filter tested, and whether a
+  filter wrote to `TIKZ_INPUT_LOOKUPS_FILE` during the render, one object
+  for each step: `file` (a path that the filter tested, and whether a
   file was there), `directory` (a directory that it listed, whether it was
   there, and its entries joined with `/`; their order has no meaning) and
   `read` (an input file that it read, with the SHA-1 of that content). A
@@ -126,7 +130,7 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
 The compile cases run the real toolchain with the filter of
 `test/fixtures/tikz-data` (a pdflatex fork of the filter of
 `pandoc-config`; its `PROVENANCE.toml` names the changes). On a machine
-without pdflatex and pdf2svg the same cases expect `missing-tools`.
+without lualatex, pdflatex and pdf2svg the same cases expect `missing-tools`.
 
 The application supplies a `TikzFigureSource`, which asks the owner (in Zettlr,
 through the port to the workspace service) and keeps the valid figures of the

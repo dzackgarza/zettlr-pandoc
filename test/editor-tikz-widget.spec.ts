@@ -54,6 +54,7 @@ describe("TikZ editor widgets (issue #14)", function () {
         const result = typeof respond === "function" ? respond(payload) : respond;
         return { key: `${payload.docPath}\0${payload.source}`, result, held: true };
       },
+      replaced: () => {},
     });
   });
 

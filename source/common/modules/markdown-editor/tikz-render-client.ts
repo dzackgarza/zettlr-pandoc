@@ -58,6 +58,14 @@ export class TikzFigureClient implements TikzFigureSource {
     return figure;
   }
 
+  replaced(request: TikzRenderRequest): void {
+    askTikzFigures(this.service, { command: "replaced", payload: request }).catch(
+      (error: unknown) => {
+        reportError("Could not give up a TikZ figure", error);
+      },
+    );
+  }
+
   onInvalidated(listener: (gone: (key: string) => boolean) => void): () => void {
     this.listeners.add(listener);
     return () => {

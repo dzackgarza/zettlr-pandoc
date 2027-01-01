@@ -8,12 +8,15 @@
  *
  * Description:     Follows the TikZ block that the author edits and shows its
  *                  figure, without coupling to Vue or CodeMirror. A figure
- *                  that the application has already shows at once. Source
- *                  edits are trailing debounced, at most one request of the
- *                  preview runs, and while it runs only the newest source
- *                  waits. A successful older render may become the last-good
- *                  visual for the same block, but stale failures are never
- *                  surfaced over newer source.
+ *                  that the application has already shows at once. Any other
+ *                  figure is asked for after a pause of the typing. That
+ *                  request replaces the one of the older text, as VS Code
+ *                  cancels the code lenses of the older text
+ *                  (codelensController.ts): the newest text waits for no
+ *                  compile of another one. An older figure that is ready
+ *                  before its request is replaced becomes the last good one
+ *                  of the block, but an older failure is never shown over
+ *                  newer source.
  *
  *                  The editor makes one controller and gives it the block of
  *                  each moment. The pane shows the state of the controller
@@ -49,13 +52,19 @@ export interface TikzLivePreviewState {
   target: TikzLivePreviewTarget | null;
   lastGood: LastGoodFigure | null;
   failure: TikzRenderFailure | null;
-  /** A debounce, queued render, or actual subprocess request is outstanding. */
+  /** The preview waits for a pause of the typing, or for a figure. */
   pending: boolean;
   /** The owner of the figures works on one request of this preview. */
   rendering: boolean;
   /** The visible last-good figure was compiled from older source. */
   stale: boolean;
 }
+
+/**
+ * The pause of the typing that starts a request: the delay of the Markdown
+ * preview of VS Code (markdown-language-features, preview.ts).
+ */
+const TYPING_PAUSE_MS = 300;
 
 export type TikzLivePreviewListener = (state: TikzLivePreviewState) => void;
 
@@ -91,9 +100,8 @@ export class TikzLivePreviewController {
   /** The key of the answer to the present source. */
   private answered: string | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Stops the one request that runs. */
-  private running: AbortController | null = null;
-  private queued: TikzRenderRequest | null = null;
+  /** The one request that runs. */
+  private running: { request: TikzRenderRequest; asked: AbortController } | null = null;
   private readonly listeners = new Set<TikzLivePreviewListener>();
   /** The caret is in the block, so the pane shows it. */
   private shown = false;
@@ -105,7 +113,7 @@ export class TikzLivePreviewController {
   constructor(
     private readonly figures: TikzFigureSource,
     private readonly reportError: (message: string, error: unknown) => void,
-    private readonly debounceMs = 250,
+    private readonly debounceMs = TYPING_PAUSE_MS,
   ) {
     this.stopListening = figures.onInvalidated((gone) => {
       if (this.answered === null || !gone(this.answered)) {
@@ -115,7 +123,7 @@ export class TikzLivePreviewController {
       // the author are to come, so nothing waits for them.
       this.answered = null;
       if (this.shown) {
-        this.queueCurrent("use");
+        this.ask("use");
         this.publish();
       } else {
         this.outdated = true;
@@ -164,11 +172,7 @@ export class TikzLivePreviewController {
       return;
     }
 
-    // A source edit supersedes any not-yet-started request. This is the key
-    // latest-wins rule: if A is compiling and B was queued, typing C removes B
-    // immediately; only C may be queued after the trailing debounce expires.
     this.clearDebounce();
-    this.queued = null;
     this.failure = null;
     this.answered = null;
     this.outdated = false;
@@ -189,7 +193,7 @@ export class TikzLivePreviewController {
     this.clearDebounce();
     this.failure = null;
     this.answered = null;
-    this.queueCurrent("refresh");
+    this.ask("refresh");
     this.publish();
   }
 
@@ -202,8 +206,7 @@ export class TikzLivePreviewController {
 
   private forgetBlock(): void {
     this.clearDebounce();
-    this.running?.abort(new DOMException("The TikZ preview left this figure", "AbortError"));
-    this.queued = null;
+    this.stopRunning("The TikZ preview left this figure");
     this.lastGood = null;
     this.failure = null;
     this.answered = null;
@@ -213,7 +216,7 @@ export class TikzLivePreviewController {
   private scheduleDebouncedRender(): void {
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
-      this.queueCurrent("use");
+      this.ask("use");
       this.publish();
     }, this.debounceMs);
   }
@@ -225,31 +228,31 @@ export class TikzLivePreviewController {
     }
   }
 
-  private queueCurrent(cachePolicy: "use" | "refresh"): void {
-    const target = this.target;
-    if (target === null) {
-      return;
-    }
-
-    this.queued = asRequest(target, cachePolicy);
-    this.startNext();
+  private stopRunning(reason: string): void {
+    this.running?.asked.abort(new DOMException(reason, "AbortError"));
+    this.running = null;
   }
 
-  private startNext(): void {
-    const request = this.queued;
-    if (request === null || this.running !== null || this.disposed) {
+  /** Asks for the figure of the present text, in the place of the request that runs. */
+  private ask(cachePolicy: "use" | "refresh"): void {
+    const target = this.target;
+    if (target === null || this.disposed) {
       return;
     }
 
-    this.queued = null;
-    const running = new AbortController();
+    const request = asRequest(target, cachePolicy);
+    const older = this.running?.request;
+    this.stopRunning("The TikZ preview asks for a newer figure");
+    if (older !== undefined && !sameFigure(older, request)) {
+      this.figures.replaced(older);
+    }
+    const running = { request, asked: new AbortController() };
     this.running = running;
-    this.publish();
 
     this.figures
-      .figure(request, running.signal)
+      .figure(request, running.asked.signal)
       .catch((error: unknown) => {
-        if (running.signal.aborted) {
+        if (running.asked.signal.aborted) {
           return null;
         }
         this.reportError("TikZ render request failed", error);
@@ -261,11 +264,13 @@ export class TikzLivePreviewController {
         return { key: null, result };
       })
       .then((answer) => {
+        if (this.running !== running) {
+          return;
+        }
         this.running = null;
-        if (answer !== null && !running.signal.aborted) {
+        if (answer !== null) {
           this.accept(request, answer);
         }
-        this.startNext();
         this.publish();
       });
   }
@@ -296,7 +301,7 @@ export class TikzLivePreviewController {
     }
 
     // A diagnostic for source the author has already changed is stale noise.
-    // Keep the last-good picture and wait for the newest queued source.
+    // Keep the last-good picture and wait for the newest source.
     if (current) {
       this.failure = answer.result;
     }
@@ -316,7 +321,7 @@ export class TikzLivePreviewController {
       target: this.target,
       lastGood: this.lastGood,
       failure: this.failure,
-      pending: this.running !== null || this.queued !== null || this.debounceTimer !== null,
+      pending: this.running !== null || this.debounceTimer !== null,
       rendering: this.running !== null,
       stale: this.lastGood !== null && this.target !== null && !this.lastGoodIsCurrent(),
     };

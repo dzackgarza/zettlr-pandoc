@@ -7,7 +7,7 @@ import { z } from "zod";
  * One lookup of a file or a directory: what was found when a figure or the
  * template was read. The figure is that of its files while each lookup holds.
  */
-const inputLookupSchema = z.discriminatedUnion("lookup", [
+export const inputLookupSchema = z.discriminatedUnion("lookup", [
   z.object({ lookup: z.literal("file"), path: z.string(), exists: z.boolean() }),
   z.object({
     lookup: z.literal("directory"),

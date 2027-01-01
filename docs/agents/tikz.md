@@ -27,9 +27,9 @@ Zettlr starts it on one diagram.
   of a view says nothing about its figure: CodeMirror ends the widget of a
   figure that scrolls away. So a waiting compile that no caller wants leaves
   the queue, but a running one goes on to its end and its answer is kept, as
-  long as its document is open or in the workspace (`documentGone`).
-  LaTeX Workshop has the same rule for the builds of a document: the build
-  that runs ends, and a newer one replaces the one that waits. The lint asks
+  long as its document is open or in the workspace (`documentGone`) and still
+  has the figure (`replaced`): the live pane tells the owner that the author
+  wrote another text in the place of the figure. The lint asks
   for all figures of its document at once, so the queue has the whole document
   and decides the order. A new caller asks this owner and holds no queue, lock
   or cache of its own. Proof:
@@ -57,9 +57,23 @@ Zettlr starts it on one diagram.
   of the caret out of it and back discards its last good figure. `MainEditor.vue` has one `TikzLivePreviewController`
   for its lifetime and gives it that block; the pane shows its state, and to
   open or close the pane starts nothing. The controller waits for a pause of
-  the typing; one request runs, and only the newest source waits. Proof:
+  the typing, as long as the Markdown preview of VS Code waits, and then asks
+  for the newest source. That request replaces the one of an older source, as
+  VS Code cancels the code lenses of an older text: the author waits for no
+  compile of a text that is gone. Proof:
   `packages/tikz-render/test/tikz-live-preview.spec.ts`,
   `test/editor-tikz-widget.spec.ts`, `e2e/tikz-live-preview.spec.ts`.
+- **The pane shows the whole figure, or what the author put there.** Until the
+  author zooms or moves the figure, each new figure and each new size of the
+  pane is fitted again. After a zoom or a move the pane keeps the scale, and
+  the parts that did not change stay where they were. These are the two views
+  of Gummi (`update_fit_scale` in `src/gui/gui-preview.c`). An SVG is cut to
+  the edges of its picture, so a figure that grows to the left moves in it:
+  `figure-frame.ts` reads the origin of the picture from the SVG, and
+  `TikzFigureViewer.vue` keeps that origin in its place. Reset and fullscreen
+  fit the figure again. Proof:
+  `packages/tikz-render/test/tikz-figure-frame.spec.ts`,
+  `e2e/tikz-live-preview.spec.ts`.
 - **The filter states its protocol on its first line.** The filter of
   `~/.pandoc` (`filters/tikzcd.lua` of `pandoc-config`) starts with the code
   line `local ZETTLR_TIKZ_RENDER_PROTOCOL = <n>`, and the number must be
@@ -82,7 +96,9 @@ Zettlr starts it on one diagram.
   `source/app/util/resolve-tikz-render-config.ts`.
 - **A figure that was rendered starts no process.** The owner keeps the HTML
   of each good render in the cache directory. A start of the application
-  finds it there. The filter owns the lookup of an
+  finds it there. The author waits for the figure and not for the cache: no
+  write of it waits until the disk has it, and a reader checks that a file is
+  whole, as ccache does. The filter owns the lookup of an
   `\input` file, and Zettlr holds no copy of it: the filter writes each step
   of the lookup to the file that `TIKZ_INPUT_LOOKUPS_FILE` names (each path
   that it tests, each directory that it lists, each file that it reads with
@@ -94,6 +110,19 @@ Zettlr starts it on one diagram.
   `packages/tikz-render/test/tikz-render.spec.ts`.
 - **Markdown detection:** `markdown-editor/tikz-block.ts` and
   `packages/pandoc-editor/src/tikz/tikz-source-blocks.ts` turn Markdown into a `TikzSourceBlock`.
+- **The pictures of a LaTeX `figure` are figures like the others.**
+  `latexFigureOf` (`packages/pandoc-editor/src/util/latex-figures.ts`) reads a
+  raw `figure` with TikZ pictures or images into parts: pictures, images,
+  captions, labels, subfigures, and the boxes and settings around them.
+  `LatexFigureWidget` (`markdown-editor/renderers/latex-figure.ts`) draws the
+  parts, and `tikz-drawing.ts` draws each picture there and outside of a
+  figure. `drawingBlock` (`tikz/source-block.ts`) makes the source of a
+  picture: what the figure sets before it, and the widths that LaTeX has in a
+  subfigure. The template makes one page of each outermost `tikzpicture` and
+  of nothing else, so a picture in a box (`\scalebox`, `\resizebox`) is set as
+  the text of a picture (`\pgftext`). What the reader does not know is text
+  of the figure, and a block without a picture stays source. Proof: `test/latex-figures.spec.ts`,
+  `test/editor-tikz-widget.spec.ts`.
 - **A figure draws with the commands of its document.** Each figure is a TeX
   job of its own, and Pandoc expands the `\newcommand` lines of a document
   only in its formulas. So the request of a figure carries `definitions`: the
@@ -107,8 +136,8 @@ Zettlr starts it on one diagram.
   rest is under "Compiler output". Proof: `test/editor-tikz-widget.spec.ts`.
 - **Controls:** `render-tikz.ts` places a rebuild button and an "Edit in Visual
   TikZ Editor" button over each figure; the preview pane has the same edit
-  button. Rebuild bypasses the compiler cache. A click on the figure selects
-  its authored source. The edit button is disabled for a diagram whose source
+  button. Rebuild bypasses the compiler cache. A click on the figure places
+  the caret in its source. The edit button is disabled for a diagram whose source
   is not one range of the document (a diagram in a blockquote or a list item).
 - **Launch:** the window sends `tikz-edit-open` (`commands/tikz-edit.ts`) with
   a session id and the authored source. `TikzEditSessions`

@@ -13,7 +13,7 @@ import {
 } from "../tikz-render";
 import { type InputLookup, isFile, parseLookups } from "./input-lookups";
 
-const REQUIRED_TOOLS = ["pandoc", "pdflatex", "pdf2svg"];
+const REQUIRED_TOOLS = ["pandoc", "lualatex", "pdf2svg"];
 
 const ERROR_MARKER_RE = /^\[tikzcd-figure-error\] (\d+)\|([^|]*)\|(.*)$/;
 

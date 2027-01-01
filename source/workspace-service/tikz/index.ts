@@ -63,6 +63,9 @@ export class TikzFigureService implements ServiceProvider {
     this._service.handle("tikz-figures", {
       figure: async ({ payload }, { signal }) =>
         await this.figures.figure(payload, { priority: PROCESS_PRIORITY.shown, signal }),
+      replaced: async ({ payload }) => {
+        await this.figures.replaced(payload);
+      },
     });
   }
 
