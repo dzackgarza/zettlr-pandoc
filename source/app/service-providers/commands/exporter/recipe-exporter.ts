@@ -19,13 +19,20 @@
  * END HEADER
  */
 
+import type { DocumentError } from "@dts/common/author-message";
 import { requireExit, runProcess } from "@dzack/external-process/run-process";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 import sanitize from "sanitize-filename";
 import { splitLines } from "./split-lines";
-import { texErrorsOf, texErrorsOfRecipeRun, undefinedReferencesOfRecipeRun } from "./tex-errors";
+import {
+  inDocuments,
+  type TexError,
+  texErrorsOf,
+  texErrorsOfRecipeRun,
+  undefinedReferencesOfRecipeRun,
+} from "./tex-errors";
 import type { ExporterOptions, ExporterOutput, MinimalFile } from "./types";
 import { exportInputs, type ResolveWikilinks, withWikilinkMap } from "./wikilink-map-file";
 
@@ -180,6 +187,16 @@ export async function runRecipeExport(
   }
 
   const stdout = splitLines(result.stdout);
+  const placed = async (errors: TexError[]): Promise<DocumentError[]> =>
+    inDocuments(
+      errors,
+      await Promise.all(
+        options.sourceFiles.map(async ({ path, textFile }) => ({
+          path,
+          text: await fs.readFile(textFile, "utf8"),
+        })),
+      ),
+    );
   if (result.code !== 0 || produced === undefined) {
     // TeX writes its errors to the standard output, and the recipe says on
     // the standard error only that latexmk failed.
@@ -189,9 +206,9 @@ export async function runRecipeExport(
       stderr:
         result.code === 0
           ? [`The recipe ended without an error and wrote no PDF in ${runDir}`]
-          : [...texErrorsOf(stdout), ...splitLines(result.stderr)],
+          : splitLines(result.stderr),
       targetFile: target,
-      texErrors: [],
+      texErrors: await placed(texErrorsOf(stdout)),
       undefinedReferences: [],
     };
   }
@@ -210,7 +227,7 @@ export async function runRecipeExport(
     stdout,
     stderr: splitLines(result.stderr),
     targetFile: target,
-    texErrors: texErrorsOfRecipeRun(stdout),
+    texErrors: await placed(texErrorsOfRecipeRun(stdout)),
     undefinedReferences: undefinedReferencesOfRecipeRun(stdout),
   };
 }

@@ -13,15 +13,19 @@
  *                  notification log and shows as a closable toast. The
  *                  toast times out (hovering pauses the timer) and then
  *                  folds into the log, which the notification center
- *                  shows. Dismissing a toast or a log entry removes the
- *                  message from both. A message may have a title, and
+ *                  shows; one that the author must see stays until it is
+ *                  closed. Dismissing a toast or a log entry removes the
+ *                  message from both. A message may have a title, errors
+ *                  of documents with the place of each to go to, and
  *                  details (the errors of TeX, a list of files) in a block
  *                  that scrolls. While the center is open, a new
- *                  message goes to the center only. Messages never block
- *                  and never stay on screen indefinitely.
+ *                  message goes to the center only. Messages never block.
  *
  * END HEADER
  */
+
+import type { DocumentError } from "@dts/common/author-message";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 
 const CONTAINER_ID = "zettlr-toast-container";
 
@@ -47,6 +51,7 @@ export interface NotificationEntry {
   kind: "info" | "error";
   title?: string;
   message: string;
+  errors?: readonly DocumentError[];
   details?: string;
   time: Date;
   actions: readonly ToastAction[];
@@ -57,8 +62,59 @@ export interface NotificationEntry {
 /**
  * The text of a message as the author copies it.
  */
-export function notificationText({ title, message, details }: NotificationEntry): string {
-  return [title, message, details].filter((part) => part !== undefined).join("\n\n");
+export function notificationText({
+  title,
+  message,
+  errors = [],
+  details,
+}: Pick<NotificationEntry, "title" | "message" | "errors" | "details">): string {
+  const list = errors.map(({ text, place }) =>
+    place === undefined ? text : `${placeName(place)}: ${text}`,
+  );
+  return [title, message, list.join("\n"), details]
+    .filter((part) => part !== undefined && part !== "")
+    .join("\n\n");
+}
+
+/** The name of a place in a document, as compilers and Vim write it. */
+export function placeName({ path, line }: NonNullable<DocumentError["place"]>): string {
+  return `${pathBasename(path)}:${line}`;
+}
+
+type PlaceOpener = (path: string, line: number) => void;
+
+/** Goes to a line of a document. A window without documents has none. */
+let openPlace: PlaceOpener | undefined;
+
+/** Tells the messages how this window goes to a line of a document. */
+export function setPlaceOpener(opener: PlaceOpener): void {
+  openPlace = opener;
+}
+
+/**
+ * The errors of a message, one on each line. The place of an error is a
+ * button that goes there.
+ */
+export function renderErrors(errors: readonly DocumentError[]): DocumentFragment {
+  const list = document.createDocumentFragment();
+  for (const { text, place } of errors) {
+    const row = document.createElement("div");
+    if (place !== undefined) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = placeName(place);
+      button.title = place.path;
+      button.disabled = openPlace === undefined;
+      button.setAttribute("data-error-place", "");
+      button.style.cssText =
+        "padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; cursor: pointer";
+      button.addEventListener("click", () => openPlace?.(place.path, place.line));
+      row.append(button, " ");
+    }
+    row.append(text);
+    list.append(row);
+  }
+  return list;
 }
 
 const entries: NotificationEntry[] = [];
@@ -191,7 +247,7 @@ function toastContainer(): HTMLElement {
   return container;
 }
 
-function renderToast(entry: NotificationEntry, timeout: number): HTMLElement {
+function renderToast(entry: NotificationEntry, timeout: number | "none"): HTMLElement {
   const toast = document.createElement("div");
   toast.className = `zettlr-toast ${entry.kind}`;
   toast.setAttribute("role", "status");
@@ -227,9 +283,9 @@ function renderToast(entry: NotificationEntry, timeout: number): HTMLElement {
     "flex: 1 1 20em; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text";
   toast.append(text);
 
-  if (entry.details !== undefined) {
+  if (entry.details !== undefined || entry.errors !== undefined) {
     const details = document.createElement("pre");
-    details.textContent = entry.details;
+    details.append(renderErrors(entry.errors ?? []), entry.details ?? "");
     details.style.cssText =
       "flex: 1 0 100%; order: 1; box-sizing: border-box; max-height: 30vh; margin: 0; padding: 8px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.4 monospace; background: rgba(0, 0, 0, .2); border-radius: 6px";
     toast.append(details);
@@ -299,7 +355,9 @@ function renderToast(entry: NotificationEntry, timeout: number): HTMLElement {
     visibleToasts.delete(entry.id);
   };
   const startTimer = (): void => {
-    timer = setTimeout(fold, timeout);
+    if (timeout !== "none") {
+      timer = setTimeout(fold, timeout);
+    }
   };
   toast.addEventListener("mouseenter", () => {
     clearTimeout(timer);
@@ -312,11 +370,11 @@ function renderToast(entry: NotificationEntry, timeout: number): HTMLElement {
 
 /** A message for the notification log. */
 export interface Notification
-  extends Pick<NotificationEntry, "message" | "title" | "details" | "onDismiss"> {
+  extends Pick<NotificationEntry, "message" | "title" | "errors" | "details" | "onDismiss"> {
   kind?: NotificationEntry["kind"];
   actions?: readonly ToastAction[];
-  /** The time that the toast is on the screen, in ms */
-  timeout?: number;
+  /** The time that the toast is on the screen, in ms; "none" until the author closes it */
+  timeout?: number | "none";
   /** False for a message that only the log gets */
   toast?: boolean;
 }

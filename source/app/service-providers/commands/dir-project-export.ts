@@ -14,6 +14,7 @@
 
 import { trans } from "@common/i18n-main";
 import { showNativeNotification } from "@common/util/show-notification";
+import type { DocumentError } from "@dts/common/author-message";
 import type LogProvider from "@providers/log";
 import type WorkspaceServiceProvider from "@providers/workspace-service";
 import { stat } from "fs/promises";
@@ -36,7 +37,7 @@ import {
   exportItemKind,
   exportItemOfProjectEntry,
 } from "./exporter/export-items";
-import { type PdfFaults, pdfFaults } from "./exporter/pdf-faults";
+import { type PdfFaults, pdfFaults, staysFor } from "./exporter/pdf-faults";
 import { projectOverride } from "./exporter/resolve-export";
 import type { ExporterOptions, MinimalFile } from "./exporter/types";
 import { undefinedReferences } from "./exporter/undefined-references";
@@ -78,7 +79,7 @@ export interface ProjectExportServices {
   lrt: LongRunningTaskProvider;
   workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
   windows: ResultServices["windows"] &
-    Pick<WindowProvider, "askExportAnyway" | "authorActs" | "showErrorMessage">;
+    Pick<WindowProvider, "askExportAnyway" | "authorActs" | "showErrorMessage" | "withdrawMessage">;
 }
 
 /**
@@ -102,6 +103,8 @@ export async function exportProject(app: ProjectExportServices, arg: string): Pr
   if (config === null) {
     throw new Error(`Could not export the project: ${dir.name} is not a project.`);
   }
+
+  app.windows.withdrawMessage(dir.path);
 
   // The export takes each chapter of the settings that is a file on disk.
   // The file filters decide what the file manager lists, not which files a
@@ -168,14 +171,18 @@ export async function exportProject(app: ProjectExportServices, arg: string): Pr
       if (faults !== undefined) {
         app.log.warning(
           `[Project] ${config.title} exported with ${name}, and the PDF has faults`,
-          faults.list,
+          faults.errors,
         );
         withFaults.push({ name, faults });
       }
     } catch (err: unknown) {
       const cause = err instanceof Error ? err.message : String(err);
-      app.log.error(`[Project] ${config.title} did not export with ${name}: ${cause}`, err);
-      failed.push({ name, cause });
+      const { errors, output } = err instanceof ExportFailure ? err : { errors: [], output: "" };
+      app.log.error(
+        `[Project] ${config.title} did not export with ${name}: ${[cause, output].join("\n").trim()}`,
+        err,
+      );
+      failed.push({ name, cause, errors, output });
     }
   }
 
@@ -190,13 +197,23 @@ export async function exportProject(app: ProjectExportServices, arg: string): Pr
             config.title,
             names,
           ),
-      [
-        ...failed.map((exporter) => `${exporter.name}\n${exporter.cause}`),
-        ...withFaults.map(
-          (exporter) =>
-            `${trans("%s: exported with errors", exporter.name)}\n${exporter.faults.list.join("\n")}`,
-        ),
-      ].join("\n\n"),
+      failed
+        .filter(({ output }) => output !== "")
+        .map(({ name, output }) => `${name}\n${output}`)
+        .join("\n\n"),
+      {
+        errors: [
+          ...failed.flatMap(({ name, cause, errors }) => [
+            { text: trans("%s: %s", name, cause) },
+            ...errors,
+          ]),
+          ...withFaults.flatMap(({ name, faults }) => [
+            { text: trans("%s: exported with errors", name) },
+            ...faults.errors,
+          ]),
+        ],
+        ...staysFor(dir.path),
+      },
     );
     return false;
   }
@@ -209,9 +226,11 @@ export async function exportProject(app: ProjectExportServices, arg: string): Pr
     app.windows.showErrorMessage(
       faults.title,
       `${trans('The Project "%s" is exported to %s.', config.title, dir.path)} ${faults.meaning}`,
-      withFaults
-        .map((exporter) => `${exporter.name}\n${exporter.faults.list.join("\n")}`)
-        .join("\n\n"),
+      undefined,
+      {
+        errors: withFaults.flatMap(({ name, faults: { errors } }) => [{ text: name }, ...errors]),
+        ...staysFor(dir.path),
+      },
     );
     return true;
   }
@@ -238,9 +257,20 @@ export async function exportProject(app: ProjectExportServices, arg: string): Pr
 }
 
 /** An exporter of a Project that did not export, and why. */
-interface FailedExporter {
+interface FailedExporter extends Pick<ExportFailure, "errors" | "output"> {
   name: string;
   cause: string;
+}
+
+/** An exporter that ran and wrote no file. */
+class ExportFailure extends Error {
+  constructor(
+    message: string,
+    readonly errors: DocumentError[],
+    readonly output: string,
+  ) {
+    super(message);
+  }
 }
 
 /** An exporter of a Project that wrote a PDF with faults. */
@@ -352,12 +382,12 @@ async function exportUsingItem(
   ).catch(stop);
   if (result.code !== 0) {
     stop(
-      new Error(
-        `${
-          isCommand
-            ? trans("The command ended with the exit code %s.", result.code)
-            : trans("The export ended with the exit code %s.", result.code)
-        }\n${result.stderr.join("\n").trim()}`,
+      new ExportFailure(
+        isCommand
+          ? trans("The command ended with the exit code %s.", result.code)
+          : trans("The export ended with the exit code %s.", result.code),
+        result.texErrors,
+        result.stderr.join("\n").trim(),
       ),
     );
   }

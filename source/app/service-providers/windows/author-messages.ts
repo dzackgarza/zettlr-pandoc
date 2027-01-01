@@ -99,16 +99,25 @@ export class AuthorMessages {
       const waiting: Waiting = { id: this._nextId++, message, answer, keeper: undefined };
       this._waiting.push(waiting);
       this._deliver();
-      withdrawn?.addEventListener("abort", () => {
-        if (this._waiting.includes(waiting)) {
-          this._waiting = this._waiting.filter((other) => other !== waiting);
-          for (const window of this._listening) {
-            sendIPCMessage(window, AUTHOR_MESSAGE_WITHDRAWN_CHANNEL, waiting.id);
-          }
-          answer(undefined);
-        }
-      });
+      withdrawn?.addEventListener("abort", () => this._withdraw(waiting));
     });
+  }
+
+  /** Takes the messages about something away, as dismissed ones. */
+  withdraw(tag: string): void {
+    for (const waiting of this._waiting.filter(({ message }) => message.tag === tag)) {
+      this._withdraw(waiting);
+    }
+  }
+
+  private _withdraw(waiting: Waiting): void {
+    if (this._waiting.includes(waiting)) {
+      this._waiting = this._waiting.filter((other) => other !== waiting);
+      for (const window of this._listening) {
+        sendIPCMessage(window, AUTHOR_MESSAGE_WITHDRAWN_CHANNEL, waiting.id);
+      }
+      waiting.answer(undefined);
+    }
   }
 
   private _deliver(): void {

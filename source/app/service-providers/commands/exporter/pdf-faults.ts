@@ -14,14 +14,24 @@
  */
 
 import { trans } from "@common/i18n-main";
+import type { AuthorMessage, DocumentError } from "@dts/common/author-message";
 import type { ExporterOutput } from "./types";
 
 export interface PdfFaults {
   title: string;
   /** What the faults do to the PDF */
   meaning: string;
-  /** One line for each fault */
-  list: string[];
+  errors: DocumentError[];
+}
+
+/**
+ * What the message of an export with an error has: it stays until the author
+ * closes it, or exports the same document or Project again.
+ *
+ * @param   {string}  subject  The path of the document or of the Project folder
+ */
+export function staysFor(subject: string): Pick<AuthorMessage, "tag" | "requireInteraction"> {
+  return { tag: subject, requireInteraction: true };
 }
 
 /** The key in what TeX says of a reference: "Citation 'FS86'". */
@@ -39,24 +49,26 @@ export function pdfFaults(
   { texErrors, undefinedReferences }: Pick<ExporterOutput, "texErrors" | "undefinedReferences">,
   known: string[],
 ): PdfFaults | undefined {
-  const news = undefinedReferences.filter((reference) => {
-    const key = KEY.exec(reference)?.[1];
-    return key === undefined || !known.some((line) => line.includes(key));
-  });
+  const news = undefinedReferences
+    .filter((reference) => {
+      const key = KEY.exec(reference)?.[1];
+      return key === undefined || !known.some((line) => line.includes(key));
+    })
+    .map((text) => ({ text }));
   if (texErrors.length > 0) {
     return {
       title: trans("The PDF has TeX errors"),
       meaning: trans(
-        "TeX reported errors, so the PDF can lack text. A line number is a line of the TeX file that the recipe built.",
+        'TeX reported errors, so the PDF can lack text. A number after "l." is a line of the TeX file that the recipe built.',
       ),
-      list: [...texErrors, ...news],
+      errors: [...texErrors, ...news],
     };
   }
   if (news.length > 0) {
     return {
       title: trans("The PDF has undefined references"),
       meaning: trans("It shows the key of each reference that has no target."),
-      list: news,
+      errors: news,
     };
   }
   return undefined;

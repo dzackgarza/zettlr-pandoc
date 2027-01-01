@@ -1031,6 +1031,11 @@ export default class WindowProvider extends ProviderContract {
     return await this._messages.show(message, withdrawn);
   }
 
+  /** Takes the messages about something away: what they say no longer holds. */
+  withdrawMessage(tag: string): void {
+    this._messages.withdraw(tag);
+  }
+
   /**
    * Shows an error to the author, as `showMessage` does.
    *
@@ -1038,8 +1043,13 @@ export default class WindowProvider extends ProviderContract {
    * @param   {string}  message   The cause
    * @param   {string}  details   Further text that the author can read and copy
    */
-  showErrorMessage(title: string, message: string, details?: string): void {
-    void this.showMessage({ kind: "error", title, message, details, actions: [] });
+  showErrorMessage(
+    title: string,
+    message: string,
+    details?: string,
+    options: Pick<AuthorMessage, "errors" | "tag" | "requireInteraction"> = {},
+  ): void {
+    void this.showMessage({ ...options, kind: "error", title, message, details, actions: [] });
   }
 
   /**

@@ -21,6 +21,17 @@
   `details` (the errors of TeX, a list of files), Copy and the buttons until
   the author dismisses it. When another window of the application has the
   keyboard, such as the preferences, that window shows the message too.
+- **A failed export stays on the screen.** Other toasts leave it after some
+  seconds. The message of an export with an error has `requireInteraction`,
+  as the Notifications API of the web names it and as the sticky
+  notifications of VS Code do it: it stays until the author closes it, and
+  takes no keyboard. Its `tag` is the path of the document or the Project;
+  the next export of the same one withdraws it
+  (`WindowProvider.withdrawMessage`).
+- **An error in a document has its place.** `errors` of a message are lines
+  of their own, before the `details`. A click on `chapter.md:12` goes to that
+  line, as a click in the problems panel of VS Code does
+  (`setPlaceOpener`; a window without documents has only the text).
 - **No new window for an error.** `dialog.showErrorBox` and a message box
   without an act before them stop the author, and `showErrorBox` stops the
   main process as well. A native dialog stays for a question that an act of

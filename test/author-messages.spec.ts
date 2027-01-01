@@ -18,6 +18,7 @@
 import {
   AUTHOR_MESSAGE_ANSWER_CHANNEL,
   AUTHOR_MESSAGE_CHANNEL,
+  AUTHOR_MESSAGE_WITHDRAWN_CHANNEL,
   AUTHOR_MESSAGES_READY_CHANNEL,
   type AuthorMessage,
   type AuthorMessageBroadcast,
@@ -30,9 +31,16 @@ import { AuthorMessages } from "source/app/service-providers/windows/author-mess
 class Window extends EventEmitter {
   readonly got: AuthorMessageBroadcast[] = [];
 
-  send(channel: string, message: AuthorMessageBroadcast): void {
-    assert.equal(channel, AUTHOR_MESSAGE_CHANNEL);
-    this.got.push(message);
+  readonly withdrawn: number[] = [];
+
+  send(channel: string, sent: AuthorMessageBroadcast | number): void {
+    if (typeof sent === "number") {
+      assert.equal(channel, AUTHOR_MESSAGE_WITHDRAWN_CHANNEL);
+      this.withdrawn.push(sent);
+    } else {
+      assert.equal(channel, AUTHOR_MESSAGE_CHANNEL);
+      this.got.push(sent);
+    }
   }
 
   listens(): void {
@@ -125,6 +133,21 @@ describe("Messages to the author", function () {
     );
     next.answers(2, 0);
     assert.equal(await asked, "Export anyway");
+  });
+
+  it("takes the messages about one thing away from each window that has them", async function () {
+    const [window] = main;
+    window.listens();
+    const about = messages.show({ ...ERROR, tag: "/p/a.md" });
+    void messages.show({ ...ERROR, tag: "/p/b.md" });
+    messages.withdraw("/p/a.md");
+    assert.equal(await about, undefined);
+    assert.deepEqual(window.withdrawn, [1]);
+    window.listens();
+    assert.deepEqual(
+      window.got.slice(2).map(({ tag }) => tag),
+      ["/p/b.md"],
+    );
   });
 
   it("shows a message where the author is, and keeps it in the main window", function () {

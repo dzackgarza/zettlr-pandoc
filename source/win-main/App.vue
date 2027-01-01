@@ -224,7 +224,7 @@ import {
   showReviewAction,
   showSaveRefusal,
 } from "@common/util/save-refusal-action";
-import showToast from "@common/util/show-toast";
+import showToast, { setPlaceOpener } from "@common/util/show-toast";
 import { holdKeys } from "@common/util/type-ahead";
 import { onWindowShortcut } from "@common/util/window-shortcuts";
 import WorkspaceEditProposals from "@common/vue/WorkspaceEditProposals.vue";
@@ -1071,6 +1071,7 @@ function navigateHistory(command: "navigate-back" | "navigate-forward"): void {
   navigatePaneHistory(windowId, leafId, command, view);
 }
 onMounted(() => {
+  setPlaceOpener(jtl);
   showCitationProblems();
   showQuickTexProblem();
 

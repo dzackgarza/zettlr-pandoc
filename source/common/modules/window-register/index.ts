@@ -22,19 +22,22 @@ export default async function windowRegister(): Promise<void> {
   });
   /** The number of each message of the main process in the notification log. */
   const shown = new Map<number, number>();
-  window.ipc.on(AUTHOR_MESSAGE_CHANNEL, (_event, { id, actions, ...message }) => {
-    const answer = (action?: number): void => {
-      shown.delete(id);
-      window.ipc.send(AUTHOR_MESSAGE_ANSWER_CHANNEL, { id, action });
-    };
-    const entry = showNotification({
-      ...message,
-      timeout: 12000,
-      actions: actions.map((label, action) => ({ label, onAction: () => answer(action) })),
-      onDismiss: () => answer(),
-    });
-    shown.set(id, entry);
-  });
+  window.ipc.on(
+    AUTHOR_MESSAGE_CHANNEL,
+    (_event, { id, actions, requireInteraction, ...message }) => {
+      const answer = (action?: number): void => {
+        shown.delete(id);
+        window.ipc.send(AUTHOR_MESSAGE_ANSWER_CHANNEL, { id, action });
+      };
+      const entry = showNotification({
+        ...message,
+        timeout: requireInteraction === true ? "none" : 12000,
+        actions: actions.map((label, action) => ({ label, onAction: () => answer(action) })),
+        onDismiss: () => answer(),
+      });
+      shown.set(id, entry);
+    },
+  );
   window.ipc.on(AUTHOR_MESSAGE_WITHDRAWN_CHANNEL, (_event, id) => {
     const entry = shown.get(id);
     if (entry !== undefined) {

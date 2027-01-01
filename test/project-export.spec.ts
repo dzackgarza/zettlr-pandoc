@@ -42,6 +42,7 @@ import {
   RECIPE_OUTPUT_WITH_TEX_ERROR,
   type RecordingJust,
 } from "./recording-just";
+import { type ShownError, shownErrors } from "./shown-errors";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
 
 const CHAPTER = "# Genus\n\nTwo forms of one genus.\n";
@@ -70,13 +71,6 @@ interface ProjectFixture {
   cslStyle: string;
 }
 
-/** An error that the command showed. */
-interface ErrorMessage {
-  title: string;
-  message: string;
-  contents: string | undefined;
-}
-
 describe("Project export", function () {
   let root: string;
   let scripts: string;
@@ -86,7 +80,7 @@ describe("Project export", function () {
   let config: ConfigProvider;
   let commandItems: SettingsExportItem[];
   let services: ProjectExportServices;
-  const errorMessages: ErrorMessage[] = [];
+  const errorMessages: ShownError[] = [];
   /** The undefined references of each question of an export. */
   const asked: string[][] = [];
   let exportAnyway = false;
@@ -274,9 +268,7 @@ describe("Project export", function () {
           asked.push(references);
           return exportAnyway;
         },
-        showErrorMessage: (title: string, message: string, contents?: string) => {
-          errorMessages.push({ title, message, contents });
-        },
+        ...shownErrors(errorMessages),
       },
     };
   });
@@ -438,8 +430,9 @@ describe("Project export", function () {
       assert.deepEqual(errorMessages, [
         {
           title: "The PDF has TeX errors",
-          message: `The Project "pdf-of-chapters" is exported to ${pdfOfChapters}. TeX reported errors, so the PDF can lack text. A line number is a line of the TeX file that the recipe built.`,
+          message: `The Project "pdf-of-chapters" is exported to ${pdfOfChapters}. TeX reported errors, so the PDF can lack text. A number after "l." is a line of the TeX file that the recipe built.`,
           contents: "PDF.yaml\nUndefined control sequence. l.117 \\undefinedmacro",
+          staysFor: pdfOfChapters,
         },
       ]);
       assert.deepEqual(notifications.shown, [], "no message says that the export has no fault");
@@ -494,7 +487,7 @@ describe("Project export", function () {
       );
       assert.equal(
         shown.contents,
-        `First command\nThe command ended with the exit code 3.\n${NO_ENGINE}\n\nPDF.yaml: exported with errors\nUndefined control sequence. l.117 \\undefinedmacro`,
+        `First command: The command ended with the exit code 3.\nPDF.yaml: exported with errors\nUndefined control sequence. l.117 \\undefinedmacro\n\nFirst command\n${NO_ENGINE}`,
       );
     });
 

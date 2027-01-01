@@ -26,14 +26,27 @@ export const AUTHOR_MESSAGES_READY_CHANNEL = "author-messages-ready";
 /** The author pressed a button of a message, or dismissed it. */
 export const AUTHOR_MESSAGE_ANSWER_CHANNEL = "author-message-answer";
 
+/** An error in a document of the author, and its line there when that is known. */
+export interface DocumentError {
+  text: string;
+  place?: { path: string; line: number };
+}
+
+/** `tag` and `requireInteraction` mean what they do in the Notifications API of the web. */
 export interface AuthorMessage {
   kind: "info" | "error";
   title: string;
   message: string;
+  /** What is wrong in the documents: a click on the place of an error goes there. */
+  errors?: DocumentError[];
   /** What the author can read and copy for the cause: the errors of TeX, a list of files. */
   details?: string;
   /** The labels of the buttons. */
   actions: string[];
+  /** What the message is about: `WindowProvider.withdrawMessage` takes it away by this. */
+  tag?: string;
+  /** Whether the message stays beside the text until the author closes it. */
+  requireInteraction?: boolean;
 }
 
 export interface AuthorMessageBroadcast extends AuthorMessage {

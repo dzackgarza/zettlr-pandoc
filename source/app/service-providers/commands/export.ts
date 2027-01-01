@@ -32,7 +32,7 @@ import { makeExport } from "./exporter";
 import { runnableExportItem } from "./exporter/document-html";
 import { exportWorkingDirectory, withDocumentText } from "./exporter/document-source";
 import { type ExportItem, exportItemKind } from "./exporter/export-items";
-import { pdfFaults } from "./exporter/pdf-faults";
+import { pdfFaults, staysFor } from "./exporter/pdf-faults";
 import type { ExporterOptions } from "./exporter/types";
 import { undefinedReferences } from "./exporter/undefined-references";
 import { workspaceWikilinks } from "./exporter/wikilink-map-file";
@@ -70,7 +70,10 @@ export interface DocumentExportServices {
   documents: Pick<DocumentManager, "isModified" | "isDocumentOpen" | "getDocument">;
   fsal: Pick<FSAL, "describeFile" | "isDir">;
   windows: ResultServices["windows"] &
-    Pick<WindowProvider, "askDir" | "askExportAnyway" | "authorActs" | "showErrorMessage">;
+    Pick<
+      WindowProvider,
+      "askDir" | "askExportAnyway" | "authorActs" | "showErrorMessage" | "withdrawMessage"
+    >;
   lrt: LongRunningTaskProvider;
   config: ConfigProvider;
   assets: AssetsProvider;
@@ -95,6 +98,7 @@ export async function exportDocument(
   // We must have an absolute path given in file
   const { path: documentPath, name, ext, dir } = await app.fsal.describeFile(file);
 
+  app.windows.withdrawMessage(documentPath);
   await withDocumentText(app.documents, documentPath, async (textFile) => {
     const cwd = await exportWorkingDirectory(app, documentPath, textFile);
     const exportOf = (source: string, targetDirectory: string): ExporterOptions => {
@@ -119,7 +123,12 @@ export async function exportDocument(
       await runDocumentExport(app, arg, item, exportOf(textFile, targetDirectory));
     }
   }).catch((failure: Error) => {
-    app.windows.showErrorMessage(trans("Export error"), failure.message);
+    app.windows.showErrorMessage(
+      trans("Export error"),
+      failure.message,
+      undefined,
+      staysFor(documentPath),
+    );
     app.log.error(failure.message, failure);
   });
 }
@@ -161,6 +170,7 @@ async function runDocumentExport(
   exporterOptions: ExporterOptions,
 ): Promise<void> {
   const { file } = arg;
+  const [{ path: subject }] = exporterOptions.sourceFiles;
 
   const task = app.lrt.registerTask(
     trans("Exporting file %s", path.basename(file)),
@@ -197,8 +207,10 @@ async function runDocumentExport(
         item.engine.kind === "command"
           ? trans("The command ended with the exit code %s.", output.code)
           : trans("The export of %s wrote no file.", path.basename(file));
-      const contents = output.stderr.join("\n");
-      app.windows.showErrorMessage(title, message, contents);
+      app.windows.showErrorMessage(title, message, output.stderr.join("\n"), {
+        errors: output.texErrors,
+        ...staysFor(subject),
+      });
       task.endTask("error", new Error(`Export failed with status ${output.code}`));
       return;
     }
@@ -223,11 +235,12 @@ async function runDocumentExport(
     if (faults !== undefined) {
       // The recipe wrote the PDF of a document with a fault. The author gets
       // the fault, and no message that reads as an export without one.
-      app.log.warning(`[Export] ${targetFile} has faults`, faults.list);
+      app.log.warning(`[Export] ${targetFile} has faults`, faults.errors);
       app.windows.showErrorMessage(
         faults.title,
         `${trans("The export wrote %s.", targetFile)} ${faults.meaning}`,
-        faults.list.join("\n"),
+        undefined,
+        { errors: faults.errors, ...staysFor(subject) },
       );
     }
     // The export is done when the file is written. An open of the file
@@ -266,7 +279,7 @@ async function runDocumentExport(
   } catch (err: unknown) {
     if (err instanceof Error) {
       const message: string = err.message;
-      app.windows.showErrorMessage(trans("Export error"), message);
+      app.windows.showErrorMessage(trans("Export error"), message, undefined, staysFor(subject));
       app.log.error(message, err);
       task.endTask("error", err);
     } else {

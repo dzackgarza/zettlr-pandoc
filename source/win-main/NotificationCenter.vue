@@ -61,9 +61,9 @@
           <time v-bind:datetime="entry.time.toISOString()">{{ entry.time.toLocaleTimeString() }}</time>
           <span class="notification-message"><strong v-if="entry.title !== undefined">{{ entry.title }}</strong>{{ entry.message }}</span>
           <pre
-            v-if="entry.details !== undefined"
+            v-if="entry.details !== undefined || entry.errors !== undefined"
             class="notification-details"
-          >{{ entry.details }}</pre>
+          ><span v-bind:ref="(element) => showErrors(element, entry)"></span>{{ entry.details }}</pre>
           <span
             class="notification-controls"
             v-on:mousedown.prevent
@@ -133,6 +133,7 @@ import {
   notificationEntries,
   notificationText,
   onNotificationsChanged,
+  renderErrors,
   runNotificationAction,
   setNotificationCenterOpen,
 } from "@common/util/show-toast";
@@ -152,6 +153,12 @@ const unsubscribe = onNotificationsChanged(() => {
   entries.value = [...notificationEntries()];
 });
 onBeforeUnmount(unsubscribe);
+
+function showErrors(element: unknown, { errors = [] }: NotificationEntry): void {
+  if (element instanceof HTMLElement) {
+    element.replaceChildren(renderErrors(errors));
+  }
+}
 
 function closeOnEscape(event: KeyboardEvent): void {
   if (event.key === "Escape") {

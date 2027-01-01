@@ -31,6 +31,7 @@ import showToast, {
   notificationText,
   runNotificationAction,
   setNotificationCenterOpen,
+  setPlaceOpener,
   showNotification,
 } from "source/common/util/show-toast";
 
@@ -221,6 +222,39 @@ describe("Toast action affordance (review A5)", function () {
     assert.equal(
       notificationText(notificationEntries()[0]),
       "The PDF has TeX errors\n\nThe export wrote a.pdf.\n\n! Undefined control sequence.\nl.4 \\nosuchmacro",
+    );
+  });
+
+  it("keeps a message without a timeout on the screen", async function () {
+    showNotification({ kind: "error", message: "The export wrote no file.", timeout: "none" });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(toasts().length, 1);
+    toasts()[0].querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')?.click();
+    assert.equal(notificationEntries().length, 0);
+  });
+
+  it("goes to the place of an error, and copies its name", function () {
+    const gone: unknown[] = [];
+    setPlaceOpener((path, line) => gone.push([path, line]));
+    showNotification({
+      kind: "error",
+      message: "The export wrote no file.",
+      errors: [
+        { text: "Undefined control sequence.", place: { path: "/p/a.md", line: 5 } },
+        { text: "Emergency stop." },
+      ],
+      details: "latexmk failed",
+    });
+    const places = toasts()[0].querySelectorAll<HTMLButtonElement>("button[data-error-place]");
+    assert.deepEqual(
+      [...places].map((place) => place.textContent),
+      ["a.md:5"],
+    );
+    places[0].click();
+    assert.deepEqual(gone, [["/p/a.md", 5]]);
+    assert.equal(
+      notificationText(notificationEntries()[0]),
+      "The export wrote no file.\n\na.md:5: Undefined control sequence.\nEmergency stop.\n\nlatexmk failed",
     );
   });
 
