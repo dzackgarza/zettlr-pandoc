@@ -29,6 +29,9 @@ import type { Command, EditorView } from "@codemirror/view";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import type { PresentedCompletion } from "./completion-presentation";
 
+/** The name of an environment that the author types, where no other word can stand. */
+const ENVIRONMENT_NAME = /\\(?:begin|end)\{[A-Za-z@*]*$/u;
+
 /**
  * A source that completes words. It marks its completions of a word, because
  * their name does not tell: a snippet for a theorem and a TeX command that the
@@ -53,6 +56,9 @@ export function wordSource(source: CompletionSource): CompletionSource {
     };
   };
   return (ctx) => {
+    if (ctx.matchBefore(ENVIRONMENT_NAME) !== null) {
+      return null;
+    }
     const result = source(ctx);
     return result instanceof Promise ? result.then((found) => mark(ctx, found)) : mark(ctx, result);
   };

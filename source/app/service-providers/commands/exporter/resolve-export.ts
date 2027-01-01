@@ -376,7 +376,7 @@ export interface ResolvedPandocStage {
    */
   numbering: string | undefined;
   citationStyle: Sourced | undefined;
-  /** The library of the settings, or undefined */
+  /** The library of the settings, for a document that names no bibliography; or undefined */
   citationLibrary: string | undefined;
   /**
    * Who gives the export its macros: the template for the HTML writers and
@@ -397,7 +397,7 @@ export type ResolvedStage =
       recipe: string;
       /** The template that the recipe gets, or undefined for its own default */
       template: Sourced | undefined;
-      /** The library of the settings; the recipe adds the bibliography of the documents */
+      /** The library of the settings, for a document that names no bibliography; or undefined */
       citationLibrary: string | undefined;
     }
   | { kind: "bundle"; format: string }

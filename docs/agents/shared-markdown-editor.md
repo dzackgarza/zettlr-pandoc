@@ -95,6 +95,18 @@ redo of a place that is out of view shows that place in the middle and marks
 its lines until the next act of the author (`plugins/reveal-undone-change.ts`).
 Proof: `test/editor-undo-steps.spec.ts`.
 
+**Every entry of the completion list with fields is inserted by `insertSnippet`**
+(`autocomplete/snippets.ts`), in the snippet syntax of VS Code. A list with a way
+of its own wrote `$0` into the formula, because that syntax and the one of
+CodeMirror are not the same. A TeX text becomes such a snippet through
+`texSnippet`, since its backslashes are TeX. After `\begin{` the list holds only
+environments (`wordSource` in `autocomplete/completion-focus.ts`), and an
+environment takes the closing brace that stands there; if it has an `\end`, both
+names change, as in TeXstudio. Whether the author writes a formula, closed or not
+closed yet, is answered by `isFormulaPosition` (`util/construct-at.ts`) for all
+lists. Proof: `test/completion-inserts.spec.ts` takes every entry at each kind of
+place.
+
 **In a table, Tab and Enter move to the next cell.** A completion list that
 opened by itself does not take them there: the list takes a key only after the
 author asked for it, moved into it with an arrow key, or typed the character
@@ -374,6 +386,14 @@ keeps its decorations and its control. The field states what a transaction
 changed (`delta`, and `changed` of `PreviewSuppression`), and the chunk
 controls and `incrementalNodeDecorations` (`changedReach`) read that. Proof:
 `test/editor-review-edits.spec.ts`, `test/editor-review-diff.spec.ts`.
+
+**`@codemirror/autocomplete` is patched**
+(`patches/@codemirror%2Fautocomplete@6.20.3.patch`): the template of a snippet
+may have escaped braces in a numbered field, and a field behind three or more
+escaped braces starts at its place. Without the patch the caret ends one character
+behind the last field of a snippet such as `\frac{…}{…}$0`, which in `$…$` is
+outside the formula. A version update of the package must keep the patch until the
+package has the change.
 
 **`@codemirror/collab` is patched** (`patches/@codemirror%2Fcollab@6.1.1.patch`): a local update holds no
 transaction. Without the patch the `origin` of each unconfirmed update keeps

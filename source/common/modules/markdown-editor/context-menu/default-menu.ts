@@ -119,6 +119,44 @@ async function fetchSuggestions(term: string): Promise<string[]> {
   return suggestions[0];
 }
 
+/** The word under the pointer, which the menu selected for its commands. */
+export interface PointedRange {
+  from: number;
+  to: number;
+  /** Where the author pointed. */
+  pos: number;
+}
+
+/**
+ * Ends the selection that the menu made, with the caret at the place where the
+ * author pointed, as a right click in LibreOffice Writer puts it. A word that
+ * stayed selected would be replaced by the next letter.
+ */
+function unselect(view: EditorView, pointed: PointedRange | null): void {
+  const { from, to } = view.state.selection.main;
+  if (pointed !== null && from === pointed.from && to === pointed.to) {
+    view.dispatch({ selection: { anchor: pointed.pos } });
+  }
+}
+
+/** The item, after which the word under the pointer is not selected any more. */
+function unselecting(
+  view: EditorView,
+  pointed: PointedRange | null,
+  item: AnyMenuItem,
+): AnyMenuItem {
+  if (item.type !== "normal") {
+    return item;
+  }
+  return {
+    ...item,
+    action() {
+      unselect(view, pointed);
+      item.action?.();
+    },
+  };
+}
+
 /**
  * Shows a default context menu for the given node at the given coordinates in
  * the given view.
@@ -126,8 +164,10 @@ async function fetchSuggestions(term: string): Promise<string[]> {
  * @param   {EditorView}                view        The view
  * @param   {SyntaxNode}                node        The node
  * @param   {{ x: number, y: number }}  coords      The screen coordinates
- * @param   {AnyMenuItem[]}             extraItems  Contextual items prepended
- *                                                  to the default template
+ * @param   {PointedRange|null}         pointed     What the menu selected for
+ *                                                  its commands, if anything
+ * @param   {AnyMenuItem[]}             extraItems  Contextual items before
+ *                                                  the default template
  *                                                  (e.g. the node-routed
  *                                                  "Create reference label…"
  *                                                  entry)
@@ -136,6 +176,7 @@ export async function defaultMenu(
   view: EditorView,
   node: SyntaxNode,
   coords: { x: number; y: number },
+  pointed: PointedRange | null = null,
   extraItems: AnyMenuItem[] = [],
 ): Promise<void> {
   // In this function, we're doing a lot of iffs to check if there is a
@@ -156,12 +197,12 @@ export async function defaultMenu(
         to >= pos &&
         (diag.source === "spellcheck" || isLanguageToolMisspelling(diag))
       ) {
-        diagnostic = diag;
+        // The place of the word now: the edits since the lint moved it.
+        diagnostic = { ...diag, from, to };
       }
     });
   }
 
-  // The word stays unselected: a letter typed after Escape would replace it.
   if (diagnostic !== undefined) {
     misspelledWord = view.state.sliceDoc(diagnostic.from, diagnostic.to);
   }
@@ -191,9 +232,13 @@ export async function defaultMenu(
           return;
         }
 
+        const { from, to } = diagnostic;
         view.dispatch({
-          changes: { from: diagnostic.from, to: diagnostic.to, insert: suggestion },
+          changes: { from, to, insert: suggestion },
+          selection: { anchor: from + suggestion.length },
+          userEvent: "input.complete",
         });
+        view.focus();
       },
     };
   });
@@ -208,10 +253,11 @@ export async function defaultMenu(
     });
   }
 
-  // Always add a separator afterwards and an add-to-dictionary before
-  suggestionItems.push({ type: "separator" });
-  suggestionItems.unshift(
-    {
+  // The suggestions lead, and the dictionary comes below them, as in
+  // LibreOffice Writer: a word that it takes by mistake is never marked again.
+  suggestionItems.push(
+    { type: "separator" },
+    unselecting(view, pointed, {
       label: trans("Add to dictionary"),
       type: "normal",
       action() {
@@ -238,7 +284,7 @@ export async function defaultMenu(
           })
           .catch((e) => reportError(e));
       },
-    },
+    }),
     { type: "separator" },
   );
 
@@ -268,18 +314,26 @@ export async function defaultMenu(
 
   const addProseCompletion = pos === null ? undefined : proseCompletionMenuItem(view, pos);
   if (addProseCompletion !== undefined) {
-    tpl.unshift(addProseCompletion, { type: "separator" });
+    tpl.unshift(unselecting(view, pointed, addProseCompletion), {
+      type: "separator",
+    });
   }
 
-  // If we found a diagnostic earlier and a word, add the suggestion items
+  // Contextual node-routed items lead the menu ...
+  if (extraItems.length > 0) {
+    tpl.unshift(...extraItems.map((item) => unselecting(view, pointed, item)), {
+      type: "separator",
+    });
+  }
+
+  // ... below the corrections of a misspelled word
   if (diagnostic !== undefined && misspelledWord !== undefined) {
     tpl.unshift(...suggestionItems);
   }
 
-  // Contextual node-routed items lead the menu
-  if (extraItems.length > 0) {
-    tpl.unshift(...extraItems, { type: "separator" });
-  }
-
-  showPopupMenu(coords, tpl);
+  showPopupMenu(coords, tpl, undefined, (chose) => {
+    if (!chose) {
+      unselect(view, pointed);
+    }
+  });
 }

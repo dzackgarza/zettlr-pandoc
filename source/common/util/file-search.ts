@@ -50,8 +50,8 @@ export interface FileSearchQuery {
 export interface FileSearchAnswer {
   /** The best matches, the best first. */
   files: SearchedFile[];
-  /** How many files match. */
-  total: number;
+  /** Every file that matches, in the order of the list. */
+  matching: readonly SearchedFile[];
 }
 
 type TextOf = (file: SearchedFile) => string;
@@ -127,17 +127,16 @@ export class FileSearch {
       .map((word) => this.matchWord(word));
     if (words.length === 0) {
       const files = [...opened, ...this.files.filter((file) => !opened.has(file))];
-      return { files: files.slice(0, limit), total: files.length };
+      return { files: files.slice(0, limit), matching: this.files };
     }
 
     // The files by the number of words that their name has.
     const byWordsInName: SearchedFile[][] = Array.from({ length: words.length + 1 }, () => []);
-    let total = 0;
-    for (const file of this.files) {
-      if (words.every(({ inName, elsewhere }) => inName.has(file) || elsewhere.has(file))) {
-        byWordsInName[words.filter(({ inName }) => inName.has(file)).length].push(file);
-        total++;
-      }
+    const matching = this.files.filter((file) =>
+      words.every(({ inName, elsewhere }) => inName.has(file) || elsewhere.has(file)),
+    );
+    for (const file of matching) {
+      byWordsInName[words.filter(({ inName }) => inName.has(file)).length].push(file);
     }
 
     const age = new Map([...opened].map((file, index) => [file, index]));
@@ -165,7 +164,7 @@ export class FileSearch {
           .map(({ file }) => file),
       );
     }
-    return { files: files.slice(0, limit), total };
+    return { files: files.slice(0, limit), matching };
   }
 
   private matchWord(word: string): WordMatches {

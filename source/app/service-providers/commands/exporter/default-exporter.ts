@@ -16,6 +16,7 @@ import { WRITER2EXT } from "@common/pandoc-util/pandoc-maps";
 import { parseReaderWriter } from "@common/pandoc-util/parse-reader-writer";
 import path from "path";
 import sanitize from "sanitize-filename";
+import { exportTarget } from "./export-target";
 import type { ExporterAPI, ExporterOptions, ExporterOutput, ExporterPlugin } from "./types";
 
 export const plugin: ExporterPlugin = async function (
@@ -37,7 +38,7 @@ export const plugin: ExporterPlugin = async function (
     options.defaultsOverride?.title !== undefined
       ? sanitize(options.defaultsOverride.title, { replacement: "-" })
       : firstName;
-  const target = path.join(options.targetDirectory, `${title}.${extension}`);
+  const target = exportTarget(options, title, parsedWriter, extension);
 
   const defaultKeys = {
     "input-files": sourceFiles,

@@ -11,11 +11,11 @@ import {
   type CompletionContext,
   type CompletionResult,
   type CompletionSource,
-  snippet as codeMirrorSnippet,
 } from "@codemirror/autocomplete";
 import { tikzBlockAt } from "../tikz-block";
-import { isMathPosition } from "../util/is-math-position";
+import { isFormulaPosition } from "../util/construct-at";
 import { type CompletionSourceName, completionInfoPanel } from "./completion-presentation";
+import { insertSnippet, snippetText, texSnippet } from "./snippets";
 
 interface Construction {
   triggers: string[];
@@ -536,7 +536,7 @@ function contextAllows(construction: Construction, ctx: CompletionContext): bool
   const tikz = tikzBlockAt(ctx.state, ctx.pos);
   if (construction.context === "tikzcd") return tikz?.language === "tikzcd";
   if (construction.context === "tikz") return tikz !== null;
-  return isMathPosition(ctx.state, ctx.pos);
+  return isFormulaPosition(ctx.state, ctx.pos);
 }
 
 function optionFor(construction: Construction, trigger: string): Completion {
@@ -552,11 +552,9 @@ function optionFor(construction: Construction, trigger: string): Completion {
         source: construction.source,
         description: construction.description,
         syntax: "construction snippet",
-        insertion: construction.body,
+        insertion: snippetText(texSnippet(construction.body)),
       }),
-    apply(view, completion, from, to) {
-      codeMirrorSnippet(construction.body)(view, completion, from, to);
-    },
+    apply: insertSnippet(texSnippet(construction.body)),
   } as Completion;
 }
 

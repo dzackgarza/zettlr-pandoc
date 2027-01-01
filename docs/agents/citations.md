@@ -54,7 +54,7 @@
   `documentCitationDatabase` (`common/util/document-citation-database.ts`);
   the command waits until the libraries are loaded. The editor, the print
   window, the outline, the hover previews, the Annotations view, the
-  References view, the attachment command, the lint, and the PDF export ([§3](export.md)) use it. A new view that renders citations of a
+  References view, the attachment command, the lint, and every export ([§3](export.md)) use it. A new view that renders citations of a
   document asks it; it does not read the front matter or the Project
   itself (#198). Proof: `test/document-bibliographies.spec.ts`,
   `e2e/document-bibliography.spec.ts`, `test/export-bibliography.spec.ts`.

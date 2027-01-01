@@ -22,6 +22,7 @@ import os from "os";
 import path from "path";
 import sanitize from "sanitize-filename";
 import type { ExportEngine, PostStage } from "./export-items";
+import { exportTarget } from "./export-target";
 import { runShellCommand } from "./run-shell-command";
 import { splitLines } from "./split-lines";
 import type { ExporterAPI, ExporterOptions, ExporterOutput } from "./types";
@@ -73,7 +74,7 @@ export async function runScriptExport(
   }
 
   // 2. The command of the item runs on the file that Pandoc wrote.
-  const target = path.join(options.targetDirectory, `${title}.${post.extension}`);
+  const target = exportTarget(options, title, baseWriter, post.extension);
   const cwd = options.cwd ?? path.dirname(intermediate);
   const scriptOutput = await runShellCommand(post.command, [intermediate, target], cwd);
 

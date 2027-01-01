@@ -26,7 +26,6 @@ before(async function () {
 
 const config = {
   export: {
-    cslLibrary: "",
     cslStyle: "",
     stripTags: false,
     stripLinks: "no" as const,
@@ -63,6 +62,7 @@ describe("Pipeline-integrated export scripts", function () {
           profile,
           overrides,
           config,
+          [],
           [],
           directory,
           {

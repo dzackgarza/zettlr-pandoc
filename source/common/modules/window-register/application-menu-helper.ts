@@ -171,7 +171,8 @@ function findItemById(items: AnyMenuItem[], id: string): AnyMenuItem | undefined
  * @param   {Point|Rect}     position     The place of the menu
  * @param   {AnyMenuItem[]}  items        The items
  * @param   {Function}       callback     Gets the ID of a chosen item without an action
- * @param   {Function}       onClose      Called one time when the menu closed
+ * @param   {Function}       onClose      Called one time when the menu closed; tells
+ *                                        whether the author chose an item
  * @param   {Function}       toNeighbour  Shows the menu to the left or to the right in a menu bar
  *
  * @return  {Function}                    Closes the menu
@@ -180,7 +181,7 @@ export default function showPopupMenu(
   position: Point | Rect,
   items: AnyMenuItem[],
   callback?: (clickedID: string) => void,
-  onClose?: () => void,
+  onClose?: (chose: boolean) => void,
   toNeighbour?: (step: -1 | 1) => void,
 ): () => void {
   // A window shows one menu, and its submenus.
@@ -224,7 +225,11 @@ export default function showPopupMenu(
           y: targetRect.top,
         },
       })
+      .catch((err): undefined => {
+        reportError(err);
+      })
       .then((clickedID: string | undefined) => {
+        onClose?.(clickedID !== undefined);
         if (clickedID === undefined) {
           return;
         }
@@ -247,8 +252,7 @@ export default function showPopupMenu(
       })
       .catch((err) => {
         reportError(err);
-      })
-      .finally(() => onClose?.());
+      });
     return () => {
       /* Noop-function, since no cleanup is required */
     };
@@ -259,15 +263,16 @@ export default function showPopupMenu(
   const life = new AbortController();
   const levels: MenuLevel[] = [];
   const deepest = (): MenuLevel => levels[levels.length - 1];
-  const close = (): void => {
+  const closeFor = (chose: boolean): void => {
     if (closeOpenMenu !== close) {
       return;
     }
     closeOpenMenu = () => {};
     closeBelow(0);
     life.abort();
-    onClose?.();
+    onClose?.(chose);
   };
+  const close = (): void => closeFor(false);
 
   /** Closes the menus from this depth on; 0 is the first menu. */
   const closeBelow = (depth: number): void => {
@@ -292,7 +297,7 @@ export default function showPopupMenu(
 
   /** Runs the item after the menu closed, as a choice in a native menu does. */
   const choose = (item: CheckboxRadioItem | NormalItem): void => {
-    close();
+    closeFor(true);
     if (item.action !== undefined) {
       item.action();
     } else if (item.id !== undefined && callback !== undefined) {

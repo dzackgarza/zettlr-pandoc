@@ -15,13 +15,25 @@
   PDF is an **export item of the application** with the engine `recipe`
   (`exporter/export-items.ts`); dispatch is in `makeExport`. The dzg templates
   require **pdflatex** (xelatex/lualatex fail).
-- **The recipe gets the bibliography of the documents.** The run sets
-  `PANDOC_BIB_SOURCE` to the files of the bibliography of each input
-  (`documentBibliography`, [§12](citations.md)), apart by `:`, without repeats; the main
-  library is `export.cslLibrary`. An empty value is an export without a
-  bibliography; the recipe reads `ZOTERO_GLOBAL_BIB` only when the variable
-  is not set. A file whose path holds `:` refuses the export. Proof:
-  `test/export-bibliography.spec.ts` (the real recipe, pdflatex and biber).
+- **Every export cites from the bibliography that the editor shows.**
+  `exportBibliography` (`exporter/export-bibliography.ts`) gives the files of
+  the bibliography of each input (`documentBibliography`, [§12](citations.md)):
+  what the document or its Project names, as one path or as a list, relative
+  to the file that names it, and else the main library
+  (`export.cslLibrary`). Pandoc gets them as the `bibliography` of the
+  defaults file that the app writes (`writeDefaults`), which replaces the key
+  in the metadata, so the app never writes one file of its own there: that
+  hides the files of the document (#336). The PDF recipe gets the same list in
+  `PANDOC_BIB_SOURCE`, apart by `:`, without repeats. An empty value is an
+  export without a bibliography; the recipe reads `ZOTERO_GLOBAL_BIB` only
+  when the variable is not set. A file whose path holds `:` refuses the PDF
+  export. A new kind of export takes its list from the same function. Proof:
+  `test/export-bibliography.spec.ts` (each format with the real Pandoc; the
+  real recipe, pdflatex and biber).
+- **An export never writes over its own source.** `exportTarget`
+  (`exporter/export-target.ts`) names the result; a Markdown export into the
+  folder of a Markdown document gets its format in the name, `forms-gfm.md`,
+  as Quarto names it. Proof: `test/export-bibliography.spec.ts`.
 - **The templates of a Project go before the settings.** `templateOf`
   (`commands/dir-project-export.ts`) gives an export profile the LaTeX
   template of the Project when its writer is the PDF recipe or a TeX writer

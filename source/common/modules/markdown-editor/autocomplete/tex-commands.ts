@@ -10,23 +10,25 @@ import {
   type Completion,
   type CompletionResult,
   type CompletionSource,
-  snippet as codeMirrorSnippet,
+  pickedCompletion,
   startCompletion,
 } from "@codemirror/autocomplete";
+import type { EditorState } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { mathJaxCompletionCatalogue } from "@common/util/mathtex-to-html";
 import { standardTexControlWords } from "@common/util/standard-tex-control-words";
 import type { MathJaxMacro } from "@dzack/tikz-render/mathjax-config";
 import latexWorkshopCommands from "../../../../../static/autocomplete/latex-workshop-commands.json";
 import latexWorkshopEnvironments from "../../../../../static/autocomplete/latex-workshop-environments.json";
 import { tikzBlockAt } from "../tikz-block";
-import { isMathPosition } from "../util/is-math-position";
+import { isFormulaPosition } from "../util/construct-at";
 import {
   completionInfoPanel,
   withCompletionSource,
   withDefaultCompletionInfo,
 } from "./completion-presentation";
 import { TIKZ_CONTROL_WORDS } from "./generated-tikz-commands";
-import { codeMirrorTemplateForSnippet } from "./snippets";
+import { insertSnippet, snippetText, texSnippet } from "./snippets";
 
 interface LatexWorkshopEntry {
   snippet?: string;
@@ -187,11 +189,10 @@ function latexWorkshopOptions(): Completion[] {
               source: "LaTeX",
               description: entry.documentation ?? entry.detail,
               syntax: entry.detail,
-              insertion: body,
+              insertion: snippetText(body),
             }),
           apply(view, completion, from, to) {
-            const template = codeMirrorTemplateForSnippet(view.state, body);
-            codeMirrorSnippet(template)(view, completion, from, to);
+            insertSnippet(body)(view, completion, from, to);
             if (entry.postAction === "editor.action.triggerSuggest") {
               queueMicrotask(() => {
                 startCompletion(view);
@@ -282,6 +283,86 @@ function environmentTemplateSource({ name, arg }: LatexWorkshopEnvironment): str
   return `${begin}${arg.snippet}${emptyBody}${end}`;
 }
 
+/** The names of the environments that a text begins and ends. */
+const ENVIRONMENT_TAG = /\\(begin|end)\{([^{}]*)\}/gu;
+
+/** How many of the environments with this name the text before a place leaves open in its paragraph. */
+function openBefore(state: EditorState, name: string, pos: number): number {
+  let line = state.doc.lineAt(pos);
+  while (line.number > 1 && line.text.trim() !== "") {
+    line = state.doc.line(line.number - 1);
+  }
+  let open = 0;
+  for (const [, tag, tagName] of state.sliceDoc(line.from, pos).matchAll(ENVIRONMENT_TAG)) {
+    if (tagName === name) {
+      open = Math.max(0, open + (tag === "begin" ? 1 : -1));
+    }
+  }
+  return open;
+}
+
+/** The name in the `\\end` of the environment that begins before `from`, if it has one. */
+function endOf(
+  state: EditorState,
+  name: string,
+  begin: number,
+  from: number,
+): { from: number; to: number } | null {
+  const ends: Array<{ from: number; to: number }> = [];
+  let depth = 0;
+  for (const { 0: text, 1: tag, 2: tagName, index } of state
+    .sliceDoc(from)
+    .matchAll(ENVIRONMENT_TAG)) {
+    if (tagName !== name) {
+      continue;
+    }
+    if (tag === "begin") {
+      depth++;
+    } else if (depth > 0) {
+      depth--;
+    } else {
+      const to = from + index + text.length - 1;
+      ends.push({ from: to - name.length, to });
+    }
+  }
+  // The last ends belong to the environments around this one.
+  return ends.length > openBefore(state, name, begin) ? ends[0] : null;
+}
+
+/**
+ * Inserts an environment after a typed `\\begin{`, with its `\\end`. A brace that
+ * closes the name, which the editor or the author wrote, is part of it. If that
+ * name has an `\\end` already, both names change and the body stays, as in
+ * TeXstudio.
+ */
+function insertEnvironment(environment: LatexWorkshopEnvironment) {
+  const body = environmentTemplateSource(environment).slice("\\begin{".length);
+  return (view: EditorView, completion: Completion, from: number, to: number): void => {
+    const { state } = view;
+    const after = state.sliceDoc(to, state.doc.lineAt(to).to);
+    const rest = /^[A-Za-z@*]*\}/u.exec(after)?.[0] ?? "";
+    if (rest !== "") {
+      const nameEnd = to + rest.length - 1;
+      const { name } = environment;
+      const end = endOf(state, state.sliceDoc(from, nameEnd), from, nameEnd + 1);
+      if (end !== null) {
+        view.dispatch({
+          changes: [
+            { from, to: nameEnd, insert: name },
+            { from: end.from, to: end.to, insert: name },
+          ],
+          selection: { anchor: from + name.length + 1 },
+          annotations: pickedCompletion.of(completion),
+          userEvent: "input.complete",
+          scrollIntoView: true,
+        });
+        return;
+      }
+    }
+    insertSnippet(body)(view, completion, from, to + rest.length);
+  };
+}
+
 function environmentDescription(name: string): string {
   const description: string | undefined = ENVIRONMENT_DESCRIPTION[name];
   if (description === undefined) {
@@ -305,18 +386,9 @@ function latexEnvironmentOptions(): Completion[] {
             title: environment.name,
             source: "LaTeX",
             description: environmentDescription(environment.name),
-            insertion: environmentTemplateSource(environment),
+            insertion: snippetText(environmentTemplateSource(environment)),
           }),
-        apply(view, completion, from, to) {
-          // The completion is invoked after the already-authored `\\begin{`.
-          // Preserve LaTeX Workshop's optional environment argument/body snippet,
-          // and close the environment automatically. The existing snippet adapter
-          // keeps placeholders native to CodeMirror.
-          const completeTemplate = environmentTemplateSource(environment);
-          const templateSource = completeTemplate.slice("\\begin{".length);
-          const template = codeMirrorTemplateForSnippet(view.state, templateSource);
-          codeMirrorSnippet(template)(view, completion, from, to);
-        },
+        apply: insertEnvironment(environment),
       },
       "LaTeX",
     ),
@@ -415,15 +487,13 @@ async function buildCommandOptions(context: CommandContext): Promise<Completion[
               description: macroDescription(macro),
               syntax: "Canonical ~/.pandoc MathJax macro",
               expansion: macroExpansion(macro),
-              insertion: invocation,
+              insertion: snippetText(texSnippet(invocation)),
             }),
           // User-authored semantics outrank the stock catalogue. A family of
           // locally defined `\\frac...` macros is useful signal, not noise to be
           // pushed below the generic `\\frac` command.
           boost: 25,
-          apply(view, completion, from, to) {
-            codeMirrorSnippet(invocation)(view, completion, from, to);
-          },
+          apply: insertSnippet(texSnippet(invocation)),
         },
         "Macro",
       ),
@@ -474,16 +544,14 @@ async function buildCommandOptions(context: CommandContext): Promise<Completion[
                 source: "Macro",
                 description: macro.declaration,
                 syntax: "User-owned TikZ template macro",
-                insertion: invocation,
+                insertion: snippetText(texSnippet(invocation)),
                 notes: macro.sourceFile === undefined ? undefined : [`Source: ${macro.sourceFile}`],
               }),
             boost: 30,
             apply:
               macro.argumentCount === undefined
                 ? macro.label
-                : (view, completion, from, to) => {
-                    codeMirrorSnippet(invocation)(view, completion, from, to);
-                  },
+                : insertSnippet(texSnippet(invocation)),
           },
           "Macro",
         ),
@@ -509,7 +577,7 @@ const ENVIRONMENT = /^[A-Za-z@*]*$/u;
 /** Standard control words in every parsed math/TikZ source region. */
 export const texCommandSource: CompletionSource = async (ctx): Promise<CompletionResult | null> => {
   const tikz = tikzBlockAt(ctx.state, ctx.pos);
-  const inMath = isMathPosition(ctx.state, ctx.pos);
+  const inMath = isFormulaPosition(ctx.state, ctx.pos);
   if (!inMath && tikz === null) {
     return null;
   }
@@ -526,7 +594,12 @@ export const texCommandSource: CompletionSource = async (ctx): Promise<Completio
           .environments.filter((label) => !standardNames.has(label))
           .map((label) => {
             const sourced = withCompletionSource(
-              { label, type: "type" as const, detail: "MathJax environment" },
+              {
+                label,
+                type: "type" as const,
+                detail: "MathJax environment",
+                apply: insertEnvironment({ name: label }),
+              },
               "MathJax",
             );
             return withDefaultCompletionInfo(

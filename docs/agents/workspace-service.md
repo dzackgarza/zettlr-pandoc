@@ -85,17 +85,28 @@
   watcher hears a change only from the moment at which it watches the path,
   so a file that another program adds, writes or removes behind the walk of
   the index and before that moment is in neither. The watcher therefore
-  starts first and reports each path of its first scan, and the index
-  compares these with its list: a path that it does not know, or knows with
-  another modification time, is handled as an event (`receiveFoundPath`), and
-  a listed path that the scan did not meet and that is gone is dropped
-  (`dropVanishedPaths`). Follows Watchman, which watches a directory before
-  it reads it. chokidar reads first, so `patches/chokidar@5.0.0.patch` turns
-  the two around in `_handleDir` (#316). So the list of a watched root is
-  complete, and a later index reads only the roots that were opened since
+  starts behind the walk (`findPaths`) and reports each path of its first
+  scan, and the index compares these with its list: a path that it does not
+  know, or knows with another modification time, is handled as an event
+  (`receiveFoundPath`), and a listed path that the scan did not meet and
+  that is gone is dropped (`dropVanishedPaths`). Follows Watchman, which
+  watches a directory before it reads it. chokidar reads first, so
+  `patches/chokidar@5.0.0.patch` turns the two around in `_handleDir`
+  (#316). So the list of a watched root is complete. The scan does not run
+  beside the walk: both read the same folders, and the walk of a large
+  folder takes ten times as long beside it, which "Go to file" waits for
+  (#332). A later index reads only the roots that were opened since
   (`indexedRoots`): a file that the author opens beside large folders costs
   the read of this file, and no search waits for the folders. Proof:
   `test/fsal-watcher-events.spec.ts`, `test/fsal-reindex.spec.ts`.
+- **The watchers of the roots run on a thread of their own.** The first
+  scan of a watcher looks at each path of a root, which for a large folder
+  takes an event loop for seconds, and the event loop of the service answers
+  the windows. `RootWatchers` (`workspace-index/root-watchers.ts`) starts
+  `watcher-thread.ts`, holds the watcher of each root there and hears the
+  events, up to 500 in one message, as Visual Studio Code does with its
+  watcher process (#332). The thread imports nothing of Electron. Proof:
+  `test/fsal-watcher-events.spec.ts`, which runs the thread.
 - **A new or a changed file is reported when it has settled.** Another
   program empties a file and then writes it, in one or in many steps, and
   chokidar reports one `change` of a path in 50 ms and drops the others
@@ -148,6 +159,13 @@
     are still being read; "No results" is for the whole answer only. Each
     batch ranks its own files, so the cost of the answer does not grow with
     the number of batches.
+  - The name of a file needs none of its text. The walk of the folders gives
+    the names of each directory as soon as it is listed
+    (`readDirectoryRecursively`, `onFiles`), without waiting for the files of
+    the folders that were opened before, and "Go to file" offers them from
+    then on (`WorkspaceIndex.unreadFiles`, `GrowingAnswer.byName`), as Quick
+    Open and the quick open of Kate list names without opening a file. The
+    title of a file joins the search when the file is read.
   - The sidebar search shows its matches as they come, and the rename, the
     links and the related files wait for the index.
   - `DocumentLint` gives Flowmark no label and no link as missing, and looks

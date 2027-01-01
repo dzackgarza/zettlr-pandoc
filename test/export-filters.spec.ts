@@ -19,7 +19,6 @@ const REVEALJS_DIRECTORY = path.resolve(os.tmpdir(), "zettlr-export-revealjs");
 
 const config = {
   export: {
-    cslLibrary: "",
     cslStyle: "",
     stripTags: false,
     stripLinks: "no" as const,
@@ -52,6 +51,7 @@ describe("Declarative export filter chain", function () {
       { "input-files": [inputFile], "output-file": outputFile, standalone: true },
       config,
       [markFilter], // the declared, ordered export filter chain
+      [],
       directory,
       {
         mathJaxDirectory: MATHJAX_DIRECTORY,
@@ -98,6 +98,7 @@ describe("The math of an export", function () {
       profile,
       { "input-files": [inputFile], "output-file": path.join(directory, "out"), standalone: true },
       config,
+      [],
       [],
       directory,
       { mathJaxDirectory: MATHJAX_DIRECTORY, pandocDirectory: MACRO_TREE },
@@ -170,6 +171,7 @@ describe("The math of an export", function () {
         { "input-files": [], "output-file": path.join(directory, "out.html") },
         config,
         [],
+        [],
         directory,
         { mathJaxDirectory: MATHJAX_DIRECTORY, pandocDirectory: emptyPandocDirectory },
         REVEALJS_DIRECTORY,
@@ -209,6 +211,7 @@ describe("Export template defaults", function () {
         standalone: true,
       },
       cfg,
+      [],
       [],
       directory,
       {

@@ -207,11 +207,14 @@ export default class FSALWatchdog {
   }
 
   /**
-   * Watches a path for changes.
+   * Watches a path for changes. A watched path stays as it is.
    *
    * @param  {string}  path  The path to watch.
    */
   public watchPath(path: string): void {
+    if (this.watched.has(path)) {
+      return;
+    }
     this._logger.verbose(`Starting to watch path ${path}`);
     this.watched.add(path);
     this.process.add(path);

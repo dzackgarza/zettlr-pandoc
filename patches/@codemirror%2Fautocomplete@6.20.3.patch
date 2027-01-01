@@ -1,0 +1,60 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 28d0aad4b3ad90d3074fea0955334677b15294ac..c81f0f9ba23888ba813f3a339099e930affff064 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -1479,7 +1479,7 @@ class Snippet {
+         let fields = [];
+         let lines = [], positions = [], m;
+         for (let line of template.split(/\r\n?|\n/)) {
+-            while (m = /[#$]\{(?:(\d+)(?::([^{}]*))?|((?:\\[{}]|[^{}])*))\}/.exec(line)) {
++            while (m = /[#$]\{(?:(\d+)(?::((?:\\[{}]|[^{}])*))?|((?:\\[{}]|[^{}])*))\}/.exec(line)) {
+                 let seq = m[1] ? +m[1] : null, rawName = m[2] || m[3] || "", found = -1;
+                 // `${0}` is the cursor's final position, after every other tab stop.
+                 if (seq === 0)
+@@ -1508,12 +1508,15 @@ class Snippet {
+                 positions.push(new FieldPos(found, lines.length, m.index, m.index + name.length));
+                 line = line.slice(0, m.index) + rawName + line.slice(m.index + m[0].length);
+             }
++            // The positions have moved by the escapes removed so far, the index has not.
++            let removed = 0;
+             line = line.replace(/\\([{}])/g, (_, brace, index) => {
+                 for (let pos of positions)
+-                    if (pos.line == lines.length && pos.from > index) {
++                    if (pos.line == lines.length && pos.from > index - removed) {
+                         pos.from--;
+                         pos.to--;
+                     }
++                removed++;
+                 return brace;
+             });
+             lines.push(line);
+diff --git a/dist/index.js b/dist/index.js
+index 4810a1e5077e38fc049ab44d10cb79dae5fab736..86fb6f6b035a362c9c093936b607d650f051e0e1 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1477,7 +1477,7 @@ class Snippet {
+         let fields = [];
+         let lines = [], positions = [], m;
+         for (let line of template.split(/\r\n?|\n/)) {
+-            while (m = /[#$]\{(?:(\d+)(?::([^{}]*))?|((?:\\[{}]|[^{}])*))\}/.exec(line)) {
++            while (m = /[#$]\{(?:(\d+)(?::((?:\\[{}]|[^{}])*))?|((?:\\[{}]|[^{}])*))\}/.exec(line)) {
+                 let seq = m[1] ? +m[1] : null, rawName = m[2] || m[3] || "", found = -1;
+                 // `${0}` is the cursor's final position, after every other tab stop.
+                 if (seq === 0)
+@@ -1506,12 +1506,15 @@ class Snippet {
+                 positions.push(new FieldPos(found, lines.length, m.index, m.index + name.length));
+                 line = line.slice(0, m.index) + rawName + line.slice(m.index + m[0].length);
+             }
++            // The positions have moved by the escapes removed so far, the index has not.
++            let removed = 0;
+             line = line.replace(/\\([{}])/g, (_, brace, index) => {
+                 for (let pos of positions)
+-                    if (pos.line == lines.length && pos.from > index) {
++                    if (pos.line == lines.length && pos.from > index - removed) {
+                         pos.from--;
+                         pos.to--;
+                     }
++                removed++;
+                 return brace;
+             });
+             lines.push(line);

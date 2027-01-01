@@ -55,11 +55,10 @@ import {
   QUARTO_MANIFEST_NAME,
   quartoManifestLocation,
 } from "@providers/fsal/fsal-directory";
-import FSALWatchdog from "@providers/fsal/fsal-watchdog";
 import { writeTextFile } from "@providers/fsal/util/write-text-file";
 import type { EventName } from "chokidar/handler.js";
 import EventEmitter from "events";
-import { promises as fs, type Stats } from "fs";
+import { promises as fs } from "fs";
 import path from "path";
 import { runEachStep } from "source/app/util/run-each-step";
 import _ from "underscore";
@@ -72,7 +71,7 @@ import { codeFileReader, parse as parseCodeFile } from "./code-file";
 import DescriptorCache from "./descriptor-cache";
 import { documentPreview } from "./document-preview";
 import getMarkdownFileParser, { type MarkdownFileParser } from "./file-parser";
-import { answerAsRead } from "./growing-answer";
+import { answerAsRead, type GrowingAnswer } from "./growing-answer";
 import {
   describe,
   type IndexEvent,
@@ -95,6 +94,7 @@ import {
   readDirectoryRecursivelyFromDisk,
   visibilityChanges,
 } from "./read-directory";
+import { type RootWatcher, RootWatchers, type WatchedStats } from "./root-watchers";
 import { UnlistedLatex } from "./unlisted-latex";
 import { generateStats } from "./workspace-statistics";
 
@@ -153,6 +153,15 @@ function latexFilterOf(sources: IgnoreRuleSources): IgnoreFilter {
   });
 }
 
+/** An open root that had no list, as a walk found it, before any file is read. */
+interface FoundRoot {
+  rootPath: string;
+  /** A missing workspace has none. */
+  watcher: RootWatcher | undefined;
+  /** The root and each listed path below it, in the order of the walk. */
+  paths: string[];
+}
+
 export class WorkspaceIndex implements ServiceProvider {
   private readonly _cache: DescriptorCache;
   private readonly _emitter = new EventEmitter();
@@ -164,16 +173,29 @@ export class WorkspaceIndex implements ServiceProvider {
   private readonly listed = new Map<string, IndexedDescriptor>();
   /** The listed files as "Go to file" searches them, until a listed path changes. */
   private fileSearch: FileSearch | undefined;
+  /**
+   * The Markdown and code files that a running index found in the folders and
+   * has not read yet. Only their names are known.
+   */
+  private readonly unreadFiles = new Set<string>();
+  /**
+   * The last queued walk of the open roots. It never rejects. A walk waits
+   * only for the walks before it: reading the files takes many times as long.
+   */
+  private discovered: Promise<unknown> = Promise.resolve();
+  /** The paths added to `unreadFiles` since the last publication */
+  private readonly foundFiles: string[] = [];
   /** The last queued index of the open roots. It never rejects. */
   private indexed: Promise<void> = Promise.resolve();
   /** The number of the queued indexes that did not end */
   private unfinishedIndexes = 0;
-  private readonly watchers = new Map<string, FSALWatchdog>();
+  private readonly rootWatchers: RootWatchers;
+  private readonly watchers = new Map<string, RootWatcher>();
   /**
-   * The roots that an index listed, each with the watcher that has reported
-   * its changes since. A root with another watcher was closed between.
+   * The roots that a walk for an index found, each with the watcher that
+   * reports its changes. A root with another watcher was closed between.
    */
-  private readonly indexedRoots = new Map<string, FSALWatchdog>();
+  private readonly indexedRoots = new Map<string, RootWatcher>();
   /**
    * Each workspace that is listed as missing, with the causes that its row
    * shows. A missing workspace has no children, no watcher and no rules.
@@ -227,6 +249,7 @@ export class WorkspaceIndex implements ServiceProvider {
   /**
    * @param  {boolean}  clearCache  Whether the stored descriptors are of
    *                                another version of the application
+   * @param  {string}   watcherThread  The program of the thread of the watchers
    */
   constructor(
     private readonly _logger: MainProcess,
@@ -234,7 +257,9 @@ export class WorkspaceIndex implements ServiceProvider {
     private readonly _registry: ServiceRegistry,
     userDataDirectory: string,
     private readonly clearCache: boolean,
+    watcherThread: string,
   ) {
+    this.rootWatchers = new RootWatchers(watcherThread, this._logger);
     this._cache = new DescriptorCache(this._logger, userDataDirectory);
 
     _registry.handle("workspace-index", {
@@ -256,14 +281,7 @@ export class WorkspaceIndex implements ServiceProvider {
       },
       "find-paths": async ({ payload }, context) => await this.searchPaths(payload, context),
       "find-files": async ({ payload }, context) =>
-        await answerAsRead(
-          this,
-          {
-            whole: () => this.findFiles(payload),
-            extended: (answer, paths) => this.extendFiles(payload, answer, paths),
-          },
-          context,
-        ),
+        await answerAsRead(this, this.fileAnswer(payload), context),
       "list-files": async ({ payload: { inside } }) => {
         await this.whenIndexed();
         return this.listFiles(inside);
@@ -324,8 +342,6 @@ export class WorkspaceIndex implements ServiceProvider {
       this._cache.clearCache();
     }
 
-    // The index is queued before a watcher starts: what the watcher finds
-    // waits for it (`receiveFoundPath`).
     const synchronized = this.syncRoots().then(async () => {
       this.useIgnoreSources(await this.readIgnoreSources());
       return true;
@@ -396,16 +412,20 @@ export class WorkspaceIndex implements ServiceProvider {
 
   /**
    * Calls `listener` with the events of each batch until each open path is
-   * read. It rejects when `signal` aborts.
+   * read, and `onFound` with the files that are found and not read yet. It
+   * rejects when `signal` aborts.
    */
   async whileReading(
     listener: (events: readonly IndexEvent[]) => void,
     signal: AbortSignal,
+    onFound: (paths: readonly string[]) => void = () => {},
   ): Promise<void> {
     const stop = (): void => {
       this._emitter.off("fsal-events", listener);
+      this._emitter.off("files-found", onFound);
     };
     this.onEvents(listener);
+    this._emitter.on("files-found", onFound);
     signal.addEventListener("abort", stop, { once: true });
     while (this.isReading() && !signal.aborted) {
       await this.whenIndexed(); // Another index can be queued meanwhile.
@@ -454,6 +474,7 @@ export class WorkspaceIndex implements ServiceProvider {
       this.projectsChanged = true;
     }
     this.fileSearch = undefined;
+    this.unreadFiles.delete("path" in payload ? payload.path : payload.descriptor.path);
     if ("path" in payload) {
       this.listed.delete(payload.path);
     } else {
@@ -469,7 +490,37 @@ export class WorkspaceIndex implements ServiceProvider {
     this.publishEvent(payload);
   }
 
+  /** Takes the files that the walk of a running index found in a folder. */
+  private receiveFoundFiles(paths: readonly string[]): void {
+    const files = paths.filter(
+      (absPath) => (hasMarkdownExt(absPath) || hasCodeExt(absPath)) && !this.listed.has(absPath),
+    );
+    if (files.length === 0) {
+      return;
+    }
+    for (const file of files) {
+      this.unreadFiles.add(file);
+    }
+    this.foundFiles.push(...files);
+    this.fileSearch = undefined;
+    this.publishPendingEvents();
+  }
+
+  /** Forgets the files at or below a path that is gone or closed. */
+  private forgetUnreadFiles(goneOrClosed: string): void {
+    for (const absPath of this.unreadFiles) {
+      if (isAtOrInsideRoot(absPath, goneOrClosed)) {
+        this.unreadFiles.delete(absPath);
+        this.fileSearch = undefined;
+      }
+    }
+  }
+
   private publishNow(): void {
+    const found = this.foundFiles.splice(0);
+    if (found.length > 0) {
+      this._emitter.emit("files-found", found);
+    }
     const events = this.pendingEvents.splice(0);
     if (events.length === 0) {
       return;
@@ -582,53 +633,72 @@ export class WorkspaceIndex implements ServiceProvider {
     return { matches, descriptors: [...descriptors.values()].map(describe) };
   }
 
-  /** The listed Markdown and code files that a query of "Go to file" matches. */
-  private findFiles({ query, recent, limit }: FileQuery): FileMatches {
-    this.fileSearch ??= new FileSearch(this.searchedFiles(this.listed.values()));
-    return this.fileSearch.find({ query, recent, limit });
-  }
-
   /**
-   * The answer with the files at `paths`, or undefined when it is the same. A
-   * file comes before another whatever the others are, so the best files are
-   * among the best so far and these.
+   * The Markdown and code files that a query of "Go to file" matches. A file
+   * that is not read yet is found by its name and its path, and by its title
+   * once it is read.
    */
-  private extendFiles(
-    query: FileQuery,
-    { files, total }: FileMatches,
-    paths: ReadonlySet<string>,
-  ): FileMatches | undefined {
-    const others = files.filter((file) => !paths.has(file.path));
-    const added = this.searchedFiles(
-      [...paths].flatMap((absPath) => this.listed.get(absPath) ?? []),
-    );
-    const found = new FileSearch([...others, ...added]).find(query);
-    return others.length === files.length && found.total === others.length
-      ? undefined
-      : { files: found.files, total: total - files.length + found.total };
+  private fileAnswer(query: FileQuery): GrowingAnswer<FileMatches> {
+    let matching = new Set<string>();
+    return {
+      byName: true,
+      whole: () => {
+        this.fileSearch ??= new FileSearch(
+          this.searchedFiles([...this.listed.keys(), ...this.unreadFiles]),
+        );
+        const found = this.fileSearch.find(query);
+        matching = new Set(found.matching.map((file) => file.path));
+        return { files: found.files, total: matching.size };
+      },
+      // A file comes before another whatever the others are, so the best files
+      // are among the best so far and these.
+      extended: ({ files }, paths) => {
+        const others = files.filter((file) => !paths.has(file.path));
+        const added = new FileSearch(this.searchedFiles(paths)).find(query).matching;
+        for (const absPath of paths) {
+          matching.delete(absPath);
+        }
+        for (const file of added) {
+          matching.add(file.path);
+        }
+        return others.length === files.length && added.length === 0
+          ? undefined
+          : {
+              files: new FileSearch([...others, ...added]).find(query).files,
+              total: matching.size,
+            };
+      },
+    };
   }
 
-  /** The Markdown and code files among some listed paths, as "Go to file" searches them. */
-  private searchedFiles(descriptors: Iterable<IndexedDescriptor>): SearchedFile[] {
+  /** The Markdown and code files among some paths of the index, as "Go to file" searches them. */
+  private searchedFiles(paths: Iterable<string>): SearchedFile[] {
     const roots = this._config.get().app.openWorkspaces;
-    return this.listFiles(undefined, descriptors).map((file) => {
-      const root = innermostRoot(file.path, roots);
-      return {
-        path: file.path,
-        name: file.name,
-        shownPath: root === undefined ? file.path : relativePath(root, file.path),
-        title: authoredTitle(file) ?? "",
-      };
-    });
+    const files: SearchedFile[] = [];
+    for (const absPath of paths) {
+      const known = this.listed.get(absPath);
+      if (
+        known === undefined
+          ? !this.unreadFiles.has(absPath)
+          : known.type !== "file" && known.type !== "code"
+      ) {
+        continue;
+      }
+      const root = innermostRoot(absPath, roots);
+      files.push({
+        path: absPath,
+        name: path.basename(absPath),
+        shownPath: root === undefined ? absPath : relativePath(root, absPath),
+        title: known?.type === "file" ? (authoredTitle(known) ?? "") : "",
+      });
+    }
+    return files;
   }
 
   /** The Markdown and code files among the listed paths, or those of one directory. */
-  private listFiles(
-    inside: string | undefined,
-    descriptors: Iterable<IndexedDescriptor> = this.listed.values(),
-  ): ListedFile[] {
+  private listFiles(inside: string | undefined): ListedFile[] {
     const files: ListedFile[] = [];
-    for (const descriptor of descriptors) {
+    for (const descriptor of this.listed.values()) {
       if (descriptor.type !== "file" && descriptor.type !== "code") {
         continue;
       }
@@ -662,6 +732,7 @@ export class WorkspaceIndex implements ServiceProvider {
    * watcher reports the same removal later.
    */
   private publishRemoval(removedPath: string): void {
+    this.forgetUnreadFiles(removedPath);
     for (const descriptor of [...this.listed.values()]) {
       if (!isAtOrInsideRoot(descriptor.path, removedPath)) {
         continue;
@@ -720,7 +791,7 @@ export class WorkspaceIndex implements ServiceProvider {
    * @param   {EventName}  event    The event name
    * @param   {string}     absPath  The absolute path for this event
    */
-  private emitChokidarEvent(event: EventName, absPath: string, stats?: Stats): void {
+  private emitChokidarEvent(event: EventName, absPath: string, stats?: WatchedStats): void {
     if (event === "all" || event === "raw") {
       return this._logger.error(
         '[Workspace index] Cannot emit events "all" or "raw" -- wrong chokidar setup!',
@@ -737,7 +808,7 @@ export class WorkspaceIndex implements ServiceProvider {
       );
     }
 
-    if (stats?.isSymbolicLink() === true) {
+    if (stats?.isSymbolicLink === true) {
       return this._logger.error(
         `[Workspace index] Ignoring event "${event}" for path "${absPath}" because it is a symbolic link.`,
       );
@@ -1232,8 +1303,9 @@ export class WorkspaceIndex implements ServiceProvider {
     // config
     for (const [rootPath, watcher] of this.watchers) {
       if (!allRoots.includes(rootPath)) {
-        await watcher.shutdown();
         this.watchers.delete(rootPath);
+        await watcher.shutdown();
+        this.forgetUnreadFiles(rootPath);
       }
     }
   }
@@ -1263,8 +1335,9 @@ export class WorkspaceIndex implements ServiceProvider {
       });
     }
 
-    await this.watchers.get(rootPath)?.shutdown();
+    const watcher = this.watchers.get(rootPath);
     this.watchers.delete(rootPath);
+    await watcher?.shutdown();
     this.markMissing(rootPath, [problem]);
     this.forgetUnlistedLatex();
     for (const removal of removals) {
@@ -1278,17 +1351,18 @@ export class WorkspaceIndex implements ServiceProvider {
 
   /**
    * Compares a path that the first scan of a watcher found with the list. The
-   * scan finds each path of the root, and the index lists them faster by a
-   * walk of its own. A file that another program adds or writes behind the
+   * scan finds each path of the root, and it starts when the walk of the index
+   * has them, because both read the same folders and the walk alone is many
+   * times as fast. A file that another program adds or writes behind the
    * walk and before the scan is in the scan alone, and the watcher reports
    * each later change, so the list misses none.
    */
   private async receiveFoundPath(
     event: "add" | "addDir",
     absPath: string,
-    stats?: Stats,
+    stats?: WatchedStats,
   ): Promise<void> {
-    if (stats?.isSymbolicLink() === true) {
+    if (stats?.isSymbolicLink === true) {
       return; // The index follows none.
     }
     // A walk that runs has not listed all of its paths.
@@ -1326,26 +1400,29 @@ export class WorkspaceIndex implements ServiceProvider {
     }
   }
 
-  /** Starts the watcher of a root. A watched root is not missing. */
+  /**
+   * Makes the watcher of a root. It starts with `watchPath`, after the walk of
+   * the root. A watched root is not missing.
+   */
   private watchRoot(rootPath: string): void {
-    const watcher = new FSALWatchdog(this._logger, this._config);
     // The paths that the first scan found, until it ends.
     let found: Set<string> | undefined = new Set();
-    watcher.on("change", (event, absPath, stats) => {
-      if (found !== undefined && (event === "add" || event === "addDir")) {
-        found.add(absPath);
-        void this.receiveFoundPath(event, absPath, stats);
-      } else {
-        this.emitChokidarEvent(event, absPath, stats);
-      }
+    const watcher = this.rootWatchers.create(this._config.get(), {
+      onEvent: (event, absPath, stats) => {
+        if (found !== undefined && (event === "add" || event === "addDir")) {
+          found.add(absPath);
+          void this.receiveFoundPath(event, absPath, stats);
+        } else {
+          this.emitChokidarEvent(event, absPath, stats);
+        }
+      },
+      onScanned: () => {
+        if (found !== undefined) {
+          void this.dropVanishedPaths(rootPath, found);
+        }
+        found = undefined;
+      },
     });
-    watcher.onScanned(() => {
-      if (found !== undefined) {
-        void this.dropVanishedPaths(rootPath, found);
-      }
-      found = undefined;
-    });
-    watcher.watchPath(rootPath);
     this.watchers.set(rootPath, watcher);
     this.deadWorkspaces.delete(rootPath);
   }
@@ -1374,7 +1451,9 @@ export class WorkspaceIndex implements ServiceProvider {
       await this.queueIgnoreUpdate(async () => {
         await this.applyIgnoreSources(await this.readIgnoreSources());
       });
-      for (const childPath of (await this.readDirectoryRecursively(rootPath)).paths) {
+      const { paths } = await this.readDirectoryRecursively(rootPath);
+      this.watchers.get(rootPath)?.watchPath(rootPath);
+      for (const childPath of paths) {
         const descriptor = await this.getDescriptorFor(childPath, false);
         this.publishEvent({
           event: descriptor.type === "directory" ? "addDir" : "add",
@@ -1395,6 +1474,10 @@ export class WorkspaceIndex implements ServiceProvider {
    */
   private reindex(rootsSynchronized: Promise<boolean> = Promise.resolve(true)): void {
     this.unfinishedIndexes++;
+    const found = this.discovered.then(async () =>
+      (await rootsSynchronized) ? await this.findPaths() : undefined,
+    );
+    this.discovered = found.catch(() => undefined); // The index has the cause.
     this.indexed = this.indexed.then(async () => {
       if (!(await rootsSynchronized)) {
         this.unfinishedIndexes--;
@@ -1406,7 +1489,7 @@ export class WorkspaceIndex implements ServiceProvider {
         trans("Indexing files"),
         trans("Discovering paths to index…"),
       );
-      await this.indexOpenRoots(task).then(
+      await this.indexFoundPaths(task, found).then(
         () => {
           task.settle();
         },
@@ -1422,45 +1505,93 @@ export class WorkspaceIndex implements ServiceProvider {
   }
 
   /**
-   * Lists the open roots that have no list yet, and reads the descriptor of
-   * each path. The list of any other root is complete: its watcher reports
-   * each change. So an opened file costs the read of this file, not that of
-   * each open folder.
+   * Finds each path of the open roots that have no list yet, and then starts
+   * their watchers. The list of any other root is complete: its watcher
+   * reports each change. So an opened file costs the read of this file, not
+   * that of each open folder. "Go to file" has the names from here on.
    */
-  private async indexOpenRoots(task: ServiceTask): Promise<void> {
+  private async findPaths(): Promise<FoundRoot[]> {
     const { openFiles, openWorkspaces } = this._config.get().app;
+    const isNew = (rootPath: string): boolean => {
+      const watcher = this.watchers.get(rootPath);
+      return watcher === undefined || this.indexedRoots.get(rootPath) !== watcher;
+    };
+    const roots: FoundRoot[] = [...openFiles, ...openWorkspaces]
+      .filter(isNew)
+      .map((rootPath) => ({ rootPath, watcher: this.watchers.get(rootPath), paths: [] }));
+    const workspaces = new Set(openWorkspaces);
+    try {
+      for (const { rootPath, paths } of roots) {
+        if (workspaces.has(rootPath)) {
+          const listing = await this.readDirectoryRecursively(rootPath, (files) => {
+            this.receiveFoundFiles(files);
+          });
+          for (const absPath of listing.paths) {
+            paths.push(absPath);
+          }
+          continue;
+        }
+        const examination = examinePath(rootPath, true);
+        if (examination.examined && examination.stats?.isFile() === true) {
+          paths.push(rootPath);
+          this.receiveFoundFiles(paths);
+        } else {
+          this._logger.warning(
+            `[Workspace index] Not indexing the open file ${rootPath}: It cannot be read.`,
+          );
+        }
+      }
+    } finally {
+      for (const { rootPath, watcher } of roots) {
+        // A root that was closed meanwhile has no watcher any more.
+        if (watcher !== undefined && this.watchers.get(rootPath) === watcher) {
+          this.indexedRoots.set(rootPath, watcher);
+          watcher.watchPath(rootPath);
+        }
+      }
+    }
+    return roots;
+  }
+
+  /** Reads the descriptor of each found path, and drops the listed paths that are gone. */
+  private async indexFoundPaths(
+    task: ServiceTask,
+    found: Promise<FoundRoot[] | undefined>,
+  ): Promise<void> {
     // A path that a watcher adds during the walk is not in this set, so it
     // stays listed when the walk did not see it.
     const listedBefore = [...this.listed.values()];
-    const paths = new Set<string>();
-    const kept: string[] = [];
-    const isNew = (rootPath: string): boolean => {
-      const watcher = this.watchers.get(rootPath);
-      if (watcher !== undefined && this.indexedRoots.get(rootPath) === watcher) {
-        kept.push(rootPath);
-        return false;
+    const walked = (await found) ?? [];
+    try {
+      await this.readFoundPaths(task, listedBefore, walked);
+    } finally {
+      // What is left cannot be read.
+      for (const absPath of walked.flatMap(({ paths }) => paths)) {
+        this.unreadFiles.delete(absPath);
       }
-      if (watcher !== undefined) {
-        this.indexedRoots.set(rootPath, watcher);
-      }
-      return true;
-    };
-    for (const file of openFiles.filter(isNew)) {
-      const examination = examinePath(file, true);
-      if (examination.examined && examination.stats?.isFile() === true) {
-        paths.add(file);
-      } else {
-        this._logger.warning(
-          `[Workspace index] Not indexing the open file ${file}: It cannot be read.`,
-        );
-      }
+      this.fileSearch = undefined;
     }
-    const newWorkspaces = openWorkspaces.filter(isNew);
-    for (const workspace of newWorkspaces) {
-      for (const listedPath of (await this.readDirectoryRecursively(workspace)).paths) {
-        paths.add(listedPath);
-      }
-    }
+  }
+
+  private async readFoundPaths(
+    task: ServiceTask,
+    listedBefore: readonly IndexedDescriptor[],
+    walked: readonly FoundRoot[],
+  ): Promise<void> {
+    const { openFiles, openWorkspaces } = this._config.get().app;
+    const openRoots = [...openFiles, ...openWorkspaces];
+    // A root that was closed since the walk, or that is no longer missing,
+    // has another index of its own.
+    const roots = new Map(
+      walked
+        .filter(
+          ({ rootPath, watcher }) =>
+            openRoots.includes(rootPath) && this.watchers.get(rootPath) === watcher,
+        )
+        .map(({ rootPath, paths }) => [rootPath, paths]),
+    );
+    const kept = openRoots.filter((rootPath) => !roots.has(rootPath));
+    const paths = new Set([...roots.values()].flat());
     for (const { path: listedPath, type } of listedBefore) {
       if (
         !paths.has(listedPath) &&
@@ -1481,7 +1612,11 @@ export class WorkspaceIndex implements ServiceProvider {
       // the watcher reports its removal. Another failure belongs to that
       // path, and the other paths are indexed.
       try {
-        this.recordIndexed(await this.getDescriptorFor(absPath, false));
+        const descriptor = await this.getDescriptorFor(absPath, false);
+        // A rule can hide the path since the walk.
+        if (roots.has(absPath) || this.isListed(absPath, descriptor.type === "directory")) {
+          this.recordIndexed(descriptor);
+        }
       } catch (cause: unknown) {
         const examination = examinePath(absPath, true);
         if (!examination.examined || examination.stats !== undefined) {
@@ -1493,8 +1628,8 @@ export class WorkspaceIndex implements ServiceProvider {
     }
 
     this.forgetUnlistedLatex();
-    for (const workspace of newWorkspaces) {
-      if (!this.deadWorkspaces.has(workspace)) {
+    for (const workspace of openWorkspaces) {
+      if (roots.has(workspace) && !this.deadWorkspaces.has(workspace)) {
         await this.followUnlistedLatex(workspace);
       }
     }
@@ -1564,6 +1699,9 @@ export class WorkspaceIndex implements ServiceProvider {
       ...watchers.map((watcher) => async () => {
         await watcher.shutdown();
       }),
+      async () => {
+        await this.rootWatchers.shutdown();
+      },
       async () => {
         this._cache.shutdown();
       },
@@ -1758,9 +1896,12 @@ export class WorkspaceIndex implements ServiceProvider {
    * file types show. A folder whose content the filesystem refuses, and a
    * directory that cannot be listed, is a path without content and is in
    * `notListed` with the cause, so a consumer can name what its listing does
-   * not hold.
+   * not hold. `onFiles` gets the files of each directory as soon as it is listed.
    */
-  async readDirectoryRecursively(directoryPath: string): Promise<DirectoryListing> {
+  async readDirectoryRecursively(
+    directoryPath: string,
+    onFiles?: (paths: string[]) => void,
+  ): Promise<DirectoryListing> {
     // A missing workspace lists no path below its root until "Check for
     // directory" loads it: without its rules the index does not know which
     // paths the author hid.
@@ -1771,7 +1912,12 @@ export class WorkspaceIndex implements ServiceProvider {
         notListed: problems.map((problem) => ({ path: directoryPath, cause: problem.message })),
       };
     }
-    return await readDirectoryRecursivelyFromDisk(directoryPath, this.ignoreFilter, this._logger);
+    return await readDirectoryRecursivelyFromDisk(
+      directoryPath,
+      this.ignoreFilter,
+      this._logger,
+      onFiles,
+    );
   }
 
   /**

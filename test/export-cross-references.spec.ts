@@ -82,7 +82,6 @@ describe("The numbers of an export", function () {
       },
       {
         export: {
-          cslLibrary: "",
           cslStyle: "",
           stripTags: false,
           stripLinks: "no",
@@ -93,6 +92,7 @@ describe("The numbers of an export", function () {
         zkn: { linkFormat: "link|title" },
       },
       leadingFilters(syntaxFiltersOf("markdown", PANDOC_DIRECTORY), []),
+      [],
       directory,
       { mathJaxDirectory: directory, pandocDirectory: PANDOC_DIRECTORY },
       directory,

@@ -18,6 +18,9 @@ const config = {
     // (BUNDLED_DATABASE_LOADER_THREAD). A worker thread loads a file of its
     // own, so the program is a bundle beside the main one.
     "database-loader-worker": "./source/workspace-service/citations/util/database-loader-worker.ts",
+    // The program of the worker thread that watches the open roots
+    // (BUNDLED_WATCHER_THREAD).
+    "watcher-thread": "./source/workspace-service/workspace-index/watcher-thread.ts",
     // The program of the workspace service, a utility process
     // (BUNDLED_WORKSPACE_SERVICE).
     "workspace-service": "./source/workspace-service/index.ts",

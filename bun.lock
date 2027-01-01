@@ -245,17 +245,18 @@
     "nodehun",
   ],
   "patchedDependencies": {
-    "@codemirror/collab@6.1.1": "patches/@codemirror%2Fcollab@6.1.1.patch",
-    "@codemirror/commands@6.11.1": "patches/@codemirror%2Fcommands@6.11.1.patch",
-    "@lezer/highlight@1.2.5": "patches/@lezer%2Fhighlight@1.2.5.patch",
-    "@lezer/common@1.5.7": "patches/@lezer%2Fcommon@1.5.7.patch",
+    "chokidar@5.0.0": "patches/chokidar@5.0.0.patch",
+    "@codemirror/autocomplete@6.20.3": "patches/@codemirror%2Fautocomplete@6.20.3.patch",
     "@tikz-editor/lang-tikz@0.5.1": "patches/@tikz-editor%2Flang-tikz@0.5.1.patch",
-    "@tikz-editor/lezer-tikz@0.5.1": "patches/@tikz-editor%2Flezer-tikz@0.5.1.patch",
-    "@codemirror/language@6.12.4": "patches/@codemirror%2Flanguage@6.12.4.patch",
-    "@codemirror/view@6.43.9": "patches/@codemirror%2Fview@6.43.9.patch",
     "@replit/codemirror-vim-core@0.1.0": "patches/@replit%2Fcodemirror-vim-core@0.1.0.patch",
     "commander@11.1.0": "patches/commander@11.1.0.patch",
-    "chokidar@5.0.0": "patches/chokidar@5.0.0.patch",
+    "@tikz-editor/lezer-tikz@0.5.1": "patches/@tikz-editor%2Flezer-tikz@0.5.1.patch",
+    "@codemirror/collab@6.1.1": "patches/@codemirror%2Fcollab@6.1.1.patch",
+    "@lezer/highlight@1.2.5": "patches/@lezer%2Fhighlight@1.2.5.patch",
+    "@codemirror/view@6.43.9": "patches/@codemirror%2Fview@6.43.9.patch",
+    "@codemirror/language@6.12.4": "patches/@codemirror%2Flanguage@6.12.4.patch",
+    "@lezer/common@1.5.7": "patches/@lezer%2Fcommon@1.5.7.patch",
+    "@codemirror/commands@6.11.1": "patches/@codemirror%2Fcommands@6.11.1.patch",
   },
   "overrides": {
     "@electron/rebuild": "4.0.4",
@@ -2670,7 +2671,7 @@
 
     "@babel/helper-compilation-targets/semver": ["semver@6.3.1", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA=="],
 
-    "@codemirror/lang-markdown/@lezer/markdown": ["@lezer/markdown@file:vendor/lezer-markdown-pandoc", { "dependencies": { "@lezer/common": "^1.5.0", "@lezer/highlight": "^1.0.0", "entities": "^8.0.0" }, "hasInstallScript": true }],
+    "@codemirror/lang-markdown/@lezer/markdown": ["@lezer/markdown@file:vendor/lezer-markdown-pandoc", { "dependencies": { "@lezer/common": "^1.5.0", "@lezer/highlight": "^1.0.0", "entities": "^8.0.0" } }],
 
     "@electron/asar/commander": ["commander@5.1.0", "", {}, "sha512-P0CysNDQ7rtVw4QIQtm+MRxV66vKFSvlsQvGYXZWR3qFU0jlMKHZZZgw8e+8DSah4UDKMqnknRDQz+xuQXQ/Zg=="],
 

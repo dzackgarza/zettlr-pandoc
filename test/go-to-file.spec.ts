@@ -19,6 +19,7 @@ import { strict as assert } from "assert";
 import { mkdir, mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
+import type { FileMatches } from "source/workspace-service/workspace-index/ipc-contract";
 import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 
 const FILES = {
@@ -120,5 +121,109 @@ describe('What "Go to file" offers', function () {
     await writeFile(file, "# Weyl groups\n");
     await booted.service.invoke("workspace-index", { command: "files-changed", payload: [file] });
     assert.deepEqual(await offered("weyl"), ["algebra/groups.md"]);
+  });
+
+  it("offers each file by its name before the text of any file is read (#332)", async function () {
+    const other = await mkdtemp(path.join(tmpdir(), "zettlr-go-to-file-names-"));
+    for (const [file, text] of Object.entries({
+      "periods/main.md": "# The domain of periods\n",
+      "periods/macros.tex": "\\newcommand{\\HH}{\\mathbb{H}}\n",
+      "periods/picture.png": "",
+      "lattice.md": "# Main lattices\n",
+    })) {
+      await mkdir(path.dirname(path.join(other, file)), { recursive: true });
+      await writeFile(path.join(other, file), text);
+    }
+    const later = path.join(path.dirname(other), `${path.basename(other)}-later`);
+    await mkdir(later);
+    await writeFile(path.join(later, "torsor.md"), "# Torsors\n");
+    const { index, config, service } = booted;
+    const getDescriptorFor = index.getDescriptorFor.bind(index);
+    let read = (): void => {};
+    const mayRead = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    index.getDescriptorFor = async (absPath, avoidDiskAccess) => {
+      if (absPath.startsWith(other + path.sep)) {
+        await mayRead;
+      }
+      return await getDescriptorFor(absPath, avoidDiskAccess);
+    };
+    interface Found {
+      names: string[];
+      total: number;
+    }
+    const inOther = ({ files, total }: FileMatches): Found => ({
+      names: files
+        .filter((file) => file.path.startsWith(other))
+        .map((file) => file.shownPath)
+        .sort(),
+      total,
+    });
+    const ask = async (query: string, onPart: (found: Found) => void = () => {}): Promise<Found> =>
+      inOther(
+        await service.invoke(
+          "workspace-index",
+          { command: "find-files", payload: { query, recent: [], limit: 100 } },
+          undefined,
+          (part) => {
+            onPart(inOther(part));
+          },
+        ),
+      );
+    const all = ["lattice.md", "periods/macros.tex", "periods/main.md"];
+    try {
+      const totalBefore = (await ask("main")).total;
+      config.addPath(other);
+      while (!index.isReading()) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      let whole: Promise<Found> | undefined;
+      await new Promise<void>((resolve) => {
+        whole = ask("", ({ names }) => {
+          if (names.length === all.length) {
+            assert.deepEqual(names, all);
+            resolve();
+          }
+        });
+      });
+      assert.ok(index.isReading(), "the names come before the texts");
+
+      // The names of a folder that is opened now do not wait for these texts.
+      config.addPath(later);
+      await new Promise<void>((resolve) => {
+        void ask("torsor", ({ names }) => {
+          if (names.length > 0) {
+            assert.deepEqual(names, ["torsor.md"]);
+            resolve();
+          }
+        });
+      });
+      assert.ok(index.isReading(), "the names come before the texts");
+
+      // The name of one file and, once it is read, the title of another.
+      const parts: Found[] = [];
+      const answer = await ask("main", (part) => {
+        parts.push(part);
+        read();
+      });
+      assert.deepEqual(parts[0], {
+        names: ["periods/main.md"],
+        total: totalBefore + 1,
+      });
+      assert.ok(parts.every(({ total }) => total <= totalBefore + 2));
+      assert.deepEqual(answer, {
+        names: ["lattice.md", "periods/main.md"],
+        total: totalBefore + 2,
+      });
+      assert.deepEqual((await whole)?.names, [...all, "torsor.md"]);
+    } finally {
+      read();
+      index.getDescriptorFor = getDescriptorFor;
+      config.removePath(other);
+      config.removePath(later);
+      await rm(other, { recursive: true, force: true });
+      await rm(later, { recursive: true, force: true });
+    }
   });
 });

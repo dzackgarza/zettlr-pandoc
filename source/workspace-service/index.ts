@@ -51,6 +51,7 @@ import { Statistics } from "./stats";
 import { WorkspaceTags } from "./tags";
 import { TikzFigureService } from "./tikz";
 import { WorkspaceIndex } from "./workspace-index";
+import { BUNDLED_WATCHER_THREAD } from "./workspace-index/root-watchers";
 
 type StartMessage = Extract<ServiceProcessMessage, { type: "start" }>;
 
@@ -81,7 +82,14 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
   await loadData(config.get("appLang"), translationDirectories);
 
   const processes = new ProcessQueue();
-  const index = new WorkspaceIndex(main, config, registry, userData, clearDerivedState);
+  const index = new WorkspaceIndex(
+    main,
+    config,
+    registry,
+    userData,
+    clearDerivedState,
+    BUNDLED_WATCHER_THREAD,
+  );
   const texts = new DocumentTexts();
   const links = new WorkspaceLinks(index, texts, config, registry);
   const tags = new WorkspaceTags(main, index, registry, userData);

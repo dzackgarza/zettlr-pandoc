@@ -9,6 +9,7 @@
 
 import { type Completion, snippet as codeMirrorSnippet } from "@codemirror/autocomplete";
 import { type EditorState, StateEffect, StateField } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
 import type { UserSnippet } from "@dts/common/snippets";
 import {
@@ -28,7 +29,7 @@ import {
 import picomatch from "picomatch";
 import { tikzBlockAt } from "../tikz-block";
 import { configField } from "../util/configuration";
-import { isMathPosition } from "../util/is-math-position";
+import { isFormulaPosition } from "../util/construct-at";
 import type { AutocompletePlugin } from ".";
 import {
   type CompletionSourceName,
@@ -241,6 +242,35 @@ export function codeMirrorTemplateForSnippet(state: EditorState, body: string): 
   return parsed.children.map((child) => renderMarker(child, synthetic)).join("");
 }
 
+/**
+ * The one way in which an entry of the completion list inserts a text with
+ * fields. The text has the snippet syntax of VS Code: `${1:name}` is a field,
+ * and `$0` is where the caret ends.
+ */
+export function insertSnippet(
+  body: string,
+): (view: EditorView, completion: Completion | null, from: number, to: number) => void {
+  return (view, completion, from, to) => {
+    codeMirrorSnippet(codeMirrorTemplateForSnippet(view.state, body))(view, completion, from, to);
+  };
+}
+
+/**
+ * The snippet of a TeX text with fields, in which each backslash is one of TeX.
+ * In the snippet syntax a backslash before `\`, `}` or `$` stands for nothing.
+ */
+export function texSnippet(text: string): string {
+  return text.replaceAll("\\", "\\\\");
+}
+
+/**
+ * The text that a snippet writes, without the marks of its fields: what the
+ * panel of an entry shows, as the suggestions of VS Code do.
+ */
+export function snippetText(body: string): string {
+  return new SnippetParser().parse(body).toString();
+}
+
 function baseLanguageScope(state: EditorState): string {
   const ext = pathExtname(state.field(configField).metadata.path).toLowerCase();
   return ext === ".tex" || ext === ".latex" ? "latex" : "markdown";
@@ -250,7 +280,7 @@ export function snippetScopesAt(state: EditorState, pos: number): Set<string> {
   const base = baseLanguageScope(state);
   const scopes = new Set<string>([base]);
   const tikz = base === "markdown" ? tikzBlockAt(state, pos) : null;
-  if (base === "markdown" && (isMathPosition(state, pos) || tikz !== null)) {
+  if (base === "markdown" && (isFormulaPosition(state, pos) || tikz !== null)) {
     scopes.add("latex");
     scopes.add("tex");
   }
@@ -379,7 +409,7 @@ function completionFor(userSnippet: UserSnippet, prefix: string): Completion {
         source: presentation.source,
         description: userSnippet.description,
         syntax: presentation.notation,
-        insertion: userSnippet.body,
+        insertion: snippetText(userSnippet.body),
         notes:
           userSnippet.scopes.length === 0 ? undefined : [`Scope: ${userSnippet.scopes.join(", ")}`],
       }),
@@ -387,8 +417,7 @@ function completionFor(userSnippet: UserSnippet, prefix: string): Completion {
     zettlrSource: presentation.source,
     apply(view, picked, from, to) {
       try {
-        const template = codeMirrorTemplateForSnippet(view.state, userSnippet.body);
-        codeMirrorSnippet(template)(view, picked, from, to);
+        insertSnippet(userSnippet.body)(view, picked, from, to);
       } catch (error) {
         reportError(
           `[Snippets] Could not expand ${userSnippet.name} from ${userSnippet.sourceFile}`,

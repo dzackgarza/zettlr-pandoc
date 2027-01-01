@@ -22,7 +22,7 @@ import { reportError } from "@common/util/error-reporting";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { NODES } from "@dzack/pandoc-editor/parser/citation-parser";
 import { citationMenu } from "../context-menu/citation-menu";
-import { defaultMenu } from "../context-menu/default-menu";
+import { defaultMenu, type PointedRange } from "../context-menu/default-menu";
 import { linkImageMenu, wikilinkMenu } from "../context-menu/link-image-menu";
 import { referenceLabelItems } from "../context-menu/reference-label-item";
 import { nodeAtPos } from "../util/node-in-selection";
@@ -80,11 +80,15 @@ function showContextMenu(view: EditorView, event: MouseEvent): boolean {
     return true;
   }
 
+  // A press outside the selection ends it, as in every editor: the commands of
+  // the menu are about what the author points at.
+  const { ranges } = view.state.selection;
+  const isSelected = ranges.some(({ empty, from, to }) => !empty && from <= pos && pos <= to);
   const extraItems: AnyMenuItem[] = [];
 
-  // Selection-anchored annotation composer (M6): resolved before the
-  // word-selection fallback below can turn an empty selection non-empty.
-  const annotateItem = resolveAnnotateSelectionMenuItem(view);
+  // Selection-anchored annotation composer (M6): the author's own selection
+  // only, never the word that the menu selects.
+  const annotateItem = isSelected ? resolveAnnotateSelectionMenuItem(view) : null;
   if (annotateItem !== null) {
     extraItems.unshift(annotateItem);
   }
@@ -94,16 +98,18 @@ function showContextMenu(view: EditorView, event: MouseEvent): boolean {
   // reference label…" on top of the default menu.
   extraItems.push(...referenceLabelItems(view, pos));
 
-  // If there is nothing selected, select the drawn element or the word at
-  // the coords
-  const nothingSelected = view.state.selection.ranges.every((x) => x.empty);
-  const pointed = drawn ?? view.state.wordAt(pos);
-  if (nothingSelected && pointed !== null) {
-    view.dispatch({ selection: { anchor: pointed.from, head: pointed.to } });
+  // The drawn element or the word at the coords is what the commands change
+  let pointed: PointedRange | null = null;
+  if (!isSelected) {
+    const range = drawn ?? view.state.wordAt(pos);
+    pointed = range === null ? null : { from: range.from, to: range.to, pos };
+    view.dispatch({
+      selection: { anchor: range?.from ?? pos, head: range?.to ?? pos },
+    });
   }
 
   const node = tree.resolveInner(pos, side);
-  defaultMenu(view, node, coords, extraItems).catch((err) => reportError(err));
+  defaultMenu(view, node, coords, pointed, extraItems).catch((err) => reportError(err));
   return true;
 }
 

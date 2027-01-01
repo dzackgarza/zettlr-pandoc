@@ -36,7 +36,6 @@ import { runRecipeExport } from "source/app/service-providers/commands/exporter/
 import type { ExporterOptions } from "source/app/service-providers/commands/exporter/types";
 import { exportItem, NO_WIKILINKS } from "./export-item-fixtures";
 import { installRecordingJust, type RecordingJust } from "./recording-just";
-import { workspaceServiceDouble } from "./workspace-service-double";
 
 const JUSTFILE = path.join(os.homedir(), ".pandoc", "justfile");
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
@@ -95,8 +94,7 @@ describe("Quote-bearing export inputs (review B2/B11)", function () {
       {
         latexTemplate: "notes.latex",
         resolveWikilinks: NO_WIKILINKS,
-        workspaceService: workspaceServiceDouble(),
-        mainLibrary: "",
+        bibliography: [],
       },
     );
 
@@ -134,8 +132,7 @@ describe("Quote-bearing export inputs (review B2/B11)", function () {
       {
         latexTemplate: "",
         resolveWikilinks: NO_WIKILINKS,
-        workspaceService: workspaceServiceDouble(),
-        mainLibrary: "",
+        bibliography: [],
       },
     );
 
@@ -174,8 +171,7 @@ describe("Quote-bearing export inputs (review B2/B11)", function () {
       {
         latexTemplate: "",
         resolveWikilinks: NO_WIKILINKS,
-        workspaceService: workspaceServiceDouble(),
-        mainLibrary: "",
+        bibliography: [],
       },
     );
 

@@ -183,6 +183,22 @@ describe("CodeMirror-native snippet host", function () {
     assert.match(template, /^\d{4}\$\{0\}$/);
   });
 
+  it("keeps braces in a field, and the places behind many braces", function () {
+    const view = editor("");
+    const body = "{{{a}}} ${1:\\\\mathbb{Z\\}} {b} ${2:c}$0!";
+    awaitImportSnippet()(codeMirrorTemplateForSnippet(view.state, body))(view, null, 0, 0);
+    const selected = (): string => {
+      const { from, to } = view.state.selection.main;
+      return view.state.sliceDoc(from, to);
+    };
+    assert.equal(view.state.doc.toString(), "{{{a}}} \\mathbb{Z} {b} c!");
+    assert.equal(selected(), "\\mathbb{Z}");
+    nextSnippetField(view);
+    assert.equal(selected(), "c");
+    nextSnippetField(view);
+    assert.equal(view.state.selection.main.head, view.state.doc.length - 1);
+  });
+
   it("refuses rich placeholder constructs CodeMirror cannot execute rather than reimplementing a second runtime", function () {
     const view = editor("choice");
     assert.throws(() => codeMirrorTemplateForSnippet(view.state, "${1|left,right|}$0"), Error);

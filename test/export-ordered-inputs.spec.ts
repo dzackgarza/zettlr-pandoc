@@ -42,7 +42,6 @@ import { runRecipeExport } from "source/app/service-providers/commands/exporter/
 import type { ExporterOptions } from "source/app/service-providers/commands/exporter/types";
 import { exportItem, NO_WIKILINKS } from "./export-item-fixtures";
 import { installRecordingJust, type RecordingJust } from "./recording-just";
-import { workspaceServiceDouble } from "./workspace-service-double";
 
 const JUSTFILE = path.join(os.homedir(), ".pandoc", "justfile");
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
@@ -83,8 +82,7 @@ describe("Ordered Project export inputs (issue #1 Phase 7)", function () {
       {
         latexTemplate: "",
         resolveWikilinks: NO_WIKILINKS,
-        workspaceService: workspaceServiceDouble(),
-        mainLibrary: "",
+        bibliography: [],
       },
     );
 
@@ -120,8 +118,7 @@ describe("Ordered Project export inputs (issue #1 Phase 7)", function () {
       {
         latexTemplate: "lattice-notes.latex",
         resolveWikilinks: NO_WIKILINKS,
-        workspaceService: workspaceServiceDouble(),
-        mainLibrary: "",
+        bibliography: [],
       },
     );
 
@@ -168,8 +165,7 @@ describe("Ordered Project export inputs (issue #1 Phase 7)", function () {
       {
         latexTemplate: "notes.latex",
         resolveWikilinks: NO_WIKILINKS,
-        workspaceService: workspaceServiceDouble(),
-        mainLibrary: "",
+        bibliography: [],
       },
     );
 

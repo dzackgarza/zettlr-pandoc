@@ -22,7 +22,6 @@ const PANDOC_DIRECTORY = path.join(os.homedir(), ".pandoc");
 
 const config = {
   export: {
-    cslLibrary: "",
     cslStyle: "",
     stripTags: false,
     stripLinks: "no" as const,
@@ -76,6 +75,7 @@ async function exportedDeck(
     profile,
     { "input-files": [inputFile], "output-file": outputFile, standalone: true },
     config,
+    [],
     [],
     directory,
     { mathJaxDirectory, pandocDirectory: PANDOC_DIRECTORY },
@@ -473,6 +473,7 @@ describe("The math of a Pandoc export", function () {
         { "input-files": [path.join(directory, "input.md")], "output-file": "out.docx" },
         config,
         [],
+        [],
         directory,
         { mathJaxDirectory: "/mathjax", pandocDirectory: PANDOC_DIRECTORY },
         "/revealjs",
@@ -488,6 +489,7 @@ describe("The math of a Pandoc export", function () {
         await profileOf("static/defaults/Microsoft Word.yaml", {}),
         { "input-files": [], "output-file": "out.docx" },
         config,
+        [],
         [],
         pandocDirectory,
         { mathJaxDirectory: "/mathjax", pandocDirectory },

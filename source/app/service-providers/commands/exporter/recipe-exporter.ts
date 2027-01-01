@@ -19,9 +19,7 @@
  * END HEADER
  */
 
-import { bibliographyFiles } from "@common/util/get-bibliography-for-descriptor";
 import { requireExit, runProcess } from "@dzack/external-process/run-process";
-import type WorkspaceServiceProvider from "@providers/workspace-service";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
@@ -59,34 +57,15 @@ export interface RecipeContext {
   latexTemplate: string;
   /** Gives where the wikilinks of the inputs lead. */
   resolveWikilinks: ResolveWikilinks;
-  /** Knows the bibliography of each document. */
-  workspaceService: Pick<WorkspaceServiceProvider, "invoke">;
-  /** The main library: the setting export.cslLibrary. */
-  mainLibrary: string;
+  /** The files that the documents cite from (`exportBibliography`). */
+  bibliography: string[];
 }
 
 /**
- * The value of PANDOC_BIB_SOURCE for the inputs: the files of the
- * bibliography of each input, as the editor has it (#198), in the order of
- * the inputs and without repeats, apart by ':'. An empty value is an export
- * without a bibliography.
+ * The value of PANDOC_BIB_SOURCE for the files of a bibliography, apart by
+ * ':'. An empty value is an export without a bibliography.
  */
-export async function recipeBibliography(
-  inputs: Array<{ path: string; markdown: string }>,
-  context: Pick<RecipeContext, "workspaceService" | "mainLibrary">,
-): Promise<string> {
-  const files: string[] = [];
-  for (const input of inputs) {
-    const database = await context.workspaceService.invoke("document-bibliographies", {
-      command: "get-database",
-      payload: { documentPath: input.path, text: input.markdown },
-    });
-    for (const file of bibliographyFiles(database, context.mainLibrary)) {
-      if (!files.includes(file)) {
-        files.push(file);
-      }
-    }
-  }
+export function bibliographyVariable(files: string[]): string {
   const separated = files.find((file) => file.includes(":"));
   if (separated !== undefined) {
     throw new Error(
@@ -102,7 +81,7 @@ export async function recipeBibliography(
  * `compile-pandoc-project` recipe (ordered Project inputs, issue #1 Phase 7).
  *
  * @param   options  The exporter options (source files, target dir).
- * @param   context  The template, the wikilinks and the bibliography sources.
+ * @param   context  The template, the wikilinks and the bibliography.
  */
 export async function runRecipeExport(
   options: ExporterOptions,
@@ -163,8 +142,6 @@ export async function runRecipeExport(
   // Zettlr resolves the wikilinks; the recipe's filters/wikilinks.lua reads
   // the resolutions from the file that PANDOC_WIKILINKS names.
   const inputs = await exportInputs(options.sourceFiles);
-  // The recipe cites from the bibliography that the editor shows (#198).
-  const bibliography = await recipeBibliography(inputs, context);
   const result = await withWikilinkMap(inputs, resolveWikilinks, async (mapFile) =>
     requireExit(
       "just",
@@ -175,7 +152,7 @@ export async function runRecipeExport(
         env: {
           ...process.env,
           PANDOC_WIKILINKS: mapFile,
-          PANDOC_BIB_SOURCE: bibliography,
+          PANDOC_BIB_SOURCE: bibliographyVariable(context.bibliography),
           // The author reads the PDF and the list of what it lacks; the
           // default of the recipe keeps such a PDF in its build directory.
           PANDOC_UNDEFINED_REFERENCES: "warn",

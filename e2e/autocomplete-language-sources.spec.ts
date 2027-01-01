@@ -257,7 +257,7 @@ describe("language-aware completion sources in the assembled editor", function (
     const macroInfo = await completionInfoAfter("Central macro: $\\fiberpr", "\\fiberprod");
     assert.match(macroInfo, /User MathJax macro/u);
     assert.match(macroInfo, /3 arguments/u);
-    assert.match(macroInfo, /\\fiberprod\{\$\{1\}\}\{\$\{2\}\}\{\$\{3\}\}/u);
+    assert.match(macroInfo, /\\fiberprod\{\}\{\}\{\}/u);
   });
 
   // The language server reads Flowmark's vocabulary, which is that of the lint (#118)

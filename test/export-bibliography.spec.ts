@@ -2,18 +2,18 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        Tests of the bibliography of a PDF export
+ * Contains:        Tests of the bibliography of an export
  * CVM-Role:        TESTING
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     A PDF export cites from the bibliography of the document,
- *                  as the editor does (#198): the files that its front
+ * Description:     An export cites from the bibliography of the document, as
+ *                  the editor does (#198, #336): the files that its front
  *                  matter names, else the bibliography of its Quarto book
- *                  and the main library. One test runs the real export
- *                  through the real ~/.pandoc recipe, pdflatex and biber, and
- *                  reads the text of the PDF; the other reads the files that
- *                  the export gives to the recipe.
+ *                  and the main library. One test runs the PDF export through
+ *                  the real ~/.pandoc recipe, pdflatex and biber, and reads
+ *                  the text of the PDF; the others run the real Pandoc for
+ *                  each other format and each way to name a bibliography.
  *
  * END HEADER
  */
@@ -21,23 +21,20 @@
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "node:assert";
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import AssetsProvider, {
-  BUNDLED_EXPORT_MATHJAX,
-  BUNDLED_EXPORT_REVEALJS,
-} from "source/app/service-providers/assets";
+import AssetsProvider, { BUNDLED_EXPORT_REVEALJS } from "source/app/service-providers/assets";
 import {
   type DocumentExportServices,
   exportDocument,
 } from "source/app/service-providers/commands/export";
-import { recipeBibliography } from "source/app/service-providers/commands/exporter/recipe-exporter";
 import ConfigProvider from "source/app/service-providers/config";
 import type DocumentManager from "source/app/service-providers/documents";
 import LogProvider from "source/app/service-providers/log";
 import LongRunningTaskProvider from "source/app/service-providers/long-running-tasks";
+import { copyExportMathJax } from "../scripts/export-mathjax.js";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 import { home, userData } from "./headless-electron-harness.cjs";
@@ -97,9 +94,33 @@ const MANIFEST = [
 const CHAPTER =
   "# Packings\n\nThe densest packing in dimension eight is known [@conway1988]. Each even form has a signature that 8 divides [@milnor1973].\n";
 
-/** A note whose front matter names its bibliography. */
-const NOTE =
-  "---\nbibliography: refs/local.bib\n---\n\n# Forms\n\nThe Hasse invariant is in [@serre1973].\n";
+/** A second bibliography for the front matter of a note. */
+const OTHER_LIBRARY = [
+  "@book{cassels1978,",
+  "  author = {Cassels, John W. S.},",
+  "  title = {Rational Quadratic Forms},",
+  "  publisher = {Academic Press},",
+  "  year = {1978}",
+  "}",
+  "",
+].join("\n");
+
+const SERRE = "A Course in Arithmetic";
+const CASSELS = "Rational Quadratic Forms";
+const MILNOR = "Symmetric Bilinear Forms";
+const CONWAY = "Sphere Packings, Lattices and Groups";
+
+/** The defaults files that the app brings for the formats with a file of their own. */
+const FORMATS = [
+  "HTML.yaml",
+  "LaTeX.yaml",
+  "Markdown.yaml",
+  "Microsoft Word.yaml",
+  "Open Document Text.yaml",
+  "Plain Text.yaml",
+  "Rich Text Format.yaml",
+  "Reveal.js.yaml",
+];
 
 /** An error window that the export opened. */
 interface ErrorWindow {
@@ -108,7 +129,7 @@ interface ErrorWindow {
   contents: string | undefined;
 }
 
-describe("Bibliography of a PDF export", function () {
+describe("Bibliography of an export", function () {
   // A run of pdflatex and biber over one document.
   this.timeout(300_000);
 
@@ -122,6 +143,39 @@ describe("Bibliography of a PDF export", function () {
   let globalLibrary: string | undefined;
   const errorWindows: ErrorWindow[] = [];
 
+  /** The words of a file that an export wrote: the title of each work that it lists. */
+  async function wordsOf(file: string): Promise<string> {
+    const text = [".docx", ".odt", ".rtf"].includes(path.extname(file))
+      ? (await run("pandoc", [file, "-t", "plain", "--wrap=none"])).stdout
+      : await readFile(file, "utf8");
+    return text.replace(/\s+/gu, " ");
+  }
+
+  /**
+   * Exports a document with these lines of front matter and a citation of
+   * each key, and gives the words of the file.
+   */
+  async function exported(
+    folder: string,
+    frontMatter: string[],
+    keys: string[],
+    item: string,
+  ): Promise<string> {
+    const file = path.join(folder, "forms.md");
+    const head = frontMatter.length === 0 ? [] : ["---", ...frontMatter, "---", ""];
+    const cited = keys.map((key) => `The work [@${key}].`);
+    await writeFile(file, [...head, "# Forms", "", ...cited, ""].join("\n"));
+    errorWindows.length = 0;
+    const before = new Set(await readdir(folder));
+    await exportDocument(services, { file, item, exportTo: "cwd" });
+    assert.deepEqual(errorWindows, []);
+    const written = (await readdir(folder)).filter((name) => !before.has(name));
+    assert.equal(written.length, 1, `${item} wrote ${written.join()}`);
+    const words = await wordsOf(path.join(folder, written[0]));
+    await rm(path.join(folder, written[0]));
+    return words;
+  }
+
   /** The text of the PDF that an export left in its folder. */
   async function pdfText(pdf: string): Promise<string> {
     const { stdout } = await run("pdftotext", [pdf, "-"]);
@@ -129,14 +183,13 @@ describe("Bibliography of a PDF export", function () {
   }
 
   before(async function () {
-    // An export reads the macro projection of the home directory.
+    // An export reads the templates, the macros and the filters of the
+    // Pandoc directory of the home directory.
     macroHome = path.join(home, ".pandoc");
-    const projection = path.join(macroHome, "templates", "css");
-    await mkdir(projection, { recursive: true });
-    await copyFile(
-      path.resolve("test", "fixtures", "mathjax-macros.json"),
-      path.join(projection, "mathjax-macros.json"),
-    );
+    await cp(path.resolve("test", "fixtures", "pandoc-macros"), macroHome, { recursive: true });
+    await cp(path.join(homedir(), ".pandoc", "filters"), path.join(macroHome, "filters"), {
+      recursive: true,
+    });
 
     root = await mkdtemp(path.join(tmpdir(), "zettlr-export-bibliography-"));
     mainLibrary = path.join(root, "main.bib");
@@ -158,13 +211,26 @@ describe("Bibliography of a PDF export", function () {
     const notes = path.join(root, "notes");
     await mkdir(path.join(notes, "refs"), { recursive: true });
     await writeFile(path.join(notes, "refs", "local.bib"), NOTE_LIBRARY);
-    await writeFile(path.join(notes, "forms.md"), NOTE);
+    await writeFile(path.join(notes, "other.bib"), OTHER_LIBRARY);
+
+    const mathJax = path.join(root, "mathjax");
+    await copyExportMathJax(mathJax);
 
     await mkdir(path.join(userData, "logs"), { recursive: true });
-    // The folder of the defaults files of the author, which the app makes
-    // at its start. The list of export items reads it; the PDF item of this
-    // spec is no defaults file, so the folder has no file.
-    await mkdir(path.join(userData, "defaults"), { recursive: true });
+    // The folder of the defaults files of the author, which the app fills
+    // at its start. One of them names a bibliography of its own.
+    const defaults = path.join(userData, "defaults");
+    await mkdir(defaults, { recursive: true });
+    for (const format of FORMATS) {
+      await cp(path.resolve("static", "defaults", format), path.join(defaults, format));
+    }
+    await writeFile(
+      path.join(defaults, "With other.yaml"),
+      (await readFile(path.join(defaults, "Plain Text.yaml"), "utf8")).replace(
+        "bibliography: []",
+        `bibliography: ${path.join(notes, "other.bib")}`,
+      ),
+    );
     await rm(path.join(userData, "documents.yaml"), { force: true });
 
     const log = new LogProvider();
@@ -176,7 +242,7 @@ describe("Bibliography of a PDF export", function () {
     config.set("export.autoOpenExportedFiles", false);
     config.set("export.cslStyle", "");
     config.set("export.cslLibrary", mainLibrary);
-    assets = new AssetsProvider(log, config, BUNDLED_EXPORT_MATHJAX, BUNDLED_EXPORT_REVEALJS);
+    assets = new AssetsProvider(log, config, mathJax, BUNDLED_EXPORT_REVEALJS);
     booted = await bootFsal(root);
     documents = await bootDocumentManager([root]);
 
@@ -235,16 +301,85 @@ describe("Bibliography of a PDF export", function () {
     );
   });
 
-  // The recipe cites from the files of PANDOC_BIB_SOURCE; the PDF of the
-  // chapter above proves that it does. So the value is the proof for a note.
-  it("cites a note from the bibliography that its front matter names", async function () {
-    const note = path.join(root, "notes", "forms.md");
-    assert.equal(
-      await recipeBibliography([{ path: note, markdown: NOTE }], {
-        workspaceService: booted.service,
-        mainLibrary,
-      }),
-      path.join(root, "notes", "refs", "local.bib"),
+  for (const format of FORMATS) {
+    it(`cites from the bibliography that the front matter names: ${format}`, async function () {
+      const notes = path.join(root, "notes");
+      const words = await exported(notes, ["bibliography: refs/local.bib"], ["serre1973"], format);
+      assert.ok(words.includes(SERRE), words);
+      assert.ok(!words.includes("serre1973?"), words);
+    });
+  }
+
+  it("leaves a Markdown document as it is when its Markdown export goes to its folder", async function () {
+    const notes = path.join(root, "notes");
+    await exported(notes, ["bibliography: refs/local.bib"], ["serre1973"], "Markdown.yaml");
+    const source = await readFile(path.join(notes, "forms.md"), "utf8");
+    assert.ok(source.includes("The work [@serre1973]."), source);
+    await exportDocument(services, {
+      file: path.join(notes, "forms.md"),
+      item: "Markdown.yaml",
+      exportTo: "cwd",
+    });
+    assert.ok((await readdir(notes)).includes("forms-gfm.md"));
+    assert.equal(await readFile(path.join(notes, "forms.md"), "utf8"), source);
+    await rm(path.join(notes, "forms-gfm.md"));
+  });
+
+  it("cites from each file of a list, and from a file with an absolute path", async function () {
+    const notes = path.join(root, "notes");
+    const words = await exported(
+      notes,
+      ["bibliography:", "  - refs/local.bib", `  - ${path.join(notes, "other.bib")}`],
+      ["serre1973", "cassels1978"],
+      "HTML.yaml",
     );
+    assert.ok(words.includes(SERRE) && words.includes(CASSELS), words);
+  });
+
+  it("does not know a work of the main library in a document with a bibliography of its own", async function () {
+    const words = await exported(
+      path.join(root, "notes"),
+      ["bibliography: refs/local.bib"],
+      ["serre1973", "milnor1973"],
+      "HTML.yaml",
+    );
+    assert.ok(words.includes("milnor1973?") && !words.includes(MILNOR), words);
+  });
+
+  it("cites a document without a bibliography from the main library", async function () {
+    const words = await exported(path.join(root, "notes"), [], ["milnor1973"], "HTML.yaml");
+    assert.ok(words.includes(MILNOR), words);
+  });
+
+  it("cites a chapter of a Quarto book from the book and the main library in HTML", async function () {
+    const book = path.join(root, "book");
+    const words = await exported(book, [], ["conway1988", "milnor1973"], "HTML.yaml");
+    assert.ok(words.includes(CONWAY) && words.includes(MILNOR), words);
+  });
+
+  it("keeps the bibliography that a defaults file of the author names", async function () {
+    const words = await exported(
+      path.join(root, "notes"),
+      ["bibliography: refs/local.bib"],
+      ["serre1973", "cassels1978"],
+      "With other.yaml",
+    );
+    assert.ok(words.includes(SERRE) && words.includes(CASSELS), words);
+  });
+
+  it("names a bibliography that is no file, and writes nothing", async function () {
+    const file = path.join(root, "notes", "forms.md");
+    await writeFile(file, "---\nbibliography: gone.bib\n---\n\nThe work [@serre1973].\n");
+    const before = await readdir(path.join(root, "notes"));
+    await exportDocument(services, { file, item: "HTML.yaml", exportTo: "cwd" }).catch(
+      () => undefined,
+    );
+    assert.ok(
+      errorWindows.some(({ title, message, contents }) =>
+        `${title} ${message} ${contents ?? ""}`.includes(path.join(root, "notes", "gone.bib")),
+      ),
+      JSON.stringify(errorWindows),
+    );
+    assert.deepEqual(await readdir(path.join(root, "notes")), before);
   });
 });

@@ -2,7 +2,7 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        typedPlace, isTypedProse, withoutAmounts
+ * Contains:        typedPlace, isTypedProse, isFormulaPosition, withoutAmounts
  * CVM-Role:        Utility
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
@@ -30,6 +30,7 @@ import type { EditorState } from "@codemirror/state";
 import { language, syntaxTree, syntaxTreeAvailable } from "@dzack/pandoc-editor/language";
 import type { Parser, SyntaxNode, Tree } from "@lezer/common";
 import { rawLatexEnvironmentAtStart } from "@lezer/markdown";
+import { isMathIn, isMathPosition } from "./is-math-position";
 import { MARKUP_NODES, PANDOC_TABLE_LINE, SOURCE_NODES } from "./not-prose";
 
 /** The lines of a table, a heading and a rule, which are made of dashes, bars and signs. */
@@ -217,6 +218,58 @@ export function typedPlace(
     return "prose";
   }
   return construct === "RawBlock" || construct === "RawInline" ? "tex" : "other";
+}
+
+/** The delimiters of a formula: what opens it, and what closes it after a letter. */
+const FORMULA_DELIMITERS: ReadonlyArray<readonly [string, string]> = [
+  ["$$", "$$"],
+  ["$", "$"],
+  ["\\(", "\\)"],
+  ["\\[", "\\]"],
+];
+
+/**
+ * Whether a place is in a formula that the author has begun and not closed yet:
+ * a formula ends at the place as soon as its closing delimiter follows there.
+ */
+function isInOpenFormula(state: EditorState, pos: number): boolean {
+  const markdown = state.facet(language);
+  if (markdown?.name !== "markdown") {
+    return false;
+  }
+  // The tree has the TeX commands of an open formula as raw TeX of the prose.
+  const known = constructIn(syntaxTree(state), pos, pos);
+  if (known !== null && known !== "RawInline" && known !== "RawBlock") {
+    return false;
+  }
+  const text = `${blockBefore(state, pos).text}x`;
+  return FORMULA_DELIMITERS.some(([opener, closer]) => {
+    if (!text.includes(opener)) {
+      return false;
+    }
+    const closed = text + closer;
+    return isMathIn(
+      markdown.parser.parse(closed).resolveInner(text.length, -1),
+      (from, to) => closed.slice(from, to),
+      closed.length,
+    );
+  });
+}
+
+/** The last answer of `isFormulaPosition`: each source of completions asks it about the same place. */
+let lastFormula: {
+  state: WeakRef<EditorState>;
+  pos: number;
+  answer: boolean;
+} | null = null;
+
+/** Whether the author types a formula at a place, closed or not closed yet. */
+export function isFormulaPosition(state: EditorState, pos: number): boolean {
+  if (lastFormula?.pos !== pos || lastFormula.state.deref() !== state) {
+    const answer = isMathPosition(state, pos) || isInOpenFormula(state, pos);
+    lastFormula = { state: new WeakRef(state), pos, answer };
+  }
+  return lastFormula.answer;
 }
 
 /** Whether the author types prose in the range, or at the caret if it is empty. */

@@ -47,6 +47,14 @@ import type { NotificationType } from "vscode-jsonrpc";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
 import { workspaceServiceDouble } from "./workspace-service-double";
 
+/** The source of the program that the built app has as `watcher-thread.cjs`. */
+const WATCHER_THREAD = path.resolve(
+  "source",
+  "workspace-service",
+  "workspace-index",
+  "watcher-thread.ts",
+);
+
 type TaskMessage = typeof TaskNotification extends NotificationType<infer P> ? P : never;
 
 /** The file operations and the index of one booted workspace. */
@@ -172,7 +180,7 @@ async function boot(
   });
   const userData = await mkdtemp(path.join(tmpdir(), "zettlr-index-user-data-"));
   const main = new MainProcess(connection);
-  const index = new WorkspaceIndex(main, serviceConfig, registry, userData, false);
+  const index = new WorkspaceIndex(main, serviceConfig, registry, userData, false, WATCHER_THREAD);
   // They answer on their channels of the registry.
   new WorkspaceSearch(main, serviceConfig, registry, index);
   const texts = new DocumentTexts();

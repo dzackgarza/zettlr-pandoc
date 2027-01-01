@@ -35,6 +35,7 @@ import { runPandoc } from "../../../util/run-pandoc";
 import { runCommandExport } from "./command-exporter";
 import { plugin as DefaultExporter } from "./default-exporter";
 // Exporters
+import { exportBibliography } from "./export-bibliography";
 import type { ExportItem } from "./export-items";
 import { type ExportMath, setMathPlaces } from "./export-math";
 import { setRevealJsPlace } from "./export-revealjs";
@@ -102,7 +103,6 @@ function normalizePandocDefaults(value: unknown, filename: string): PandocDefaul
 type DefaultsWriterConfig = {
   export: Pick<
     ConfigOptions["export"],
-    | "cslLibrary"
     | "cslStyle"
     | "stripTags"
     | "stripLinks"
@@ -119,7 +119,7 @@ type DefaultsWriterConfig = {
  * @param   {ExporterOptions}  options    The options needed to facilitate the export.
  * @param   {ResolveWikilinks} resolveWikilinks  Gives where the wikilinks lead.
  * @param   workspaceService              Knows the bibliography of each
- *                                        document, for a PDF export.
+ *                                        document.
  *
  * @return  {Promise<ExporterOutput>}              Resolves with an info object.
  */
@@ -147,6 +147,8 @@ export async function makeExport(
   // the file that PANDOC_WIKILINKS names, and it runs before each other
   // filter, which can add headings.
   const inputs = await exportInputs(options.sourceFiles);
+  const bibliography = async (): Promise<string[]> =>
+    await exportBibliography(inputs, workspaceService, config.get().export.cslLibrary);
 
   // The log keeps what this export runs: the same record that a window
   // shows for the item.
@@ -182,6 +184,7 @@ export async function makeExport(
           syntaxFiltersOf(defaults.reader, math.pandocDirectory),
           config.get().export.filters,
         ),
+        await bibliography(),
         app.getPath("temp"),
         math,
         assets.exportRevealJsDirectory,
@@ -203,8 +206,7 @@ export async function makeExport(
       return await runRecipeExport(options, {
         latexTemplate: ownTemplate !== undefined ? ownTemplate : config.get().export.latexTemplate,
         resolveWikilinks,
-        workspaceService,
-        mainLibrary: config.get().export.cslLibrary,
+        bibliography: await bibliography(),
       });
     }
     case "command":
@@ -254,6 +256,8 @@ export async function writeDefaults(
   properties: Record<string, unknown>, // Contains properties that will be written to the defaults
   config: DefaultsWriterConfig,
   filters: string[],
+  /** The files that the documents cite from (`exportBibliography`). */
+  bibliography: string[],
   temporaryDirectory: string,
   math: ExportMath,
   /** The folder of the reveal.js that the application brings (`export-revealjs.ts`). */
@@ -263,7 +267,7 @@ export async function writeDefaults(
   const defaultsFile = path.join(temporaryDirectory, "defaults.yml");
   const defaults = normalizePandocDefaults(rawDefaults, "provided defaults");
 
-  const { cslLibrary, cslStyle, stripTags, stripLinks, enforceMarkSupport } = config.export;
+  const { cslStyle, stripTags, stripLinks, enforceMarkSupport } = config.export;
   const { linkFormat } = config.zkn;
 
   // First step: Reader treatment. Zettlr can modify the reader to align with
@@ -323,19 +327,15 @@ export async function writeDefaults(
   // Finally, write the modified reader
   defaults.reader = readerWriterToString(parsedReader);
 
-  // In order to facilitate file-only databases, we need to get the currently
-  // selected database. This could break in a lot of places, but until Pandoc
-  // respects a file-defined bibliography, this is our best shot.
-  // const bibliography = global.citeproc.getSelectedDatabase()
-  // An empty setting names no file. A setting that names a file which is
-  // absent stops the export: an export without it would have other citations
-  // than the author asked for.
-  if (cslLibrary !== "") {
-    if (!isFile(cslLibrary)) {
-      throw new Error(trans("The citation library %s is no file.", cslLibrary));
-    }
-    defaults.bibliography.push(cslLibrary);
+  // Pandoc cites from the files that the editor shows for the documents, after
+  // those that the defaults file names itself. A file that is absent stops the
+  // export: an export without it would have other citations than the author
+  // asked for.
+  const absent = bibliography.find((file) => !isFile(file));
+  if (absent !== undefined) {
+    throw new Error(trans("The citation library %s is no file.", absent));
   }
+  defaults.bibliography.push(...bibliography);
 
   // The style of the export (that of a Project) goes before the setting.
   const override: ExportOverride = {

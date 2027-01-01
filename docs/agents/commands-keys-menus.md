@@ -188,6 +188,14 @@
   `ipcMain.on`: the listener takes the message that the table declares,
   without an annotation. Proof:
   `test/ipc-send-channels.contract.ts` (the typecheck).
+- **The context menu of a word leaves nothing selected.** It selects the word
+  under the pointer for its commands (Copy, Bold, Transform), unless the author
+  pressed inside a selection. Escape, "Add to dictionary" and the other items
+  that are about the word and not about the selection end it, with the caret
+  where the author pointed. A correction puts the caret behind the corrected
+  word. A selected word would be replaced by the next letter. The corrections
+  lead the menu and the dictionary comes below them. Both follow LibreOffice
+  Writer (`context-menu/default-menu.ts`, `test/spelling-context-menu.spec.ts`).
 - **A context menu has the width of its labels.** `.application-menu` has
   `width: max-content`; `positionMenu` reads that width to put the menu
   where it fits, also at the right edge of the window.
