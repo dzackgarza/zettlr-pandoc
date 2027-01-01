@@ -208,7 +208,8 @@
   entry of the filters from `citeproc: true` of a defaults file, which Pandoc
   would run before each filter. `citation-labels.lua` of pandoc-config runs
   immediately before it and again after it ([§12](citations.md)), so an export
-  that cites needs a checkout of pandoc-config that has this filter. Proof:
+  that cites needs a checkout of pandoc-config that has this filter, and under a
+  label style also LaTeX with biber. Proof:
   `test/export-resolved.spec.ts`, `test/citation-labels.spec.ts`.
 - **One numbering for each output.** TeX counts a PDF; HTML, Word and the
   others have no counter, and the editor shows numbers while an author writes.

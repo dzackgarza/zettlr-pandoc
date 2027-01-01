@@ -483,7 +483,8 @@ An operation writes the rows that it changes.
     `CollaborationStore` in the main process is its one writer
     ([§14](document-identity.md)).
   - `userData/derived-state.sqlite` with the values that can be computed
-    again: the descriptors and the lint results. Its writers are in the
+    again: the descriptors, the lint results and the last labels of the
+    citations of a document. Its writers are in the
     workspace service (`app/util/derived-state-database.ts`).
 
 The small settings files of [§22](application-data-files.md) are written

@@ -59,22 +59,21 @@
   document asks it; it does not read the front matter or the Project
   itself (#198). Proof: `test/document-bibliographies.spec.ts`,
   `e2e/document-bibliography.spec.ts`, `test/export-bibliography.spec.ts`.
-- **A label style prints the labels of the PDF.** The PDF takes the
-  alphabetic labels of biblatex (`[BBS13a]`), and citeproc makes another
-  label of its own from the same work. A work that has a `citation-label` keeps
-  it in citeproc, so the rule of biblatex and biber gives it one in both
-  places where a work comes to citeproc (#357):
-  - In the app, the parse of a library makes the label of each work
-    (`citations/util/alphabetic-labels.ts`). It reads the text of the `.bib`
-    file, because a CSL item has no `shorthand`, `label` or `shortauthor`. The
-    parse cache keeps the labels; a change of the rule moves its version.
-  - In an export, `filters/citation-labels.lua` of pandoc-config runs
-    immediately before and after citeproc ([§3](export.md)).
-
-  Both are compared with one table of labels that biber gave
-  (`test/fixtures/citation-labels.json`, the same file as in
-  pandoc-config): `test/citation-labels.spec.ts` and
-  pandoc-config's `tests/test-compile-html.sh`.
+- **A label style prints the labels of the PDF.** biblatex and biber make the
+  alphabetic labels of the PDF (`[BBS13a]`) from the options that the styles of
+  pandoc-config give them, and citeproc would make others of its own. A work
+  that has a `citation-label` keeps it in citeproc. So one filter,
+  `filters/citation-labels.lua` of pandoc-config, lets LaTeX print the label of
+  each cited work with those styles and gives it to citeproc (#357). An export
+  runs it immediately before and after citeproc ([§3](export.md)).
+  The app runs the same filter for the works that a document cites
+  (`CitationLabels` in `citations/citation-labels.ts`). No program here has a
+  rule for a label: a change in the styles changes the labels in each output and
+  in the editor, with no change of code. Where LaTeX gives no label, citeproc
+  prints its own, and the app reports the cause from LaTeX (`problem`, resource
+  `labels`). Proof: `test/citation-labels.spec.ts`, which takes the expected
+  labels from a LaTeX document of its own, and pandoc-config's
+  `tests/test-citation-labels.sh`.
 - **Each date of biblatex is a date for citeproc.** A range can be open
   (`date = {2001/}`, `{/2001}`), and its two ends can differ in precision
   (`{2001/2002-05}`). citeproc refused both, with the source of the citation in
@@ -84,18 +83,23 @@
   `database-loader.ts`). A version update of citeproc must keep the patch
   until the package has the change. Proof: `test/citation-date-ranges.spec.ts`,
   which asks Pandoc for the same dates (#361).
-- **A label can have a letter that only the document knows.** Works with equal
-  labels get a, b, … among the works that one document cites. So a citation is
-  rendered from a `CitationSource` (`common/util/rendered-citations.ts`): the
-  library and the letters by key (`labelSuffixes`). `DocumentBibliographies`
-  finds them, and only for a style that prints labels (`printsLabels`). The
-  editor gets them with the answer of the language server about the references
-  of the document (`DocumentReferences.labelSuffixes`), so no citation waits
-  for a request of its own; the server sends the answer again when a library,
-  the style or the cited keys change it. Code with an editor state takes
-  `citationSourceOf(state)`; the outline takes the `citationSource` of the
-  window state; each other view asks `documentCitations(path)`. A new view that
-  renders a citation takes the whole source, not the library alone.
+- **A label belongs to a document.** Works with equal labels get a, b, … among
+  the works that one document cites. So a citation is rendered from a
+  `CitationSource` (`common/util/rendered-citations.ts`): the library and the
+  labels by key (`labels`). `DocumentBibliographies` asks `CitationLabels` for
+  them, and only for a style that prints labels (`printsLabels`). LaTeX needs
+  seconds for a new set of works, so nothing that an author types waits for
+  it: the language server sends its answer about the references of the document
+  (`DocumentReferences.labels`) with the last labels of the document while LaTeX
+  runs (`ShownLabels`, kept across starts), or without citations when these lack
+  a cited work: then the editor keeps those that it has. The server sends the
+  answer again when LaTeX ended, or when a library, the style or the cited keys
+  change it. The filter keeps the labels of each set of works in the cache
+  directory of the user.
+  Code with an editor state takes `citationSourceOf(state)`; the outline takes
+  the `citationSource` of the window state; each other view asks
+  `documentCitations(path)`. A new view that renders a citation takes the whole
+  source, not the library alone.
 - **Locales.** `Citations` reads its CSL locales from the one directory
   that its owner gives: `BUNDLED_LOCALE_DIRECTORY` in the app, `static/csl-locales`
   in a spec. The working directory decides nothing. The `en-US` locale is
