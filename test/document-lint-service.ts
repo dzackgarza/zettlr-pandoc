@@ -134,6 +134,8 @@ export class LintService {
   private readonly editors = new Map<string, TestDocument>();
   private readonly ends: PortEnd[] = [];
   private closed = false;
+  /** The figures that the compiler has answered for. */
+  checkedFigures = 0;
   /** What the workspace index lists, and who follows it. */
   private readonly listed = new Map<string, IndexedDescriptor>();
   private readonly followers: Array<(events: IndexEvent[]) => void> = [];
@@ -204,7 +206,11 @@ export class LintService {
       readDocument: async (documentPath) => await this.read(documentPath),
       isReading: () => this.reading,
       figures: {
-        check: async (request, call) => await figures.check(request, call),
+        check: async (request, call) => {
+          const checked = await figures.check(request, call);
+          this.checkedFigures += 1;
+          return checked;
+        },
         input: async (name, changed, unwatched) => await figures.input(name, changed, unwatched),
         contextHash: async () => await figures.contextHash(),
         documentGone: () => {},
@@ -398,6 +404,13 @@ export class LintService {
   }
 }
 
+/** Starts the lint service, whose index still reads the workspace. */
+export async function openUnindexedLintService(at: LintHome): Promise<LintService> {
+  const service = new LintService(at);
+  await service.lint.boot();
+  return service;
+}
+
 /**
  * Starts the lint service over the documents at `documentPaths`, which its
  * index has read when this returns.
@@ -406,8 +419,7 @@ export async function openLintService(
   at: LintHome,
   documentPaths: string[] = [],
 ): Promise<LintService> {
-  const service = new LintService(at);
-  await service.lint.boot();
+  const service = await openUnindexedLintService(at);
   for (const documentPath of documentPaths) {
     await service.index(documentPath);
   }

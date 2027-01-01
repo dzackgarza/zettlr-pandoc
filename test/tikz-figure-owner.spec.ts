@@ -14,26 +14,30 @@ import { setTimeout as sleep } from "timers/promises";
  * The external processes only are stood in for: this pandoc writes the record
  * of the filter for the file that the figure names, and draws its text. A
  * figure whose file says "hold" waits until the file `release` exists.
- * Started before there is a text, it logs "load", the first digits of the hash
- * of the template and its process, and says that the template is loaded when
- * the file `hold-load` does not exist. It then logs "take" for "start".
+ * As the TeX with the template it logs "load", the first digits of the hash of
+ * the template and its process, says that the template is loaded when the file
+ * `hold-load` does not exist, and ends with its input. A figure that gets the
+ * folder of such a TeX logs "take" and the template for "start".
  */
 const PANDOC = `#!${process.execPath}
 if (process.argv[2] === "--version") process.exit(0);
 const fs = require("node:fs");
-const preload = process.env.TIKZ_PRELOAD === "1";
+const folder = process.env.TIKZ_TEX_FOLDER;
 const template = process.env.TIKZ_RENDER_CONTEXT_HASH.slice(0, 7);
-if (preload) {
+if (process.env.TIKZ_TEX_SERVE === "1") {
   fs.appendFileSync(process.env.LOG, ["load", template, process.pid].join(" ") + "\\n");
   while (fs.existsSync(process.env.INPUTS + "/hold-load")) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
   }
+  fs.writeFileSync(folder + "/template", template);
   fs.writeSync(2, "[tikzcd-template-loaded]\\n");
+  fs.readFileSync(0);
+  process.exit(0);
 }
 const name = /figure-[a-z]+/.exec(fs.readFileSync(0, "utf8"))[0];
 const input = process.env.INPUTS + "/" + name;
 const log = (word) => fs.appendFileSync(process.env.LOG, word + " " + name + "\\n");
-log(preload ? "take " + template : "start");
+log(folder === "" ? "start" : "take " + fs.readFileSync(folder + "/template", "utf8"));
 const text = fs.readFileSync(input, "utf8");
 const sha1 = require("node:crypto").createHash("sha1").update(text).digest("hex");
 fs.writeFileSync(process.env.TIKZ_INPUT_LOOKUPS_FILE,
@@ -85,10 +89,17 @@ describe("The owner of the TikZ figures", function () {
     await writeFile(path.join(root, `figure-${name}`), text);
   }
 
-  async function runs(): Promise<string[]> {
+  async function lines(): Promise<string[]> {
     const log = path.join(root, "log");
     if (!existsSync(log)) return [];
     return (await readFile(log, "utf8")).split("\n").filter((line) => line !== "");
+  }
+
+  /** The figure jobs, without the templates that they use. */
+  async function runs(): Promise<string[]> {
+    return (await lines())
+      .filter((line) => !line.startsWith("load"))
+      .map((line) => line.replace(/^take \w+/, "start"));
   }
 
   async function started(name: string): Promise<void> {
@@ -267,11 +278,11 @@ describe("The owner of the TikZ figures", function () {
     assert.deepEqual(await runs(), ["start figure-a", "end figure-a"]);
   });
 
-  describe("while the author edits a figure", function () {
+  describe("the template", function () {
     const shown = { priority: PROCESS_PRIORITY.shown };
 
     async function loads(): Promise<Array<{ template: string; pid: number }>> {
-      return (await runs())
+      return (await lines())
         .map((line) => line.split(" "))
         .filter(([word]) => word === "load")
         .map(([, template, pid]) => ({ template, pid: Number(pid) }));
@@ -280,7 +291,9 @@ describe("The owner of the TikZ figures", function () {
     async function loaded(count: number): Promise<{ template: string; pid: number }> {
       for (;;) {
         const all = await loads();
-        if (all.length >= count) return all[count - 1];
+        if (all.length >= count) {
+          return all[count - 1];
+        }
         await sleep(10);
       }
     }
@@ -296,35 +309,58 @@ describe("The owner of the TikZ figures", function () {
       }
     }
 
-    it("compiles each text with the template that was read before it", async function () {
+    it("is read one time for all figures that wait, and ends with the last one", async function () {
+      for (const name of ["a", "b", "c"]) await input(name, "drawn");
+      const drawn = await Promise.all([
+        figures.figure(figure("a"), shown),
+        figures.check(figure("b"), { priority: PROCESS_PRIORITY.edited }),
+        figures.check(figure("c"), { priority: PROCESS_PRIORITY.workspace }),
+      ]);
+      assert.ok(drawn.every(({ result }) => result.ok));
+      const { template, pid } = await loaded(1);
+      await gone(pid);
+      assert.deepEqual((await lines()).filter((line) => !line.startsWith("end")).sort(), [
+        `load ${template} ${pid}`,
+        ...["a", "b", "c"].map((x) => `take ${template} figure-${x}`),
+      ]);
+    });
+
+    it("stays loaded for each text of the figure that the author edits", async function () {
       await input("a", "drawn");
       await input("b", "drawn");
-      await input("c", "drawn");
       await figures.editing(figure("a"));
       const { template } = await loaded(1);
       assert.ok((await figures.figure(figure("a"), shown)).result.ok);
       await figures.editing(figure("b"));
       assert.ok((await figures.figure(figure("b"), shown)).result.ok);
-      // The lint asks for another figure of the document. That one does not
-      // take the compile that waits for the author.
-      assert.ok(
-        (await figures.check(figure("c"), { priority: PROCESS_PRIORITY.edited })).result.ok,
-      );
-      await loaded(3);
-      assert.deepEqual(
-        (await runs()).filter((line) => !line.startsWith("load")),
-        [
-          `take ${template} figure-a`,
-          "end figure-a",
-          `take ${template} figure-b`,
-          "end figure-b",
-          "start figure-c",
-          "end figure-c",
-        ],
-      );
+      assert.deepEqual((await lines()).slice(1), [
+        `take ${template} figure-a`,
+        "end figure-a",
+        `take ${template} figure-b`,
+        "end figure-b",
+      ]);
     });
 
-    it("keeps the template for the newer text when the author types on", async function () {
+    it("is read again after its TeX was lost, and for a rebuild", async function () {
+      await input("a", "drawn");
+      await input("b", "drawn");
+      await figures.editing(figure("a"));
+      const first = await loaded(1);
+      assert.ok((await figures.figure(figure("a"), shown)).result.ok);
+      process.kill(first.pid);
+      await gone(first.pid);
+      while ((await loads()).length < 2) {
+        await figures.editing(figure("b"));
+        await sleep(10);
+      }
+      assert.ok((await figures.figure(figure("b"), shown)).result.ok);
+      assert.ok((await lines()).includes(`take ${first.template} figure-b`));
+      const rebuilt = { ...figure("b"), cachePolicy: "refresh" as const };
+      assert.ok((await figures.figure(rebuilt, shown)).result.ok);
+      assert.deepEqual((await lines()).slice(-2), ["start figure-b", "end figure-b"]);
+    });
+
+    it("is kept for the newer text when the author types on", async function () {
       await input("a", "drawn");
       await input("b", "drawn");
       await writeFile(path.join(root, "hold-load"), "");
@@ -340,12 +376,12 @@ describe("The owner of the TikZ figures", function () {
       const newer = figures.figure(figure("b"), shown);
       await rm(path.join(root, "hold-load"));
       assert.ok((await newer).result.ok);
-      const lines = await runs();
-      assert.ok(lines.includes(`take ${template} figure-b`), lines.join("\n"));
-      assert.ok(!lines.some((line) => line.endsWith("figure-a")), lines.join("\n"));
+      const all = await lines();
+      assert.ok(all.includes(`take ${template} figure-b`), all.join("\n"));
+      assert.ok(!all.some((line) => line.endsWith("figure-a")), all.join("\n"));
     });
 
-    it("reads the template again when a file of it changed", async function () {
+    it("is read again when a file of it changed", async function () {
       await input("a", "drawn");
       await figures.editing(figure("a"));
       const old = await loaded(1);
@@ -354,10 +390,10 @@ describe("The owner of the TikZ figures", function () {
       assert.notEqual(next.template, old.template);
       await gone(old.pid);
       assert.ok((await figures.figure(figure("a"), shown)).result.ok);
-      assert.ok((await runs()).includes(`take ${next.template} figure-a`));
+      assert.ok((await lines()).includes(`take ${next.template} figure-a`));
     });
 
-    it("stops the compile that waits when the author leaves the figure", async function () {
+    it("ends when the author leaves the figure", async function () {
       await figures.editing(figure("a"));
       const first = await loaded(1);
       figures.editingEnded(path.join(root, "main.md"));

@@ -40,7 +40,7 @@ export const TIKZ_FILTER = "filters/tikzcd.lua";
 
 export const TIKZ_RENDER_PROTOCOL = 4;
 /** The rules of the job that compiles one figure, which have a number of their own. */
-export const TIKZ_FIGURE_JOB = 1;
+export const TIKZ_FIGURE_JOB = 2;
 
 function protocolLine(name: string): RegExp {
   return new RegExp(`^(?:local|--) ${name}[ \\t]*=[ \\t]*(\\d+)[ \\t]*\\r?$`, "m");

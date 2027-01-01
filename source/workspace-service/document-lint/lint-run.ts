@@ -19,8 +19,8 @@ import { SharedRun } from "../shared-run";
 
 export class LintRun<T> extends SharedRun<T> {
   private readonly priorities = new Map<object, number>();
-  /** Gives the step that is under way another priority. */
-  private reorder: (priority: number) => void = () => {};
+  /** The steps under way: each call gives one of them another priority. */
+  private readonly steps = new Set<(priority: number) => void>();
 
   /**
    * @param  {Function}  work     The run, as steps in the queue
@@ -48,10 +48,12 @@ export class LintRun<T> extends SharedRun<T> {
       priority: this.priority + ahead,
       signal: this.signal,
     });
-    this.reorder = (priority) => {
-      task.setPriority(priority + ahead);
-    };
-    return await task.result;
+    return await this.step(
+      (priority) => {
+        task.setPriority(priority + ahead);
+      },
+      async () => await task.result,
+    );
   }
 
   /**
@@ -61,15 +63,30 @@ export class LintRun<T> extends SharedRun<T> {
   async fromOwner<S>(ask: (priority: number, signal: AbortSignal) => Promise<S>): Promise<S> {
     this.signal.throwIfAborted();
     let asked = this.priority;
-    this.reorder = (priority) => {
-      if (priority > asked) {
-        asked = priority;
-        ask(priority, this.signal).catch(() => {}); // The first request hears of it.
-      }
-    };
-    return await ask(asked, this.signal).finally(() => {
-      this.reorder = () => {};
-    });
+    return await this.step(
+      (priority) => {
+        if (priority > asked) {
+          asked = priority;
+          ask(priority, this.signal).catch(() => {}); // The first request hears of it.
+        }
+      },
+      async () => await ask(asked, this.signal),
+    );
+  }
+
+  private async step<S>(reorder: (priority: number) => void, work: () => Promise<S>): Promise<S> {
+    this.steps.add(reorder);
+    try {
+      return await work();
+    } finally {
+      this.steps.delete(reorder);
+    }
+  }
+
+  private reorder(priority: number): void {
+    for (const reorder of this.steps) {
+      reorder(priority);
+    }
   }
 
   /** Waits for the result with a priority. An abort of `signal` ends the wait. */

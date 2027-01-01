@@ -57,7 +57,6 @@ import {
 import { withLabelSuffixes } from "@common/util/rendered-citations";
 import { boundedChangesBetween } from "@common/util/text-changes";
 import type { SourceRange } from "@dzack/pandoc-editor/references/types";
-import type { DocumentHeading } from "@dzack/pandoc-editor/util/document-headings";
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import {
   type CompletionItem,

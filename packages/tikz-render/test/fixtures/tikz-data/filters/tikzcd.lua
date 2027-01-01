@@ -1,11 +1,11 @@
 local ZETTLR_TIKZ_RENDER_PROTOCOL = 4
-local ZETTLR_TIKZ_FIGURE_JOB = 1
+local ZETTLR_TIKZ_FIGURE_JOB = 2
 local system = require 'pandoc.system'
 local path = require 'pandoc.path'
 local home = os.getenv("HOME")
 
--- `pandoc lua tikzcd.lua` is the job of one figure: TeX can read the template
--- before the text of the figure is there (AGENTS.md, "The figure job").
+-- `pandoc lua tikzcd.lua` is the job of one figure, or the TeX for such jobs
+-- (AGENTS.md, "The figure job").
 local figure_job = FORMAT == nil
 if figure_job then
   FORMAT = "html"
@@ -152,78 +152,314 @@ local KEEP_PREAMBLE_COMMANDS = [[\makeatletter\let\dzgtikz@preamblecmds\@preambl
   .. [[\gdef\dzgtikz@endpreamble{\gdef\do##1{\global\let##1\@notprerr}\dzgtikz@preamblecmds\global\let\do\noexpand}\makeatother]]
 local END_PREAMBLE = [[\csname dzgtikz@endpreamble\endcsname]]
 
--- Starts TeX on the template. TeX reads it up to the `<>` marker and waits for
--- a line on its standard input. Then it reads `figure.tex`: the definitions,
--- the figure and the rest of the template. This is how tex-fast-recompile
--- (github.com/user202729/tex-fast-recompile, fastrecompile.sty) keeps a
--- preamble loaded. A dumped format (mylatexformat) cannot: it has no Lua state.
--- With `announce`, TEMPLATE_LOADED goes to the standard error of Pandoc when
--- TeX waits, and when it ended before that.
+-- TeX runs this file when it has read the template up to the `<>` marker. Each
+-- line of the pipe `requests` is the folder of one figure. TeX makes a copy of
+-- itself for it (`fork`), and the copy goes on with `figure.tex` of that folder.
+-- TeXpresso (github.com/let-def/texpresso) keeps a TeX process at a place of a
+-- document this way, and Chromium starts its renderers so (the zygote). A
+-- dumped format (mylatexformat) cannot: it has no Lua state.
+local SERVE_FIGURES = [==[
+local folder, watch_input = ...
+local ffi = require("ffi")
+local C = ffi.C
+local mac = os.name == "macosx"
+local O_WRONLY, O_RDWR = 1, 2
+local O_NONBLOCK = mac and 0x4 or 0x800
+local SEEK_SET, SEEK_CUR = 0, 1
+local POLLIN = 0x1
+local SIGKILL, SIGPIPE = 9, 13
+local SIGCHLD = mac and 20 or 17
+local OWNER = 3 -- The one who started TeX reads this pipe.
+ffi.cdef[[
+struct dzgtikz_poll { int fd; short events; short revents; };
+int fork(void);
+int poll(struct dzgtikz_poll *fds, unsigned long count, int timeout);
+int pipe(int *fds);
+int open(const char *name, int flags);
+int close(int fd);
+int dup2(int from, int to);
+long read(int fd, void *buffer, size_t size);
+long write(int fd, const void *buffer, size_t size);
+long lseek(int fd, long offset, int from);
+int fflush(void *stream);
+int setpgid(int pid, int group);
+int waitpid(int pid, int *status, int options);
+int kill(int pid, int signal);
+void *signal(int number, void *handler);
+void _exit(int status);
+extern char *output_directory;
+]]
+local DEFAULT = ffi.cast("void *", 0)
+local IGNORE = ffi.cast("void *", 1)
+
+local function say(fd, text)
+  C.write(fd, text, #text)
+end
+
+-- Waits until something happens on one of `{ fd, events }`. The kernel tells
+-- of an end that closed (POLLHUP, POLLERR) without being asked.
+local function wait_for(list)
+  local fds = ffi.new("struct dzgtikz_poll[?]", #list)
+  for index, entry in ipairs(list) do
+    fds[index - 1].fd = entry[1]
+    fds[index - 1].events = entry[2]
+  end
+  while C.poll(fds, #list, -1) < 0 do end -- A signal came.
+  local happened = {}
+  for index = 1, #list do
+    happened[index] = tonumber(fds[index - 1].revents)
+  end
+  return happened
+end
+
+local function pipe()
+  local ends = ffi.new("int[2]")
+  assert(C.pipe(ends) == 0, "no pipe")
+  return ends[0], ends[1]
+end
+
+-- The files that TeX has open go on in the folder of the figure: each one
+-- starts there as it is now.
+local function move_files(tmp)
+  for name in lfs.dir(folder) do
+    local from = folder .. "/" .. name
+    local file = lfs.attributes(from)
+    if file and file.mode == "file" then
+      for fd = 1, 255 do
+        local open = fd ~= OWNER and lfs.attributes("/dev/fd/" .. fd)
+        if open and open.ino == file.ino and open.dev == file.dev then
+          local source = assert(io.open(from, "rb"))
+          local copy = assert(io.open(tmp .. "/" .. name, "wb"))
+          copy:write(source:read("*a"))
+          copy:close()
+          source:close()
+          local moved = C.open(tmp .. "/" .. name, O_WRONLY)
+          assert(moved >= 0, "cannot open " .. name)
+          C.lseek(moved, C.lseek(fd, 0, SEEK_CUR), SEEK_SET)
+          for other = fd, 255 do
+            local same = other ~= moved and lfs.attributes("/dev/fd/" .. other)
+            if same and same.ino == file.ino and same.dev == file.dev then
+              C.dup2(moved, other)
+            end
+          end
+          C.close(moved)
+          break
+        end
+      end
+    end
+  end
+end
+
+-- Waits for the copy that makes the figure, and writes its exit code to the
+-- pipe `done`. It stops the copy when no one reads that pipe any longer, and
+-- when the TeX with the template is gone.
+local function keep(figure, done, figure_lives, template_lives)
+  local happened = wait_for({ { done, 0 }, { template_lives, 0 }, { figure_lives, 0 } })
+  if happened[1] ~= 0 or happened[2] ~= 0 then
+    C.kill(0, SIGKILL)
+  end
+  local status = ffi.new("int[1]")
+  while C.waitpid(figure, status, 0) < 0 do end
+  local ended = tonumber(status[0])
+  local signal = ended % 128
+  say(done, tostring(signal ~= 0 and 128 + signal or math.floor(ended / 256) % 256) .. "\n")
+  C._exit(0)
+end
+
+local requests = C.open(folder .. "/requests", O_RDWR)
+assert(requests >= 0, "cannot open the requests")
+local template_lives, template_held = pipe()
+C.signal(SIGCHLD, IGNORE) -- The kernel removes each child that ended.
+C.signal(SIGPIPE, IGNORE)
+say(OWNER, "loaded\n")
+
+local sources = { { requests, POLLIN }, { OWNER, 0 } }
+if watch_input then
+  sources[3] = { 0, POLLIN }
+end
+local buffer = ffi.new("char[4096]")
+local received = ""
+while true do
+  local happened = wait_for(sources)
+  if happened[2] ~= 0 or (happened[3] or 0) ~= 0 then
+    C._exit(0) -- No one needs the template any longer.
+  end
+  received = received .. ffi.string(buffer, C.read(requests, buffer, 4096))
+  while received:find("\n", 1, true) do
+    local tmp, rest = received:match("^(.-)\n(.*)$")
+    received = rest
+    C.fflush(nil)
+    if C.fork() == 0 then
+      C.setpgid(0, 0)
+      C.close(requests)
+      C.close(template_held)
+      local done = C.open(tmp .. "/done", O_WRONLY + O_NONBLOCK)
+      if done < 0 then
+        C._exit(0) -- The one who asked is gone.
+      end
+      say(done, "started\n")
+      C.signal(SIGCHLD, DEFAULT)
+      local figure_lives, figure_held = pipe()
+      local figure = C.fork()
+      if figure ~= 0 then
+        C.close(figure_held)
+        C.close(OWNER)
+        keep(figure, done, figure_lives, template_lives)
+      end
+      C.close(done)
+      C.close(figure_lives)
+      C.close(template_lives)
+      C.signal(SIGPIPE, DEFAULT)
+      move_files(tmp)
+      C.close(OWNER)
+      dzgtikz_folder = tmp
+      dzgtikz_directory = ffi.new("char[?]", #tmp + 1, tmp)
+      C.output_directory = dzgtikz_directory
+      os.setenv("TEXMF_OUTPUT_DIRECTORY", tmp)
+      return
+    end
+  end
+end
+]==]
+
+-- `pandoc lua tikzcd.lua` writes this line to its standard error when its TeX
+-- has read the template.
 local TEMPLATE_LOADED = "[tikzcd-template-loaded]"
 
-local function start_template(tmp, doc_dir, announce)
+local function template_parts()
   local tikz_doc_template = figure_template()
   local rendered = pandoc.layout.render(pandoc.template.apply(tikz_doc_template, {}))
   local marker_at = rendered:find("<>", 1, true)
   if not marker_at then
     error("tikzcd.lua: per-figure template carries no `<>` source marker (QTikz convention)")
   end
-  local head = rendered:sub(1, marker_at - 1)
+  return rendered:sub(1, marker_at - 1), rendered:sub(marker_at + 2)
+end
+
+-- Starts the TeX that reads the template and then makes each figure. All of its
+-- files are in `folder`. Its output tells when it has read the template, and
+-- ends with it. It ends when no one reads this output any longer, and, with
+-- `watch_input`, at the end of the standard input. The pipe `requests` is there
+-- as long as TeX is.
+local function start_template(folder, doc_dir, watch_input)
+  local head = template_parts()
   local body_at = head:find("\\begin{document}", 1, true)
   if not body_at then
     error("tikzcd.lua: per-figure template carries no \\begin{document} before its `<>` marker")
   end
-  local announcement = "echo '" .. TEMPLATE_LOADED .. "' >&3"
-  system.write_file(tmp .. "/tikz.tex", table.concat({
+  system.write_file(folder .. "/serve.lua", SERVE_FIGURES)
+  system.write_file(folder .. "/tikz.tex", table.concat({
     head:sub(1, body_at - 1), KEEP_PREAMBLE_COMMANDS, "\n", head:sub(body_at),
-    announce and [[\directlua{os.execute("]] .. announcement .. [[")}]] or "",
-    -- TeX reads from a terminal only in mode 3; the figure gets nonstopmode.
-    [[\begingroup\interactionmode3\endlinechar-1\read-1to\dzgtikzgo\interactionmode1\endgroup]],
+    [[\directlua{assert(loadfile("]], folder, [[/serve.lua"))("]], folder, [[", ]], tostring(watch_input), ")}",
     [[\immediate\write-1{]], FIGURE_BEGINS, "}",
     -- The end of the line ends the name of the file, so it gives no space.
-    [[\csname @@input\endcsname "]], tmp, "/figure.tex\"\n",
+    [[\csname @@input\endcsname "\directlua{tex.write(dzgtikz_folder)}/figure.tex"]], "\n",
   }))
+  assert(not run("mkfifo", { folder .. "/requests" }))
 
-  local words = { announce and "exec 3>&2;" or "exec", "lualatex" }
+  local words = { "exec 3>&1; lualatex" }
   for _, option in ipairs(LUALATEX_OPTIONS) do
     words[#words + 1] = option
   end
-  words[#words + 1] = shell_word("-output-directory=" .. tmp)
-  words[#words + 1] = shell_word(tmp .. "/tikz.tex")
-  words[#words + 1] = ">" .. shell_word(tmp .. "/lualatex.out") .. " 2>&1"
-  if announce then
-    words[#words + 1] = "; ended=$?; " .. announcement .. "; exit $ended"
+  words[#words + 1] = shell_word("-output-directory=" .. folder)
+  words[#words + 1] = shell_word(folder .. "/tikz.tex")
+  words[#words + 1] = ">" .. shell_word(folder .. "/lualatex.out") .. " 2>&1"
+  if not watch_input then
+    words[#words + 1] = "</dev/null"
   end
+  words[#words + 1] = "; rm " .. shell_word(folder .. "/requests")
   local environment = system.environment()
   environment.TEXINPUTS = tex_inputs(doc_dir)
-  local process = system.with_environment(environment, function()
-    return assert(io.popen(table.concat(words, " "), "w"))
+  return system.with_environment(environment, function()
+    return assert(io.popen(table.concat(words, " "), "r"))
   end)
+end
 
-  return {
-    tmp = tmp,
-    finish = function(definitions, body)
-      local before = END_PREAMBLE .. "%\n"
-      if definitions ~= "" then
-        before = definitions .. "%\n" .. before
+-- Has the TeX of a folder make the figure that is in `tmp`, and waits for it.
+-- Returns its exit code, or nothing when that TeX is gone.
+local function request_figure(folder, tmp)
+  if not path.exists(folder .. "/requests", "file") then
+    return nil
+  end
+  local done_path = tmp .. "/done"
+  assert(not run("mkfifo", { done_path }))
+  -- To open one end of a named pipe waits for the other end, and both do not.
+  local both = assert(io.open(done_path, "r+"))
+  both:setvbuf("no")
+  local requests = assert(io.open(folder .. "/requests", "r+"))
+  requests:write(tmp, "\n")
+  requests:close()
+  both:read("l")
+  -- The copy of TeX has the pipe open, so the end of the copy ends the pipe.
+  local done = assert(io.open(done_path, "r"))
+  both:close()
+  local exit = tonumber(done:read("l") or "")
+  done:close()
+  assert(os.remove(done_path))
+  return exit
+end
+
+-- The folder of this run of the filter, and the TeX that it starts there for its
+-- first figure.
+local work_folder
+local own_tex
+
+local function start_own_tex(doc_dir)
+  if not own_tex then
+    local process = start_template(work_folder, doc_dir, false)
+    own_tex = { folder = work_folder, process = process, loaded = process:read("l") ~= nil }
+  end
+  return own_tex
+end
+
+-- Runs `work` with a folder that lasts as long as it and its TeX.
+local function with_work_folder(work)
+  return system.with_temporary_directory("tikz-job", function(folder)
+    work_folder = folder
+    local done, result = pcall(work)
+    if own_tex then
+      own_tex.process:close()
+      own_tex = nil
+    end
+    return done and result or error(result, 0)
+  end)
+end
+
+-- Compiles one figure in `tmp`. TeX reads `figure.tex`: the definitions, the
+-- figure and the rest of the template.
+local function compile_figure(tmp, doc_dir, definitions, body)
+  local before = END_PREAMBLE .. "%\n"
+  if definitions ~= "" then
+    before = definitions .. "%\n" .. before
+  end
+  local _, rest = template_parts()
+  system.write_file(tmp .. "/figure.tex", before .. body .. rest)
+
+  local exit
+  local shared = os.getenv("TIKZ_TEX_FOLDER")
+  if shared and shared ~= "" then
+    exit = request_figure(shared, tmp)
+  end
+  if not exit then
+    local tex = start_own_tex(doc_dir)
+    if tex.loaded then
+      exit = request_figure(tex.folder, tmp)
+    else
+      for _, name in ipairs({ "tikz.log", "lualatex.out" }) do
+        if path.exists(tex.folder .. "/" .. name, "file") then
+          system.copy(tex.folder .. "/" .. name, tmp .. "/" .. name)
+        end
       end
-      system.write_file(tmp .. "/figure.tex", before .. body .. rendered:sub(marker_at + 2))
-      process:write("\n")
-      local ended, _, exit = process:close()
-      local output = system.read_file(tmp .. "/lualatex.out")
-      return not ended and exit or false, output, select(2, before:gsub("\n", "\n"))
-    end,
-    -- TeX finds the end of its input where it waits, and ends.
-    stop = function()
-      process:close()
-    end,
-  }
+    end
+  end
+  local output_path = tmp .. "/lualatex.out"
+  local output = path.exists(output_path, "file") and system.read_file(output_path) or ""
+  return exit ~= 0 and (exit or -1), output, select(2, before:gsub("\n", "\n"))
 end
 
 -- `compile(tmp)` makes `tikz.pdf` in `tmp`. It returns the exit code of a
 -- failed TeX, the output of TeX, and the lines of its file before `figure_body`.
--- Without a `folder` the files of the compile get a temporary one.
-local function compile_and_convert(tmp_prefix, hash, figure_body, compile, folder)
+local function compile_and_convert(tmp_prefix, hash, figure_body, compile)
   local svg_path = svg_dir .. "/dzgtikz-" .. hash .. ".svg"
   local pdf_path = svg_dir .. "/dzgtikz-" .. hash .. ".pdf"
 
@@ -272,9 +508,6 @@ local function compile_and_convert(tmp_prefix, hash, figure_body, compile, folde
     return svg_path, pdf_path
   end
 
-  if folder then
-    return work(folder)
-  end
   return system.with_temporary_directory(tmp_prefix .. "-" .. hash, work)
 end
 
@@ -526,9 +759,6 @@ local function compile_full_document(resolved_source, doc_dir)
   end)
 end
 
--- The TeX of a figure job, until a figure takes it.
-local waiting
-
 local function compile_tikz(source)
   local centered_input = source:match("^%s*\\begin{center}%s*(\\input%s*{[^{}]+})%s*\\end{center}%s*$")
   if centered_input and figure_input(centered_input) then
@@ -554,11 +784,9 @@ local function compile_tikz(source)
     local preview = resolved_source:sub(1, 200):gsub("\n", "\\n")
     log("compile_tikz: source_preview: " .. preview)
   end
-  local tex = waiting
-  waiting = nil
   return compile_and_convert("tikzcd", hash, resolved_source, function(tmp)
-    return (tex or start_template(tmp, doc_dir)).finish(definitions, resolved_source)
-  end, tex and tex.tmp)
+    return compile_figure(tmp, doc_dir, definitions, resolved_source)
+  end)
 end
 
 local function compile_tikz_code_block(el)
@@ -773,21 +1001,22 @@ if FORMAT:match 'html' then
   end
 end
 
-if figure_job then
-  local html = system.with_temporary_directory("tikz-job", function(tmp)
-    if os.getenv("TIKZ_PRELOAD") == "1" then
-      waiting = start_template(tmp, document_directory(), true)
-    end
-    local document = pandoc.read(io.read("a"), "markdown")
-    local done, result = pcall(function()
-      return pandoc.write(document:walk(figures), "html")
-    end)
-    if waiting then
-      waiting.stop()
-    end
-    return done and result or error(result, 0)
-  end)
-  io.write(html, "\n")
+if figure_job and os.getenv("TIKZ_TEX_SERVE") == "1" then
+  local process = start_template(assert(os.getenv("TIKZ_TEX_FOLDER")), document_directory(), true)
+  if process:read("l") then
+    io.stderr:write(TEMPLATE_LOADED, "\n")
+  end
+  process:read("a")
+  process:close()
+elseif figure_job then
+  local document = pandoc.read(io.read("a"), "markdown")
+  io.write(with_work_folder(function()
+    return pandoc.write(document:walk(figures), "html")
+  end), "\n")
 end
 
-return { figures }
+return {{ Pandoc = function(document)
+  return with_work_folder(function()
+    return document:walk(figures)
+  end)
+end }}

@@ -185,7 +185,10 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     flowmark,
   ];
   answerShutdown(connection, providers);
-  for (const provider of providers) {
+  // The index starts to read the workspace, which takes the disk and this
+  // process for a while, so it is the last one. clangd answers for the open
+  // files first, too, and indexes the project in the background.
+  for (const provider of [...providers.filter((other) => other !== index), index]) {
     await provider.boot();
   }
   connection.listen();

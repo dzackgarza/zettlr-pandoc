@@ -20,6 +20,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import type { FileMatches } from "source/workspace-service/workspace-index/ipc-contract";
+import { isDeepStrictEqual } from "util";
 import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 
 const FILES = {
@@ -160,14 +161,17 @@ describe('What "Go to file" offers', function () {
         .sort(),
       total,
     });
-    const ask = async (query: string, onPart: (found: Found) => void = () => {}): Promise<Found> =>
+    const ask = async (
+      query: string,
+      onPart: (found: Found, part: FileMatches) => void = () => {},
+    ): Promise<Found> =>
       inOther(
         await service.invoke(
           "workspace-index",
           { command: "find-files", payload: { query, recent: [], limit: 100 } },
           undefined,
           (part) => {
-            onPart(inOther(part));
+            onPart(inOther(part), part);
           },
         ),
       );
@@ -202,9 +206,12 @@ describe('What "Go to file" offers', function () {
       assert.ok(index.isReading(), "the names come before the texts");
 
       // The name of one file and, once it is read, the title of another.
+      // A file whose title is read keeps its place, and the part has the title.
       const parts: Found[] = [];
-      const answer = await ask("main", (part) => {
-        parts.push(part);
+      const sent: FileMatches[] = [];
+      const answer = await ask("main", (found, part) => {
+        parts.push(found);
+        sent.push(part);
         read();
       });
       assert.deepEqual(parts[0], {
@@ -212,7 +219,10 @@ describe('What "Go to file" offers', function () {
         total: totalBefore + 1,
       });
       assert.ok(parts.every(({ total }) => total <= totalBefore + 2));
-      assert.equal(new Set(parts.map(({ total }) => total)).size, parts.length, "no part repeats");
+      assert.ok(
+        sent.every((part, index) => index === 0 || !isDeepStrictEqual(part, sent[index - 1])),
+        "no part repeats",
+      );
       assert.deepEqual(answer, {
         names: ["lattice.md", "periods/main.md"],
         total: totalBefore + 2,

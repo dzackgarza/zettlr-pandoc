@@ -53,7 +53,10 @@ import {
 import { flowmarkInstallIdentity } from "source/app/util/flowmark-runtime";
 import { readTexCommandVocabulary } from "source/app/util/flowmark-tex-vocabulary";
 import { runEachStep } from "source/app/util/run-each-step";
-import { collectTikzCompilerFindings } from "source/app/util/tikz-compiler-findings";
+import {
+  collectTikzCompilerFindings,
+  type TikzCompilerFinding,
+} from "source/app/util/tikz-compiler-findings";
 import { trans } from "source/common/i18n-main";
 import type { FlowmarkServer } from "../flowmark";
 import type { DocumentTexts } from "../language-server/document-texts";
@@ -145,7 +148,12 @@ interface TrackedDocument {
   background: { revision: string; inputs?: RecordedInputs; stop: AbortController } | undefined;
 }
 
-type Source = { revision: string; text: () => Promise<string> };
+interface Source {
+  revision: string;
+  text: () => Promise<string>;
+  /** The text, when it is that of an editor and no file has to be read for it. */
+  shown?: string;
+}
 
 /** What is known of the lint of one document of the workspace. */
 export interface DocumentProblems {
@@ -682,7 +690,7 @@ export class DocumentLint implements ServiceProvider {
   ): Promise<Source | undefined> {
     const { open } = document;
     if (open !== undefined) {
-      return { revision: open.revision, text: async () => open.text };
+      return { revision: open.revision, text: async () => open.text, shown: open.text };
     }
     try {
       document.saved ??= sha256Text((await readDocumentFile(documentPath)).text);
@@ -898,6 +906,15 @@ export class DocumentLint implements ServiceProvider {
     source: Source,
     onInputs?: (inputs: RecordedInputs) => void,
   ): Promise<FinishedRun> {
+    // The figures need nothing of the workspace, so those of a text that an
+    // editor shows do not wait until the index has read it. The answers of
+    // clangd for an open file do not wait for the index of the project either.
+    const ahead = new Map<string, string>();
+    const shown =
+      source.shown === undefined
+        ? undefined
+        : this.checkFigures(run, documentPath, source.shown, ahead);
+    shown?.catch(() => {}); // The run hears of it below.
     await this.ready.promise;
     const readInputs = async (): Promise<{ text: string } & LintReading> => {
       const { text: read, reading } = await run.inQueue(0, async () => {
@@ -913,24 +930,10 @@ export class DocumentLint implements ServiceProvider {
     };
     const { text, inputs, options } = await readInputs();
     onInputs?.(inputs);
-    // A figure waits in the queue on its own, so the run holds no place meanwhile.
-    let figures = 0;
-    const tikzFindings = await collectTikzCompilerFindings(text, documentPath, async (request) => {
-      figures += 1;
-      if (figures === 1) {
-        inputs.set("tikz-context", await this.inputs.tikzContext());
-      }
-      const figure = await run.fromOwner(
-        async (priority, signal) => await this.deps.figures.check(request, { priority, signal }),
-      );
-      for (const input of figure.inputs) {
-        const name = `figure:${input.name}`;
-        const other = inputs.get(name) ?? input.value;
-        // A file that changed between two figures: no present value is that of both.
-        inputs.set(name, other === input.value ? input.value : "changed");
-      }
-      return figure.result;
-    });
+    const tikzFindings = await (shown ?? this.checkFigures(run, documentPath, text, inputs));
+    for (const [name, value] of ahead) {
+      inputs.set(name, value);
+    }
     const outcome = await run.inQueue(
       1,
       async (signal) =>
@@ -953,6 +956,37 @@ export class DocumentLint implements ServiceProvider {
       this.keep(documentPath, record, inputs, outcome.failure);
     }
     return { record, failure: outcome.failure };
+  }
+
+  /**
+   * What the compiler finds in the figures of a text. A figure waits in the
+   * queue on its own, so the run holds no place meanwhile.
+   *
+   * @param  {Map}  inputs  Gets the inputs of the figures
+   */
+  private async checkFigures(
+    run: LintRun<FinishedRun>,
+    documentPath: string,
+    text: string,
+    inputs: Map<string, string>,
+  ): Promise<TikzCompilerFinding[]> {
+    let figures = 0;
+    return await collectTikzCompilerFindings(text, documentPath, async (request) => {
+      figures += 1;
+      if (figures === 1) {
+        inputs.set("tikz-context", await this.inputs.tikzContext());
+      }
+      const figure = await run.fromOwner(
+        async (priority, signal) => await this.deps.figures.check(request, { priority, signal }),
+      );
+      for (const input of figure.inputs) {
+        const name = `figure:${input.name}`;
+        const other = inputs.get(name) ?? input.value;
+        // A file that changed between two figures: no present value is that of both.
+        inputs.set(name, other === input.value ? input.value : "changed");
+      }
+      return figure.result;
+    });
   }
 
   /** Keeps what a run gave, and looks whether it is the present result of the document. */
@@ -1046,7 +1080,7 @@ export class DocumentLint implements ServiceProvider {
       await this.ready.promise;
       return await this.latex.diagnostics(documentPath, { priority, again, signal });
     }
-    const source: Source = { revision: sha256Text(text), text: async () => text };
+    const source: Source = { revision: sha256Text(text), text: async () => text, shown: text };
     const document = this.documents.get(documentPath);
     if (document !== undefined) {
       document.asked = source.revision;
@@ -1068,7 +1102,7 @@ export class DocumentLint implements ServiceProvider {
     return await this.asked(
       this.lint(
         documentPath,
-        { revision: sha256Text(text), text: async () => text },
+        { revision: sha256Text(text), text: async () => text, shown: text },
         PROCESS_PRIORITY.explicit,
         signal,
       ),

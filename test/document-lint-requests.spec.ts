@@ -28,6 +28,7 @@ import {
   type LintHome,
   type LintService,
   openLintService,
+  openUnindexedLintService,
   removeLintHome,
 } from "./document-lint-service";
 
@@ -300,5 +301,21 @@ describe("the requests of the document lint", function () {
     );
     const compile = diagnostics.find(({ rule }) => rule === "tikz/compile-error");
     equal(compile?.severity, "error");
+  });
+
+  it("compiles the figures of a shown text while the index reads the workspace", async function () {
+    service = await openUnindexedLintService(at);
+    const { lint } = service;
+    const answer = service.ask(
+      notePath,
+      "\\begin{tikzcd}\nA \\arrow[r] & B \\thisMacroDoesNotExist\n\\end{tikzcd}\n",
+    );
+    while (service.checkedFigures === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    lint.workspaceIndexed();
+    const { diagnostics } = await answer;
+    ok(diagnostics.some(({ rule }) => rule === "tikz/compile-error"));
+    equal(service.checkedFigures, 1);
   });
 });

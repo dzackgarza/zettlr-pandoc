@@ -14,10 +14,8 @@
  */
 
 import type { StoreWriteFailureHandler } from "@common/modules/persistent-data-container";
-import broadcastIPCMessage from "@common/util/broadcast-ipc-message";
 import { installedTranslationDirectories } from "@common/util/enum-lang-files";
 import { installErrorReporter } from "@common/util/error-reporting";
-import { askTikzFigures } from "@common/workspace-connection/tikz-figure-requests";
 import AgentHTTPProvider, { type AgentApiHost } from "@providers/agent-api/http-server";
 // Providers
 import AppearanceProvider from "@providers/appearance";
@@ -39,7 +37,6 @@ import WindowProvider from "@providers/windows";
 import WorkspaceEditProvider from "@providers/workspace-edits";
 import WorkspaceServiceProvider from "@providers/workspace-service";
 import { app, dialog } from "electron";
-import path from "path";
 import { trans } from "source/common/i18n-main";
 import PACKAGE_JSON from "../../package.json";
 import LongRunningTaskProvider from "./service-providers/long-running-tasks";

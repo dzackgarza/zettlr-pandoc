@@ -19,7 +19,6 @@
  */
 
 import { StateEffect } from "@codemirror/state";
-import { type Command } from "@codemirror/view";
 
 /**
  * The intent carried by a reference search request: null is the definition

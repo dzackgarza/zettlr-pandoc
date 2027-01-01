@@ -70,6 +70,10 @@ describe("The index of the workspaces", function () {
     );
     const descriptor = await booted.descriptorOf(kept);
     assert.equal(descriptor.type === "file" ? descriptor.firstHeading : null, "Lattice 0");
+    // The watcher reports a removal after it, and each file leaves the list then.
+    while ((await booted.indexed()).some(({ path: listedPath }) => removed.includes(listedPath))) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
   });
 
   it("lists a moved folder at its new path when the move is answered", async function () {

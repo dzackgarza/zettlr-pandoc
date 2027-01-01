@@ -8,8 +8,14 @@
  * periods for the same reason (`_backgroundMarkdownRendering`).
  */
 
-import type { DecorationSet, EditorView, PluginValue, ViewUpdate } from "@codemirror/view";
-import { ViewPlugin, type WidgetType } from "@codemirror/view";
+import {
+  type DecorationSet,
+  type EditorView,
+  type PluginValue,
+  ViewPlugin,
+  type ViewUpdate,
+  type WidgetType,
+} from "@codemirror/view";
 import { requireEditorHost } from "../host";
 import { changedTexCommands } from "../util/document-tex-commands";
 import { cancelWorkAhead, workAhead } from "../util/draw-after-text";

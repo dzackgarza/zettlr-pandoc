@@ -82,16 +82,23 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
   filter does not have. `local ZETTLR_TIKZ_FIGURE_JOB = <n>` numbers the rules of
   the figure job in the same way (`TIKZ_FIGURE_JOB`). It is a number of its own
   because a program that runs the filter without the job goes on to work.
-- **The template is read before the text.** Nearly all of the time of a compile
-  is the time in which LuaLaTeX reads the template. With `TIKZ_PRELOAD=1` the
-  job starts LuaLaTeX at once, writes `[tikzcd-template-loaded]` to stderr when
-  TeX waits, and compiles the text that then comes on its standard input. This
-  is the method of the LaTeX package tex-fast-recompile. A dumped format
-  (mylatexformat, as LaTeX Workshop and AUCTeX use it) is no way here: it keeps
-  nothing of Lua, and OpenType fonts, `graphdrawing` and a library of the
-  template are Lua. A job reads the template one time and compiles one figure.
-  The owner stops a job that waits when a file of the template, the filter or a
-  setting changes, and starts another one.
+- **One LuaLaTeX reads the template for many figures.** Nearly all of the time
+  of a compile is the time in which LuaLaTeX reads the template. With
+  `TIKZ_TEX_SERVE=1` the filter starts a LuaLaTeX in the folder
+  `TIKZ_TEX_FOLDER`, and writes `[tikzcd-template-loaded]` to stderr when it
+  has read the template. A figure job with the same folder asks this LuaLaTeX
+  for the figure: the process makes a copy of itself (a fork), and the copy
+  compiles the figure. TeXpresso keeps a TeX process at a place of a document
+  in this way, and Chromium starts its renderers from a process that has all
+  libraries loaded (the zygote). A dumped format (mylatexformat, as LaTeX
+  Workshop and AUCTeX use it) is no way here: it keeps nothing of Lua, and
+  OpenType fonts, `graphdrawing` and a library of the template are Lua. To put
+  all figures in one document (preview-latex) is no way either: a command that
+  one figure changes is another one in the figures after it, and the first
+  figure is there when the last one is. The owner keeps one LuaLaTeX for each
+  directory of documents while a figure waits for it or the author edits a
+  figure there, and stops it when a file of the template, the filter or a
+  setting changes.
 - **The template is not part of the data directory.**
   `resolveTikzTemplatePath` gives `~/.pandoc/templates/standalone-tikz.tex`
   for each data directory, so a configured filter is never a second owner

@@ -262,10 +262,15 @@ function processesWithMarker(marker: string): MarkedProcess[] {
     }));
 }
 
-function filterProcessPids(marker: string): number[] {
-  return processesWithMarker(marker)
-    .filter((found) => /pandoc lua .*tikzcd\.lua/.test(found.line))
-    .map((found) => found.pid);
+/** The pandoc processes that hold a loaded template, and those of the figures. */
+function filterProcessPids(marker: string): { templates: number[]; figures: number[] } {
+  const pids: { templates: number[]; figures: number[] } = { templates: [], figures: [] };
+  for (const { line, pid } of processesWithMarker(marker)) {
+    if (/pandoc lua .*tikzcd\.lua/.test(line)) {
+      (line.includes("TIKZ_TEX_SERVE=1") ? pids.templates : pids.figures).push(pid);
+    }
+  }
+  return pids;
 }
 
 function commandsWithMarker(marker: string): string[] {
@@ -1298,10 +1303,10 @@ describe("TikZ render service (issue #14)", function () {
         },
       );
 
-      // The first process is the one that the render started; a child of it can end with it.
+      // The process of the figure, not the one of its template.
       let started: number | undefined;
       for (let round = 0; round < 2000 && started === undefined; round++) {
-        [started] = filterProcessPids(marker);
+        [started] = filterProcessPids(marker).figures;
         if (started === undefined) {
           await new Promise((resolve) => setTimeout(resolve, 10));
         }
@@ -1344,7 +1349,7 @@ describe("TikZ render service (issue #14)", function () {
     await mkdir(path.join(configuredDir, "filters"), { recursive: true });
     await writeFile(
       path.join(configuredDir, "filters/tikzcd.lua"),
-      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4\nlocal ZETTLR_TIKZ_FIGURE_JOB = 1\nreturn {}\n",
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4\nlocal ZETTLR_TIKZ_FIGURE_JOB = 2\nreturn {}\n",
     );
 
     assert.strictEqual(
@@ -1363,7 +1368,7 @@ describe("TikZ render service (issue #14)", function () {
       "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4",
       "local ZETTLR_TIKZ_RENDER_PROTOCOL\t=\t4  ",
     ]) {
-      const job = declaration.replace("RENDER_PROTOCOL", "FIGURE_JOB").replace("4", "1");
+      const job = declaration.replace("RENDER_PROTOCOL", "FIGURE_JOB").replace("4", "2");
       await writeFile(filter, `-- filter\r\n${declaration}\r\n${job}\r\nreturn {}\r\n`);
       assert.equal(
         await resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
@@ -1377,7 +1382,7 @@ describe("TikZ render service (issue #14)", function () {
       await writeFile(filter, `${declaration}\r\nreturn {}\r\n`);
       await assert.rejects(
         resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
-        /figure job unknown.*requires 1/,
+        /figure job unknown.*requires 2/,
         "a filter from before the figure job is refused",
       );
     }
@@ -1390,7 +1395,7 @@ describe("TikZ render service (issue #14)", function () {
     await mkdir(path.join(userPandocDir, "templates"), { recursive: true });
     await writeFile(
       path.join(userPandocDir, "filters/tikzcd.lua"),
-      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4\nlocal ZETTLR_TIKZ_FIGURE_JOB = 1\nreturn {}\n",
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4\nlocal ZETTLR_TIKZ_FIGURE_JOB = 2\nreturn {}\n",
     );
     await writeFile(
       path.join(userPandocDir, "templates/standalone-tikz.tex"),
@@ -1531,22 +1536,15 @@ describe("TikZ render process lifetime (issue #208)", function () {
 
     const pending = renderOnce(request, config);
     const deadline = Date.now() + 60000;
-    let running = processesWithMarker(marker);
-    while (!running.some((found) => found.command === "lualatex") && Date.now() < deadline) {
+    // The TeX with the template, the one that makes the figure, and the one that watches it.
+    const lualatex = () => commandsWithMarker(marker).filter((command) => command === "lualatex");
+    while (lualatex().length < 3 && Date.now() < deadline) {
       await sleep(50);
-      running = processesWithMarker(marker);
     }
-    assert.deepStrictEqual(
-      running
-        .map((found) => found.command)
-        .filter((command) => command !== "sh") // Some shells run the last command in their place.
-        .sort(),
-      ["lualatex", "pandoc"],
-      "the render runs TeX below one pandoc process",
-    );
-    for (const found of running.filter((found) => found.command === "pandoc")) {
-      process.kill(found.pid, "SIGTERM");
-    }
+    assert.strictEqual(lualatex().length, 3, "the render must reach the figure");
+    const { templates, figures } = filterProcessPids(marker);
+    assert.deepStrictEqual([templates.length, figures.length], [1, 1]);
+    process.kill(figures[0], "SIGTERM");
 
     const result = await resultWithin(pending, 20000);
     assert.deepStrictEqual(
@@ -1588,16 +1586,17 @@ describe("TikZ render process lifetime (issue #208)", function () {
       invalidated: () => {},
       report: (error) => assert.fail(error),
     });
+    const templates = new Set<number>();
     try {
       for (const edited of requests) {
         await figures.editing(edited);
         while (!commandsWithMarker(marker).includes("lualatex")) {
           await sleep(20);
         }
-        const [waiting] = filterProcessPids(marker);
-        const compiled = figures.figure(edited, { priority: 0 });
-        const { result } = await compiled;
-        assert.ok(!filterProcessPids(marker).includes(waiting), "the job that waited is the one");
+        const { result } = await figures.figure(edited, { priority: 0 });
+        for (const pid of filterProcessPids(marker).templates) {
+          templates.add(pid);
+        }
         const cold = await renderOnce(edited, { ...config, cacheDir: path.join(cacheDir, "cold") });
         if (result.ok && cold.ok) {
           assert.strictEqual(result.svg, cold.svg);
@@ -1607,6 +1606,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
           assert.deepStrictEqual(result.errors, cold.errors);
         }
       }
+      assert.strictEqual(templates.size, 1, "one TeX made all of them");
     } finally {
       await figures.close();
     }

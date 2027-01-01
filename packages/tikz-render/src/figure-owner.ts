@@ -26,14 +26,16 @@
  *                  as LaTeX Workshop builds again when a dependency of the
  *                  document changes.
  *
- *                  The figure that the author edits is compiled again and
- *                  again, and reading the template takes nearly all of the
- *                  time of a compile. So one compile waits for the next text
- *                  of this figure with the template read, outside of the
- *                  queue. clangd does the same with the headers of the file
- *                  that the author edits (its preamble), and the LaTeX
- *                  package tex-fast-recompile with the preamble of a
- *                  document. Another template or setting ends this compile.
+ *                  Reading the template takes nearly all of the time of a
+ *                  compile. So one LuaLaTeX reads it for all figures of a
+ *                  directory, and a copy of this process (a fork) compiles
+ *                  each figure. TeXpresso keeps a TeX process at a place of a
+ *                  document in this way, and Chromium starts its renderers
+ *                  from a process that has all libraries loaded. The process
+ *                  ends with the last figure that waits for it. While the
+ *                  author edits a figure it stays for the next text, as
+ *                  clangd keeps the headers of the file that the author edits
+ *                  (its preamble). Another template or setting ends it.
  *
  *                  Whoever keeps something that it made with a figure keeps
  *                  the inputs of the figure with it: `check` gives them, and
@@ -61,8 +63,10 @@ import { InputWatches } from "./input-watches";
 import {
   type CompiledFigure,
   type CompileTurn,
-  FigureJob,
+  compileFigure,
+  type FilterOptions,
   figureMarkup,
+  LoadedTemplate,
   type TikzFailure,
 } from "./internal/compile-figure";
 import {
@@ -98,7 +102,7 @@ export interface TikzFiguresOptions {
   invalidated: (keys: string[]) => void;
   /** The template, its filter or a setting is another one, and so is `contextHash`. */
   contextReplaced?: () => void;
-  /** The share of the processors for the compile that waits for the next text. */
+  /** The share of the processors for the template that waits for the next text. */
   osPriority?: number;
   report: (error: Error) => void;
 }
@@ -181,13 +185,18 @@ interface Flight {
   documents: Set<string>;
 }
 
-/** The compile that waits for the next text of the edited figure. */
-interface WaitingCompile {
-  job: FigureJob;
-  /** The directory of the document, where TeX looks for files. */
-  directory: string;
-  /** The identity of the context that the template was read in. */
-  context: string;
+/** The loaded template of one directory and one context, with those who need it. */
+interface SharedTemplate {
+  holders: number;
+  /** Started with the first figure that is compiled. */
+  tex?: LoadedTemplate;
+}
+
+interface TemplateHold {
+  /** The loaded template. It starts when nobody started it. */
+  tex: (osPriority: number | undefined) => LoadedTemplate;
+  /** Call one time. The last holder stops the template. */
+  release: () => void;
 }
 
 // Each answered figure holds the watch of its files. A view that still shows a
@@ -211,6 +220,14 @@ function isFullDocument(request: TikzRenderRequest): boolean {
     /\\documentclass/.test(request.source) &&
     /\\begin\s*\{document\}/.test(request.source)
   );
+}
+
+function filterOptions(
+  docPath: string,
+  { config, templateHash }: FigureContext,
+  osPriority: number | undefined,
+): FilterOptions {
+  return { config, templateHash, docPath, osPriority };
 }
 
 /**
@@ -244,7 +261,8 @@ export class TikzFigures {
   private readonly flights = new Map<string, Flight>();
   /** The figure that the author edits. */
   private edited: TikzRenderRequest | undefined;
-  private waiting: WaitingCompile | undefined;
+  private editedHold: TemplateHold | undefined;
+  private readonly templates = new Map<string, SharedTemplate>();
   private readonly stopping = new Set<Promise<void>>();
   private readonly answered = new LRUCache<string, AnsweredFigure>({
     max: ANSWERED_FIGURES,
@@ -354,7 +372,6 @@ export class TikzFigures {
     const before = this.context;
     this.context = undefined;
     this.stopContextWatch();
-    this.stopWaiting();
     void this.prepare();
     const [last, next] = await Promise.allSettled([before, this.currentContext()]);
     if (
@@ -380,18 +397,19 @@ export class TikzFigures {
     }
     this.inputWatches.clear();
     this.edited = undefined;
-    this.stopWaiting();
+    this.releaseEdited();
     const flights = [...this.flights.values()];
     for (const flight of flights) {
       flight.work.stop.abort(new DOMException("The TikZ renderer stopped", "AbortError"));
     }
-    await Promise.all([...flights.map(({ ended }) => ended), ...this.stopping]);
+    await Promise.all(flights.map(({ ended }) => ended));
+    await Promise.all(this.stopping);
     this.answered.clear();
   }
 
   /**
    * Call when the author comes to a figure, and with each text that the author
-   * wants the figure of: a compile then waits for the next text of this figure.
+   * wants the figure of: the template then stays loaded for the next text.
    */
   async editing(request: TikzRenderRequest): Promise<void> {
     this.edited = request;
@@ -402,104 +420,70 @@ export class TikzFigures {
   editingEnded(documentPath: string): void {
     if (this.edited?.docPath === documentPath) {
       this.edited = undefined;
-      this.stopWaiting();
+      this.releaseEdited();
     }
   }
 
-  /** Starts the compile that waits for the next text, unless the right one is there. */
+  /** Has the template of the edited figure loaded. */
   private async prepare(): Promise<void> {
     // The request for the figure tells the author of a template that cannot be read.
     const context = await this.currentContext().catch(() => undefined);
     if (context === undefined || this.edited === undefined) {
       return;
     }
-    const { docPath } = this.edited;
-    if (this.fits(this.waiting, docPath, context)) {
-      return;
-    }
-    this.stopWaiting();
-    this.waiting = {
-      job: new FigureJob({
-        config: context.config,
-        templateHash: context.templateHash,
-        docPath,
-        refresh: false,
-        preload: true,
-        osPriority: this.options.osPriority,
-      }),
-      directory: path.dirname(docPath),
-      context: context.identity,
+    const before = this.editedHold;
+    this.editedHold = this.holdTemplate(this.edited.docPath, context);
+    before?.release();
+    this.editedHold.tex(this.options.osPriority);
+  }
+
+  private releaseEdited(): void {
+    this.editedHold?.release();
+    this.editedHold = undefined;
+  }
+
+  private holdTemplate(docPath: string, context: FigureContext): TemplateHold {
+    const name = `${path.dirname(docPath)}\0${context.identity}`;
+    const shared = this.templates.get(name) ?? { holders: 0 };
+    this.templates.set(name, shared);
+    shared.holders++;
+    return {
+      tex: (osPriority) => {
+        if (shared.tex === undefined || shared.tex.lost) {
+          shared.tex = new LoadedTemplate(filterOptions(docPath, context, osPriority));
+        }
+        return shared.tex;
+      },
+      release: () => {
+        shared.holders--;
+        if (shared.holders > 0) {
+          return;
+        }
+        this.templates.delete(name);
+        if (shared.tex !== undefined) {
+          const stopped = shared.tex.stop().finally(() => {
+            this.stopping.delete(stopped);
+          });
+          this.stopping.add(stopped);
+        }
+      },
     };
-  }
-
-  private fits(
-    waiting: WaitingCompile | undefined,
-    docPath: string,
-    context: FigureContext,
-  ): waiting is WaitingCompile {
-    return waiting?.directory === path.dirname(docPath) && waiting.context === context.identity;
-  }
-
-  private stopWaiting(): void {
-    if (this.waiting === undefined) {
-      return;
-    }
-    const stopped = this.waiting.job.stop().finally(() => {
-      this.stopping.delete(stopped);
-    });
-    this.stopping.add(stopped);
-    this.waiting = undefined;
-  }
-
-  /**
-   * Takes the compile that waits, when TeX has read the template. An abort
-   * leaves it there: the author wrote a newer text, which then takes it.
-   */
-  private async takeWaiting(
-    { docPath }: TikzRenderRequest,
-    context: FigureContext,
-    signal: AbortSignal,
-  ): Promise<FigureJob | undefined> {
-    const { waiting } = this;
-    if (!this.fits(waiting, docPath, context)) {
-      return undefined;
-    }
-    const loaded = await abortable(waiting.job.loaded, signal);
-    if (this.waiting !== waiting) {
-      return undefined; // The template changed, or the author left the figure.
-    }
-    if (!loaded) {
-      this.stopWaiting();
-      return undefined; // The compile of the figure tells why.
-    }
-    this.waiting = undefined;
-    void this.prepare();
-    return waiting.job;
   }
 
   private async compile(
     request: TikzRenderRequest,
     context: FigureContext,
+    template: TemplateHold,
     { signal, osPriority }: CompileTurn,
   ): Promise<CompiledFigure> {
-    const refresh = request.cachePolicy === "refresh";
-    const isEdited =
-      this.edited !== undefined &&
-      figureKey(this.edited, context) === figureKey(request, context) &&
-      !isFullDocument(request);
-    const waiting =
-      isEdited && !refresh ? await this.takeWaiting(request, context, signal) : undefined;
-    const job =
-      waiting ??
-      new FigureJob({
-        config: context.config,
-        templateHash: context.templateHash,
-        docPath: request.docPath,
-        refresh,
-        preload: false,
-        osPriority,
-      });
-    return await job.finish(request, signal);
+    const options = filterOptions(request.docPath, context, osPriority);
+    // A full document has a preamble of its own. A rebuild reads each file again.
+    if (isFullDocument(request) || request.cachePolicy === "refresh") {
+      return await compileFigure(request, options, signal);
+    }
+    // Without a folder the template has an error, and the job tells which one.
+    const folder = await abortable(template.tex(osPriority).folder, signal);
+    return await compileFigure(request, options, signal, folder);
   }
 
   private currentContext(): Promise<FigureContext> {
@@ -675,15 +659,17 @@ export class TikzFigures {
 
     const { signal } = work.stop;
     signal.throwIfAborted();
+    // All figures that wait in the queue keep the template loaded.
+    const template = this.holdTemplate(request.docPath, context);
     const queued = this.options.enqueue(
       async (turn) => {
         work.begun = true;
-        return await this.compile(request, context, turn);
+        return await this.compile(request, context, template, turn);
       },
       { priority: work.priority, signal },
     );
     work.queued = queued;
-    const { result, lookups } = await queued.result;
+    const { result, lookups } = await queued.result.finally(template.release);
     const outcome = result.ok
       ? await storeFigure(key, context.config, result.html, lookups)
       : result;
