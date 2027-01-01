@@ -212,6 +212,13 @@ each block costs little.
     block parser the next lines one at a time and records how far it looked.
     It has no function that gives the rest of the document
     (`test/pandoc-block-lookahead.spec.ts`).
+  - One transaction can change thousands of places: a replacement of all
+    matches, and its undo. CodeMirror maps a position by a walk over the
+    changes, and updates a range set by one pass over the sorted ranges. So
+    code that follows a transaction gives it all changed ranges at once
+    (`filterRanges`), not one update for each change, and looks for the change at
+    a place by a binary search (`patches/@codemirror%2Fstate@6.7.6.patch`).
+    *Proof.* `test/changes-at-many-places.spec.ts` (#363).
 
   - What is drawn holds no position of the document. A widget, a block
     wrapper and a mark in the gutter are compared by their content (`eq`), so

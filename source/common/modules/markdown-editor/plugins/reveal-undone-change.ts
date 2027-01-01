@@ -38,12 +38,13 @@ const undoneLines = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-/** Whether the author saw a place at the moment of the update, before it scrolls. */
-function isInView(view: EditorView, pos: number): boolean {
-  const block = view.lineBlockAt(pos);
+/** The text that the author saw at the moment of the update, before it scrolls. */
+function textInView(view: EditorView): { from: number; to: number } {
   const { top, bottom } = view.scrollDOM.getBoundingClientRect();
-  const start = view.documentTop + block.top;
-  return start < bottom && start + block.height > top;
+  return {
+    from: view.lineBlockAtHeight(top - view.documentTop).from,
+    to: view.lineBlockAtHeight(bottom - view.documentTop).to,
+  };
 }
 
 function reveal(update: ViewUpdate): void {
@@ -56,7 +57,9 @@ function reveal(update: ViewUpdate): void {
   const { view, state } = update;
   const places: Array<{ from: number; to: number }> = [];
   update.changes.iterChangedRanges((_fromA, _toA, from, to) => places.push({ from, to }));
-  if (places.some(({ from, to }) => isInView(view, from) || isInView(view, to))) {
+  const seen = textInView(view);
+  const isSeen = (pos: number): boolean => pos >= seen.from && pos <= seen.to;
+  if (places.some(({ from, to }) => isSeen(from) || isSeen(to))) {
     return;
   }
   view.dispatch({

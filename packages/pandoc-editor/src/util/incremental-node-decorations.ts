@@ -101,7 +101,8 @@ function drawnAfter(
   return TreeFragment.addTree(tree, TreeFragment.applyChanges(drawn, cleared, 1), true);
 }
 
-function mergeTouching(ranges: SourceRange[]): SourceRange[] {
+/** The ranges in order, with one range in place of those that touch. */
+export function mergeTouching(ranges: SourceRange[]): SourceRange[] {
   ranges.sort((a, b) => a.from - b.from);
   const merged: SourceRange[] = [];
   for (const range of ranges) {
@@ -153,6 +154,44 @@ export function inRegion(from: number, to: number, region: SourceRange): boolean
   const before = from < region.from && to <= region.from;
   const after = from >= region.to && to > region.to;
   return !before && !after;
+}
+
+/** The index of the first of the sorted regions that ends at or after a position. */
+function regionAt(regions: readonly SourceRange[], position: number): number {
+  let low = 0;
+  let high = regions.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (regions[middle].to >= position) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  return low;
+}
+
+/**
+ * The ranges that belong to none of the regions, which are sorted and disjoint.
+ * The set is walked once, however many regions there are.
+ */
+export function withoutRegions<T extends RangeValue>(
+  ranges: RangeSet<T>,
+  regions: readonly SourceRange[],
+  onRemoved?: (range: Range<T>, region: SourceRange) => void,
+): RangeSet<T> {
+  return ranges.update({
+    filterRanges: regions,
+    filter: (from, to, value) => {
+      for (let i = regionAt(regions, from); i < regions.length && regions[i].from <= to; i++) {
+        if (inRegion(from, to, regions[i])) {
+          onRemoved?.(value.range(from, to), regions[i]);
+          return false;
+        }
+      }
+      return true;
+    },
+  });
 }
 
 /** The ranges of the constructs that show one of the changed values. */
@@ -222,25 +261,13 @@ export function incrementalNodeDecorations(
       const { regions, known } = changedRegions(value, transaction, named);
       const add: Array<Range<Decoration>> = [];
       const addShown: Array<Range<ShownValues>> = [];
+      const replaced = new Map<string, Decoration>();
+      decorations = withoutRegions(decorations, regions, ({ from, to, value: decoration }) =>
+        replaced.set(`${from}-${to}`, decoration),
+      );
+      shownValues = withoutRegions(shownValues, regions);
       let previous: SourceRange | undefined;
       for (const region of regions) {
-        const replaced = new Map<string, Decoration>();
-        decorations = decorations.update({
-          filterFrom: region.from,
-          filterTo: region.to,
-          filter: (from, to, decoration) => {
-            if (!inRegion(from, to, region)) {
-              return true;
-            }
-            replaced.set(`${from}-${to}`, decoration);
-            return false;
-          },
-        });
-        shownValues = shownValues.update({
-          filterFrom: region.from,
-          filterTo: region.to,
-          filter: (from, to) => !inRegion(from, to, region),
-        });
         const isNew = (range: SourceRange): boolean =>
           inRegion(range.from, range.to, region) &&
           (previous === undefined || !inRegion(range.from, range.to, previous));

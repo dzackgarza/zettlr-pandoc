@@ -11,8 +11,28 @@ export interface MappedSuggestion {
 interface Edit {
   fromA: number;
   toA: number;
-  fromB: number;
-  toB: number;
+}
+
+/** Each replaced range of a set of document changes, in order. */
+export function editsOf(changes: ChangeDesc): Edit[] {
+  const edits: Edit[] = [];
+  changes.iterChangedRanges((fromA, toA) => edits.push({ fromA, toA }), true);
+  return edits;
+}
+
+/** The index of the first edit that ends at or after a position. */
+function firstEditAt(edits: readonly Edit[], position: number): number {
+  let low = 0;
+  let high = edits.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (edits[middle].toA >= position) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  return low;
 }
 
 /**
@@ -37,13 +57,9 @@ export function mapSuggestionThroughChanges(
     removedText: string;
   },
   changes: ChangeDesc,
+  edits: readonly Edit[] = editsOf(changes),
 ): MappedSuggestion {
   const { anchors, seam, removedText } = suggestion;
-  const edits: Edit[] = [];
-  changes.iterChangedRanges(
-    (fromA, toA, fromB, toB) => edits.push({ fromA, toA, fromB, toB }),
-    true,
-  );
 
   let mappedAnchors = splitAroundEdits(anchors, edits, changes);
   if (mappedAnchors.length === 0 && anchors.length > 0 && removedText !== "") {
@@ -92,7 +108,8 @@ function splitSpan(
     kept.push({ from: changes.mapPos(from, 1), to: changes.mapPos(to, -1) });
   };
   let cursor = span.from;
-  for (const edit of edits) {
+  for (let index = firstEditAt(edits, span.from); index < edits.length; index++) {
+    const edit = edits[index];
     if (edit.fromA > span.to) {
       break;
     }

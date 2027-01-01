@@ -57,6 +57,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import type { ReviewSuggestionView } from "@dzack/pandoc-editor/types/review-diff";
+import { mergeTouching } from "@dzack/pandoc-editor/util/incremental-node-decorations";
 import {
   getReviewChunksState,
   type ReviewChunksFieldValue,
@@ -237,15 +238,10 @@ function nextChunkBlocks(
   if (review.baseId !== before.id) {
     return allChunkBlocks(transaction.state, review);
   }
-  let blocks = value.chunkBlocks.map(transaction.changes);
-  for (const removed of review.delta.removed) {
-    blocks = blocks.update({
-      filterFrom: removed.from,
-      filterTo: removed.to,
-      filter: (_from, _to, decoration) => chunkBlockIds.get(decoration) !== removed.suggestionId,
-    });
-  }
-  return blocks.update({
+  const gone = new Set(review.delta.removed.map(({ suggestionId }) => suggestionId));
+  return value.chunkBlocks.map(transaction.changes).update({
+    filterRanges: mergeTouching(review.delta.removed.map(({ from, to }) => ({ from, to }))),
+    filter: (_from, _to, decoration) => !gone.has(chunkBlockIds.get(decoration) ?? ""),
     add: review.delta.added.map((suggestion) => chunkBlock(transaction.state, suggestion)),
     sort: true,
   });

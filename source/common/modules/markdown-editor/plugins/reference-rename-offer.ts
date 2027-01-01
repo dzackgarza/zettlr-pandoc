@@ -156,26 +156,32 @@ function begunEdits(edited: readonly EditedId[], transaction: Transaction): Edit
   if (transaction.annotation(Transaction.remote) === true || transaction.isUserEvent("undo")) {
     return [];
   }
+  // The labels are read at the two places of the caret, not at each change: a
+  // replacement of a word in all of the document changes thousands of places.
+  const back = changes.invertedDesc;
+  const before = startState.selection.main.head;
+  const after = state.selection.main.head;
+  const atCaret = [
+    ...definitionIds(startState, before, before),
+    ...definitionIds(startState, back.mapPos(after, -1), back.mapPos(after, 1)),
+  ].filter(
+    (range) =>
+      contains(range, before) ||
+      contains({ from: changes.mapPos(range.from, -1), to: changes.mapPos(range.to, 1) }, after),
+  );
   const begun: EditedId[] = [];
-  changes.iterChangedRanges((from, to) => {
-    if (edited.some((id) => id.from <= from && id.to >= to)) {
-      return;
+  for (const { key, ...range } of atCaret) {
+    const known = [...edited, ...begun].some(
+      (other) => other.from <= range.to && other.to >= range.from,
+    );
+    if (
+      !known &&
+      changes.touchesRange(range.from, range.to) !== false &&
+      isCited(startState, key)
+    ) {
+      begun.push({ oldKey: key, newKey: key, ...range, headInside: true });
     }
-    for (const { key, ...range } of definitionIds(startState, from, to)) {
-      const known = [...edited, ...begun].some(
-        (other) => other.from <= range.to && other.to >= range.from,
-      );
-      const atCaret =
-        contains(range, startState.selection.main.head) ||
-        contains(
-          { from: changes.mapPos(range.from, -1), to: changes.mapPos(range.to, 1) },
-          state.selection.main.head,
-        );
-      if (!known && atCaret && isCited(startState, key)) {
-        begun.push({ oldKey: key, newKey: key, ...range, headInside: true });
-      }
-    }
-  });
+  }
   return begun;
 }
 

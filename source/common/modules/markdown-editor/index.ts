@@ -44,7 +44,7 @@ import type {
 } from "@common/modules/language-client/document-workspace";
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
 import type { PhraseDictionaryEntry } from "@common/util/phrase-dictionary";
-import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
+import { editsOf, mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
 import { sharedStepEffect } from "@common/util/serialize-change-set";
 import { boundedChangesBetween } from "@common/util/text-changes";
 import type { PlacedAnnotationSet } from "@dts/common/document-collaboration";
@@ -1382,10 +1382,11 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   }
 
   private placeReview(review: ReviewDiffSession, changes: readonly ChangeDesc[]): void {
+    const steps = changes.map((change) => ({ change, edits: editsOf(change) }));
     const suggestions = review.suggestions.flatMap((suggestion) => {
       let moved = suggestion;
-      for (const change of changes) {
-        const { destroyed, anchors, seam } = mapSuggestionThroughChanges(moved, change);
+      for (const { change, edits } of steps) {
+        const { destroyed, anchors, seam } = mapSuggestionThroughChanges(moved, change, edits);
         if (destroyed) {
           return [];
         }

@@ -45,8 +45,9 @@ import {
   type Transaction,
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
-import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
+import { editsOf, mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
 import type { ReviewSuggestionView } from "@dzack/pandoc-editor/types/review-diff";
+import { mergeTouching } from "@dzack/pandoc-editor/util/incremental-node-decorations";
 import {
   type PreviewSuppression,
   previewSuppression,
@@ -312,16 +313,20 @@ function valueOf(
   );
 }
 
-/** The decorations without those of one chunk, whose extent is `extent`. */
+interface ShownChunk {
+  chunk: ReviewChunk;
+  extent: SourceRange;
+}
+
+/** The decorations without those of the chunks. */
 function withoutDecorationsOf(
   decorations: DecorationSet,
-  chunk: ReviewChunk,
-  extent: SourceRange,
+  chunks: readonly ShownChunk[],
 ): DecorationSet {
+  const gone = new Set(chunks.flatMap(({ chunk }) => [...chunk.decorations]));
   return decorations.update({
-    filterFrom: extent.from,
-    filterTo: extent.to,
-    filter: (_from, _to, decoration) => !chunk.decorations.has(decoration),
+    filterRanges: mergeTouching(chunks.map(({ extent }) => extent)),
+    filter: (_from, _to, decoration) => !gone.has(decoration),
   });
 }
 
@@ -366,7 +371,7 @@ function afterChanges(
   synced: boolean,
 ): ReviewChunksFieldValue {
   const changes = transaction.changes;
-  const touched: Array<{ chunk: ReviewChunk; extent: SourceRange }> = [];
+  const touched: ShownChunk[] = [];
   const seen = new Set<ReviewChunk>();
   changes.iterChangedRanges((fromA, toA) => {
     value.chunks.between(fromA, toA, (from, to, chunk) => {
@@ -377,25 +382,21 @@ function afterChanges(
     });
   });
 
-  let chunks = value.chunks;
-  let decorations = value.decorations;
-  for (const { chunk, extent } of touched) {
-    chunks = chunks.update({
-      filterFrom: extent.from,
-      filterTo: extent.to,
-      filter: (_from, _to, other) => other !== chunk,
-    });
-    decorations = withoutDecorationsOf(decorations, chunk, extent);
-  }
+  const chunks = value.chunks.update({
+    filterRanges: mergeTouching(touched.map(({ extent }) => extent)),
+    filter: (_from, _to, chunk) => !seen.has(chunk),
+  });
+  const decorations = withoutDecorationsOf(value.decorations, touched);
 
   const doc = transaction.state.doc;
+  const edits = editsOf(changes);
   const removed: RemovedReviewChunk[] = [];
   const added: ReviewSuggestionView[] = [];
   const entries: ChunkEntry[] = [];
   for (const { chunk, extent } of touched) {
     removed.push({ suggestionId: chunk.suggestion.suggestionId, ...mappedRange(extent, changes) });
     const suggestion = materialize(chunk, extent.from);
-    const mapped = mapSuggestionThroughChanges(suggestion, changes);
+    const mapped = mapSuggestionThroughChanges(suggestion, changes, edits);
     if (mapped.destroyed) {
       continue;
     }
@@ -444,7 +445,7 @@ function afterBroadcast(
   });
 
   const kept: Array<Range<ReviewChunk>> = [];
-  const gone: Array<{ chunk: ReviewChunk; extent: SourceRange }> = [];
+  const gone: ShownChunk[] = [];
   const added: ReviewSuggestionView[] = [];
   const entries: ChunkEntry[] = [];
   suggestions.forEach((suggestion, order) => {
@@ -465,10 +466,7 @@ function afterBroadcast(
   });
   gone.push(...shown.values());
 
-  let decorations = value.decorations;
-  for (const { chunk, extent } of gone) {
-    decorations = withoutDecorationsOf(decorations, chunk, extent);
-  }
+  const decorations = withoutDecorationsOf(value.decorations, gone);
   const removed = gone.map(({ chunk, extent }) => ({
     suggestionId: chunk.suggestion.suggestionId,
     ...extent,

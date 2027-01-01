@@ -46,6 +46,10 @@ import {
 } from "@codemirror/state";
 import { EditorView, type Panel, runScopeHandlers, type ViewUpdate } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
+import {
+  mergeTouching,
+  type SourceRange,
+} from "@dzack/pandoc-editor/util/incremental-node-decorations";
 
 /** The lines that stay visible above and below a match near an edge. */
 const LINES_AROUND_MATCH = 5;
@@ -102,18 +106,19 @@ function matchesAfterChange({ query, ranges }: Matches, transaction: Transaction
   if (spansLines(query)) {
     return allMatches(state, query);
   }
-  let updated = ranges.map(changes);
+  const touched: SourceRange[] = [];
   changes.iterChangedRanges((_fromBefore, _toBefore, from, to) => {
-    const filterFrom = state.doc.lineAt(from).from;
-    const filterTo = state.doc.lineAt(to).to;
-    updated = updated.update({
-      filterFrom,
-      filterTo,
-      filter: () => false,
-      add: matchesIn(state, query, filterFrom, filterTo),
-    });
+    touched.push({ from: state.doc.lineAt(from).from, to: state.doc.lineAt(to).to });
   });
-  return { query, ranges: updated };
+  const lines = mergeTouching(touched);
+  return {
+    query,
+    ranges: ranges.map(changes).update({
+      filterRanges: lines,
+      filter: () => false,
+      add: lines.flatMap(({ from, to }) => matchesIn(state, query, from, to)),
+    }),
+  };
 }
 
 /** Whether two queries differ in the replacement text at most. */

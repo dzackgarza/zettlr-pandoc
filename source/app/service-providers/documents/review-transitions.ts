@@ -29,7 +29,7 @@
  */
 
 import { type ChangeDesc, ChangeSet, Text } from "@codemirror/state";
-import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
+import { editsOf, mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
 import type {
   AgentErrorCode,
   AgentEvent,
@@ -103,7 +103,8 @@ export interface DuplicateClaimError {
 
 /** Why a proposal committed nothing. */
 export type ProposalRefusal =
-  { ok: false; code: AgentErrorCode; message: string } | DuplicateClaimError;
+  | { ok: false; code: AgentErrorCode; message: string }
+  | DuplicateClaimError;
 
 /** No review holds the packet. */
 export interface ProposalNotFound {
@@ -367,12 +368,13 @@ export function mapSuggestionAnchors(
   changes: ChangeDesc,
 ): boolean {
   let changed = false;
+  const edits = editsOf(changes);
 
   for (const suggestion of suggestions) {
     if (suggestion.state !== "proposed") {
       continue;
     }
-    const mapped = mapSuggestionThroughChanges(suggestion, changes);
+    const mapped = mapSuggestionThroughChanges(suggestion, changes, edits);
     changed ||= mapped.changed;
     suggestion.anchors = mapped.anchors;
     suggestion.seam = mapped.seam;

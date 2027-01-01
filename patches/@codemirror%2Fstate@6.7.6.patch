@@ -1,8 +1,116 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 75eb117..b6ee299 100644
+index 75eb117..fe616a5 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -3580,8 +3580,77 @@ function findSharedChunks(a, b, textDiff) {
+@@ -651,6 +651,31 @@ class ChangeDesc {
+     */
+     sections) {
+         this.sections = sections;
++        this.sectionStarts = null;
++    }
++    // The index in `sections` of the first section that ends at or after a
++    // position of the old document. No section before it says anything about
++    // that position, so mapping many positions over many changes does not walk
++    // all changes for each of them. `sectionStarts` holds the start of each
++    // section, and after the last one the end, in the old and the new document.
++    sectionAt(pos) {
++        if (!this.sectionStarts) {
++            let starts = [0, 0];
++            for (let i = 0, posA = 0, posB = 0; i < this.sections.length;) {
++                let len = this.sections[i++], ins = this.sections[i++];
++                starts.push(posA += len, posB += ins < 0 ? len : ins);
++            }
++            this.sectionStarts = starts;
++        }
++        let low = 0, high = this.sections.length >> 1;
++        while (low < high) {
++            let mid = (low + high) >> 1;
++            if (this.sectionStarts[(mid + 1) * 2] >= pos)
++                high = mid;
++            else
++                low = mid + 1;
++        }
++        return low * 2;
+     }
+     /**
+     The length of the document before the change.
+@@ -737,8 +762,8 @@ class ChangeDesc {
+     */
+     mapDesc(other, before = false) { return other.empty ? this : mapSet(this, other, before); }
+     mapPos(pos, assoc = -1, mode = exports.MapMode.Simple) {
+-        let posA = 0, posB = 0;
+-        for (let i = 0; i < this.sections.length;) {
++        let i = this.sectionAt(pos), posA = this.sectionStarts[i], posB = this.sectionStarts[i + 1];
++        while (i < this.sections.length) {
+             let len = this.sections[i++], ins = this.sections[i++], endA = posA + len;
+             if (ins < 0) {
+                 if (endA > pos)
+@@ -767,7 +792,8 @@ class ChangeDesc {
+     returned.
+     */
+     touchesRange(from, to = from) {
+-        for (let i = 0, pos = 0; i < this.sections.length && pos <= to;) {
++        let i = this.sectionAt(from), pos = this.sectionStarts[i];
++        while (i < this.sections.length && pos <= to) {
+             let len = this.sections[i++], ins = this.sections[i++], end = pos + len;
+             if (ins >= 0 && pos <= to && end >= from)
+                 return pos < from && end > to ? "cover" : true;
+@@ -3067,6 +3093,18 @@ class Range {
+         return new Range(from, to, value);
+     }
+ }
++// Whether one of the sorted, disjoint `ranges` touches the given range.
++function touchesSome(ranges, from, to) {
++    let low = 0, high = ranges.length;
++    while (low < high) {
++        let mid = (low + high) >> 1;
++        if (ranges[mid].to >= from)
++            high = mid;
++        else
++            low = mid + 1;
++    }
++    return low < ranges.length && ranges[low].from <= to;
++}
+ function cmpRange(a, b) {
+     return a.from - b.from || a.value.startSide - b.value.startSide;
+ }
+@@ -3229,7 +3267,10 @@ class RangeSet {
+     */
+     update(updateSpec) {
+         let { add = [], sort = false, filterFrom = 0, filterTo = this.length } = updateSpec;
+-        let filter = updateSpec.filter;
++        let { filterRanges } = updateSpec;
++        let filter = filterRanges && !filterRanges.length ? undefined : updateSpec.filter;
++        // Whether the filter applies to a part of the set.
++        let filters = (from, to) => filter && (filterRanges ? touchesSome(filterRanges, from, to) : filterFrom <= to && filterTo >= from);
+         if (add.length == 0 && !filter)
+             return this;
+         if (sort)
+@@ -3246,12 +3287,12 @@ class RangeSet {
+             }
+             else if (cur.rangeIndex == 1 && cur.chunkIndex < this.chunk.length &&
+                 (i == add.length || this.chunkEnd(cur.chunkIndex) < add[i].from) &&
+-                (!filter || filterFrom > this.chunkEnd(cur.chunkIndex) || filterTo < this.chunkPos[cur.chunkIndex]) &&
++                !filters(this.chunkPos[cur.chunkIndex], this.chunkEnd(cur.chunkIndex)) &&
+                 builder.addChunk(this.chunkPos[cur.chunkIndex], this.chunk[cur.chunkIndex])) {
+                 cur.nextChunk();
+             }
+             else {
+-                if (!filter || filterFrom > cur.to || filterTo < cur.from || filter(cur.from, cur.to, cur.value)) {
++                if (!filters(cur.from, cur.to) || filter(cur.from, cur.to, cur.value)) {
+                     if (!builder.addInner(cur.from, cur.to, cur.value, false))
+                         spill.push(Range.create(cur.from, cur.to, cur.value));
+                 }
+@@ -3259,7 +3300,7 @@ class RangeSet {
+             }
+         }
+         return builder.finishInner(this.nextLayer.isEmpty && !spill.length ? RangeSet.empty
+-            : this.nextLayer.update({ add: spill, filter, filterFrom, filterTo }));
++            : this.nextLayer.update({ add: spill, filter, filterFrom, filterTo, filterRanges }));
+     }
+     /**
+     Map this range set through a set of changes, return the new set.
+@@ -3580,8 +3621,77 @@ function findSharedChunks(a, b, textDiff) {
                  !(textDiff === null || textDiff === void 0 ? void 0 : textDiff.touchesRange(known, known + set.chunk[i].length)))
                  shared.add(set.chunk[i]);
          }
@@ -80,11 +188,161 @@ index 75eb117..b6ee299 100644
  class LayerCursor {
      constructor(layer, skip, minPoint, rank = 0) {
          this.layer = layer;
+diff --git a/dist/index.d.cts b/dist/index.d.cts
+index 8f497ee..531f23b 100644
+--- a/dist/index.d.cts
++++ b/dist/index.d.cts
+@@ -1554,6 +1554,16 @@ type RangeSetUpdate<T extends RangeValue> = {
+     The end position to apply the filter to.
+     */
+     filterTo?: number;
++    /**
++    The ranges to apply the filter to, in place of `filterFrom` and
++    `filterTo`. They should be sorted and may not overlap. One update
++    filters all of them, and keeps the chunks that none of them
++    touches.
++    */
++    filterRanges?: readonly {
++        from: number;
++        to: number;
++    }[];
+ };
+ /**
+ A range set stores a collection of [ranges](https://codemirror.net/6/docs/ref/#state.Range) in a
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 8f497ee..531f23b 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -1554,6 +1554,16 @@ type RangeSetUpdate<T extends RangeValue> = {
+     The end position to apply the filter to.
+     */
+     filterTo?: number;
++    /**
++    The ranges to apply the filter to, in place of `filterFrom` and
++    `filterTo`. They should be sorted and may not overlap. One update
++    filters all of them, and keeps the chunks that none of them
++    touches.
++    */
++    filterRanges?: readonly {
++        from: number;
++        to: number;
++    }[];
+ };
+ /**
+ A range set stores a collection of [ranges](https://codemirror.net/6/docs/ref/#state.Range) in a
 diff --git a/dist/index.js b/dist/index.js
-index d1c2d40..5be6921 100644
+index d1c2d40..e0bd8b2 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -3576,8 +3576,77 @@ function findSharedChunks(a, b, textDiff) {
+@@ -648,6 +648,31 @@ class ChangeDesc {
+     */
+     sections) {
+         this.sections = sections;
++        this.sectionStarts = null;
++    }
++    // The index in `sections` of the first section that ends at or after a
++    // position of the old document. No section before it says anything about
++    // that position, so mapping many positions over many changes does not walk
++    // all changes for each of them. `sectionStarts` holds the start of each
++    // section, and after the last one the end, in the old and the new document.
++    sectionAt(pos) {
++        if (!this.sectionStarts) {
++            let starts = [0, 0];
++            for (let i = 0, posA = 0, posB = 0; i < this.sections.length;) {
++                let len = this.sections[i++], ins = this.sections[i++];
++                starts.push(posA += len, posB += ins < 0 ? len : ins);
++            }
++            this.sectionStarts = starts;
++        }
++        let low = 0, high = this.sections.length >> 1;
++        while (low < high) {
++            let mid = (low + high) >> 1;
++            if (this.sectionStarts[(mid + 1) * 2] >= pos)
++                high = mid;
++            else
++                low = mid + 1;
++        }
++        return low * 2;
+     }
+     /**
+     The length of the document before the change.
+@@ -734,8 +759,8 @@ class ChangeDesc {
+     */
+     mapDesc(other, before = false) { return other.empty ? this : mapSet(this, other, before); }
+     mapPos(pos, assoc = -1, mode = MapMode.Simple) {
+-        let posA = 0, posB = 0;
+-        for (let i = 0; i < this.sections.length;) {
++        let i = this.sectionAt(pos), posA = this.sectionStarts[i], posB = this.sectionStarts[i + 1];
++        while (i < this.sections.length) {
+             let len = this.sections[i++], ins = this.sections[i++], endA = posA + len;
+             if (ins < 0) {
+                 if (endA > pos)
+@@ -764,7 +789,8 @@ class ChangeDesc {
+     returned.
+     */
+     touchesRange(from, to = from) {
+-        for (let i = 0, pos = 0; i < this.sections.length && pos <= to;) {
++        let i = this.sectionAt(from), pos = this.sectionStarts[i];
++        while (i < this.sections.length && pos <= to) {
+             let len = this.sections[i++], ins = this.sections[i++], end = pos + len;
+             if (ins >= 0 && pos <= to && end >= from)
+                 return pos < from && end > to ? "cover" : true;
+@@ -3063,6 +3089,18 @@ class Range {
+         return new Range(from, to, value);
+     }
+ }
++// Whether one of the sorted, disjoint `ranges` touches the given range.
++function touchesSome(ranges, from, to) {
++    let low = 0, high = ranges.length;
++    while (low < high) {
++        let mid = (low + high) >> 1;
++        if (ranges[mid].to >= from)
++            high = mid;
++        else
++            low = mid + 1;
++    }
++    return low < ranges.length && ranges[low].from <= to;
++}
+ function cmpRange(a, b) {
+     return a.from - b.from || a.value.startSide - b.value.startSide;
+ }
+@@ -3225,7 +3263,10 @@ class RangeSet {
+     */
+     update(updateSpec) {
+         let { add = [], sort = false, filterFrom = 0, filterTo = this.length } = updateSpec;
+-        let filter = updateSpec.filter;
++        let { filterRanges } = updateSpec;
++        let filter = filterRanges && !filterRanges.length ? undefined : updateSpec.filter;
++        // Whether the filter applies to a part of the set.
++        let filters = (from, to) => filter && (filterRanges ? touchesSome(filterRanges, from, to) : filterFrom <= to && filterTo >= from);
+         if (add.length == 0 && !filter)
+             return this;
+         if (sort)
+@@ -3242,12 +3283,12 @@ class RangeSet {
+             }
+             else if (cur.rangeIndex == 1 && cur.chunkIndex < this.chunk.length &&
+                 (i == add.length || this.chunkEnd(cur.chunkIndex) < add[i].from) &&
+-                (!filter || filterFrom > this.chunkEnd(cur.chunkIndex) || filterTo < this.chunkPos[cur.chunkIndex]) &&
++                !filters(this.chunkPos[cur.chunkIndex], this.chunkEnd(cur.chunkIndex)) &&
+                 builder.addChunk(this.chunkPos[cur.chunkIndex], this.chunk[cur.chunkIndex])) {
+                 cur.nextChunk();
+             }
+             else {
+-                if (!filter || filterFrom > cur.to || filterTo < cur.from || filter(cur.from, cur.to, cur.value)) {
++                if (!filters(cur.from, cur.to) || filter(cur.from, cur.to, cur.value)) {
+                     if (!builder.addInner(cur.from, cur.to, cur.value, false))
+                         spill.push(Range.create(cur.from, cur.to, cur.value));
+                 }
+@@ -3255,7 +3296,7 @@ class RangeSet {
+             }
+         }
+         return builder.finishInner(this.nextLayer.isEmpty && !spill.length ? RangeSet.empty
+-            : this.nextLayer.update({ add: spill, filter, filterFrom, filterTo }));
++            : this.nextLayer.update({ add: spill, filter, filterFrom, filterTo, filterRanges }));
+     }
+     /**
+     Map this range set through a set of changes, return the new set.
+@@ -3576,8 +3617,77 @@ function findSharedChunks(a, b, textDiff) {
                  !(textDiff === null || textDiff === void 0 ? void 0 : textDiff.touchesRange(known, known + set.chunk[i].length)))
                  shared.add(set.chunk[i]);
          }

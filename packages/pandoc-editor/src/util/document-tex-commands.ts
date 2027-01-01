@@ -12,6 +12,8 @@ import {
   inRegion,
   type KnownBlocks,
   knownBlocks,
+  type SourceRange,
+  withoutRegions,
 } from "./incremental-node-decorations";
 import { rawBlockSourceFromNode } from "./raw-latex-block";
 import {
@@ -86,37 +88,36 @@ function update(value: DocumentCommands, transaction: Transaction): DocumentComm
     return value;
   }
   const { regions, known } = changedRegions(value, transaction);
-  let ranges = transaction.docChanged ? value.ranges.map(transaction.changes) : value.ranges;
+  const mapped = transaction.docChanged ? value.ranges.map(transaction.changes) : value.ranges;
+  const removedFrom = new Map<SourceRange, Definitions[]>();
+  const kept = withoutRegions(mapped, regions, ({ value: definitions }, region) => {
+    const removed = removedFrom.get(region) ?? [];
+    removed.push(definitions);
+    removedFrom.set(region, removed);
+  });
+  const add: Range<Definitions>[] = [];
   const changedNames = new Set<string>();
+  let previous: SourceRange | undefined;
   for (const region of regions) {
-    const removed: Definitions[] = [];
-    ranges = ranges.update({
-      filterFrom: region.from,
-      filterTo: region.to,
-      filter: (from, to, definitions) => {
-        if (!inRegion(from, to, region)) {
-          return true;
-        }
-        removed.push(definitions);
-        return false;
-      },
-    });
-    const add = definitionsBetween(state, region.from, region.to).filter(({ from, to }) =>
-      inRegion(from, to, region),
-    );
-    if (add.length > 0) {
-      ranges = ranges.update({ add, sort: true });
-    }
+    const isNew = (range: SourceRange): boolean =>
+      inRegion(range.from, range.to, region) &&
+      (previous === undefined || !inRegion(range.from, range.to, previous));
+    const removed = removedFrom.get(region) ?? [];
+    const found = definitionsBetween(state, region.from, region.to).filter(isNew);
+    add.push(...found);
     const same =
-      add.length === removed.length && add.every((range, index) => range.value.eq(removed[index]));
+      found.length === removed.length &&
+      found.every((range, index) => range.value.eq(removed[index]));
     if (!same) {
-      for (const { definitions } of [...removed, ...add.map((range) => range.value)]) {
+      for (const { definitions } of [...removed, ...found.map((range) => range.value)]) {
         for (const { name } of definitions) {
           changedNames.add(name);
         }
       }
     }
+    previous = region;
   }
+  const ranges = add.length > 0 ? kept.update({ add, sort: true }) : kept;
   if (changedNames.size === 0) {
     return { ...value, ranges, ...known };
   }

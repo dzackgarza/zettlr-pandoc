@@ -408,6 +408,17 @@ behind the last field of a snippet such as `\frac{…}{…}$0`, which in `$…$`
 outside the formula. A version update of the package must keep the patch until the
 package has the change.
 
+**`@codemirror/state` is patched** (`patches/@codemirror%2Fstate@6.7.6.patch`) in
+two places. A change set finds the change at a position by a binary search
+(`ChangeDesc.sectionAt`), and the filter of an update of a range set takes a
+list of ranges (`filterRanges`). Without them, the decorations that are mapped
+over a transaction with many changes walk all of its changes for each
+decoration, so a replacement of all matches costs matches times decorations
+(#363). And the comparison of two range sets passes over the chunks that both
+have (`shareUntouchedPoints`). A version update of the package must keep the
+patch until the package has the changes. Proof:
+`test/changes-at-many-places.spec.ts`.
+
 **`@codemirror/collab` is patched** (`patches/@codemirror%2Fcollab@6.1.1.patch`): a local update holds no
 transaction. Without the patch the `origin` of each unconfirmed update keeps
 one transaction and two editor states alive for each typed character. A
