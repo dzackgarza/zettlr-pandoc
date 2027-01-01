@@ -67,7 +67,7 @@ import { getCoordinatesForRange, getTableCellOffsets } from "./commands/util";
 import { displayTableContextMenu } from "./context-menu";
 import { cellEditorPlugin, closeSubview, createSubviewForCell, hiddenSpanField } from "./subview";
 import { interceptAnchorClicks } from "./util/anchor-callbacks";
-import { changesInCell, syncAnnotation } from "./util/data-exchange";
+import { syncAnnotation, writtenInCell } from "./util/data-exchange";
 import {
   generateColumnControls,
   generateEmptyTableWidgetElement,
@@ -707,7 +707,7 @@ function gapBesideTable(state: EditorState): "before" | "after" | undefined {
  * the table is out of view, stays in the cell of the caret as well. A command on
  * the text, such as one of Vim that deletes a row, is not written in a cell.
  */
-const writtenInCell = EditorState.transactionFilter.of((transaction) => {
+const writtenInCellFilter = EditorState.transactionFilter.of((transaction) => {
   const { startState } = transaction;
   const isWritten = transaction.isUserEvent("input") || transaction.isUserEvent("delete");
   if (
@@ -726,8 +726,7 @@ const writtenInCell = EditorState.transactionFilter.of((transaction) => {
     getTableCellOffsets(table)
       .outer.flat()
       .find(([from, to]) => main.from >= from && main.to <= to);
-  const confined = cell && changesInCell(transaction, cell, true);
-  return confined === undefined ? transaction : { ...transaction, ...confined };
+  return cell === undefined ? transaction : writtenInCell(transaction, cell, true);
 });
 
 /** What the author writes in the gap beside a table becomes a paragraph there. */
@@ -774,7 +773,7 @@ export const drawnTables: Extension = [
   typedTable,
   tableDecorations,
   caretInCellFilter,
-  writtenInCell,
+  writtenInCellFilter,
   paragraphBesideTable,
   typeBesideTable,
 ];
@@ -1409,21 +1408,26 @@ function estimateNodeOffset(
  */
 function guessFormattingCharsFor(element: Element): number {
   let chars = 0;
+  const all = (selector: string): Element[] => [
+    ...(element.matches(selector) ? [element] : []),
+    ...element.querySelectorAll(selector),
+  ];
 
   // This function should count anything that is not included in `textContent`
 
   // Simple inlines
-  chars += element.querySelectorAll("strong").length * 4;
-  chars += element.querySelectorAll("em").length * 2;
-  chars += element.querySelectorAll("mark").length * 4;
+  chars += all("strong").length * 4;
+  chars += all("em").length * 2;
+  chars += all("mark").length * 4;
+  chars += all(".escape").length;
 
   // Links and images have 4/5 formatting characters plus however long the href
   // or src is.
-  for (const a of element.querySelectorAll("a")) {
-    chars += a.getAttribute("href")?.length ?? 0 + 4;
+  for (const a of all("a")) {
+    chars += (a.getAttribute("href")?.length ?? 0) + 4;
   }
-  for (const img of element.querySelectorAll("img")) {
-    chars += img.getAttribute("src")?.length ?? 0 + 5;
+  for (const img of all("img")) {
+    chars += (img.getAttribute("src")?.length ?? 0) + 5;
   }
 
   // NOTE: Headings and other block-level nodes are ignored because they can't

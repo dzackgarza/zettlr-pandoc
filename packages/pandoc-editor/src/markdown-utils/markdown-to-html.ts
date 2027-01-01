@@ -213,6 +213,28 @@ function addAttribute(node: ASTNode, attributeName: string, ...values: string[])
   }
 }
 
+/** The nodes whose text is HTML already. */
+const HTML_NODES = new Set([
+  "Comment",
+  "CommentBlock",
+  "Entity",
+  "HTMLBlock",
+  "HTMLTag",
+  "ProcessingInstruction",
+  "ProcessingInstructionBlock",
+]);
+
+/** Takes a Markdown AST node whose text is HTML already, with the text as it is. */
+function childrenOfHTML(node: GenericNode, options: MD2HTMLOptions, indent: number): string {
+  return node.children
+    .map((child) =>
+      child.type === "Text"
+        ? child.whitespaceBefore + child.value
+        : nodeToHTML(child, options, indent),
+    )
+    .join("");
+}
+
 /**
  * Takes a Markdown AST node and turns it to an HTML string
  *
@@ -241,6 +263,12 @@ export function nodeToHTML(
     // be actually emitted by the HTML parser. We do so by converting only its
     // children to HTML, omitting the node entirely.
     return nodeToHTML(node.children, options, indent);
+  } else if (node.type === "Generic" && node.name === "Escape") {
+    // The backslash says that the character after it is a letter of the text.
+    const [text] = node.children;
+    const character = text?.type === "Text" ? text.value.slice(1) : "";
+    const letter = character === " " ? "&nbsp;" : _.escape(character);
+    return `${node.whitespaceBefore}<span class="escape">${letter}</span>`;
   } else if (node.type === "YAMLFrontmatter") {
     return ""; // Frontmatters must be removed upon HTML export
   } else if (node.type === "Citation") {
@@ -355,7 +383,7 @@ export function nodeToHTML(
     const attr = renderNodeAttributes(node);
     return `${node.whitespaceBefore}<table${attr}>\n${rows.join("\n")}\n</table>`;
   } else if (node.type === "Text") {
-    return node.whitespaceBefore + node.value; // Plain text
+    return node.whitespaceBefore + _.escape(node.value);
   } else if (node.type === "FencedCode") {
     const mathDisplay = mathDisplayForOpen(node.info);
     if (mathDisplay !== null) {
@@ -410,7 +438,7 @@ export function nodeToHTML(
     const tagInfo = getTagInfo(node);
 
     if (tagInfo.containsHTML) {
-      return nodeToHTML(node.children, options, indent);
+      return childrenOfHTML(node, options, indent);
     }
 
     if (["div", "span"].includes(tagInfo.tagName) && node.children.length === 0) {
@@ -425,13 +453,17 @@ export function nodeToHTML(
 
     const open = `${node.whitespaceBefore}<${tagInfo.tagName}${attr}${tagInfo.selfClosing ? "/" : ""}>`;
     const close = tagInfo.selfClosing ? "" : `</${tagInfo.tagName}>`;
-    const body = tagInfo.selfClosing ? "" : nodeToHTML(node.children, options, indent);
+    const body = tagInfo.selfClosing
+      ? ""
+      : HTML_NODES.has(node.name)
+        ? childrenOfHTML(node, options, indent)
+        : nodeToHTML(node.children, options, indent);
     return `${open}${body}${close}`;
   } else if (node.type === "ZettelkastenLink") {
     // NOTE: We count a ZettelkastenLink's title as a TextNode for various
     // purposes, such as spellchecking it, but it should not contain any syntax
     // which is why we directly access its value here.
-    return `${node.whitespaceBefore}[[${node.title?.value ?? node.target}]]`;
+    return `${node.whitespaceBefore}[[${_.escape(node.title?.value ?? node.target)}]]`;
   } else if (node.type === "ZettelkastenTag") {
     return `${node.whitespaceBefore}#${node.value}`;
   }

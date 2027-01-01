@@ -23,9 +23,11 @@ import {
   type SelectionRange,
   StateEffect,
   Transaction,
+  type TransactionSpec,
 } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
 import { cellAt } from "../commands/util";
+import { keepCells, setTypedEscapes, typedEscapes } from "./row-cells";
 
 /**
  * This syncAnnotation is used to tag all transactions originating from the main
@@ -131,7 +133,7 @@ export function leavesCell(tr: Transaction, [from, to]: [number, number]): boole
  * @return  {object|undefined}             The changes and the selection, or
  *                                         undefined if the transaction can stay
  */
-export function changesInCell(
+function changesInCell(
   tr: Transaction,
   [from, to]: [number, number],
   elsewhere: boolean,
@@ -167,6 +169,45 @@ export function changesInCell(
       ranges.map((range) => EditorSelection.cursor(confined.mapPos(range.to, 1))),
       mainIndex,
     ),
+  };
+}
+
+/**
+ * The transaction that writes in a cell what the author wrote: it stays in the
+ * cell, and the row keeps its cells.
+ *
+ * @param   {Transaction}       tr         The transaction of the author
+ * @param   {[number, number]}  cell       The range of the cell before it
+ * @param   {boolean}           elsewhere  Whether changes that do not touch the
+ *                                         cell remain
+ * @param   {EditorSelection}   selection  The selection after it
+ *
+ * @return  {TransactionSpec}              The transaction
+ */
+export function writtenInCell(
+  tr: Transaction,
+  cell: [number, number],
+  elsewhere: boolean,
+  selection: EditorSelection = tr.newSelection,
+): TransactionSpec {
+  const confined = changesInCell(tr, cell, elsewhere) ?? { changes: tr.changes, selection };
+  const { changes } = confined;
+  const kept = keepCells(tr.startState, changes, cell);
+  const before = tr.startState.field(typedEscapes);
+  const typed = kept.typed.length + before.length === 0 ? [] : [setTypedEscapes.of(kept.typed)];
+  if (
+    changes === tr.changes &&
+    confined.selection === tr.newSelection &&
+    kept.changes.empty &&
+    typed.length === 0
+  ) {
+    return tr;
+  }
+  return {
+    ...tr,
+    changes: changes.compose(kept.changes),
+    selection: confined.selection.map(kept.changes),
+    effects: [...StateEffect.mapEffects(tr.effects, kept.changes), ...typed],
   };
 }
 
@@ -207,15 +248,24 @@ function writtenAtOtherCarets(
       }
     });
   }
-  const after = ChangeSet.of(changes, state.doc.length).map(tr.changes);
+  let after = ChangeSet.of(changes, state.doc.length).map(tr.changes);
+  let written = tr.changes.compose(after);
+  for (const { head } of others) {
+    const there = cellAt(state, head);
+    if (there !== undefined) {
+      const kept = keepCells(state, written, there);
+      written = written.compose(kept.changes);
+      after = after.compose(kept.changes);
+    }
+  }
   const carets = others.map(({ to }) =>
     EditorSelection.cursor(after.mapPos(tr.changes.mapPos(to, 1), 1)),
   );
-  const { ranges: written, mainIndex } = tr.newSelection;
+  const { ranges: carried, mainIndex } = tr.newSelection;
   return {
     changes: after,
     selection: EditorSelection.create(
-      [...carets, ...written.map((range) => withoutColumn(range.map(after)))],
+      [...carets, ...carried.map((range) => withoutColumn(range.map(after)))],
       carets.length + mainIndex,
     ),
   };

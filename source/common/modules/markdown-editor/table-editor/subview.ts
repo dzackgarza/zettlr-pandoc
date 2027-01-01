@@ -53,13 +53,14 @@ import { renderReferenceDefinitions } from "../renderers/render-reference-defini
 import { configField, type EditorConfiguration } from "../util/configuration";
 import { documentKeys, keysAreCommands } from "../util/document-keys";
 import {
-  changesInCell,
   dispatchFromSubview,
   leavesCell,
   maybeDispatchToSubview,
   selectionInCell,
   syncAnnotation,
+  writtenInCell,
 } from "./util/data-exchange";
+import { silentEscapes, typedEscapes, typedEscapesInHistory } from "./util/row-cells";
 
 /**
  * The renderers that run inside a table-editor cell subview (issue #23). Without
@@ -171,9 +172,8 @@ const ensureBoundariesFilter = EditorState.transactionFilter.of((tr) => {
     }
   }
 
-  const confined = tr.docChanged ? changesInCell(tr, [cellFrom, cellTo], false) : undefined;
-  if (confined !== undefined) {
-    return { ...tr, ...confined };
+  if (tr.docChanged) {
+    return writtenInCell(tr, [cellFrom, cellTo], false, newSelection);
   }
   return newSelection === tr.selection ? tr : { ...tr, selection: newSelection };
 });
@@ -261,6 +261,72 @@ function createHiddenDecorations(
 }
 
 /**
+ * Shows the text of a cell as the author typed it: a backslash that is there for
+ * the row alone is hidden, and the caret takes it and its character as one. While
+ * keys are commands of Vim, the backslash is a character as in the rest of the
+ * document, because these commands count the characters of the document.
+ *
+ * @param   {EditorView}  mainView  The view of the document
+ */
+function textOfCell(mainView: EditorView): Extension {
+  const hidden = Decoration.replace({});
+  // The character has the color of the text around it, not that of an escape.
+  const letter = Decoration.mark({
+    attributes: { style: "--zettlr-editor-escape-color: currentcolor" },
+  });
+  const silentIn = (state: EditorState): number[] =>
+    keysAreCommands(mainView.state)
+      ? []
+      : silentEscapes(state, state.field(hiddenSpanField).cellRange);
+
+  return [
+    ViewPlugin.fromClass(
+      class {
+        letters: DecorationSet = Decoration.none;
+        characters: DecorationSet = Decoration.none;
+
+        constructor(view: EditorView) {
+          this.read(view.state);
+        }
+
+        update({ state }: ViewUpdate): void {
+          this.read(state);
+        }
+
+        private read(state: EditorState): void {
+          const silent = silentIn(state);
+          this.letters = Decoration.set(
+            silent.flatMap((pos) => [hidden.range(pos, pos + 1), letter.range(pos + 1, pos + 2)]),
+          );
+          this.characters = Decoration.set(silent.map((pos) => hidden.range(pos, pos + 2)));
+        }
+      },
+      {
+        decorations: ({ letters }) => letters,
+        provide: (plugin) =>
+          EditorView.atomicRanges.of((view) => view.plugin(plugin)?.characters ?? Decoration.none),
+      },
+    ),
+    EditorView.clipboardOutputFilter.of((text, state) => {
+      const { ranges } = state.selection;
+      const source = ranges.map(({ from, to }) => state.sliceDoc(from, to)).join(state.lineBreak);
+      if (text !== source) {
+        return text; // The line of an empty selection, or one of several ranges
+      }
+      const silent = new Set(silentIn(state));
+      return ranges
+        .map(({ from, to }) =>
+          Array.from({ length: to - from }, (_, at) => from + at)
+            .filter((pos) => !silent.has(pos))
+            .map((pos) => state.sliceDoc(pos, pos + 1))
+            .join(""),
+        )
+        .join(state.lineBreak);
+    }),
+  ];
+}
+
+/**
  * The keys of a cell go to the input mode of the document first, as all keys of
  * the document do. While they are commands, the document keeps the keyboard.
  *
@@ -335,7 +401,9 @@ export function createSubviewForCell(
           cellRange: [cellRange.from, cellRange.to],
         };
       }),
+      typedEscapes.init(() => mainView.state.field(typedEscapes)),
       ensureBoundariesFilter,
+      textOfCell(mainView),
       EditorView.domEventHandlers(clickListeners(mainView)),
     ],
   });
@@ -417,6 +485,9 @@ class CellEditors {
 
   /** Gives the keyboard to the document or to the cell, after a change of mode. */
   keysChanged(): void {
+    for (const subview of this.open) {
+      subview.dispatch({ annotations: syncAnnotation.of(true) });
+    }
     const inCell = [...this.open].some((subview) => subview.hasFocus);
     if (inCell && keysAreCommands(this.mainView.state)) {
       this.mainView.focus();
@@ -518,6 +589,7 @@ class CellEditors {
 }
 
 export const cellEditorPlugin = ViewPlugin.fromClass(CellEditors, {
+  provide: () => typedEscapesInHistory,
   eventObservers: {
     // A panel or a menu that closes gives the focus to the document.
     focus() {

@@ -112,7 +112,7 @@ Path prefixes used below:
 - Recognised as a pipe table: a header row and, on the next line, a delimiter row. The header must start a new block (V/pandoc/tables.ts:287-292).
 - Each delimiter cell matches `^\s*:?-+:?\s*$`. Delimiter cells split at `|` or `+` (V/pandoc/tables.ts:182-194).
 - Outer pipes are optional. A table with one column needs an outer pipe (V/pandoc/tables.ts:175-177,192).
-- Pipes in code, math, inline HTML, raw LaTeX and after a backslash do not separate cells (V/pandoc/tables.ts:107-154).
+- Pipes in code, math, inline HTML, raw LaTeX and after a backslash do not separate cells (V/pandoc/tables.ts, `pipeChunkEnd`, after Pandoc's `pipeTableRow`). A `<` or a `$` that begins neither HTML nor math is text, and a pipe after it separates cells.
 - The table ends before the first line without a separating pipe (V/pandoc/tables.ts:265-271).
 - Grid tables (`+---+`) are parsed (V/pandoc/tables.ts:300-712) but never rendered (M/table-editor/widget.ts:326-333).
 - Each row of a pipe table gets the number of cells of the delimiter row, as in Pandoc: extra cells are not shown and missing cells are empty (source/common/modules/markdown-utils/markdown-ast/parse-table-node.ts:352-374). The source keeps the extra cells.
@@ -122,7 +122,7 @@ Path prefixes used below:
 
 - A block widget replaces the whole table: `div.cm-table-editor-widget-wrapper` with a `<table>` (M/table-editor/widget.ts:167-201,336-341).
 - Header cells are `th`, the others `td`. Alignment comes from the delimiter row; no alignment shows left (M/table-editor/widget.ts:603-612; M/table-editor/index.ts:119).
-- Cell content is rendered as sanitised HTML. An empty cell shows a space (M/table-editor/widget.ts:411-455).
+- Cell content is rendered as sanitised HTML. An empty cell shows a space (M/table-editor/widget.ts:411-455). A character after a backslash shows without the backslash, so `\|` shows `|`; a `<` that begins no HTML shows as it is (P/markdown-utils/markdown-to-html.ts).
 - A cell with a citation shows the citation source until the citation provider answers (M/table-editor/widget.ts:403-455).
 - The controls on hover are in 2.6.
 
@@ -190,11 +190,11 @@ The commands find the table at the head of each selection range (M/table-editor/
 | Clear row | Replaces each cell of the row by the same number of spaces | | M/table-editor/commands/rows.ts:447-465 |
 | Go to next cell | Caret to the start of the next cell; from the last column to the first cell of the next row; from the last cell of a pipe table it adds an empty row and goes there | | M/table-editor/commands/columns.ts:40-97 |
 | Go to previous cell | Caret to the end of the previous cell | On the first cell | M/table-editor/commands/columns.ts:107-139 |
-| Move column right | Exchanges the cell texts with the next column in each row. The delimiter row does not change, so the alignment stays at its place. Caret moves with the cell | On the last column | M/table-editor/commands/columns.ts:149-194 |
+| Move column right | Exchanges the cells with those of the next column in each row, and their parts of the delimiter row, so the alignment goes with its column, as in the Markdown mode of Emacs. Caret moves with the cell | On the last column | M/table-editor/commands/columns.ts:149-194 |
 | Move column left | Mirror of the above | On the first column | M/table-editor/commands/columns.ts:204-252 |
-| Insert new column right | Adds `\|  ` after the cell in each row and `\|--` in the delimiter row (`+--` if that row has a `+`). Caret to the new column. Pipe tables only | | M/table-editor/commands/columns.ts:262-321 |
+| Insert new column right | Adds `\|  ` after the cell in each row and `\|--` in the delimiter row (`+--` if that row has a `+`), so the other columns keep their alignment. Caret to the new column. Pipe tables only | | M/table-editor/commands/columns.ts:262-321 |
 | Insert new column left | Adds `  \|` and `--\|` before the cell. Pipe tables only | | M/table-editor/commands/columns.ts:331-390 |
-| Delete column | Deletes the cell and its following delimiter in each row, for all selected columns | | M/table-editor/commands/columns.ts:400-443 |
+| Delete column | Deletes the cell and its following delimiter in each row, the delimiter row included, for all selected columns | | M/table-editor/commands/columns.ts:400-443 |
 | Clear column | Replaces the cells by spaces. Delimiter row stays | | M/table-editor/commands/columns.ts:453-484 |
 | Align column text left / center / right | Writes `:--`, `:-:`, `--:` in the delimiter cell, same width, at least 3 characters. First selection range only | | M/table-editor/commands/tables.ts:35-100 |
 | Clear table | Replaces all cells, header included, by spaces. Delimiter row stays | | M/table-editor/commands/tables.ts:109-124 |
@@ -224,6 +224,12 @@ The commands find the table at the head of each selection range (M/table-editor/
 
 - The cell editor holds the whole document and hides all text outside the cell (M/table-editor/subview.ts:234-269).
 - The selection cannot leave the cell. Changes outside the cell are dropped. A run of newlines in inserted text becomes one space (M/table-editor/subview.ts:105-185). A change that would delete the bounds of the cell is refused (M/table-editor/subview.ts:142-144).
+- A `|` typed or pasted into the cell is a letter of the cell, as in LibreOffice Writer (M/table-editor/util/row-cells.ts, `keepCells`):
+  - In text the source gets `\|`, and the cell shows `|`. The caret goes over the two characters in one step, one Backspace or Delete removes both, and a copy gives `|`.
+  - In code and in a formula the source gets `|`, since Pandoc keeps a cell with such a `|` whole.
+  - When an edit begins or ends a formula or code, the backslashes of its pipes go or come with it. A backslash that the author typed stays, as in the norm `\|x\|`, and is shown.
+  - With Vim keys in normal and visual mode the backslash is a character as in the text outside a table: the caret stops at it, and it shows while the caret is at it, as each Vim command counts characters.
+  - This holds for every caret that is in a cell.
 - Each change goes to the main editor with the same `userEvent` (M/table-editor/util/data-exchange.ts:30-72). The cell editor has no history of its own; the main history groups the edits as in 1.7 (M/table-editor/subview.ts:297-328).
 - Rendered in the cell editor: code, math, emphasis, links, citations and reference chips, Pandoc attributes, each under its key. Nothing in raw mode. Not rendered: images, wikilinks (M/table-editor/subview.ts:76-98).
 
@@ -245,7 +251,8 @@ The commands find the table at the head of each selection range (M/table-editor/
 ### 2.13 Tests
 
 - test/editor-table-widget.spec.ts:103,110,128,143,159; test/editor-table-cell-render.spec.ts:51; test/editor-widget-indent.spec.ts:138; test/editor-review-diff.spec.ts:368,403; test/build-pipe-table.spec.ts:94; e2e/editor-context-menu.spec.ts:266 (insert a table).
-- No test found: every command of 2.7, the table menu, the keys of 2.8 in a cell.
+- test/editor-table-cell-bars.spec.ts (pipes in a cell); test/editor-table-columns.spec.ts (the alignment of a column that moves).
+- No test found: the other commands of 2.7, the table menu, the keys of 2.8 in a cell.
 
 ## 3. Equations
 
