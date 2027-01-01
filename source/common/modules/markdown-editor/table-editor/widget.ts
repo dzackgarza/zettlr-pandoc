@@ -268,7 +268,10 @@ export class TableWidget extends WidgetType {
   // the table widget.
   coordsAt(dom: HTMLElement, pos: number, side: number): Rect | null {
     // The editor of a cell knows the place of each character in it.
-    const view = EditorView.findFromDOM(dom);
+    // `findFromDOM` takes the first editor inside an element, so it gets the
+    // element of the document's editor: the table can hold that of a cell.
+    const editor = dom.closest<HTMLElement>(".cm-editor");
+    const view = editor === null ? null : EditorView.findFromDOM(editor);
     const inEditor = view
       ?.plugin(cellEditorPlugin)
       ?.coordsAt(view.posAtDOM(dom) + pos, side < 0 ? -1 : 1);
@@ -585,7 +588,7 @@ function drawnRowAt(state: EditorState, pos: number): TableRow | undefined {
   return table?.rows.find(({ from }) => line.from <= from && from <= line.to);
 }
 
-/** The last character of a cell, or the place for the first one of an empty cell. */
+/** The last character of a cell, or the space in the middle of an empty cell. */
 function lastCharacterOf(state: EditorState, { from, to }: TableCell): number {
   const line = state.doc.lineAt(from);
   return Math.max(from, line.from + findClusterBreak(line.text, to - line.from, false));
@@ -615,8 +618,8 @@ export function caretOfCommand(
   if (row === undefined) {
     return caretInCell(state, pos);
   }
-  const holds = ({ padding }: TableCell): boolean =>
-    padding.from <= pos && (pos < padding.to || (writing && pos === padding.to));
+  const holds = ({ from, to, padding }: TableCell): boolean =>
+    padding.from <= pos && (pos < padding.to || ((writing || from === to) && pos === padding.to));
   const inside = row.cells.find(holds);
   if (inside !== undefined) {
     if (writing || (shown !== undefined && shown[0] <= pos && pos < shown[1])) {

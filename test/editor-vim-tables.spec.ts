@@ -208,14 +208,14 @@ describe("The keys of Vim in a table", function () {
   /** The view draws its cells when the update that asks for them is done. */
   const drawn = async (): Promise<void> => await new Promise((resolve) => setTimeout(resolve, 0));
 
-  async function open(word: string): Promise<void> {
+  async function open(word: string, doc = DOC): Promise<void> {
     const config = getDefaultConfig();
     config.renderingMode = "preview";
     view = new EditorView({
       parent: document.body,
       state: EditorState.create({
-        doc: DOC,
-        selection: { anchor: DOC.indexOf(word) },
+        doc,
+        selection: { anchor: doc.indexOf(word) },
         extensions: [
           vimPlugin(),
           EditorState.allowMultipleSelections.of(true),
@@ -230,7 +230,7 @@ describe("The keys of Vim in a table", function () {
         ],
       }),
     });
-    forceParsing(view, DOC.length, 5000);
+    forceParsing(view, doc.length, 5000);
     await drawn();
     view.focus();
     await drawn();
@@ -284,6 +284,29 @@ describe("The keys of Vim in a table", function () {
       const { head } = view.state.selection.main;
       const marked = `${text.slice(0, head)}^${text.slice(head)}`;
       strictEqual(marked.includes(place), true, marked);
+    });
+  }
+
+  const emptyCells: Array<[keys: string, row: string, text: string]> = [
+    ["hiX<Esc>", "| | red |", "|^X | red |"],
+    ["hcwX<Esc>", "| | red |", "|^X| red |"],
+    ["0iX<Esc>", "| | red |", "|^X | red |"],
+    ["kj", "| | red |", "| | ^red |"],
+    ["h", "|   | red |", "| ^  | red |"],
+    ["hl", "|   | red |", "|   | ^red |"],
+    ["haX<Esc>", "|   | red |", "| ^X  | red |"],
+    ["$", "| red | |", "| red |^ |"],
+    ["jk", "| red | |", "| ^red | |"],
+  ];
+  for (const [keys, row, text] of emptyCells) {
+    it(`${keys} stops in an empty cell of ${row}`, async function () {
+      await open("red", DOC.replace("| red fox | tan |", row));
+      await press(keys);
+      const { head } = view.state.selection.main;
+      const written = view.state.doc.toString();
+      const marked = `${written.slice(0, head)}^${written.slice(head)}`;
+      strictEqual(view.state.doc.line(5).text, text.replace("^", ""));
+      strictEqual(marked.includes(text), true, marked);
     });
   }
 

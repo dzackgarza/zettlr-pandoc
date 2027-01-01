@@ -264,8 +264,8 @@ export function parseTableNode(node: SyntaxNode, markdown: MarkdownSource): Tabl
     if (child.name === "TableDelimiter" && child.from > row.from) {
       // We assume the row starts with a non-mounted, whitespace-only cell
       hasHiddenFirstCell = true;
-      // Put the cell's start in the middle of the whitespace
-      const from = row.from + Math.ceil((child.from - row.from) / 2);
+      // Put the cell on the whitespace in the middle, before which a caret stands
+      const from = row.from + Math.floor((child.from - row.from) / 2);
       const to = from;
 
       tableRow.cells.push({
@@ -294,8 +294,8 @@ export function parseTableNode(node: SyntaxNode, markdown: MarkdownSource): Tabl
       } else if (child.name === "TableDelimiter" && wasDelim) {
         // Last iteration was a TableDelimiter, and now again --> Unmounted cell
         const prev = child.prevSibling!;
-        // Put the cell in the center of the whitespace span
-        const from = prev.to + Math.ceil((child.from - prev.to) / 2);
+        // Put the cell on the whitespace in the middle, before which a caret stands
+        const from = prev.to + Math.floor((child.from - prev.to) / 2);
         const to = from;
 
         const cellNode: TableCell = {

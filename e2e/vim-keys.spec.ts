@@ -127,6 +127,30 @@ describe("the keys of Vim", function () {
     await savesAs(editorPage, TEXT);
   });
 
+  it("draws the cursor on the letter under it", async function () {
+    const editorPage = requireInitialized(page, "editor page");
+    await type(editorPage, "<Escape>", "/silon", "<Enter>");
+    const places = await editorPage.waitForFunction(() => {
+      const cursor = document.querySelector(".editor-pane .cm-vimCursorLayer .cm-fat-cursor");
+      const cell = [...document.querySelectorAll(".editor-pane td .cm-pipe-table-cell")].find(
+        ({ textContent }) => textContent === "epsilon",
+      );
+      const text = cell?.firstChild;
+      if (cursor?.textContent !== "s" || text == null) {
+        return undefined;
+      }
+      const letter = document.createRange();
+      letter.setStart(text, 2);
+      letter.setEnd(text, 3);
+      return {
+        cursor: Math.round(cursor.getBoundingClientRect().left),
+        letter: Math.round(letter.getBoundingClientRect().left),
+      };
+    });
+    const { cursor, letter } = (await places.jsonValue()) ?? {};
+    assert.equal(cursor, letter);
+  });
+
   it("has Vim in a cell that a click opens", async function () {
     const editorPage = requireInitialized(page, "editor page");
     await editorPage.locator(".editor-pane td:visible", { hasText: "delta" }).click();
