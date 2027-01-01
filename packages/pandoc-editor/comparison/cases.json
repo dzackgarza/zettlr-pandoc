@@ -6915,7 +6915,7 @@
     "expect": {
       "shows": [
         {
-          "css": ".latex-figure .latex-figure-row .latex-figure-group:nth-child(2) .tikz-rendered"
+          "css": ".latex-figure .latex-figure-group ~ .latex-figure-group .tikz-rendered"
         },
         {
           "css": ".latex-figure-caption:has-text(\"Both squares\")"
@@ -8444,7 +8444,7 @@
     "expect": {
       "shows": [
         {
-          "css": ".yaml-frontmatter-card.yaml-frontmatter-invalid .yaml-frontmatter-status:text-is(\"Invalid YAML\")"
+          "css": ".yaml-frontmatter-card .yaml-frontmatter-invalid .yaml-frontmatter-status:text-is(\"Invalid YAML\")"
         },
         {
           "css": ".yaml-frontmatter-card .yaml-frontmatter-count:text-is(\"YAML\")"
