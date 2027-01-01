@@ -636,7 +636,7 @@ Opening the PDF (CMD/open-attachment.ts):
 - The dialog (source/win-main/CreateReferenceLabelDialog.vue): heading "Create %s label" (13), the fixed prefix (15), an input with the name "Label key" (16-23), the buttons "Cancel" and "Create label" (31-42).
 - The start value is at most 4 words of the title, in lower case with `-` between them. It is empty for an equation and for a div without a title (M/plugins/create-reference-label.ts:162-170).
 - The separator is `:`. It is `-` for figure, table, equation, section and listing in a Quarto project (source/types/common/references.ts:99-105).
-- Messages of the input: "Enter a label key", "%s is already defined in this workspace", "%s is available" (source/win-main/CreateReferenceLabelDialog.vue:122-130). "Create label" is disabled for an empty or a used key (118-120).
+- Messages of the input: "Enter a label key", "%s is already defined in this workspace", "%s is available" , and for a key that Pandoc cannot read `Pandoc cannot read "%s" as a key. …` (`verdictMessage`, source/win-main/CreateReferenceLabelDialog.vue). "Create label" is enabled only for an available key.
 - Enter confirms. Escape or a press on the backdrop closes (source/win-main/CreateReferenceLabelDialog.vue:5, 153-161).
 
 | Object | Written (M/plugins/create-reference-label.ts) |

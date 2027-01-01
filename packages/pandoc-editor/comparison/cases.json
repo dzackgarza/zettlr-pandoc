@@ -9898,7 +9898,7 @@
       }
     ],
     "expect": {
-      "source": "---\nbibliography: citations/library.bib\n---\n\nThe fibers are in [x@artin71].\n\nIn the text @artin71 [p. 373] and the year [-@artin71].\n\nTwo in [see @artin71, p. 3; @deligne69] and an unknown [@nobody99].\n\nA bare type [-@fig:] here.\n\nEnd of the citations.\n"
+      "source": "---\nbibliography: citations/library.bib\n---\n\nThe fibers are in [@artin71x].\n\nIn the text @artin71 [p. 373] and the year [-@artin71].\n\nTwo in [see @artin71, p. 3; @deligne69] and an unknown [@nobody99].\n\nA bare type [-@fig:] here.\n\nEnd of the citations.\n"
     }
   },
   {
@@ -9923,7 +9923,7 @@
       }
     ],
     "expect": {
-      "source": "---\nbibliography: citations/library.bib\n---\n\nThe fibers are in [x@artin71].\n\nIn the text @artin71 [p. 373] and the year [-@artin71].\n\nTwo in [see @artin71, p. 3; @deligne69] and an unknown [@nobody99].\n\nA bare type [-@fig:] here.\n\nEnd of the citations.\n"
+      "source": "---\nbibliography: citations/library.bib\n---\n\nThe fibers are in [@artin71x].\n\nIn the text @artin71 [p. 373] and the year [-@artin71].\n\nTwo in [see @artin71, p. 3; @deligne69] and an unknown [@nobody99].\n\nA bare type [-@fig:] here.\n\nEnd of the citations.\n"
     }
   },
   {
@@ -10717,7 +10717,7 @@
       }
     ],
     "expect": {
-      "source": "Renames.\n\n::: {.lemma #lem:first}\nxLemma one.\n:::\n\n::: {.lemma #lem:two}\nLemma two.\n:::\n\n::: {.lemma #lem:three}\nLemma three.\n:::\n\n::: {.lemma #lem:four}\nLemma four.\n:::\n\n::: {.lemma #lem:five}\nLemma five.\n:::\n\nUsed [@lem:one] and [@lem:three] and [@lem:five] here.\n"
+      "source": "Renames.\n\n::: {.lemma #lem:first}\nxLemma one.\n:::\n\n::: {.lemma #lem:two}\nLemma two.\n:::\n\n::: {.lemma #lem:three}\nLemma three.\n:::\n\n::: {.lemma #lem:four}\nLemma four.\n:::\n\n::: {.lemma #lem:five}\nLemma five.\n:::\n\nUsed [@lem:one] and [@lem:two] and [@lem:three] and [@lem:four] and [@lem:five] here.\n"
     }
   },
   {
@@ -10944,7 +10944,7 @@
       }
     ],
     "expect": {
-      "source": "Renames.\n\n::: {.lemma #lem:one}\nLemma one.\n:::\n\n::: {.lemma #lem:two}\nLemma two.\n:::\n\n::: {.lemma #lem:three}\nLemma three.\n:::\n\n::: {.lemma #lem:four}\nLemma four.\n:::\n\n::: {.lemma #lem:fifth}\nLemma five.\n:::\n\nUsed [@lem:one] and [@lem:three] and [@lem:fifth] here.\n",
+      "source": "Renames.\n\n::: {.lemma #lem:one}\nLemma one.\n:::\n\n::: {.lemma #lem:two}\nLemma two.\n:::\n\n::: {.lemma #lem:three}\nLemma three.\n:::\n\n::: {.lemma #lem:four}\nLemma four.\n:::\n\n::: {.lemma #lem:fifth}\nLemma five.\n:::\n\nUsed [@lem:one] and [@lem:two] and [@lem:three] and [@lem:four] and [@lem:fifth] here.\n",
       "notice": "Renamed lem:five to lem:fifth across 1 documents."
     }
   },
@@ -10984,7 +10984,7 @@
           "css": ".create-reference-label-dialog [data-family-prefix]:text-is(\"sec:\")"
         },
         {
-          "css": ".create-reference-label-dialog .uniqueness:has-text(\"sec:setext-second is available\")"
+          "css": ".create-reference-label-dialog .verdict:has-text(\"sec:setext-second is available\")"
         },
         {
           "role": "button",
@@ -11072,7 +11072,7 @@
     "expect": {
       "shows": [
         {
-          "css": ".create-reference-label-dialog .uniqueness:has-text(\"Enter a label key\")"
+          "css": ".create-reference-label-dialog .verdict:has-text(\"Enter a label key\")"
         },
         {
           "css": ".create-reference-label-dialog [data-confirm]:disabled"

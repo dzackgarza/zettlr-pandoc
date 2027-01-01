@@ -20,4 +20,4 @@ Lemma four.
 Lemma five.
 :::
 
-Used [@lem:one] and [@lem:three] and [@lem:five] here.
+Used [@lem:one] and [@lem:two] and [@lem:three] and [@lem:four] and [@lem:five] here.
