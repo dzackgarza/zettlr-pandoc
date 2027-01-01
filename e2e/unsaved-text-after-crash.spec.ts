@@ -52,6 +52,18 @@ function modifiedDocuments(page: Page): Promise<string[]> {
   );
 }
 
+/**
+ * Waits for an answer of the main process. `waitForFunction` of Playwright
+ * cannot: it takes the promise of an async function for a true value.
+ */
+async function waitUntil(probe: () => Promise<boolean>, what: string): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  while (!(await probe())) {
+    assert.ok(Date.now() < deadline, what);
+    await delay(50);
+  }
+}
+
 describe("unsaved text after the application was killed", function () {
   let appProcess: ChildProcess | undefined;
   let browser: Browser | undefined;
@@ -118,15 +130,19 @@ describe("unsaved text after the application was killed", function () {
     await delay(BACKED_UP_MS);
     // An edit after the backup is stored when the document takes it.
     await typing.keyboard.type(SECOND);
-    await typing.waitForFunction(
-      async ({ file, text }) => {
-        const answer = await window.ipc.invoke("documents-authority", {
-          command: "get-document",
-          payload: { filePath: file },
-        });
-        return answer.content.includes(text);
-      },
-      { file: documentPath, text: `${FIRST}${SECOND}` },
+    await waitUntil(
+      () =>
+        typing.evaluate(
+          async ({ file, text }) => {
+            const answer = await window.ipc.invoke("documents-authority", {
+              command: "get-document",
+              payload: { filePath: file },
+            });
+            return answer.content.includes(text);
+          },
+          { file: documentPath, text: `${FIRST}${SECOND}` },
+        ),
+      "the document took the typed text",
     );
     await kill();
     assert.equal(await readFile(documentPath, "utf8"), CONTENTS);
@@ -141,24 +157,24 @@ describe("unsaved text after the application was killed", function () {
     assert.equal(await readFile(documentPath, "utf8"), CONTENTS, "the start writes no file");
   });
 
-  it("goes into the file with a save, and a start after that has nothing unsaved", async function () {
-    const restored = requireInitialized(page, "The editor page must be initialized");
-    await restored.evaluate(() => {
+  /** Saves the active document, and waits until no document has unsaved text. */
+  async function save(activePage: Page): Promise<void> {
+    await activePage.evaluate(() => {
       window.ipc.send("menu-provider", { command: "click-menu-item", payload: "menu.save" });
     });
-    const saved = `${CONTENTS}${FIRST}${SECOND}`;
-    const deadline = Date.now() + 30_000;
-    while ((await readFile(documentPath, "utf8")).trimEnd() !== saved) {
-      assert.ok(Date.now() < deadline, "the save wrote the restored text");
-      await delay(100);
-    }
-    await restored.waitForFunction(
-      async () =>
-        (
-          await window.ipc.invoke("documents-provider", {
-            command: "get-file-modification-status",
-          })
-        ).length === 0,
+    await waitUntil(
+      async () => (await modifiedDocuments(activePage)).length === 0,
+      "the save left no unsaved text",
+    );
+  }
+
+  it("goes into the file with a save, and a start after that has nothing unsaved", async function () {
+    const restored = requireInitialized(page, "The editor page must be initialized");
+    await save(restored);
+    assert.equal(
+      (await readFile(documentPath, "utf8")).trimEnd(),
+      `${CONTENTS}${FIRST}${SECOND}`,
+      "the save wrote the restored text",
     );
     await kill();
 
@@ -190,5 +206,10 @@ describe("unsaved text after the application was killed", function () {
     await page
       .locator('.reference-count-badge[data-reference-key="sec:forms"][data-citing-count="1"]')
       .waitFor({ state: "visible" });
+    // The application leaves only when nothing is unsaved.
+    await page
+      .locator(`.editor-pane [role="tab"][data-path=${JSON.stringify(documentPath)}]`)
+      .click();
+    await save(page);
   });
 });
