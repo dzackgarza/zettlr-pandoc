@@ -138,6 +138,33 @@ const BADGE_GAP = 8;
 
 const ANCHOR_CLASS = "reference-badge-anchor";
 
+/**
+ * The places of the badge groups of one line in rows of a given width, and the
+ * room that they need: a group that does not fit after the groups before it
+ * starts a new row.
+ */
+function layOutGroups(
+  sizes: readonly BadgeRoom[],
+  rowWidth: number,
+): { places: Array<{ left: number; top: number }>; room: BadgeRoom } {
+  const places: Array<{ left: number; top: number }> = [];
+  const room: BadgeRoom = { width: 0, height: 0 };
+  let left = 0;
+  let top = 0;
+  for (const size of sizes) {
+    const width = Math.ceil(size.width) + BADGE_GAP;
+    if (left > 0 && left + width > rowWidth) {
+      left = 0;
+      top = room.height;
+    }
+    places.push({ left, top });
+    left += width;
+    room.width = Math.max(room.width, left);
+    room.height = Math.max(room.height, top + Math.ceil(size.height));
+  }
+  return { places, room };
+}
+
 // The editor of each anchor: a widget learns of its removal with its DOM
 // only.
 const anchorViews = new WeakMap<Element, EditorView>();
@@ -294,8 +321,12 @@ class ReferenceDefinitionBadges {
   private groups: BadgeGroup[];
   /** The anchors at the ends of the lines of the definitions in the viewport. */
   anchors: DecorationSet;
-  /** The room that each of those lines had at the last measure, by `lineKeys`. */
+  /** The room that the line of each definition has, by `lineKeys`. */
   private rooms: Map<string, BadgeRoom>;
+  /** Whether `rooms` holds the lines of the present definitions. */
+  private roomsKnown = false;
+  /** The greatest width that each group got last. */
+  private readonly maxWidths = new WeakMap<HTMLElement, number>();
   private readonly measureReq: {
     read: () => BadgeMeasure;
     write: (measure: BadgeMeasure) => void;
@@ -377,44 +408,56 @@ class ReferenceDefinitionBadges {
       dom.some((element, index) => this.container.children[index] !== element)
     ) {
       this.container.replaceChildren(...dom);
+      this.roomsKnown = false;
     }
   }
 
-  /**
-   * One anchor at the end of each line in the viewport that holds a
-   * definition. The measured rooms of the lines that left the viewport are
-   * dropped.
-   */
-  private buildAnchors(): DecorationSet {
+  /** The groups of the lines that end from `from` to `to`, by the end of the line. */
+  private groupsByLineEnd(from: number, to: number): Map<number, BadgeGroup[]> {
     const { doc } = this.view.state;
-    const { from, to } = this.view.viewport;
-    const keysByLineEnd = new Map<number, string[]>();
+    const lines = new Map<number, BadgeGroup[]>();
     for (const group of this.groups) {
       if (group.range.to < from || group.range.to > to) {
         continue;
       }
       const end = doc.lineAt(group.range.to).to;
-      const keys = keysByLineEnd.get(end);
-      if (keys === undefined) {
-        keysByLineEnd.set(end, [group.key]);
+      const groups = lines.get(end);
+      if (groups === undefined) {
+        lines.set(end, [group]);
       } else {
-        keys.push(group.key);
+        groups.push(group);
       }
     }
+    return lines;
+  }
 
-    const rooms = new Map<string, BadgeRoom>();
-    const anchors = [...keysByLineEnd]
-      .sort(([a], [b]) => a - b)
-      .map(([end, keys]) => {
-        const joined = lineKeys(keys);
-        const room = this.rooms.get(joined);
-        if (room !== undefined) {
-          rooms.set(joined, room);
-        }
-        return Decoration.widget({ widget: new BadgeAnchorWidget(joined), side: 1 }).range(end);
-      });
-    this.rooms = rooms;
-    return Decoration.set(anchors);
+  /** One anchor at the end of each line in the viewport that holds a definition. */
+  private buildAnchors(): DecorationSet {
+    const { from, to } = this.view.viewport;
+    return Decoration.set(
+      [...this.groupsByLineEnd(from, to)]
+        .sort(([a], [b]) => a - b)
+        .map(([end, groups]) => {
+          const widget = new BadgeAnchorWidget(lineKeys(groups.map(({ key }) => key)));
+          return Decoration.widget({ widget, side: 1 }).range(end);
+        }),
+    );
+  }
+
+  /**
+   * The rooms of the lines of all definitions, before the page shows them. A
+   * line that comes into the page has the room of its badges at once, and the
+   * lines below it do not move after they were drawn.
+   */
+  private measureRooms(): void {
+    const rowWidth = this.view.contentDOM.clientWidth;
+    this.rooms = new Map(
+      [...this.groupsByLineEnd(0, this.view.state.doc.length).values()].map((groups) => {
+        const sizes = groups.map((group) => group.dom.getBoundingClientRect());
+        return [lineKeys(groups.map(({ key }) => key)), layOutGroups(sizes, rowWidth).room];
+      }),
+    );
+    this.roomsKnown = true;
   }
 
   /**
@@ -426,72 +469,40 @@ class ReferenceDefinitionBadges {
     const { doc } = this.view.state;
     const { from, to } = this.view.viewport;
 
-    // The anchors that renderers drew, by the start of the line they are on.
-    // Each anchor starts with no group on it; a group adds its key and its size.
-    // The groups of an anchor are in rows of the width of the line: a group
-    // that does not fit after the groups before it starts a new row.
-    const anchors = new Map<
-      number,
-      {
-        element: HTMLElement;
-        keys: string[];
-        width: number;
-        height: number;
-        room: number;
-        rowWidth: number;
-        rowTop: number;
-        rowHeight: number;
-      }
-    >();
+    // The anchors that renderers drew, by the start of the line they are on,
+    // with the groups of that line.
+    const anchors = new Map<number, { element: HTMLElement; groups: BadgeGroup[] }>();
     for (const element of this.view.contentDOM.querySelectorAll<HTMLElement>(`.${ANCHOR_CLASS}`)) {
-      anchors.set(doc.lineAt(this.view.posAtDOM(element)).from, {
-        element,
-        keys: [],
-        width: 0,
-        height: 0,
-        room: rowRoom(element),
-        rowWidth: 0,
-        rowTop: 0,
-        rowHeight: 0,
-      });
+      anchors.set(doc.lineAt(this.view.posAtDOM(element)).from, { element, groups: [] });
+    }
+    for (const group of this.groups) {
+      if (group.range.to >= from && group.range.to <= to) {
+        anchors.get(doc.lineAt(group.range.to).from)?.groups.push(group);
+      }
     }
 
     const positions: AnchorMeasure["positions"] = new Map();
-    for (const group of this.groups) {
-      if (group.range.to < from || group.range.to > to) {
+    const rooms: AnchorMeasure["rooms"] = new Map();
+    for (const { element, groups } of anchors.values()) {
+      if (groups.length === 0) {
         continue;
       }
-      const anchor = anchors.get(doc.lineAt(group.range.to).from);
-      if (anchor === undefined) {
-        continue;
-      }
-      const size = group.dom.getBoundingClientRect();
-      const place = anchor.element.getBoundingClientRect();
-      const width = Math.ceil(size.width) + BADGE_GAP;
-      if (anchor.rowWidth > 0 && anchor.rowWidth + width > anchor.room) {
-        anchor.rowTop += anchor.rowHeight;
-        anchor.rowWidth = 0;
-        anchor.rowHeight = 0;
-      }
+      const rowWidth = rowRoom(element);
+      const place = element.getBoundingClientRect();
       // Text before the anchor gets a space; the edge of a row does not.
-      const gap = startsRow(anchor.element, place) ? 0 : BADGE_GAP;
-      positions.set(group, {
-        left: place.left - base.left + anchor.rowWidth + gap,
-        top: place.top - base.top + anchor.rowTop,
-        maxWidth: Math.max(0, anchor.room - BADGE_GAP),
-      });
-      anchor.keys.push(group.key);
-      anchor.rowWidth += width;
-      anchor.rowHeight = Math.max(anchor.rowHeight, Math.ceil(size.height));
-      anchor.width = Math.max(anchor.width, anchor.rowWidth);
-      anchor.height = anchor.rowTop + anchor.rowHeight;
-    }
-    // The anchors that hold a group, with the room of their groups.
-    const rooms = new Map<HTMLElement, AnchorRoom>();
-    for (const { element, keys, width, height } of anchors.values()) {
-      if (keys.length > 0) {
-        rooms.set(element, { keys: lineKeys(keys), width, height });
+      const gap = startsRow(element, place) ? 0 : BADGE_GAP;
+      const { places, room } = layOutGroups(
+        groups.map((group) => group.dom.getBoundingClientRect()),
+        rowWidth,
+      );
+      for (const [index, group] of groups.entries()) {
+        positions.set(group, {
+          left: place.left - base.left + places[index].left + gap,
+          top: place.top - base.top + places[index].top,
+          maxWidth: Math.max(0, rowWidth - BADGE_GAP),
+        });
       }
+      rooms.set(element, { keys: lineKeys(groups.map(({ key }) => key)), ...room });
     }
     return { positions, rooms };
   }
@@ -505,6 +516,9 @@ class ReferenceDefinitionBadges {
     const base = this.container.getBoundingClientRect();
     const { doc } = this.view.state;
     const { from, to } = this.view.viewport;
+    if (!this.roomsKnown) {
+      this.measureRooms();
+    }
     const { positions, rooms } = this.measureAnchors();
 
     const placements = this.groups.map((group) => {
@@ -611,9 +625,11 @@ class ReferenceDefinitionBadges {
       if (position === null) {
         continue;
       }
-      const maxWidth = `${position.maxWidth}px`;
-      if (group.dom.style.maxWidth !== maxWidth) {
-        group.dom.style.maxWidth = maxWidth;
+      // The number itself, not the style: the browser rounds the style, and a
+      // width with many decimals would differ from it at every measure.
+      if (this.maxWidths.get(group.dom) !== position.maxWidth) {
+        this.maxWidths.set(group.dom, position.maxWidth);
+        group.dom.style.maxWidth = `${position.maxWidth}px`;
         changed = true;
       }
     }
@@ -649,6 +665,9 @@ const badgeTheme = EditorView.baseTheme({
     flexWrap: "wrap",
     gap: "0.35em",
     visibility: "hidden",
+    // The size of a group does not depend on its place: without this a group
+    // near the right edge of the layer would wrap its badges there.
+    width: "max-content",
   },
   ".reference-badge-group.positioned": {
     visibility: "visible",

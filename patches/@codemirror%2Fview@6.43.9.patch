@@ -1,17 +1,36 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index f1d7845..fb48457 100644
+index f1d7845..e5d347c 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -1954,12 +1954,35 @@ class BlockWrapperTile extends CompositeTile {
+@@ -1946,6 +1946,10 @@ class BlockWrapperTile extends CompositeTile {
+     constructor(dom, wrapper) {
+         super(dom);
+         this.wrapper = wrapper;
++        // The lines at its start or end lie in a gap. As with a box that CSS
++        // breaks over two pages, there is no edge where it is cut: the height
++        // of the gap holds the space at the edge.
++        this.cutStart = this.cutEnd = false;
+     }
+     isBlock() { return true; }
+     covers(side) {
+@@ -1953,13 +1957,42 @@ class BlockWrapperTile extends CompositeTile {
+             return false;
          return side < 0 ? this.children[0].covers(-1) : this.lastChild.covers(1);
      }
-     get domAttrs() { return this.wrapper.attributes; }
+-    get domAttrs() { return this.wrapper.attributes; }
 -    static of(wrapper, dom) {
 -        let tile = new BlockWrapperTile(dom || document.createElement(wrapper.tagName), wrapper);
 -        if (!dom)
 -            tile.flags |= 4 /* TileFlag.AttrsDirty */;
-+    static of(wrapper) {
++    get domAttrs() {
++        if (!this.cutStart && !this.cutEnd)
++            return this.wrapper.attributes;
++        let cut = (this.cutStart ? "cm-cutStart" : "") + (this.cutEnd ? " cm-cutEnd" : "");
++        return combineAttrs({ class: cut.trim() }, combineAttrs(this.wrapper.attributes, {}));
++    }
++    static of(wrapper, cutStart) {
 +        let tile = new BlockWrapperTile(document.createElement(wrapper.tagName), wrapper);
++        tile.cutStart = cutStart;
 +        tile.flags |= 4 /* TileFlag.AttrsDirty */;
          return tile;
      }
@@ -42,7 +61,24 @@ index f1d7845..fb48457 100644
  }
  class LineTile extends CompositeTile {
      constructor(dom, attrs) {
-@@ -2447,7 +2470,6 @@ class TileBuilder {
+@@ -2257,6 +2290,7 @@ class TilePointer {
+     get root() { return (this.parents.length ? this.parents[0].tile : this.tile); }
+ }
+ 
++function isGap(tile) { return !!tile && tile.isWidget() && tile.widget instanceof BlockGapWidget; }
+ // Used to track open block wrappers
+ class OpenWrapper {
+     constructor(from, to, wrapper, rank) {
+@@ -2363,7 +2397,7 @@ class TileBuilder {
+         this.afterWidget = null;
+     }
+     addBlockWidget(widget) {
+-        this.getBlockPos().append(widget);
++        (isGap(widget) ? this.getGapPos() : this.getBlockPos()).append(widget);
+         this.pos += widget.length;
+         this.lastBlock = widget;
+         this.endLine();
+@@ -2447,7 +2481,6 @@ class TileBuilder {
          this.wrapperPos = this.pos;
      }
      getBlockPos() {
@@ -50,16 +86,37 @@ index f1d7845..fb48457 100644
          this.updateBlockWrappers();
          let parent = this.root;
          for (let wrap of this.wrappers) {
-@@ -2456,7 +2478,7 @@ class TileBuilder {
+@@ -2456,13 +2489,28 @@ class TileBuilder {
                  parent = last;
              }
              else {
 -                let tile = BlockWrapperTile.of(wrap.wrapper, (_a = this.cache.find(BlockWrapperTile, t => t.wrapper.eq(wrap.wrapper))) === null || _a === void 0 ? void 0 : _a.dom);
-+                let tile = BlockWrapperTile.of(wrap.wrapper);
++                let tile = BlockWrapperTile.of(wrap.wrapper, wrap.from < this.pos && isGap(this.lastBlock));
                  parent.append(tile);
                  parent = tile;
              }
-@@ -2662,6 +2684,9 @@ class TileUpdate {
+         }
+         return parent;
+     }
++    // The height of a gap is that of its lines with the space around them, as
++    // the height map has it. So no wrapper lies around a gap, which would add
++    // its own space once more.
++    getGapPos() {
++        this.updateBlockWrappers();
++        let parent = this.root;
++        for (let wrap of this.wrappers) {
++            let last = parent.lastChild;
++            if (wrap.from >= this.pos || !(last instanceof BlockWrapperTile) || !last.wrapper.eq(wrap.wrapper))
++                break;
++            last.cutEnd = true;
++            parent = last;
++        }
++        return this.root;
++    }
+     blockPosCovered() {
+         let last = this.lastBlock;
+         return last != null && !last.breakAfter && (!last.isWidget() || (last.flags & (32 /* TileFlag.After */ | 128 /* TileFlag.IncEnd */)) > 0);
+@@ -2662,6 +2710,9 @@ class TileUpdate {
          }
          if (this.builder.curLine)
              this.builder.endLine();
@@ -69,7 +126,7 @@ index f1d7845..fb48457 100644
          return this.builder.root;
      }
      preserve(length, incStart, incEnd) {
-@@ -2972,16 +2997,17 @@ class DocView {
+@@ -2972,16 +3023,17 @@ class DocView {
          let decoDiff = findChangedDeco(prevDeco, this.decorations, update.changes);
          if (decoDiff.length)
              changedRanges = ChangedRange.extendWithRanges(changedRanges, decoDiff);
@@ -92,7 +149,7 @@ index f1d7845..fb48457 100644
              if (update.transactions.length)
                  this.lastUpdate = Date.now();
              return true;
-@@ -2989,11 +3015,11 @@ class DocView {
+@@ -2989,11 +3041,11 @@ class DocView {
      }
      // Used by update and the constructor do perform the actual DOM
      // update
@@ -106,7 +163,7 @@ index f1d7845..fb48457 100644
                  let oldTile = this.tile;
                  let builder = new TileUpdate(this.view, oldTile, this.blockWrappers, this.decorations, this.dynamicDecorationMap);
                  if (composition && Tile.get(composition.text))
-@@ -4748,6 +4774,7 @@ class MouseSelection {
+@@ -4748,6 +4800,7 @@ class MouseSelection {
          this.scrollSpeed = { x: 0, y: 0 };
          this.scrolling = -1;
          this.lastEvent = startEvent;
@@ -114,7 +171,7 @@ index f1d7845..fb48457 100644
          this.scrollParents = scrollableParents(view.contentDOM);
          this.atoms = view.state.facet(atomicRanges).map(f => f(view));
          let doc = view.contentDOM.ownerDocument;
-@@ -4768,6 +4795,13 @@ class MouseSelection {
+@@ -4768,6 +4821,13 @@ class MouseSelection {
              return this.destroy();
          if (this.dragging || this.dragging == null && dist(this.startEvent, event) < 10)
              return;
@@ -128,7 +185,19 @@ index f1d7845..fb48457 100644
          this.select(this.lastEvent = event);
          let sx = 0, sy = 0;
          let left = 0, top = 0, right = this.view.win.innerWidth, bottom = this.view.win.innerHeight;
-@@ -5885,11 +5919,11 @@ class HeightMapBranch extends HeightMap {
+@@ -5693,8 +5753,10 @@ class HeightMapText extends HeightMapBlock {
+             Math.abs(this.length - node.length) < 10) {
+             if (node instanceof HeightMapGap)
+                 node = new HeightMapText(node.length, this.height, this.spaceAbove);
+-            else
++            else {
+                 node.height = this.height;
++                node.spaceAbove = this.spaceAbove;
++            }
+             if (!this.outdated)
+                 node.outdated = false;
+             return node;
+@@ -5885,11 +5947,11 @@ class HeightMapBranch extends HeightMap {
          else {
              let mid = this.lineAt(rightOffset, QueryType.ByPos, oracle, top, offset);
              if (from < mid.from)
@@ -142,7 +211,7 @@ index f1d7845..fb48457 100644
          }
      }
      replace(from, to, nodes) {
-@@ -6224,6 +6258,7 @@ class ViewState {
+@@ -6224,9 +6286,12 @@ class ViewState {
          // The height at the anchor position. Set by the DOM update phase.
          // -1 means no height available.
          this.scrollAnchorHeight = -1;
@@ -150,7 +219,12 @@ index f1d7845..fb48457 100644
          // See VP.MaxDOMHeight
          this.scaler = IdScaler;
          this.scrollTarget = null;
-@@ -6289,16 +6324,27 @@ class ViewState {
++        // The last scroll target, as long as the page is where it put the page.
++        this.shownTarget = null;
+         // Briefly set to true when printing, to disable viewport limiting
+         this.printing = false;
+         // Flag set when editor content was redrawn, so that the next
+@@ -6289,16 +6354,27 @@ class ViewState {
          let contentChanges = update.changedRanges;
          let heightChanges = ChangedRange.extendWithRanges(contentChanges, heightRelevantDecoChanges(prevDeco, this.stateDeco, update ? update.changes : state.ChangeSet.empty(this.state.doc.length)));
          let prevHeight = this.heightMap.height;
@@ -180,7 +254,16 @@ index f1d7845..fb48457 100644
              this.scrollAnchorPos = -1;
              this.scrollAnchorHeight = prevHeight;
          }
-@@ -6328,8 +6374,12 @@ class ViewState {
+@@ -6316,6 +6392,8 @@ class ViewState {
+         update.flags |= this.computeVisibleRanges(update.changes);
+         if (scrollTarget)
+             this.scrollTarget = scrollTarget;
++        this.shownTarget = scrollTarget ? (scrollTarget.isSnapshot ? null : scrollTarget) :
++            update.selectionSet ? null : this.shownTarget && this.shownTarget.map(update.changes);
+         if (!this.mustEnforceCursorAssoc && (update.selectionSet || update.focusChanged) && update.view.lineWrapping &&
+             update.state.selection.main.empty && update.state.selection.main.assoc &&
+             !update.state.facet(nativeSelectionHidden))
+@@ -6328,8 +6406,12 @@ class ViewState {
          this.defaultTextDirection = style.direction == "rtl" ? exports.Direction.RTL : exports.Direction.LTR;
          let refresh = this.heightOracle.mustRefreshForWrapping(whiteSpace) || this.mustMeasureContent === "refresh";
          let domRect = dom.getBoundingClientRect();
@@ -195,7 +278,18 @@ index f1d7845..fb48457 100644
          this.mustMeasureContent = false;
          let result = 0, bias = 0;
          if (domRect.width && domRect.height) {
-@@ -6653,6 +6703,17 @@ class ViewState {
+@@ -6385,6 +6467,10 @@ class ViewState {
+             this.contentDOMWidth = domRect.width;
+             this.editorHeight = view.scrollDOM.clientHeight;
+             result |= 16 /* UpdateFlag.Geometry */;
++            // What was scrolled into the page stays in it when the text wraps
++            // at another width.
++            if (!this.scrollTarget)
++                this.scrollTarget = this.shownTarget;
+         }
+         if (measureContent) {
+             let lineHeights = view.docView.measureVisibleLineHeights(this.viewport);
+@@ -6653,6 +6739,17 @@ class ViewState {
          let block = this.lineBlockAtHeight(scrollOffset + 8);
          return block.from >= this.viewport.from || this.viewportLines[0].top - scrollOffset > 200 ? block : this.viewportLines[0];
      }
@@ -213,7 +307,44 @@ index f1d7845..fb48457 100644
      elementAtHeight(height) {
          return scaleBlock(this.heightMap.blockAt(this.scaler.fromDOM(height), this.heightOracle, 0, 0), this.scaler);
      }
-@@ -7896,6 +7957,11 @@ class EditorView {
+@@ -7026,6 +7123,16 @@ const baseTheme$1 = buildTheme("." + baseThemeID, {
+         overflow: "hidden",
+         verticalAlign: "bottom"
+     },
++    ".cm-cutStart": {
++        marginTop: "0 !important",
++        borderTopWidth: "0 !important",
++        paddingTop: "0 !important"
++    },
++    ".cm-cutEnd": {
++        marginBottom: "0 !important",
++        borderBottomWidth: "0 !important",
++        paddingBottom: "0 !important"
++    },
+     ".cm-widgetBuffer": {
+         verticalAlign: "text-top",
+         height: "1em",
+@@ -7169,11 +7276,16 @@ class DOMObserver {
+             this.printQuery = window.matchMedia("print");
+         if (typeof ResizeObserver == "function") {
+             this.resizeScroll = new ResizeObserver(() => {
+-                var _a;
+-                if (((_a = this.view.docView) === null || _a === void 0 ? void 0 : _a.lastUpdate) < Date.now() - 75)
+-                    this.onResize();
++                // The text wraps at another width now. It is measured before the
++                // browser paints it, so that the page keeps its place.
++                let { viewState, scrollDOM, contentDOM } = this.view;
++                if (viewState.editorWidth != scrollDOM.clientWidth || viewState.editorHeight != scrollDOM.clientHeight ||
++                    viewState.contentDOMWidth != contentDOM.getBoundingClientRect().width)
++                    this.view.measure();
+             });
+             this.resizeScroll.observe(view.scrollDOM);
++            // The content has a width of its own in the style sheets.
++            this.resizeScroll.observe(view.contentDOM);
+         }
+         this.addWindowListeners(this.win = view.win);
+         this.start();
+@@ -7896,6 +8008,11 @@ class EditorView {
          @internal
          */
          this.measureRequests = [];
@@ -225,7 +356,7 @@ index f1d7845..fb48457 100644
          this.contentDOM = document.createElement("div");
          this.scrollDOM = document.createElement("div");
          this.scrollDOM.tabIndex = -1;
-@@ -8149,16 +8215,26 @@ class EditorView {
+@@ -8149,16 +8266,28 @@ class EditorView {
          this.measureScheduled = 0; // Prevent requestMeasure calls from scheduling another animation frame
          if (flush)
              this.observer.forceFlush();
@@ -236,8 +367,10 @@ index f1d7845..fb48457 100644
 -        if (Math.abs(scrollOffset - this.viewState.scrollOffset) > 1)
 +        let { scrollAnchorPos, scrollAnchorHeight, scrollAnchorAtEdit } = this.viewState;
 +        let scrolled = Math.abs(scrollOffset - this.viewState.scrollOffset) > 1;
-+        if (scrolled)
++        if (scrolled) {
              scrollAnchorHeight = -1;
++            this.viewState.shownTarget = null;
++        }
          this.viewState.scrollAnchorHeight = -1;
          try {
              for (let i = 0;; i++) {
@@ -256,10 +389,39 @@ index f1d7845..fb48457 100644
                          scrollAnchorPos = -1;
                          scrollAnchorHeight = this.viewState.heightMap.height;
                      }
-@@ -8176,6 +8252,14 @@ class EditorView {
+@@ -8172,15 +8301,17 @@ class EditorView {
+                 let changed = this.viewState.measure();
+                 if (!changed && !this.measureRequests.length && this.viewState.scrollTarget == null)
+                     break;
+-                if (i > 5) {
++                // The last round draws what this measure found and scrolls to it.
++                // To stop before that would leave a page of lines that the scroll
++                // position has no text for.
++                let last = i > 5;
++                if (last)
                      console.warn(this.measureRequests.length
                          ? "Measure loop restarted more than 5 times"
                          : "Viewport failed to stabilize");
+-                    break;
+-                }
+                 let measuring = [];
+                 // Only run measure requests in this cycle when the viewport didn't change
+-                if (!(changed & 4 /* UpdateFlag.Viewport */))
++                if (!last && !(changed & 4 /* UpdateFlag.Viewport */))
+                     [this.measureRequests, measuring] = [measuring, this.measureRequests];
+                 let measured = measuring.map(m => {
+                     try {
+@@ -8219,9 +8350,31 @@ class EditorView {
+                     }
+                 if (redrawn)
+                     this.docView.updateSelection(true);
+-                if (!update.viewportChanged && this.measureRequests.length == 0) {
++                if (last) {
++                    if (this.viewState.scrollTarget && this.viewState.editorHeight) {
++                        this.docView.scrollIntoView(this.viewState.scrollTarget);
++                        this.viewState.scrollTarget = null;
++                        scrollAnchorHeight = -1;
++                    }
 +                    // The scroll position does not yet follow the heights that
 +                    // changed. The next frame goes on from here, one time.
 +                    if (!this.measureContinues) {
@@ -268,11 +430,13 @@ index f1d7845..fb48457 100644
 +                        this.viewState.scrollAnchorAtEdit = scrollAnchorAtEdit;
 +                        unsettled = true;
 +                    }
-                     break;
-                 }
-                 let measuring = [];
-@@ -8222,6 +8306,8 @@ class EditorView {
-                 if (!update.viewportChanged && this.measureRequests.length == 0) {
++                    break;
++                }
++                // The scroll position follows the text as soon as the text is
++                // drawn. It does not wait for the measure requests of plugins,
++                // which place things on the text: a plugin that asks again in
++                // each round would keep the page where it is.
++                if (!update.viewportChanged) {
                      if (this.viewState.editorHeight) {
                          if (this.viewState.scrollTarget) {
 +                            if (scrollAnchorAtEdit && scroll)
@@ -280,7 +444,17 @@ index f1d7845..fb48457 100644
                              this.docView.scrollIntoView(this.viewState.scrollTarget);
                              this.viewState.scrollTarget = null;
                              scrollAnchorHeight = -1;
-@@ -8255,6 +8341,9 @@ class EditorView {
+@@ -8247,7 +8400,8 @@ class EditorView {
+                             }
+                         }
+                     }
+-                    break;
++                    if (this.measureRequests.length == 0)
++                        break;
+                 }
+             }
+         }
+@@ -8255,6 +8409,9 @@ class EditorView {
              this.updateState = 0 /* UpdateState.Idle */;
              this.measureScheduled = -1;
          }
@@ -291,19 +465,38 @@ index f1d7845..fb48457 100644
              for (let listener of this.state.facet(updateListener))
                  listener(updated);
 diff --git a/dist/index.js b/dist/index.js
-index c2513c7..0918003 100644
+index c2513c7..7038602 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1950,12 +1950,35 @@ class BlockWrapperTile extends CompositeTile {
+@@ -1942,6 +1942,10 @@ class BlockWrapperTile extends CompositeTile {
+     constructor(dom, wrapper) {
+         super(dom);
+         this.wrapper = wrapper;
++        // The lines at its start or end lie in a gap. As with a box that CSS
++        // breaks over two pages, there is no edge where it is cut: the height
++        // of the gap holds the space at the edge.
++        this.cutStart = this.cutEnd = false;
+     }
+     isBlock() { return true; }
+     covers(side) {
+@@ -1949,13 +1953,42 @@ class BlockWrapperTile extends CompositeTile {
+             return false;
          return side < 0 ? this.children[0].covers(-1) : this.lastChild.covers(1);
      }
-     get domAttrs() { return this.wrapper.attributes; }
+-    get domAttrs() { return this.wrapper.attributes; }
 -    static of(wrapper, dom) {
 -        let tile = new BlockWrapperTile(dom || document.createElement(wrapper.tagName), wrapper);
 -        if (!dom)
 -            tile.flags |= 4 /* TileFlag.AttrsDirty */;
-+    static of(wrapper) {
++    get domAttrs() {
++        if (!this.cutStart && !this.cutEnd)
++            return this.wrapper.attributes;
++        let cut = (this.cutStart ? "cm-cutStart" : "") + (this.cutEnd ? " cm-cutEnd" : "");
++        return combineAttrs({ class: cut.trim() }, combineAttrs(this.wrapper.attributes, {}));
++    }
++    static of(wrapper, cutStart) {
 +        let tile = new BlockWrapperTile(document.createElement(wrapper.tagName), wrapper);
++        tile.cutStart = cutStart;
 +        tile.flags |= 4 /* TileFlag.AttrsDirty */;
          return tile;
      }
@@ -334,7 +527,24 @@ index c2513c7..0918003 100644
  }
  class LineTile extends CompositeTile {
      constructor(dom, attrs) {
-@@ -2443,7 +2466,6 @@ class TileBuilder {
+@@ -2253,6 +2286,7 @@ class TilePointer {
+     get root() { return (this.parents.length ? this.parents[0].tile : this.tile); }
+ }
+ 
++function isGap(tile) { return !!tile && tile.isWidget() && tile.widget instanceof BlockGapWidget; }
+ // Used to track open block wrappers
+ class OpenWrapper {
+     constructor(from, to, wrapper, rank) {
+@@ -2359,7 +2393,7 @@ class TileBuilder {
+         this.afterWidget = null;
+     }
+     addBlockWidget(widget) {
+-        this.getBlockPos().append(widget);
++        (isGap(widget) ? this.getGapPos() : this.getBlockPos()).append(widget);
+         this.pos += widget.length;
+         this.lastBlock = widget;
+         this.endLine();
+@@ -2443,7 +2477,6 @@ class TileBuilder {
          this.wrapperPos = this.pos;
      }
      getBlockPos() {
@@ -342,16 +552,37 @@ index c2513c7..0918003 100644
          this.updateBlockWrappers();
          let parent = this.root;
          for (let wrap of this.wrappers) {
-@@ -2452,7 +2474,7 @@ class TileBuilder {
+@@ -2452,13 +2485,28 @@ class TileBuilder {
                  parent = last;
              }
              else {
 -                let tile = BlockWrapperTile.of(wrap.wrapper, (_a = this.cache.find(BlockWrapperTile, t => t.wrapper.eq(wrap.wrapper))) === null || _a === void 0 ? void 0 : _a.dom);
-+                let tile = BlockWrapperTile.of(wrap.wrapper);
++                let tile = BlockWrapperTile.of(wrap.wrapper, wrap.from < this.pos && isGap(this.lastBlock));
                  parent.append(tile);
                  parent = tile;
              }
-@@ -2658,6 +2680,9 @@ class TileUpdate {
+         }
+         return parent;
+     }
++    // The height of a gap is that of its lines with the space around them, as
++    // the height map has it. So no wrapper lies around a gap, which would add
++    // its own space once more.
++    getGapPos() {
++        this.updateBlockWrappers();
++        let parent = this.root;
++        for (let wrap of this.wrappers) {
++            let last = parent.lastChild;
++            if (wrap.from >= this.pos || !(last instanceof BlockWrapperTile) || !last.wrapper.eq(wrap.wrapper))
++                break;
++            last.cutEnd = true;
++            parent = last;
++        }
++        return this.root;
++    }
+     blockPosCovered() {
+         let last = this.lastBlock;
+         return last != null && !last.breakAfter && (!last.isWidget() || (last.flags & (32 /* TileFlag.After */ | 128 /* TileFlag.IncEnd */)) > 0);
+@@ -2658,6 +2706,9 @@ class TileUpdate {
          }
          if (this.builder.curLine)
              this.builder.endLine();
@@ -361,7 +592,7 @@ index c2513c7..0918003 100644
          return this.builder.root;
      }
      preserve(length, incStart, incEnd) {
-@@ -2968,16 +2993,17 @@ class DocView {
+@@ -2968,16 +3019,17 @@ class DocView {
          let decoDiff = findChangedDeco(prevDeco, this.decorations, update.changes);
          if (decoDiff.length)
              changedRanges = ChangedRange.extendWithRanges(changedRanges, decoDiff);
@@ -384,7 +615,7 @@ index c2513c7..0918003 100644
              if (update.transactions.length)
                  this.lastUpdate = Date.now();
              return true;
-@@ -2985,11 +3011,11 @@ class DocView {
+@@ -2985,11 +3037,11 @@ class DocView {
      }
      // Used by update and the constructor do perform the actual DOM
      // update
@@ -398,7 +629,7 @@ index c2513c7..0918003 100644
                  let oldTile = this.tile;
                  let builder = new TileUpdate(this.view, oldTile, this.blockWrappers, this.decorations, this.dynamicDecorationMap);
                  if (composition && Tile.get(composition.text))
-@@ -4744,6 +4770,7 @@ class MouseSelection {
+@@ -4744,6 +4796,7 @@ class MouseSelection {
          this.scrollSpeed = { x: 0, y: 0 };
          this.scrolling = -1;
          this.lastEvent = startEvent;
@@ -406,7 +637,7 @@ index c2513c7..0918003 100644
          this.scrollParents = scrollableParents(view.contentDOM);
          this.atoms = view.state.facet(atomicRanges).map(f => f(view));
          let doc = view.contentDOM.ownerDocument;
-@@ -4764,6 +4791,13 @@ class MouseSelection {
+@@ -4764,6 +4817,13 @@ class MouseSelection {
              return this.destroy();
          if (this.dragging || this.dragging == null && dist(this.startEvent, event) < 10)
              return;
@@ -420,7 +651,19 @@ index c2513c7..0918003 100644
          this.select(this.lastEvent = event);
          let sx = 0, sy = 0;
          let left = 0, top = 0, right = this.view.win.innerWidth, bottom = this.view.win.innerHeight;
-@@ -5880,11 +5914,11 @@ class HeightMapBranch extends HeightMap {
+@@ -5688,8 +5748,10 @@ class HeightMapText extends HeightMapBlock {
+             Math.abs(this.length - node.length) < 10) {
+             if (node instanceof HeightMapGap)
+                 node = new HeightMapText(node.length, this.height, this.spaceAbove);
+-            else
++            else {
+                 node.height = this.height;
++                node.spaceAbove = this.spaceAbove;
++            }
+             if (!this.outdated)
+                 node.outdated = false;
+             return node;
+@@ -5880,11 +5942,11 @@ class HeightMapBranch extends HeightMap {
          else {
              let mid = this.lineAt(rightOffset, QueryType.ByPos, oracle, top, offset);
              if (from < mid.from)
@@ -434,7 +677,7 @@ index c2513c7..0918003 100644
          }
      }
      replace(from, to, nodes) {
-@@ -6219,6 +6253,7 @@ class ViewState {
+@@ -6219,9 +6281,12 @@ class ViewState {
          // The height at the anchor position. Set by the DOM update phase.
          // -1 means no height available.
          this.scrollAnchorHeight = -1;
@@ -442,7 +685,12 @@ index c2513c7..0918003 100644
          // See VP.MaxDOMHeight
          this.scaler = IdScaler;
          this.scrollTarget = null;
-@@ -6284,16 +6319,27 @@ class ViewState {
++        // The last scroll target, as long as the page is where it put the page.
++        this.shownTarget = null;
+         // Briefly set to true when printing, to disable viewport limiting
+         this.printing = false;
+         // Flag set when editor content was redrawn, so that the next
+@@ -6284,16 +6349,27 @@ class ViewState {
          let contentChanges = update.changedRanges;
          let heightChanges = ChangedRange.extendWithRanges(contentChanges, heightRelevantDecoChanges(prevDeco, this.stateDeco, update ? update.changes : ChangeSet.empty(this.state.doc.length)));
          let prevHeight = this.heightMap.height;
@@ -472,7 +720,16 @@ index c2513c7..0918003 100644
              this.scrollAnchorPos = -1;
              this.scrollAnchorHeight = prevHeight;
          }
-@@ -6323,8 +6369,12 @@ class ViewState {
+@@ -6311,6 +6387,8 @@ class ViewState {
+         update.flags |= this.computeVisibleRanges(update.changes);
+         if (scrollTarget)
+             this.scrollTarget = scrollTarget;
++        this.shownTarget = scrollTarget ? (scrollTarget.isSnapshot ? null : scrollTarget) :
++            update.selectionSet ? null : this.shownTarget && this.shownTarget.map(update.changes);
+         if (!this.mustEnforceCursorAssoc && (update.selectionSet || update.focusChanged) && update.view.lineWrapping &&
+             update.state.selection.main.empty && update.state.selection.main.assoc &&
+             !update.state.facet(nativeSelectionHidden))
+@@ -6323,8 +6401,12 @@ class ViewState {
          this.defaultTextDirection = style.direction == "rtl" ? Direction.RTL : Direction.LTR;
          let refresh = this.heightOracle.mustRefreshForWrapping(whiteSpace) || this.mustMeasureContent === "refresh";
          let domRect = dom.getBoundingClientRect();
@@ -487,7 +744,18 @@ index c2513c7..0918003 100644
          this.mustMeasureContent = false;
          let result = 0, bias = 0;
          if (domRect.width && domRect.height) {
-@@ -6648,6 +6698,17 @@ class ViewState {
+@@ -6380,6 +6462,10 @@ class ViewState {
+             this.contentDOMWidth = domRect.width;
+             this.editorHeight = view.scrollDOM.clientHeight;
+             result |= 16 /* UpdateFlag.Geometry */;
++            // What was scrolled into the page stays in it when the text wraps
++            // at another width.
++            if (!this.scrollTarget)
++                this.scrollTarget = this.shownTarget;
+         }
+         if (measureContent) {
+             let lineHeights = view.docView.measureVisibleLineHeights(this.viewport);
+@@ -6648,6 +6734,17 @@ class ViewState {
          let block = this.lineBlockAtHeight(scrollOffset + 8);
          return block.from >= this.viewport.from || this.viewportLines[0].top - scrollOffset > 200 ? block : this.viewportLines[0];
      }
@@ -505,7 +773,44 @@ index c2513c7..0918003 100644
      elementAtHeight(height) {
          return scaleBlock(this.heightMap.blockAt(this.scaler.fromDOM(height), this.heightOracle, 0, 0), this.scaler);
      }
-@@ -7891,6 +7952,11 @@ class EditorView {
+@@ -7021,6 +7118,16 @@ const baseTheme$1 = /*@__PURE__*/buildTheme("." + baseThemeID, {
+         overflow: "hidden",
+         verticalAlign: "bottom"
+     },
++    ".cm-cutStart": {
++        marginTop: "0 !important",
++        borderTopWidth: "0 !important",
++        paddingTop: "0 !important"
++    },
++    ".cm-cutEnd": {
++        marginBottom: "0 !important",
++        borderBottomWidth: "0 !important",
++        paddingBottom: "0 !important"
++    },
+     ".cm-widgetBuffer": {
+         verticalAlign: "text-top",
+         height: "1em",
+@@ -7164,11 +7271,16 @@ class DOMObserver {
+             this.printQuery = window.matchMedia("print");
+         if (typeof ResizeObserver == "function") {
+             this.resizeScroll = new ResizeObserver(() => {
+-                var _a;
+-                if (((_a = this.view.docView) === null || _a === void 0 ? void 0 : _a.lastUpdate) < Date.now() - 75)
+-                    this.onResize();
++                // The text wraps at another width now. It is measured before the
++                // browser paints it, so that the page keeps its place.
++                let { viewState, scrollDOM, contentDOM } = this.view;
++                if (viewState.editorWidth != scrollDOM.clientWidth || viewState.editorHeight != scrollDOM.clientHeight ||
++                    viewState.contentDOMWidth != contentDOM.getBoundingClientRect().width)
++                    this.view.measure();
+             });
+             this.resizeScroll.observe(view.scrollDOM);
++            // The content has a width of its own in the style sheets.
++            this.resizeScroll.observe(view.contentDOM);
+         }
+         this.addWindowListeners(this.win = view.win);
+         this.start();
+@@ -7891,6 +8003,11 @@ class EditorView {
          @internal
          */
          this.measureRequests = [];
@@ -517,7 +822,7 @@ index c2513c7..0918003 100644
          this.contentDOM = document.createElement("div");
          this.scrollDOM = document.createElement("div");
          this.scrollDOM.tabIndex = -1;
-@@ -8144,16 +8210,26 @@ class EditorView {
+@@ -8144,16 +8261,28 @@ class EditorView {
          this.measureScheduled = 0; // Prevent requestMeasure calls from scheduling another animation frame
          if (flush)
              this.observer.forceFlush();
@@ -528,8 +833,10 @@ index c2513c7..0918003 100644
 -        if (Math.abs(scrollOffset - this.viewState.scrollOffset) > 1)
 +        let { scrollAnchorPos, scrollAnchorHeight, scrollAnchorAtEdit } = this.viewState;
 +        let scrolled = Math.abs(scrollOffset - this.viewState.scrollOffset) > 1;
-+        if (scrolled)
++        if (scrolled) {
              scrollAnchorHeight = -1;
++            this.viewState.shownTarget = null;
++        }
          this.viewState.scrollAnchorHeight = -1;
          try {
              for (let i = 0;; i++) {
@@ -548,10 +855,39 @@ index c2513c7..0918003 100644
                          scrollAnchorPos = -1;
                          scrollAnchorHeight = this.viewState.heightMap.height;
                      }
-@@ -8171,6 +8247,14 @@ class EditorView {
+@@ -8167,15 +8296,17 @@ class EditorView {
+                 let changed = this.viewState.measure();
+                 if (!changed && !this.measureRequests.length && this.viewState.scrollTarget == null)
+                     break;
+-                if (i > 5) {
++                // The last round draws what this measure found and scrolls to it.
++                // To stop before that would leave a page of lines that the scroll
++                // position has no text for.
++                let last = i > 5;
++                if (last)
                      console.warn(this.measureRequests.length
                          ? "Measure loop restarted more than 5 times"
                          : "Viewport failed to stabilize");
+-                    break;
+-                }
+                 let measuring = [];
+                 // Only run measure requests in this cycle when the viewport didn't change
+-                if (!(changed & 4 /* UpdateFlag.Viewport */))
++                if (!last && !(changed & 4 /* UpdateFlag.Viewport */))
+                     [this.measureRequests, measuring] = [measuring, this.measureRequests];
+                 let measured = measuring.map(m => {
+                     try {
+@@ -8214,9 +8345,31 @@ class EditorView {
+                     }
+                 if (redrawn)
+                     this.docView.updateSelection(true);
+-                if (!update.viewportChanged && this.measureRequests.length == 0) {
++                if (last) {
++                    if (this.viewState.scrollTarget && this.viewState.editorHeight) {
++                        this.docView.scrollIntoView(this.viewState.scrollTarget);
++                        this.viewState.scrollTarget = null;
++                        scrollAnchorHeight = -1;
++                    }
 +                    // The scroll position does not yet follow the heights that
 +                    // changed. The next frame goes on from here, one time.
 +                    if (!this.measureContinues) {
@@ -560,11 +896,13 @@ index c2513c7..0918003 100644
 +                        this.viewState.scrollAnchorAtEdit = scrollAnchorAtEdit;
 +                        unsettled = true;
 +                    }
-                     break;
-                 }
-                 let measuring = [];
-@@ -8217,6 +8301,8 @@ class EditorView {
-                 if (!update.viewportChanged && this.measureRequests.length == 0) {
++                    break;
++                }
++                // The scroll position follows the text as soon as the text is
++                // drawn. It does not wait for the measure requests of plugins,
++                // which place things on the text: a plugin that asks again in
++                // each round would keep the page where it is.
++                if (!update.viewportChanged) {
                      if (this.viewState.editorHeight) {
                          if (this.viewState.scrollTarget) {
 +                            if (scrollAnchorAtEdit && scroll)
@@ -572,7 +910,17 @@ index c2513c7..0918003 100644
                              this.docView.scrollIntoView(this.viewState.scrollTarget);
                              this.viewState.scrollTarget = null;
                              scrollAnchorHeight = -1;
-@@ -8250,6 +8336,9 @@ class EditorView {
+@@ -8242,7 +8395,8 @@ class EditorView {
+                             }
+                         }
+                     }
+-                    break;
++                    if (this.measureRequests.length == 0)
++                        break;
+                 }
+             }
+         }
+@@ -8250,6 +8404,9 @@ class EditorView {
              this.updateState = 0 /* UpdateState.Idle */;
              this.measureScheduled = -1;
          }
