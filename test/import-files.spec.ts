@@ -27,6 +27,10 @@ import AssetsProvider, {
   BUNDLED_EXPORT_REVEALJS,
 } from "source/app/service-providers/assets";
 import makeImport from "source/app/service-providers/commands/importer";
+import {
+  importedExtensions,
+  importFilters,
+} from "source/app/service-providers/commands/importer/import-filters";
 import ConfigProvider from "source/app/service-providers/config";
 import LogProvider from "source/app/service-providers/log";
 import type { DirDescriptor } from "source/types/common/fsal";
@@ -55,6 +59,25 @@ const HTML_PAGE = [
 
 /** The shipped import profiles that the specs use. */
 const PROFILES = ["HTML to Markdown.yaml", "Microsoft Word to Markdown.yaml"];
+
+describe("The file dialog of an import", function () {
+  it("opens with an entry for all files that an import reads", function () {
+    const [first, ...others] = importFilters();
+    assert.deepEqual(first.extensions, importedExtensions());
+    for (const extension of ["md", "txt", "docx", "html", "tex", "textbundle"]) {
+      assert.ok(first.extensions.includes(extension), extension);
+    }
+    assert.deepEqual(others.at(-1)?.extensions, ["*"]);
+  });
+
+  it("names a kind for each file that an import reads, and no other", function () {
+    const kinds = importFilters().slice(1, -1);
+    assert.deepEqual(
+      new Set(kinds.flatMap(({ extensions }) => extensions)),
+      new Set(importedExtensions()),
+    );
+  });
+});
 
 describe("File import", function () {
   let root: string;

@@ -277,9 +277,8 @@ export const EXT2READER: Record<string, string[]> = {
   textile: ["textile"],
   wiki: ["vimwiki", "twiki", "tikiwiki", "mediawiki", "dokuwiki"],
   roff: ["man"],
+  man: ["man"],
   ms: ["ms"],
-  // Currently not available as import extensions explicitly, but users can
-  // choose these by using the "All files" filter
   csv: ["csv"],
   fb2: ["fb2"],
   ipynb: ["ipynb"],

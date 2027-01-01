@@ -1,6 +1,6 @@
 {
   "import_files": [
-    ["Markdown", "md", "markdown", "rmd", "mdx"],
+    ["Markdown", "md", "markdown", "rmd", "qmd", "mdx", "mkd", "txt"],
     ["DocBook", "docbook"],
     ["Microsoft Word", "docx", "doc"],
     ["EPUB", "epub"],
@@ -18,10 +18,11 @@
     ["TextPack (Compressed TextBundle)", "textpack"],
     ["Textile", "textile"],
     ["Wiki Markup", "wiki"],
-    ["MAN pages (roff)", "man"],
+    ["MAN pages (roff)", "man", "roff"],
     ["MAN pages (ms)", "ms"],
     ["FictionBook2", "fb2"],
     ["Jupyter Notebook", "ipynb"],
-    ["Jira Markup", "jira"]
+    ["Jira Markup", "jira"],
+    ["Comma-Separated Values", "csv"]
   ]
 }

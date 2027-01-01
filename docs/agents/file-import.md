@@ -22,4 +22,10 @@
 - **The command shows the refusals once.** `import-files` throws one error
   that names each file that was not imported with its cause; the dispatcher
   shows it ([§15](failed-commands.md)). A cancelled dialog is a choice and shows nothing.
+- **The file dialog opens with each file that an import reads**
+  (`importer/import-filters.ts`), then has one entry for each kind, and "All
+  Files" last. Electron gives the GTK dialog its first entry, but it moves an
+  entry with `*` to the end, so "All Files" in the first place opens the
+  dialog with the kind after it. The list comes from what the importer reads:
+  a kind that it refuses is not offered.
 - **Proof:** `test/import-files.spec.ts`, `e2e/import-files.spec.ts`.

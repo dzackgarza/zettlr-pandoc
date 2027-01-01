@@ -12,12 +12,12 @@
  * END HEADER
  */
 
-import { import_files as FORMATS } from "@common/data.json";
 import { trans } from "@common/i18n-main";
 import { showNativeNotification } from "@common/util/show-notification";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import makeImport from "./importer";
+import { importFilters } from "./importer/import-filters";
 import ZettlrCommand from "./zettlr-command";
 
 export default class ImportFiles extends ZettlrCommand {
@@ -43,17 +43,7 @@ export default class ImportFiles extends ZettlrCommand {
       return false;
     }
 
-    // Prepare the list of file filters
-    // The "All Files" filter should be at the top
-    const fltr = [{ name: trans("All Files"), extensions: ["*"] }];
-    for (const f of FORMATS) {
-      // The import_files array has the structure "readable format" "extensions"...
-      // Here we set index 1 as readable name and all following elements (without leading dots)
-      // as extensions
-      fltr.push({ name: f[0], extensions: f.slice(1) });
-    }
-
-    const fileList = await this._app.windows.askFile(fltr, true);
+    const fileList = await this._app.windows.askFile(importFilters(), true);
     if (fileList.length === 0) {
       return false;
     }
