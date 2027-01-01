@@ -199,36 +199,34 @@ export function getColIndicesByRanges(
 }
 
 /**
- * Utility function to extract the `[from, to]` offsets of the cells within a
- * header delimiting table row in a pipe table (e.g., `--|--|--`). NOTE: By
- * definition these are the *outer* margins of the cells.
+ * The parts of a row of dashes, such as `|:--|--:|`, that belong to the columns
+ * of a table. Each part says how its column is aligned.
  *
- * @param   {string}              line       The line text
- * @param   {string}              delimChar  The delimiter char (e.g., | or +)
+ * @param   {EditorState}         state      The state that holds the table
+ * @param   {SyntaxNode}          row        The node of the row
+ * @param   {"pipe"|"grid"}       tableType  The form of the table. In a pipe table
+ *                                           a `+` divides as a `|` does, which is
+ *                                           how Emacs writes that row.
  *
- * @return  {[number, number][]}             The offsets
+ * @return  {[number, number][]}             The range of each part, up to the
+ *                                           characters that divide them
  */
-export function getDelimiterLineCellOffsets(line: string, delimChar: string): [number, number][] {
-  const offsets: [number, number][] = [];
-  let from = 0;
-  for (let i = 0; i < line.length; i++) {
-    // Ignore a leading pipe
-    if (i === 0 && line[i] === delimChar) {
-      from++;
-      continue;
-    }
-
-    if (line[i] === delimChar) {
-      offsets.push([from, i]);
-      from = i + 1;
-    }
+export function delimiterCells(
+  state: EditorState,
+  row: SyntaxNode,
+  tableType: Table["tableType"],
+): [number, number][] {
+  const parts: [number, number][] = [];
+  let from = row.from;
+  for (const part of state.sliceDoc(row.from, row.to).split(tableType === "pipe" ? /[|+]/u : "+")) {
+    parts.push([from, from + part.length]);
+    from += part.length + 1;
   }
-
-  if (from < line.length - 1) {
-    offsets.push([from, line.length - 1]);
-  }
-
-  return offsets;
+  // Nothing but space is before the first character that divides, or after the
+  // last one, if they are at the edges of the table.
+  const isColumn = ([start, end]: [number, number]): boolean =>
+    state.sliceDoc(start, end).trim() !== "";
+  return parts.filter(isColumn);
 }
 
 /**

@@ -150,8 +150,8 @@ export function swapNextRow(target: EditorView): boolean {
       if (isPipeTableDelimRow(nextLine.text)) {
         // We have to modify nextLine and the selectionOffset to "jump over" the
         // header row
-        nextLine = target.state.doc.line(nextLine.number + 1);
         selectionOffset += nextLine.text.length + 1; // Account for the 2nd \n
+        nextLine = target.state.doc.line(nextLine.number + 1);
       }
       const diff = nextLine.text.length - thisLine.text.length;
       selectionOffset += diff;

@@ -22,14 +22,24 @@ import {
 } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import {
+  delimiterCells,
   dispatchWithCaretInCell,
   emptyPipeRow,
   findColumnIndexByRange,
   findRowIndexByRange,
   getColIndicesByRanges,
-  getDelimiterLineCellOffsets,
   mapSelectionsWithTables,
+  type SelectionTableContext,
 } from "./util";
+
+/** The parts of the row of dashes of a pipe table, which a grid table has not. */
+function delimiterRow(
+  { state }: EditorView,
+  { tableNode, tableAST }: SelectionTableContext,
+): [number, number][][] {
+  const row = tableAST.tableType === "pipe" ? tableNode.getChild("TableDelimiter") : null;
+  return row === null ? [] : [delimiterCells(state, row, "pipe")];
+}
 
 /**
  * Attempts to move all cursors/selections to the next cell. NOTE: This command
@@ -138,49 +148,38 @@ export function movePrevCell(target: EditorView): boolean {
 }
 
 /**
- * Swaps the columns where cursors currently are within TableNodes with the
- * following ones where possible.
+ * Exchanges the column with the cursor and the one beside it, with the alignment
+ * that the row of dashes gives to each, as Emacs does. NOTE: Swapping columns is
+ * complex; of each table only the first range counts.
  *
- * @param   {EditorView}  target  The EditorView
+ * @param   {EditorView}  target  The target view
+ * @param   {1|-1}        step    The side of the other column
  *
- * @return  {boolean}             Whether there has been at least one change.
+ * @return  {boolean}             Whether at least one column has been swapped
  */
-export function swapNextCol(target: EditorView): boolean {
+function swapCol(target: EditorView, step: 1 | -1): boolean {
+  const { state } = target;
   const tr = mapSelectionsWithTables<TransactionSpec>(target, (ctx) => {
-    // Now with the offsets at hand, it's relatively easy: We only need to find
-    // the cell in which the cursor is in, then see if there is a next one, and
-    // then, for each row, swap both using the indices.
-    // NOTE: Swapping columns is complex; here we only consider the first range
-    const focusRange = ctx.ranges[0];
-    const idx = findColumnIndexByRange(focusRange, ctx.offsets.outer);
-    if (idx === undefined || idx === ctx.offsets.outer[0].length - 1) {
+    const [range] = ctx.ranges;
+    const { outer } = ctx.offsets;
+    const col = findColumnIndexByRange(range, outer);
+    const row = findRowIndexByRange(range, outer);
+    if (col === undefined || row === undefined || outer[row][col + step] === undefined) {
       return undefined;
     }
 
-    const changes = ctx.offsets.outer.flatMap((row) => {
-      return [
-        // Cell 1 -> 0
-        {
-          from: row[idx][0],
-          to: row[idx][1],
-          insert: target.state.sliceDoc(row[idx + 1][0], row[idx + 1][1]),
-        },
-        // Cell 0 -> 1
-        {
-          from: row[idx + 1][0],
-          to: row[idx + 1][1],
-          insert: target.state.sliceDoc(row[idx][0], row[idx][1]),
-        },
-      ];
-    });
-
-    const rowIdx = findRowIndexByRange(focusRange, ctx.offsets.outer)!;
-    const nextCell = ctx.offsets.outer[rowIdx][idx + 1];
-    const moveBy = nextCell[1] - nextCell[0] + 1; // Account for the delimiter
-
+    const rows = [...outer, ...delimiterRow(target, ctx)];
+    const [from, to] = outer[row][col + step];
+    const moveBy = step * (to - from + 1); // Account for the delimiter
     return {
-      changes,
-      selection: { anchor: focusRange.anchor + moveBy, head: focusRange.head + moveBy },
+      changes: rows.flatMap((cells) => {
+        const [here, there] = [cells[col], cells[col + step]];
+        return [
+          { from: here[0], to: here[1], insert: state.sliceDoc(...there) },
+          { from: there[0], to: there[1], insert: state.sliceDoc(...here) },
+        ];
+      }),
+      selection: { anchor: range.anchor + moveBy, head: range.head + moveBy },
     };
   });
 
@@ -192,62 +191,14 @@ export function swapNextCol(target: EditorView): boolean {
   }
 }
 
-/**
- * Swaps the previous column with the column containing the cursor for each
- * selection contained within a table.
- *
- * @param   {EditorView}  target  The target view.
- *
- * @return  {boolean}             Whether at least one column has been swapped.
- */
+/** Exchanges the column with the cursor and the following one. */
+export function swapNextCol(target: EditorView): boolean {
+  return swapCol(target, 1);
+}
+
+/** Exchanges the column with the cursor and the one before it. */
 export function swapPrevCol(target: EditorView): boolean {
-  const tr = mapSelectionsWithTables<TransactionSpec>(target, (ctx) => {
-    // Now with the offsets at hand, it's relatively easy: We only need to find
-    // the cell in which the cursor is in, then see if there is a next one, and
-    // then, for each row, swap both using the indices.
-    // NOTE: Swapping columns is complex; here we only consider the first range
-    const focusRange = ctx.ranges[0];
-    const idx = findColumnIndexByRange(focusRange, ctx.offsets.outer);
-    if (idx === undefined || idx === 0) {
-      return undefined;
-    }
-
-    const changes = ctx.offsets.outer.flatMap((row) => {
-      return [
-        // Cell 0 -> 1
-        {
-          from: row[idx - 1][0],
-          to: row[idx - 1][1],
-          insert: target.state.sliceDoc(row[idx][0], row[idx][1]),
-        },
-        // Cell 1 -> 0
-        {
-          from: row[idx][0],
-          to: row[idx][1],
-          insert: target.state.sliceDoc(row[idx - 1][0], row[idx - 1][1]),
-        },
-      ];
-    });
-
-    const rowIdx = findRowIndexByRange(focusRange, ctx.offsets.outer)!;
-    const prevCell = ctx.offsets.outer[rowIdx][idx - 1];
-    const moveBy = prevCell[1] - prevCell[0] + 1; // Account for the delimiter
-
-    return {
-      changes,
-      selection: {
-        anchor: focusRange.anchor - moveBy,
-        head: focusRange.head - moveBy,
-      },
-    };
-  });
-
-  if (tr.length > 0) {
-    target.dispatch(...tr);
-    return true;
-  } else {
-    return false;
-  }
+  return swapCol(target, -1);
 }
 
 /**
@@ -280,10 +231,10 @@ export function addColAfter(target: EditorView): boolean {
     const delimNode = ctx.tableNode.getChild("TableDelimiter")!;
     const delimLine = target.state.doc.lineAt(delimNode.from);
     const delimChar = delimLine.text.includes("+") ? "+" : "|"; // Support emacs
-    const delimOffsets = getDelimiterLineCellOffsets(delimLine.text, delimChar);
+    const delimOffsets = delimiterCells(target.state, delimNode, "pipe");
 
     const changes = [
-      { from: delimLine.from + delimOffsets[idx][1], insert: `${delimChar}--` },
+      { from: delimOffsets[idx][1], insert: `${delimChar}--` },
       ...ctx.offsets.outer
         .flatMap((row) => {
           return { from: row[idx][1], insert: "|  " };
@@ -339,7 +290,7 @@ export function addColBefore(target: EditorView): boolean {
     const delimNode = ctx.tableNode.getChild("TableDelimiter")!;
     const delimLine = target.state.doc.lineAt(delimNode.from);
     const delimChar = delimLine.text.includes("+") ? "+" : "|"; // Support emacs
-    const delimOffsets = getDelimiterLineCellOffsets(delimLine.text, delimChar);
+    const delimOffsets = delimiterCells(target.state, delimNode, "pipe");
 
     const focusRange = ctx.ranges[0];
     const idx = findColumnIndexByRange(focusRange, ctx.offsets.outer);
@@ -352,7 +303,7 @@ export function addColBefore(target: EditorView): boolean {
     // from position. We also need to add '-|-' to the delimiter
 
     const changes = [
-      { from: delimLine.from + delimOffsets[idx][0], insert: `--${delimChar}` },
+      { from: delimOffsets[idx][0], insert: `--${delimChar}` },
       ...ctx.offsets.outer
         .flatMap((row) => {
           return { from: row[idx][0], insert: "  |" };
@@ -410,15 +361,14 @@ export function deleteCol(target: EditorView): boolean {
     // NOTE: Remove `null` since that check will be performed during AST parsing
     const delimNode = ctx.tableNode.getChild("TableDelimiter")!;
     const delimLine = target.state.doc.lineAt(delimNode.from);
-    const delimChar = delimLine.text.includes("+") ? "+" : "|"; // Support emacs
-    const delimOffsets = getDelimiterLineCellOffsets(delimLine.text, delimChar);
+    const delimOffsets = delimiterCells(target.state, delimNode, "pipe");
 
     return [
       ...colIdx.map((col) => {
         const [delimFrom, delimTo] = delimOffsets[col];
         return {
-          from: delimLine.from + delimFrom,
-          to: delimLine.from + (delimTo < delimLine.text.length ? delimTo + 1 : delimTo),
+          from: delimFrom,
+          to: delimTo < delimLine.to ? delimTo + 1 : delimTo,
           insert: "",
         };
       }),

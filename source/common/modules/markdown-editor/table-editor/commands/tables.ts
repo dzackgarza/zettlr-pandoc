@@ -19,9 +19,9 @@ import type { EditorView } from "@codemirror/view";
 import { emptyPipeTable } from "@common/commands/editing-menu-items";
 import type { SyntaxNode } from "@lezer/common";
 import {
+  delimiterCells,
   dispatchWithCaretInCell,
   findColumnIndexByRange,
-  getDelimiterLineCellOffsets,
   mapSelectionsWithTables,
 } from "./util";
 
@@ -79,8 +79,6 @@ export function setAlignment(
         return undefined;
       }
 
-      const delimLine = target.state.sliceDoc(node.from, node.to);
-
       // TODO: Iterate over all ranges (but only once per row)
       const idx = findColumnIndexByRange(ctx.ranges[0], ctx.offsets.outer);
 
@@ -88,35 +86,32 @@ export function setAlignment(
         return undefined;
       }
 
-      const delimChar =
-        ctx.tableAST.tableType === "grid" ? "+" : delimLine.includes("|") ? "|" : "+";
       const fillChar = ctx.tableAST.tableType === "grid" ? "=" : "-";
-      const delimOffsets = getDelimiterLineCellOffsets(delimLine, delimChar);
-      const [from, to] = delimOffsets[idx];
+      const [from, to] = delimiterCells(target.state, node, ctx.tableAST.tableType)[idx];
       // ensure that each delimiter contains at least 3 characters
       switch (alignTo) {
         case "left":
           return {
-            from: node.from + from,
-            to: node.from + to,
+            from,
+            to,
             insert: ":" + fillChar.repeat(Math.max(to - from - 1, 2)),
           };
         case "right":
           return {
-            from: node.from + from,
-            to: node.from + to,
+            from,
+            to,
             insert: fillChar.repeat(Math.max(to - from - 1, 2)) + ":",
           };
         case "center":
           return {
-            from: node.from + from,
-            to: node.from + to,
+            from,
+            to,
             insert: ":" + fillChar.repeat(Math.max(to - from - 2, 1)) + ":",
           };
         default:
           return {
-            from: node.from + from,
-            to: node.from + to,
+            from,
+            to,
             insert: fillChar.repeat(Math.max(to - from, 3)),
           };
       }
