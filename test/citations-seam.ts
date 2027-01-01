@@ -88,6 +88,7 @@ export class CitationsUnderTest {
   readonly citations: Citations;
   readonly bibliographies: DocumentBibliographies;
   readonly service: WorkspaceServiceClient;
+  readonly texts = new DocumentTexts();
   private readonly closePort: () => void;
 
   constructor(
@@ -112,7 +113,7 @@ export class CitationsUnderTest {
       new ServiceConfig(getConfigTemplate("en-US")),
       registry,
       index,
-      new DocumentTexts(),
+      this.texts,
       this.citations,
     );
     connection.listen();

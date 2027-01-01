@@ -47,8 +47,7 @@ export function markedHtml(
   const page = new DOMParser().parseFromString(html, "text/html");
   const copy = page.createElement("div");
   for (const part of parts) {
-    const content = part === null ? contentsOf(page) : cut(page, part);
-    removeMarks(page, content);
+    const content = part === null ? contentsOf(page) : withoutMarks(page, cut(page, part));
     removeEmptyEdges(content, "firstChild", "nextSibling");
     removeEmptyEdges(content, "lastChild", "previousSibling");
     copy.append(content);
@@ -86,11 +85,14 @@ export function markedHtml(
   return copy.innerHTML.trim();
 }
 
-/** The contents of the whole page. */
+/**
+ * The contents of the whole page, which has no marks. They move out of the
+ * page: no other part has content when one part is the whole text.
+ */
 function contentsOf(page: Document): DocumentFragment {
-  const range = page.createRange();
-  range.selectNodeContents(page.body);
-  return range.cloneContents();
+  const content = page.createDocumentFragment();
+  content.append(...page.body.childNodes);
+  return content;
 }
 
 /** The nodes of `root` that hold marks. */
@@ -106,7 +108,7 @@ function nodesWithMarks(page: Document, root: Node, marks: RegExp, what: number)
   return nodes;
 }
 
-function removeMarks(page: Document, content: DocumentFragment): void {
+function withoutMarks(page: Document, content: DocumentFragment): DocumentFragment {
   for (const mark of nodesWithMarks(page, content, /^zettlr-copy-/, NodeFilter.SHOW_COMMENT)) {
     mark.remove();
   }
@@ -114,6 +116,7 @@ function removeMarks(page: Document, content: DocumentFragment): void {
   for (const code of nodesWithMarks(page, content, ANY_IN_CODE, NodeFilter.SHOW_TEXT)) {
     code.data = code.data.replace(new RegExp(ANY_IN_CODE, "gu"), "");
   }
+  return content;
 }
 
 /** Sets one end of `range` to a mark, and answers whether the page has the mark. */
@@ -124,6 +127,14 @@ function setToMark(page: Document, range: Range, side: Side, mark: string): bool
     new RegExp(`^${mark}$`),
     NodeFilter.SHOW_COMMENT,
   );
+  if (inText !== undefined) {
+    if (side === "start") {
+      range.setStartAfter(inText);
+    } else {
+      range.setEndBefore(inText);
+    }
+    return true;
+  }
   const character = inCode(mark);
   const [inLine] = nodesWithMarks(
     page,
@@ -131,21 +142,16 @@ function setToMark(page: Document, range: Range, side: Side, mark: string): bool
     new RegExp(character, "u"),
     NodeFilter.SHOW_TEXT,
   );
-  if (inText !== undefined) {
-    if (side === "start") {
-      range.setStartAfter(inText);
-    } else {
-      range.setEndBefore(inText);
-    }
-  } else if (inLine !== undefined) {
-    const offset = inLine.data.indexOf(character);
-    if (side === "start") {
-      range.setStart(inLine, offset + character.length);
-    } else {
-      range.setEnd(inLine, offset);
-    }
+  if (inLine === undefined) {
+    return false;
   }
-  return inText !== undefined || inLine !== undefined;
+  const offset = inLine.data.indexOf(character);
+  if (side === "start") {
+    range.setStart(inLine, offset + character.length);
+  } else {
+    range.setEnd(inLine, offset);
+  }
+  return true;
 }
 
 function elementOf(node: Node): Element | null {
@@ -238,10 +244,11 @@ function removeEmptyEdges(
 /** Adds the notes that the copy refers to and does not have. */
 function addNotes(page: Document, copy: Element): void {
   const list = page.createElement("ol");
+  const places = new Set([...copy.querySelectorAll("[id]")].map(({ id }) => id));
   for (const mark of copy.querySelectorAll("a.footnote-ref[href^='#']")) {
     const id = decodeURIComponent(mark.getAttribute("href")!.slice(1));
     const note = page.getElementById(id);
-    if (note !== null && ![...copy.querySelectorAll("[id]")].some((place) => place.id === id)) {
+    if (note !== null && !places.has(id)) {
       const number = [...note.parentElement!.children].indexOf(note) + 1;
       const copied = note.cloneNode(true) as Element;
       copied.setAttribute("value", String(number));

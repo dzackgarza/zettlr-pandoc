@@ -55,6 +55,7 @@ import {
 } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
 import { revealingSelection } from "@dzack/pandoc-editor/util/revealing-selection";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
+import { isOnScrollbar } from "@dzack/pandoc-editor/util/scrollbar-press";
 import type { SyntaxNode } from "@lezer/common";
 import { followLinkAtClick } from "../plugins/click-listeners";
 import { reviewSuggestionsInRange } from "../plugins/review-chunks";
@@ -320,8 +321,19 @@ export class TableWidget extends WidgetType {
     return dom.getBoundingClientRect();
   }
 
+  /**
+   * The cells and the handles of the table handle what happens on them. The
+   * wrapper itself is the room around them, where the handles stand. A point in
+   * it shows no text of the table, so the editor answers it as it answers a
+   * point to the right of the table: with the place before or after the block.
+   */
   ignoreEvent(event: Event): boolean {
-    return true; // In this plugin case, the table should handle everything
+    const isInRoomAroundTable =
+      event instanceof MouseEvent &&
+      event.target instanceof Element &&
+      event.target.classList.contains(TABLE_WIDGET_WRAPPER_CLASS) &&
+      !isOnScrollbar(event);
+    return !isInRoomAroundTable;
   }
 }
 

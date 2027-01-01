@@ -424,7 +424,10 @@ export function drawTikz(
   const isControl = ({ target }: Event): boolean =>
     target instanceof Element && target.closest("button, .tikz-error") !== null;
   elem.addEventListener("mousedown", (event) => {
-    if (event.button === 0 && !isControl(event)) {
+    if (isControl(event)) {
+      // The block around the figure shows its source at a press.
+      event.stopPropagation();
+    } else if (event.button === 0) {
       editSource(event);
     }
   });

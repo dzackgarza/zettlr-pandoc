@@ -42,7 +42,8 @@
   (`source/workspace-service/citations/document-bibliographies.ts`) takes the
   front matter of the text of the document and the Project of its folder. The
   text is the unsaved text that the request brings, else the text that a
-  window shows, else the file. A front matter bibliography takes precedence. Resolve
+  window shows, else the file. Where the request brings the same text that a
+  window shows, the service reads the syntax tree that it has. A front matter bibliography takes precedence. Resolve
   its relative paths from the document's directory. Otherwise,
   Zettlr uses the Quarto book's bibliographies. If the book names a
   `live-library-snapshot`, Zettlr substitutes the main library at that

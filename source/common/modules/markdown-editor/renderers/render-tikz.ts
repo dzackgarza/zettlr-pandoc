@@ -1,6 +1,7 @@
 import { type EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { renderBlockWidgets } from "@dzack/pandoc-editor/renderers/base-renderer";
+import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
 import {
   rawTikzEnvironment,
   rawTikzInput,
@@ -45,6 +46,8 @@ class TikzWidget extends WidgetType {
     block.classList.add("tikz-figure-block");
     const { dom, close } = drawTikz(view, this.drawing, () => view.posAtDOM(block));
     block.append(dom);
+    // The block is higher than the figure in it.
+    block.addEventListener("mousedown", clickToEdit(view));
     closeFigure.set(block, close);
     return block;
   }

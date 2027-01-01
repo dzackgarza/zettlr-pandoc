@@ -54,7 +54,13 @@ the default mousedown puts the caret at the edge of the widget, the renderer
 then shows the source, and the click of a button that a person holds arrives at
 that source text (#131). A press on the scroll bar of a widget that is wider
 than the text scrolls the widget (`isOnScrollbar`) and leaves its source closed
-(#352). Proof: `e2e/shift-click-widgets.spec.ts`,
+(#352). CodeMirror leaves every event on a block widget to the widget, also one
+on empty room in it, so that room must answer too. A block that is larger than
+what it shows listens on its outer element, as a TikZ figure does, and its
+controls stop their own presses there. The room around a table, where its
+handles stand, is the exception of `TableWidget.ignoreEvent`: CodeMirror puts
+the caret before or after the table, as for a press to the right of it. Proof:
+`e2e/press-beside-block.spec.ts`, `e2e/shift-click-widgets.spec.ts`,
 `e2e/math-click-to-edit.spec.ts`, `test/editor-tikz-widget.spec.ts`.
 
 **A jump puts the caret at its target and selects nothing**, because the next

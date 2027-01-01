@@ -20,6 +20,7 @@ import { strict as assert } from "node:assert";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Text } from "@codemirror/state";
 import { fileUriOf } from "@common/language-server/file-uri";
 import { TextDocument } from "source/workspace-service/language-server/text-document";
 import { CHICAGO_STYLE, CitationSettings, CitationsUnderTest } from "./citations-seam";
@@ -70,6 +71,29 @@ describe("The bibliographies of the loaded documents", function () {
     assert.equal(await databaseOf(), saved);
     assert.equal(await databaseOf(citing("unsaved.bib")), unsaved);
     assert.equal(await databaseOf("Text.\n"), "main");
+  });
+
+  it("parses no text again that a window has open", async function () {
+    let readings = 0;
+    class OpenDocument extends TextDocument {
+      override frontmatter(...format: Parameters<TextDocument["frontmatter"]>) {
+        readings += 1;
+        return super.frontmatter(...format);
+      }
+    }
+    const shown = citing("unsaved.bib");
+    const open = new OpenDocument(fileUriOf(note), 1, Text.of(shown.split("\n")));
+    engine.texts.openText = () => open;
+    const databaseOf = async (text: string) =>
+      await engine.service.invoke("document-bibliographies", {
+        command: "get-database",
+        payload: { documentPath: note, text },
+      });
+    assert.equal(await databaseOf(shown.replaceAll("\n", "\r\n")), unsaved);
+    const readingsOfShown = readings;
+    assert.ok(readingsOfShown > 0);
+    assert.equal(await databaseOf(citing("saved.bib")), saved);
+    assert.equal(readings, readingsOfShown);
   });
 
   it("gives the works of the library that the text of the window names", async function () {

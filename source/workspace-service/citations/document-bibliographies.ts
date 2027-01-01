@@ -112,7 +112,7 @@ export class DocumentBibliographies implements ServiceProvider {
       WorkspaceIndex,
       "getAnyDirectoryDescriptor" | "quartoBibliographies" | "onEvents"
     >,
-    private readonly _texts: Pick<DocumentTexts, "get">,
+    private readonly _texts: Pick<DocumentTexts, "get" | "openText">,
     private readonly _citations: Pick<
       Citations,
       "synchronizeDatabases" | "itemsOf" | "labelSuffixes" | "printsLabels" | "onChanged"
@@ -218,9 +218,14 @@ export class DocumentBibliographies implements ServiceProvider {
     if (!hasMarkdownExt(documentPath)) {
       return null;
     }
-    return text === undefined
-      ? await this._texts.get(documentPath)
-      : TextDocument.create(fileUriOf(documentPath), 0, text);
+    if (text === undefined) {
+      return await this._texts.get(documentPath);
+    }
+    // An export and a copy of a whole document bring the text that a window
+    // shows, and the service has its syntax tree.
+    const brought = TextDocument.create(fileUriOf(documentPath), 0, text);
+    const open = this._texts.openText(documentPath);
+    return open?.text.eq(brought.text) === true ? open : brought;
   }
 
   private async databaseOfMarkdown(document: TextDocument): Promise<CitationDatabase> {

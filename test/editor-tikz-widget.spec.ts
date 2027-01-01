@@ -925,6 +925,13 @@ describe("TikZ editor widgets (issue #14)", function () {
     assert.equal(image.style.width, "3cm");
     await waitFor(() => image.src.includes("plot.png"), "the image of the figure");
 
+    // A press on a button of a picture is for the button only.
+    const rebuild = view.dom.querySelector(".latex-figure .tikz-figure-action");
+    assert.ok(rebuild !== null);
+    rebuild.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    assert.equal(view.state.selection.main.head, 0);
+    assert.ok(rebuild.isConnected, "the figure stays drawn");
+
     // A press on a part puts the caret in the source of that part.
     image.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     const { empty, head } = view.state.selection.main;
