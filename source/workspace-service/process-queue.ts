@@ -12,17 +12,20 @@
  *                  how many of them run and which one is next. The provider
  *                  that needs a program gives a task for it, with the reason
  *                  why someone waits for it as the priority and a signal
- *                  that aborts it. The task gets the share of the processors
- *                  that its programs run with: the window in which the author
- *                  types comes before all of them, and what the author waits
- *                  for before what no one waits for.
+ *                  that aborts it. The programs of each task get the lowest
+ *                  share of the processors: the window in which the author
+ *                  types comes before all of them.
  *
  *                  A program that runs is not interrupted for another one, and
  *                  the lint of a long document takes a minute. So the tasks
  *                  that no one waits for have places of their own, as the
- *                  background index of clangd has its own threads, with a
- *                  low priority of the system, beside the threads of the open
- *                  files: they never hold a place that the author waits for.
+ *                  background index of clangd has its own threads beside the
+ *                  threads of the open files: they never hold a place that the
+ *                  author waits for. None of them starts while the author
+ *                  waits for something, as Chromium's thread pool runs
+ *                  best-effort tasks only beside free places. Otherwise the
+ *                  two together take every processor, also the one on which
+ *                  the window answers a key.
  *
  * END HEADER
  */
@@ -58,14 +61,17 @@ export interface ProcessTurn {
 }
 
 /**
- * The shares of the processors. The windows and the services of the app have
- * the normal one, so a program never takes a processor from the window in
- * which the author types.
+ * The share of the processors for every program, also for one that the author
+ * waits for. The windows and the services of the app have the normal one.
+ *
+ * Linux gives a session one share and splits it among the processors on which
+ * the session runs. The threads that answer a key (the document, the drawing,
+ * the window) run on several of them, and they are one session. Each program
+ * is a session of its own on one processor. So at four processors a program
+ * with a share that is only below the normal one is not at a tenth of the
+ * window's but at nearly a half, and each key waits for it.
  */
-export const OS_PRIORITY = {
-  author: constants.priority.PRIORITY_BELOW_NORMAL,
-  workspace: constants.priority.PRIORITY_LOW,
-} as const;
+export const OS_PRIORITY = constants.priority.PRIORITY_LOW;
 
 /** The programs are single-threaded; the author gets at most half of the processors. */
 function authorPlaces(): number {
@@ -102,6 +108,12 @@ export class ProcessQueue {
   constructor(places = { author: authorPlaces(), workspace: workspacePlaces() }) {
     this.author = new PQueue({ concurrency: places.author });
     this.workspace = new PQueue({ concurrency: places.workspace });
+    this.author.addEventListener("active", () => {
+      this.workspace.pause();
+    });
+    this.author.addEventListener("idle", () => {
+      this.workspace.start();
+    });
   }
 
   private queueOf(priority: number): PQueue {
@@ -128,7 +140,6 @@ export class ProcessQueue {
     };
     const wait = (next: number): void => {
       const queue = this.queueOf(next);
-      const osPriority = queue === this.author ? OS_PRIORITY.author : OS_PRIORITY.workspace;
       const taken: Place = {
         queue,
         id: randomUUID(),
@@ -140,7 +151,7 @@ export class ProcessQueue {
           async () => {
             place = undefined;
             signal.removeEventListener("abort", leave);
-            await run({ signal, osPriority }).then(outcome.resolve, outcome.reject);
+            await run({ signal, osPriority: OS_PRIORITY }).then(outcome.resolve, outcome.reject);
           },
           { id: taken.id, priority: next, signal: taken.leave.signal },
         )

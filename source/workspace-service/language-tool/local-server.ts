@@ -174,7 +174,7 @@ export class LocalLanguageTool {
       command: "/bin/sh",
       args: ["-c", SERVER_SCRIPT, "sh", ...options],
       env: this.env,
-      osPriority: OS_PRIORITY.author,
+      osPriority: OS_PRIORITY,
     });
     if (server.ended !== "not-yet") {
       throw new Error(describeNotStarted("/bin/sh", server));

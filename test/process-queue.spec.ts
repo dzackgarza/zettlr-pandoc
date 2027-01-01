@@ -50,6 +50,29 @@ describe("the process queue of the workspace service", () => {
     a.setPriority(explicit); // It ended, so nothing moves.
   });
 
+  it("starts nothing for the workspace while the author waits for something", async () => {
+    const queue = new ProcessQueue({ author: 1, workspace: 2 });
+    const started: string[] = [];
+    const { workspace, visible } = PROCESS_PRIORITY;
+    const figures = ["figure", "next figure"].map((name) => held(name, started));
+    const answers = figures.map(({ run }) =>
+      queue.enqueue(run, { priority: visible, signal: none() }),
+    );
+    const note = queue.enqueue(async () => started.push("note"), {
+      priority: workspace,
+      signal: none(),
+    });
+    await new Promise(setImmediate);
+    deepStrictEqual(started, ["figure"]);
+    figures[0].release();
+    await answers[0].result;
+    await new Promise(setImmediate);
+    deepStrictEqual(started, ["figure", "next figure"]);
+    figures[1].release();
+    await note.result;
+    deepStrictEqual(started, ["figure", "next figure", "note"]);
+  });
+
   it("never starts a task that was aborted while it waited", async () => {
     const queue = new ProcessQueue({ author: 1, workspace: 1 });
     const started: string[] = [];

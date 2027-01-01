@@ -98,7 +98,7 @@ export class FlowmarkProcess {
       command,
       args,
       env,
-      osPriority: OS_PRIORITY.author,
+      osPriority: OS_PRIORITY,
     });
     if (server.ended === "not-started") {
       throw new FlowmarkFailure(
