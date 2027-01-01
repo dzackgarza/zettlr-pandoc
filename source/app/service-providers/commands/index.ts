@@ -50,6 +50,7 @@ import type { DirSettingsCommandAPI } from "./dir-settings";
 import DirSettings from "./dir-settings";
 import type { ExportIPCAPI } from "./export";
 import Export from "./export";
+import { documentFragment, type HtmlFragment } from "./exporter/document-html";
 import FetchLinkPreview from "./fetch-link-preview";
 import FileDelete from "./file-delete";
 import FileDuplicate from "./file-duplicate";
@@ -195,9 +196,10 @@ export type ApplicationIPCContract = {
     request: { payload?: undefined };
     response: string[];
   };
-  "get-document-text": {
-    request: { payload: string };
-    response: string;
+  /** The HTML of the text of a document, as its HTML export has it. */
+  "get-document-html": {
+    request: { payload: { filePath: string; text: string } };
+    response: HtmlFragment;
   };
   "get-document-bibliography": {
     request: { payload: string };
@@ -213,6 +215,10 @@ export type ApplicationIPCContract = {
   };
   "copy-img-to-clipboard": {
     request: { payload: string };
+    response: void;
+  };
+  "copy-html": {
+    request: { payload: { html: string; text: string } };
     response: void;
   };
   "open-desktop-path": {
@@ -285,6 +291,16 @@ export type ApplicationIPCContract = {
   };
   print: {
     request: { payload: { filePath: string; edits: EditorEdits[] } };
+    response: undefined;
+  };
+  /** Writes the page that the asking print window shows, and answers its URL. */
+  "print-page": {
+    request: { payload: string };
+    response: string;
+  };
+  /** Prints the page that the asking print window shows. */
+  "print-send": {
+    request: { payload?: undefined };
     response: undefined;
   };
   "quarto-book-edit": {
@@ -368,6 +384,7 @@ export type ApplicationPayload<K extends ApplicationCommand> =
 const CALLER_SHOWS_FAILURE: ReadonlySet<string> = new Set([
   "fetch-link-preview",
   "file-find-and-return-meta-data",
+  "get-document-html",
 ]);
 
 export type ApplicationResponse<K extends ApplicationCommand> =
@@ -493,6 +510,11 @@ export default class CommandProvider extends ProviderContract {
         }
         clipboard.writeImage(image);
       },
+      // A window that writes HTML turns each address in it into one of the
+      // window itself, `#fn1` too.
+      "copy-html": ({ html, text }) => {
+        clipboard.write({ html, text });
+      },
       "dir-bind-quarto-manifest": async (payload) =>
         await dirBindQuartoManifest.run("dir-bind-quarto-manifest", payload),
       "dir-delete": async (payload) => await dirDelete.run("dir-delete", payload),
@@ -547,7 +569,8 @@ export default class CommandProvider extends ProviderContract {
           command: "get-database",
           payload: { documentPath: filePath, text: this._app.documents.unsavedText(filePath) },
         }),
-      "get-document-text": async (filePath) => await this._app.documents.readDocumentText(filePath),
+      "get-document-html": async ({ filePath, text }) =>
+        await documentFragment(this._app, filePath, text),
       "import-files": async () => await importFiles.run("import-files", undefined),
       "import-lang-file": async () => await importLangFile.run("import-lang-file", undefined),
       "list-justfile-commands": async (repoRoots) => {
@@ -588,6 +611,10 @@ export default class CommandProvider extends ProviderContract {
       print: async ({ filePath, edits }) => {
         await this._app.documents.takeWindowEdits(edits);
         await print.run("print", filePath);
+      },
+      "print-page": async (filePath) => await print.page(filePath, this._printWindow()),
+      "print-send": async () => {
+        await print.send(this._printWindow());
       },
       "quarto-book-edit": async (payload) => await quartoBookEdit.run("quarto-book-edit", payload),
       "rename-tag": async (payload) => await renameTag.run("rename-tag", payload),
@@ -667,6 +694,14 @@ export default class CommandProvider extends ProviderContract {
     if (window !== undefined) {
       sendIPCMessage(window, COMMAND_FAILED_CHANNEL, failure);
     }
+  }
+
+  private _printWindow(): WebContents {
+    const window = this._startedBy.getStore()?.window;
+    if (window === undefined) {
+      throw new Error("Only a print window has a page to print.");
+    }
+    return window;
   }
 
   private _startingWindow(): WebContents | undefined {

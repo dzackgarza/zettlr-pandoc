@@ -2,6 +2,7 @@ import { type EditorView } from "@codemirror/view";
 import { editMenuItems, editorCommandMenuItems } from "@common/commands/editing-menu-items";
 import { trans } from "@common/i18n-renderer";
 import showPopupMenu, { type AnyMenuItem } from "../../window-register/application-menu-helper";
+import { copyAsHTML } from "../commands/copy-as-html";
 import {
   editorCommandItem,
   registeredCommandItem,
@@ -11,7 +12,7 @@ import {
 import { getTransformSubmenu } from "../context-menu/transform-items";
 import { type EditorShortcutName } from "../keymaps/shortcuts";
 import { selectAllCommand } from "../keymaps/table-editor";
-import { copyAsHTML, pasteAsPlain } from "../util/copy-paste-cut";
+import { pasteAsPlain } from "../util/paste-as-plain";
 import {
   addColAfter,
   addColBefore,

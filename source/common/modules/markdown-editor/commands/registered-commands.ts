@@ -56,8 +56,9 @@ import {
 import { addRowAfter, addRowBefore, swapNextRow, swapPrevRow } from "../table-editor/commands/rows";
 import { alignTables, setAlignment } from "../table-editor/commands/tables";
 import { configField } from "../util/configuration";
-import { copyAsHTML, pasteAsPlain } from "../util/copy-paste-cut";
+import { pasteAsPlain } from "../util/paste-as-plain";
 import { navigateHistoryBack, navigateHistoryForward } from "../util/reference-navigation";
+import { copyAsHTML } from "./copy-as-html";
 import { addNewFootnote } from "./footnotes";
 import {
   applyBold,

@@ -26,14 +26,15 @@ import { reportError } from "@common/util/error-reporting";
 import { showRefusal } from "@common/util/show-refusal";
 import { type SyntaxNode } from "@lezer/common";
 import { isProsePosition } from "../autocomplete/words";
+import { copyAsHTML } from "../commands/copy-as-html";
 import { currentDiagnostics, lintNow } from "../diagnostics/external-linter-adapter";
 import {
   extractLTSpellcheckSuggestionsFrom,
   isLanguageToolMisspelling,
 } from "../diagnostics/language-tool-state";
 import { documentOf } from "../plugins/editor-document";
-import { copyAsHTML, pasteAsPlain } from "../util/copy-paste-cut";
 import { keepSelection } from "../util/kept-selection";
+import { pasteAsPlain } from "../util/paste-as-plain";
 import { editorCommandItem, roleItem, tableSubmenu, viewItem } from "./menu-accelerator";
 import { getTransformSubmenu } from "./transform-items";
 

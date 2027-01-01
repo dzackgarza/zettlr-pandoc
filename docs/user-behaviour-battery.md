@@ -319,7 +319,7 @@ in the results file of that run beside this one.
 | CB12 | Paste a table from a spreadsheet | LibreOffice Writer | APP paste handler | talk, notes: not tried |
 | CB13 | Paste an image: the dialog, name and folder | LibreOffice Writer | APP paste image | talk: not tried |
 | CB14 | Paste a URL over a selected word | none | APP paste handler | talk, notes: not tried |
-| CB15 | Copy as HTML | pandoc | `edit-copy-as-html` | talk, notes: not tried |
+| CB15 | Copy as HTML: a phrase, a list, a cell, a theorem, the whole document | pandoc | `edit-copy-as-html` | talk, notes: not tried |
 | CB16 | Copy across a formula, a figure and a table, paste in another program | gvim | ME | talk, dissertation, notes: not tried |
 | CB17 | Copy in the app, close the app, paste elsewhere | gvim | ME | talk: not tried |
 | CB18 | Drag a selection to another place in the text | mousepad | ME | talk, dissertation, notes: not tried |

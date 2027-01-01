@@ -66,11 +66,6 @@ export interface MD2HTMLOptions {
   /** The commands of the document around the source. */
   texCommands?: TexScope;
   /**
-   * An optional section heading for the reference section. Will only be used if
-   * there is a bibliography to render.
-   */
-  referenceSectionTitle?: string;
-  /**
    * This is called whenever the parser finds a citation.
    *
    * @param   {CiteItem[]}  citations  The citations from the Markdown source
@@ -79,20 +74,6 @@ export interface MD2HTMLOptions {
    * @return  {[]}                     Should return the citation, or undefined.
    */
   onCitation: (citations: CiteItem[], composite: boolean) => string | undefined;
-  /**
-   * If provided, this callback will be called after the Markdown-to-HTML
-   * conversion is finished to generate a bibliography. The callback should
-   * expect a set of citekeys, and use the appropriate library to generate a
-   * bibliography by making use of the citeproc provider. It should return the
-   * response from the citeproc provider appropriately.
-   *
-   * @param   {string[]}  keys  The citation keys to be included in the bibliography.
-   *
-   * @return  {any}             The citeproc responde.
-   */
-  onBibliography?: (
-    keys: string[],
-  ) => Promise<[{ bibstart: string; bibend: string }, string[]] | undefined>;
   /**
    * Can be used to hook into the image tag generation to alter the image's
    * `src` attribute from the Markdown.
@@ -526,29 +507,6 @@ export async function md2html(
   const html = nodeToHTML(noFootnotes, options);
   const footnotes =
     onlyFootnotes.length > 0 ? "\n<hr>\n" + footnotesToHTML(onlyFootnotes, options) : "";
-
-  if (options.onBibliography === undefined) {
-    return html + footnotes;
-  }
-
-  // Prepare and include a bibliography at the end.
-  // We replicate what the fsal file parser does.
-  const keys = citations.flatMap((node) => node.parsedCitation.items.map((item) => item.id));
-
-  const bibHTML = await options.onBibliography([...new Set(keys)]);
-  if (bibHTML !== undefined) {
-    const h1 =
-      options.referenceSectionTitle !== undefined
-        ? `<h1>${options.referenceSectionTitle}</h1>`
-        : "";
-
-    return (
-      html +
-      h1 +
-      ["\n", bibHTML[0].bibstart, ...bibHTML[1], bibHTML[0].bibend].join("\n") +
-      footnotes
-    );
-  }
 
   return html + footnotes;
 }

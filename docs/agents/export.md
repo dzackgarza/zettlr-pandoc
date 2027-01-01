@@ -53,6 +53,28 @@
   settings or of the Project that is no file refuses the export
   (`writeDefaults`). Proof: `test/export-document.spec.ts`,
   `test/project-export.spec.ts`.
+- **The print window and "Copy as HTML" are the HTML export (#335).**
+  `exporter/document-html.ts` runs the item `HTML.yaml` through `makeExport`
+  for both, so their references, theorem heads, page links, notes and images
+  are those of an exported file. No second renderer may make HTML that leaves
+  the app: `md2html` has no document around its text, so it is for previews.
+  - The print window (`win-print/App.vue`) shows the exported page in a frame
+    (command `print-page`) and prints that frame (`print-send`) after MathJax
+    has set the formulas. The page lives in a temporary folder until the
+    window closes. A link in the page opens outside
+    (`attach-app-navigation-handlers.ts`).
+  - Copy as HTML (`markdown-editor/util/copied-html.ts`) sends the whole text
+    with a mark at each end of the selection, as a fragment without the
+    template and with MathML (`ExporterOptions.fragment`), and cuts the
+    marked part out of the result. So a phrase has the number of its
+    reference. The copy brings the notes that it refers to, and a link to a
+    place that it does not have is the text of the link. A relative address
+    gets the folder of the document, as in the copy of a browser. An element
+    without an inside in HTML (a formula, an image, a citation) is copied
+    whole.
+  - Proof: `test/copied-html.spec.ts` (marks at every place of a document
+    with each kind of element change nothing), `e2e/document-html.spec.ts`,
+    `e2e/print-images.spec.ts`.
 - The Chromium "Simple PDF" export was removed; every export now goes through pandoc.
 - **Proof through the window.** `e2e/pdf-export.spec.ts` exports with the real
   recipe, pandoc and pdflatex: the active document from the PDF row of the

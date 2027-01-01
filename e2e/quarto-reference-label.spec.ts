@@ -64,10 +64,11 @@ const MANIFEST = "project:\n  type: book\nbook:\n  title: Orbits\n  chapters:\n 
 /** The text of the document at the path, as the documents provider holds it. */
 async function documentText(page: Page, documentPath: string): Promise<string> {
   return await page.evaluate(async (target) => {
-    return (await window.ipc.invoke("application", {
-      command: "get-document-text",
-      payload: target,
-    })) as string;
+    const { content } = await window.ipc.invoke("documents-authority", {
+      command: "get-document",
+      payload: { filePath: target },
+    });
+    return content;
   }, documentPath);
 }
 

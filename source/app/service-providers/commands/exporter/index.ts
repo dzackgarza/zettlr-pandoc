@@ -47,6 +47,7 @@ import {
   effectiveCitationStyle,
   effectiveFilters,
   effectiveTemplate,
+  macroInput as fragmentMacroInput,
   leadingFilters,
   macroInputOf,
   numberingDefaults,
@@ -182,7 +183,8 @@ async function runExport(
     csl: options.defaultsOverride?.csl,
     texTemplate: options.defaultsOverride?.texTemplate,
   });
-  logger.info(`[Export] ${options.item.id} runs:`, describeResolvedExport(resolved));
+  const form = options.fragment === true ? " for a fragment, without its template" : "";
+  logger.info(`[Export] ${options.item.id} runs${form}:`, describeResolvedExport(resolved));
 
   // This is basically the "plugin API"
   const ctx: ExporterAPI = {
@@ -214,6 +216,7 @@ async function runExport(
         math,
         assets.exportRevealJsDirectory,
         options.defaultsOverride,
+        options.fragment,
       );
     },
   };
@@ -274,6 +277,18 @@ export async function resolveExportItem(
   return resolveExport(item, declared, config.export, override, pandocDirectory);
 }
 
+/**
+ * What makes the HTML of an export a fragment. An image keeps the name that
+ * the document has for it, as no file is embedded.
+ */
+const FRAGMENT_DEFAULTS = {
+  standalone: false,
+  "self-contained": false,
+  "embed-resources": false,
+  "section-divs": false,
+  "html-math-method": { method: "mathml" },
+};
+
 // REFERENCE: Full defaults file here: https://pandoc.org/MANUAL.html#default-files
 
 export async function writeDefaults(
@@ -288,6 +303,8 @@ export async function writeDefaults(
   /** The folder of the reveal.js that the application brings (`export-revealjs.ts`). */
   revealJsDirectory: string,
   defaultsOverride?: DefaultsOverride,
+  /** See `ExporterOptions.fragment`. */
+  fragment = false,
 ): Promise<string> {
   const defaultsFile = path.join(temporaryDirectory, "defaults.yml");
   const defaults = normalizePandocDefaults(rawDefaults, "provided defaults");
@@ -319,12 +336,16 @@ export async function writeDefaults(
     enableExtension(parsedReader, "mark");
   }
 
-  // A writer whose template does not own the math gets the macros of
+  // A writer whose template does not own the math, and a fragment, which has
+  // no template, gets the macros of
   // ~/.pandoc from the reader: the definitions are the first input, and
   // `latex_macros` expands them (`MacroInput`). Of the readers of Pandoc only
   // `markdown` has that extension (`pandoc --list-extensions=<reader>`);
   // with another reader the writer would get each macro as raw TeX.
-  const macroInput = macroInputOf(defaults.writer as string, math.pandocDirectory);
+  const macroInput = (fragment ? fragmentMacroInput : macroInputOf)(
+    defaults.writer as string,
+    math.pandocDirectory,
+  );
   if (macroInput !== undefined) {
     if (parsedReader.name !== "markdown") {
       throw new Error(
@@ -399,7 +420,9 @@ export async function writeDefaults(
     override,
     config.export,
   );
-  if (template?.from === "pandoc-directory") {
+  if (fragment) {
+    delete defaults.template;
+  } else if (template?.from === "pandoc-directory") {
     // The template of ~/.pandoc for the writer owns the math of the export.
     // Without it the export would have Pandoc's own template and no macro,
     // so the export stops and names the file.
@@ -449,7 +472,11 @@ export async function writeDefaults(
 
   // The template owns the math. The application names the MathJax that it
   // brings and where its fonts are (`export-math.ts`).
-  setMathPlaces(defaults as Record<string, unknown>, math);
+  if (fragment) {
+    Object.assign(defaults, FRAGMENT_DEFAULTS);
+  } else {
+    setMathPlaces(defaults as Record<string, unknown>, math);
+  }
   // The template of a deck reads reveal.js from the copy of the application.
   setRevealJsPlace(defaults as Record<string, unknown>, revealJsDirectory);
 

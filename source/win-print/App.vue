@@ -8,12 +8,12 @@
     v-bind:disable-vibrancy="true"
     v-on:toolbar-click="handleClick($event)"
   >
-    <!-- v-bind:src="fileUrl" -->
-    <div
-      id="print-container"
-      ref="printContainer"
-    >
-    </div>
+    <iframe
+      v-if="page !== undefined"
+      id="print-page"
+      v-bind:src="page"
+      v-bind:title="windowTitle"
+    ></iframe>
   </WindowChrome>
 </template>
 
@@ -27,24 +27,17 @@
  * Maintainer:      Hendrik Erz
  * License:         GNU GPL v3
  *
- * Description:     This component displays the print window.
+ * Description:     This component displays the print window: the HTML export
+ *                  of the document, as `exporter/document-html.ts` writes it.
  *
  * END HEADER
  */
 
 import { trans } from "@common/i18n-renderer";
-import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
-import { imageSourceUri } from "@common/util/image-source-uri";
-import { mathJaxToHTML } from "@common/util/mathtex-to-html";
-import { citationsOf } from "@common/util/rendered-citations";
-import { showRefusal } from "@common/util/show-refusal";
 import WindowChrome from "@common/vue/window/WindowChrome.vue";
 import { type ToolbarControl } from "@common/vue/window/WindowToolbar.vue";
-import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
-import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
-import { pathBasename, pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
-import { documentCitationDatabase } from "source/common/util/document-citation-database";
+import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { computed, onMounted, ref } from "vue";
 
 const ipcRenderer = window.ipc;
@@ -76,251 +69,38 @@ const windowTitle = computed(() => {
   }
 });
 
-const printContainer = ref<HTMLDivElement | null>(null);
+/** The address of the exported page, when the export has written it. */
+const page = ref<string | undefined>(undefined);
 
 onMounted(() => {
-  if (filePath === "" || printContainer.value === null) {
+  if (filePath === "") {
     return;
   }
-
-  // The bibliography comes from the text of the document, so the window asks
-  // for it after the text: a file that cannot be read is one failure.
   ipcRenderer
-    .invoke("application", { command: "get-document-text", payload: filePath })
-    .then(async (fileContents: string) => {
-      render(fileContents, await documentCitationDatabase(filePath));
+    .invoke("application", { command: "print-page", payload: filePath })
+    .then((address: string) => {
+      page.value = address;
     })
     // The dispatcher showed the failure of the command in this window.
     .catch((failure: Error) => reportError(failure));
 });
 
-/**
- * Shows the document in the window. A document that md2html cannot render
- * (a citation while the citation style does not load) shows the cause and
- * no part of the document.
- */
-function render(fileContents: string, library: CitationDatabase): void {
-  const base = pathDirname(filePath);
-  md2html(fileContents, {
-    referenceSectionTitle: trans("References"),
-    onCitation: citationsOf(library),
-    mathToHTML: mathJaxToHTML,
-    onBibliography: async (citations) => {
-      return await workspaceService.invoke("citeproc-provider", {
-        command: "get-bibliography",
-        payload: { database: library, citations },
-      });
-    },
-    zknLinkFormat: window.config.get("zkn.linkFormat") ?? "link|title",
-    onImageSrc(src) {
-      return imageSourceUri(src, base);
-    },
-  }).then((html) => {
-    printContainer.value!.innerHTML = html;
-  }, showRefusal);
-}
-
 function handleClick(buttonID?: string): void {
   if (buttonID === "print") {
-    // NOTE: Printing only works in production, as during development
-    // contents are served from localhost:3000 (which gives a CORS error)
-    window.print();
+    ipcRenderer
+      .invoke("application", { command: "print-send" })
+      .catch((failure: Error) => reportError(failure));
   }
 }
 </script>
 
 <style lang="less">
-#print-container {
+#print-page {
+  display: block;
   width: 100%;
+  height: 100%;
   border: none;
-
-  // Styles primarily copied from the Pandoc default HTML template to emulate
-  // the old print preview:
-  // https://github.com/jgm/pandoc/blob/main/data/templates/styles.html
+  // The page of an export is made for paper.
   background-color: white;
-  color: black;
-
-  max-width: 36em;
-  margin: 0 auto;
-  padding: 50px;
-  hyphens: auto;
-  overflow-wrap: break-word;
-  text-rendering: optimizeLegibility;
-  font-kerning: normal;
-
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 12pt;
-  overflow-y: auto;
-  line-height: 1.2;
-
-  p {
-    margin: 1em 0;
-  }
-
-  a, a:visited {
-    color: #1a1a1a;
-  }
-
-  img, svg {
-    max-width: 100%;
-    height: auto;
-  }
-
-  :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
-    margin-top: 1.4em;
-  }
-
-  h5, h6 {
-    font-size: 1em;
-    font-style: italic;
-  }
-
-  h6 {
-    font-weight: normal;
-  }
-
-  ol, ul {
-    padding-left: 1.7em;
-    margin-top: 1em;
-  }
-
-  li > ol, li > ul {
-    margin-top: 0;
-  }
-
-  ul.task-list[class]{
-    list-style: none;
-  }
-  ul.task-list li input[type="checkbox"] {
-    font-size: inherit;
-    width: 0.8em;
-    margin: 0 0.8em 0.2em -1.6em;
-    vertical-align: middle;
-  }
-
-  blockquote {
-    margin: 1em 0 1em 1.7em;
-    padding-left: 1em;
-    border-left: 2px solid #e6e6e6;
-    color: #606060;
-  }
-
-  code {
-    font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
-    font-size: 85%;
-    margin: 0;
-    hyphens: manual;
-  }
-
-  pre {
-    margin: 1em 0;
-    overflow: auto;
-  }
-
-  pre code {
-    padding: 0;
-    overflow: visible;
-    overflow-wrap: normal;
-  }
-
-  hr {
-    border: none;
-    border-top: 1px solid #1a1a1a;
-    height: 1px;
-    margin: 1em 0;
-  }
-
-  table {
-    margin: 1em 0;
-    border-collapse: collapse;
-    width: 100%;
-    overflow-x: auto;
-    display: block;
-    font-variant-numeric: lining-nums tabular-nums;
-
-    tbody {
-      margin-top: 0.5em;
-      border-top: 1px solid #1a1a1a;
-      border-bottom: 1px solid #1a1a1a;
-    }
-
-    th {
-      border-top: 1px solid #1a1a1a;
-      padding: 0.25em 0.5em 0.25em 0.5em;
-    }
-
-    td {
-      padding: 0.125em 0.5em 0.25em 0.5em;
-    }
-
-    header {
-      margin-bottom: 4em;
-      text-align: center;
-    }
-  }
-
-  #footnote-container {
-    font-size: 0.8rem;
-
-    div.footnote-ref {
-      :is(p:first-of-type) {
-        display: inline;
-      }
-
-      :not(sup, a, p:first-of-type) {
-        margin-left: 2rem;
-      }
-    }
-  }
-
-  span {
-    &.mark {
-      background-color: #ffff0080;
-    }
-    &dark .mark {
-      background-color: #ffff0060;
-    }
-
-    &.underline {
-      text-decoration: underline;
-    }
-
-    &.smallcaps {
-      font-variant-caps: small-caps;
-    }
-  }
-}
-
-@media print {
-  // Do some modifications so that the window frame and other unwanted elements
-  // are hidden from the print
-  body, html {
-    height: auto !important;
-    overflow: auto;
-  }
-  body div#window-frame {
-    display: initial;
-  }
-  body div#window-chrome {
-    display: none;
-  }
-
-  #print-container {
-    height: auto;
-    overflow: hidden;
-  }
-
-  #print-container {
-    background-color: transparent;
-
-    p, h2, h3 {
-      orphans: 3;
-      widows: 3;
-    }
-
-    h2, h3, h4 {
-      page-break-after: avoid;
-    }
-  }
 }
 </style>

@@ -126,7 +126,6 @@ export default class WindowProvider extends ProviderContract {
   private _aboutWindow: BrowserWindow | null;
   private _tagManager: BrowserWindow | null;
   private _pasteImageModal: BrowserWindow | null;
-  private _printWindowFile: string | undefined;
   private _windowState: Map<string, WindowPosition>;
   private readonly _configFile: string;
   private readonly _stateContainer: PersistentDataContainer<Record<string, WindowPosition>>;
@@ -158,7 +157,6 @@ export default class WindowProvider extends ProviderContract {
     this._aboutWindow = null;
     this._tagManager = null;
     this._pasteImageModal = null;
-    this._printWindowFile = undefined;
     this._logWindow = null;
     this._statsWindow = null;
     this._assetsWindow = null;
@@ -1078,16 +1076,12 @@ export default class WindowProvider extends ProviderContract {
   }
 
   /**
-   * Opens the print window with the given file. A print window of another
-   * file closes, and a new window opens for this one.
+   * Opens the print window with the present text of the given file. An open
+   * print window closes.
    *
    * @param   {string}  filePath  The file to load
    */
   showPrintWindow(filePath: string): void {
-    if (this._printWindow !== null && this._printWindowFile === filePath) {
-      this._makeVisible(this._printWindow);
-      return;
-    }
     // `close()` is asynchronous: the old window emits `closed` after the new
     // one exists, so its handler releases only its own window.
     this._printWindow?.close();
@@ -1096,11 +1090,9 @@ export default class WindowProvider extends ProviderContract {
     this._expectFocus(printWindow);
     this._hookWindowResize(printWindow, "print");
     this._printWindow = printWindow;
-    this._printWindowFile = filePath;
     printWindow.on("closed", () => {
       if (this._printWindow === printWindow) {
         this._printWindow = null;
-        this._printWindowFile = undefined;
       }
     });
   }

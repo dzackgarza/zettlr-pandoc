@@ -134,7 +134,7 @@ describe("a print window of a document with unsaved text", function () {
       await delay(100);
       printPage = printPages(openBrowser)[0];
     }
-    const paragraph = printPage.locator("#print-container p").last();
+    const paragraph = printPage.frameLocator("#print-page").locator("p").last();
     await paragraph.waitFor({ state: "visible", timeout: 20_000 });
     screenshots.set(screenshot, await printPage.screenshot());
     // The typed sentence is a second line of the paragraph.

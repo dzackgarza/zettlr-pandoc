@@ -92,6 +92,11 @@ export interface ExporterOptions {
    * options.
    */
   defaultsOverride?: DefaultsOverride;
+  /**
+   * The body of an HTML document alone: no template, no script, no embedded
+   * file. Each formula is MathML, which needs neither.
+   */
+  fragment?: boolean;
 }
 
 /**

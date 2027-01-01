@@ -15,7 +15,7 @@
  */
 
 import { strict as assert } from "node:assert";
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -84,6 +84,7 @@ describe("print window images", function () {
     });
     const workspace = path.dirname(fixture.documentPath);
     await writeFile(path.join(workspace, "local.png"), pixel);
+    await mkdir(path.join(workspace, "assets"));
 
     const rendererEvents: string[] = [];
     const screenshots = new Map<string, Buffer>();
@@ -98,33 +99,26 @@ describe("print window images", function () {
       }, fixture.documentPath);
 
       const printPage = await findPrintPage(app.browser, 20_000);
-      await printPage.waitForFunction(
-        () => {
-          const images = Array.from(document.querySelectorAll("#print-container img"));
-          return (
-            images.length === 3 &&
-            images.every((image) => image instanceof HTMLImageElement && image.complete)
-          );
-        },
-        undefined,
-        { timeout: 20_000 },
-      );
+      const printed = printPage.frameLocator("#print-page").locator("img");
+      await printed.nth(2).waitFor({ state: "attached", timeout: 20_000 });
       screenshots.set("print-window.png", await printPage.screenshot());
-      const images: PrintedImage[] = await printPage.evaluate(() =>
-        Array.from(document.querySelectorAll<HTMLImageElement>("#print-container img")).map(
-          (image) => ({
-            alt: image.alt,
-            src: image.getAttribute("src"),
-            naturalWidth: image.naturalWidth,
-          }),
-        ),
+      const images: PrintedImage[] = await printed.evaluateAll(
+        async (elements) =>
+          await Promise.all(
+            elements.map(async (element) => {
+              const image = element as HTMLImageElement;
+              await image.decode();
+              return { alt: image.alt, src: image.src, naturalWidth: image.naturalWidth };
+            }),
+          ),
       );
       await printPage.close();
 
+      // The page is that of an HTML export: its figures have numbers, and it embeds its images.
       assert.deepEqual(images, [
-        { alt: "remote", src: remoteUrl, naturalWidth: 1 },
-        { alt: "data", src: DATA_URL, naturalWidth: 1 },
-        { alt: "local", src: `safe-file://${workspace}/local.png`, naturalWidth: 1 },
+        { alt: "Figure 1: remote", src: DATA_URL, naturalWidth: 1 },
+        { alt: "Figure 2: data", src: DATA_URL, naturalWidth: 1 },
+        { alt: "Figure 3: local", src: DATA_URL, naturalWidth: 1 },
       ]);
     } finally {
       await shutdown(app.browser, app.appProcess);

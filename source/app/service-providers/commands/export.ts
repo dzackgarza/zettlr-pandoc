@@ -24,41 +24,19 @@ import type LongRunningTaskProvider from "@providers/long-running-tasks";
 import type WindowProvider from "@providers/windows";
 import type WorkspaceServiceProvider from "@providers/workspace-service";
 import { app as electronApp } from "electron";
-import { promises as fs } from "fs";
 import path from "path";
 import type { AppServiceContainer } from "source/app/app-service-container";
 import { openPath, revealPath } from "source/app/util/open-path";
 import { type ResultServices, showResult } from "source/app/util/show-result";
 import { makeExport } from "./exporter";
+import { runnableExportItem } from "./exporter/document-html";
+import { exportWorkingDirectory, withDocumentText } from "./exporter/document-source";
 import { type ExportItem, exportItemKind } from "./exporter/export-items";
 import { pdfFaults } from "./exporter/pdf-faults";
 import type { ExporterOptions } from "./exporter/types";
 import { undefinedReferences } from "./exporter/undefined-references";
 import { workspaceWikilinks } from "./exporter/wikilink-map-file";
 import ZettlrCommand from "./zettlr-command";
-
-/**
- * Reads the `zettlr.pandoc_working_dir` override out of a file's frontmatter.
- * The frontmatter holds whatever YAML the user wrote, so every step down to the
- * value is checked.
- *
- * @param   {unknown}          frontmatter  The file's parsed frontmatter
- *
- * @return  {string|undefined}              The declared directory, if any
- */
-function frontmatterWorkingDir(frontmatter: unknown): string | undefined {
-  if (!(frontmatter instanceof Object) || !("zettlr" in frontmatter)) {
-    return undefined;
-  }
-
-  const { zettlr } = frontmatter;
-  if (!(zettlr instanceof Object) || !("pandoc_working_dir" in zettlr)) {
-    return undefined;
-  }
-
-  const workingDir = zettlr.pandoc_working_dir;
-  return typeof workingDir === "string" ? workingDir : undefined;
-}
 
 /** The request to export one document. */
 export interface ExportIPCAPI {
@@ -89,7 +67,7 @@ export default class Export extends ZettlrCommand {
 
 /** The services of the application that the export of one document uses. */
 export interface DocumentExportServices {
-  documents: Pick<DocumentManager, "isModified" | "getDocument">;
+  documents: Pick<DocumentManager, "isModified" | "isDocumentOpen" | "getDocument">;
   fsal: Pick<FSAL, "describeFile" | "isDir">;
   windows: ResultServices["windows"] &
     Pick<WindowProvider, "askDir" | "askExportAnyway" | "authorActs" | "showErrorMessage">;
@@ -112,111 +90,60 @@ export async function exportDocument(
 ): Promise<void> {
   const { file, exportTo } = arg;
 
-  // The window names the item; the list of the main process decides what
-  // the name means.
-  const entry = (await app.assets.listExportItems()).find((item) => item.id === arg.item);
-  if (entry === undefined) {
-    throw new Error(trans("No export item has the name %s.", arg.item));
-  }
-  if (entry.isInvalid) {
-    throw new Error(trans("The export item %s cannot run: %s", entry.id, entry.reason));
-  }
-  const item = entry;
+  const item = await runnableExportItem(app.assets, arg.item);
 
   // We must have an absolute path given in file
-  const fileDescriptor = await app.fsal.describeFile(file);
+  const { path: documentPath, name, ext, dir } = await app.fsal.describeFile(file);
 
-  // The export runs in the folder of the document. A document can name
-  // another folder in its front matter (zettlr.pandoc_working_dir), as an
-  // absolute path or as a path from its own folder.
-  let cwd = fileDescriptor.dir;
-  const declaredWorkingDir =
-    fileDescriptor.type === "file"
-      ? frontmatterWorkingDir(
-          (
-            await app.workspaceService.invoke("workspace-index", {
-              command: "get-document-preview",
-              payload: file,
-            })
-          ).frontmatter,
-        )
-      : undefined;
-  if (declaredWorkingDir !== undefined) {
-    cwd = path.resolve(fileDescriptor.dir, declaredWorkingDir);
-    if (!(await app.fsal.isDir(cwd))) {
-      app.windows.showErrorMessage(
-        trans("Export error"),
-        trans(
-          "%s declares the working directory %s, which is no folder. The document was not exported.",
-          fileDescriptor.name,
-          cwd,
-        ),
-      );
+  await withDocumentText(app.documents, documentPath, async (textFile) => {
+    const cwd = await exportWorkingDirectory(app, documentPath, textFile);
+    const exportOf = (source: string, targetDirectory: string): ExporterOptions => {
+      return {
+        item,
+        targetDirectory,
+        sourceFiles: [{ path: documentPath, name, ext, textFile: source }],
+        cwd,
+        commandSubject: { argument: documentPath, cwd: dir },
+      };
+    };
+
+    // A command gets the document as it is on disk and decides itself what
+    // it writes: it has no destination to ask for.
+    if (item.engine.kind === "command") {
+      await runDocumentExport(app, arg, item, exportOf(documentPath, dir));
       return;
     }
-  }
 
-  const { path: documentPath, name, ext } = fileDescriptor;
-  const exportOf = (textFile: string, targetDirectory: string): ExporterOptions => {
-    return {
-      item,
-      targetDirectory,
-      sourceFiles: [{ path: documentPath, name, ext, textFile }],
-      cwd,
-      commandSubject: { argument: documentPath, cwd: fileDescriptor.dir },
-    };
-  };
+    const targetDirectory = await exportDirectory(app, exportTo, dir);
+    if (targetDirectory !== undefined) {
+      await runDocumentExport(app, arg, item, exportOf(textFile, targetDirectory));
+    }
+  }).catch((failure: Error) => {
+    app.windows.showErrorMessage(trans("Export error"), failure.message);
+    app.log.error(failure.message, failure);
+  });
+}
 
-  // A command gets the document as it is on disk and decides itself what
-  // it writes: it has no destination to ask for.
-  if (item.engine.kind === "command") {
-    await runDocumentExport(app, arg, item, exportOf(documentPath, fileDescriptor.dir));
-    return;
-  }
-
-  let targetDirectory = fileDescriptor.dir;
+/** The folder that the export writes to, or undefined when the author chooses none. */
+async function exportDirectory(
+  app: DocumentExportServices,
+  exportTo: string,
+  folder: string,
+): Promise<string | undefined> {
   switch (exportTo) {
     case "ask": {
-      const folderSelection = await app.windows.askDir(
+      const chosen = await app.windows.askDir(
         trans("Choose export destination"),
         null,
         trans("Save"),
       );
-      // The author cancelled the dialog: a choice, and no failure.
-      if (folderSelection.length === 0) {
-        return;
-      }
-      targetDirectory = folderSelection[0];
-      break;
+      return chosen.at(0);
     }
     case "temp":
-      targetDirectory = electronApp.getPath("temp");
-      break;
-    case "cwd":
+      return electronApp.getPath("temp");
     default:
-      break;
+      return folder;
   }
-
-  if (!app.documents.isModified(file)) {
-    await runDocumentExport(app, arg, item, exportOf(documentPath, targetDirectory));
-    return;
-  }
-
-  // The document has unsaved text. The export is of that text, as the
-  // document that it is: its path, its folder and its resources stay. The
-  // text goes to a file in a directory of this export, which the export
-  // removes.
-  const scratch = await fs.mkdtemp(path.join(electronApp.getPath("temp"), "zettlr-export-"));
-  const textFile = path.join(scratch, name);
-  await app.documents
-    .getDocument(file)
-    .then(async (unsaved) => {
-      await fs.writeFile(textFile, unsaved.content, { encoding: "utf8" });
-      await runDocumentExport(app, arg, item, exportOf(textFile, targetDirectory));
-    })
-    .finally(async () => {
-      await fs.rm(scratch, { recursive: true });
-    });
 }
 
 /**

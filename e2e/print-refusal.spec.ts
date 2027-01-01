@@ -20,7 +20,7 @@
 
 import { strict as assert } from "node:assert";
 import { type ChildProcess } from "node:child_process";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Browser, type Page } from "playwright";
@@ -160,7 +160,7 @@ describe("a print window for a document that it cannot show", function () {
   async function printAndRead(
     file: string,
     screenshot: string,
-  ): Promise<{ messages: string[]; uncaught: string[]; html: string }> {
+  ): Promise<{ messages: string[]; uncaught: string[]; pages: number }> {
     const printPage = await print(file);
     const uncaught: string[] = [];
     printPage.on("console", (message) => {
@@ -176,24 +176,27 @@ describe("a print window for a document that it cannot show", function () {
     await delay(1000);
     screenshots.set(screenshot, await printPage.screenshot());
     const messages = await error.allInnerTexts();
-    const html = await printPage.locator("#print-container").innerHTML();
-    return { messages, uncaught, html };
+    const pages = await printPage.locator("#print-page").count();
+    return { messages, uncaught, pages };
   }
 
   it("names the citation style that did not load", async function () {
-    const { messages, uncaught, html } = await printAndRead(fibers, "style-refused.png");
+    const { messages, uncaught, pages } = await printAndRead(fibers, "style-refused.png");
     assert.equal(messages.length, 1, "the print window shows one message");
     assert.ok(messages[0].includes(missingStyle), `the message names the style: ${messages[0]}`);
-    assert.equal(html.trim(), "", "the print window shows no part of the document");
+    assert.equal(pages, 0, "the print window shows no part of the document");
     assert.deepEqual(uncaught, []);
   });
 
   it("replaces the print window with the window of another document", async function () {
+    // The export of every document reads the style; now it is there.
+    await mkdir(path.dirname(missingStyle));
+    await copyFile(path.resolve("static/csl-styles/chicago-author-date.csl"), missingStyle);
     const printPage = await print(genus);
-    const heading = printPage.locator("#print-container h1");
+    const heading = printPage.frameLocator("#print-page").locator("h1");
     await heading.waitFor({ state: "visible", timeout: 20_000 });
     screenshots.set("replaced.png", await printPage.screenshot());
-    assert.equal(await heading.innerText(), "Genus");
+    assert.match(await heading.innerText(), /Genus$/);
     const printPages = requireInitialized(browser, "browser")
       .contexts()
       .flatMap((context) => context.pages())
@@ -203,10 +206,12 @@ describe("a print window for a document that it cannot show", function () {
 
   it("names the file that the filesystem refuses to read", async function () {
     await chmod(locked, 0o000);
-    const { messages, uncaught, html } = await printAndRead(locked, "file-refused.png");
+    const { messages, uncaught, pages } = await printAndRead(locked, "file-refused.png").finally(
+      async () => await chmod(locked, 0o600),
+    );
     assert.equal(messages.length, 1, "the print window shows one message");
     assert.ok(messages[0].includes(locked), `the message names the file: ${messages[0]}`);
-    assert.equal(html.trim(), "", "the print window shows no part of the document");
+    assert.equal(pages, 0, "the print window shows no part of the document");
     assert.deepEqual(uncaught, []);
   });
 });

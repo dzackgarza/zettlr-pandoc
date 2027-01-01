@@ -68,6 +68,8 @@ import { parsePandocAttributes } from "@dzack/pandoc-editor/util/parse-pandoc-at
 import EventEmitter from "events";
 import _ from "underscore";
 import { phraseCompletionsUpdate, snippetsUpdate } from "./autocomplete";
+// Utilities
+import { copyAsHTML } from "./commands/copy-as-html";
 // Custom commands
 import { runEditorCommand } from "./commands/editor-commands";
 import {
@@ -158,8 +160,7 @@ import {
   type EditorWindowConfiguration,
   getDefaultConfig,
 } from "./util/configuration";
-// Utilities
-import { copyAsHTML, pasteAsPlain } from "./util/copy-paste-cut";
+import { pasteAsPlain } from "./util/paste-as-plain";
 import { PlaceSender } from "./util/place-sender";
 import {
   captureDocumentLocation,

@@ -204,9 +204,11 @@ export interface MacroInput {
 
 /** The macro input of a writer, or undefined for a writer whose template owns the math. */
 export function macroInputOf(writer: string, pandocDirectory: string): MacroInput | undefined {
-  if (mathOwner(writer) === "template") {
-    return undefined;
-  }
+  return mathOwner(writer) === "template" ? undefined : macroInput(writer, pandocDirectory);
+}
+
+/** The macro input for an export without a template, or for a writer that needs one. */
+export function macroInput(writer: string, pandocDirectory: string): MacroInput {
   return {
     file: `${pandocDirectory}/${MACRO_INPUT}`,
     dropFilter: `${pandocDirectory}/${MACRO_INPUT_FILTER}`,

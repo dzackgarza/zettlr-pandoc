@@ -109,5 +109,17 @@ export function attachAppNavigationHandlers(log: LogProvider): void {
       event.preventDefault();
       openOutside(url, webContents);
     });
+
+    // A frame shows the page that its window gave it: the exported page of a
+    // print window, a PDF, a video. A link in that page opens outside, as a
+    // link in the window does.
+    webContents.on("will-frame-navigate", (details) => {
+      const { frame, isMainFrame, url } = details;
+      const shown = frame?.url ?? "";
+      if (!isMainFrame && shown.startsWith("file:")) {
+        details.preventDefault();
+        openOutside(url, webContents);
+      }
+    });
   });
 }
