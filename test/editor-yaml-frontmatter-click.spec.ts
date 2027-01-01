@@ -9,10 +9,12 @@ import { runProbe } from "./visual/display-probe";
 const execFileAsync = promisify(execFile);
 
 interface ClickState {
-  outerAnchor: number;
-  innerAnchor: number;
-  outerDoc: string;
-  innerDoc: string;
+  anchor: number;
+  line: number;
+  doc: string;
+  folded: boolean;
+  focused: boolean;
+  scrollTop: number;
 }
 
 interface ClickResult {
@@ -23,13 +25,17 @@ interface ClickResult {
 }
 
 interface ProbeResult {
-  initialOuterAnchor: number;
   results: ClickResult[];
   edited: ClickState;
-  clickaway: ClickState;
+  folded: ClickState;
+  typedAfterFold: ClickState;
+  unfolded: ClickState;
+  typedAfterUnfold: ClickState;
+  inCard: ClickState;
+  pageDown: ClickState;
 }
 
-describe("YAML Properties nested editor isolates clicks from the Markdown editor", function () {
+describe("The keyboard and the mouse in the Properties card", function () {
   let outputDirectory: string;
   let result: ProbeResult;
 
@@ -60,35 +66,33 @@ describe("YAML Properties nested editor isolates clicks from the Markdown editor
     }
   });
 
-  it("lets the inner YAML editor own pointer placement without moving the outer cursor", function () {
+  it("puts the caret of the document where the author clicks", function () {
     assert.equal(result.results.length, 4);
-    for (const candidate of result.results) {
-      assert.equal(
-        candidate.state.outerAnchor,
-        result.initialOuterAnchor,
-        `clicking ${candidate.text} moved the outer Markdown cursor`,
-      );
+    for (const { text, from, to, state } of result.results) {
       assert.ok(
-        candidate.state.innerAnchor >= candidate.from &&
-          candidate.state.innerAnchor <= candidate.to,
-        `clicking ${candidate.text} placed the nested cursor at ${candidate.state.innerAnchor}, outside ${candidate.from}..${candidate.to}`,
+        state.anchor >= from && state.anchor <= to,
+        `clicking ${text} placed the caret at ${state.anchor}, outside ${from}..${to}`,
       );
+      assert.equal(state.focused, true);
     }
   });
 
-  it("writes nested edits back to front matter without turning the outer click into a source jump", function () {
-    assert.equal(
-      result.edited.outerAnchor,
-      result.initialOuterAnchor + " updated".length,
-      "the outer cursor should map through the front-matter edit and remain at the same body position",
-    );
-    assert.match(result.edited.innerDoc, /title: Cursor mapping proof updated/);
-    assert.match(result.edited.outerDoc, /title: Cursor mapping proof updated/);
-    assert.match(result.edited.outerDoc, /# Body\nBody text stays put\./);
+  it("types in the clicked line", function () {
+    assert.match(result.edited.doc, /^---\ntitle: Cursor mapping proof updated\ntags:/);
   });
 
-  it("commits a pending YAML edit before an immediate outside mousedown reaches CodeMirror", function () {
-    assert.match(result.clickaway.outerDoc, /title: Cursor mapping proof updated clickaway/);
-    assert.match(result.clickaway.outerDoc, /# Body\nBody text stays put\./);
+  it("leaves the keyboard in the text when the title folds and opens the card", function () {
+    const { folded, typedAfterFold, unfolded, typedAfterUnfold } = result;
+    assert.deepEqual([folded.folded, folded.focused], [true, true]);
+    assert.match(typedAfterFold.doc, /# Body\nBody Xtext stays put\./);
+    assert.equal(typedAfterFold.folded, true);
+    assert.deepEqual([unfolded.folded, unfolded.focused], [false, true]);
+    assert.match(typedAfterUnfold.doc, /# Body\nBody XYtext stays put\./);
+  });
+
+  it("turns the page from a caret in the card", function () {
+    assert.equal(result.inCard.line, 2);
+    assert.ok(result.pageDown.line > 11, `the caret is in line ${result.pageDown.line}`);
+    assert.ok(result.pageDown.scrollTop > result.inCard.scrollTop);
   });
 });

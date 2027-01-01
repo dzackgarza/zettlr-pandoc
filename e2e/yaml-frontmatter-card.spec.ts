@@ -2,10 +2,10 @@
  * Assembled-app proof that the YAML front matter card keeps its own look
  * under the window's and the outer editor's stylesheets.
  *
- * The card holds a nested editor and a header <button> inside the outer
- * editor's DOM. In the dark Linux window the YAML is set in the editor code
- * font with no document margin around it, and the header carries the card's
- * colours, not the window's button chrome.
+ * The card is drawn around the lines of the document. In the dark Linux window
+ * the YAML is set in the editor code font, and the header has the colours of
+ * the card. A press on the title folds the card and leaves the keyboard in the
+ * text, and the keys of the document work in the card.
  */
 
 import { strict as assert } from "node:assert";
@@ -34,11 +34,8 @@ Body text.
 interface CardStyles {
   yamlFont: string;
   codeFont: string;
-  scrollerPadding: string;
-  scrollerBackground: string;
   headerBackground: string;
-  headerRadius: string;
-  buttonBackground: string;
+  cardBackground: string;
 }
 
 describe("assembled app: the YAML front matter card", function () {
@@ -89,49 +86,63 @@ describe("assembled app: the YAML front matter card", function () {
     assertCleanExit(getOutput());
   });
 
-  it("sets the YAML in the code font without the document margin, under a header in the card colours", async function () {
+  it("sets the YAML in the code font, under a header in the card colours", async function () {
     assert.ok(page !== undefined, "The editor window must be open");
     const styles: CardStyles = await page.evaluate(() => {
       const card = document.querySelector(".yaml-frontmatter-card");
-      const scroller = card?.querySelector(".cm-scroller");
       const header = card?.querySelector(".yaml-frontmatter-header");
-      const line = card?.querySelector(".cm-line");
-      if (
-        card === null ||
-        card === undefined ||
-        scroller == null ||
-        header == null ||
-        line == null
-      ) {
+      const line = card?.querySelector(".yaml-frontmatter-header + .cm-line");
+      if (card === null || header == null || line == null) {
         throw new Error("The front matter card is not rendered");
       }
-      // Elements that resolve the code font and the window's button chrome
-      // in the same place as the card.
+      // An element that resolves the code font in the same place as the card.
       const codeProbe = document.createElement("span");
       codeProbe.style.fontFamily = "var(--zettlr-editor-code-font)";
-      card.append(codeProbe);
-      const button = document.createElement("button");
-      document.body.append(button);
-      const scrollerStyle = getComputedStyle(scroller);
-      const headerStyle = getComputedStyle(header);
+      document.querySelector(".cm-editor")?.append(codeProbe);
       const result = {
         yamlFont: getComputedStyle(line).fontFamily,
         codeFont: getComputedStyle(codeProbe).fontFamily,
-        scrollerPadding: scrollerStyle.padding,
-        scrollerBackground: scrollerStyle.backgroundColor,
-        headerBackground: headerStyle.backgroundColor,
-        headerRadius: headerStyle.borderRadius,
-        buttonBackground: getComputedStyle(button).backgroundColor,
+        headerBackground: getComputedStyle(header).backgroundColor,
+        cardBackground: getComputedStyle(card).backgroundColor,
       };
       codeProbe.remove();
-      button.remove();
       return result;
     });
 
     assert.equal(styles.yamlFont, styles.codeFont);
-    assert.equal(styles.scrollerPadding, "0px");
-    assert.equal(styles.scrollerBackground, "rgba(0, 0, 0, 0)");
-    assert.notEqual(styles.headerBackground, styles.buttonBackground);
-    assert.equal(styles.headerRadius, "0px");
+    assert.notEqual(styles.headerBackground, styles.cardBackground);
+  });
+
+  it("keeps the keyboard in the text when its title folds and opens it", async function () {
+    assert.ok(page !== undefined, "The editor window must be open");
+    const text = page.locator(".cm-line", { hasText: "text." });
+    const lines = page.locator(".yaml-frontmatter-card .cm-line");
+    await text.click();
+    await page.keyboard.press("Home");
+
+    await page.locator(".yaml-frontmatter-heading").click();
+    assert.equal(await lines.count(), 1);
+    await page.keyboard.type("x");
+    assert.equal(await text.textContent(), "xBody text.");
+
+    await page.locator(".yaml-frontmatter-heading").click();
+    assert.equal(await lines.count(), 4);
+    await page.keyboard.type("y");
+    assert.equal(await text.textContent(), "xyBody text.");
+  });
+
+  it("is a part of the document for the caret, the keys and the undo history", async function () {
+    assert.ok(page !== undefined, "The editor window must be open");
+    const title = page.locator(".yaml-frontmatter-card .cm-line", { hasText: "title" });
+    await title.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" z");
+    assert.equal(await title.textContent(), "title: A note z");
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.type("End.");
+    await page.locator(".cm-line", { hasText: "End." }).waitFor();
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    assert.equal(await title.textContent(), "title: A note");
   });
 });

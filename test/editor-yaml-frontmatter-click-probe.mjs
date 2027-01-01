@@ -14,52 +14,58 @@ await view.open(
   html, body { margin: 0; min-height: 100%; background: #fff; color: #222; }
   body { padding: 24px; box-sizing: border-box; }
   #editor { max-width: 820px; margin: 0 auto; }
-  .cm-editor { min-height: 0; }
-  #editor > .cm-editor { min-height: 580px; }
-  #editor > .cm-editor > .cm-scroller { padding: 18px 22px 60px; overflow-x: hidden; }
+  #editor > .cm-editor { height: 600px; }
+  #editor > .cm-editor > .cm-scroller { padding: 18px 22px 60px; overflow: auto; }
 </style></head><body><main id="editor"></main><script src="./yaml-frontmatter-click-bundle.js"></script></body></html>`,
 );
-await view.page.evaluate(() => window.yamlClickReady);
+const { page } = view;
+await page.evaluate(() => window.yamlClickReady);
 
-const texts = ["Cursor mapping proof", "compactification", "A. Author", "false"];
+const state = () => page.evaluate(() => window.yamlClickState());
+const reset = () => page.evaluate(() => window.yamlClickReset());
+const click = async ({ x, y }) => page.mouse.click(Math.round(x), Math.round(y));
+const target = (text) => page.evaluate((text) => window.yamlClickTarget(text), text);
+const clickTitle = async () => click(await page.evaluate(() => window.yamlTitleTarget()));
+
 const results = [];
-for (const text of texts) {
-  await view.page.evaluate(() => window.yamlClickReset());
-  const target = await view.page.evaluate((text) => window.yamlClickTarget(text), text);
-  await view.page.mouse.click(Math.round(target.x), Math.round(target.y));
-  results.push({
-    text,
-    from: target.from,
-    to: target.to,
-    state: await view.page.evaluate(() => window.yamlClickState()),
-  });
+for (const text of ["Cursor mapping proof", "compactification", "A. Author", "false"]) {
+  await reset();
+  const { x, y, from, to } = await target(text);
+  await click({ x, y });
+  results.push({ text, from, to, state: await state() });
 }
 
-await view.page.evaluate(() => window.yamlClickReset());
-const title = await view.page.evaluate(() => window.yamlClickTarget("Cursor mapping proof"));
-await view.page.mouse.click(Math.round(title.x), Math.round(title.y));
-await view.page.keyboard.press("End");
-await view.page.keyboard.insertText(" updated");
-await new Promise((resolve) => setTimeout(resolve, 400));
-const edited = await view.page.evaluate(() => window.yamlClickState());
+await reset();
+await click(await target("Cursor mapping proof"));
+await page.keyboard.press("End");
+await page.keyboard.insertText(" updated");
+const edited = await state();
 
-await view.page.evaluate(() => window.yamlClickReset());
-const clickawayTitle = await view.page.evaluate(() =>
-  window.yamlClickTarget("Cursor mapping proof updated"),
-);
-await view.page.mouse.click(Math.round(clickawayTitle.x), Math.round(clickawayTitle.y));
-await view.page.keyboard.press("End");
-await view.page.keyboard.insertText(" clickaway");
-const body = await view.page.evaluate(() => window.yamlBodyTarget());
-await view.page.mouse.click(Math.round(body.x), Math.round(body.y));
-await new Promise((resolve) => setTimeout(resolve, 80));
+await reset();
+await clickTitle();
+const folded = await state();
+await page.keyboard.insertText("X");
+const typedAfterFold = await state();
+await clickTitle();
+const unfolded = await state();
+await page.keyboard.insertText("Y");
+const typedAfterUnfold = await state();
+
+await click(await target("Cursor mapping proof"));
+const inCard = await state();
+await page.keyboard.press("PageDown");
+const pageDown = await state();
 
 process.stdout.write(
   `${JSON.stringify({
-    initialOuterAnchor: await view.page.evaluate(() => window.yamlOuterInitialAnchor),
     results,
     edited,
-    clickaway: await view.page.evaluate(() => window.yamlClickState()),
+    folded,
+    typedAfterFold,
+    unfolded,
+    typedAfterUnfold,
+    inCard,
+    pageDown,
   })}\n`,
 );
 await view.close();

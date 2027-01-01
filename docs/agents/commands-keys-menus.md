@@ -93,6 +93,14 @@
     focusable, so that element would take the keys. A press on a gutter keeps
     the caret; a press on the empty margin puts it into the line beside it, as
     in Visual Studio Code.
+  - What is drawn in place of source and edited there is made of the lines of
+    the document, with decorations and block wrappers
+    (`renderers/render-yaml-frontmatter.ts` for the Properties card), not of an
+    editor of its own. Another editor has another caret, undo history and
+    keymap, so the status bar, Page Down, Vim and Undo miss the text in it. The
+    title of the card folds its lines with the fold state of CodeMirror, as the
+    arrow in the gutter does, and the caret stays where it is. The cells of a
+    table are the exception: their editors share the document and its keys.
   - A closed tab gives its pane to the tab that the author used last before
     it (`focusRecentEditorAfterClose` of Visual Studio Code).
   - New file and New directory ask for the name in the name field of the

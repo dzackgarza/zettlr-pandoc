@@ -10,7 +10,7 @@
  */
 
 import "./provision-renderer-window-seams";
-import { forceParsing } from "@codemirror/language";
+import { codeFolding, foldedRanges, forceParsing } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
@@ -22,11 +22,7 @@ import {
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-describe("Editor renders YAML front matter as an interactive Properties editor", function () {
+describe("Editor renders YAML front matter as a Properties card", function () {
   const views: EditorView[] = [];
 
   afterEach(function () {
@@ -43,6 +39,7 @@ describe("Editor renders YAML front matter as an interactive Properties editor",
       extensions: [
         markdownParser(),
         configField.init(() => getDefaultConfig()),
+        codeFolding(),
         renderYamlFrontmatter,
       ],
     });
@@ -55,12 +52,22 @@ describe("Editor renders YAML front matter as an interactive Properties editor",
     return view;
   }
 
-  function nestedEditor(view: EditorView): EditorView {
-    const editor = view.dom.querySelector<HTMLElement>(".yaml-frontmatter-editor .cm-editor");
-    assert.ok(editor !== null, `expected nested YAML CodeMirror: ${view.dom.innerHTML}`);
-    const nested = EditorView.findFromDOM(editor);
-    assert.ok(nested !== null);
-    return nested;
+  function cardOf(view: EditorView): HTMLElement {
+    const card = view.dom.querySelector<HTMLElement>(".yaml-frontmatter-card");
+    assert.ok(card !== null, `expected rendered properties: ${view.dom.innerHTML}`);
+    return card;
+  }
+
+  function linesOf(card: HTMLElement): string[] {
+    return [...card.querySelectorAll(".cm-line")].map((line) => line.textContent ?? "");
+  }
+
+  function pressTitle(card: HTMLElement): MouseEvent {
+    const heading = card.querySelector(".yaml-frontmatter-heading");
+    assert.ok(heading !== null);
+    const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+    heading.dispatchEvent(press);
+    return press;
   }
 
   const source = `---
@@ -80,108 +87,102 @@ abstract: |
 # Introduction
 Body.`;
 
-  it("replaces inactive front matter with a nested YAML editor without changing Markdown", function () {
+  it("draws the lines of the document in a card under a title", function () {
     const view = createEditor(source);
-    const card = view.dom.querySelector(".yaml-frontmatter-card");
-    assert.ok(card !== null, `expected rendered properties: ${view.dom.innerHTML}`);
+    const card = cardOf(view);
     assert.equal(view.state.doc.toString(), source);
-    assert.equal(card?.querySelector(".yaml-frontmatter-heading")?.textContent, "Properties");
-    assert.equal(card?.querySelector(".yaml-frontmatter-count")?.textContent, "5");
+    assert.equal(card.querySelector(".yaml-frontmatter-heading")?.textContent, "Properties");
+    assert.equal(card.querySelector(".yaml-frontmatter-count")?.textContent, "5");
+    assert.equal(card.querySelector(".yaml-frontmatter-status"), null);
 
-    const nested = nestedEditor(view);
-    assert.match(nested.state.doc.toString(), /^title: Degenerations of Enriques surfaces/m);
-    assert.match(
-      nested.state.doc.toString(),
-      /author:\n  - name: A\. Author\n    affiliation: NCTS/,
-    );
-    assert.doesNotMatch(nested.state.doc.toString(), /^---$/m);
+    const lines = linesOf(card);
+    assert.deepEqual(lines.slice(1), [
+      ...source.slice(4, source.indexOf("\n---\n\n#")).split("\n"),
+      "",
+    ]);
+    assert.doesNotMatch(lines[0], /---/);
   });
 
-  it("retains raw-source fallback when the outer selection explicitly enters the front matter", function () {
+  it("has no editor of its own, so the caret and the keys in it are those of the document", function () {
+    const view = createEditor(source);
+    assert.equal(view.dom.querySelectorAll(".cm-editor").length, 0);
+
     const title = source.indexOf("Degenerations");
-    const view = createEditor(source, title);
-    assert.equal(view.dom.querySelector(".yaml-frontmatter-card"), null);
-    assert.match(view.dom.textContent ?? "", /title: Degenerations of Enriques surfaces/);
+    view.dispatch({ selection: { anchor: title } });
+    assert.equal(linesOf(cardOf(view))[1], "title: Degenerations of Enriques surfaces");
 
-    view.dispatch({ selection: { anchor: source.length } });
-    assert.ok(view.dom.querySelector(".yaml-frontmatter-card") !== null);
-    assert.equal(view.state.doc.toString(), source);
+    view.dispatch(view.state.replaceSelection("KSBA "), { userEvent: "input.type" });
+    assert.equal(linesOf(cardOf(view))[1], "title: KSBA Degenerations of Enriques surfaces");
+    assert.equal(view.state.doc.line(2).text, "title: KSBA Degenerations of Enriques surfaces");
   });
 
-  it("commits nested-editor changes back to only the YAML content range", async function () {
+  it("shows a fence while the caret is at it", function () {
+    const view = createEditor(source, 3);
+    assert.match(linesOf(cardOf(view))[0], /---/);
+    assert.equal(cardOf(view).querySelector(".yaml-frontmatter-heading"), null);
+
+    const closing = source.indexOf("\n---\n\n#") + 1;
+    view.dispatch({ selection: { anchor: closing } });
+    assert.equal(linesOf(cardOf(view)).at(-1), "---");
+    assert.ok(cardOf(view).querySelector(".yaml-frontmatter-heading") !== null);
+  });
+
+  it("counts the properties again after an edit", function () {
     const view = createEditor(source);
-    const nested = nestedEditor(view);
-    const beforeBody = view.state.sliceDoc(source.indexOf("# Introduction"));
-    const oldTitle = "Degenerations of Enriques surfaces";
-    const from = nested.state.doc.toString().indexOf(oldTitle);
-    nested.dispatch({
-      changes: { from, to: from + oldTitle.length, insert: "KSBA compactifications" },
-    });
-
-    await sleep(350);
-
-    assert.match(view.state.doc.toString(), /^---\ntitle: KSBA compactifications/m);
-    assert.equal(
-      view.state.sliceDoc(view.state.doc.toString().indexOf("# Introduction")),
-      beforeBody,
-    );
-    assert.ok(view.dom.querySelector(".yaml-frontmatter-card") !== null);
-    assert.equal(
-      nestedEditor(view),
-      nested,
-      "committing must not tear down the focused nested editor",
-    );
-
-    nested.dispatch({
-      changes: {
-        from:
-          nested.state.doc.toString().indexOf("KSBA compactifications") +
-          "KSBA compactifications".length,
-        insert: " of surfaces",
-      },
-    });
-    await sleep(350);
-    assert.match(view.state.doc.toString(), /^---\ntitle: KSBA compactifications of surfaces/m);
-    assert.equal(
-      nestedEditor(view),
-      nested,
-      "successive commits must preserve the same nested editor instance",
-    );
+    view.dispatch({ changes: { from: 4, insert: "lang: en\n" } });
+    assert.equal(cardOf(view).querySelector(".yaml-frontmatter-count")?.textContent, "6");
   });
 
-  it("keeps malformed YAML editable and marks its status instead of dropping the renderer", function () {
-    const malformed = "---\ntitle: [unterminated\n---\n\nBody.";
-    const view = createEditor(malformed);
-    const card = view.dom.querySelector<HTMLElement>(".yaml-frontmatter-card");
-    assert.ok(card !== null);
-    assert.match(nestedEditor(view).state.doc.toString(), /unterminated/);
+  it("marks malformed YAML and keeps the card", function () {
+    const view = createEditor("---\ntitle: [unterminated\n---\n\nBody.");
+    const card = cardOf(view);
+    assert.match(linesOf(card)[1], /unterminated/);
     assert.equal(card.querySelector(".yaml-frontmatter-status")?.textContent, "Invalid YAML");
-    assert.equal(card.classList.contains("yaml-frontmatter-invalid"), true);
+    assert.ok(card.querySelector(".yaml-frontmatter-invalid") !== null);
   });
 
   it("supports YAML sequences without flattening or inventing property rows", function () {
-    const sequence = "---\n- one\n- two\n---\n\nBody.";
-    const view = createEditor(sequence);
-    const card = view.dom.querySelector<HTMLElement>(".yaml-frontmatter-card");
-    assert.ok(card !== null);
+    const card = cardOf(createEditor("---\n- one\n- two\n---\n\nBody."));
     assert.equal(card.querySelector(".yaml-frontmatter-count")?.textContent, "YAML");
-    assert.equal(nestedEditor(view).state.doc.toString(), "- one\n- two");
+    assert.deepEqual(linesOf(card).slice(1), ["- one", "- two", ""]);
   });
 
-  it("collapses the editor from the Properties header without exposing raw outer source", function () {
+  it("folds from its title, with the caret and the keyboard where they were", function () {
     const view = createEditor(source);
-    const card = view.dom.querySelector<HTMLElement>(".yaml-frontmatter-card");
-    const header = card?.querySelector<HTMLButtonElement>(".yaml-frontmatter-header");
-    assert.ok(card !== null && header !== null);
-    if (card === null || header == null) {
-      throw new Error("expected rendered YAML Properties header");
-    }
+    view.focus();
+    const press = pressTitle(cardOf(view));
+    assert.equal(press.defaultPrevented, true);
+    assert.equal(foldedRanges(view.state).size, 1);
+    assert.equal(linesOf(cardOf(view)).length, 1);
+    assert.equal(view.state.selection.main.head, source.length);
+    assert.equal(document.activeElement, view.contentDOM);
 
-    header.click();
-    assert.equal(card.classList.contains("yaml-frontmatter-collapsed"), true);
-    assert.equal(header.getAttribute("aria-expanded"), "false");
-    assert.ok(view.dom.querySelector(".yaml-frontmatter-card") !== null);
+    pressTitle(cardOf(view));
+    assert.equal(foldedRanges(view.state).size, 0);
+    assert.equal(linesOf(cardOf(view))[1], "title: Degenerations of Enriques surfaces");
     assert.equal(view.state.doc.toString(), source);
+  });
+
+  it("opens for a letter that is typed at a caret inside the folded card", function () {
+    const title = source.indexOf("Degenerations");
+    const view = createEditor(source, title);
+    pressTitle(cardOf(view));
+    assert.equal(foldedRanges(view.state).size, 1);
+    assert.equal(view.state.selection.main.head, title);
+
+    view.dispatch(view.state.replaceSelection("x"), { userEvent: "input.type" });
+    assert.equal(foldedRanges(view.state).size, 0);
+    assert.equal(linesOf(cardOf(view))[1], "title: xDegenerations of Enriques surfaces");
+  });
+
+  it("draws each metadata block of a document", function () {
+    const view = createEditor("---\na: 1\n---\n\nText.\n\n---\nb: 1\nc: 2\n...\n\nEnd.");
+    const cards = [...view.dom.querySelectorAll<HTMLElement>(".yaml-frontmatter-card")];
+    assert.deepEqual(
+      cards.map((card) => card.querySelector(".yaml-frontmatter-count")?.textContent),
+      ["1", "2"],
+    );
+    assert.deepEqual(cards.map(linesOf)[1].slice(1), ["b: 1", "c: 2", ""]);
   });
 
   it("is part of preview mode and absent from raw mode in the production renderer aggregate", function () {
