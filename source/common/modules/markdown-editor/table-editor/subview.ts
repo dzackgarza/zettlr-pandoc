@@ -21,7 +21,9 @@ import {
   EditorState,
   type Extension,
   MapMode,
+  Prec,
   type Range,
+  type SelectionRange,
   StateField,
   type Text,
 } from "@codemirror/state";
@@ -30,6 +32,7 @@ import {
   type DecorationSet,
   drawSelection,
   EditorView,
+  type Rect,
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
@@ -48,6 +51,7 @@ import { renderPandocAttributes } from "../renderers/render-pandoc-attributes";
 import { renderReferenceChips } from "../renderers/render-reference-chips";
 import { renderReferenceDefinitions } from "../renderers/render-reference-definitions";
 import { configField, type EditorConfiguration } from "../util/configuration";
+import { documentKeys, keysAreCommands } from "../util/document-keys";
 import {
   changesInCell,
   dispatchFromSubview,
@@ -257,6 +261,29 @@ function createHiddenDecorations(
 }
 
 /**
+ * The keys of a cell go to the input mode of the document first, as all keys of
+ * the document do. While they are commands, the document keeps the keyboard.
+ *
+ * @param   {EditorView}  mainView  The view of the document
+ */
+function keysOfDocument(mainView: EditorView): Extension {
+  return [
+    Prec.highest(
+      EditorView.domEventHandlers({
+        keydown: (event) => mainView.state.facet(documentKeys)?.press(event) === true,
+      }),
+    ),
+    EditorView.domEventObservers({
+      focus: () => {
+        if (keysAreCommands(mainView.state)) {
+          mainView.focus();
+        }
+      },
+    }),
+  ];
+}
+
+/**
  * Creates and mounts a sub-EditorView within the provided targetCell.
  *
  * @param  {EditorView}      mainView        The main view
@@ -283,6 +310,7 @@ export function createSubviewForCell(
     selection: selectionInCell(mainView.state.selection, [cellRange.from, cellRange.to]),
     extensions: [
       // A minimal set of extensions
+      keysOfDocument(mainView),
       tableEditorKeymap(mainView, cfg.shortcuts),
       drawSelection({ drawRangeCursor: false, cursorBlinkRate: 1000 }),
       EditorState.allowMultipleSelections.of(true),
@@ -368,9 +396,9 @@ class CellEditors {
 
   /**
    * Takes the focus from the document to the cell that holds its caret. A
-   * control outside of the document, such as the search field, keeps it. The
-   * DOM of the cell is complete once the current task is done, and the next key
-   * comes after that.
+   * control outside of the document, such as the search field, keeps it, and so
+   * does the document while its keys are commands. The DOM of the cell is
+   * complete once the current task is done, and the next key comes after that.
    */
   focusCell(): void {
     queueMicrotask(() => {
@@ -379,10 +407,71 @@ class CellEditors {
       if (
         subview !== undefined &&
         !subview.hasFocus &&
+        !keysAreCommands(this.mainView.state) &&
         (focused === document.body || this.mainView.contentDOM.contains(focused))
       ) {
         subview.focus();
       }
+    });
+  }
+
+  /** Gives the keyboard to the document or to the cell, after a change of mode. */
+  keysChanged(): void {
+    const inCell = [...this.open].some((subview) => subview.hasFocus);
+    if (inCell && keysAreCommands(this.mainView.state)) {
+      this.mainView.focus();
+    } else {
+      this.focusCell();
+    }
+  }
+
+  /**
+   * Where a caret goes on the lines that the text of its cell wraps to.
+   *
+   * @param   {SelectionRange}  caret    The caret, with the column that it keeps
+   * @param   {boolean}         forward  Whether the caret goes down
+   *
+   * @return  {SelectionRange|undefined}  The caret, or undefined from the last
+   *                                      or first line, and from everywhere else
+   */
+  caretInCell(caret: SelectionRange, forward: boolean): SelectionRange | undefined {
+    const subview = this.editorAt(caret.head);
+    if (subview === undefined) {
+      return undefined;
+    }
+    const [from, to] = subview.state.field(hiddenSpanField).cellRange;
+    const lineEdge = subview.moveToLineBoundary(caret, forward).head;
+    if (forward ? lineEdge >= to : lineEdge <= from) {
+      return undefined;
+    }
+    // Each of the two editors measures the column from its own left edge.
+    const textLeft = this.mainView.contentDOM.getBoundingClientRect().left;
+    const cellLeft = subview.contentDOM.getBoundingClientRect().left;
+    const column = caret.goalColumn;
+    const start = EditorSelection.cursor(
+      caret.head,
+      caret.assoc || undefined,
+      undefined,
+      column === undefined ? undefined : column + textLeft - cellLeft,
+    );
+    const { head, assoc } = subview.moveVertically(start, forward);
+    return EditorSelection.cursor(head, assoc < 0 ? -1 : 1, undefined, column);
+  }
+
+  /** The place in the window of a position in the cell that is open. */
+  coordsAt(pos: number, side: -1 | 1): Rect | null {
+    return this.editorAt(pos)?.coordsAtPos(pos, side) ?? null;
+  }
+
+  /** The text that the open cell with a position shows. */
+  rangeAt(pos: number): [number, number] | undefined {
+    return this.editorAt(pos)?.state.field(hiddenSpanField).cellRange;
+  }
+
+  private editorAt(pos: number): EditorView | undefined {
+    return [...this.open].find((cell) => {
+      const [from, to] = cell.state.field(hiddenSpanField).cellRange;
+      return from <= pos && pos <= to;
     });
   }
 

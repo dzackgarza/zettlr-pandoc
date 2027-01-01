@@ -7,11 +7,12 @@
  * a step where the kind of the edit changes: a space after a word, text after a
  * deletion, a deletion after text. A deletion of more than one character, such
  * as that of a word, is a step of its own. A pause and a move of the cursor
- * start a step as before.
+ * start a step as before. So does each command of Vim, as in Vim.
  */
 
 import { history } from "@codemirror/commands";
 import { type Extension, StateField, Transaction } from "@codemirror/state";
+import { commandRuns } from "./document-keys";
 
 /** The kinds of an edit that VS Code tells apart (`EditOperationType`). */
 type EditKind = "other" | "delete-left" | "delete-right" | "text" | "first-space" | "more-space";
@@ -72,7 +73,9 @@ export function undoHistory(): Extension {
       minDepth: STEPS,
       joinToEvent(tr, isAdjacent) {
         const previous = tr.startState.field(lastEdit);
-        return isAdjacent && !endsStep(previous, kindOf(tr, previous));
+        return (
+          isAdjacent && !commandRuns(tr.startState) && !endsStep(previous, kindOf(tr, previous))
+        );
       },
     }),
   ];

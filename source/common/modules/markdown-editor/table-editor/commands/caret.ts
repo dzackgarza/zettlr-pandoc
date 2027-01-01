@@ -15,47 +15,105 @@
  * END HEADER
  */
 
-import { EditorSelection } from "@codemirror/state";
+import { EditorSelection, type SelectionRange } from "@codemirror/state";
 import type { Command, EditorView } from "@codemirror/view";
+import type { Table } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { caretPositionInCell, cellColumnAt, drawnTable, drawnTableAt } from "../widget";
 import { getCoordinatesForRange, getTableCellOffsets } from "./util";
 
-/** The distance of the caret from the left edge of the text, for `goalColumn`. */
-function columnOf(view: EditorView): number {
-  const { main } = view.state.selection;
+/** The distance of a caret from the left edge of the text, for `goalColumn`. */
+function columnOf(view: EditorView, { head, goalColumn }: SelectionRange): number {
   const { left } = view.contentDOM.getBoundingClientRect();
-  return main.goalColumn ?? (view.coordsAtPos(main.head)?.left ?? left) - left;
+  return goalColumn ?? (view.coordsAtPos(head)?.left ?? left) - left;
 }
 
-function moveCaret(view: EditorView, pos: number, assoc?: -1 | 1, column?: number): void {
-  const caret = EditorSelection.cursor(pos, assoc, undefined, column);
+function moveCaret(view: EditorView, caret: SelectionRange): void {
   view.dispatch({ selection: caret, scrollIntoView: true, userEvent: "select" });
 }
 
 /** The caret beside a drawn table: on the line above or below it. */
-function moveCaretOutOfTable(
+function caretBesideTable(
   view: EditorView,
   table: { from: number; to: number },
   forward: boolean,
   column?: number,
-): void {
+): SelectionRange {
   const edge = forward ? table.to : table.from;
   const beside = forward
     ? Math.min(table.to + 1, view.state.doc.length)
     : Math.max(table.from - 1, 0);
   if (column === undefined) {
-    moveCaret(view, beside);
-    return;
+    return EditorSelection.cursor(beside);
   }
   const start = EditorSelection.cursor(edge, forward ? -1 : 1, undefined, column);
   const { head, assoc } = view.moveVertically(start, forward);
   const outside = forward ? head >= beside : head <= beside;
-  moveCaret(view, outside ? head : beside, assoc < 0 ? -1 : 1, column);
+  const side = assoc < 0 ? -1 : 1;
+  return EditorSelection.cursor(outside ? head : beside, side, undefined, column);
 }
 
 /**
- * Takes the caret from a cell to the one below or above it, from the last or
+ * Where a caret goes from a cell to the one below or above it, from the last or
  * first row to the text beside the table, and from that text into the table.
+ *
+ * @param   {EditorView}      view     The view of the document
+ * @param   {SelectionRange}  caret    The caret, with the column that it keeps
+ * @param   {boolean}         forward  Whether the caret goes down
+ *
+ * @return  {SelectionRange|undefined}  The caret after it, or undefined for
+ *                                      every other movement
+ */
+export function caretAcrossRows(
+  view: EditorView,
+  caret: SelectionRange,
+  forward: boolean,
+): SelectionRange | undefined {
+  const { state } = view;
+  const inCell = (
+    ast: Table,
+    cell: { row: number; col: number },
+    column: number,
+  ): SelectionRange => {
+    const pos = caretPositionInCell(view, ast, cell, forward, column);
+    return EditorSelection.cursor(pos, 1, undefined, column);
+  };
+
+  const around = drawnTableAt(state, caret.head);
+  const ast = around === null ? undefined : drawnTable(state, around.from);
+  const cell = ast === undefined ? undefined : getCoordinatesForRange(caret, ast);
+  if (around !== null && ast !== undefined && cell !== undefined) {
+    const goal = columnOf(view, caret);
+    const row = cell.row + (forward ? 1 : -1);
+    return row < 0 || row >= ast.rows.length
+      ? caretBesideTable(view, around, forward, goal)
+      : inCell(ast, { ...cell, row }, goal);
+  }
+
+  // A table on the next line. The caret can still have a line of its own
+  // paragraph to go to.
+  const line = state.doc.lineAt(caret.head);
+  const beside = line.number + (forward ? 1 : -1);
+  const next = beside < 1 || beside > state.doc.lines ? line : state.doc.line(beside);
+  const table = around ?? drawnTableAt(state, next.from, next.to);
+  const tableAst = table === null ? undefined : drawnTable(state, table.from);
+  if (table === null || tableAst === undefined) {
+    return undefined;
+  }
+  if (around === null) {
+    const { head } = view.moveVertically(caret, forward);
+    if (forward ? head < table.from : head > table.to) {
+      return undefined;
+    }
+  } else if (forward ? caret.head !== table.from : caret.head !== table.to) {
+    return undefined;
+  }
+  const goal = columnOf(view, caret);
+  const row = forward ? 0 : tableAst.rows.length - 1;
+  return inCell(tableAst, { row, col: cellColumnAt(view, tableAst, row, goal) }, goal);
+}
+
+/**
+ * Takes the caret of the document across the rows of a table.
  *
  * @param   {boolean}  forward  Whether the caret goes down
  * @param   {number}   column   The distance of the caret from the left edge of
@@ -66,48 +124,19 @@ function moveCaretOutOfTable(
  */
 export function moveCaretAcrossRows(forward: boolean, column?: number): Command {
   return (view) => {
-    const { state } = view;
-    const { main } = state.selection;
+    const { main } = view.state.selection;
     if (!main.empty) {
       return false;
     }
-
-    const around = drawnTableAt(state, main.head);
-    const ast = around === null ? undefined : drawnTable(state, around.from);
-    const cell = ast === undefined ? undefined : getCoordinatesForRange(main, ast);
-    if (around !== null && ast !== undefined && cell !== undefined) {
-      const goal = column ?? columnOf(view);
-      const row = cell.row + (forward ? 1 : -1);
-      if (row < 0 || row >= ast.rows.length) {
-        moveCaretOutOfTable(view, around, forward, goal);
-      } else {
-        moveCaret(view, caretPositionInCell(view, ast, { ...cell, row }, forward, goal), 1, goal);
-      }
-      return true;
-    }
-
-    // A table on the next line. The caret can still have a line of its own
-    // paragraph to go to.
-    const line = state.doc.lineAt(main.head);
-    const beside = line.number + (forward ? 1 : -1);
-    const next = beside < 1 || beside > state.doc.lines ? line : state.doc.line(beside);
-    const table = around ?? drawnTableAt(state, next.from, next.to);
-    const tableAst = table === null ? undefined : drawnTable(state, table.from);
-    if (table === null || tableAst === undefined) {
+    const caret =
+      column === undefined
+        ? main
+        : EditorSelection.cursor(main.head, main.assoc || undefined, undefined, column);
+    const moved = caretAcrossRows(view, caret, forward);
+    if (moved === undefined) {
       return false;
     }
-    if (around === null) {
-      const { head } = view.moveVertically(main, forward);
-      if (forward ? head < table.from : head > table.to) {
-        return false;
-      }
-    } else if (forward ? main.head !== table.from : main.head !== table.to) {
-      return false;
-    }
-    const goal = columnOf(view);
-    const row = forward ? 0 : tableAst.rows.length - 1;
-    const entered = { row, col: cellColumnAt(view, tableAst, row, goal) };
-    moveCaret(view, caretPositionInCell(view, tableAst, entered, forward, goal), 1, goal);
+    moveCaret(view, moved);
     return true;
   };
 }
@@ -135,9 +164,9 @@ export function moveCaretAcrossCells(view: EditorView, forward: boolean): boolea
   const index = cell.row * ast.alignment.length + cell.col + (forward ? 1 : -1);
   const next = inner.flat().at(index);
   if (index < 0 || next === undefined) {
-    moveCaretOutOfTable(view, table, forward);
+    moveCaret(view, caretBesideTable(view, table, forward));
   } else {
-    moveCaret(view, next[forward ? 0 : 1]);
+    moveCaret(view, EditorSelection.cursor(next[forward ? 0 : 1]));
   }
   return true;
 }

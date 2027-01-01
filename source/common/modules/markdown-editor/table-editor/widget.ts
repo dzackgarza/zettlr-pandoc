@@ -17,6 +17,7 @@ import {
   EditorSelection,
   EditorState,
   type Extension,
+  findClusterBreak,
   Prec,
   type Range,
   StateField,
@@ -59,11 +60,12 @@ import type { SyntaxNode } from "@lezer/common";
 import { followLinkAtClick } from "../plugins/click-listeners";
 import { reviewSuggestionsInRange } from "../plugins/review-chunks";
 import { configField } from "../util/configuration";
+import { commandRuns } from "../util/document-keys";
 import openMarkdownLink from "../util/open-markdown-link";
 import { zettlrHost } from "../zettlr-host";
 import { getCoordinatesForRange, getTableCellOffsets } from "./commands/util";
 import { displayTableContextMenu } from "./context-menu";
-import { closeSubview, createSubviewForCell, hiddenSpanField } from "./subview";
+import { cellEditorPlugin, closeSubview, createSubviewForCell, hiddenSpanField } from "./subview";
 import { interceptAnchorClicks } from "./util/anchor-callbacks";
 import { changesInCell, selectionInCell, syncAnnotation } from "./util/data-exchange";
 import {
@@ -264,7 +266,16 @@ export class TableWidget extends WidgetType {
   // This is the second secret to preventing scroll jumping-issues: Give
   // Codemirror approximate pixel positions of a position its requesting within
   // the table widget.
-  coordsAt(dom: HTMLElement, pos: number, _side: number): Rect | null {
+  coordsAt(dom: HTMLElement, pos: number, side: number): Rect | null {
+    // The editor of a cell knows the place of each character in it.
+    const view = EditorView.findFromDOM(dom);
+    const inEditor = view
+      ?.plugin(cellEditorPlugin)
+      ?.coordsAt(view.posAtDOM(dom) + pos, side < 0 ? -1 : 1);
+    if (inEditor != null) {
+      return inEditor;
+    }
+
     // We use this helper function to help Codemirror determine the exact, pixel
     // perfect position of a given position inside our table so that it can
     // correctly calculate viewpoint positions where necessary.
@@ -555,6 +566,10 @@ function caretInCell(state: EditorState, pos: number): number {
     return pos;
   }
   const { inner, outer } = getTableCellOffsets(ast);
+  const ended = outer.findLast((row) => row[row.length - 1][1] < pos);
+  if (ended !== undefined && state.doc.lineAt(pos).from <= ended[0][0]) {
+    return inner[outer.indexOf(ended)].at(-1)![1]; // After the last cell of a row
+  }
   const cell = outer.flat().findIndex(([, to]) => to >= pos);
   if (cell === -1) {
     return inner.flat().at(-1)![1];
@@ -562,10 +577,94 @@ function caretInCell(state: EditorState, pos: number): number {
   return outer.flat()[cell][0] <= pos ? pos : inner.flat()[cell][0];
 }
 
+/** The row of a drawn table whose line holds a position. */
+function drawnRowAt(state: EditorState, pos: number): TableRow | undefined {
+  const drawn = drawnTableAt(state, pos);
+  const table = drawn === null ? undefined : drawnTable(state, drawn.from);
+  const line = state.doc.lineAt(pos);
+  return table?.rows.find(({ from }) => line.from <= from && from <= line.to);
+}
+
+/** The last character of a cell, or the place for the first one of an empty cell. */
+function lastCharacterOf(state: EditorState, { from, to }: TableCell): number {
+  const line = state.doc.lineAt(from);
+  return Math.max(from, line.from + findClusterBreak(line.text, to - line.from, false));
+}
+
+/**
+ * Where the caret of a command, such as those of Vim, rests in a drawn table. A
+ * table hides the delimiters of its cells, so the caret goes past them to the
+ * next character that the author sees, and it stays in its row.
+ *
+ * @param   {EditorState}  state    The state of the document
+ * @param   {number}       pos      Where the command puts the caret
+ * @param   {number}       before   Where the caret was
+ * @param   {boolean}      writing  Whether the next keys are text, which can
+ *                                  also go after the last character of a cell
+ * @param   {number[]}     shown    The text that the editor of a cell shows,
+ *                                  with the spaces that the author left there
+ */
+export function caretOfCommand(
+  state: EditorState,
+  pos: number,
+  before: number,
+  writing: boolean,
+  shown?: readonly [number, number],
+): number {
+  const row = drawnRowAt(state, pos);
+  if (row === undefined) {
+    return caretInCell(state, pos);
+  }
+  const holds = ({ padding }: TableCell): boolean =>
+    padding.from <= pos && (pos < padding.to || (writing && pos === padding.to));
+  const inside = row.cells.find(holds);
+  if (inside !== undefined) {
+    if (writing || (shown !== undefined && shown[0] <= pos && pos < shown[1])) {
+      return pos;
+    }
+    return Math.min(Math.max(pos, inside.from), lastCharacterOf(state, inside));
+  }
+  const back = before > pos && before <= state.doc.lineAt(pos).to;
+  const cell = back
+    ? (row.cells.findLast(({ padding }) => padding.to <= pos) ?? row.cells[0])
+    : (row.cells.find(({ padding }) => padding.from > pos) ?? row.cells.at(-1)!);
+  if (cell.from > pos) {
+    return cell.from;
+  }
+  return writing ? cell.to : lastCharacterOf(state, cell);
+}
+
+/**
+ * The character beside a caret in the row of a drawn table, past the delimiters
+ * of the cells.
+ *
+ * @return  {number|undefined}  The position, or undefined outside of a row. At
+ *                              the end of the row it is that of the caret.
+ */
+export function besideInRow(state: EditorState, pos: number, forward: boolean): number | undefined {
+  const cells = drawnRowAt(state, pos)?.cells;
+  const index = cells?.findIndex(({ padding }) => padding.from <= pos && pos <= padding.to) ?? -1;
+  if (cells === undefined || index === -1) {
+    return undefined;
+  }
+  const { from } = cells[index];
+  const last = lastCharacterOf(state, cells[index]);
+  const line = state.doc.lineAt(pos);
+  if (forward ? pos < last : pos > from) {
+    return line.from + findClusterBreak(line.text, pos - line.from, forward);
+  }
+  const next = cells.at(index + (forward ? 1 : -1));
+  if (next === undefined || (!forward && index === 0)) {
+    return pos;
+  }
+  return forward ? next.from : lastCharacterOf(state, next);
+}
+
 /** Keeps a caret that moves into a drawn table in one of its cells. */
 const caretInCellFilter = EditorState.transactionFilter.of((transaction) => {
   const { selection, docChanged, startState } = transaction;
-  if (selection === undefined || docChanged) {
+  // The caret of a command rests in a cell once the command is done.
+  if (selection === undefined || docChanged || commandRuns(startState)) {
     return transaction;
   }
   const ranges = selection.ranges.map((range) => {
@@ -595,7 +694,8 @@ function gapBesideTable(state: EditorState): "before" | "after" | undefined {
 
 /**
  * What the author writes in a drawn table while its cell has no editor, because
- * the table is out of view, stays in the cell of the caret as well.
+ * the table is out of view, stays in the cell of the caret as well. A command on
+ * the text, such as one of Vim that deletes a row, is not written in a cell.
  */
 const writtenInCell = EditorState.transactionFilter.of((transaction) => {
   const { startState } = transaction;
@@ -603,6 +703,7 @@ const writtenInCell = EditorState.transactionFilter.of((transaction) => {
   if (
     !transaction.docChanged ||
     !isWritten ||
+    commandRuns(startState) ||
     transaction.annotation(syncAnnotation) !== undefined
   ) {
     return transaction;

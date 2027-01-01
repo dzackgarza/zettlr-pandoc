@@ -27,6 +27,7 @@ import { saveBuffer } from "../util/save-buffer";
 import { documentOf, type EditorDocument } from "./editor-document";
 import { editorMetadataFacet } from "./editor-metadata";
 import { windowEdits } from "./remote-doc";
+import { vimInCells } from "./vim-cells";
 
 const ipcRenderer = window.ipc;
 
@@ -113,11 +114,12 @@ Vim.defineEx("wq", "wq", (cm: CodeMirror, params: ExParams) => {
     .catch((err) => reportError(err));
 });
 
-// Remap movement keys
-// @ts-expect-error The types are not properly updated
-Vim.map("j", "gj"); // Account for line wraps when moving down
-// @ts-expect-error The types are not properly updated
-Vim.map("k", "gk"); // Account for line wraps when moving up
+// Remap movement keys to account for line wraps. Not after an operator: `dj`
+// removes two lines, and `dgj` a part of them.
+for (const mode of ["normal", "visual"]) {
+  Vim.map("j", "gj", mode);
+  Vim.map("k", "gk", mode);
+}
 
 // Map s and S, which "should" work out of the box with CM-vim.
 // See https://github.com/Zettlr/Zettlr/issues/6431-4892471526
@@ -172,5 +174,5 @@ Vim.unmap("<C-c>", "insert"); // Allow using Ctrl+C without exiting Insert mode
 // two, in case we can actually provide extensions inside the state here, we
 // have everything set up. Also, this prevents registering multiple Ex's here.
 export function vimPlugin(): Extension {
-  return [vim()];
+  return [vim(), vimInCells()];
 }

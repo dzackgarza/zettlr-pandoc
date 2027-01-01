@@ -123,6 +123,18 @@ the caret of the cell. Give a new command to `mainEditorKeybindings`, and to
 `commandsOfCell` only when it edits or moves in the text. Proof:
 `test/editor-table-cell-keys.spec.ts`.
 
+**The document and its cells have one Vim.** In Vim a row of a table is a line
+of the text like all others, so the keys after a jump into a cell are commands on
+that text (#315). The facet `documentKeys` (`util/document-keys.ts`) says whether
+the keys are commands now. While they are, the document keeps the keyboard and the
+caret that the cell shows is that of the document; in Insert mode the cell has the
+keyboard and offers each key to the document's Vim first. `plugins/vim-cells.ts`
+connects the two, and changes only the motions that would rest on something a
+drawn table does not show: a delimiter, the spaces beside it, the row of dashes.
+Do not give a cell a Vim of its own: its registers, marks and repeat would not be
+those of the document. Proof: `test/editor-vim-tables.spec.ts`, with the texts that
+Vim 9.1 writes for the same keys, and `e2e/vim-keys.spec.ts`.
+
 **The editor of a cell writes in its own cell only.** It keeps the range of its
 cell through the changes inside it. A change from elsewhere that reaches over an
 edge of that range (an undone row, a reload, another pane) closes it
@@ -380,6 +392,16 @@ the highlighter goes into the groups of blocks that the tree keeps
 Without the patch each call walks every top-level block before the visible
 ones. A version update of the package must keep the patch until the package
 has the change.
+
+**`@replit/codemirror-vim-core` is patched**
+(`patches/@replit%2Fcodemirror-vim-core@0.1.0.patch`): words, paragraphs and the
+text that an operator takes follow Vim. Without the patch "change word" on an
+empty line deletes the first word of the next paragraph (#314), because the
+package looks for a word beyond the line and lets an operator act where the motion
+failed. `Vim.defineMotion` returns the motion that it replaces, which
+`plugins/vim-cells.ts` calls. Proof: `test/editor-vim-words.spec.ts`, with the
+texts that Vim 9.1 writes. A version update of the package must keep the patch
+until the package has the change.
 
 **A command that rewrites text reads the syntax tree.** An author who changes the case or the quotes of a paragraph means its words. A
 letter of a formula, of a citation key, of a label or of an address names
