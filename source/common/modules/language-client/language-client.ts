@@ -58,19 +58,44 @@ import { LanguageServerEnded } from "./language-server-ended";
  */
 const NO_TIMEOUT = 2 ** 31 - 1;
 
-/** Rejects when a connection ends, which can be while no request waits for an answer. */
-function connectionEnd(): PromiseWithResolvers<never> {
-  const end = Promise.withResolvers<never>();
-  end.promise.catch(() => {});
-  return end;
+/**
+ * The end of a connection, for the requests that wait for an answer over it.
+ * A promise of the end that each request races against keeps every answer for
+ * as long as the connection lives. Here a request leaves with its answer, as
+ * the pending responses of vscode-jsonrpc do.
+ */
+class ConnectionEnd {
+  private failure: unknown;
+  private readonly waiting = new Set<(failure: unknown) => void>();
+
+  end(failure: unknown): void {
+    this.failure = failure;
+    for (const reject of this.waiting) {
+      reject(failure);
+    }
+  }
+
+  /** Waits for the answer, and rejects when the connection ends before it. */
+  async answerOrEnd<T>(answer: Promise<T>): Promise<T> {
+    const { promise: ended, reject } = Promise.withResolvers<never>();
+    this.waiting.add(reject);
+    if (this.failure !== undefined) {
+      reject(this.failure);
+    }
+    try {
+      return await Promise.race([answer, ended]);
+    } finally {
+      this.waiting.delete(reject);
+    }
+  }
 }
 
 export class LanguageClient extends LSPClient {
   private readonly documents: DocumentWorkspace;
   private asksForPorts = false;
   private port: PortEnd | null = null;
-  /** Rejects when the present connection ends, or when there is none to come. */
-  private connectionEnd = connectionEnd();
+  /** The end of the present connection, or that there is none to come. */
+  private connectionEnd = new ConnectionEnd();
   /** Whether the last try for a connection failed. */
   private refused = false;
   /** What takes the partial results of each request that wants them. */
@@ -254,7 +279,7 @@ export class LanguageClient extends LSPClient {
         },
         (failure) => {
           this.refused = true;
-          this.connectionEnd.reject(failure);
+          this.connectionEnd.end(failure);
         },
       );
     }
@@ -264,14 +289,14 @@ export class LanguageClient extends LSPClient {
     this.port = end;
     if (this.refused) {
       this.refused = false;
-      this.connectionEnd = connectionEnd();
+      this.connectionEnd = new ConnectionEnd();
     }
     end.onClose(() => {
       const ended = this.connectionEnd;
-      this.connectionEnd = connectionEnd();
+      this.connectionEnd = new ConnectionEnd();
       this.port = null;
       this.disconnect();
-      ended.reject(new LanguageServerEnded());
+      ended.end(new LanguageServerEnded());
     });
     this.connect(
       portTransport(end, {
@@ -285,16 +310,13 @@ export class LanguageClient extends LSPClient {
   /** Waits for a server that answers. */
   async ready(): Promise<void> {
     this.start();
-    await Promise.race([this.initializing, this.connectionEnd.promise]);
+    await this.connectionEnd.answerOrEnd(this.initializing);
   }
 
   override async request<Params, Result>(method: string, params: Params): Promise<Result> {
     await this.ready();
     try {
-      return await Promise.race([
-        super.request<Params, Result>(method, params),
-        this.connectionEnd.promise,
-      ]);
+      return await this.connectionEnd.answerOrEnd(super.request<Params, Result>(method, params));
     } catch (failure) {
       // The library rejects with the error of the response, which is no `Error`.
       if (failure instanceof Error) {

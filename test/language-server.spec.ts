@@ -47,6 +47,8 @@ import { languageDocument } from "source/common/modules/markdown-editor/plugins/
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { countAll } from "source/common/util/counter";
 import { ServiceConfig } from "source/workspace-service/service-config";
+import { setFlagsFromString } from "v8";
+import { runInNewContext } from "vm";
 import type { DocumentSymbol } from "vscode-languageserver-protocol";
 import {
   IndexedFiles,
@@ -222,6 +224,26 @@ describe("The language server", function () {
     assert.deepEqual(
       symbols[0].children?.map(({ name, detail }) => [name, detail]),
       [["## B", "b"]],
+    );
+  });
+
+  it("lets go of an answer that the one who asked no longer has, while the connection stays", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    open(client, "a.md", "# A\n\n## B\n");
+    const ask = async (): Promise<WeakRef<DocumentSymbol[]>> =>
+      new WeakRef(
+        await client.request<unknown, DocumentSymbol[]>("textDocument/documentSymbol", {
+          textDocument: { uri: fileUriOf(path.join(directory, "a.md")) },
+        }),
+      );
+    const answers = [await ask(), await ask(), await ask()];
+    await ask(); // The last message can stay in the port until the next one comes.
+    await new Promise((resolve) => setImmediate(resolve));
+    setFlagsFromString("--expose-gc");
+    (runInNewContext("gc") as () => void)();
+    assert.deepEqual(
+      answers.map((answer) => answer.deref()),
+      [undefined, undefined, undefined],
     );
   });
 
