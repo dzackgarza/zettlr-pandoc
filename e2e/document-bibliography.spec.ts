@@ -235,7 +235,7 @@ describe("the bibliography of a document", function () {
       await delay(100);
       printPage = printPages(openBrowser)[0];
     }
-    const paragraph = printPage.locator("#print-container p").last();
+    const paragraph = printPage.frameLocator("#print-page").locator("p").last();
     await paragraph.waitFor({ state: "visible", timeout: 20_000 });
     screenshots.set(screenshot, await printPage.screenshot());
     const text = (await paragraph.innerText()).replace(/\s+/g, " ");

@@ -623,6 +623,10 @@ class ReferenceDefinitionBadges {
     let changed = false;
     for (const { group, position } of placements) {
       if (position === null) {
+        // The width of its last place can be wider than the editor is now. The
+        // theme keeps a group without a place inside the layer.
+        this.maxWidths.delete(group.dom);
+        group.dom.style.removeProperty("max-width");
         continue;
       }
       // The number itself, not the style: the browser rounds the style, and a

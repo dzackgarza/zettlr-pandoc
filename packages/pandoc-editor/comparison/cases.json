@@ -10712,12 +10712,12 @@
         "column": 1
       },
       {
-        "do": "choose",
-        "item": "Keep this edit only"
+        "do": "type",
+        "text": "x"
       }
     ],
     "expect": {
-      "source": "Renames.\n\n::: {.lemma #lem:first}\nLemma one.\n:::\n\n::: {.lemma #lem:two}\nLemma two.\n:::\n\n::: {.lemma #lem:three}\nLemma three.\n:::\n\n::: {.lemma #lem:four}\nLemma four.\n:::\n\n::: {.lemma #lem:five}\nLemma five.\n:::\n\nUsed [@lem:one] and [@lem:three] and [@lem:five] here.\n"
+      "source": "Renames.\n\n::: {.lemma #lem:first}\nxLemma one.\n:::\n\n::: {.lemma #lem:two}\nLemma two.\n:::\n\n::: {.lemma #lem:three}\nLemma three.\n:::\n\n::: {.lemma #lem:four}\nLemma four.\n:::\n\n::: {.lemma #lem:five}\nLemma five.\n:::\n\nUsed [@lem:one] and [@lem:three] and [@lem:five] here.\n"
     }
   },
   {
@@ -10758,7 +10758,11 @@
       }
     ],
     "expect": {
-      "menu": ["Rename \"lem:two\" to \"lem:second\" across the workspace…", "Keep this edit only"]
+      "shows": [
+        {
+          "css": ".reference-rename-offer[title^='Rename \"lem:two\" to \"lem:second\" in every place that names it']:text-is(\"Rename everywhere\")"
+        }
+      ]
     }
   },
   {
@@ -10806,8 +10810,10 @@
         "column": 1
       },
       {
-        "do": "choose",
-        "item": "Rename \"lem:three\" to \"lem:third\" across the workspace…"
+        "do": "click",
+        "target": {
+          "css": ".reference-rename-offer[title*='to \"lem:third\"']"
+        }
       }
     ],
     "expect": {
@@ -10873,8 +10879,10 @@
         "column": 1
       },
       {
-        "do": "choose",
-        "item": "Rename \"lem:four\" to \"lem:two\" across the workspace…"
+        "do": "click",
+        "target": {
+          "css": ".reference-rename-offer[title*='to \"lem:two\"']"
+        }
       }
     ],
     "expect": {
@@ -10922,8 +10930,10 @@
         "column": 1
       },
       {
-        "do": "choose",
-        "item": "Rename \"lem:five\" to \"lem:fifth\" across the workspace…"
+        "do": "click",
+        "target": {
+          "css": ".reference-rename-offer[title*='to \"lem:fifth\"']"
+        }
       },
       {
         "do": "click",

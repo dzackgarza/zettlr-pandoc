@@ -610,30 +610,23 @@ Opening the PDF (CMD/open-attachment.ts):
 
 ### 9.5 Edit of a key: the rename offer
 
-- The offer opens when the caret leaves the id of a definition after the id changed (M/plugins/reference-key-edit-prompt.ts:129-155). One change gives one offer. If the author restores the old key, there is no offer.
-- Popup at the id, in order (source/win-main/MainEditor.vue:1764-1795):
-  1. `Rename "%s" to "%s" across the workspace…`
-  2. "Keep this edit only". It does nothing more.
-- The first item puts the old key back in the editor and asks for the preview (source/win-main/MainEditor.vue:1823-1856).
-- The preview dialog has the title "Rename reference" and the text "Each use of the reference gets the new key. Nothing changes until you apply." (source/win-main/MainEditor.vue:51-57). It shows the old key, "→", the new key, the totals, and each changed line before and after (source/win-main/MainEditor.vue:58-64; source/common/vue/WorkspaceEditPreviewDialog.vue:13-47).
-- Buttons: "Cancel", "Apply" (source/common/vue/WorkspaceEditPreviewDialog.vue:49-65). Cancel, or a press on the backdrop, puts the typed key back (source/common/vue/WorkspaceEditPreviewDialog.vue:5; source/win-main/MainEditor.vue:1862-1883).
-- Apply writes all documents (source/win-main/MainEditor.vue:1893-1905). Then "Renamed %s to %s across %s documents." shows for 8000 ms with the button "Undo" (source/win-main/MainEditor.vue:1918-1928). "Undo" undoes the rename of the whole workspace (source/win-main/MainEditor.vue:1939-1961).
+- The offer shows when the caret has left the id of a definition whose key the author changed and that another place cites (M/plugins/reference-rename-offer.ts). If the author restores the old key, undoes the edit or deletes the label, there is no offer.
+- It is the button "Rename everywhere" among the badges of the definition, or at the end of the line in an editor without badges. Its title is `Rename "%s" to "%s" in every place that names it`, with the key of the command. It takes no keyboard: what the author types next goes into the text. The key that the author typed stays as it is.
+- A press of the button, or the command "Rename an edited label everywhere" (`Mod-.`), asks for the preview (`previewWorkspaceRename`, source/win-main/MainEditor.vue). If no other place names the old key: "No other place names %s."
+- The preview dialog has the title "Rename reference" and the text "Each use of the reference gets the new key. Nothing changes until you apply." It shows the old key, "→", the new key, the totals, and each changed line before and after (source/common/vue/WorkspaceEditPreviewDialog.vue).
+- Buttons: "Cancel", "Apply". Cancel leaves the typed key and the offer.
+- Apply writes all documents (`applyWorkspaceRename`, source/win-main/MainEditor.vue). Then "Renamed %s to %s across %s documents." shows for 8000 ms with the button "Undo". The rename is one step in the undo history of each document that it names, and the button undoes that step.
 
-| Failure | Message | Place in source/win-main/MainEditor.vue |
-| --- | --- | --- |
-| New key is not valid | `Cannot rename: "%s" is not a valid reference key.` | 1736-1755 |
-| Family changes | `Cannot rename: the reference type cannot change from "%s:" to "%s:".` | 1736-1755 |
-| New key exists | `Cannot rename: %s is already defined in %s.` | 1736-1755 |
-| Old key not found | `Cannot rename: %s is not defined anywhere in this workspace.` | 1736-1755 |
-| Preview call fails | "Workspace rename failed: <cause>" (source/common/util/run-recoverably.ts:59-75) | 1780-1782, 1844-1847 |
-| Apply call fails | The same message, and a toast with the cause alone (CMD/index.ts:695-722) | 55 |
-| A document changed before Apply | "Rename aborted: %s changed concurrently. No document was modified." | 1907-1916 |
-| Nothing to undo | "Nothing to undo: no workspace rename is pending." | 1939-1961 |
-| A document changed before Undo | "Undo aborted: %s changed after the rename. No document was modified." | 1939-1961 |
-| Undo call fails | A toast with the cause alone (CMD/index.ts:695-722). The log gets "Workspace rename undo failed" | 1925 |
+| Failure | Message |
+| --- | --- |
+| New key is not valid | `Cannot rename: "%s" is not a valid reference key.` |
+| Family changes | `Cannot rename: the reference type cannot change from "%s:" to "%s:".` |
+| New key exists | `Cannot rename: %s is already defined in %s.` |
+| Old key not found | `Cannot rename: %s is not defined anywhere in this workspace.` |
+| A document changed before Apply | "Rename aborted: %s changed concurrently. No document was modified." |
 
-- After a successful undo: "Workspace rename undone." (source/win-main/MainEditor.vue:1939-1961).
-- After a refused, failed or cancelled preview, the typed key goes back into the editor, if the definition still has the old key (source/win-main/MainEditor.vue:1844-1853, 1862-1868).
+- After an undo or a redo of the step: "Undone in %s documents." or "Made again in %s documents." (`stepWorkspaceEdit`, source/win-main/MainEditor.vue). A file that changed after the rename keeps its text, and a message names it.
+- After a refused, failed or cancelled preview, the text keeps the key that the author typed.
 
 ### 9.6 Make a label: "Create reference label…"
 
