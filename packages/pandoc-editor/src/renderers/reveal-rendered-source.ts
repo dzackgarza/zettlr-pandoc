@@ -14,6 +14,7 @@
 import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { syntaxTree } from "../language";
+import { isOnScrollbar } from "../util/scrollbar-press";
 
 function consumePointerEvent(event: MouseEvent): void {
   event.preventDefault();
@@ -30,6 +31,7 @@ export function placeCursorAt(view: EditorView, event: MouseEvent, position: num
 /**
  * Shows the source `from`–`to` of the clicked widget and puts the caret into
  * it: at the character that is now at the clicked point, or at the closest one.
+ * A press on the scroll bar of a widget that is wider than the text scrolls it.
  */
 export function placeCursorInRenderedSource(
   view: EditorView,
@@ -37,6 +39,9 @@ export function placeCursorInRenderedSource(
   from: number,
   to: number,
 ): void {
+  if (isOnScrollbar(event)) {
+    return;
+  }
   consumePointerEvent(event);
   view.focus();
   // The selection of the source draws it, and the click then finds its text.

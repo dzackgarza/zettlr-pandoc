@@ -29,6 +29,7 @@ import {
 
 const EQUATION = "$(\\PP^2)^{10}\\modmod\\PGL_3$";
 const DISPLAY = "\\dim \\Gr(k, n) = k(n - k)";
+const WIDE = Array.from({ length: 60 }, (_, index) => `a_{${index}}x^{${index}}`).join(" + ");
 const DOCUMENT = `---
 title: The Coble cusp correspondence
 tags: [coble, moduli]
@@ -46,6 +47,10 @@ Outside probe.
 
 $$
 ${DISPLAY}
+$$
+
+$$
+${WIDE}
 $$
 `;
 
@@ -206,6 +211,35 @@ describe("assembled editor: click into rendered math to edit it", function () {
       );
     });
   }
+
+  it("scrolls a display formula wider than the text by its scroll bar (#352)", async function () {
+    assert.ok(page !== undefined, "the assembled editor page must be available");
+    await page.locator(".cm-line", { hasText: "Outside probe." }).click();
+    await delay(600);
+    const before = await snapshot(page);
+    const formula = page.locator('.cm-content .preview-math mjx-container[display="true"]').last();
+    await formula.scrollIntoViewIfNeeded();
+    const scrolled = async (): Promise<number> =>
+      await formula.evaluate(({ scrollLeft }) => Math.round(scrollLeft));
+    const box = await formula.boundingBox();
+    assert.ok(box !== null, "the wide formula is drawn");
+    const bar = box.y + box.height - 3;
+
+    await page.mouse.move(box.x + 40, bar);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 140, bar, { steps: 5 });
+    await page.mouse.up();
+    const dragged = await scrolled();
+    assert.ok(dragged > 0, "the formula follows the handle of its bar");
+
+    await page.mouse.click(box.x + box.width - 20, bar);
+    await delay(500);
+    assert.ok((await scrolled()) > dragged, "a press beside the handle scrolls toward it");
+
+    const { anchor, head } = await snapshot(page);
+    assert.deepEqual([anchor, head], [before.anchor, before.head], "the caret stays");
+    assert.equal(await formula.count(), 1, "the source stays closed");
+  });
 
   it("leaves the file and the saved state of the document as they were (#47)", async function () {
     assert.ok(page !== undefined, "the assembled editor page must be available");

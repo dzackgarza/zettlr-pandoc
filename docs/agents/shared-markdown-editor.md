@@ -52,7 +52,9 @@ checkbox does not toggle the task. A new widget that handles a click calls one
 of these functions on the `mousedown` of the primary button, not on `click`:
 the default mousedown puts the caret at the edge of the widget, the renderer
 then shows the source, and the click of a button that a person holds arrives at
-that source text (#131). Proof: `e2e/shift-click-widgets.spec.ts`,
+that source text (#131). A press on the scroll bar of a widget that is wider
+than the text scrolls the widget (`isOnScrollbar`) and leaves its source closed
+(#352). Proof: `e2e/shift-click-widgets.spec.ts`,
 `e2e/math-click-to-edit.spec.ts`, `test/editor-tikz-widget.spec.ts`.
 
 **A jump puts the caret at its target and selects nothing**, because the next
