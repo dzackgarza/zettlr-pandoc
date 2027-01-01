@@ -3,7 +3,7 @@ import { type EditorState, StateEffect, StateField } from "@codemirror/state";
 import type { Command } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
 import type { QuickTexCatalogue } from "@dts/common/quicktex";
-import { typedPlace } from "./util/construct-at";
+import { typedPlace, withoutAmounts } from "./util/construct-at";
 
 export const quickTexUpdate = StateEffect.define<QuickTexCatalogue>();
 
@@ -63,7 +63,8 @@ function quickTexWord(
 
 /**
  * Port of quicktex#mathmode#InMathMode from the configured fork. It reads from
- * the last blank line: neither Pandoc nor TeX lets math hold one.
+ * the last blank line: neither Pandoc nor TeX lets math hold one. The dollar
+ * sign of an amount of money begins none.
  */
 function inQuickTexMathMode(state: EditorState, pos: number): boolean {
   let start = state.doc.lineAt(pos);
@@ -74,7 +75,7 @@ function inQuickTexMathMode(state: EditorState, pos: number): boolean {
     }
     start = above;
   }
-  let before = state.sliceDoc(start.from, pos).replaceAll("\\\\", "");
+  let before = withoutAmounts(state.sliceDoc(start.from, pos)).replaceAll("\\\\", "");
   const asymmetric: Array<[string, string]> = [
     ["\\(", "\\)"],
     ["\\[", "\\]"],

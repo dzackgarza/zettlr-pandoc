@@ -46,6 +46,7 @@ import {
 } from "@codemirror/state";
 import { type Command, EditorView } from "@codemirror/view";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
+import { withoutAmounts } from "../util/construct-at";
 import { isMathPosition } from "../util/is-math-position";
 import { nodeAtPos } from "../util/node-in-selection";
 
@@ -215,7 +216,7 @@ function paragraphBefore(state: EditorState, pos: number): string {
  * closed while a formula is typed, so the parser does not know it yet.
  */
 function formulaBefore(state: EditorState, pos: number): string | null {
-  const parts = paragraphBefore(state, pos).split(/(?<!\\)\$+/u);
+  const parts = withoutAmounts(paragraphBefore(state, pos)).split(/(?<!\\)\$+/u);
   const open = state.facet(textBrackets) && parts.length % 2 === 0;
   return open || isMathPosition(state, pos) ? (parts.at(-1) ?? "") : null;
 }

@@ -70,6 +70,10 @@ describe("Autocorrect", function () {
       ["$x$ -- y ", "$x$ – y "],
       ["see @a -- y ", "see @a – y "],
       ["$$\nx\n$$\n\na -- b ", "$$\nx\n$$\n\na – b "],
+      // An amount of money begins no formula, and a formula may follow it.
+      ["a $5 note -- b ", "a $5 note – b "],
+      ["from $20,000, and more\nor ($5) here -- b ", "from $20,000, and more\nor ($5) here – b "],
+      ["a $5 note and $x$ -- y ", "a $5 note and $x$ – y "],
     ]) {
       assert.equal(typed(keys), file);
     }
@@ -113,6 +117,8 @@ describe("Autocorrect", function () {
     "a formula": [
       "$$\na --> b != m2\n$$\n",
       "$a --> b != m2$ x ",
+      "$2 -- x$ and $10 m2 ",
+      "a $5 note and $x -- y m2 ",
       "\\(a -- m2 \\) x ",
       "\\[\na -- m2 \n\\] ",
     ],

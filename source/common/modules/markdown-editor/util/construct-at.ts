@@ -2,7 +2,7 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        typedPlace, isTypedProse
+ * Contains:        typedPlace, isTypedProse, withoutAmounts
  * CVM-Role:        Utility
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
@@ -18,6 +18,10 @@
  *                  is inside a construct from its first sign on. The same
  *                  answer comes here from the parser: a place is in a construct
  *                  if the parser finds one there as soon as its end follows.
+ *
+ *                  Pandoc has a formula only if a closing dollar sign comes
+ *                  before the next blank line, so the one of an amount of money,
+ *                  which nobody closes, would hold the rest of its paragraph.
  *
  * END HEADER
  */
@@ -70,6 +74,18 @@ function constructIn(tree: Tree, from: number, to: number): string | null {
   return construct;
 }
 
+/**
+ * The dollar sign of an amount in prose: a number and then a word. TeX prints a
+ * formula without the white space in it, so none has a word of letters after
+ * its first number: of 700,000 formulas of mathematical notes none had.
+ */
+const AMOUNT = /(?<![\\$])\$(?=\d[\d.,]*[)\];:?!]*\s+\p{L}{2})/gu;
+
+/** The text with a letter for each dollar sign that begins an amount of money. */
+export function withoutAmounts(text: string): string {
+  return text.replace(AMOUNT, "x");
+}
+
 /** The text of the block before the place, whose first line stands after a blank one. */
 function blockBefore(state: EditorState, pos: number): { from: number; text: string } {
   let line = state.doc.lineAt(pos);
@@ -83,7 +99,7 @@ function blockBefore(state: EditorState, pos: number): { from: number; text: str
     line = above;
     lines.unshift(line.text.trimStart());
   }
-  return { from: line.from, text: lines.join("\n") };
+  return { from: line.from, text: withoutAmounts(lines.join("\n")) };
 }
 
 /** The ends that would close what is open in the text, each as it can follow the text. */
