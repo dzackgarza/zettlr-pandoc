@@ -21,7 +21,12 @@ await view.open(
 const { page } = view;
 await page.evaluate(() => window.yamlClickReady);
 
-const state = () => page.evaluate(() => window.yamlClickState());
+// The editor scrolls in the frame after a key.
+const state = () =>
+  page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return window.yamlClickState();
+  });
 const reset = () => page.evaluate(() => window.yamlClickReset());
 const click = async ({ x, y }) => page.mouse.click(Math.round(x), Math.round(y));
 const target = (text) => page.evaluate((text) => window.yamlClickTarget(text), text);
@@ -56,6 +61,15 @@ const inCard = await state();
 await page.keyboard.press("PageDown");
 const pageDown = await state();
 
+await page.keyboard.press("Control+Home");
+await state();
+await click(await target("Cursor mapping proof"));
+await page.keyboard.press("End");
+await clickTitle();
+const foldedAroundCaret = await state();
+await page.keyboard.press("Q");
+const typedInFold = await state();
+
 process.stdout.write(
   `${JSON.stringify({
     results,
@@ -66,6 +80,8 @@ process.stdout.write(
     typedAfterUnfold,
     inCard,
     pageDown,
+    foldedAroundCaret,
+    typedInFold,
   })}\n`,
 );
 await view.close();

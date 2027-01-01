@@ -5,7 +5,7 @@
  * this one follow the text (see `margin-marks.ts`).
  */
 
-import { type Extension } from "@codemirror/state";
+import { type Extension, type StateEffect } from "@codemirror/state";
 import { type BlockInfo, EditorView, GutterMarker } from "@codemirror/view";
 import { foldable, foldEffect, foldedRanges, unfoldEffect } from "../language";
 import { marginMarks } from "./margin-marks";
@@ -41,7 +41,29 @@ function foldedIn(view: EditorView, line: BlockInfo): { from: number; to: number
   return folded;
 }
 
+/**
+ * Text typed while the caret is in folded text opens the fold first, as in Vim.
+ * The browser has no place for a caret in text that is not drawn, and puts the
+ * letter somewhere else or nowhere.
+ */
+const typingOpensFold = EditorView.domEventHandlers({
+  beforeinput(_event, view) {
+    const { head } = view.state.selection.main;
+    const effects: Array<StateEffect<unknown>> = [];
+    foldedRanges(view.state).between(head, head, (from, to) => {
+      if (from < head && head < to) {
+        effects.push(unfoldEffect.of({ from, to }));
+      }
+    });
+    if (effects.length > 0) {
+      view.dispatch({ effects });
+    }
+    return false;
+  },
+});
+
 export const foldGutter: Extension = [
+  typingOpensFold,
   marginMarks(
     (view, line) => {
       if (foldedIn(view, line) !== null) {

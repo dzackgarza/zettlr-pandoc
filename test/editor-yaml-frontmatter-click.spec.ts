@@ -33,6 +33,8 @@ interface ProbeResult {
   typedAfterUnfold: ClickState;
   inCard: ClickState;
   pageDown: ClickState;
+  foldedAroundCaret: ClickState;
+  typedInFold: ClickState;
 }
 
 describe("The keyboard and the mouse in the Properties card", function () {
@@ -88,6 +90,13 @@ describe("The keyboard and the mouse in the Properties card", function () {
     assert.equal(typedAfterFold.folded, true);
     assert.deepEqual([unfolded.folded, unfolded.focused], [false, true]);
     assert.match(typedAfterUnfold.doc, /# Body\nBody XYtext stays put\./);
+  });
+
+  it("opens a card that was folded around the caret when a letter is typed", function () {
+    const { foldedAroundCaret, typedInFold } = result;
+    assert.equal(foldedAroundCaret.folded, true);
+    assert.equal(typedInFold.folded, false);
+    assert.match(typedInFold.doc, /^---\ntitle: Cursor mapping proof updatedQ\ntags:/);
   });
 
   it("turns the page from a caret in the card", function () {

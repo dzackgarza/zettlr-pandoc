@@ -144,5 +144,9 @@ describe("assembled app: the YAML front matter card", function () {
     await page.keyboard.press("ControlOrMeta+z");
     await page.keyboard.press("ControlOrMeta+z");
     assert.equal(await title.textContent(), "title: A note");
+
+    // An unsaved document would ask before the application ends.
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.locator('[role="tab"].modified').waitFor({ state: "detached" });
   });
 });

@@ -3,6 +3,7 @@ import { codeFolding, foldedRanges } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import { foldGutter } from "@dzack/pandoc-editor/plugins/fold-gutter";
 import { defaultLight, editorTheme } from "@dzack/pandoc-editor/theme/editor";
 import { renderYamlFrontmatter } from "source/common/modules/markdown-editor/renderers/render-yaml-frontmatter";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
@@ -67,6 +68,7 @@ async function mount(): Promise<void> {
         defaultLight,
         configField,
         codeFolding(),
+        foldGutter,
         renderYamlFrontmatter,
         keymap.of(standardKeymap),
       ],

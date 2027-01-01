@@ -285,6 +285,8 @@ export const renderYamlFrontmatter = [
     },
     ".yaml-frontmatter-card > .cm-line": {
       padding: "0 0.83em",
+      // The card is the background of its code.
+      backgroundColor: "transparent",
       fontFamily: "var(--zettlr-editor-code-font)",
       fontSize: "0.9em",
       lineHeight: "1.5",
