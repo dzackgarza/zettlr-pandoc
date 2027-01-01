@@ -19,7 +19,6 @@ import type { EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
 import { imageSourceUri } from "@common/util/image-source-uri";
-import { type EditorHost, requireEditorHost } from "@dzack/pandoc-editor/host";
 import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
 import { drawInlines } from "@dzack/pandoc-editor/renderers/render-raw-tex";
 import { placeCursorInRenderedSource } from "@dzack/pandoc-editor/renderers/reveal-rendered-source";
@@ -132,7 +131,7 @@ export class LatexFigureWidget extends WidgetType {
     const figure = document.createElement("div");
     figure.className = "latex-figure";
     const closes: Array<() => void> = [];
-    this.drawParts(view, element, figure, this.parts, requireEditorHost(view.state), closes);
+    this.drawParts(view, element, figure, this.parts, closes);
     element.append(figure);
     element.addEventListener("mousedown", clickToEdit(view));
     closeDrawings.set(element, closes);
@@ -155,7 +154,6 @@ export class LatexFigureWidget extends WidgetType {
     widget: HTMLElement,
     parent: HTMLElement,
     parts: readonly LatexFigurePart[],
-    host: EditorHost,
     closes: Array<() => void>,
   ): void {
     for (const part of parts) {
@@ -178,7 +176,7 @@ export class LatexFigureWidget extends WidgetType {
         case "text": {
           const text = document.createElement("div");
           text.className = part.kind === "caption" ? "latex-figure-caption" : "latex-figure-text";
-          drawInlines(text, part.content, host, this.definitions);
+          drawInlines(text, part.content, view, this.definitions);
           parent.append(this.opensAt(view, widget, text, part));
           break;
         }
@@ -202,7 +200,7 @@ export class LatexFigureWidget extends WidgetType {
           const group = document.createElement("div");
           group.className = "latex-figure latex-figure-group";
           group.style.width = part.width ?? "";
-          this.drawParts(view, widget, group, part.parts, host, closes);
+          this.drawParts(view, widget, group, part.parts, closes);
           parent.append(group);
           break;
         }

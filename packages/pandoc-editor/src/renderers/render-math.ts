@@ -21,7 +21,12 @@ import {
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
-import { drawEquation, type Equation } from "@dzack/pandoc-editor/renderers/draw-equation";
+import {
+  cancelTypesetting,
+  drawEquation,
+  type Equation,
+  typesetThenDraw,
+} from "@dzack/pandoc-editor/renderers/draw-equation";
 import { typesetAhead } from "@dzack/pandoc-editor/renderers/typeset-ahead";
 import {
   changedTexCommands,
@@ -29,7 +34,6 @@ import {
   texCommandKeys,
   texCommandsAt,
 } from "@dzack/pandoc-editor/util/document-tex-commands";
-import { drawAfterText } from "@dzack/pandoc-editor/util/draw-after-text";
 import { stripMathDelimiters } from "@dzack/pandoc-editor/util/math-delimiters";
 import { rangeInPreviewSuppression } from "@dzack/pandoc-editor/util/range-in-preview-suppression";
 import { revealingSelection } from "@dzack/pandoc-editor/util/revealing-selection";
@@ -136,6 +140,10 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
     }
   }
 
+  destroy(dom: HTMLElement): void {
+    cancelTypesetting(dom);
+  }
+
   ignoreEvent(_event: Event): boolean {
     return true; // By default ignore all events
   }
@@ -237,11 +245,17 @@ class EquationPreview extends WidgetType {
 
   updateDOM(dom: HTMLElement, view: EditorView): boolean {
     // A later key has its own drawing, which replaces this one.
-    drawAfterText(dom, () => {
-      requireEditorHost(view.state).math.render(this.equation, dom, "display", this.definitions);
+    const { math } = requireEditorHost(view.state);
+    const { equation: source, definitions } = this;
+    typesetThenDraw(dom, math, { source, mode: "display", definitions }, () => {
+      math.render(source, dom, "display", definitions);
       view.requestMeasure();
     });
     return true;
+  }
+
+  destroy(dom: HTMLElement): void {
+    cancelTypesetting(dom);
   }
 
   ignoreEvent(): boolean {

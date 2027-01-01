@@ -8,7 +8,7 @@ import { strict as assert } from "assert";
 import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
-import { idlePeriod } from "./idle-period";
+import { formulasDrawn } from "./idle-period";
 
 const PLAIN_TEXT = "\n\nThe caret rests here.\n";
 
@@ -43,7 +43,7 @@ describe("TeX commands that a document defines", function () {
   }
 
   async function formulas(view: EditorView): Promise<string[]> {
-    await idlePeriod();
+    await formulasDrawn(view.dom);
     return [...view.dom.querySelectorAll("mjx-container")].map(
       (formula) => formula.textContent ?? "",
     );
@@ -136,7 +136,7 @@ describe("LaTeX lists in a document", function () {
     return view.contentDOM;
   }
 
-  it("draws nested items with their formulas and styles", function () {
+  it("draws nested items with their formulas and styles", async function () {
     const dom = drawn(
       String.raw`\newcommand{\cusp}{K}
 
@@ -152,6 +152,7 @@ describe("LaTeX lists in a document", function () {
     const outer = [...dom.querySelectorAll(".raw-tex-list > ol > li")];
     assert.equal(outer.length, 2);
     assert.equal(outer[0].querySelector("em")?.textContent, "first");
+    await formulasDrawn(dom);
     assert.equal(outer[0].querySelector("mjx-container")?.textContent, "𝐾");
     assert.deepEqual(
       [...outer[0].querySelectorAll("ul > li")].map((item) => item.textContent?.trim()),

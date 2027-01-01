@@ -1,6 +1,6 @@
 /**
- * Typesets the equations around the page in idle periods, the near ones
- * first, as many as the host keeps.
+ * Has the host typeset the equations around the page, the near ones first, as
+ * many as the host keeps.
  *
  * An equation that is typeset when it comes into the page is drawn with its
  * line. The line has its height at once, and no line moves later. The notebook
@@ -16,6 +16,12 @@ import { cancelWorkAhead, workAhead } from "../util/draw-after-text";
 import { syntaxTreeChanged } from "../util/visible-syntax-nodes";
 import { blockWidgets, rendererWidget } from "./base-renderer";
 import type { Equation } from "./draw-equation";
+
+/**
+ * The equations that the host has in hand at a time. The window asks for the
+ * next one in an idle period, and the host has enough to do until then.
+ */
+const REQUESTED_AT_ONCE = 16;
 
 /** The equations of a document from a page outwards, a page at a time. */
 function* equationsAround(
@@ -56,6 +62,8 @@ export function typesetAhead(equationOf: (widget: WidgetType) => Equation | null
       private readonly warmUp: Iterator<() => void>;
       private equations: Iterator<Equation> | null = null;
       private readonly prepared = new Set<string>();
+      /** The requests that the host has in hand. */
+      private readonly requested = new Set<{ end: () => void }>();
 
       constructor(private readonly view: EditorView) {
         this.warmUp = requireEditorHost(view.state).math.warmUp.values();
@@ -66,13 +74,22 @@ export function typesetAhead(equationOf: (widget: WidgetType) => Equation | null
         // An equation that the author writes is typeset when it is drawn.
         const others = !update.docChanged && (update.viewportChanged || syntaxTreeChanged(update));
         if (others || changedTexCommands(update.startState, update.state).length > 0) {
-          this.equations = null;
+          this.startAgain();
           workAhead(this.step);
         }
       }
 
       destroy(): void {
         cancelWorkAhead(this.step);
+        this.startAgain();
+      }
+
+      private startAgain(): void {
+        this.equations = null;
+        for (const request of this.requested) {
+          request.end();
+        }
+        this.requested.clear();
       }
 
       private readonly step = (): boolean => {
@@ -82,6 +99,9 @@ export function typesetAhead(equationOf: (widget: WidgetType) => Equation | null
           return true;
         }
 
+        if (this.requested.size >= REQUESTED_AT_ONCE) {
+          return false;
+        }
         const { state, viewport } = this.view;
         if (this.equations === null) {
           this.prepared.clear();
@@ -99,7 +119,12 @@ export function typesetAhead(equationOf: (widget: WidgetType) => Equation | null
         }
         const { source, mode, definitions } = next.value;
         this.prepared.add([mode, definitions, source].join("\0"));
-        math.prepare(source, mode, definitions);
+        const request = { end: () => {} };
+        this.requested.add(request);
+        request.end = math.prepare(source, mode, definitions, "ahead", () => {
+          this.requested.delete(request);
+          workAhead(this.step);
+        });
         return true;
       };
     },

@@ -46,15 +46,12 @@
  */
 
 import { strict as assert } from "assert";
-import { execFile } from "child_process";
 import { readFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import { promisify } from "util";
+import { bundleForBrowser } from "./visual/browser-bundle";
 import { runProbe } from "./visual/display-probe";
-
-const execFileAsync = promisify(execFile);
 
 interface ProbeSelection {
   anchor: number;
@@ -156,16 +153,14 @@ describe("Reference navigation (issue #1 Phase 5)", function () {
     this.timeout(240000);
     outputDirectory = await mkdtemp(path.join(tmpdir(), "zettlr-reference-navigation-"));
     const root = process.cwd();
-    await execFileAsync(path.join(root, "node_modules/.bin/esbuild"), [
-      path.join(root, "test/reference-navigation-entry.ts"),
-      "--bundle",
-      "--platform=browser",
-      "--format=iife",
-      // clickListeners() branches on process.platform for the Mod key.
-      '--define:process.platform="linux"',
-      `--tsconfig=${path.join(root, "tsconfig.json")}`,
-      `--outfile=${path.join(outputDirectory, "reference-navigation-bundle.js")}`,
-    ]);
+    await bundleForBrowser(
+      "test/reference-navigation-entry.ts",
+      path.join(outputDirectory, "reference-navigation-bundle.js"),
+      [
+        // clickListeners() branches on process.platform for the Mod key.
+        '--define:process.platform="linux"',
+      ],
+    );
     const { stdout } = await runProbe(path.join(root, "test/reference-navigation-probe.mjs"), [
       outputDirectory,
     ]);

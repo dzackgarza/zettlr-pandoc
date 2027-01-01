@@ -2,7 +2,7 @@ import type { EditorView } from "@codemirror/view";
 import type { EditorHost } from "../host";
 import { cancelDrawing, drawAfterText } from "../util/draw-after-text";
 
-type Math = Pick<EditorHost["math"], "isTypeset" | "render">;
+type Math = Pick<EditorHost["math"], "isTypeset" | "render" | "prepare">;
 
 /** An equation, with the TeX of the commands of its document that it uses. */
 export interface Equation {
@@ -14,11 +14,55 @@ export interface Equation {
 /** The class of an equation that shows its source until it is typeset. */
 export const EQUATION_SOURCE_CLASS = "preview-math-source";
 
+/** The elements whose equation the host typesets, with the end of the request. */
+const requested = new Map<HTMLElement, () => void>();
+
+/** Ends the requests of the elements that left the page. */
+function endRequestsOfThePast(): void {
+  for (const [element, end] of requested) {
+    if (!element.isConnected) {
+      requested.delete(element);
+      end();
+    }
+  }
+}
+
+/**
+ * Has the host typeset an equation beside the window, and calls `draw` after
+ * the text when it has done so, unless the element left the page before. A
+ * later call for the same element replaces an earlier one.
+ */
+export function typesetThenDraw(
+  element: HTMLElement,
+  math: Math,
+  { source, mode, definitions }: Equation,
+  draw: () => void,
+): void {
+  cancelTypesetting(element);
+  let atHand = false;
+  const end = math.prepare(source, mode, definitions, "page", () => {
+    atHand = true;
+    requested.delete(element);
+    drawAfterText(element, draw);
+    endRequestsOfThePast();
+  });
+  if (!atHand) {
+    requested.set(element, end);
+  }
+}
+
+/** The element shows something else now, or left the page for good. */
+export function cancelTypesetting(element: HTMLElement): void {
+  requested.get(element)?.();
+  requested.delete(element);
+  cancelDrawing(element);
+}
+
 /**
  * Shows an equation in an element. Typesetting takes longer than all text of
- * the page, so the element shows the source until the equation is typeset,
- * after the text: an author who moves through the text always has it. An
- * equation that was typeset before shows at once.
+ * the page, so the element shows the source until the equation is typeset:
+ * an author who moves through the text always has it. An equation that was
+ * typeset before shows at once.
  *
  * @param {number}   [estimatedHeight]  The height of the source in the page,
  *                                      near that of the typeset equation
@@ -40,7 +84,7 @@ export function drawEquation(
     math.render(source, dom, mode, definitions);
   };
   if (math.isTypeset(source, mode, definitions)) {
-    cancelDrawing(dom);
+    cancelTypesetting(dom);
     typeset();
     return;
   }
@@ -50,7 +94,7 @@ export function drawEquation(
   if (estimatedHeight !== undefined) {
     dom.style.height = `${estimatedHeight}px`;
   }
-  drawAfterText(dom, () => {
+  typesetThenDraw(dom, math, equation, () => {
     typeset();
     // The equation has another size than its source: the editor measures the
     // text again, once for all equations of the period.

@@ -4,6 +4,7 @@
  * in the text (#304).
  */
 
+import { forceParsing } from "@codemirror/language";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import {
@@ -56,6 +57,7 @@ describe("Turning pages over formulas and figures", function () {
       }),
       parent: document.body,
     });
+    assert.ok(forceParsing(view, view.state.doc.length, 5000));
   }
 
   function press(key: string, modifiers: KeyboardEventInit = {}): void {

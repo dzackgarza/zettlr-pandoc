@@ -11,7 +11,7 @@ import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import { renderPandoc } from "source/common/modules/markdown-editor/renderers/render-pandoc-div-span";
 import { configField } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
-import { idlePeriod } from "./idle-period";
+import { formulasDrawn } from "./idle-period";
 
 describe("Editor presents Pandoc fenced divs semantically", function () {
   const views: EditorView[] = [];
@@ -97,7 +97,7 @@ outside`;
       renderMath,
     ]);
 
-    await idlePeriod();
+    await formulasDrawn(view.dom);
     assert.equal(view.state.doc.toString(), doc);
     assert.equal(view.state.selection.main.anchor, doc.length);
 
@@ -182,7 +182,7 @@ outside`;
     assert.ok(header !== null, "the opener must carry one compact rendered header");
     assert.equal(header?.querySelector(".pandoc-div-header-label")?.textContent, "Definition");
     assert.match(title?.textContent ?? "", /The Symington polytope/);
-    await idlePeriod();
+    await formulasDrawn(view.dom);
     assert.equal(
       title?.querySelectorAll("mjx-container").length,
       1,
@@ -354,7 +354,7 @@ outside`;
     );
     activeHybridDiv(view);
 
-    await idlePeriod();
+    await formulasDrawn(view.dom);
     const display = view.dom
       .querySelector<HTMLElement>('.preview-math mjx-container[display="true"]')
       ?.closest<HTMLElement>(".preview-math");

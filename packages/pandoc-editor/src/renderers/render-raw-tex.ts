@@ -18,7 +18,7 @@
 import type { EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import type { SyntaxNodeRef } from "@lezer/common";
-import { type EditorHost, requireEditorHost } from "../host";
+import { requireEditorHost } from "../host";
 import {
   changedTexCommands,
   documentTexCommands,
@@ -30,6 +30,7 @@ import { rawBlockSourceFromNode } from "../util/raw-latex-block";
 import { onlyTexDefinitions } from "../util/tex-commands";
 import { renderBlockWidgets } from "./base-renderer";
 import clickToEdit from "./click-to-edit";
+import { drawEquation } from "./draw-equation";
 
 function sourceOf(state: EditorState, node: SyntaxNodeRef): string {
   return rawBlockSourceFromNode(node.node, (from, to) => state.sliceDoc(from, to));
@@ -39,7 +40,7 @@ function sourceOf(state: EditorState, node: SyntaxNodeRef): string {
 export function drawInlines(
   parent: HTMLElement,
   inlines: readonly LatexInline[],
-  host: EditorHost,
+  view: EditorView,
   definitions: string,
 ): void {
   for (const inline of inlines) {
@@ -49,13 +50,17 @@ export function drawInlines(
         break;
       case "math": {
         const math = document.createElement("span");
-        host.math.render(inline.source, math, inline.display ? "display" : "inline", definitions);
+        drawEquation(view, math, requireEditorHost(view.state).math, {
+          source: inline.source,
+          mode: inline.display ? "display" : "inline",
+          definitions,
+        });
         parent.append(math);
         break;
       }
       case "style": {
         const element = document.createElement(inline.element);
-        drawInlines(element, inline.content, host, definitions);
+        drawInlines(element, inline.content, view, definitions);
         parent.append(element);
         break;
       }
@@ -69,20 +74,20 @@ export function drawInlines(
         break;
       }
       case "list":
-        parent.append(drawList(inline, host, definitions));
+        parent.append(drawList(inline, view, definitions));
         break;
     }
   }
 }
 
-function drawList(list: LatexList, host: EditorHost, definitions: string): HTMLElement {
+function drawList(list: LatexList, view: EditorView, definitions: string): HTMLElement {
   if (list.environment === "description") {
     const element = document.createElement("dl");
     for (const { label = [], content } of list.items) {
       const term = document.createElement("dt");
-      drawInlines(term, label, host, definitions);
+      drawInlines(term, label, view, definitions);
       const description = document.createElement("dd");
-      drawInlines(description, content, host, definitions);
+      drawInlines(description, content, view, definitions);
       element.append(term, description);
     }
     return element;
@@ -95,7 +100,7 @@ function drawList(list: LatexList, host: EditorHost, definitions: string): HTMLE
       // As in LaTeX, an item with its own label does not count.
       item.className = "raw-tex-own-label";
       const mark = document.createElement("span");
-      drawInlines(mark, label, host, definitions);
+      drawInlines(mark, label, view, definitions);
       item.append(mark, " ");
     } else {
       number++;
@@ -106,7 +111,7 @@ function drawList(list: LatexList, host: EditorHost, definitions: string): HTMLE
         item.style.listStyleType = JSON.stringify(`${list.labelOf(number)} `);
       }
     }
-    drawInlines(item, content, host, definitions);
+    drawInlines(item, content, view, definitions);
     element.append(item);
   }
   return element;
@@ -131,7 +136,7 @@ class LatexListWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const element = document.createElement("div");
     element.className = "raw-tex-list";
-    element.append(drawList(this.list, requireEditorHost(view.state), this.definitions));
+    element.append(drawList(this.list, view, this.definitions));
     element.addEventListener("mousedown", clickToEdit(view));
     return element;
   }

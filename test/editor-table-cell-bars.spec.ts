@@ -12,16 +12,22 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { strict as assert } from "assert";
+import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import { renderTables } from "source/common/modules/markdown-editor/table-editor";
 import {
   configField,
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
+import { initializeMathJax } from "source/common/util/mathtex-to-html";
 
 const table = (first: string, second = "two"): string =>
   `Above.\n\n| one | head |\n|-----|------|\n| ${first} | ${second} |\n\nBelow.\n`;
 
 describe("A bar in a table cell", function () {
+  before(async function () {
+    await initializeMathJax(await loadMathJaxMacros("test/fixtures/mathjax-macros.json"));
+  });
+
   let view: EditorView;
 
   afterEach(function () {

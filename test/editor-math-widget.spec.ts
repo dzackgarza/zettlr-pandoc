@@ -10,7 +10,7 @@ import {
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
-import { idlePeriod } from "./idle-period";
+import { formulasDrawn, idlePeriod } from "./idle-period";
 
 describe("Editor mounts math widgets for LaTeX delimiters", function () {
   before(async function () {
@@ -25,7 +25,7 @@ describe("Editor mounts math widgets for LaTeX delimiters", function () {
       extensions: [markdownParser(), configField, renderMath],
     });
     const view = new EditorView({ state, parent: document.body });
-    await idlePeriod();
+    await formulasDrawn(document.body);
     return view.dom;
   }
 
@@ -112,7 +112,7 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
       extensions: [markdownParser(), configField, renderMath],
     });
     const view = new EditorView({ state, parent: document.body });
-    await idlePeriod();
+    await formulasDrawn(view.dom);
     const inline = view.dom.querySelector(".preview-math mjx-container");
     assert.ok(inline !== null, "expected a rendered inline equation");
     assert.notEqual(inline.getAttribute("display"), "true");
@@ -120,7 +120,7 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
     const from = doc.indexOf("$x^2$");
     view.dispatch({ changes: { from, to: from + "$x^2$".length, insert: "$$x^2$$" } });
 
-    await idlePeriod();
+    await formulasDrawn(view.dom);
     const containers = view.dom.querySelectorAll(".preview-math mjx-container");
     assert.equal(containers.length, 1);
     assert.equal(containers[0].getAttribute("display"), "true");
@@ -138,7 +138,7 @@ such that for each nonempty overlap $U_i \cap U_j$, the transition maps
     const line = view.contentDOM.querySelector(".cm-line");
     assert.equal(line?.textContent, "The lattice E_8 \\oplus U^{37} is here.");
 
-    await idlePeriod();
+    await formulasDrawn(view.dom);
     const equation = view.contentDOM.querySelector(".preview-math");
     assert.ok(equation?.querySelector("mjx-container") !== null);
     assert.doesNotMatch(equation?.textContent ?? "", /oplus/);
@@ -313,13 +313,16 @@ describe("The formula that the author selects or edits", function () {
       const doc = `before\n\n${open_}\nx\n${close}\n\nafter`;
       const at = doc.indexOf("x") + 1;
       open(doc, at);
-      await idlePeriod();
+      while (previews().length === 0) {
+        await idlePeriod();
+      }
       assert.equal(drawn(), 0);
       assert.equal(previews().length, 1);
       view.dispatch({ changes: { from: at, insert: "+y" }, selection: { anchor: at + 2 } });
-      await idlePeriod();
+      while (!previews()[0]?.includes("𝑦")) {
+        await idlePeriod();
+      }
       assert.equal(previews().length, 1);
-      assert.match(previews()[0], /𝑦/u);
       view.dispatch({ selection: { anchor: 0 } });
       assert.deepEqual(previews(), []);
       assert.equal(drawn(), 1);

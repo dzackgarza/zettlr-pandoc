@@ -4,3 +4,13 @@ export async function idlePeriod(): Promise<void> {
     requestIdleCallback(() => resolve());
   });
 }
+
+/**
+ * Resolves when the editor has drawn the formulas of its page: a worker
+ * typesets them, and the editor draws them in an idle period after that.
+ */
+export async function formulasDrawn(root: ParentNode): Promise<void> {
+  do {
+    await idlePeriod();
+  } while (root.querySelector(".preview-math-source") !== null);
+}

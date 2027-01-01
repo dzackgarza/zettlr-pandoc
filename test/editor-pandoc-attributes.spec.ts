@@ -32,12 +32,14 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { strict as assert } from "assert";
+import { loadMathJaxMacros } from "source/app/util/load-mathjax-macros";
 import { renderers } from "source/common/modules/markdown-editor/renderers";
 import { renderPandocAttributes } from "source/common/modules/markdown-editor/renderers/render-pandoc-attributes";
 import {
   configField,
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
+import { initializeMathJax } from "source/common/util/mathtex-to-html";
 
 const DOC = `# Central compactification problem {#sec:central-problem}
 
@@ -57,6 +59,10 @@ A closing paragraph.
 `;
 
 describe("Pandoc attribute-block rendering (issue #11)", function () {
+  before(async function () {
+    await initializeMathJax(await loadMathJaxMacros("test/fixtures/mathjax-macros.json"));
+  });
+
   const views: EditorView[] = [];
 
   afterEach(function () {

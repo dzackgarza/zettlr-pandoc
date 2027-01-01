@@ -26,9 +26,19 @@ describe("Typesetting the equations around the page", function () {
           element.textContent = equation;
         },
         toHTML: (equation: string) => equation,
-        prepare: (equation: string, _mode: unknown, definitions = "") => {
-          steps.push("equation");
-          prepared.push(definitions + equation);
+        prepare: (
+          equation: string,
+          _mode: unknown,
+          definitions: string,
+          _urgency: unknown,
+          done: () => void,
+        ) => {
+          const typeset = setTimeout(() => {
+            steps.push("equation");
+            prepared.push(definitions + equation);
+            done();
+          });
+          return () => clearTimeout(typeset);
         },
         capacity,
         warmUp: [() => steps.push("first"), () => steps.push("second")],

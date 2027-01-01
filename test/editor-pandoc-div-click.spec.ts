@@ -13,14 +13,11 @@
  */
 
 import { strict as assert } from "assert";
-import { execFile } from "child_process";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import { promisify } from "util";
+import { bundleForBrowser } from "./visual/browser-bundle";
 import { runProbe } from "./visual/display-probe";
-
-const execFileAsync = promisify(execFile);
 
 interface ClickResult {
   kind: "text" | "gutter" | "label" | "widget";
@@ -43,14 +40,10 @@ describe("Pandoc fenced-div clicks preserve CodeMirror source positions", functi
     this.timeout(120000);
     outputDirectory = await mkdtemp(path.join(tmpdir(), "zettlr-pandoc-div-click-"));
     const root = process.cwd();
-    await execFileAsync(path.join(root, "node_modules/.bin/esbuild"), [
-      path.join(root, "test/editor-pandoc-div-click-entry.ts"),
-      "--bundle",
-      "--platform=browser",
-      "--format=iife",
-      `--tsconfig=${path.join(root, "tsconfig.json")}`,
-      `--outfile=${path.join(outputDirectory, "pandoc-div-click-bundle.js")}`,
-    ]);
+    await bundleForBrowser(
+      "test/editor-pandoc-div-click-entry.ts",
+      path.join(outputDirectory, "pandoc-div-click-bundle.js"),
+    );
     const { stdout } = await runProbe(path.join(root, "test/editor-pandoc-div-click-probe.mjs"), [
       outputDirectory,
     ]);

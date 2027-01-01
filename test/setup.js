@@ -16,6 +16,7 @@
 // the path of the Electron binary, so a spec that loaded a main-process module
 // first gave each later spec a module without `app`.
 import "./headless-electron-harness.cjs";
+import { Worker as NodeWorker } from "node:worker_threads";
 import { readFileSync } from "fs";
 import { JSDOM } from "jsdom";
 import Module from "module";
@@ -79,6 +80,36 @@ function mockBrowser() {
   window.requestIdleCallback = (callback) =>
     window.setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 50 }), 0);
   window.cancelIdleCallback = (id) => window.clearTimeout(id);
+  // jsdom implements no Worker. A thread of Node runs the same module, with
+  // the names that a worker of the browser has.
+  window.Worker = class Worker extends window.EventTarget {
+    constructor(url) {
+      super();
+      const thread = new NodeWorker(
+        `const { parentPort, workerData } = require("node:worker_threads");
+         globalThis.self = globalThis;
+         globalThis.postMessage = (data) => parentPort.postMessage(data);
+         const early = [];
+         let listener = (event) => early.push(event);
+         parentPort.on("message", (data) => listener({ data }));
+         globalThis.addEventListener = (_type, added) => {
+           listener = added;
+           early.forEach(added);
+         };
+         require("tsx/cjs");
+         require(workerData);`,
+        { eval: true, workerData: url.pathname },
+      );
+      thread.unref();
+      thread.on("message", (data) =>
+        this.dispatchEvent(new window.MessageEvent("message", { data })),
+      );
+      thread.on("error", ({ message }) =>
+        this.dispatchEvent(new window.ErrorEvent("error", { message })),
+      );
+      this.postMessage = (data) => thread.postMessage(data);
+    }
+  };
   // jsdom reads no font file.
   Object.defineProperty(window.document, "fonts", {
     value: Object.assign(new window.EventTarget(), { load: async () => [] }),

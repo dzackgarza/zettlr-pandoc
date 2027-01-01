@@ -1,12 +1,9 @@
 import { strict as assert } from "assert";
-import { execFile } from "child_process";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import { promisify } from "util";
+import { bundleForBrowser } from "./visual/browser-bundle";
 import { runProbe } from "./visual/display-probe";
-
-const execFileAsync = promisify(execFile);
 
 interface ClickState {
   anchor: number;
@@ -45,14 +42,10 @@ describe("The keyboard and the mouse in the Properties card", function () {
     this.timeout(120000);
     outputDirectory = await mkdtemp(path.join(tmpdir(), "zettlr-yaml-frontmatter-click-"));
     const root = process.cwd();
-    await execFileAsync(path.join(root, "node_modules/.bin/esbuild"), [
-      path.join(root, "test/editor-yaml-frontmatter-click-entry.ts"),
-      "--bundle",
-      "--platform=browser",
-      "--format=iife",
-      `--tsconfig=${path.join(root, "tsconfig.json")}`,
-      `--outfile=${path.join(outputDirectory, "yaml-frontmatter-click-bundle.js")}`,
-    ]);
+    await bundleForBrowser(
+      "test/editor-yaml-frontmatter-click-entry.ts",
+      path.join(outputDirectory, "yaml-frontmatter-click-bundle.js"),
+    );
     const { stdout } = await runProbe(
       path.join(root, "test/editor-yaml-frontmatter-click-probe.mjs"),
       [outputDirectory],

@@ -58,11 +58,20 @@ export interface EditorHost {
      */
     render(equation: string, element: HTMLElement, mode: MathMode, definitions?: string): void;
     /**
-     * Typesets an equation that the page does not show, and keeps it at hand.
-     * The host keeps the `capacity` equations that were typeset, prepared or
-     * rendered last.
+     * Typesets an equation beside the window, and keeps it at hand. The
+     * equations of the "page" come before those "ahead" of it. `done` is
+     * called when the equation is at hand, or when the host leaves it to
+     * `render`. The function that it returns says that nobody waits for the
+     * equation any more. The host keeps the `capacity` equations that were
+     * typeset or rendered last.
      */
-    prepare(equation: string, mode: MathMode, definitions?: string): void;
+    prepare(
+      equation: string,
+      mode: MathMode,
+      definitions: string,
+      urgency: "page" | "ahead",
+      done: () => void,
+    ): () => void;
     readonly capacity: number;
     /**
      * Short pieces of work that only the first equation needs. The editor does

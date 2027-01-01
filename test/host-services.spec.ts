@@ -52,8 +52,10 @@ function recordingHost(): { host: EditorHost; calls: RecordedCalls } {
         element.textContent = `drawn ${equation}`;
       },
       toHTML: (equation) => `<b>${equation}</b>`,
-      prepare: (equation, mode) => {
+      prepare: (equation, mode, _definitions, _urgency, done) => {
         calls.prepared.push({ equation, mode });
+        const typeset = setTimeout(done);
+        return () => clearTimeout(typeset);
       },
       capacity: 2,
       warmUp: [],
@@ -99,7 +101,9 @@ describe("The services of the editor host", function () {
         view: { renderingMode: "preview", dark: false },
       }),
     });
-    await idlePeriod();
+    while (calls.drawn.length < 2) {
+      await idlePeriod();
+    }
     assert.deepEqual(calls.drawn, [
       { equation: "x^2", mode: "inline" },
       { equation: "\ny\n", mode: "display" },
