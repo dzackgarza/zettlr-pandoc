@@ -199,6 +199,35 @@
     }
   },
   {
+    "id": "tables.cell-bar",
+    "contract": {
+      "file": "text-and-tables",
+      "section": "2"
+    },
+    "text": "tables.md",
+    "access": "edit",
+    "mode": "preview",
+    "steps": [
+      {
+        "do": "click",
+        "target": {
+          "css": ".cm-table-editor-widget-wrapper td:has-text(\"E8\")"
+        }
+      },
+      {
+        "do": "key",
+        "key": "ControlOrMeta+a"
+      },
+      {
+        "do": "type",
+        "text": "a|b $|x|$"
+      }
+    ],
+    "expect": {
+      "source": "Tables.\n\n| Name | Rank | Form |\n| :--- | :--: | ---: |\n| A1 | one | even |\n| a\\|b $|x|$ | eight | even |\n| I1 | lone | odd |\n\nAfter the table.\n"
+    }
+  },
+  {
     "id": "tables.cell-tab",
     "contract": {
       "file": "text-and-tables",
@@ -832,7 +861,7 @@
       }
     ],
     "expect": {
-      "source": "Tables.\n\n| Rank | Name | Form |\n| :--- | :--: | ---: |\n| one | A1 | even |\n| eight | E8 | even |\n| lone | I1 | odd |\n\nAfter the table.\n"
+      "source": "Tables.\n\n| Rank | Name | Form |\n| :--: | :--- | ---: |\n| one | A1 | even |\n| eight | E8 | even |\n| lone | I1 | odd |\n\nAfter the table.\n"
     }
   },
   {
@@ -861,7 +890,7 @@
       }
     ],
     "expect": {
-      "source": "Tables.\n\n| Name | Form | Rank |\n| :--- | :--: | ---: |\n| A1 | even | one |\n| E8 | even | eight |\n| I1 | odd | lone |\n\nAfter the table.\n"
+      "source": "Tables.\n\n| Name | Form | Rank |\n| :--- | ---: | :--: |\n| A1 | even | one |\n| E8 | even | eight |\n| I1 | odd | lone |\n\nAfter the table.\n"
     }
   },
   {
@@ -1473,7 +1502,7 @@
       }
     ],
     "expect": {
-      "source": "Tables.\n\n| Rank | Name | Form |\n| :--- | :--: | ---: |\n| one | A1 | even |\n| eight | E8 | even |\n| lone | I1 | odd |\n\nAfter the table.\n"
+      "source": "Tables.\n\n| Rank | Name | Form |\n| :--: | :--- | ---: |\n| one | A1 | even |\n| eight | E8 | even |\n| lone | I1 | odd |\n\nAfter the table.\n"
     }
   },
   {
@@ -1498,7 +1527,7 @@
       }
     ],
     "expect": {
-      "source": "Tables.\n\n| Name | Form | Rank |\n| :--- | :--: | ---: |\n| A1 | even | one |\n| E8 | even | eight |\n| I1 | odd | lone |\n\nAfter the table.\n"
+      "source": "Tables.\n\n| Name | Form | Rank |\n| :--- | ---: | :--: |\n| A1 | even | one |\n| E8 | even | eight |\n| I1 | odd | lone |\n\nAfter the table.\n"
     }
   },
   {
