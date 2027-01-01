@@ -30,11 +30,11 @@ import { serializedMenuSchema } from "source/types/common/serialized-menu";
 import {
   allMenuLeafRows,
   fileRow,
+  matchingFileRows,
   menuGroupRows,
   pathFromRoot,
   preferenceRow,
   rankRows,
-  recentFileRows,
   registeredCommandsOutsideMenu,
   resolveGroup,
   rowKey,
@@ -342,15 +342,15 @@ describe("the row of a file", function () {
       { path: "/u/a.md", name: "a.md", shownPath: "a.md", title: "Lattices" },
     ];
     assert.deepEqual(
-      recentFileRows(files, "").map((row) => row.label),
+      matchingFileRows(files, "").map((row) => row.label),
       ["b.md", "a.md"],
     );
     assert.deepEqual(
-      recentFileRows(files, "lattice").map((row) => row.label),
+      matchingFileRows(files, "lattice").map((row) => row.label),
       ["a.md"],
     );
     assert.deepEqual(
-      recentFileRows(files, "LATTICE").map((row) => row.label),
+      matchingFileRows(files, "LATTICE").map((row) => row.label),
       ["a.md"],
       "whatever capitals are typed",
     );

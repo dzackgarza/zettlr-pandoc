@@ -23,6 +23,7 @@ import {
   isCurrentProjectDefinition,
   type ShownReferences,
 } from "@common/language-server/document-references";
+import { DefinitionSearch } from "@common/util/definition-search";
 import { numberingScheme } from "@dzack/pandoc-editor/references/numbering-scheme";
 import {
   type CompletionInsertionAffordance,
@@ -46,7 +47,6 @@ import type {
   ReferenceOccurrence,
 } from "@dzack/pandoc-editor/references/types";
 import { pathDirname, resolvePath } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
-import { DefinitionSearch } from "./definition-search";
 
 function sameDefinitions(
   a: readonly ReferenceDefinition[],

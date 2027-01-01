@@ -183,8 +183,6 @@ export class WorkspaceIndex implements ServiceProvider {
    * only for the walks before it: reading the files takes many times as long.
    */
   private discovered: Promise<unknown> = Promise.resolve();
-  /** The paths added to `unreadFiles` since the last publication */
-  private readonly foundFiles: string[] = [];
   /** The last queued index of the open roots. It never rejects. */
   private indexed: Promise<void> = Promise.resolve();
   /** The number of the queued indexes that did not end */
@@ -280,8 +278,13 @@ export class WorkspaceIndex implements ServiceProvider {
         return [...this.listed.values()].filter(isProjectDirectory);
       },
       "find-paths": async ({ payload }, context) => await this.searchPaths(payload, context),
-      "find-files": async ({ payload }, context) =>
-        await answerAsRead(this, this.fileAnswer(payload), context),
+      "find-files": async ({ payload }, context) => {
+        // The walk of the folders gives every name. Before its end the best
+        // match need not be among those that are known.
+        await this.discovered;
+        context.signal.throwIfAborted();
+        return await answerAsRead(this, this.fileAnswer(payload), context);
+      },
       "list-files": async ({ payload: { inside } }) => {
         await this.whenIndexed();
         return this.listFiles(inside);
@@ -412,20 +415,16 @@ export class WorkspaceIndex implements ServiceProvider {
 
   /**
    * Calls `listener` with the events of each batch until each open path is
-   * read, and `onFound` with the files that are found and not read yet. It
-   * rejects when `signal` aborts.
+   * read. It rejects when `signal` aborts.
    */
   async whileReading(
     listener: (events: readonly IndexEvent[]) => void,
     signal: AbortSignal,
-    onFound: (paths: readonly string[]) => void = () => {},
   ): Promise<void> {
     const stop = (): void => {
       this._emitter.off("fsal-events", listener);
-      this._emitter.off("files-found", onFound);
     };
     this.onEvents(listener);
-    this._emitter.on("files-found", onFound);
     signal.addEventListener("abort", stop, { once: true });
     while (this.isReading() && !signal.aborted) {
       await this.whenIndexed(); // Another index can be queued meanwhile.
@@ -490,20 +489,14 @@ export class WorkspaceIndex implements ServiceProvider {
     this.publishEvent(payload);
   }
 
-  /** Takes the files that the walk of a running index found in a folder. */
+  /** Takes the files among the paths that the walk of a running index found. */
   private receiveFoundFiles(paths: readonly string[]): void {
-    const files = paths.filter(
-      (absPath) => (hasMarkdownExt(absPath) || hasCodeExt(absPath)) && !this.listed.has(absPath),
-    );
-    if (files.length === 0) {
-      return;
+    for (const absPath of paths) {
+      if ((hasMarkdownExt(absPath) || hasCodeExt(absPath)) && !this.listed.has(absPath)) {
+        this.unreadFiles.add(absPath);
+      }
     }
-    for (const file of files) {
-      this.unreadFiles.add(file);
-    }
-    this.foundFiles.push(...files);
     this.fileSearch = undefined;
-    this.publishPendingEvents();
   }
 
   /** Forgets the files at or below a path that is gone or closed. */
@@ -517,10 +510,6 @@ export class WorkspaceIndex implements ServiceProvider {
   }
 
   private publishNow(): void {
-    const found = this.foundFiles.splice(0);
-    if (found.length > 0) {
-      this._emitter.emit("files-found", found);
-    }
     const events = this.pendingEvents.splice(0);
     if (events.length === 0) {
       return;
@@ -641,7 +630,6 @@ export class WorkspaceIndex implements ServiceProvider {
   private fileAnswer(query: FileQuery): GrowingAnswer<FileMatches> {
     let matching = new Set<string>();
     return {
-      byName: true,
       whole: () => {
         this.fileSearch ??= new FileSearch(
           this.searchedFiles([...this.listed.keys(), ...this.unreadFiles]),
@@ -651,22 +639,28 @@ export class WorkspaceIndex implements ServiceProvider {
         return { files: found.files, total: matching.size };
       },
       // A file comes before another whatever the others are, so the best files
-      // are among the best so far and these.
-      extended: ({ files }, paths) => {
-        const others = files.filter((file) => !paths.has(file.path));
-        const added = new FileSearch(this.searchedFiles(paths)).find(query).matching;
+      // are among the best so far and these. Most files have a name that said
+      // already what their title says, and change nothing.
+      extended: (answer, paths) => {
+        const known = new Map(answer.files.map((file) => [file.path, file]));
         for (const absPath of paths) {
+          known.delete(absPath);
           matching.delete(absPath);
         }
-        for (const file of added) {
+        const read = new Map(this.searchedFiles(paths).map((file) => [file.path, file]));
+        for (const file of new FileSearch([...read.values()]).find(query).matching) {
+          known.set(file.path, file);
           matching.add(file.path);
         }
-        return others.length === files.length && added.length === 0
-          ? undefined
-          : {
-              files: new FileSearch([...others, ...added]).find(query).files,
-              total: matching.size,
-            };
+        // Without a typed word the files keep the order that they have.
+        const inOrder = answer.files.flatMap(({ path: absPath }) => {
+          const file = known.get(absPath);
+          known.delete(absPath);
+          return file === undefined ? [] : [file];
+        });
+        const { files } = new FileSearch([...inOrder, ...known.values()]).find(query);
+        const next = { files, total: matching.size };
+        return _.isEqual(next, answer) ? undefined : next;
       },
     };
   }
@@ -1523,12 +1517,11 @@ export class WorkspaceIndex implements ServiceProvider {
     try {
       for (const { rootPath, paths } of roots) {
         if (workspaces.has(rootPath)) {
-          const listing = await this.readDirectoryRecursively(rootPath, (files) => {
-            this.receiveFoundFiles(files);
-          });
+          const listing = await this.readDirectoryRecursively(rootPath);
           for (const absPath of listing.paths) {
             paths.push(absPath);
           }
+          this.receiveFoundFiles(paths);
           continue;
         }
         const examination = examinePath(rootPath, true);
@@ -1896,12 +1889,9 @@ export class WorkspaceIndex implements ServiceProvider {
    * file types show. A folder whose content the filesystem refuses, and a
    * directory that cannot be listed, is a path without content and is in
    * `notListed` with the cause, so a consumer can name what its listing does
-   * not hold. `onFiles` gets the files of each directory as soon as it is listed.
+   * not hold.
    */
-  async readDirectoryRecursively(
-    directoryPath: string,
-    onFiles?: (paths: string[]) => void,
-  ): Promise<DirectoryListing> {
+  async readDirectoryRecursively(directoryPath: string): Promise<DirectoryListing> {
     // A missing workspace lists no path below its root until "Check for
     // directory" loads it: without its rules the index does not know which
     // paths the author hid.
@@ -1912,12 +1902,7 @@ export class WorkspaceIndex implements ServiceProvider {
         notListed: problems.map((problem) => ({ path: directoryPath, cause: problem.message })),
       };
     }
-    return await readDirectoryRecursivelyFromDisk(
-      directoryPath,
-      this.ignoreFilter,
-      this._logger,
-      onFiles,
-    );
+    return await readDirectoryRecursivelyFromDisk(directoryPath, this.ignoreFilter, this._logger);
   }
 
   /**

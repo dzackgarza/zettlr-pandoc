@@ -159,13 +159,19 @@
     are still being read; "No results" is for the whole answer only. Each
     batch ranks its own files, so the cost of the answer does not grow with
     the number of batches.
-  - The name of a file needs none of its text. The walk of the folders gives
-    the names of each directory as soon as it is listed
-    (`readDirectoryRecursively`, `onFiles`), without waiting for the files of
-    the folders that were opened before, and "Go to file" offers them from
-    then on (`WorkspaceIndex.unreadFiles`, `GrowingAnswer.byName`), as Quick
-    Open and the quick open of Kate list names without opening a file. The
-    title of a file joins the search when the file is read.
+  - The name of a file needs none of its text, so "Go to file" waits for
+    the walk of the folders and for no file (`find-files` awaits
+    `WorkspaceIndex.discovered`). Its first answer holds the names of all
+    files, as the first results of Quick Open and of the quick open of Kate
+    do. The title of a file joins the search when the file is read.
+  - Enter opens the marked row as soon as there is one, also while files are
+    still being read. Only a list without a row, or one that is not yet
+    asked for the text that stands in the field, holds the key
+    (`source/win-main/launcher/held-enter.ts`). Until the answer to the
+    present text is there, the launcher filters the rows of the last answer
+    with that text, so no row is shown that does not match it. The line that
+    says that files are still being read stands below the list and does not
+    scroll with it (#332).
   - The sidebar search shows its matches as they come, and the rename, the
     links and the related files wait for the index.
   - `DocumentLint` gives Flowmark no label and no link as missing, and looks

@@ -12,6 +12,8 @@
  *                  typed text, and not a row of an earlier text, as Quick
  *                  Open in Visual Studio Code does. The keys after Enter wait
  *                  with it: they are for the document that the row opens.
+ *                  A row that is there is run, also while files of the
+ *                  workspace are still being read.
  *
  * END HEADER
  */
@@ -20,40 +22,59 @@ import { reportError } from "@common/util/error-reporting";
 import { holdKeys, waitForWindow } from "@common/util/type-ahead";
 import { watch } from "vue";
 
+/** What a list shows for the typed text. */
+export interface ListState {
+  /** Whether the service did not answer the typed text yet. */
+  answering: () => boolean;
+  /** Whether files are still being read, so that the rows can lack some. */
+  reading: () => boolean;
+  /** Whether the list has a row. */
+  hasRows: () => boolean;
+}
+
+/** Waits inside `holdKeys` for a state. False when the author gave the wait up. */
+async function reached(state: () => boolean): Promise<boolean> {
+  if (!state()) {
+    await waitForWindow((done, signal) => {
+      const stop = watch(state, (now) => {
+        if (now) {
+          done();
+        }
+      });
+      signal.addEventListener("abort", stop);
+    });
+  }
+  return state();
+}
+
 /**
  * Holds Enter while no row answers the typed text yet. Escape gives the held
- * Enter up. An author who sees a row runs it at once. An Enter that came before
- * any row means the best match, which only the last answer knows.
+ * Enter up. An author who sees a row runs it at once. An Enter on a list
+ * without any row means the best match, and while files are being read the
+ * first one that is found need not be it: only the last answer knows.
  *
- * @param   {object}    answer     `nothingShown`: whether no row answers the text yet;
- *                                 `answering`: whether the last answer is on its way
- * @param   {Function}  query      The typed text; a change of it drops a held Enter
- * @param   {Function}  runFirst   Runs the first row of the answer
+ * @param   {ListState}  list      What the list shows
+ * @param   {Function}   query     The typed text; a change of it drops a held Enter
+ * @param   {Function}   runFirst  Runs the first row of the answer
  *
  * @return  {Function}             The listener of Enter, before the listener of the list
  */
 export function useHeldEnter(
-  { nothingShown, answering }: { nothingShown: () => boolean; answering: () => boolean },
+  { answering, reading, hasRows }: ListState,
   query: () => string,
   runFirst: () => void,
 ): (event: KeyboardEvent) => void {
   return (event) => {
-    if (!nothingShown() || event.isComposing) {
+    if (event.isComposing || !(answering() || (reading() && !hasRows()))) {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
     const typed = query();
     holdKeys(async () => {
-      await waitForWindow((done, signal) => {
-        const stop = watch(answering, (now) => {
-          if (!now) {
-            done();
-          }
-        });
-        signal.addEventListener("abort", stop);
-      });
-      if (!answering() && query() === typed) {
+      const answered =
+        (await reached(() => !answering())) && (hasRows() || (await reached(() => !reading())));
+      if (answered && query() === typed) {
         runFirst();
       }
     }).catch((err) => reportError(err));

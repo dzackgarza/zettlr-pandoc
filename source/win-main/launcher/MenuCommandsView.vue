@@ -69,15 +69,15 @@
         <ComboboxEmpty class="launcher-empty">
           {{ props.emptyLabel }}
         </ComboboxEmpty>
-        <div
-          v-if="props.notice !== ''"
-          class="launcher-notice"
-          data-launcher-notice
-        >
-          {{ props.notice }}
-        </div>
       </ComboboxViewport>
     </ComboboxContent>
+    <div
+      v-if="props.notice !== ''"
+      class="launcher-notice"
+      data-launcher-notice
+    >
+      {{ props.notice }}
+    </div>
   </ComboboxRoot>
 </template>
 
@@ -174,8 +174,9 @@ const { highlightedKey, noteMove, highlightFirstRow } = useRowHighlight(
 
 const holdEnter = useHeldEnter(
   {
-    nothingShown: () => props.answering || (props.reading && props.rows.length === 0),
-    answering: () => props.answering || props.reading,
+    answering: () => props.answering,
+    reading: () => props.reading,
+    hasRows: () => props.rows.length > 0,
   },
   () => props.query,
   () => {

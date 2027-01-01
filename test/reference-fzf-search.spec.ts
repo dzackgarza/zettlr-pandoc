@@ -22,12 +22,12 @@
  * END HEADER
  */
 
+import { DefinitionSearch } from "@common/util/definition-search";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
 import type { ReferenceDefinition } from "@dzack/pandoc-editor/references/types";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import path from "path";
-import { DefinitionSearch } from "source/workspace-service/references/definition-search";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
 const WORKSPACE_FILES = [

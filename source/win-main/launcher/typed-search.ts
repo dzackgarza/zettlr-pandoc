@@ -12,8 +12,9 @@
  *                  has thousands of files and references, and a window that
  *                  fetched, ranked and drew them all would take no key in the
  *                  meantime. So the window sends the typed text and gets the
- *                  rows that it shows. No letter waits for an answer, and the
- *                  last answer stays until the one to the present text comes.
+ *                  rows that it shows. No letter waits for an answer. Until
+ *                  the one to the present text comes, a list shows the rows of
+ *                  the last answer that match this text, and no other row.
  *
  *                  While files of the workspace are still being read, the
  *                  service sends what it has found so far. Such a part can

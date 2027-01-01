@@ -129,6 +129,7 @@ declare global {
     };
     referenceSearchProbeOverlayPresent: () => boolean;
     referenceSearchProbeMountReading: () => void;
+    referenceSearchProbeShown: () => Promise<ReadingProbeState>;
     referenceSearchProbeRead: (
       documents: ProbeDocument[],
       last: boolean,
@@ -325,13 +326,16 @@ window.referenceSearchProbeMountReading = () => {
         };
       }),
     occurrencesOf: async () => [],
+    onJump: (intent: JumpIntent) => {
+      recordedJumpIntents.push(intent);
+    },
   })
     .use(createPinia())
     .mount("#app");
 };
 
-window.referenceSearchProbeRead = async (documents, last) => {
-  answerReading(documents, last);
+/** What the overlay of `referenceSearchProbeMountReading` shows after its next frame. */
+window.referenceSearchProbeShown = async () => {
   await new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   );
@@ -344,4 +348,9 @@ window.referenceSearchProbeRead = async (documents, last) => {
         ?.getAttribute("data-reference-key") ?? null,
     message: document.querySelector(".launcher-empty, .launcher-notice")?.textContent?.trim() ?? "",
   };
+};
+
+window.referenceSearchProbeRead = async (documents, last) => {
+  answerReading(documents, last);
+  return await window.referenceSearchProbeShown();
 };

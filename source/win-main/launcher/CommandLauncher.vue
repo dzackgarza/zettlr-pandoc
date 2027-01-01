@@ -146,13 +146,13 @@ import {
   type JustUnlistedRow,
   justRecipeLabel,
   type LauncherRow,
+  matchingFileRows,
   menuGroupRows,
   type PreferenceRow,
   pathFromRoot,
   preferenceRow,
   type RankedRow,
   rankRows,
-  recentFileRows,
   registeredCommandsOutsideMenu,
 } from "./launcher-rows";
 import {
@@ -434,10 +434,14 @@ function rememberExportProfile(profile: string): void {
   configStore.setConfigValue("export.lastUsedProfile", profile);
 }
 
-/** The files of "Go to file" that the workspace service found. */
-const fileRows = computed<FileRow[]>(
-  () => fileAnswer.value?.found.files.map((file) => fileRow(file)) ?? [],
-);
+/**
+ * The files of "Go to file" that the workspace service found. Until the answer
+ * to the typed text comes, those of the last answer that match it.
+ */
+const fileRows = computed<FileRow[]>(() => {
+  const files = fileAnswer.value?.found.files ?? [];
+  return findingFiles.value ? matchingFileRows(files, fileQuery.value ?? "") : files.map(fileRow);
+});
 
 /** The paths of the open view of recent files, newest first. */
 const shownRecentPaths = computed<readonly string[]>(() => {
@@ -592,7 +596,7 @@ const rows = computed<LauncherRow[]>(() => {
   if (view.kind === "dynamic-group" && isFileView(view.id)) {
     return view.id === "go-to-file"
       ? fileRows.value
-      : recentFileRows(shownRecentFiles.value, query);
+      : matchingFileRows(shownRecentFiles.value, query);
   }
   return rankRows(viewRows(view, query), query);
 });
@@ -633,7 +637,7 @@ const emptyLabel = computed(() => {
 /** Says that more files match than the list shows, or can match. */
 const notice = computed(() => {
   const matches = fileAnswer.value?.found;
-  if (readingFiles.value && matches?.files.length !== 0) {
+  if (fileAnswer.value?.reading === true && matches?.files.length !== 0) {
     return trans("Files are still being read, so more can match.");
   }
   return matches === undefined || matches.files.length === matches.total
@@ -958,7 +962,9 @@ defineExpose({ open, close });
   }
 
   .launcher-notice {
+    flex: 0 0 auto;
     padding: 8px 16px;
+    border-top: 1px solid var(--chrome-border);
     color: var(--chrome-text-muted);
     font-size: var(--chrome-section-font-size);
   }

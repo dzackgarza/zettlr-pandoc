@@ -192,6 +192,18 @@ const reading = [await show([], false), await show([block("first"), block("secon
 await page.keyboard.press("ArrowDown");
 reading.push(await show([block("first"), block("second"), block("third")], false));
 reading.push(await show([block("first"), block("second"), block("third")], true));
+
+// Another text, without its answer yet: Enter waits for the first rows that
+// answer it, and not for the files that are still being read.
+await page.keyboard.type("sec");
+const ofLastAnswer = await page.evaluate(() => window.referenceSearchProbeShown());
+await page.keyboard.press("Enter");
+const jumps = async () =>
+  await page.evaluate(() => window.referenceSearchProbeJumpIntents().map(({ key }) => key));
+const heldEnter = [await jumps()];
+await show([block("second")], false);
+heldEnter.push(await jumps());
+
 await page.keyboard.type("zzz");
 reading.push(await show([], true));
 
@@ -206,6 +218,8 @@ process.stdout.write(
     initialState,
     openHelpCount,
     reading,
+    ofLastAnswer,
+    heldEnter,
     searchContext,
     keyed: {
       componentAvailable: keyedMountReport.componentAvailable === true,

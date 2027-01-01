@@ -72,6 +72,12 @@ interface OverlayProbeState {
   rows: OverlayProbeRow[];
 }
 
+interface ShownList {
+  keys: string[];
+  highlighted: string | null;
+  message: string;
+}
+
 interface OverlayProbeResult {
   componentAvailable: boolean;
   componentFailure: string | null;
@@ -81,7 +87,9 @@ interface OverlayProbeResult {
   jumpIntents: JumpIntent[];
   initialState: OverlayProbeState;
   openHelpCount: number;
-  reading: Array<{ keys: string[]; highlighted: string | null; message: string }>;
+  reading: ShownList[];
+  ofLastAnswer: ShownList;
+  heldEnter: string[][];
   keyed: KeyedProbeResult;
   screenshots: string[];
 }
@@ -326,6 +334,18 @@ describe("Mod-P reference search overlay", function () {
       { keys: ["thm:first", "thm:second", "thm:third"], highlighted: "thm:second", message: "" },
       { keys: [], highlighted: null, message: "No matching references" },
     ]);
+  });
+
+  it("shows no row that the typed text does not match, also before the answer to it", function () {
+    assert.deepEqual(result.ofLastAnswer, {
+      keys: ["thm:second"],
+      highlighted: "thm:second",
+      message: "",
+    });
+  });
+
+  it("runs the first row that answers the typed text while files are still being read", function () {
+    assert.deepEqual(result.heldEnter, [[], ["thm:second"]]);
   });
 
   // ——— Reverse lookup (issue #1 Phase 8): the definition count badge

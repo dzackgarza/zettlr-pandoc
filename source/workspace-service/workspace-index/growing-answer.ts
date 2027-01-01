@@ -18,10 +18,6 @@
  *                  A batch costs what its own files cost: an index of a large
  *                  workspace has hundreds of them.
  *
- *                  A question about names alone has its answer long before the
- *                  files are read: the walk of the folders finds the names, and
- *                  reading takes many times as long (`byName`).
- *
  * END HEADER
  */
 
@@ -33,13 +29,11 @@ export interface GrowingAnswer<T> {
   whole: () => T;
   /** `answer` with the files at `paths`, which were read after it; undefined for no change. */
   extended: (answer: T, paths: ReadonlySet<string>) => T | undefined;
-  /** Whether a file counts as soon as its name is known, before it is read. */
-  byName?: boolean;
 }
 
 export async function answerAsRead<T>(
   index: Pick<WorkspaceIndex, "isReading" | "whileReading">,
-  { whole, extended, byName = false }: GrowingAnswer<T>,
+  { whole, extended }: GrowingAnswer<T>,
   { signal, sendProgress }: RequestContext<T>,
 ): Promise<T> {
   if (index.isReading()) {
@@ -52,13 +46,9 @@ export async function answerAsRead<T>(
         sendProgress(answer);
       }
     };
-    await index.whileReading(
-      (events) => {
-        extend(events.map((event) => ("path" in event ? event.path : event.descriptor.path)));
-      },
-      signal,
-      byName ? extend : undefined,
-    );
+    await index.whileReading((events) => {
+      extend(events.map((event) => ("path" in event ? event.path : event.descriptor.path)));
+    }, signal);
   }
   return whole();
 }

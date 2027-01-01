@@ -90,15 +90,15 @@
             {{ emptyLabel }}
           </ComboboxEmpty>
         </template>
-        <div
-          v-if="notice !== ''"
-          class="launcher-notice"
-          data-launcher-notice
-        >
-          {{ notice }}
-        </div>
       </ComboboxViewport>
     </ComboboxContent>
+    <div
+      v-if="notice !== ''"
+      class="launcher-notice"
+      data-launcher-notice
+    >
+      {{ notice }}
+    </div>
     <div
       v-if="props.browse && activeDefinition !== null"
       class="document-block-preview"
@@ -164,6 +164,7 @@ import {
 } from "@common/language-server/document-references";
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
 import { renderReferencePreview } from "@common/modules/markdown-editor/util/reference-preview";
+import { DefinitionSearch } from "@common/util/definition-search";
 import { projectStatusDisplayName } from "@dzack/pandoc-editor/references/project-reference-status";
 import {
   type ReferenceDefinition,
@@ -276,8 +277,21 @@ const answering = computed(() => searching.value || findingUses.value);
 /** Whether files are still being read, so that the rows can lack some. */
 const reading = computed(() => searchReads.value || usesRead.value);
 
-const matches = computed<ListedDefinition[]>(() => found.value?.found.definitions ?? []);
-const citingLocations = computed<ReferenceOccurrence[]>(() => uses.value?.found ?? []);
+/** Until the answer to the typed text comes, those of the last answer that match it. */
+const matches = computed<ListedDefinition[]>(() => {
+  const listed = found.value?.found.definitions ?? [];
+  if (!searching.value) {
+    return listed;
+  }
+  const search = new DefinitionSearch(listed.map(({ definition }) => definition));
+  const matching = new Set(
+    props.browse ? search.byBlock(query.value) : search.byLabel(query.value),
+  );
+  return listed.filter(({ definition }) => matching.has(definition));
+});
+const citingLocations = computed<ReferenceOccurrence[]>(
+  () => uses.value?.found.filter(({ key }) => key === query.value) ?? [],
+);
 
 const { highlightedKey, noteMove, highlightFirstRow } = useRowHighlight(
   combobox,
@@ -303,24 +317,24 @@ const emptyLabel = computed(() => {
 
 /** Says that more definitions match than the list shows, or can match. */
 const notice = computed(() => {
-  if (reading.value) {
-    return matches.value.length + citingLocations.value.length === 0
+  const { definitions, total } = found.value?.found ?? { definitions: [], total: 0 };
+  if (found.value?.reading === true || uses.value?.reading === true) {
+    return definitions.length + citingLocations.value.length === 0
       ? ""
       : trans("Files are still being read, so more can match.");
   }
-  const total = found.value?.found.total ?? 0;
-  if (matches.value.length === total) {
+  if (definitions.length === total) {
     return "";
   }
   return props.browse
     ? trans(
         "%s of %s document blocks. Type a word of a block to find the others.",
-        matches.value.length,
+        definitions.length,
         total,
       )
     : trans(
         "%s of %s references. Type a part of a label to find the others.",
-        matches.value.length,
+        definitions.length,
         total,
       );
 });
@@ -403,10 +417,9 @@ function emitOccurrenceJump(occurrence: ReferenceOccurrence): void {
 
 const holdEnter = useHeldEnter(
   {
-    nothingShown: () =>
-      answering.value ||
-      (reading.value && matches.value.length + citingLocations.value.length === 0),
-    answering: () => answering.value || reading.value,
+    answering: () => answering.value,
+    reading: () => reading.value,
+    hasRows: () => matches.value.length + citingLocations.value.length > 0,
   },
   () => query.value,
   () => {

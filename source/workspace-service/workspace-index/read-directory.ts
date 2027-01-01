@@ -102,15 +102,13 @@ export async function readDirectoryFromDisk(
  * filesystem refuses is a path of the listing, without content, and is in
  * `notListed` with the cause. A folder below the directory that is gone when
  * the walk reaches it (`ENOENT`, `ENOTDIR`) is not a path of the listing.
- * `onFiles` gets the listed files of each directory as soon as it is listed.
  */
 export async function readDirectoryRecursivelyFromDisk(
   directoryPath: string,
   ignoreFilter: IgnoreFilter,
   logger: DirectoryReadLogger,
-  onFiles: (paths: string[]) => void = () => {},
 ): Promise<DirectoryListing> {
-  return await walkDirectory(directoryPath, true, ignoreFilter, logger, onFiles);
+  return await walkDirectory(directoryPath, true, ignoreFilter, logger);
 }
 
 async function walkDirectory(
@@ -118,7 +116,6 @@ async function walkDirectory(
   isTop: boolean,
   ignoreFilter: IgnoreFilter,
   logger: DirectoryReadLogger,
-  onFiles: (paths: string[]) => void,
 ): Promise<DirectoryListing> {
   const listing = await listedChildren(directoryPath, ignoreFilter).then(
     (children) => ({ children }),
@@ -138,11 +135,10 @@ async function walkDirectory(
     return { paths: [directoryPath], notListed: [{ path: directoryPath, cause: cause.message }] };
   }
 
-  onFiles(listing.children.flatMap((child) => (child.isDirectory ? [] : [child.path])));
   const contents = await Promise.all(
     listing.children.map(async (child): Promise<DirectoryListing> => {
       return child.isDirectory
-        ? await walkDirectory(child.path, false, ignoreFilter, logger, onFiles)
+        ? await walkDirectory(child.path, false, ignoreFilter, logger)
         : { paths: [child.path], notListed: [] };
     }),
   );

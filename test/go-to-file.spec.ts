@@ -212,6 +212,7 @@ describe('What "Go to file" offers', function () {
         total: totalBefore + 1,
       });
       assert.ok(parts.every(({ total }) => total <= totalBefore + 2));
+      assert.equal(new Set(parts.map(({ total }) => total)).size, parts.length, "no part repeats");
       assert.deepEqual(answer, {
         names: ["lattice.md", "periods/main.md"],
         total: totalBefore + 2,
