@@ -14,9 +14,9 @@ firstPRWelcomeComment: >
 
   Here is a checklist for you to go through as you await our review:
 
-  * **Keep your PR up-to-date.** We sometimes merge changes into develop that
+  * **Keep your PR up-to-date.** We sometimes merge changes into main that
     then cause merge conflicts. We will not fix those for you, so please ensure
-    to merge the develop branch back into your branch to keep it up to date and
+    to merge the main branch back into your branch to keep it up to date and
     prevent merge conflicts from interfering with the process.
   * **Ensure you follow the "human communication" requirement.** While we allow
     the use of LLMs for aiding with code, we strictly require every contributor

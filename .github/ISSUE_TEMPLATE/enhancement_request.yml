@@ -81,7 +81,7 @@ body:
         - Stable (but an older version)
         - Beta (if applicable)
         - Nightly
-        - Right off the develop branch
+        - Right off the main branch
     validations:
       required: false
   # Also, we need to know the operating system(s) where this happens

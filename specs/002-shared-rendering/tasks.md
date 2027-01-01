@@ -675,6 +675,6 @@ Agent: standard
     evidence = {"pending": "The task is not started."}
     goals = []
     description = "Final state of the documents of this repository that FR-100 names."
-    acceptance = "reading of the diff; SC-005: each entry of inventory.md, sections 1.1 to 1.3, is read in the source, and the shared editor holds its one implementation (quickstart.md, part 7) Final delivery also requires the T156 release evidence. The commits of Zettlr milestone 1.7 are on `develop` of Zettlr-Pandoc, and the record of its `just test-e2e` shows that it passed."
+    acceptance = "reading of the diff; SC-005: each entry of inventory.md, sections 1.1 to 1.3, is read in the source, and the shared editor holds its one implementation (quickstart.md, part 7) Final delivery also requires the T156 release evidence. The commits of Zettlr milestone 1.7 are on `main` of Zettlr-Pandoc, and the record of its `just test-e2e` shows that it passed."
 
 <!-- itree-task-document:v1:end -->

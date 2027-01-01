@@ -7,7 +7,7 @@ name: Unit Tests / Lint
 on:
   push:
     branches:
-      - develop
+      - main
       - master
   pull_request: null
   schedule:

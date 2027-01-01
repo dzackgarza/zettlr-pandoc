@@ -9,7 +9,7 @@ name: Build
 #                                                                             #
 # WHEN IT RUNS:                                                               #
 #                                                                             #
-# * Whenever someone successfully pushes develop --> master.                  #
+# * Whenever someone successfully pushes main --> master.                     #
 # * Every Monday at noon (UTC)                                                #
 # * Manually                                                                  #
 #                                                                             #
@@ -58,7 +58,7 @@ defaults:
 env:
   NODE_VERSION: "22"
   # Specify the branch name which will cause regular nightly builds
-  NIGHTLY_BRANCH: "develop"
+  NIGHTLY_BRANCH: "main"
   # Specify the branch name which will cause beta releases to be published
   RC_BRANCH: "release-candidate"
   # Specify the branch name which will cause release drafts to be published
@@ -170,7 +170,7 @@ jobs:
     needs: verify_version
     runs-on: macos-latest
     steps:
-      # Check out master for a regular release, or develop branch for a nightly
+      # Check out master for a regular release, or main branch for a nightly
       - name: Checkout branch ${{ github.ref_name }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -264,7 +264,7 @@ jobs:
     needs: verify_version
     runs-on: ubuntu-22.04
     steps:
-      # Check out master for a regular release, or develop branch for a nightly
+      # Check out master for a regular release, or main branch for a nightly
       - name: Checkout branch ${{ github.ref_name }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:

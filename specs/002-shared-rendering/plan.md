@@ -1,6 +1,6 @@
 # Implementation Plan: One rendering for Zettlr and the card app
 
-**Branch**: `develop` | **Date**: 2026-12-24 | **Spec**: [spec.md](spec.md)
+**Branch**: `main` | **Date**: 2026-12-24 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/002-shared-rendering/spec.md`
 
@@ -170,11 +170,11 @@ The receiving task checks the exact producer commits and test record. Each recei
 | v1.6 | T150 | T063 |
 | v1.7 | T156 | T064 |
 
-For v1.7, T156 takes the complete editor through T054 at a held commit with its end-to-end results. T157, T158, T159, T161 and T160 cover installation and comparison on the cards. T064 checks the card release on `main`. T056 then checks the inventory and the final record on `develop`. Compare the editor tree to the revision T156 used. A change to that input requires a new comparison.
+For v1.7, T156 takes the complete editor through T054 at a held commit with its end-to-end results. T157, T158, T159, T161 and T160 cover installation and comparison on the cards. T064 checks the card release on `main`. T056 then checks the inventory and the final record on `main`. Compare the editor tree to the revision T156 used. A change to that input requires a new comparison.
 
 ### Existing implementation evidence
 
-T001–T005, T007, T009, T010 and T065 are on `develop`, with the expanded comparison fixtures and the correction of #257. [The task list](tasks.md) holds the evidence of each task, and [debt.md](debt.md) the open findings of their review ([issue 254](https://github.com/dzackgarza/zettlr-pandoc/issues/254)).
+T001–T005, T007, T009, T010 and T065 are on `main`, with the expanded comparison fixtures and the correction of #257. [The task list](tasks.md) holds the evidence of each task, and [debt.md](debt.md) the open findings of their review ([issue 254](https://github.com/dzackgarza/zettlr-pandoc/issues/254)).
 
 ## Evidence for the order
 

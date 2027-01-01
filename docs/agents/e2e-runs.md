@@ -249,7 +249,7 @@ native runner and its children also end when the invoking `just` is killed.
   no installer is published on the core journeys alone. A regression that only
   another spec shows is therefore found within a day and not at the push:
   run the spec of the surface that you change with `just test-e2e-file`.
-  The job `Unit Tests / Lint` is the check that the protection of `develop`
+  The job `Unit Tests / Lint` is the check that the protection of `main`
   requires: it passes when each other job passed. Proof of the shards:
   `test/e2e-run-lanes.spec.ts`.
 - **The unit tests of a push run once.** `qc.yml` runs them with their

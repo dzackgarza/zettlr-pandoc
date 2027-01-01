@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          # Always fetch the branch that triggered the event (develop or master)
+          # Always fetch the branch that triggered the event (main or master)
           ref: ${{ github.ref }}
           submodules: true
       - name: Setup Bun 1.3.11

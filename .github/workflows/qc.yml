@@ -1,7 +1,7 @@
 name: QC
 # The structural QC tier (knip, biome, ast-grep, eslint, jscpd, lizard,
 # slop-scan, coverage, diff-cover) previously ran only from review-pr.yml,
-# which is `on: pull_request`. Nothing on develop ever executed it, so a
+# which is `on: pull_request`. Nothing on main ever executed it, so a
 # defect merged without a PR — or merged through a PR whose review job was
 # skipped — was never seen by any detector again.
 #
@@ -11,7 +11,7 @@ name: QC
 # gate.
 on:
   push:
-    branches: [develop, master]
+    branches: [main, master]
   schedule:
     - cron: "0 */6 * * *"
   workflow_dispatch: {}

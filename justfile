@@ -9,7 +9,7 @@ ai_review_ci_ref := "main"
 ai_review_ci_release_channel := "main"
 ai_review_ci_workflow_template_version := "1"
 ai_review_ci_local_delegation := "global-justfile"
-ai_review_ci_default_branch := "develop"
+ai_review_ci_default_branch := "main"
 
 [doc("Show available recipes.")]
 [private]

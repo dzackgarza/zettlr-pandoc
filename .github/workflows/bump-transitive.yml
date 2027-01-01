@@ -18,10 +18,10 @@ jobs:
     name: "Update dependencies"
     runs-on: ubuntu-latest
     steps:
-      - name: Clone repository (develop branch)
+      - name: Clone repository (main branch)
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: "develop"
+          ref: "main"
           fetch-depth: 0
           submodules: true
       - name: Setup Bun 1.3.11
@@ -52,6 +52,6 @@ jobs:
           git push -u origin transitive-deps-${{ github.run_id }}
       - name: Open PR
         run: |
-          gh pr create -B develop -H transitive-deps-${{ github.run_id }} --title "chore: Bump transitive dependencies ($(date))" --body "Bumps transitive dependencies of the repository."
+          gh pr create -B main -H transitive-deps-${{ github.run_id }} --title "chore: Bump transitive dependencies ($(date))" --body "Bumps transitive dependencies of the repository."
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
