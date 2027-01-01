@@ -126,6 +126,11 @@ class PageMoves {
       this.frame = null;
       if (this.pages !== 0) {
         this.turn();
+        // A turn draws the lines of the new page, and the scroll position
+        // follows in the next measure. CodeMirror asks a new frame for it,
+        // and this frame would show the old place without its lines. So the
+        // measure is made here. A question for coordinates makes it.
+        this.view.coordsAtPos(this.view.state.selection.main.head);
         this.nextFrame();
       }
     });

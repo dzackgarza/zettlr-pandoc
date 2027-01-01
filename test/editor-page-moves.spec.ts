@@ -1,4 +1,4 @@
-import { EditorState } from "@codemirror/state";
+import { EditorState, StateEffect } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import {
   cursorPageDown,
@@ -78,6 +78,25 @@ describe("Page Up and Page Down", function () {
     await frame();
     await frame();
     assert.equal(lineOf(view), last, "nothing goes on after the key");
+  });
+
+  // The measure moves the scroll position to the new page. In a later frame, a
+  // picture would show the old place, where no line is drawn any more.
+  it("scrolls to the page in the frame that turns it", async function () {
+    const view = editor();
+    let scrolled = 0;
+    press(view, "PageDown");
+    press(view, "PageDown", { repeat: true });
+    const first = lineOf(view);
+    const listener = EditorView.updateListener.of((update) => {
+      if (update.selectionSet) {
+        view.requestMeasure({ read: () => lineOf(view), write: (line) => (scrolled = line) });
+      }
+    });
+    view.dispatch({ effects: StateEffect.appendConfig.of(listener) });
+    await frame();
+    assert.ok(lineOf(view) > first);
+    assert.equal(scrolled, lineOf(view));
   });
 
   it("extends the selection from its anchor", async function () {
