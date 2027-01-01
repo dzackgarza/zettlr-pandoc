@@ -136,7 +136,7 @@ describe("Documents-provider removed file", function () {
     await removeOnDisk();
 
     assert.deepEqual(closedFiles, [], "no tab of the document closes");
-    assert.equal(provider.readMarkdownBufferContent(filePath), `${PREFIX}${SOURCE}`);
+    assert.equal(provider.readBufferContent(filePath), `${PREFIX}${SOURCE}`);
     assert.equal(provider.isModified(filePath), true);
     assert.deepEqual(removedBroadcasts(), [{ filePath, saveWritesFile: true }]);
 
@@ -176,7 +176,7 @@ describe("Documents-provider removed file", function () {
     publishAddedPaths([root, filePath]);
     await settle();
     assert.deepEqual(await diskStates(), {});
-    assert.equal(provider.readMarkdownBufferContent(filePath), SOURCE);
+    assert.equal(provider.readBufferContent(filePath), SOURCE);
   });
 
   it("keeps a document with a review, whose save is refused", async function () {
@@ -199,7 +199,7 @@ describe("Documents-provider removed file", function () {
     await removeOnDisk();
 
     assert.deepEqual(closedFiles, [], "no tab of the document closes");
-    assert.equal(provider.readMarkdownBufferContent(filePath), TARGET);
+    assert.equal(provider.readBufferContent(filePath), TARGET);
     assert.equal(provider.reviewStatus(documentId)?.unresolvedChunks, 1);
     assert.deepEqual(removedBroadcasts(), [{ filePath, saveWritesFile: false }]);
 
@@ -265,7 +265,7 @@ describe("Documents-provider removed file", function () {
       assert.fail("a review needs the file that its proposals are compared with");
     }
     assert.equal(submitted.code, "DOCUMENT_UNREADABLE");
-    assert.equal(provider.readMarkdownBufferContent(filePath), working, "the text stays");
+    assert.equal(provider.readBufferContent(filePath), working, "the text stays");
   });
 
   it("closes a kept document when the author discards its unsaved text", async function () {
@@ -290,7 +290,7 @@ describe("Documents-provider removed file", function () {
       [],
       "no close is refused",
     );
-    assert.equal(provider.readMarkdownBufferContent(filePath), undefined);
+    assert.equal(provider.readBufferContent(filePath), undefined);
     assert.equal(existsSync(filePath), false, "the discard writes no file");
   });
 
@@ -298,7 +298,7 @@ describe("Documents-provider removed file", function () {
     await removeOnDisk();
 
     assert.equal(provider.getActiveFile(leafId), filePath, "the pane keeps the tab");
-    assert.equal(provider.readMarkdownBufferContent(filePath), SOURCE, "the text stays");
+    assert.equal(provider.readBufferContent(filePath), SOURCE, "the text stays");
     assert.deepEqual(removedBroadcasts(), [{ filePath, saveWritesFile: true }]);
     assert.deepEqual(await diskStates(), { [filePath]: "removed" }, "the tab shows it");
 
@@ -355,7 +355,7 @@ describe("Documents-provider removed file", function () {
     await settle();
 
     assert.equal(
-      provider.readMarkdownBufferContent(filePath),
+      provider.readBufferContent(filePath),
       RENAMED,
       "the renamed document is loaded at its new path",
     );
@@ -372,7 +372,7 @@ describe("Documents-provider removed file", function () {
     });
     await settle();
 
-    assert.equal(provider.readMarkdownBufferContent(renamedPath), SOURCE, "it stays loaded");
+    assert.equal(provider.readBufferContent(renamedPath), SOURCE, "it stays loaded");
     assert.equal(provider.getActiveFile(leafId), renamedPath, "its tab has the new path");
   });
 
@@ -388,7 +388,7 @@ describe("Documents-provider removed file", function () {
     );
     await settle();
 
-    assert.equal(provider.readMarkdownBufferContent(filePath), SOURCE);
+    assert.equal(provider.readBufferContent(filePath), SOURCE);
     assert.deepEqual(await diskStates(), { [filePath]: "removed" });
   });
 
@@ -411,7 +411,7 @@ describe("Documents-provider removed file", function () {
       "the window gets the refused close with its action",
     );
     assert.equal(closedFiles.length, 0, "no tab of the document closes");
-    assert.equal(provider.readMarkdownBufferContent(filePath), SOURCE, "the document stays loaded");
+    assert.equal(provider.readBufferContent(filePath), SOURCE, "the document stays loaded");
 
     assert.equal(
       await invokeMain("documents-provider", {
@@ -425,6 +425,6 @@ describe("Documents-provider removed file", function () {
       [filePath],
       "Close anyway closes the tab of the removed file",
     );
-    assert.equal(provider.readMarkdownBufferContent(filePath), undefined);
+    assert.equal(provider.readBufferContent(filePath), undefined);
   });
 });

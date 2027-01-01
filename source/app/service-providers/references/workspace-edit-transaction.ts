@@ -75,11 +75,11 @@ export type WorkspaceEditTransactionResult =
 
 /**
  * The slice of the document authority a transaction drives: the open set and
- * text of every live markdown buffer, and the acknowledged application of
+ * text of every live buffer, and the acknowledged application of
  * open-buffer edits.
  */
 export interface WorkspaceEditAuthority {
-  readMarkdownBufferContent: (filePath: string) => string | undefined;
+  readBufferContent: (filePath: string) => string | undefined;
   applyWorkspaceTextEdits: (edits: WorkspaceTextEdit[]) => Promise<string[]>;
 }
 
@@ -219,7 +219,7 @@ export async function runWorkspaceEditTransaction(
   // Resolve ownership and read every source, then verify EVERY hash before
   // anything is computed or mutated: a conflict must abort with nothing done.
   for (const documentPath of documentPaths) {
-    const buffer = authority.readMarkdownBufferContent(documentPath);
+    const buffer = authority.readBufferContent(documentPath);
     if (buffer !== undefined) {
       openPaths.push(documentPath);
       sources.push({ documentPath, source: buffer });
@@ -294,7 +294,7 @@ export async function runWorkspaceEditTransaction(
             `workspace-edit: the document authority did not acknowledge ${documentPath}`,
           );
         }
-        const applied = authority.readMarkdownBufferContent(documentPath);
+        const applied = authority.readBufferContent(documentPath);
         if (
           applied === undefined ||
           hashDocumentSource(applied) !== resultingHashes[documentPath]
@@ -363,7 +363,7 @@ async function rollback(
 ): Promise<void> {
   const restoreBuffers: WorkspaceTextEdit[] = [];
   for (const entry of journal.openBuffers) {
-    const current = authority.readMarkdownBufferContent(entry.documentPath);
+    const current = authority.readBufferContent(entry.documentPath);
     if (current === undefined || current === entry.original) {
       continue;
     }

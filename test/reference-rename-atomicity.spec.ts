@@ -114,7 +114,7 @@ interface ScratchWorkspace {
   authorityFault: { next: AuthorityFault };
   /**
    * The document authority's open buffer map behind the injected
-   * readMarkdownBufferContent seam (issue #53): a path present here IS an
+   * readBufferContent seam (issue #53): a path present here IS an
    * open markdown buffer with exactly this text.
    */
   authorityBuffers: Map<string, string>;
@@ -165,7 +165,7 @@ async function setUpScratchWorkspace(
     new LogProvider(),
     workspace.service,
     {
-      readMarkdownBufferContent: (filePath: string) => authorityBuffers.get(filePath),
+      readBufferContent: (filePath: string) => authorityBuffers.get(filePath),
       applyWorkspaceTextEdits: async (edits: WorkspaceTextEdit[]) => {
         const paths = [...new Set(edits.map((edit) => edit.documentPath))];
         // One fault per application: the rollback's own restoring application
@@ -865,7 +865,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
         new LogProvider(),
         workspaceServiceDouble(),
         {
-          readMarkdownBufferContent: () => undefined,
+          readBufferContent: () => undefined,
           applyWorkspaceTextEdits: async () => [],
           restoreStoredWorkingText: async () => false,
         },
@@ -927,7 +927,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
         new LogProvider(),
         workspaceServiceDouble(),
         {
-          readMarkdownBufferContent: () => undefined,
+          readBufferContent: () => undefined,
           applyWorkspaceTextEdits: async () => [],
           restoreStoredWorkingText: async () => false,
         },

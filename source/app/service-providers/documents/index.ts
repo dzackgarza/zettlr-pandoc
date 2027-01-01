@@ -5544,20 +5544,19 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /**
-   * The present text of an open Markdown document, or undefined for a path
-   * that is not one. A workspace edit tells the open documents from the
+   * The present text of an open document, or undefined for a path that no
+   * document is open for. The type of the document makes no difference: a
+   * LaTeX file that is open has a buffer as a Markdown file has, and an edit
+   * of its file behind that buffer would be overwritten by the next save. A workspace edit tells the open documents from the
    * closed files by it, and compares the hashes of the edit with it.
    *
    * @param   {string}  filePath  The document's path
    *
-   * @return  {string|undefined}  The buffer text, if an open markdown doc
+   * @return  {string|undefined}  The buffer text, if the document is open
    */
-  public readMarkdownBufferContent(filePath: string): string | undefined {
+  public readBufferContent(filePath: string): string | undefined {
     const doc = this.documents.find((d) => d.filePath === filePath);
-    if (doc === undefined || doc.type !== DocumentType.Markdown) {
-      return undefined;
-    }
-    return doc.document.toString();
+    return doc?.document.toString();
   }
 
   /**
@@ -5583,7 +5582,7 @@ current contents from the editor somewhere else, and restart the application.`,
   }
 
   /**
-   * Apply a workspace edit to every open Markdown document named by the
+   * Apply a workspace edit to every open document named by the
    * transaction set. The document manager is the central collab authority:
    * it prepares every ChangeSet before mutating any document, records one
    * serialized authority update per touched document, then broadcasts the
@@ -5622,10 +5621,6 @@ current contents from the editor somewhere else, and restart the application.`,
       assert(
         document !== undefined,
         `[DocumentManager] Workspace edit names unopened document ${filePath}`,
-      );
-      assert(
-        document.type === DocumentType.Markdown,
-        `[DocumentManager] Workspace edit names non-Markdown document ${filePath}`,
       );
       const changes = ChangeSet.of(
         documentEdits.map((edit) => ({

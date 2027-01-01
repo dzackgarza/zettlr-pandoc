@@ -239,7 +239,7 @@ describe("Documents-provider quit with an open review", function () {
         "the review is there at the next start",
       );
       assert.equal(
-        provider.readMarkdownBufferContent(reviewedPath),
+        provider.readBufferContent(reviewedPath),
         REVIEWED_TARGET,
         "the proposal is in the text of the editor at the next start",
       );
@@ -256,7 +256,7 @@ describe("Documents-provider quit with an open review", function () {
 
       await restart();
       assert.equal((await loadedReviewStatus())?.unresolvedChunks, 1);
-      assert.equal(provider.readMarkdownBufferContent(reviewedPath), REVIEWED_TARGET);
+      assert.equal(provider.readBufferContent(reviewedPath), REVIEWED_TARGET);
     });
 
     it("keeps an edit of the author in the reviewed document for the next start", async function () {
@@ -274,7 +274,7 @@ describe("Documents-provider quit with an open review", function () {
       await restart();
       assert.equal((await loadedReviewStatus())?.unresolvedChunks, 1);
       assert.equal(
-        provider.readMarkdownBufferContent(reviewedPath),
+        provider.readBufferContent(reviewedPath),
         `${AUTHOR_PREFIX}${REVIEWED_TARGET}`,
         "the edit and the proposal are in the text of the editor at the next start",
       );
@@ -298,7 +298,7 @@ describe("Documents-provider quit with an open review", function () {
         1,
         "the discard of other changes leaves the review",
       );
-      assert.equal(provider.readMarkdownBufferContent(reviewedPath), REVIEWED_TARGET);
+      assert.equal(provider.readBufferContent(reviewedPath), REVIEWED_TARGET);
     });
   });
 
@@ -329,7 +329,7 @@ describe("Documents-provider quit with an open review", function () {
         [reviewId, 1],
         "the discard of the later edit leaves the saved review",
       );
-      assert.equal(provider.readMarkdownBufferContent(reviewedPath), REVIEWED_TARGET);
+      assert.equal(provider.readBufferContent(reviewedPath), REVIEWED_TARGET);
     });
 
     it("keeps the chunk on the text that it proposed", async function () {
@@ -356,7 +356,7 @@ describe("Documents-provider quit with an open review", function () {
       });
       assert.ok(rejected.ok, "the author rejects the chunk");
       assert.equal(
-        provider.readMarkdownBufferContent(reviewedPath),
+        provider.readBufferContent(reviewedPath),
         REVIEWED_SOURCE,
         "the reject removes the proposed text and nothing else",
       );
@@ -430,7 +430,7 @@ describe("Documents-provider quit with an open review", function () {
         "the review of the loaded document waits for a save",
       );
       assert.equal(
-        provider.readMarkdownBufferContent(reviewedPath),
+        provider.readBufferContent(reviewedPath),
         REVIEWED_TARGET,
         "the document loads with the accepted text",
       );
@@ -456,7 +456,7 @@ describe("Documents-provider quit with an open review", function () {
         .map(([, payload]) => payload as RemoteChangeKeptBroadcast);
       window.close();
       assert.equal(
-        provider.readMarkdownBufferContent(reviewedPath),
+        provider.readBufferContent(reviewedPath),
         REVIEWED_TARGET,
         "the document loads with the accepted text",
       );

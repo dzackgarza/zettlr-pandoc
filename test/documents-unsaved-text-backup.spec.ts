@@ -135,7 +135,7 @@ describe("Documents-provider backup of unsaved text", function () {
     await restart();
 
     assert.deepEqual(await openTabs(), [filePath, otherPath]);
-    assert.equal(provider.readMarkdownBufferContent(filePath), TYPED);
+    assert.equal(provider.readBufferContent(filePath), TYPED);
     assert.equal(provider.isModified(filePath), true);
     assert.equal(readFileSync(filePath, "utf-8"), SAVED);
     assert.deepEqual(messages(REMOTE_CHANGE_KEPT_CHANNEL), [], "the file did not change");
@@ -150,7 +150,7 @@ describe("Documents-provider backup of unsaved text", function () {
     await type("Remark. ");
     await restart();
 
-    assert.equal(provider.readMarkdownBufferContent(filePath), `Remark. ${TYPED}`);
+    assert.equal(provider.readBufferContent(filePath), `Remark. ${TYPED}`);
   });
 
   it("opens the saved file after a save", async function () {
@@ -162,7 +162,7 @@ describe("Documents-provider backup of unsaved text", function () {
     await restart(() => writeFileSync(filePath, later, "utf-8"));
 
     await provider.getDocument(filePath);
-    assert.equal(provider.readMarkdownBufferContent(filePath), later);
+    assert.equal(provider.readBufferContent(filePath), later);
     assert.equal(provider.isModified(filePath), false);
   });
 
@@ -177,7 +177,7 @@ describe("Documents-provider backup of unsaved text", function () {
 
     assert.deepEqual(await openTabs(), []);
     await provider.getDocument(filePath);
-    assert.equal(provider.readMarkdownBufferContent(filePath), SAVED);
+    assert.equal(provider.readBufferContent(filePath), SAVED);
     assert.equal(provider.isModified(filePath), false);
   });
 
@@ -190,7 +190,7 @@ describe("Documents-provider backup of unsaved text", function () {
     await restart();
 
     await provider.getDocument(filePath);
-    assert.equal(provider.readMarkdownBufferContent(filePath), SAVED);
+    assert.equal(provider.readBufferContent(filePath), SAVED);
     assert.equal(provider.isModified(filePath), false);
   });
 
@@ -200,7 +200,7 @@ describe("Documents-provider backup of unsaved text", function () {
 
     await restart(() => writeFileSync(filePath, changed, "utf-8"));
 
-    assert.equal(provider.readMarkdownBufferContent(filePath), TYPED);
+    assert.equal(provider.readBufferContent(filePath), TYPED);
     assert.equal(provider.isModified(filePath), true);
     assert.equal(readFileSync(filePath, "utf-8"), changed);
     assert.deepEqual(messages(REMOTE_CHANGE_KEPT_CHANNEL), [
@@ -214,7 +214,7 @@ describe("Documents-provider backup of unsaved text", function () {
     await restart(() => unlinkSync(filePath));
 
     assert.deepEqual(await openTabs(), [filePath]);
-    assert.equal(provider.readMarkdownBufferContent(filePath), TYPED);
+    assert.equal(provider.readBufferContent(filePath), TYPED);
     assert.deepEqual(messages(FILE_REMOVED_KEPT_CHANNEL), [{ filePath, saveWritesFile: true }]);
     assert.equal(existsSync(filePath), false);
 
@@ -228,7 +228,7 @@ describe("Documents-provider backup of unsaved text", function () {
     await restart(() => unlinkSync(path.join(userData, "documents.yaml")));
 
     assert.deepEqual(await openTabs(), [filePath]);
-    assert.equal(provider.readMarkdownBufferContent(filePath), TYPED);
+    assert.equal(provider.readBufferContent(filePath), TYPED);
   });
 
   it("goes on with the text and names the cause when the backup cannot be written", async function () {

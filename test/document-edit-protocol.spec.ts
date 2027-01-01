@@ -105,7 +105,7 @@ describe("Editors of one document and the document authority", function () {
     await invokeMain("documents:save-file", unconfirmedEdits(view.state, filePath));
 
   const onDisk = (): string => readFileSync(filePath, "utf-8");
-  const inMain = (): string | undefined => provider.readMarkdownBufferContent(filePath);
+  const inMain = (): string | undefined => provider.readBufferContent(filePath);
 
   /** Waits until each editor has the text of main and no unconfirmed update. */
   async function settled(): Promise<void> {

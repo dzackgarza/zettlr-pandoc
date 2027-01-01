@@ -131,7 +131,7 @@ describe("Documents-provider save that it must refuse", function () {
       expectedWorkingSha256: sha256Text(REVISED),
     });
     assert.ok(accepted.ok, "the author accepts the proposal");
-    assert.equal(provider.readMarkdownBufferContent(filePath), REVISED);
+    assert.equal(provider.readBufferContent(filePath), REVISED);
   }
 
   function refusals(): SaveRefusedBroadcast[] {

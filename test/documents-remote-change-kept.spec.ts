@@ -89,7 +89,7 @@ describe("Documents-provider kept remote change", function () {
     await settle();
 
     assert.deepEqual(messageBoxes.shown, []);
-    assert.equal(provider.readMarkdownBufferContent(filePath), EDITOR_SOURCE);
+    assert.equal(provider.readBufferContent(filePath), EDITOR_SOURCE);
     assert.equal(provider.isModified(filePath), true);
     assert.deepEqual(keptBroadcasts(), [{ filePath, unsavedChanges: false, frozenReview: false }]);
 
@@ -176,7 +176,7 @@ describe("Documents-provider kept remote change", function () {
     });
     await provider.getDocument(filePath);
 
-    assert.equal(provider.readMarkdownBufferContent(filePath), DISK_SOURCE);
+    assert.equal(provider.readBufferContent(filePath), DISK_SOURCE);
     assert.equal(provider.isModified(filePath), false);
     assert.deepEqual(await diskStates(), {});
   });

@@ -161,7 +161,7 @@ describe("Documents-provider quit prompt", function () {
 
     await provider.getDocument(proposedPath);
     assert.equal(provider.reviewStatus(documentId)?.unresolvedChunks, 1);
-    assert.equal(provider.readMarkdownBufferContent(proposedPath), PROPOSED_TARGET);
+    assert.equal(provider.readBufferContent(proposedPath), PROPOSED_TARGET);
   });
 
   it("names the documents in panes that it asks about, and asks about nothing else", async function () {

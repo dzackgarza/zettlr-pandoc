@@ -198,10 +198,7 @@ describe("Workspace reference rename authority application", function () {
       },
     ]);
     assert.equal(readFileSync(scratch.definitionPath, "utf-8"), DEFINITION_SOURCE);
-    assert.equal(
-      scratch.documents.readMarkdownBufferContent(scratch.occurrencePath),
-      OCCURRENCE_SOURCE,
-    );
+    assert.equal(scratch.documents.readBufferContent(scratch.occurrencePath), OCCURRENCE_SOURCE);
   });
 
   it("applies every open touched document in the central authority before reporting success", async function () {
@@ -211,15 +208,34 @@ describe("Workspace reference rename authority application", function () {
 
     assert.equal(outcome.status, "applied");
     assert.equal(
-      scratch.documents.readMarkdownBufferContent(scratch.definitionPath),
+      scratch.documents.readBufferContent(scratch.definitionPath),
       RENAMED_DEFINITION_SOURCE,
     );
     assert.equal(
-      scratch.documents.readMarkdownBufferContent(scratch.occurrencePath),
+      scratch.documents.readBufferContent(scratch.occurrencePath),
       RENAMED_OCCURRENCE_SOURCE,
     );
     assert.equal(readFileSync(scratch.definitionPath, "utf-8"), DEFINITION_SOURCE);
     assert.equal(readFileSync(scratch.occurrencePath, "utf-8"), OCCURRENCE_SOURCE);
+  });
+
+  it("changes an open LaTeX file in its editor, and leaves the file to the author's save", async function () {
+    const paperPath = path.join(scratch.root, "Paper.tex");
+    const paper = "By \\cref{thm:authority-owned} we conclude.\n";
+    writeFileSync(paperPath, paper, "utf-8");
+    await scratch.workspace.service.invoke("workspace-index", {
+      command: "files-changed",
+      payload: [paperPath],
+    });
+    await scratch.documents.getDocument(paperPath);
+
+    const outcome = await scratch.references.commitRename(await previewedEdit(scratch));
+
+    assert.equal(outcome.status, "applied");
+    assert.equal(scratch.documents.readBufferContent(paperPath), paper.replace(OLD_KEY, NEW_KEY));
+    assert.equal(readFileSync(paperPath, "utf-8"), paper);
+    assert.equal((await scratch.references.undoRename()).status, "applied");
+    assert.equal(scratch.documents.readBufferContent(paperPath), paper);
   });
 
   it("makes immediate undo safe only after the open-buffer application is acknowledged", async function () {
@@ -230,14 +246,8 @@ describe("Workspace reference rename authority application", function () {
     const undone = await scratch.references.undoRename();
 
     assert.equal(undone.status, "applied");
-    assert.equal(
-      scratch.documents.readMarkdownBufferContent(scratch.definitionPath),
-      DEFINITION_SOURCE,
-    );
-    assert.equal(
-      scratch.documents.readMarkdownBufferContent(scratch.occurrencePath),
-      OCCURRENCE_SOURCE,
-    );
+    assert.equal(scratch.documents.readBufferContent(scratch.definitionPath), DEFINITION_SOURCE);
+    assert.equal(scratch.documents.readBufferContent(scratch.occurrencePath), OCCURRENCE_SOURCE);
   });
 
   it("has the new labels of a closed document in the index when the commit and the undo end (#57)", async function () {
@@ -290,10 +300,7 @@ describe("Workspace reference rename authority application", function () {
       await assert.rejects(commit, assert.AssertionError);
       assert.equal(readFileSync(closedPath, "utf-8"), OCCURRENCE_SOURCE);
       assert.equal(readFileSync(scratch.occurrencePath, "utf-8"), OCCURRENCE_SOURCE);
-      assert.equal(
-        scratch.documents.readMarkdownBufferContent(scratch.definitionPath),
-        DEFINITION_SOURCE,
-      );
+      assert.equal(scratch.documents.readBufferContent(scratch.definitionPath), DEFINITION_SOURCE);
       assert.equal(existsSync(journalFile), false, "the transaction leaves no journal");
       assert.deepEqual(await scratch.references.undoRename(), { status: "no-pending-undo" });
     });
@@ -305,14 +312,8 @@ describe("Workspace reference rename authority application", function () {
       await assert.rejects(scratch.references.commitRename(edit), Error);
 
       assert.equal(readFileSync(closedPath, "utf-8"), OCCURRENCE_SOURCE);
-      assert.equal(
-        scratch.documents.readMarkdownBufferContent(scratch.definitionPath),
-        DEFINITION_SOURCE,
-      );
-      assert.equal(
-        scratch.documents.readMarkdownBufferContent(scratch.occurrencePath),
-        OCCURRENCE_SOURCE,
-      );
+      assert.equal(scratch.documents.readBufferContent(scratch.definitionPath), DEFINITION_SOURCE);
+      assert.equal(scratch.documents.readBufferContent(scratch.occurrencePath), OCCURRENCE_SOURCE);
       assert.equal(existsSync(journalFile), false, "the rollback leaves no journal");
       assert.deepEqual(await scratch.references.undoRename(), { status: "no-pending-undo" });
     });
@@ -330,7 +331,7 @@ describe("Workspace reference rename authority application", function () {
       await assert.rejects(undo, assert.AssertionError);
       assert.equal(readFileSync(closedPath, "utf-8"), RENAMED_OCCURRENCE_SOURCE);
       assert.equal(
-        scratch.documents.readMarkdownBufferContent(scratch.definitionPath),
+        scratch.documents.readBufferContent(scratch.definitionPath),
         RENAMED_DEFINITION_SOURCE,
       );
       assert.equal(existsSync(journalFile), false, "the rollback leaves no journal");

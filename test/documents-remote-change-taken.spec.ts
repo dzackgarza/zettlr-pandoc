@@ -67,7 +67,7 @@ describe("Documents-provider remote change of a saved document", function () {
     });
   }
 
-  const text = (): string => provider.readMarkdownBufferContent(filePath) ?? "";
+  const text = (): string => provider.readBufferContent(filePath) ?? "";
 
   async function until(condition: () => boolean): Promise<void> {
     const deadline = Date.now() + 2000;

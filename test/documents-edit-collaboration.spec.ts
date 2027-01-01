@@ -115,7 +115,7 @@ describe("Documents-provider edits of a document with annotations", function () 
     });
 
     assert.equal(accepted, true, "the provider takes the update of the editor");
-    assert.equal(provider.readMarkdownBufferContent(filePath), `${PREFIX}${SOURCE}`);
+    assert.equal(provider.readBufferContent(filePath), `${PREFIX}${SOURCE}`);
     assert.deepEqual(anchors(), [
       {
         state: "range",
@@ -133,7 +133,7 @@ describe("Documents-provider edits of a document with annotations", function () 
       { documentPath: filePath, range: { from: 0, to: 0 }, insert: PREFIX },
     ]);
 
-    assert.equal(provider.readMarkdownBufferContent(filePath), `${PREFIX}${SOURCE}`);
+    assert.equal(provider.readBufferContent(filePath), `${PREFIX}${SOURCE}`);
     assert.deepEqual(anchors(), [
       {
         state: "range",
@@ -250,7 +250,7 @@ describe("Documents-provider edits of a document with annotations", function () 
     const journalFile = path.join(root, "workspace-edit-journal.json");
     let journalAtStop: string | undefined;
     const stopping = {
-      readMarkdownBufferContent: (file: string) => provider.readMarkdownBufferContent(file),
+      readBufferContent: (file: string) => provider.readBufferContent(file),
       applyWorkspaceTextEdits: async (
         edits: Parameters<DocumentManager["applyWorkspaceTextEdits"]>[0],
       ) => {
@@ -289,7 +289,7 @@ describe("Documents-provider edits of a document with annotations", function () 
       "the sidecar has the text and the anchors of the document before the transaction",
     );
     await provider.getDocument(filePath);
-    assert.equal(provider.readMarkdownBufferContent(filePath), PROPOSED);
+    assert.equal(provider.readBufferContent(filePath), PROPOSED);
     assert.equal(provider.reviewStatus(provider.ensureDocumentId(filePath))?.unresolvedChunks, 1);
   });
 
@@ -316,7 +316,7 @@ describe("Documents-provider edits of a document with annotations", function () 
       }),
     );
 
-    assert.equal(provider.readMarkdownBufferContent(filePath), SOURCE, "the buffer is restored");
+    assert.equal(provider.readBufferContent(filePath), SOURCE, "the buffer is restored");
     assert.deepEqual(anchors(), [{ state: "range", from, to, quotedText: TARGET_TEXT }]);
   });
 
@@ -353,8 +353,8 @@ describe("Documents-provider edits of a document with annotations", function () 
       assert.equal(accepted, true, "the provider takes the update of the editor");
     }
     const authority = {
-      readMarkdownBufferContent: (file: string) => {
-        const current = provider.readMarkdownBufferContent(file);
+      readBufferContent: (file: string) => {
+        const current = provider.readBufferContent(file);
         if (typing === undefined && file === filePath && current?.startsWith(PREFIX) === true) {
           typing = type(current);
         }
@@ -379,7 +379,7 @@ describe("Documents-provider edits of a document with annotations", function () 
 
     await typing;
     assert.equal(
-      provider.readMarkdownBufferContent(filePath),
+      provider.readBufferContent(filePath),
       `${SOURCE}${typed}`,
       "the rollback removes the edit of the transaction and keeps the typed text",
     );
