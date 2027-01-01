@@ -170,15 +170,33 @@ each block costs little.
     the nested parses of all of them with no limit, also those that the worker
     had begun (`patches/@codemirror%2Flanguage@6.12.4.patch`). *Proof.*
     `test/parse-of-the-window.spec.ts` (#270).
+  - After the window, a key takes over the blocks that a tree before has. When
+    it meets a screenful of text that no tree has, it stops: the meaning of the
+    text has changed, and the parse worker reads it in the idle time. VS Code
+    does the same (`isCheapToTokenize` and `_beginBackgroundTokenization` in
+    `textModelTokens.ts`). A key that read on to the end of its slice threw the
+    unfinished piece away, and the next key began it again.
+  - A nested parse is kept with its block. Several trees can lie over the same
+    text after parses that were stopped, and the block parser takes a block from
+    any of them. `parseMixed` looked in one of them only, so each key parsed the
+    figures, the formulas and the code of the blocks from the other trees again
+    (`patches/@lezer%2Fcommon@1.5.7.patch`, `test/parse-that-is-stopped.spec.ts`).
   - A rule of the parser that looks ahead reads the text once, not once for
     each place that it could begin at. What is not closed is read to the end
     of the text, and a deletion leaves many such things: the source of a figure
     without its first line is one paragraph full of brackets, and a figure
     without its last line looks for it through the rest of the document at each
     key. The rule for citations finds the ends of all brackets of a paragraph
-    in one pass (`citations.ts`), and the rule for an environment searches the
-    windows of the input for its next `\begin` or `\end`, not line by line
-    (`matchFrom` in `input-lines.ts`, #270).
+    in one pass (`citations.ts`).
+  - The search for an end that is far away or missing keeps what it learned of
+    each piece of the document with the piece. The text of CodeMirror is a tree
+    of pieces that do not change; a letter replaces one of them, so the search
+    after it reads one piece again. Visual Studio Code finds its brackets in the
+    same way (the tree of `bracketPairsTree`). Without it, a `\begin`, the
+    brace of a macro or the first line of a YAML block that has no end yet made
+    each key read the document to its end (`EndSearch` in `input-lines.ts`, the
+    pieces in the patched `@codemirror/language`). *Proof.*
+    `test/parse-of-an-open-construct.spec.ts` (#270).
   - No plugin parses text again to learn what the tree of the editor says. The
     check for a renamed label read the div around the caret with a parser of its
     own, twice for each key, and a div can hold the rest of the document
@@ -261,7 +279,65 @@ each block costs little.
     finds the line under the pointer. The patched `@codemirror/view` sees the
     change in a document shorter than its window too; the height of the content
     element, which upstream compares, is never less than that of the window.
-    *Proof.* `e2e/math-click-to-edit.spec.ts`.
+    *Proof.* `e2e/math-click-to-edit.spec.ts`. A TikZ figure puts a box of its
+    exact size in place at once and its drawing, some hundred glyphs, after
+    the text: the key that brings a figure into the page does not draw it.
+    *Proof.* `test/editor-tikz-widget.spec.ts`.
+  - The text does not move under the author. The equations around the page are
+    typeset in idle periods, the near ones first, as many as the window keeps
+    (`renderers/typeset-ahead.ts`), so that an equation that comes into the page
+    has its height at once. The work of an idle period ends at the first key
+    or scroll (`isInputPending`). When a line above the line in edit still
+    changes its height, the patched `@codemirror/view` scrolls by the
+    difference, so that the line in edit keeps its place (`lineInPage`);
+    upstream keeps the first line of the page. The notebook editor of Visual
+    Studio Code does both (`_backgroundMarkdownRendering`, and
+    `NotebookCellAnchor.shouldAnchor`, which keeps the cell in edit).
+    *Proof.* `test/editor-typeset-ahead.spec.ts`,
+    `e2e/line-in-edit-keeps-place.spec.ts` (#270).
+  - The margins of a widget lie inside its element. CodeMirror takes the height
+    of the element for the height of the widget; a margin that sticks out of it
+    puts everything below at another height than the page has
+    (`.equation-preview` in `renderers/render-math.ts`). *Proof.*
+    `e2e/line-in-edit-keeps-place.spec.ts`.
+  - The box of a div is one element in each state of the div, with one place and
+    one width for the text in it. Before, the cursor that entered or left a
+    theorem took all lines, equations and figures of it out of the page, built
+    them again in a box of another name and width, and the browser laid all of
+    them out again. The patched `@codemirror/view` keeps the element of a wrapper
+    whose attributes changed, as it does for a line, and does not count the lines
+    in a changed wrapper as changed. *Proof.*
+    `test/editor-writing-keeps-page.spec.ts` (#270).
+  - The box of a div names what changes with the cursor in properties that its
+    lines do not inherit. A custom property on the box is inherited by each
+    element in it, so the browser computes the style of all of them again for an
+    edge that changes (`ruleAtEdge` in `render-pandoc-div-span.ts`, #270).
+  - A measured width belongs to the font of the text, as in `FontMeasurements`
+    of Visual Studio Code, which goes by the `BareFontInfo`. The width of a
+    character that CodeMirror knows is the mean of one short line of the window:
+    it is another one after many deletions, and with it as the name of the font
+    the indent of every visible line was taken away and measured again
+    (`plugins/visual-indent.ts`). *Proof.* `test/editor-widget-indent.spec.ts`
+    (#270).
+  - What only a first equation needs (the font files, the first run of the
+    functions of MathJax) is done in the idle time after the first page is
+    shown, not at the first equation that the author types (`warmUp` of
+    `EditorHost.math`).
+  - Work in idle time ends with the idle period that the browser gives, and
+    before it at a key, a press, a scroll or a move of the pointer. CodeMirror
+    went on with the parse for 0.1 s in a period of a few milliseconds, and
+    ended it for keys only, so a page that a pulled scroll bar asked for waited.
+    The parse worker now follows `_backgroundTokenizeWithDeadline` of Visual
+    Studio Code (`patches/@codemirror%2Flanguage@6.12.4.patch`, #290).
+  - The preview of a figure beside the text opens, changes and closes after the
+    text (`updateActiveTikzSource` in `MainEditor.vue`). Its panel takes its
+    width from the text, and every line is laid out again. The key that brings
+    the caret into a figure does not wait for that.
+  - What the window keeps for later is text, not elements. Every collection of
+    garbage goes through all elements that a script can reach, also through
+    those that no page shows, and no key is answered meanwhile. The 2,048
+    typeset equations that the window keeps were some 90,000 of them
+    (`common/util/mathtex-to-html.ts`).
   - No row of a list and no element of a text asks for a layer of its own
     (`will-change`, a three-dimensional transform). After each change of the
     window, a caret that moves included, the browser compares every drawn part
@@ -330,9 +406,11 @@ priority says who waits: the author asked for the result, the author edits
 the document, an editor shows it, no one waits. The tasks that no one waits
 for have places of their own, so the author never waits for one of them to
 end: the lint of a long document takes half a minute, and a program that runs is
-not interrupted. A task whose result nobody needs ends, also when it runs: the
-work for a document ends when the document closed or left the workspace. No
-task is held back by a clock of the author's input.
+not interrupted. None of them starts while the author waits for a task: both
+kinds together would take every processor, the one of the window too. A task
+whose result nobody needs ends, also when it runs: the work for a document ends
+when the document closed or left the workspace. No task is held back by a clock
+of the author's input.
 
 **Each external program of the service has a lower priority of the system than
 the app**, and a program that no one waits for the lowest. A bound on the
@@ -344,13 +422,15 @@ when a key comes, and the programs have the rest of the time.
   processor from the author. A guess about when the author pauses is wrong in
   both directions: the work starts during the typing, or the author waits for
   a result that could be there.
-- *Follows.* The pull diagnostics of the Language Server Protocol, the check
-  runner of rust-analyzer (a new check ends the old one), the build
-  scheduling of LaTeX Workshop (#242, #263), and the background index of
-  clangd: it has its own thread pool and priority queue beside the threads of
-  the open files, those threads run with a low priority of the system
-  (`llvm::ThreadPriority`), and a task moves ahead when the author asks for it
-  (`BackgroundQueue::boost` in `clangd/index/Background.h`).
+- *Follows.* The thread pool of Chromium, which starts no more than a set number
+  of best-effort tasks beside the tasks that a user waits for, and the pull
+  diagnostics of the Language Server Protocol, the check runner of rust-analyzer
+  (a new check ends the old one), the build scheduling of LaTeX Workshop (#242,
+  #263), and the background index of clangd: it has its own thread pool and
+  priority queue beside the threads of the open files, those threads run with a
+  low priority of the system (`llvm::ThreadPriority`), and a task moves ahead
+  when the author asks for it (`BackgroundQueue::boost` in
+  `clangd/index/Background.h`).
 - *Held by.*
   - `source/workspace-service/process-queue.ts` (`ProcessQueue`, two queues of
     `p-queue`, `PROCESS_PRIORITY`). The author's tasks take at most half of the
@@ -358,9 +438,14 @@ when a key comes, and the programs have the rest of the time.
     of `flowmark-server`. A figure that an editor shows comes first (`shown`), before
     the figures that the lint of the same document asks for.
   - `OS_PRIORITY` of the same file and `osPriority` of
-    `packages/external-process`. On Linux the package gives the priority to the
-    session of the program too: the kernel compares nice values only within one
-    session (`autogroup` in sched(7)), and each program leads its own.
+    `packages/external-process`: the lowest share for every program, also for
+    one that the author waits for. On Linux the package gives the priority to
+    the session of the program too: the kernel compares nice values only within
+    one session (`autogroup` in sched(7)), and each program leads its own. The
+    kernel splits the share of a session among the processors on which it runs.
+    The threads that answer a key are one session on several processors, a
+    program is one on one processor: a share just below the normal one then
+    takes a large part of a processor from the window (#272).
   - `TikzFigures.documentGone`, which the lint calls for a document that
     closed or left the workspace (#272).
   - The lint has no input for the last key press. The automatic lint of the
