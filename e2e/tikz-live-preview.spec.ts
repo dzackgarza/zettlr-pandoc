@@ -543,7 +543,7 @@ describe("TikZ microlocal live preview in the assembled app", function () {
 
     // The system draws the window's own buttons above the page, in the title
     // bar: a control of the view under them gets no click (#360).
-    const titlebar = await page.locator("#titlebar").boundingBox();
+    const titlebar = await page.locator("#menubar").boundingBox();
     assert.ok(titlebar !== null, "the window has a title bar");
     assert.ok(
       size.y >= titlebar.y + titlebar.height,

@@ -280,7 +280,7 @@ describe("the window header", function () {
     const htmlFacts = await factsOf("HTML.yaml");
     for (const fact of [
       "(HTML.yaml)",
-      "filters: wikilinks.lua",
+      "filters: links.lua › tags.lua › wikilinks.lua",
       "template: pandoc_preview_template.html (~/.pandoc)",
       "math: the template",
     ]) {

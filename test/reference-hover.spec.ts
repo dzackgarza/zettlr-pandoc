@@ -21,6 +21,7 @@ import {
   renderCitationsWith,
   renderCitekeys,
 } from "./citation-widget-test-helper";
+import { documentCollaborationIpcDouble } from "./document-collaboration-ipc-double";
 import { AnsweredReferences } from "./document-references-seam";
 
 const FIXTURE_ROOT = path.join("test", "fixtures", "reference-workspace");
@@ -48,6 +49,13 @@ describe("Reference hover tooltips (issue #1 Phase 4)", function () {
   before(async function () {
     this.timeout(30000);
     removeCitationProvider = installCitationProvider();
+    // The documents name no library of their own and cite no work.
+    documentCollaborationIpcDouble.setInvokeResponder(async ({ command: channel, payload }) =>
+      channel === "application" &&
+      (payload as { command: string }).command === "get-document-citations"
+        ? { database: "", labelSuffixes: [] }
+        : undefined,
+    );
     await initializeMathJax(await loadMathJaxMacros("test/fixtures/mathjax-macros.json"));
     renderCitationsWith(renderCitekeys);
   });

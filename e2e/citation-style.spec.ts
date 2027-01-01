@@ -142,5 +142,8 @@ describe("citation style in the editor", function () {
       { timeout: 30_000 },
     );
     screenshots.set("citation-label-suffixes.png", await page.screenshot());
+    // The window closes without a question when its document is saved.
+    await page.keyboard.press("Control+s");
+    await page.locator(".modified").first().waitFor({ state: "detached" });
   });
 });
