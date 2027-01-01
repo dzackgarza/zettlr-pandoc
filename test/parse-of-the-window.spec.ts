@@ -16,10 +16,10 @@
  */
 
 import { strict as assert } from "node:assert";
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, StreamLanguage, syntaxTree } from "@codemirror/language";
 import { type ChangeSpec, EditorState } from "@codemirror/state";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
-import type { Tree } from "@lezer/common";
+import { IterMode, type MountedTree, NodeProp, type Tree } from "@lezer/common";
 
 const SECTION = [
   "## A lattice of rank $n$\n",
@@ -102,5 +102,77 @@ describe("The parse of a key", function () {
         [true, true],
       );
     }
+  });
+
+  /** The trees of the formulas and figures after a position. */
+  function nested(state: EditorState, from: number): MountedTree[] {
+    const mounts: MountedTree[] = [];
+    syntaxTree(state)
+      .cursor(IterMode.IgnoreMounts)
+      .iterate((node) => {
+        const mount = node.tree?.prop(NodeProp.mounted);
+        if (mount && node.from >= from) {
+          mounts.push(mount);
+        }
+      });
+    return mounts;
+  }
+
+  it("reads no formula after the window again", function () {
+    // So short that its blocks are one group, which the parse that stops at
+    // the end of the window takes whole from the tree before.
+    const text = Array.from({ length: 60 }, () => SECTION).join("\n");
+    let state = EditorState.create({ doc: text, extensions: markdownParser() });
+    assert.ok(ensureSyntaxTree(state, text.length, 60_000) !== null);
+    state = state.update({}).state;
+    const from = text.indexOf("even lattice");
+    const before = nested(state, WINDOW * 2);
+    assert.ok(before.length > 60, `${before.length} formulas`);
+    for (let key = 0; key < 3; key++) {
+      state = changed(state, { from, insert: "x" });
+      const after = nested(state, WINDOW * 2);
+      assert.equal(after.length, before.length);
+      assert.equal(after.filter((mount, index) => mount !== before[index]).length, 0);
+    }
+  });
+
+  it("has the tokens of the formulas after the window", function () {
+    const parsed = (count: number): EditorState => {
+      const doc = `${SECTION}\n`.repeat(count);
+      const state = EditorState.create({ doc, extensions: markdownParser() });
+      assert.ok(ensureSyntaxTree(state, doc.length, 60_000) !== null);
+      return state.update({}).state;
+    };
+    // The formulas of a paragraph that a change made new.
+    const tokens = (state: EditorState, from: number): string[] => {
+      const at = state.doc.toString().indexOf("even lattice", from);
+      return nested(changed(state, { from: at, insert: "x" }), from).map((mount) =>
+        nodes(mount.tree),
+      );
+    };
+    const index = 40;
+    const from = (SECTION.length + 1) * index;
+    assert.ok(from > WINDOW);
+    const far = tokens(parsed(index + 1), from);
+    assert.ok(far.length > 2 && far.every((names) => names.includes("\n")));
+    assert.deepEqual(far, tokens(parsed(1), 0));
+  });
+
+  it("leaves the rest of a code file to the idle time", function () {
+    const language = StreamLanguage.define({
+      startState: () => ({}),
+      token: (stream) => {
+        stream.skipToEnd();
+        return "string";
+      },
+    });
+    const doc = "one line of code\n".repeat(20_000);
+    let state = EditorState.create({ doc, extensions: language });
+    assert.ok(ensureSyntaxTree(state, doc.length, 60_000) !== null);
+    state = state.update({}).state;
+    assert.equal(syntaxTree(state).length, doc.length);
+    state = changed(state, { from: 20, insert: "x" });
+    const { length } = syntaxTree(state);
+    assert.ok(length >= WINDOW && length < 3 * WINDOW, `parsed to ${length}`);
   });
 });

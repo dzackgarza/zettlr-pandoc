@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 68d14f3..da2d662 100644
+index 68d14f3..dcf1b48 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -274,6 +274,21 @@ class DocInput {
@@ -91,7 +91,18 @@ index 68d14f3..da2d662 100644
      @internal
      */
      takeTree() {
-@@ -535,8 +576,16 @@ class LanguageState {
+@@ -466,7 +507,9 @@ class ParseContext {
+     when it comes into view.
+     */
+     skipUntilInView(from, to) {
+-        this.skipped.push({ from, to });
++        // Each parse says again what it skips.
++        if (!this.skipped.some(r => r.from <= from && r.to >= to))
++            this.skipped.push({ from, to });
+     }
+     /**
+     Returns a parser intended to be used as placeholder when
+@@ -535,8 +578,16 @@ class LanguageState {
          // state updates with parse work beyond the viewport.
          let upto = this.context.treeLen == tr.startState.doc.length ? undefined
              : Math.max(tr.changes.mapPos(this.context.treeLen), newCx.viewport.to);
@@ -109,7 +120,7 @@ index 68d14f3..da2d662 100644
          return new LanguageState(newCx);
      }
      static init(state) {
-@@ -558,19 +607,19 @@ Language.state = state.StateField.define({
+@@ -558,19 +609,19 @@ Language.state = state.StateField.define({
          return value.apply(tr);
      }
  });
@@ -133,7 +144,7 @@ index 68d14f3..da2d662 100644
  const parseWorker = view.ViewPlugin.fromClass(class ParseWorker {
      constructor(view) {
          this.view = view;
-@@ -594,12 +643,12 @@ const parseWorker = view.ViewPlugin.fromClass(class ParseWorker {
+@@ -594,12 +645,12 @@ const parseWorker = view.ViewPlugin.fromClass(class ParseWorker {
          }
          this.checkAsyncSchedule(cx);
      }
@@ -148,7 +159,7 @@ index 68d14f3..da2d662 100644
      }
      work(deadline) {
          this.working = null;
-@@ -613,19 +662,40 @@ const parseWorker = view.ViewPlugin.fromClass(class ParseWorker {
+@@ -613,19 +664,40 @@ const parseWorker = view.ViewPlugin.fromClass(class ParseWorker {
          let { state, viewport: { to: vpTo } } = this.view, field = state.field(Language.state);
          if (field.tree == field.context.tree && field.context.isDone(vpTo + 100000 /* Work.MaxParseAhead */))
              return;
@@ -200,8 +211,43 @@ index 68d14f3..da2d662 100644
      }
      checkAsyncSchedule(cx) {
          if (cx.scheduleOn) {
+@@ -2347,6 +2419,8 @@ class Parse {
+         let { state, tree } = findStartInFragments(lang, fragments, from, this.to, context === null || context === void 0 ? void 0 : context.state);
+         this.state = state;
+         this.parsedPos = this.chunkStart = from + tree.length;
++        // The length of the text that was read, and is in no tree before.
++        this.anew = 0;
+         for (let i = 0; i < tree.children.length; i++) {
+             this.chunks.push(tree.children[i]);
+             this.chunkPos.push(tree.positions[i]);
+@@ -2362,19 +2436,19 @@ class Parse {
+     advance() {
+         let context = ParseContext.get();
+         let parseEnd = this.stoppedAt == null ? this.to : Math.min(this.to, this.stoppedAt);
++        // The parse goes on after the viewport. What ends it is the position and
++        // the time that `ParseContext.work` has for it, as with any parser. The
++        // text after the viewport is read once, in idle time, and a page that is
++        // looked at for the first time has its tokens.
+         let end = Math.min(parseEnd, this.chunkStart + 512 /* C.ChunkSize */);
+-        if (context)
+-            end = Math.min(end, context.viewport.to);
++        let from = this.parsedPos;
+         while (this.parsedPos < end)
+             this.parseLine(context);
++        this.anew += this.parsedPos - from;
+         if (this.chunkStart < this.parsedPos)
+             this.finishChunk();
+         if (this.parsedPos >= parseEnd)
+             return this.finish();
+-        if (context && this.parsedPos >= context.viewport.to) {
+-            context.skipUntilInView(this.parsedPos, parseEnd);
+-            return this.finish();
+-        }
+         return null;
+     }
+     stopAt(pos) {
 diff --git a/dist/index.js b/dist/index.js
-index 1873fde..394de1d 100644
+index 1873fde..513fc10 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -272,6 +272,21 @@ class DocInput {
@@ -293,7 +339,18 @@ index 1873fde..394de1d 100644
      @internal
      */
      takeTree() {
-@@ -533,8 +574,16 @@ class LanguageState {
+@@ -464,7 +505,9 @@ class ParseContext {
+     when it comes into view.
+     */
+     skipUntilInView(from, to) {
+-        this.skipped.push({ from, to });
++        // Each parse says again what it skips.
++        if (!this.skipped.some(r => r.from <= from && r.to >= to))
++            this.skipped.push({ from, to });
+     }
+     /**
+     Returns a parser intended to be used as placeholder when
+@@ -533,8 +576,16 @@ class LanguageState {
          // state updates with parse work beyond the viewport.
          let upto = this.context.treeLen == tr.startState.doc.length ? undefined
              : Math.max(tr.changes.mapPos(this.context.treeLen), newCx.viewport.to);
@@ -311,7 +368,7 @@ index 1873fde..394de1d 100644
          return new LanguageState(newCx);
      }
      static init(state) {
-@@ -556,19 +605,19 @@ Language.state = /*@__PURE__*/StateField.define({
+@@ -556,19 +607,19 @@ Language.state = /*@__PURE__*/StateField.define({
          return value.apply(tr);
      }
  });
@@ -335,7 +392,7 @@ index 1873fde..394de1d 100644
  const parseWorker = /*@__PURE__*/ViewPlugin.fromClass(class ParseWorker {
      constructor(view) {
          this.view = view;
-@@ -592,12 +641,12 @@ const parseWorker = /*@__PURE__*/ViewPlugin.fromClass(class ParseWorker {
+@@ -592,12 +643,12 @@ const parseWorker = /*@__PURE__*/ViewPlugin.fromClass(class ParseWorker {
          }
          this.checkAsyncSchedule(cx);
      }
@@ -350,7 +407,7 @@ index 1873fde..394de1d 100644
      }
      work(deadline) {
          this.working = null;
-@@ -611,19 +660,40 @@ const parseWorker = /*@__PURE__*/ViewPlugin.fromClass(class ParseWorker {
+@@ -611,19 +662,40 @@ const parseWorker = /*@__PURE__*/ViewPlugin.fromClass(class ParseWorker {
          let { state, viewport: { to: vpTo } } = this.view, field = state.field(Language.state);
          if (field.tree == field.context.tree && field.context.isDone(vpTo + 100000 /* Work.MaxParseAhead */))
              return;
@@ -402,3 +459,38 @@ index 1873fde..394de1d 100644
      }
      checkAsyncSchedule(cx) {
          if (cx.scheduleOn) {
+@@ -2345,6 +2417,8 @@ class Parse {
+         let { state, tree } = findStartInFragments(lang, fragments, from, this.to, context === null || context === void 0 ? void 0 : context.state);
+         this.state = state;
+         this.parsedPos = this.chunkStart = from + tree.length;
++        // The length of the text that was read, and is in no tree before.
++        this.anew = 0;
+         for (let i = 0; i < tree.children.length; i++) {
+             this.chunks.push(tree.children[i]);
+             this.chunkPos.push(tree.positions[i]);
+@@ -2360,19 +2434,19 @@ class Parse {
+     advance() {
+         let context = ParseContext.get();
+         let parseEnd = this.stoppedAt == null ? this.to : Math.min(this.to, this.stoppedAt);
++        // The parse goes on after the viewport. What ends it is the position and
++        // the time that `ParseContext.work` has for it, as with any parser. The
++        // text after the viewport is read once, in idle time, and a page that is
++        // looked at for the first time has its tokens.
+         let end = Math.min(parseEnd, this.chunkStart + 512 /* C.ChunkSize */);
+-        if (context)
+-            end = Math.min(end, context.viewport.to);
++        let from = this.parsedPos;
+         while (this.parsedPos < end)
+             this.parseLine(context);
++        this.anew += this.parsedPos - from;
+         if (this.chunkStart < this.parsedPos)
+             this.finishChunk();
+         if (this.parsedPos >= parseEnd)
+             return this.finish();
+-        if (context && this.parsedPos >= context.viewport.to) {
+-            context.skipUntilInView(this.parsedPos, parseEnd);
+-            return this.finish();
+-        }
+         return null;
+     }
+     stopAt(pos) {

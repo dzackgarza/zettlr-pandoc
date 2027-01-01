@@ -1,8 +1,22 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 87ec8c5..17607f2 100644
+index 87ec8c5..aa22fc7 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -1891,8 +1891,13 @@ class MixedParse {
+@@ -1711,8 +1711,12 @@ class TreeFragment {
+     */
+     static addTree(tree, fragments = [], partial = false) {
+         let result = [new TreeFragment(0, tree.length, tree, 0, false, partial)];
++        // A tree can go on after the position at which its parse was stopped,
++        // with blocks of the tree before. The nested parses were stopped there,
++        // and only the tree before has all of them.
++        let end = fragEnd(result[0]);
+         for (let f of fragments)
+-            if (f.to > tree.length)
++            if (fragEnd(f) > end)
+                 result.push(f);
+         return result;
+     }
+@@ -1891,8 +1895,13 @@ class MixedParse {
          return null;
      }
      get parsedPos() {
@@ -18,7 +32,7 @@ index 87ec8c5..17607f2 100644
          let pos = this.input.length;
          if (this.scan) {
              // Everything before the walk's position has been looked at, except
-@@ -1907,6 +1912,10 @@ class MixedParse {
+@@ -1907,6 +1916,10 @@ class MixedParse {
          }
          return pos;
      }
@@ -29,7 +43,7 @@ index 87ec8c5..17607f2 100644
      stopAt(pos) {
          this.stoppedAt = pos;
          if (this.baseParse)
-@@ -2121,56 +2130,77 @@ function fragEnd(frag) {
+@@ -2121,56 +2134,77 @@ function fragEnd(frag) {
  class FragmentCursor {
      constructor(fragments) {
          this.fragments = fragments;
@@ -148,10 +162,24 @@ index 87ec8c5..17607f2 100644
  }
  function punchRanges(outer, ranges) {
 diff --git a/dist/index.js b/dist/index.js
-index 17ab526..72e5bb8 100644
+index 17ab526..e703aaa 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1889,8 +1889,13 @@ class MixedParse {
+@@ -1709,8 +1709,12 @@ class TreeFragment {
+     */
+     static addTree(tree, fragments = [], partial = false) {
+         let result = [new TreeFragment(0, tree.length, tree, 0, false, partial)];
++        // A tree can go on after the position at which its parse was stopped,
++        // with blocks of the tree before. The nested parses were stopped there,
++        // and only the tree before has all of them.
++        let end = fragEnd(result[0]);
+         for (let f of fragments)
+-            if (f.to > tree.length)
++            if (fragEnd(f) > end)
+                 result.push(f);
+         return result;
+     }
+@@ -1889,8 +1893,13 @@ class MixedParse {
          return null;
      }
      get parsedPos() {
@@ -167,7 +195,7 @@ index 17ab526..72e5bb8 100644
          let pos = this.input.length;
          if (this.scan) {
              // Everything before the walk's position has been looked at, except
-@@ -1905,6 +1910,10 @@ class MixedParse {
+@@ -1905,6 +1914,10 @@ class MixedParse {
          }
          return pos;
      }
@@ -178,7 +206,7 @@ index 17ab526..72e5bb8 100644
      stopAt(pos) {
          this.stoppedAt = pos;
          if (this.baseParse)
-@@ -2119,56 +2128,77 @@ function fragEnd(frag) {
+@@ -2119,56 +2132,77 @@ function fragEnd(frag) {
  class FragmentCursor {
      constructor(fragments) {
          this.fragments = fragments;
