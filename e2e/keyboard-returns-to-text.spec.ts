@@ -92,7 +92,7 @@ describe("the keyboard after an act with the mouse (#347)", function () {
   });
 
   const rowOf = (editorPage: Page, name: string): Locator =>
-    editorPage.locator(".toc-entry-container", { hasText: name });
+    editorPage.locator(`.toc-entry-container[title="${name}"]`);
 
   /** Types a letter, and answers with the text; one undo takes the letter out. */
   async function typed(editorPage: Page): Promise<string> {
@@ -149,6 +149,11 @@ describe("the keyboard after an act with the mouse (#347)", function () {
   it("lands a dragged section between whole sections and types on at the caret", async function () {
     const editorPage = requireInitialized(page, "The editor page must be initialized");
     const xWindow = await windowOfPage(editorPage);
+    const outline = editorPage.locator('[data-section="outline"]');
+    if ((await outline.getAttribute("data-state")) !== "open") {
+      await outline.locator(".chrome-section-trigger").click();
+      await rowOf(editorPage, "Cc").waitFor();
+    }
     const moved =
       "# Aa\n\nText aa.\n\n## A1\n\nText a1.\n\n# Cc\n\nText cc.\n\n# Bb\n\nZText bb.\n\n";
     await rowOf(editorPage, "Cc").dragTo(rowOf(editorPage, "Aa"));
@@ -160,8 +165,9 @@ describe("the keyboard after an act with the mouse (#347)", function () {
     await rowOf(editorPage, "Cc").dragTo(rowOf(editorPage, "Aa"), {
       targetPosition: { x: 30, y: 2 },
     });
-    assert.ok(
-      (await typed(editorPage)).startsWith("# Cc\n\nText cc.\n\n# Aa\n"),
+    assert.equal(
+      await typed(editorPage),
+      "# Cc\n\nText cc.\n\n# Aa\n\nText aa.\n\n## A1\n\nText a1.\n\n# Bb\n\nZText bb.\n\n",
       "above the first",
     );
     await pressKey(xWindow, "ctrl+z");
@@ -172,7 +178,11 @@ describe("the keyboard after an act with the mouse (#347)", function () {
       "The outline is shown",
     );
     await rowOf(editorPage, "Aa").dragTo(list, { targetPosition: { x: 30, y: height - 5 } });
-    assert.ok((await typed(editorPage)).startsWith("# Bb\n"), "below the last");
+    assert.equal(
+      await typed(editorPage),
+      "# Bb\n\nZText bb.\n\n# Cc\n\nText cc.\n\n# Aa\n\nText aa.\n\n## A1\n\nText a1.\n\n",
+      "below the last",
+    );
     await pressKey(xWindow, "ctrl+z");
     await delay(300);
     assert.equal(await textOf(editorPage), TEXT);

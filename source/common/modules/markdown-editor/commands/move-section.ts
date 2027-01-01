@@ -15,6 +15,67 @@
 import { EditorSelection, type StateCommand } from "@codemirror/state";
 import type { ToCEntry } from "../util/table-of-contents";
 
+/**
+ * The place of each heading in the outline: the texts of the headings above it
+ * and its own, and its number among equal ones, as the element of an outline in
+ * VS Code has (`TreeElement.findId`). It names the heading also in the table of
+ * a later text, where the heading can have another line and another identifier.
+ */
+function outlinePlaces(toc: readonly ToCEntry[]): string[] {
+  const above: Array<{ level: number; place: string }> = [];
+  const places = new Set<string>();
+  return toc.map(({ level, text }) => {
+    while (above.length > 0 && above[above.length - 1].level >= level) {
+      above.pop();
+    }
+    const name = JSON.stringify([above[above.length - 1]?.place ?? "", text]);
+    let place = name;
+    for (let number = 1; places.has(place); number++) {
+      place = `${name}_${number}`;
+    }
+    places.add(place);
+    above.push({ level, place });
+    return place;
+  });
+}
+
+/**
+ * Finds a heading of a table in the table of a later text.
+ *
+ * @param   {ToCEntry[]}  earlier  The table that has the heading
+ * @param   {number}      index    Its index there; the length stands for the end
+ * @param   {ToCEntry[]}  toc      The table of the later text
+ *
+ * @return  {number}               Its index there, -1 when the text lacks it
+ */
+export function sameHeading(
+  earlier: readonly ToCEntry[],
+  index: number,
+  toc: readonly ToCEntry[],
+): number {
+  if (index === earlier.length) {
+    return toc.length;
+  }
+  const place = outlinePlaces(toc).indexOf(outlinePlaces(earlier)[index]);
+  if (place !== -1) {
+    return place;
+  }
+  // The heading has another parent now: its text names it when no other has it.
+  const { text } = earlier[index];
+  const same = toc.filter((entry) => entry.text === text);
+  return same.length === 1 ? toc.indexOf(same[0]) : -1;
+}
+
+/** A move of a section in the outline, whose table can be older than the text. */
+export interface SectionMove {
+  /** The table that the outline showed. */
+  toc: readonly ToCEntry[];
+  /** The index of the section. */
+  section: number;
+  /** The index of the entry that comes after the section then, the length for the end. */
+  landing: number;
+}
+
 /** The end of the section of an entry, with its subsections: an index of the table. */
 function sectionEnd(toc: readonly ToCEntry[], index: number): number {
   const next = toc.findIndex((entry, idx) => idx > index && entry.level <= toc[index].level);

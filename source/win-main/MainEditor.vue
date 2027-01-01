@@ -878,9 +878,9 @@ function commandTarget(): MarkdownEditor | null {
 
 watch(toRef(props.editorCommands, "moveSection"), () => {
   const data = props.editorCommands.data;
-  if (typeof data === "object" && data !== undefined && "from" in data) {
+  if (typeof data === "object" && data !== undefined && "landing" in data) {
     commandTarget()
-      ?.moveSection(data.from, data.to)
+      ?.moveSection(data)
       .catch((failure: Error) => reportError(failure));
   }
 });

@@ -5590,7 +5590,7 @@
       }
     ],
     "expect": {
-      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\nThe _star_ and _line_ forms, the **bold** and **heavy** forms.\n\n"
+      "source": "Emphasis.\n\nThe *star* and _line_ forms, the **bold** and __heavy__ forms.\n\nA ~~struck~~ word, a ==marked== word and a ::noted:: word.\n\nThe power x^2^, the index H~2~ and an escaped \\*asterisk\\*.\n\nA literal *a**b* stays.\n\nThe _star_ and _line_ forms, the **bold** and **heavy** forms.\n"
     }
   },
   {

@@ -22,7 +22,7 @@
       v-bind:title="entry.text"
       draggable="true"
       v-on:click="emit('jump-to-line', entry.line)"
-      v-on:dragstart="startDragging($event, entry.line)"
+      v-on:dragstart="startDragging($event, idx)"
       v-on:dragend="endDragging"
     >
       <span v-if="entry.renderedLevel !== ''" class="chrome-row-detail toc-level">
@@ -58,7 +58,12 @@
  */
 
 import { trans } from "@common/i18n-renderer";
-import { sectionLanding } from "@common/modules/markdown-editor/commands/move-section";
+import {
+  type SectionMove,
+  sameHeading,
+  sectionLanding,
+} from "@common/modules/markdown-editor/commands/move-section";
+import type { ToCEntry } from "@common/modules/markdown-editor/util/table-of-contents";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
@@ -77,7 +82,7 @@ const documentTreeStore = useDocumentTreeStore();
 const configStore = useConfigStore();
 
 const emit = defineEmits<{
-  (e: "move-section", data: { from: number; to: number }): void;
+  (e: "move-section", move: SectionMove): void;
   (e: "jump-to-line", line: number): void;
 }>();
 
@@ -190,18 +195,19 @@ function updateToCHTML() {
   });
 }
 
-/** The line of the heading whose section the author drags. */
-let draggedLine: number | undefined;
+/** The heading whose section the author drags, in the table that showed it then. */
+let dragged: { toc: readonly ToCEntry[]; section: number } | undefined;
 /** The entry that comes after the section when the author drops it now; the line is above it. */
 const landing = ref<number>();
 
-function startDragging(event: DragEvent, line: number): void {
-  event.dataTransfer?.setData("x-zettlr/toc-drag", String(line));
-  draggedLine = line;
+function startDragging(event: DragEvent, section: number): void {
+  const toc = tableOfContents.value ?? [];
+  event.dataTransfer?.setData("x-zettlr/toc-drag", String(toc[section].line));
+  dragged = { toc, section };
 }
 
 function endDragging(): void {
-  draggedLine = undefined;
+  dragged = undefined;
   landing.value = undefined;
 }
 
@@ -210,26 +216,27 @@ function endDragging(): void {
  * is the place before its section, as that of a row in a list of VS Code
  * (`ListViewTargetSector`), and the rest stands for the section itself.
  */
-function landingAt(event: DragEvent): number | undefined {
+function landingAt(event: DragEvent): SectionMove | undefined {
   const toc = tableOfContents.value ?? [];
-  const section = toc.findIndex((entry) => entry.line === draggedLine);
+  // The outline can change under the drag, after an edit just before it.
+  const section = dragged === undefined ? -1 : sameHeading(dragged.toc, dragged.section, toc);
   const rows = [...(entries.value?.children ?? [])].map((row) => row.getBoundingClientRect());
   if (section === -1 || rows.length !== toc.length) {
     return undefined;
   }
-  const under = rows.findIndex(({ bottom }) => event.clientY < bottom);
-  if (under === -1) {
-    return sectionLanding(toc, section, toc.length, true); // The space below the last entry
-  }
-  const { top, height } = rows[under];
-  return sectionLanding(toc, section, under, event.clientY < top + height / 4);
+  const found = rows.findIndex(({ bottom }) => event.clientY < bottom);
+  const under = found === -1 ? toc.length : found; // The space below the last entry
+  const row = rows[under];
+  const before = row === undefined || event.clientY < row.top + row.height / 4;
+  const index = sectionLanding(toc, section, under, before);
+  return index === undefined ? undefined : { toc, section, landing: index };
 }
 
 function dragOver(event: DragEvent): void {
-  if (draggedLine === undefined || event.dataTransfer === null) {
+  if (dragged === undefined || event.dataTransfer === null) {
     return;
   }
-  landing.value = landingAt(event);
+  landing.value = landingAt(event)?.landing;
   event.preventDefault();
   event.dataTransfer.dropEffect = landing.value === undefined ? "none" : "move";
 }
@@ -242,15 +249,14 @@ function dragLeave(event: DragEvent): void {
 }
 
 function drop(event: DragEvent): void {
-  if (draggedLine === undefined) {
+  if (dragged === undefined) {
     return;
   }
   event.preventDefault();
   event.stopPropagation();
-  const index = landingAt(event);
-  if (index !== undefined) {
-    const to = tableOfContents.value?.[index]?.line ?? -1;
-    emit("move-section", { from: draggedLine, to });
+  const move = landingAt(event);
+  if (move !== undefined) {
+    emit("move-section", move);
   }
   endDragging();
 }

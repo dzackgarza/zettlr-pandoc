@@ -195,6 +195,7 @@ import type { EditorCommandId } from "@common/commands/command-registry";
 import { NEW_FILE_TYPES, type NewFileShortcutName } from "@common/commands/new-file-types";
 import { trans } from "@common/i18n-renderer";
 import { languageClient } from "@common/modules/language-client";
+import type { SectionMove } from "@common/modules/markdown-editor/commands/move-section";
 import type {
   ConfirmReferenceLabelOutcome,
   CreateReferenceLabelIntent,
@@ -1497,8 +1498,8 @@ function pressSidebarView(id: string): void {
   windowStateStore.setPaneVisible("window.fileManagerVisible", false);
 }
 
-function moveSection(data: { from: number; to: number }): void {
-  editorCommands.value.data = { from: data.from, to: data.to };
+function moveSection(move: SectionMove): void {
+  editorCommands.value.data = move;
   editorCommands.value.moveSection = !editorCommands.value.moveSection;
 }
 

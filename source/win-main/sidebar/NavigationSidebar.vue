@@ -92,6 +92,7 @@
  * END HEADER
  */
 
+import type { SectionMove } from "@common/modules/markdown-editor/commands/move-section";
 import { holdKeys } from "@common/util/type-ahead";
 import type { ProjectNavigationItem } from "@dts/common/fsal";
 import type { SidebarSectionId } from "@dts/common/sidebar-views";
@@ -122,7 +123,7 @@ const emit = defineEmits<{
   (e: "open-range", target: { path: string; from: number; to: number }): void;
   /** A jump within the active document (the outline). */
   (e: "jump-to-active-line", line: number): void;
-  (e: "move-section", data: { from: number; to: number }): void;
+  (e: "move-section", move: SectionMove): void;
   (e: "problems-count", count: number): void;
 }>();
 

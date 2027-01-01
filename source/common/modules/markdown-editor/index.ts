@@ -78,7 +78,7 @@ import {
   type MarkdownFormatter,
 } from "./commands/format-document";
 import { applyPandocDivOrSpan } from "./commands/markdown";
-import { moveSection } from "./commands/move-section";
+import { moveSection, type SectionMove, sameHeading } from "./commands/move-section";
 import { externalLintAgain, lintNow } from "./diagnostics/external-linter-adapter";
 import { languageToolState, updateLTState } from "./diagnostics/language-tool-state";
 // Main configuration
@@ -1026,21 +1026,24 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   }
 
   /**
-   * Moves the section that starts with an ATX heading on the from-line to the
-   * line identified by to
+   * Moves a section to another place in the outline.
    *
-   * @param   {number}  from  The starting line (including the section heading)
-   * @param   {number}  to    The target line for the section (is -1 if it should be moved to the end)
+   * @param   {SectionMove}  move  The move, in the table that the outline showed
    */
-  async moveSection(from: number, to: number): Promise<void> {
+  async moveSection(move: SectionMove): Promise<void> {
     const toc = await this.languageDocument?.tableOfContents();
     if (toc === undefined) {
       return;
     }
+    const section = sameHeading(move.toc, move.section, toc);
+    const landing = sameHeading(move.toc, move.landing, toc);
+    if (section === -1 || landing === -1) {
+      return; // The text lost the heading since the outline showed it.
+    }
     moveSection(
       toc,
-      from,
-      to,
+      toc[section].line,
+      toc[landing]?.line ?? -1,
     )({
       state: this.state,
       dispatch: (transaction) => this.dispatch([transaction]),

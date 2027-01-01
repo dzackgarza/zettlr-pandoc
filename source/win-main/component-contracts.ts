@@ -21,6 +21,7 @@
  * END HEADER
  */
 
+import type { SectionMove } from "@common/modules/markdown-editor/commands/move-section";
 import type {
   ConfirmReferenceLabelOutcome,
   CreateReferenceLabelIntent,
@@ -33,7 +34,7 @@ import type {
  */
 export type EditorCommandData =
   | string
-  | { from: number; to: number }
+  | SectionMove
   | { type: string; attributes: string }
   | { rows: number; cols: number }
   | undefined;

@@ -19,6 +19,7 @@ import { documentHeadings } from "@dzack/pandoc-editor/util/document-headings";
 import { deepStrictEqual, ok, strictEqual } from "assert";
 import {
   moveSection,
+  sameHeading,
   sectionLanding,
 } from "source/common/modules/markdown-editor/commands/move-section";
 import { type ToCEntry, tocOf } from "source/common/modules/markdown-editor/util/table-of-contents";
@@ -297,5 +298,27 @@ describe("A section dropped in the outline", function () {
         strictEqual(after.sliceDoc(after.selection.main.head).startsWith(text), true, text);
       }
     }
+  });
+});
+
+describe("A heading of an outline that is older than the text", function () {
+  const earlier = outlineOf("# Cc\n\n# Aa\n\n## Proof\n\n# Bb\n\n## Proof\n\n## A1\n").toc;
+  const now = outlineOf("# Aa\n\n## A1\n\n## Proof\n\n# Bb\n\n## Proof\n\n# Cc\n").toc;
+
+  it("is the one with the same text and the same headings above it", function () {
+    strictEqual(sameHeading(earlier, 0, now), 5);
+    strictEqual(sameHeading(earlier, 2, now), 2);
+    strictEqual(sameHeading(earlier, 4, now), 4);
+  });
+
+  it("is the only one with its text when its parent changed", function () {
+    strictEqual(sameHeading(earlier, 5, now), 1);
+  });
+
+  it("is none when the text lacks it, and the end stays the end", function () {
+    const without = outlineOf("# Aa\n\n## Proof\n\n### Proof\n").toc;
+    strictEqual(sameHeading(earlier, 3, without), -1);
+    strictEqual(sameHeading(earlier, 4, without), -1);
+    strictEqual(sameHeading(earlier, earlier.length, without), without.length);
   });
 });
