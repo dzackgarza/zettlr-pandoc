@@ -270,6 +270,28 @@ describe("The menu item of a command that the window runs on its key", function 
   }
 });
 
+describe("An item whose command has further keys (#359)", function () {
+  it("is followed by items that are not shown and run the same command on those keys", function () {
+    const click = (): void => {};
+    const [menu] = withRegisteredAccelerators(
+      [{ label: "View", submenu: [{ id: "menu.zoom_in", label: "Zoom in", click }] }],
+      createShortcutConfig(),
+    );
+    assert.ok(Array.isArray(menu?.submenu));
+    assert.deepEqual(menu.submenu, [
+      { id: "menu.zoom_in", label: "Zoom in", click, accelerator: "CmdOrCtrl+Plus" },
+      {
+        id: undefined,
+        label: "Zoom in",
+        click,
+        visible: false,
+        acceleratorWorksWhenHidden: true,
+        accelerator: "CmdOrCtrl+=",
+      },
+    ]);
+  });
+});
+
 describe("Window ▸ Reopen Closed Tab", () => {
   const platforms: Array<[string, MenuBuilder]> = [
     ["win32/linux", getWin32Menu],

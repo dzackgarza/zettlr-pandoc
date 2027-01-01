@@ -335,7 +335,9 @@ export default class MenuProvider extends ProviderContract {
         submenu:
           menuItem.submenu === undefined
             ? []
-            : menuItem.submenu.items.map((subItem) => this._makeItemSerializable(subItem)),
+            : menuItem.submenu.items
+                .filter((subItem) => subItem.visible) // The others only hold a key
+                .map((subItem) => this._makeItemSerializable(subItem)),
       };
       return submenu;
     }

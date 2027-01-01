@@ -18,6 +18,7 @@ import {
   commandAccelerator,
   commandForMenuItem,
   type ShortcutConfig,
+  secondaryAccelerators,
 } from "@common/commands/command-registry";
 import type { MenuItemConstructorOptions } from "electron";
 
@@ -59,7 +60,24 @@ function describeItem(item: MenuItemConstructorOptions): string {
 }
 
 /**
- * The template with the key of each item that runs a registered command.
+ * The items that run the further keys of a command: a menu item has one key in
+ * Electron, and an item that is not visible still answers to its own.
+ */
+function secondaryItems(
+  item: MenuItemConstructorOptions,
+  accelerators: readonly string[],
+): MenuItemConstructorOptions[] {
+  return accelerators.map((accelerator) => ({
+    ...item,
+    id: undefined,
+    visible: false,
+    acceleratorWorksWhenHidden: true,
+    accelerator,
+  }));
+}
+
+/**
+ * The template with the keys of each item that runs a registered command.
  * An item that states a key, and an item whose role has a key of its own
  * while its command gives no key, throw: such a key would not follow the
  * configuration, and no conflict check would see it.
@@ -69,7 +87,7 @@ export function withRegisteredAccelerators(
   shortcuts: ShortcutConfig,
 ): MenuItemConstructorOptions[] {
   const ownKeyRoles = rolesWithOwnKey(process.platform);
-  const visit = (item: MenuItemConstructorOptions): MenuItemConstructorOptions => {
+  const visit = (item: MenuItemConstructorOptions): MenuItemConstructorOptions[] => {
     if (item.accelerator !== undefined) {
       throw new Error(
         `The menu item ${describeItem(item)} states the key "${String(item.accelerator)}". ` +
@@ -91,12 +109,13 @@ export function withRegisteredAccelerators(
       );
     }
     const visited: MenuItemConstructorOptions = Array.isArray(item.submenu)
-      ? { ...item, submenu: item.submenu.map(visit) }
+      ? { ...item, submenu: item.submenu.flatMap(visit) }
       : { ...item };
     if (accelerator !== undefined) {
       visited.accelerator = accelerator;
     }
-    return visited;
+    const further = command === undefined ? [] : secondaryAccelerators(command, shortcuts);
+    return [visited, ...secondaryItems(item, further)];
   };
-  return template.map(visit);
+  return template.flatMap(visit);
 }

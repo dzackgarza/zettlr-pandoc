@@ -9,6 +9,15 @@
   (`getConfiguredShortcut`). A menu template that states a key that no
   command owns is refused. A new item that runs a command takes its key
   from the registry; no surface types a key.
+- **A command can have further keys.** `secondaryKeybindings` of a
+  registration are keys that run the command beside its default key, as
+  `secondary` does in Visual Studio Code: Zoom in has `Mod-+` and `Mod-=`, one
+  key of a US keyboard (#359). The menus and the Preferences show the default
+  key. A menu item has one key in Electron, so each further key is an item
+  that is not shown and keeps its accelerator
+  (`acceleratorWorksWhenHidden`). The conflict check knows these keys. A key
+  that the author binds stands for all of them. Proof:
+  `test/command-registry.spec.ts`, `test/menu-file-navigation.spec.ts`.
 - **One table says what an editor command does.**
   `markdown-editor/commands/registered-commands.ts` maps each id of an editor
   command to its handler, and the compiler refuses an id without one. The
@@ -109,6 +118,10 @@
     its row (`file-manager/util/name-fields.ts`), so it stays with its row
     while the rows change. The key of "Rename file" opens the field of the
     row of the active document (`openRowRenameField`).
+  - New file… of the application menu starts in the folder that the author
+    works in, as the actions "here" do (`resolveDirectoryHere`): the folder of
+    the open file, or the one of the file manager when the author went there
+    after the file (#358).
   - Reveal in the file browser goes through the command `reveal-path`
     (`revealPath`, `app/util/open-path.ts`): it opens the folder with the
     application of the desktop and rejects with the cause.

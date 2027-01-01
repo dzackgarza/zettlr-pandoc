@@ -21,6 +21,7 @@ import {
   commandRegistry,
   createShortcutConfig,
   getCommandConflicts,
+  secondaryAccelerators,
 } from "source/common/commands/command-registry";
 import { zettlrKeymap } from "source/common/modules/markdown-editor/keymaps";
 import { ANNOTATE_SELECTION_EVENT } from "source/common/modules/markdown-editor/plugins/annotate-selection";
@@ -94,6 +95,21 @@ describe("Registered commands", function () {
         .filter(([, others]) => others.length > 0),
     );
     assert.deepEqual(conflicts, {});
+  });
+
+  it("gives a command its further keys while it has its default key (#359)", function () {
+    const shortcuts = createShortcutConfig();
+    assert.deepEqual(secondaryAccelerators("zoom-in", shortcuts), ["CmdOrCtrl+="]);
+
+    // A further key is a key of its command for the conflicts too.
+    shortcuts.ui["zoom-out"] = "Mod-=";
+    assert.deepEqual(getCommandConflicts("zoom-in", shortcuts), ["zoom-out"]);
+    assert.deepEqual(getCommandConflicts("zoom-out", shortcuts), ["zoom-in"]);
+
+    // The key that the author binds stands for all of them.
+    shortcuts.ui["zoom-in"] = "Mod-F8";
+    assert.deepEqual(secondaryAccelerators("zoom-in", shortcuts), []);
+    assert.deepEqual(getCommandConflicts("zoom-in", shortcuts), []);
   });
 
   it("runs a configured selection command through the real editor keymap", function () {

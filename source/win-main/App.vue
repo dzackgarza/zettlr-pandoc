@@ -858,14 +858,17 @@ const sidebarActivityBadges = computed<Record<string, number>>(() => ({
   problems: problemsCount.value,
 }));
 
-/** The editor pane became the user's filesystem context. */
+/**
+ * The editor pane became the user's filesystem context: the file that it shows,
+ * also after the author goes to another tab.
+ */
 function rememberEditorDesktopFocus(): void {
-  if (activeFile.value !== undefined) {
-    windowStateStore.desktopFocusPath = activeFile.value.path;
-  }
+  windowStateStore.desktopFocusPath = undefined;
 }
+// A file that opens is the context, from wherever the author opened it.
+watch(() => activeFile.value?.path, rememberEditorDesktopFocus);
 
-/** Snapshot of the current filesystem context for the three desktop actions. */
+/** Snapshot of the current filesystem context for the desktop actions and for a new file. */
 function desktopCommandContext(): DesktopCommandContext {
   return {
     focusPath: windowStateStore.desktopFocusPath,
@@ -1472,12 +1475,17 @@ async function openDocument(
   );
 }
 
-/** Asks for a new document, of the type of the item of File → New file…. */
+/**
+ * Asks for a new document, of the type of the item of File → New file…, in the
+ * folder that the author works in: that of the open file, or the one of the
+ * sidebar that the author went to after it.
+ */
 function newFile(shortcut: NewFileShortcutName): void {
+  const path = resolveDirectoryHere(desktopCommandContext());
   changeDocuments(() =>
     ipcRenderer.invoke("application", {
       command: "file-new",
-      payload: { type: NEW_FILE_TYPES[shortcut], windowId, leafId: lastLeafId.value },
+      payload: { type: NEW_FILE_TYPES[shortcut], windowId, leafId: lastLeafId.value, path },
     }),
   ).catch((err) => reportError(err));
 }

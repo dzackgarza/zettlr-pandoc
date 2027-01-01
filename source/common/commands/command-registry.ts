@@ -49,6 +49,13 @@ export interface CommandRegistration<Id extends string = string> {
   when: CommandWhen;
   defaultKeybinding: DefaultShortcut;
   /**
+   * Further keys that run the command while it has its default key, on each
+   * platform (`secondary` of a keybinding of VS Code). The menus and the
+   * Preferences show the default key. A key that the author binds stands for
+   * all of them.
+   */
+  secondaryKeybindings?: readonly string[];
+  /**
    * The ids of the menu and context-menu items that run this command. Each
    * such item shows the key of the command (`commandAccelerator`).
    */
@@ -847,7 +854,18 @@ function windowCommands() {
       "toggle-annotation-panel",
     ),
     command("reset-zoom", "Reset zoom", "View", { key: "Mod-0" }, ["menu.reset_zoom"]),
-    command("zoom-in", "Zoom in", "View", { key: "Mod-+" }, ["menu.zoom_in"]),
+    // The keys of VS Code: the plus and the equals sign are one key of a US
+    // keyboard, and the plus is a key without Shift on others.
+    registerCommand({
+      id: "zoom-in",
+      label: "Zoom in",
+      group: "View",
+      scope: "window",
+      when: "window",
+      defaultKeybinding: { key: "Mod-+" },
+      secondaryKeybindings: ["Mod-="],
+      menuItems: ["menu.zoom_in"],
+    }),
     command("zoom-out", "Zoom out", "View", { key: "Mod--" }, ["menu.zoom_out"]),
     command("toggle-fullscreen", "Toggle full screen", "View", { key: "F11", mac: "Ctrl-Mod-f" }, [
       "menu.toggle_fullscreen",
@@ -950,6 +968,9 @@ export interface ShortcutConfig {
   ui: Record<string, string>;
 }
 
+/** A configuration in which the author binds no key. */
+const NO_SHORTCUTS: ShortcutConfig = { editor: {}, ui: {} };
+
 export function createShortcutConfig(): ShortcutConfig {
   const editor: Record<string, string> = {};
   const ui: Record<string, string> = {};
@@ -979,24 +1000,35 @@ export function getConfiguredShortcut(
     : configured;
 }
 
+/** The further keys of a command, as long as the author binds no other key to it. */
+function secondaryShortcuts(id: CommandId, shortcuts: ShortcutConfig): readonly string[] {
+  const command: CommandRegistration | undefined = commandsById.get(id);
+  const isDefault =
+    getConfiguredShortcut(id, shortcuts) === getConfiguredShortcut(id, NO_SHORTCUTS);
+  return isDefault ? (command?.secondaryKeybindings ?? []) : [];
+}
+
+/** Each key of a command on this platform, in the one spelling of `normalizeShortcut`. */
+function keysOfCommand(id: CommandId, shortcuts: ShortcutConfig): string[] {
+  const shortcut = getConfiguredShortcut(id, shortcuts);
+  return shortcut === undefined
+    ? []
+    : [shortcut, ...secondaryShortcuts(id, shortcuts)].map((key) =>
+        normalizeShortcut(key, process.platform),
+      );
+}
+
 /**
- * The other commands whose key is the key of this command. A key that the
+ * The other commands that have a key of this command. A key that the
  * editor takes does not reach a window command, so the scope does not count:
  * two bindings conflict when they name one key on this platform
  * (`normalizeShortcut`: `Mod-C` is `Mod-Shift-c`).
  */
 export function getCommandConflicts(id: CommandId, shortcuts: ShortcutConfig): CommandId[] {
-  const shortcut = getConfiguredShortcut(id, shortcuts);
-  if (shortcut === undefined) {
-    return [];
-  }
-  const key = normalizeShortcut(shortcut, process.platform);
+  const keys = keysOfCommand(id, shortcuts);
   return registrations
     .filter((candidate) => candidate.id !== id)
-    .filter((candidate) => {
-      const other = getConfiguredShortcut(candidate.id, shortcuts);
-      return other !== undefined && normalizeShortcut(other, process.platform) === key;
-    })
+    .filter((candidate) => keysOfCommand(candidate.id, shortcuts).some((key) => keys.includes(key)))
     .map((candidate) => candidate.id);
 }
 
@@ -1010,10 +1042,17 @@ export function commandAccelerator(id: CommandId, shortcuts: ShortcutConfig): st
   return cmShortcutToElectron(getConfiguredShortcut(id, shortcuts));
 }
 
+/** The Electron accelerators of the further keys of a command. */
+export function secondaryAccelerators(id: CommandId, shortcuts: ShortcutConfig): string[] {
+  return secondaryShortcuts(id, shortcuts)
+    .map(cmShortcutToElectron)
+    .filter((accelerator) => accelerator !== undefined);
+}
+
 /**
  * The Electron accelerator of a key of the platform (cut, copy, paste,
  * select all), which no configuration changes.
  */
 export function platformAccelerator(id: PlatformCommandId): string | undefined {
-  return commandAccelerator(id, { editor: {}, ui: {} });
+  return commandAccelerator(id, NO_SHORTCUTS);
 }
