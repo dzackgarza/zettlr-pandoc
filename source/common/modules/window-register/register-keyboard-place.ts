@@ -19,6 +19,7 @@ import { reportError } from "@common/util/error-reporting";
 import {
   askHomeAgain,
   hasKeyboardHome,
+  isKeyOfText,
   keyboardCameTo,
   settleKeyboard,
   textHasKeyboard,
@@ -38,17 +39,6 @@ function isOnAction({ target }: MouseEvent): boolean {
   const button = target instanceof Element ? target.closest<HTMLElement>(BUTTONS) : null;
   // A prevented press starts no drag.
   return button !== null && !button.draggable && textHasKeyboard();
-}
-
-/** The keys that write or move in a text. The others can be keys of the menu. */
-function isKeyOfText({ altKey, ctrlKey, key, metaKey }: KeyboardEvent): boolean {
-  const moves = ["Backspace", "Delete", "End", "Enter", "Home", "PageDown", "PageUp"];
-  return (
-    !altKey &&
-    !ctrlKey &&
-    !metaKey &&
-    ([...key].length === 1 || key.startsWith("Arrow") || moves.includes(key))
-  );
 }
 
 export default function registerKeyboardPlace(): void {

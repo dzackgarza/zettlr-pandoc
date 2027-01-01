@@ -58,6 +58,17 @@ export function keyboardCameTo(element: HTMLElement): void {
       : [...places.filter((place) => place !== element && place.isConnected), element];
 }
 
+/** The keys that write or move in a text. The others can be keys of the menu. */
+export function isKeyOfText({ altKey, ctrlKey, key, metaKey }: KeyboardEvent): boolean {
+  const moves = ["Backspace", "Delete", "End", "Enter", "Home", "PageDown", "PageUp"];
+  return (
+    !altKey &&
+    !ctrlKey &&
+    !metaKey &&
+    ([...key].length === 1 || key.startsWith("Arrow") || moves.includes(key))
+  );
+}
+
 /** Whether the text of a document has the keyboard, and not a field or a button in it. */
 export function textHasKeyboard(): boolean {
   const { activeElement } = document;

@@ -15,7 +15,6 @@
     v-on:wheel="handleWheel"
     v-on:dragstart="lockDirectoryTree"
     v-on:dragend="unlockDirectoryTree"
-    v-on:focusin="rememberFileManagerFocus"
   >
     <!-- Display the arrow button in case we have a non-combined view -->
     <div
@@ -106,7 +105,6 @@ import { holdKeys } from "@common/util/type-ahead";
 import { onWindowShortcut } from "@common/util/window-shortcuts";
 import ShortcutDisplay from "@common/vue/ShortcutDisplay.vue";
 import { useConfigStore, useWindowStateStore } from "source/pinia";
-import { useWorkspaceStore } from "source/pinia/workspace-store";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import FileList from "./FileList.vue";
 import FileTree from "./FileTree.vue";
@@ -130,23 +128,10 @@ const rootElement = ref<HTMLDivElement | null>(null);
 const fileTreeComponent = ref<typeof FileTree | null>(null);
 const fileListComponent = ref<typeof FileList | null>(null);
 
-const workspaceStore = useWorkspaceStore();
 const configStore = useConfigStore();
 const windowStateStore = useWindowStateStore();
 
 const selectedDirectory = computed(() => configStore.config.openDirectory);
-
-/** Remembers the directory context when the Explorer itself takes focus. */
-function rememberFileManagerFocus(): void {
-  if (selectedDirectory.value !== null) {
-    windowStateStore.desktopFocusPath = selectedDirectory.value;
-    return;
-  }
-  const directoryRoots = workspaceStore.rootDescriptors.filter((root) => root.type === "directory");
-  if (directoryRoots.length === 1) {
-    windowStateStore.desktopFocusPath = directoryRoots[0].path;
-  }
-}
 
 const filterPlaceholder = trans("Search files");
 // The search box's shortcut hint is the key of the menu's Search files item:

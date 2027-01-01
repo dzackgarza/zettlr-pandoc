@@ -21,12 +21,11 @@
 import {
   type CommandRegistration,
   commandRegistry,
-  getConfiguredShortcut,
+  keysOfCommand,
   type ShortcutConfig,
 } from "@common/commands/command-registry";
 import { changeDocuments, clickMenuItem } from "@common/util/change-documents";
 import { reportError } from "@common/util/error-reporting";
-import { normalizeShortcut } from "@common/util/shortcuts";
 import { waitForWindow } from "@common/util/type-ahead";
 import { runWindowShortcut } from "@common/util/window-shortcuts";
 import { computed } from "vue";
@@ -74,13 +73,12 @@ export function shortcutsOfKey(event: KeyboardEvent): string[] {
   return names;
 }
 
-/** The commands with a menu item, by the key that the author gave them. */
+/** The commands with a menu item, by each of their keys. */
 function commandsByKey(shortcuts: ShortcutConfig): Map<string, CommandRegistration> {
   const commands = new Map<string, CommandRegistration>();
   for (const command of commandRegistry.all()) {
-    const key = "menuItems" in command ? getConfiguredShortcut(command.id, shortcuts) : undefined;
-    if (key !== undefined) {
-      commands.set(normalizeShortcut(key, process.platform), command);
+    for (const key of "menuItems" in command ? keysOfCommand(command.id, shortcuts) : []) {
+      commands.set(key, command);
     }
   }
   return commands;

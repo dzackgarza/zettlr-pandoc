@@ -87,10 +87,10 @@ export const useWindowStateStore = defineStore("window-state", () => {
   const activeDocumentInfo = ref<undefined | DocumentInfo>(undefined);
   /** The document that the window compares with its file, while it does. */
   const diskComparison = shallowRef<DiskComparison | undefined>(undefined);
-  // The path of the file manager that most recently held the user's working
-  // focus; undefined while that is the editor with its file. Modal UI such as
-  // the command launcher may temporarily take DOM focus without changing what
-  // "here" means for desktop actions and for a new file.
+  // The row of the file manager that the author went to last; undefined when
+  // the author worked in the editor after it. It says what "here" means for the
+  // desktop actions and for a new file. The focus of the window does not count:
+  // the command launcher takes it, and it comes back to the editor by itself.
   const desktopFocusPath = ref<string | undefined>(undefined);
   const tableOfContents = ref<ToCEntry[] | undefined>(undefined);
   /** What renders the citations in the headings of the active document. */

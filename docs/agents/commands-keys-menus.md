@@ -15,7 +15,8 @@
   key of a US keyboard (#359). The menus and the Preferences show the default
   key. A menu item has one key in Electron, so each further key is an item
   that is not shown and keeps its accelerator
-  (`acceleratorWorksWhenHidden`). The conflict check knows these keys. A key
+  (`acceleratorWorksWhenHidden`); the main window runs all of them itself
+  (`window-keys.ts`). The conflict check knows these keys. A key
   that the author binds stands for all of them. Proof:
   `test/command-registry.spec.ts`, `test/menu-file-navigation.spec.ts`.
 - **One table says what an editor command does.**

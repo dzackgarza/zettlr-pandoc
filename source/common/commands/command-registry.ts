@@ -1009,7 +1009,7 @@ function secondaryShortcuts(id: CommandId, shortcuts: ShortcutConfig): readonly 
 }
 
 /** Each key of a command on this platform, in the one spelling of `normalizeShortcut`. */
-function keysOfCommand(id: CommandId, shortcuts: ShortcutConfig): string[] {
+export function keysOfCommand(id: CommandId, shortcuts: ShortcutConfig): string[] {
   const shortcut = getConfiguredShortcut(id, shortcuts);
   return shortcut === undefined
     ? []

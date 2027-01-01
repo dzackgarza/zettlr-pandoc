@@ -64,7 +64,8 @@
           data-pane="editor"
           :order="1"
           :min-size="EDITOR_MINIMUM_PERCENT"
-          @focusin="rememberEditorDesktopFocus"
+          @pointerdown.capture="workInEditor"
+          @keydown.capture="isKeyOfText($event) && workInEditor()"
         >
           <div class="editor-frame">
             <EditorPanes
@@ -213,7 +214,7 @@ import {
 import { ENCODING_NAMES } from "@common/util/encoding-names";
 import { reportError } from "@common/util/error-reporting";
 import generateId from "@common/util/generate-id";
-import { setKeyboardHome } from "@common/util/keyboard-place";
+import { isKeyOfText, setKeyboardHome } from "@common/util/keyboard-place";
 import localiseNumber from "@common/util/localise-number";
 import { mainWindowId } from "@common/util/main-window-id";
 import { recordRendererError, runRecoverably } from "@common/util/run-recoverably";
@@ -859,14 +860,16 @@ const sidebarActivityBadges = computed<Record<string, number>>(() => ({
 }));
 
 /**
- * The editor pane became the user's filesystem context: the file that it shows,
- * also after the author goes to another tab.
+ * The author works in the editor: the filesystem context is the file that it
+ * shows, also after the author goes to another tab. The keyboard alone says
+ * nothing of that, because it comes back to the editor by itself after a press
+ * in the file manager and after each dialog (`registerKeyboardPlace`).
  */
-function rememberEditorDesktopFocus(): void {
+function workInEditor(): void {
   windowStateStore.desktopFocusPath = undefined;
 }
 // A file that opens is the context, from wherever the author opened it.
-watch(() => activeFile.value?.path, rememberEditorDesktopFocus);
+watch(() => activeFile.value?.path, workInEditor);
 
 /** Snapshot of the current filesystem context for the desktop actions and for a new file. */
 function desktopCommandContext(): DesktopCommandContext {
