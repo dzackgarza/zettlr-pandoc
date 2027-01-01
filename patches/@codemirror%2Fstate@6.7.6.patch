@@ -1,8 +1,8 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 75eb117..ff6e455 100644
+index 75eb117..b6ee299 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -3580,8 +3580,51 @@ function findSharedChunks(a, b, textDiff) {
+@@ -3580,8 +3580,77 @@ function findSharedChunks(a, b, textDiff) {
                  !(textDiff === null || textDiff === void 0 ? void 0 : textDiff.touchesRange(known, known + set.chunk[i].length)))
                  shared.add(set.chunk[i]);
          }
@@ -11,10 +11,10 @@ index 75eb117..ff6e455 100644
      return shared;
  }
 +// A chunk with points is not compared either when both groups have it and no
-+// chunk that only one of them has lies in its range: a point can cover a
++// range that only one of them has lies in its range: a point can cover a
 +// difference, and is then reported as a whole.
 +function shareUntouchedPoints(a, b, textDiff, shared) {
-+    let inA = new Map(), candidates = [], different = [];
++    let inA = new Map(), candidates = [], changed = [];
 +    for (let set of a)
 +        for (let i = 0; i < set.chunk.length; i++)
 +            if (set.chunk[i].maxPoint > 0)
@@ -30,16 +30,42 @@ index 75eb117..ff6e455 100644
 +                inA.delete(chunk);
 +            }
 +            else {
-+                different.push({ from, to: from + chunk.length });
++                changed.push({ chunk, pos: from });
 +            }
 +        }
 +    if (!candidates.length)
 +        return;
-+    let same = new Set(candidates.map(c => c.chunk));
++    // A chunk of a group with few ranges reaches over a large part of the
++    // document, so its ranges count one by one, and only those that the other
++    // group does not have at the same place.
++    let same = new Set(candidates.map(c => c.chunk)), old = new Map();
 +    for (let set of a)
-+        for (let i = 0; i < set.chunk.length; i++)
-+            if (!shared.has(set.chunk[i]) && !same.has(set.chunk[i]))
-+                different.push({ from: textDiff.mapPos(set.chunkPos[i], -1), to: textDiff.mapPos(set.chunkPos[i] + set.chunk[i].length, 1) });
++        for (let i = 0; i < set.chunk.length; i++) {
++            let chunk = set.chunk[i], pos = set.chunkPos[i];
++            if (shared.has(chunk) || same.has(chunk))
++                continue;
++            for (let j = 0; j < chunk.value.length; j++) {
++                let from = textDiff.mapPos(chunk.from[j] + pos, -1), to = textDiff.mapPos(chunk.to[j] + pos, 1);
++                let key = from + ":" + to, known = old.get(key);
++                if (known)
++                    known.values.push(chunk.value[j]);
++                else
++                    old.set(key, { from, to, values: [chunk.value[j]] });
++            }
++        }
++    let different = [];
++    for (let { chunk, pos } of changed)
++        for (let j = 0; j < chunk.value.length; j++) {
++            let from = chunk.from[j] + pos, to = chunk.to[j] + pos, known = old.get(from + ":" + to);
++            let index = known ? known.values.findIndex(value => cmpVal(value, chunk.value[j])) : -1;
++            if (index > -1)
++                known.values.splice(index, 1);
++            else
++                different.push({ from, to });
++        }
++    for (let { from, to, values } of old.values())
++        if (values.length)
++            different.push({ from, to });
 +    candidates.sort((x, y) => x.to - y.to);
 +    different.sort((x, y) => x.from - y.from);
 +    // `reach` is the end of the differences that start before the candidate ends.
@@ -55,10 +81,10 @@ index 75eb117..ff6e455 100644
      constructor(layer, skip, minPoint, rank = 0) {
          this.layer = layer;
 diff --git a/dist/index.js b/dist/index.js
-index d1c2d40..254db2d 100644
+index d1c2d40..5be6921 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -3576,8 +3576,51 @@ function findSharedChunks(a, b, textDiff) {
+@@ -3576,8 +3576,77 @@ function findSharedChunks(a, b, textDiff) {
                  !(textDiff === null || textDiff === void 0 ? void 0 : textDiff.touchesRange(known, known + set.chunk[i].length)))
                  shared.add(set.chunk[i]);
          }
@@ -67,10 +93,10 @@ index d1c2d40..254db2d 100644
      return shared;
  }
 +// A chunk with points is not compared either when both groups have it and no
-+// chunk that only one of them has lies in its range: a point can cover a
++// range that only one of them has lies in its range: a point can cover a
 +// difference, and is then reported as a whole.
 +function shareUntouchedPoints(a, b, textDiff, shared) {
-+    let inA = new Map(), candidates = [], different = [];
++    let inA = new Map(), candidates = [], changed = [];
 +    for (let set of a)
 +        for (let i = 0; i < set.chunk.length; i++)
 +            if (set.chunk[i].maxPoint > 0)
@@ -86,16 +112,42 @@ index d1c2d40..254db2d 100644
 +                inA.delete(chunk);
 +            }
 +            else {
-+                different.push({ from, to: from + chunk.length });
++                changed.push({ chunk, pos: from });
 +            }
 +        }
 +    if (!candidates.length)
 +        return;
-+    let same = new Set(candidates.map(c => c.chunk));
++    // A chunk of a group with few ranges reaches over a large part of the
++    // document, so its ranges count one by one, and only those that the other
++    // group does not have at the same place.
++    let same = new Set(candidates.map(c => c.chunk)), old = new Map();
 +    for (let set of a)
-+        for (let i = 0; i < set.chunk.length; i++)
-+            if (!shared.has(set.chunk[i]) && !same.has(set.chunk[i]))
-+                different.push({ from: textDiff.mapPos(set.chunkPos[i], -1), to: textDiff.mapPos(set.chunkPos[i] + set.chunk[i].length, 1) });
++        for (let i = 0; i < set.chunk.length; i++) {
++            let chunk = set.chunk[i], pos = set.chunkPos[i];
++            if (shared.has(chunk) || same.has(chunk))
++                continue;
++            for (let j = 0; j < chunk.value.length; j++) {
++                let from = textDiff.mapPos(chunk.from[j] + pos, -1), to = textDiff.mapPos(chunk.to[j] + pos, 1);
++                let key = from + ":" + to, known = old.get(key);
++                if (known)
++                    known.values.push(chunk.value[j]);
++                else
++                    old.set(key, { from, to, values: [chunk.value[j]] });
++            }
++        }
++    let different = [];
++    for (let { chunk, pos } of changed)
++        for (let j = 0; j < chunk.value.length; j++) {
++            let from = chunk.from[j] + pos, to = chunk.to[j] + pos, known = old.get(from + ":" + to);
++            let index = known ? known.values.findIndex(value => cmpVal(value, chunk.value[j])) : -1;
++            if (index > -1)
++                known.values.splice(index, 1);
++            else
++                different.push({ from, to });
++        }
++    for (let { from, to, values } of old.values())
++        if (values.length)
++            different.push({ from, to });
 +    candidates.sort((x, y) => x.to - y.to);
 +    different.sort((x, y) => x.from - y.from);
 +    // `reach` is the end of the differences that start before the candidate ends.
