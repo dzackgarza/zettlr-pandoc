@@ -16,7 +16,7 @@
 
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "node:assert";
-import { chmod, mkdir, mkdtemp, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -116,9 +116,10 @@ describe("FSAL watcher events", function () {
     await watchdog.shutdown();
 
     assert.ok(reported.includes("change"), "a write is reported as a change");
+    // The first event is the file as the watcher found it.
     assert.deepEqual(
       reported.filter((event) => event !== "change"),
-      [],
+      ["add"],
       "no write is reported as another event",
     );
   });
@@ -254,6 +255,52 @@ describe("FSAL watcher events", function () {
       ["restored"],
       "the last published change carries the text of the second write",
     );
+  });
+});
+
+describe("A workspace that another program writes to while the application starts", function () {
+  it("lists each file as it was written last, and no file that is gone", async function () {
+    const root = await mkdtemp(path.join(tmpdir(), "zettlr-fsal-first-scan-"));
+    const chapters = Array.from({ length: 300 }, (_, at) => path.join(root, `chapter-${at}`));
+    for (const chapter of chapters) {
+      await mkdir(chapter);
+      await writeFile(path.join(chapter, "draft.md"), "# Draft\n");
+      await writeFile(path.join(chapter, "old.md"), "# Old\n");
+    }
+
+    const booting = bootFsal(root);
+    const added: string[] = [];
+    for (const chapter of chapters) {
+      const lemma = path.join(chapter, "lemma.md");
+      await writeFile(lemma, "# Lemma\n");
+      await writeFile(path.join(chapter, "draft.md"), "# Draft\n\nWritten #again.\n");
+      await rm(path.join(chapter, "old.md"));
+      added.push(lemma);
+      await sleep(5);
+    }
+    const booted = await booting;
+    try {
+      const outdated = async (): Promise<string[]> => {
+        const listed = new Map((await booted.indexed()).map((file) => [file.path, file]));
+        return [
+          ...[...listed.keys()].filter((listedPath) => listedPath.endsWith("old.md")),
+          ...added.filter((lemma) => !listed.has(lemma)),
+          ...chapters
+            .map((chapter) => path.join(chapter, "draft.md"))
+            .filter((draft) => {
+              const file = listed.get(draft);
+              return file?.type !== "file" || !file.tags.includes("again");
+            }),
+        ];
+      };
+      const deadline = Date.now() + 20_000;
+      while ((await outdated()).length > 0 && Date.now() < deadline) {
+        await sleep(100);
+      }
+      assert.deepEqual(await outdated(), []);
+    } finally {
+      await booted.shutdown();
+    }
   });
 });
 

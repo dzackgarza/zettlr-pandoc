@@ -81,6 +81,18 @@
   came or went (`listing-changed`) and that a project changed
   (`projects-changed`). A notification carries no descriptor: the window reads
   again what it shows ([§24](missing-workspace.md)).
+- **The index and the watcher of a root leave no gap between them.** A
+  watcher hears a change only from the moment at which it watches the path,
+  so a file that another program adds, writes or removes behind the walk of
+  the index and before that moment is in neither. The watcher therefore
+  starts first and reports each path of its first scan, and the index
+  compares these with its list: a path that it does not know, or knows with
+  another modification time, is handled as an event (`receiveFoundPath`), and
+  a listed path that the scan did not meet and that is gone is dropped
+  (`dropVanishedPaths`). Follows Watchman, which watches a directory before
+  it reads it. chokidar reads first, so `patches/chokidar@5.0.0.patch` turns
+  the two around in `_handleDir` (#316). Proof:
+  `test/fsal-watcher-events.spec.ts`.
 - **A file that the watcher reported as changed is read again.** chokidar
   reports one `change` of a path in 50 ms and drops the others
   (`FSWatcher._emit`), so a second write of a file in that time has no event

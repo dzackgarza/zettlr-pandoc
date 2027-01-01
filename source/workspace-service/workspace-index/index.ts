@@ -111,6 +111,9 @@ const EVENT_BATCH_MS = 50;
  */
 const CHANGE_RECHECK_MS = 100;
 
+/** The files that no list shows and that say how their folder is listed. */
+const SETTINGS_FILES: ReadonlySet<string> = new Set([WORKSPACE_RULES_FILE, QUARTO_MANIFEST_NAME]);
+
 /** Reads the rules file of a workspace root. A root without one has no rules. */
 async function readRulesFile(root: string): Promise<string> {
   try {
@@ -307,10 +310,17 @@ export class WorkspaceIndex implements ServiceProvider {
       this._cache.clearCache();
     }
 
-    await this.syncRoots();
-    this.ignoreSources = await this.readIgnoreSources();
-    this.ignoreFilter = createIgnoreFilter(this.ignoreSources);
-    this.reindex();
+    // The index is queued before a watcher starts: what the watcher finds
+    // waits for it (`receiveFoundPath`).
+    const synchronized = this.syncRoots().then(async () => {
+      this.ignoreSources = await this.readIgnoreSources();
+      this.ignoreFilter = createIgnoreFilter(this.ignoreSources);
+      return true;
+    });
+    this.reindex(
+      synchronized.catch(() => false), // The boot fails with the cause.
+    );
+    await synchronized;
 
     this._config.on("update", (which?: string) => {
       if (
@@ -1176,11 +1186,72 @@ export class WorkspaceIndex implements ServiceProvider {
     });
   }
 
+  /**
+   * Compares a path that the first scan of a watcher found with the list. The
+   * scan finds each path of the root, and the index lists them faster by a
+   * walk of its own. A file that another program adds or writes behind the
+   * walk and before the scan is in the scan alone, and the watcher reports
+   * each later change, so the list misses none.
+   */
+  private async receiveFoundPath(
+    event: "add" | "addDir",
+    absPath: string,
+    stats?: Stats,
+  ): Promise<void> {
+    if (stats?.isSymbolicLink() === true) {
+      return; // The index follows none.
+    }
+    // A walk that runs has not listed all of its paths.
+    await this.indexed;
+    const isDirectory = event === "addDir";
+    const known = this.listed.get(absPath);
+    const isKnown =
+      known === undefined
+        ? !this.isListed(absPath, isDirectory) && !SETTINGS_FILES.has(path.basename(absPath))
+        : isDirectory
+          ? known.type === "directory"
+          : known.type !== "directory" && known.modtime === stats?.mtimeMs;
+    if (!isKnown) {
+      this.emitChokidarEvent(event, absPath, stats);
+    }
+  }
+
+  /**
+   * Drops the listed paths of a root that went before the first scan of its
+   * watcher reached them: no event names them.
+   */
+  private async dropVanishedPaths(rootPath: string, found: ReadonlySet<string>): Promise<void> {
+    await this.indexed;
+    for (const { path: absPath, type } of [...this.listed.values()]) {
+      if (found.has(absPath) || !isInsideRoot(absPath, rootPath)) {
+        continue;
+      }
+      // A path that the scan leaves out can still be there.
+      const examination = examinePath(absPath, false);
+      if (examination.examined && examination.stats === undefined) {
+        this.emitChokidarEvent(type === "directory" ? "unlinkDir" : "unlink", absPath);
+      }
+    }
+  }
+
   /** Starts the watcher of a root. A watched root is not missing. */
   private watchRoot(rootPath: string): void {
     const watcher = new FSALWatchdog(this._logger, this._config);
+    // The paths that the first scan found, until it ends.
+    let found: Set<string> | undefined = new Set();
     watcher.on("change", (event, absPath, stats) => {
-      this.emitChokidarEvent(event, absPath, stats);
+      if (found !== undefined && (event === "add" || event === "addDir")) {
+        found.add(absPath);
+        void this.receiveFoundPath(event, absPath, stats);
+      } else {
+        this.emitChokidarEvent(event, absPath, stats);
+      }
+    });
+    watcher.onScanned(() => {
+      if (found !== undefined) {
+        void this.dropVanishedPaths(rootPath, found);
+      }
+      found = undefined;
     });
     watcher.watchPath(rootPath);
     this.watchers.set(rootPath, watcher);
@@ -1204,19 +1275,23 @@ export class WorkspaceIndex implements ServiceProvider {
     }
     await readRulesFile(rootPath);
 
-    this.watchRoot(rootPath);
-    // The rules of the workspace apply before its paths are listed, so a
-    // path that a rule hides reaches no consumer.
-    await this.queueIgnoreUpdate(async () => {
-      await this.applyIgnoreSources(await this.readIgnoreSources());
-    });
-    for (const childPath of (await this.readDirectoryRecursively(rootPath)).paths) {
-      const descriptor = await this.getDescriptorFor(childPath, false);
-      this.publishEvent({
-        event: descriptor.type === "directory" ? "addDir" : "add",
-        descriptor,
+    const listing = (async () => {
+      this.watchRoot(rootPath);
+      // The rules of the workspace apply before its paths are listed, so a
+      // path that a rule hides reaches no consumer.
+      await this.queueIgnoreUpdate(async () => {
+        await this.applyIgnoreSources(await this.readIgnoreSources());
       });
-    }
+      for (const childPath of (await this.readDirectoryRecursively(rootPath)).paths) {
+        const descriptor = await this.getDescriptorFor(childPath, false);
+        this.publishEvent({
+          event: descriptor.type === "directory" ? "addDir" : "add",
+          descriptor,
+        });
+      }
+    })();
+    this.indexed = Promise.allSettled([this.indexed, listing]).then(() => undefined);
+    await listing;
   }
 
   /**

@@ -38,6 +38,7 @@ export default class FSALWatchdog {
    * itself, and after a removal the folder of the file is one of them.
    */
   private readonly watched = new Set<string>();
+  private scanned = false;
   private readonly _logger: ServiceLogger;
   private readonly _config: Pick<ServiceConfig, "get">;
 
@@ -51,7 +52,11 @@ export default class FSALWatchdog {
     const options: ChokidarOptions = {
       ignored: WATCHDOG_IGNORE_RE,
       persistent: true,
-      ignoreInitial: true, // Do not track the initial watch as changes
+      // The first scan reports each path that it finds. Whoever watches has
+      // read the path already or is about to, and no event says whether the
+      // path was as it is now at that moment: a file that another program adds
+      // or writes before the scan reaches it would be in neither (#316).
+      ignoreInitial: false,
       followSymlinks: false, // Zettlr does not support symlinks
       ignorePermissionErrors: true, // In the worst case one has to reboot the software, but so it looks nicer.
 
@@ -81,10 +86,20 @@ export default class FSALWatchdog {
     }
 
     this.process = new FSWatcher(options);
+    this.process.once("ready", () => {
+      this.scanned = true;
+    });
+  }
+
+  /** Calls the listener when the first scan ended, so that an event names a change. */
+  public onScanned(listener: () => void): void {
+    this.process.once("ready", listener);
   }
 
   /**
-   * Listens to events from the watcher process.
+   * Listens to events from the watcher process. The first event of each path
+   * is an `add` or `addDir` with the path as the watcher found it; from then on
+   * each change is an event. So whoever read the path before compares the two.
    *
    * @param   {change}    channel  The change channel
    * @param   {Function}  report   A reporter that gets called with eventName and eventPath
@@ -104,7 +119,10 @@ export default class FSALWatchdog {
         report("change", dirname);
       }
 
-      this._logger.info(`[WATCHDOG] Emitting event: ${event}:${p}`);
+      // The first scan would fill the log with a line for each path.
+      if (this.scanned || (event !== "add" && event !== "addDir")) {
+        this._logger.info(`[WATCHDOG] Emitting event: ${event}:${p}`);
+      }
       report(event, p, stats);
 
       if (event === "unlink" && this.watched.has(p)) {

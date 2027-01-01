@@ -1,0 +1,32 @@
+diff --git a/handler.js b/handler.js
+index 6b12880bfcdae186dd738a9397b53ebb5849f0ac..cfccf71f49631622865b3933142a322f55c24fcf 100644
+--- a/handler.js
++++ b/handler.js
+@@ -541,17 +541,22 @@ export class NodeFsHandler {
+         let closer;
+         const oDepth = this.fsw.options.depth;
+         if ((oDepth == null || depth <= oDepth) && !this.fsw._symlinkPaths.has(realpath)) {
+-            if (!target) {
+-                await this._handleRead(dir, initialAdd, wh, target, dir, depth, throttler);
+-                if (this.fsw.closed)
+-                    return;
+-            }
++            // The watch starts before the read, so a file that appears during the
++            // read has an event, which reads the directory again (inotify(7);
++            // zettlr-pandoc #316).
+             closer = this._watchWithNodeFs(dir, (dirPath, stats) => {
+                 // if current directory is removed, do nothing
+                 if (stats && stats.mtimeMs === 0)
+                     return;
+                 this._handleRead(dirPath, false, wh, target, dir, depth, throttler);
+             });
++            if (!target) {
++                await this._handleRead(dir, initialAdd, wh, target, dir, depth, throttler);
++                if (this.fsw.closed) {
++                    closer?.();
++                    return;
++                }
++            }
+         }
+         return closer;
+     }
