@@ -10,7 +10,6 @@
  *                  the whole document (#315). A table and the editors of its
  *                  cells ask that mode here whose keys the next ones are, so
  *                  that a command means the same in a cell as beside the table.
- *                  The undo history asks it where a step ends.
  *
  * END HEADER
  */

@@ -240,6 +240,7 @@
     "@lezer/common@1.5.7": "patches/@lezer%2Fcommon@1.5.7.patch",
     "@codemirror/collab@6.1.1": "patches/@codemirror%2Fcollab@6.1.1.patch",
     "chokidar@5.0.0": "patches/chokidar@5.0.0.patch",
+    "@codemirror/commands@6.11.1": "patches/@codemirror%2Fcommands@6.11.1.patch",
     "@replit/codemirror-vim-core@0.1.0": "patches/@replit%2Fcodemirror-vim-core@0.1.0.patch",
     "commander@11.1.0": "patches/commander@11.1.0.patch"
   },

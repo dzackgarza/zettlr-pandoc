@@ -1,0 +1,98 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 185ab40..ec5d23a 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -213,10 +213,12 @@ const historyConfig = state.Facet.define({
+             minDepth: 100,
+             newGroupDelay: 500,
+             joinToEvent: (_t, isAdjacent) => isAdjacent,
++            continuesEvent: () => false,
+         }, {
+             minDepth: Math.max,
+             newGroupDelay: Math.min,
+-            joinToEvent: (a, b) => (tr, adj) => a(tr, adj) || b(tr, adj)
++            joinToEvent: (a, b) => (tr, adj) => a(tr, adj) || b(tr, adj),
++            continuesEvent: (a, b) => (tr) => a(tr) || b(tr)
+         });
+     }
+ });
+@@ -501,12 +503,12 @@ class HistoryState {
+     addChanges(event, time, userEvent, config, tr) {
+         let done = this.done, lastEvent = done[done.length - 1];
+         if (lastEvent && lastEvent.changes && !lastEvent.changes.empty && event.changes &&
+-            (!userEvent || joinableUserEvent.test(userEvent)) &&
++            (config.continuesEvent(tr) || (!userEvent || joinableUserEvent.test(userEvent)) &&
+             ((!lastEvent.selectionsAfter.length &&
+                 time - this.prevTime < config.newGroupDelay &&
+                 config.joinToEvent(tr, isAdjacent(lastEvent.changes, event.changes))) ||
+                 // For compose (but not compose.start) events, always join with previous event
+-                userEvent == "input.type.compose")) {
++                userEvent == "input.type.compose"))) {
+             done = updateBranch(done, done.length - 1, config.minDepth, new HistEvent(event.changes.compose(lastEvent.changes), conc(state.StateEffect.mapEffects(event.effects, lastEvent.changes), lastEvent.effects), lastEvent.mapped, lastEvent.startSelection, none));
+         }
+         else {
+diff --git a/dist/index.d.cts b/dist/index.d.cts
+index 4d74cb5..41a5005 100644
+--- a/dist/index.d.cts
++++ b/dist/index.d.cts
+@@ -95,6 +95,11 @@ interface HistoryConfig {
+     here to influence that logic.
+     */
+     joinToEvent?: (tr: Transaction, isAdjacent: boolean) => boolean;
++    /**
++    Whether a change belongs to the event before it, however much time
++    passed and whatever was selected since then. By default none does.
++    */
++    continuesEvent?: (tr: Transaction) => boolean;
+ }
+ /**
+ Create a history extension with the given configuration.
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 4d74cb5..41a5005 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -95,6 +95,11 @@ interface HistoryConfig {
+     here to influence that logic.
+     */
+     joinToEvent?: (tr: Transaction, isAdjacent: boolean) => boolean;
++    /**
++    Whether a change belongs to the event before it, however much time
++    passed and whatever was selected since then. By default none does.
++    */
++    continuesEvent?: (tr: Transaction) => boolean;
+ }
+ /**
+ Create a history extension with the given configuration.
+diff --git a/dist/index.js b/dist/index.js
+index aa9a65a..d5539d5 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -211,10 +211,12 @@ const historyConfig = /*@__PURE__*/Facet.define({
+             minDepth: 100,
+             newGroupDelay: 500,
+             joinToEvent: (_t, isAdjacent) => isAdjacent,
++            continuesEvent: () => false,
+         }, {
+             minDepth: Math.max,
+             newGroupDelay: Math.min,
+-            joinToEvent: (a, b) => (tr, adj) => a(tr, adj) || b(tr, adj)
++            joinToEvent: (a, b) => (tr, adj) => a(tr, adj) || b(tr, adj),
++            continuesEvent: (a, b) => (tr) => a(tr) || b(tr)
+         });
+     }
+ });
+@@ -499,12 +501,12 @@ class HistoryState {
+     addChanges(event, time, userEvent, config, tr) {
+         let done = this.done, lastEvent = done[done.length - 1];
+         if (lastEvent && lastEvent.changes && !lastEvent.changes.empty && event.changes &&
+-            (!userEvent || joinableUserEvent.test(userEvent)) &&
++            (config.continuesEvent(tr) || (!userEvent || joinableUserEvent.test(userEvent)) &&
+             ((!lastEvent.selectionsAfter.length &&
+                 time - this.prevTime < config.newGroupDelay &&
+                 config.joinToEvent(tr, isAdjacent(lastEvent.changes, event.changes))) ||
+                 // For compose (but not compose.start) events, always join with previous event
+-                userEvent == "input.type.compose")) {
++                userEvent == "input.type.compose"))) {
+             done = updateBranch(done, done.length - 1, config.minDepth, new HistEvent(event.changes.compose(lastEvent.changes), conc(StateEffect.mapEffects(event.effects, lastEvent.changes), lastEvent.effects), lastEvent.mapped, lastEvent.startSelection, none));
+         }
+         else {

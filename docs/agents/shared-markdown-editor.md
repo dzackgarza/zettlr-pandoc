@@ -386,6 +386,15 @@ over, and the next key looks for the languages from the start of the document.
 A version update of the package must keep the patch until the package has the
 change.
 
+**`@codemirror/commands` is patched**
+(`patches/@codemirror%2Fcommands@6.11.1.patch`): the option `continuesEvent` of
+`history()` joins a change to the event before it, however much time has passed.
+One undo of Vim takes back all that was typed in Insert mode together with the
+command that started it, and the package only joins edits that follow each other
+within half a second. `plugins/vim-undo-steps.ts` decides the steps through the
+facet `undoStep`. A version update of the package must keep the patch until the
+package has such an option.
+
 **`@lezer/highlight` is patched** (`patches/@lezer%2Fhighlight@1.2.5.patch`):
 the highlighter goes into the groups of blocks that the tree keeps
 (`IterMode.IncludeAnonymous`) and passes over a group outside of its range.

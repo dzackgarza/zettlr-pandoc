@@ -7,12 +7,29 @@
  * a step where the kind of the edit changes: a space after a word, text after a
  * deletion, a deletion after text. A deletion of more than one character, such
  * as that of a word, is a step of its own. A pause and a move of the cursor
- * start a step as before. So does each command of Vim, as in Vim.
+ * start a step as before. An input mode with steps of its own decides them
+ * (`undoStep`).
  */
 
 import { history } from "@codemirror/commands";
-import { type Extension, StateField, Transaction } from "@codemirror/state";
-import { commandRuns } from "./document-keys";
+import { type Extension, Facet, StateField, Transaction } from "@codemirror/state";
+
+/**
+ * Whether an edit belongs to the step before it or starts a new one, or
+ * undefined where the input mode leaves that to the history.
+ */
+export const undoStep = Facet.define<(tr: Transaction) => "same" | "new" | undefined>();
+
+/** The step of an edit in the first input mode that decides it. */
+function stepInMode(tr: Transaction): "same" | "new" | undefined {
+  for (const stepOf of tr.startState.facet(undoStep)) {
+    const step = stepOf(tr);
+    if (step !== undefined) {
+      return step;
+    }
+  }
+  return undefined;
+}
 
 /** The kinds of an edit that VS Code tells apart (`EditOperationType`). */
 type EditKind = "other" | "delete-left" | "delete-right" | "text" | "first-space" | "more-space";
@@ -73,10 +90,9 @@ export function undoHistory(): Extension {
       minDepth: STEPS,
       joinToEvent(tr, isAdjacent) {
         const previous = tr.startState.field(lastEdit);
-        return (
-          isAdjacent && !commandRuns(tr.startState) && !endsStep(previous, kindOf(tr, previous))
-        );
+        return isAdjacent && stepInMode(tr) !== "new" && !endsStep(previous, kindOf(tr, previous));
       },
+      continuesEvent: (tr) => stepInMode(tr) === "same",
     }),
   ];
 }

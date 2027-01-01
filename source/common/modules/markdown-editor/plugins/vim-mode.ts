@@ -28,6 +28,7 @@ import { documentOf, type EditorDocument } from "./editor-document";
 import { editorMetadataFacet } from "./editor-metadata";
 import { windowEdits } from "./remote-doc";
 import { vimInCells } from "./vim-cells";
+import { vimUndoSteps } from "./vim-undo-steps";
 
 const ipcRenderer = window.ipc;
 
@@ -174,5 +175,5 @@ Vim.unmap("<C-c>", "insert"); // Allow using Ctrl+C without exiting Insert mode
 // two, in case we can actually provide extensions inside the state here, we
 // have everything set up. Also, this prevents registering multiple Ex's here.
 export function vimPlugin(): Extension {
-  return [vim(), vimInCells()];
+  return [vim(), vimInCells(), vimUndoSteps()];
 }

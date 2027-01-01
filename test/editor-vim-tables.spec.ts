@@ -94,6 +94,34 @@ const texts: Array<[keys: string, text: string]> = [
     "RXY<Esc>",
     "Above.\n\n| one | two |\n|-----|-----|\n| XYd fox | tan |\n| sky | ash |\n\nBelow.",
   ],
+  [
+    "ciwX<Esc>u",
+    "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sky | ash |\n\nBelow.",
+  ],
+  [
+    "iab cd<Esc>u",
+    "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sky | ash |\n\nBelow.",
+  ],
+  [
+    "iab<BS>c<Esc>u",
+    "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sky | ash |\n\nBelow.",
+  ],
+  [
+    "xiZ<Esc>u",
+    "Above.\n\n| one | two |\n|-----|-----|\n| ed fox | tan |\n| sky | ash |\n\nBelow.",
+  ],
+  [
+    "xiZ<Esc>2u",
+    "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sky | ash |\n\nBelow.",
+  ],
+  [
+    "iab<Esc>ic<Esc>u",
+    "Above.\n\n| one | two |\n|-----|-----|\n| abred fox | tan |\n| sky | ash |\n\nBelow.",
+  ],
+  [
+    "3iX<Esc>u",
+    "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sky | ash |\n\nBelow.",
+  ],
   ["xu", "Above.\n\n| one | two |\n|-----|-----|\n| red fox | tan |\n| sky | ash |\n\nBelow."],
   [
     "ixy<Esc>x2u",
@@ -217,6 +245,7 @@ describe("The keys of Vim in a table", function () {
   async function press(keys: string): Promise<void> {
     const named: Record<string, KeyboardEventInit> = {
       "<Esc>": { key: "Escape", keyCode: 27 },
+      "<BS>": { key: "Backspace", keyCode: 8 },
       "<CR>": { key: "Enter", keyCode: 13 },
       "<C-w>": { key: "w", keyCode: 87, ctrlKey: true },
     };

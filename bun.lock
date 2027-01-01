@@ -246,6 +246,7 @@
   ],
   "patchedDependencies": {
     "@codemirror/collab@6.1.1": "patches/@codemirror%2Fcollab@6.1.1.patch",
+    "@codemirror/commands@6.11.1": "patches/@codemirror%2Fcommands@6.11.1.patch",
     "@lezer/highlight@1.2.5": "patches/@lezer%2Fhighlight@1.2.5.patch",
     "@lezer/common@1.5.7": "patches/@lezer%2Fcommon@1.5.7.patch",
     "@tikz-editor/lang-tikz@0.5.1": "patches/@tikz-editor%2Flang-tikz@0.5.1.patch",
