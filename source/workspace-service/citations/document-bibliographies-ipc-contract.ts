@@ -31,8 +31,8 @@ export interface DocumentOfRequest {
 /** What renders the citations of a document as the document has them. */
 export interface DocumentCitations {
   database: CitationDatabase;
-  /** The letters after the alphabetic labels (`CiteItem.labelSuffix`), by the cited key. */
-  labelSuffixes: Array<[key: string, suffix: string]>;
+  /** The alphabetic labels of the works (`CiteItem.workLabel`), by the cited key. */
+  labels: Array<[key: string, label: string]>;
 }
 
 export type DocumentBibliographiesIPCContract = {
@@ -41,7 +41,7 @@ export type DocumentBibliographiesIPCContract = {
     request: { payload: DocumentOfRequest };
     response: CitationDatabase;
   };
-  /** The citation database, with what the works that the document cites change for each other. */
+  /** The citation database, with the labels of the works that the document cites. */
   "get-citations": {
     request: { payload: DocumentOfRequest };
     response: DocumentCitations;

@@ -46,16 +46,16 @@ export class DocumentReferencesAnswers {
     private readonly documents: ClientDocuments,
     private readonly references: Pick<WorkspaceReferences, "shownBy" | "headingNumbers">,
     private readonly citations: Pick<CitationReadings, "known" | "read">,
-    private readonly bibliographies: Pick<DocumentBibliographies, "labelSuffixesOf">,
+    private readonly bibliographies: Pick<DocumentBibliographies, "labelsOf">,
     private readonly config: Pick<ServiceConfig, "get">,
     private readonly main: Pick<MainProcess, "error">,
   ) {}
 
   async of(filePath: string): Promise<DocumentReferences> {
     const document = await this.documents.get(filePath);
-    const labelSuffixes = await this.bibliographies.labelSuffixesOf(document);
+    const labels = await this.bibliographies.labelsOf(document);
     this.readCitations(filePath, document);
-    const answer = this.read(document, labelSuffixes);
+    const answer = this.read(document, labels);
     this.answers.set(filePath, { document, json: this.shown(filePath, answer) });
     return answer;
   }
@@ -80,11 +80,11 @@ export class DocumentReferencesAnswers {
       this.answers.delete(filePath);
       return;
     }
-    const labelSuffixes = await this.bibliographies.labelSuffixesOf(answer.document);
+    const labels = await this.bibliographies.labelsOf(answer.document);
     // The client can have asked again meanwhile.
     if (
       this.answers.get(filePath) === answer &&
-      answer.json !== this.shown(filePath, this.read(answer.document, labelSuffixes))
+      answer.json !== this.shown(filePath, this.read(answer.document, labels))
     ) {
       this.answers.delete(filePath);
       void this.connection.sendNotification(DocumentReferencesRefresh, {
@@ -100,7 +100,7 @@ export class DocumentReferencesAnswers {
 
   private read(
     document: TextDocument,
-    labelSuffixes: ReadonlyMap<string, string>,
+    labels: ReadonlyMap<string, string> | undefined,
   ): DocumentReferences {
     const linkFormat = this.config.get("zkn.linkFormat");
     const { definitions, numbers, terms, misnamed } = this.references.shownBy(
@@ -116,8 +116,10 @@ export class DocumentReferencesAnswers {
       numbers: [...numbers],
       terms: [...terms],
       misnamed: [...misnamed],
-      labelSuffixes: [...labelSuffixes],
-      ...(unread.length === 0 ? { citations } : { citationError: this.failures.get(document) }),
+      ...(labels !== undefined && { labels: [...labels] }),
+      ...(unread.length > 0
+        ? { citationError: this.failures.get(document) }
+        : labels !== undefined && { citations }),
     };
   }
 

@@ -25,8 +25,10 @@ import CSL from "citeproc";
 import { constants as FS_CONSTANTS, promises as fs, readFileSync } from "fs";
 import path from "path";
 import type { ServiceLogger } from "../main-process";
+import type { ProcessQueue } from "../process-queue";
 import type { ServiceProvider } from "../service-provider";
 import type { ServiceRegistry } from "../service-registry";
+import { CitationLabels, type CitedWorks, type WorkLabels } from "./citation-labels";
 import type {
   CitationAnswer,
   DatabaseAvailability,
@@ -35,7 +37,6 @@ import type {
   NamedAttachments,
   RenderedBibliography,
 } from "./ipc-contract";
-import { labelSuffixes, type WorkLabel } from "./util/alphabetic-labels";
 import { CitationForms } from "./util/citation-forms";
 import { loadDatabaseOnThread } from "./util/load-database-on-thread";
 import {
@@ -68,8 +69,6 @@ export interface CitationsEnvironment {
 export interface DatabaseRecord extends LoadedDatabase {
   cslData: Record<string, CSLItem>;
   bibtexAttachments: Record<string, string[] | false>;
-  /** The alphabetic label of each work, as the PDF has it. */
-  labels: Record<string, WorkLabel>;
 }
 
 // The default style Zettlr ships with
@@ -113,12 +112,10 @@ export class CitationStyleError extends Error {
   }
 }
 
-/** The label suffixes that a request gives its items, by their keys. */
-function suffixesOf(
-  items: ReadonlyArray<Pick<CiteItem, "id" | "labelSuffix">>,
-): Map<string, string> {
+/** The labels that a request gives its items, by their keys. */
+function labelsOf(items: ReadonlyArray<Pick<CiteItem, "id" | "workLabel">>): Map<string, string> {
   return new Map(
-    items.flatMap(({ id, labelSuffix }) => (labelSuffix === undefined ? [] : [[id, labelSuffix]])),
+    items.flatMap(({ id, workLabel }) => (workLabel === undefined ? [] : [[id, workLabel]])),
   );
 }
 
@@ -220,12 +217,20 @@ export class Citations implements ServiceProvider {
   /** The directory of the parse cache. */
   private readonly cacheDirectory: string;
 
+  /** The labels of the works for a style that prints them. */
+  readonly labels: CitationLabels;
+  private labelProblem: CitationResourceProblem | undefined;
+
   constructor(
     private readonly _logger: ServiceLogger,
     private readonly _config: CitationsConfig,
     private readonly _service: Pick<ServiceRegistry, "handle" | "broadcast">,
     private readonly _environment: CitationsEnvironment,
+    processes: ProcessQueue,
   ) {
+    this.labels = new CitationLabels(processes, _environment.home, (cause) => {
+      this.takeLabelProblem(cause);
+    });
     this.forms = new CitationForms(
       path.join(_environment.home, ".pandoc", "filters", "citation-forms.json"),
     );
@@ -251,7 +256,7 @@ export class Citations implements ServiceProvider {
     // did not load. Each event is a reason to read the file again: the read
     // gives the record of a written file and the problem of a removed one.
     // The record of the text before the change stays until the read ends.
-    this._watcher.add(this.forms.file);
+    this._watcher.add([this.forms.file, this.labels.styles]);
     this._watcher.on("all", (eventName, affectedPath) => {
       if (affectedPath === this.forms.file) {
         try {
@@ -263,6 +268,10 @@ export class Citations implements ServiceProvider {
             error,
           );
         }
+        return;
+      }
+      if (affectedPath.startsWith(this.labels.styles)) {
+        this.announceChange(CITEPROC_MAIN_DB);
         return;
       }
       this._logger.info(`[Citeproc Provider] ${affectedPath}: ${eventName}. Reading it again ...`);
@@ -300,14 +309,14 @@ export class Citations implements ServiceProvider {
         if (!(await this.databasesAvailable(database))) {
           return undefined;
         }
-        return this.getCitation(database, citations, composite);
+        return this.getCitation(database, await this.withLabels(database, citations), composite);
       },
       "get-citation-preview": async ({ payload: { database, citations } }) => {
         if (!(await this.databasesAvailable(database))) return undefined;
         const bibliography = this.makeBibliography(
           database,
           citations.map(({ id }) => id),
-          suffixesOf(citations),
+          labelsOf(await this.withLabels(database, citations)),
         );
         if (bibliography === undefined) return undefined;
         const works = new Set<string>();
@@ -323,7 +332,11 @@ export class Citations implements ServiceProvider {
         if (!(await this.databasesAvailable(database))) {
           return undefined;
         }
-        return this.makeBibliography(database, citations);
+        return this.makeBibliography(
+          database,
+          citations,
+          await this.bibliographyLabels(database, citations),
+        );
       },
       "get-attachments": async ({ payload: { database, citekey } }) => {
         await this.databasesAvailable(database);
@@ -341,14 +354,22 @@ export class Citations implements ServiceProvider {
         await this.answer(database, [], () => this.getItems(database)),
       "query-item": async ({ payload: { database, citekey } }) =>
         await this.answer(database, [citekey], () => this.getItem(database, citekey)),
-      "render-citation": async ({ payload: { database, citations, composite } }) =>
-        await this.answer(
+      "render-citation": async ({ payload: { database, citations, composite } }) => {
+        await this.loadsEnded();
+        const items = await this.withLabels(database, citations);
+        return await this.answer(
           database,
           citations.map((item) => item.id),
-          () => this.getCitation(database, citations, composite),
-        ),
-      "render-bibliography": async ({ payload: { database, citekeys } }) =>
-        await this.answer(database, citekeys, () => this.makeBibliography(database, citekeys)),
+          () => this.getCitation(database, items, composite),
+        );
+      },
+      "render-bibliography": async ({ payload: { database, citekeys } }) => {
+        await this.loadsEnded();
+        const labels = await this.bibliographyLabels(database, citekeys);
+        return await this.answer(database, citekeys, () =>
+          this.makeBibliography(database, citekeys, labels),
+        );
+      },
       "held-by-main-library": ({ payload }) =>
         payload.filter((citekey) => this.mainLibraryHas(citekey)),
       "await-main-library-item": async ({ payload: { citekey, timeoutMs } }) =>
@@ -512,52 +533,78 @@ export class Citations implements ServiceProvider {
     return this._items[this.forms.resolve(citeKey).key];
   }
 
-  /** Whether the style prints the alphabetic labels of the works. */
-  public get printsLabels(): boolean {
-    return this.style?.printsLabels === true;
+  /**
+   * The cited works that the databases have, for `labels`. Undefined for a
+   * style that prints no labels.
+   *
+   * @param  cited  What a document cites: the keys, and with `all` each work
+   */
+  public labelledWorks(
+    database: CitationDatabase,
+    cited: { keys: string[]; all: boolean },
+  ): CitedWorks | undefined {
+    if (this.style?.printsLabels !== true) {
+      return undefined;
+    }
+    const libraries = this.databasePaths(database).filter((file) => this.databases.has(file));
+    const held = new Set(
+      libraries.flatMap((file) => Object.keys(this.databases.get(file)!.cslData)),
+    );
+    const works = cited.all
+      ? held
+      : new Set(cited.keys.map((key) => this.forms.resolve(key).key)).intersection(held);
+    return { style: this.style.path, libraries, works: [...works].sort() };
+  }
+
+  /** Whether a library of this database was not read yet, and did not fail. */
+  public awaitsLibrary(database: CitationDatabase): boolean {
+    return [database]
+      .flat()
+      .map((file) => (file === CITEPROC_MAIN_DB ? this.mainLibrary : file))
+      .some((file) => file !== "" && !this.databases.has(file) && !this.databaseProblems.has(file));
+  }
+
+  /** The labels by the cited key, which can be a form that names a work. */
+  public labelsByKey(keys: string[], labels: WorkLabels): Map<string, string> {
+    return new Map(
+      keys.flatMap((key) => {
+        const label = labels.get(this.forms.resolve(key).key);
+        return label === undefined ? [] : [[key, label]];
+      }),
+    );
   }
 
   /**
-   * The letters that tell cited works with the same label apart, by the cited
-   * key. Each work of a document changes them for the others, so an answer
-   * about one citation needs them (`CiteItem.labelSuffix`). None for a style
-   * that prints no labels.
-   *
-   * @param  cited  What the document cites: the keys, and with `all` each work
+   * The items, each with the label of its work. Equal labels get a letter from
+   * the other works of a document, so the request about a part of one brings
+   * the labels. Without them, the works of the request decide.
    */
-  public labelSuffixes(
+  private async withLabels<Item extends Pick<CiteItem, "id" | "workLabel">>(
     database: CitationDatabase,
-    cited: { keys: Iterable<string>; all: boolean },
-  ): Map<string, string> {
-    if (!this.printsLabels) {
-      return new Map();
+    items: Item[],
+  ): Promise<Item[]> {
+    const worksOf = (of: Item[]): CitedWorks | undefined =>
+      this.labelledWorks(database, { keys: of.map(({ id }) => id), all: false });
+    // A document names no label for a key that no library has.
+    const unlabelled = worksOf(items.filter(({ workLabel }) => workLabel === undefined));
+    const cited = unlabelled?.works.length ? worksOf(items) : undefined;
+    if (cited === undefined) {
+      return items;
     }
-    const records = this.databasePaths(database).flatMap(
-      (databasePath) => this.databases.get(databasePath) ?? [],
-    );
-    const works = new Map<string, WorkLabel>();
-    const workOfKey = new Map<string, string>();
-    const cite = (key: string, work: string): void => {
-      const record = records.find(({ labels }) => Object.hasOwn(labels, work));
-      if (record !== undefined) {
-        workOfKey.set(key, work);
-        works.set(work, record.labels[work]);
-      }
-    };
-    for (const key of cited.keys) {
-      cite(key, this.forms.resolve(key).key);
-    }
-    if (cited.all) {
-      for (const work of new Set(records.flatMap(({ labels }) => Object.keys(labels)))) {
-        cite(work, work);
-      }
-    }
-    const suffixes = labelSuffixes(works);
-    return new Map(
-      Array.from(workOfKey).flatMap(([key, work]) => {
-        const suffix = suffixes.get(work);
-        return suffix === undefined ? [] : [[key, suffix]];
-      }),
+    const keys = items.map(({ id }) => id);
+    const labels = this.labelsByKey(keys, await this.labels.of(cited));
+    return items.map((item) => ({ ...item, workLabel: item.workLabel ?? labels.get(item.id) }));
+  }
+
+  private async bibliographyLabels(
+    database: CitationDatabase,
+    keys: string[],
+  ): Promise<Map<string, string>> {
+    return labelsOf(
+      await this.withLabels<Pick<CiteItem, "id" | "workLabel">>(
+        database,
+        keys.map((id) => ({ id })),
+      ),
     );
   }
 
@@ -642,6 +689,9 @@ export class Citations implements ServiceProvider {
     if (this.styleProblem !== undefined) {
       problems.push(this.styleProblem);
     }
+    if (this.labelProblem !== undefined) {
+      problems.push(this.labelProblem);
+    }
     for (const [databasePath, cause] of this.databaseProblems) {
       problems.push({
         resource: databasePath === this.mainLibrary ? "library" : "bibliography",
@@ -650,6 +700,16 @@ export class Citations implements ServiceProvider {
       });
     }
     return problems;
+  }
+
+  /** Takes the cause of a run that gave no labels, or none after one that gave them. */
+  private takeLabelProblem(cause: string | undefined): void {
+    if (cause !== undefined) {
+      this._logger.error(`[Citeproc Provider] No labels of LaTeX: ${cause}`);
+    }
+    this.labelProblem =
+      cause === undefined ? undefined : { resource: "labels", path: this.labels.filter, cause };
+    this.publishProblems();
   }
 
   private publishProblems(): void {
@@ -749,6 +809,7 @@ export class Citations implements ServiceProvider {
 
   /** Tells the windows and the service that no earlier answer stands. */
   private announceChange(database: string): void {
+    this.labels.clear();
     this._service.broadcast("citeproc-database-updated", database);
     for (const listener of this.changeListeners) {
       listener();
@@ -773,7 +834,8 @@ export class Citations implements ServiceProvider {
     if (printsLabels) {
       // citeproc-js prints the label of an item, but sorts by one that it makes
       // itself from the names.
-      engine.getCitationLabel = (item) => String(item["citation-label"] ?? "");
+      const ownLabel = engine.getCitationLabel.bind(engine);
+      engine.getCitationLabel = (item) => String(item["citation-label"] ?? ownLabel(item));
     }
     return { path: stylePath, engine, citationFormat, printsLabels };
   }
@@ -1000,28 +1062,16 @@ export class Citations implements ServiceProvider {
   }
 
   /**
-   * Gives the selected works the labels that the PDF prints. An engine asks
-   * for an item more than once and needs the same object each time.
-   *
-   * @param  suffixes  The suffixes that the document has. Without one of a
-   *                   key, the works of this request decide it.
+   * Gives the selected works their labels. An engine asks for an item more than
+   * once and needs the same object each time. A work without a label gets the
+   * one of citeproc.
    */
-  private labelWorks(
-    database: CitationDatabase,
-    works: string[],
-    suffixes: ReadonlyMap<string, string>,
-  ): void {
-    if (!this.printsLabels) {
-      return;
-    }
-    const own = this.labelSuffixes(database, { keys: works, all: false });
-    for (const work of works) {
-      const { selected } = this.citationSources(database, work);
-      const { label } = this.databases.get(selected)!.labels[work];
-      this._items[work] = {
-        ...this._items[work],
-        "citation-label": label + (suffixes.get(work) ?? own.get(work) ?? ""),
-      };
+  private labelWorks(labels: ReadonlyMap<string, string>): void {
+    for (const [key, label] of labels) {
+      const { key: work } = this.forms.resolve(key);
+      if (work in this._items) {
+        this._items[work] = { ...this._items[work], "citation-label": label || undefined };
+      }
     }
   }
 
@@ -1142,13 +1192,13 @@ export class Citations implements ServiceProvider {
     }
 
     const style = this.requireStyle();
-    this.labelWorks(database, citekeys, this.ofWorks(suffixesOf(citations)));
+    this.labelWorks(labelsOf(citations));
     style.engine.updateItems(citekeys);
     const useComposite =
       composite && citations.length === 1 && supportsNarrativeComposite(style.citationFormat);
     const mode: EngineCitation["properties"]["mode"] = useComposite ? "composite" : undefined;
     const citation: EngineCitation = {
-      citationItems: citations.map(({ labelSuffix: _, ...item }, i) => ({
+      citationItems: citations.map(({ workLabel: _, ...item }, i) => ({
         ...item,
         id: resolved[i].key,
       })),
@@ -1206,15 +1256,14 @@ export class Citations implements ServiceProvider {
    *
    * @param  {string}    database  The database to use for creating the bibliography
    * @param  {string[]}  citekeys  The citekeys to use for creating the bibliography
-   * @param  suffixes              The label suffixes of the document, by cited
-   *                               key, where the citekeys are a part of it
+   * @param  labels                The labels of the works, by cited key
    *
    * @return {[BibliographyOptions, string[]]|undefined} A CSL object containing the bibliography.
    */
   makeBibliography(
     database: CitationDatabase,
     citekeys: string[],
-    suffixes: ReadonlyMap<string, string> = new Map(),
+    labels: ReadonlyMap<string, string> = new Map(),
   ): RenderedBibliography | undefined {
     if (citekeys.length === 0) {
       return undefined;
@@ -1230,7 +1279,7 @@ export class Citations implements ServiceProvider {
       return undefined;
     }
     const style = this.requireStyle();
-    this.labelWorks(database, sanitizedCitekeys, this.ofWorks(suffixes));
+    this.labelWorks(labels);
     style.engine.updateItems(sanitizedCitekeys);
     try {
       const bibliography = style.engine.makeBibliography();
@@ -1253,11 +1302,6 @@ export class Citations implements ServiceProvider {
       this._logger.error(contextual.message, error);
       throw contextual;
     }
-  }
-
-  /** The label suffixes by the work that a cited key names. */
-  private ofWorks(suffixes: ReadonlyMap<string, string>): Map<string, string> {
-    return new Map(Array.from(suffixes, ([key, suffix]) => [this.forms.resolve(key).key, suffix]));
   }
 
   /**

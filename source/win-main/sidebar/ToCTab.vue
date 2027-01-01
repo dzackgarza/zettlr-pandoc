@@ -145,7 +145,7 @@ function updateToCHTML() {
   // The heading text renders with the citation database of the active document
   // (#198), as its editor has it.
   const onCitation = citationsOf(
-    windowStateStore.citationSource ?? { library: CITEPROC_MAIN_DB, labelSuffixes: new Map() },
+    windowStateStore.citationSource ?? { library: CITEPROC_MAIN_DB, labels: undefined },
   );
 
   // Each entry renders on its own: a heading that cannot render shows its

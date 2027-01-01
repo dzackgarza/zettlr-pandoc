@@ -8,8 +8,8 @@
  * License:         GNU GPL v3
  *
  * Description:     The database of the values that the application computes
- *                  from files and can compute again: the lint results and
- *                  the file descriptors. Each table has one module that
+ *                  from files and can compute again: the lint results, the
+ *                  file descriptors and the labels of citations. Each table has one module that
  *                  reads and writes its rows.
  *
  *                  Nothing here is the only copy of a value. A file that
@@ -82,6 +82,13 @@ const MIGRATIONS = [
   `,
   // The descriptors from before have no numbered elements in their references.
   "DELETE FROM file_descriptor;",
+  // The labels that LaTeX last gave the cited works of a document.
+  `
+  CREATE TABLE shown_labels (
+    path TEXT PRIMARY KEY,
+    labels TEXT NOT NULL
+  ) STRICT;
+  `,
 ];
 
 /**

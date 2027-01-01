@@ -31,10 +31,12 @@ import FSAL from "source/app/service-providers/fsal";
 import LogProvider from "source/app/service-providers/log";
 import type { AnyDescriptor, DirectoryListing } from "source/types/common/fsal";
 import { LogNotification, TaskNotification } from "source/types/workspace-service/host";
+import { CitationLabels } from "source/workspace-service/citations/citation-labels";
 import { DocumentBibliographies } from "source/workspace-service/citations/document-bibliographies";
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
 import { WorkspaceLinks } from "source/workspace-service/links";
 import { MainProcess } from "source/workspace-service/main-process";
+import { ProcessQueue } from "source/workspace-service/process-queue";
 import { WorkspaceReferences } from "source/workspace-service/references";
 import { ReferenceRename } from "source/workspace-service/references/reference-rename";
 import { WorkspaceSearch } from "source/workspace-service/search";
@@ -189,13 +191,23 @@ async function boot(
   const rename = new ReferenceRename(index, texts, references, serviceConfig, registry);
   const tags = new WorkspaceTags(main, index, registry, userData);
   // No engine: this workspace answers which files a document cites from.
-  new DocumentBibliographies(main, serviceConfig, registry, index, texts, {
-    synchronizeDatabases: async () => {},
-    itemsOf: async () => [],
-    printsLabels: false,
-    labelSuffixes: () => new Map(),
-    onChanged: () => {},
-  });
+  new DocumentBibliographies(
+    main,
+    serviceConfig,
+    registry,
+    index,
+    texts,
+    {
+      synchronizeDatabases: async () => {},
+      itemsOf: async () => [],
+      labelledWorks: () => undefined,
+      awaitsLibrary: () => false,
+      labelsByKey: () => new Map(),
+      labels: new CitationLabels(new ProcessQueue(), userData, () => {}),
+      onChanged: () => {},
+    },
+    userData,
+  );
 
   const service = new WorkspaceServiceClient(
     async () => pagePortEnd(port2),

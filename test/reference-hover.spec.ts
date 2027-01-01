@@ -53,7 +53,7 @@ describe("Reference hover tooltips (issue #1 Phase 4)", function () {
     documentCollaborationIpcDouble.setInvokeResponder(async ({ command: channel, payload }) =>
       channel === "application" &&
       (payload as { command: string }).command === "get-document-citations"
-        ? { database: "", labelSuffixes: [] }
+        ? { database: "", labels: [] }
         : undefined,
     );
     await initializeMathJax(await loadMathJaxMacros("test/fixtures/mathjax-macros.json"));

@@ -106,10 +106,10 @@ interface CiteItem {
    */
   suffix?: string;
   /**
-   * Zettlr only: the letter after the alphabetic label of the work in the
-   * document that cites it, if another cited work has the same label.
+   * Zettlr only: the alphabetic label of the work in the document that cites
+   * it. It is empty where LaTeX gave none.
    */
-  labelSuffix?: string;
+  workLabel?: string;
 }
 
 /**

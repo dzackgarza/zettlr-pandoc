@@ -229,7 +229,7 @@ export class LintService {
       citations: new CitationReadings(this.queue),
       bibliographies: {
         worksOf: async () => [],
-        labelSuffixesOf: async () => new Map(),
+        labelsOf: async () => new Map(),
         onLabelsChanged: () => {},
       },
       dictionaries: { check: () => true, onChanged: () => {} },

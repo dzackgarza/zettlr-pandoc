@@ -41,13 +41,15 @@ import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import path from "path";
 import type { DocumentTexts } from "../language-server/document-texts";
 import { TextDocument } from "../language-server/text-document";
-import type { MainProcess } from "../main-process";
+import type { ServiceLogger } from "../main-process";
 import type { ServiceConfig } from "../service-config";
 import type { ServiceProvider } from "../service-provider";
 import type { ServiceRegistry } from "../service-registry";
 import type { WorkspaceIndex } from "../workspace-index";
 import type { Citations } from ".";
+import type { CitedWorks } from "./citation-labels";
 import type { DocumentCitations, DocumentOfRequest } from "./document-bibliographies-ipc-contract";
+import { ShownLabels } from "./shown-labels";
 
 /** Reads the descriptor of a folder. */
 type Directories = { getAnyDirectoryDescriptor: DirectoryLookup };
@@ -101,11 +103,14 @@ export class DocumentBibliographies implements ServiceProvider {
    * Project of the folder does not change by it.
    */
   private readonly databases = new Map<string, { written: string; database: CitationDatabase }>();
+  /** The works of each document whose labels were asked for. */
+  private readonly labelled = new Map<string, CitedWorks>();
+  private readonly shown: ShownLabels;
   /** Each one runs when the labels of the cited works can have changed. */
   private readonly labelListeners: Array<() => void> = [];
 
   constructor(
-    private readonly _logger: Pick<MainProcess, "error">,
+    private readonly _logger: ServiceLogger,
     private readonly _config: Pick<ServiceConfig, "get">,
     registry: ServiceRegistry,
     private readonly _index: Pick<
@@ -115,10 +120,21 @@ export class DocumentBibliographies implements ServiceProvider {
     private readonly _texts: Pick<DocumentTexts, "get" | "openText">,
     private readonly _citations: Pick<
       Citations,
-      "synchronizeDatabases" | "itemsOf" | "labelSuffixes" | "printsLabels" | "onChanged"
+      | "synchronizeDatabases"
+      | "itemsOf"
+      | "labelledWorks"
+      | "labelsByKey"
+      | "labels"
+      | "awaitsLibrary"
+      | "onChanged"
     >,
+    userDataDirectory: string,
   ) {
+    this.shown = new ShownLabels(this._logger, userDataDirectory);
     _citations.onChanged(() => {
+      this.labelsChanged();
+    });
+    _citations.labels.onEnd(() => {
       this.labelsChanged();
     });
     // The settings of a folder make it a Project with its own bibliography.
@@ -148,23 +164,40 @@ export class DocumentBibliographies implements ServiceProvider {
   }
 
   /**
-   * The letters after the alphabetic labels of the works that a Markdown
-   * document cites, by the cited key (`Citations.labelSuffixes`).
+   * The alphabetic labels of the works that a Markdown document cites, by the
+   * cited key. While LaTeX makes them (`CitationLabels`), they are the last
+   * ones of the document; undefined when these lack a cited work, or while a
+   * library is read.
    */
-  async labelSuffixesOf(document: TextDocument): Promise<Map<string, string>> {
-    if (!this._citations.printsLabels) {
+  async labelsOf(document: TextDocument): Promise<Map<string, string> | undefined> {
+    const documentPath = pathOfFileUri(document.uri);
+    const read = this.databases.get(documentPath);
+    const database =
+      read?.written === this.writtenBibliography(document)
+        ? read.database
+        : await this.databaseOfMarkdown(document);
+    const { keys, works } = this.cited(document, database);
+    const before = this.labelled.get(documentPath);
+    if (before !== undefined && JSON.stringify(before) !== JSON.stringify(works)) {
+      this._citations.labels.drop(before);
+    }
+    if (works === undefined) {
+      this.labelled.delete(documentPath);
       return new Map();
     }
-    const known = this.databases.get(pathOfFileUri(document.uri));
-    return this.labelSuffixes(
-      document,
-      known?.written === this.writtenBibliography(document)
-        ? known.database
-        : await this.databaseOfMarkdown(document),
-    );
+    if (this._citations.awaitsLibrary(database)) {
+      return undefined;
+    }
+    this.labelled.set(documentPath, works);
+    const known = this._citations.labels.known(works);
+    if (known !== undefined) {
+      this.shown.set(documentPath, known);
+    }
+    const labels = known ?? this.shown.of(documentPath, works.works);
+    return labels && this._citations.labelsByKey(keys, labels);
   }
 
-  /** Runs the listener when the answers of `labelSuffixesOf` can have changed. */
+  /** Runs the listener when the answers of `labelsOf` can have changed. */
   onLabelsChanged(listener: () => void): void {
     this.labelListeners.push(listener);
   }
@@ -181,27 +214,28 @@ export class DocumentBibliographies implements ServiceProvider {
     return JSON.stringify(frontmatter?.bibliography ?? null);
   }
 
-  private labelSuffixes(document: TextDocument, database: CitationDatabase): Map<string, string> {
-    if (!this._citations.printsLabels) {
-      return new Map();
-    }
+  /** The keys that the document cites, and their works for a style that prints labels. */
+  private cited(
+    document: TextDocument,
+    database: CitationDatabase,
+  ): { keys: string[]; works: CitedWorks | undefined } {
     const linkFormat = this._config.get("zkn.linkFormat");
-    const { keys, all } = uncitedItems(document.frontmatter(linkFormat)?.nocite);
-    return this._citations.labelSuffixes(database, {
-      keys: [...document.citedKeys(linkFormat), ...keys],
-      all,
-    });
+    const { keys: uncited, all } = uncitedItems(document.frontmatter(linkFormat)?.nocite);
+    const keys = [...document.citedKeys(linkFormat), ...uncited];
+    return { keys, works: this._citations.labelledWorks(database, { keys, all }) };
   }
 
   private async citationsOf(request: DocumentOfRequest): Promise<DocumentCitations> {
     const document = await this.markdownOf(request);
     if (document === null) {
-      return { database: CITEPROC_MAIN_DB, labelSuffixes: [] };
+      return { database: CITEPROC_MAIN_DB, labels: [] };
     }
     const database = await this.databaseOfMarkdown(document);
+    const { keys, works } = this.cited(document, database);
+    const labels = works === undefined ? undefined : await this._citations.labels.of(works);
     return {
       database,
-      labelSuffixes: [...this.labelSuffixes(document, database)],
+      labels: labels === undefined ? [] : [...this._citations.labelsByKey(keys, labels)],
     };
   }
 

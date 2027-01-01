@@ -7,9 +7,10 @@ export interface CitationResourceProblem {
   /**
    * `style`: the file of `export.cslStyle`. `library`: the file of
    * `export.cslLibrary`. `bibliography`: a file that a document or a Quarto
-   * book names as its bibliography.
+   * book names as its bibliography. `labels`: the filter of ~/.pandoc that
+   * takes the labels of the works from LaTeX.
    */
-  resource: "style" | "library" | "bibliography";
+  resource: "style" | "library" | "bibliography" | "labels";
   /** The path as the setting, the document or the book names it. */
   path: string;
   /** The cause, as the failed read or the failed parse gave it. */

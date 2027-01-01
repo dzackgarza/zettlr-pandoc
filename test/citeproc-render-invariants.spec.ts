@@ -193,7 +193,7 @@ describe("Citeproc printable-form invariant", function () {
     const engine = await engineFor(labelStylePath);
     const provider = engine.citations;
     try {
-      const rendered = provider.getCitation(libraryPath, [{ id: "AW71" }], true);
+      const rendered = provider.getCitation(libraryPath, [{ id: "AW71", workLabel: "AW71" }], true);
       assert.equal(rendered, "[AW71]");
       assert.doesNotMatch(rendered ?? "", /NO_PRINTED_FORM|no printed form/i);
     } finally {

@@ -127,7 +127,7 @@ export interface LanguageServerSources {
   >;
   rename: Pick<ReferenceRename, "preview">;
   citations: Pick<CitationReadings, "known" | "read">;
-  bibliographies: Pick<DocumentBibliographies, "worksOf" | "labelSuffixesOf" | "onLabelsChanged">;
+  bibliographies: Pick<DocumentBibliographies, "worksOf" | "labelsOf" | "onLabelsChanged">;
   dictionaries: Pick<Dictionaries, "check" | "onChanged">;
   languageTool: Pick<LanguageTool, "check">;
   flowmark: Pick<FlowmarkServer, "format">;
@@ -327,7 +327,7 @@ export class LanguageServer {
             numbers: [],
             terms: [],
             misnamed: [],
-            labelSuffixes: [],
+            labels: [],
             citations: [],
           };
     });

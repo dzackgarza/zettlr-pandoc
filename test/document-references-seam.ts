@@ -64,16 +64,16 @@ export class AnsweredReferences {
 
   /**
    * Without citations, the answer is the one that comes while Pandoc reads
-   * them. `labelSuffixes` are those of a citation style that prints labels.
+   * them. `labels` are those of a citation style that prints labels.
    */
   of(
     documentPath: string,
     citations?: CitationReading[],
-    labelSuffixes: ReadonlyMap<string, string> = new Map(),
+    labels: ReadonlyMap<string, string> = new Map(),
   ): EditorReferences {
     return {
       ...this.table.shownBy(this.snapshot(documentPath)),
-      labelSuffixes,
+      labels,
       citations: citations && new Map(citations.map((citation) => [citation.source, citation])),
     };
   }

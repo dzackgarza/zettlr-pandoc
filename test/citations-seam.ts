@@ -32,6 +32,7 @@ import {
 } from "source/workspace-service/citations";
 import { DocumentBibliographies } from "source/workspace-service/citations/document-bibliographies";
 import { DocumentTexts } from "source/workspace-service/language-server/document-texts";
+import { ProcessQueue } from "source/workspace-service/process-queue";
 import { ServiceConfig } from "source/workspace-service/service-config";
 import { ServiceRegistry } from "source/workspace-service/service-registry";
 import { userData } from "./headless-electron-harness.cjs";
@@ -101,13 +102,19 @@ export class CitationsUnderTest {
     const connection = createPortConnection(serviceEnd);
     const registry = new ServiceRegistry();
     registry.add(connection);
-    this.citations = new Citations(new LogProvider(), settings, registry, {
-      userData,
-      home: path.join(userData, "home"),
-      localeDirectory: path.resolve("static", "csl-locales"),
-      loaderThread: DATABASE_LOADER_THREAD,
-      ...environment,
-    });
+    this.citations = new Citations(
+      new LogProvider(),
+      settings,
+      registry,
+      {
+        userData,
+        home: path.join(userData, "home"),
+        localeDirectory: path.resolve("static", "csl-locales"),
+        loaderThread: DATABASE_LOADER_THREAD,
+        ...environment,
+      },
+      new ProcessQueue(),
+    );
     this.bibliographies = new DocumentBibliographies(
       new LogProvider(),
       new ServiceConfig(getConfigTemplate("en-US")),
@@ -115,6 +122,7 @@ export class CitationsUnderTest {
       index,
       this.texts,
       this.citations,
+      userData,
     );
     connection.listen();
     this.service = new WorkspaceServiceClient(async () => pagePortEnd(port2));

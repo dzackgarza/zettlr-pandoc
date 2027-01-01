@@ -846,7 +846,7 @@ function renderCellContent(
     cell.textContent,
     zknLinkFormat,
     source.library,
-    [...source.labelSuffixes].filter(([key]) => cell.textContent.includes(key)),
+    source.labels && [...source.labels].filter(([key]) => cell.textContent.includes(key)),
     texCommands.usedBy(cell.textContent),
   ]);
   if (contentWrapper.dataset.rendering === rendering) {

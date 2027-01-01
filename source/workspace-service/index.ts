@@ -139,11 +139,13 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
   index.onIndexed(() => {
     lint.workspaceIndexed();
   });
-  const citations = new Citations(main, config, registry, {
-    userData,
-    home,
-    ...BUNDLED_CITATION_RESOURCES,
-  });
+  const citations = new Citations(
+    main,
+    config,
+    registry,
+    { userData, home, ...BUNDLED_CITATION_RESOURCES },
+    processes,
+  );
   const bibliographies = new DocumentBibliographies(
     main,
     config,
@@ -151,6 +153,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     index,
     texts,
     citations,
+    userData,
   );
   const languageServer = new LanguageServer({
     main,

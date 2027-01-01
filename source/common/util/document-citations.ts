@@ -25,9 +25,9 @@ export async function documentCitations(documentPath: string): Promise<CitationS
 }
 
 async function askCitations(documentPath: string): Promise<CitationSource> {
-  const { database, labelSuffixes } = await window.ipc.invoke("application", {
+  const { database, labels } = await window.ipc.invoke("application", {
     command: "get-document-citations",
     payload: documentPath,
   });
-  return { library: database, labelSuffixes: new Map(labelSuffixes) };
+  return { library: database, labels: new Map(labels) };
 }

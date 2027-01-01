@@ -7,12 +7,11 @@
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     The PDF prints the labels of biblatex. The editor and an
+ * Description:     The PDF prints the labels of biblatex, with the options of
+ *                  styles/dzg-biblatex.sty in ~/.pandoc. The editor and an
  *                  export print the same ones with a citation style that has
- *                  labels. `citation-labels.json` has the labels that biber
- *                  gave the works of `citation-labels.bib`, all of them cited
- *                  by one document; pandoc-config has both files and compares
- *                  its filter with them.
+ *                  labels. The expected labels come from a LaTeX document that
+ *                  cites the works.
  *
  * END HEADER
  */
@@ -21,12 +20,17 @@
 import "./headless-electron-harness.cjs";
 import { strict as assert } from "node:assert";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { fileUriOf } from "@common/language-server/file-uri";
 import { writeDefaults } from "source/app/service-providers/commands/exporter/index";
+import { TextDocument } from "source/workspace-service/language-server/text-document";
 import { CitationSettings, CitationsUnderTest } from "./citations-seam";
+
+const PANDOC_DIRECTORY = path.join(homedir(), ".pandoc");
+const run = promisify(execFile);
 
 const LIBRARY = path.resolve("test", "fixtures", "citation-labels.bib");
 
@@ -45,6 +49,31 @@ const LABEL_STYLE = `<?xml version="1.0" encoding="utf-8"?>
   </bibliography>
 </style>`;
 
+/** The label that LaTeX prints for each work in a document that cites them. */
+async function labelsOfThePdf(directory: string, keys: string[]): Promise<Record<string, string>> {
+  await mkdir(directory);
+  await writeFile(
+    path.join(directory, "cited.tex"),
+    [
+      "\\documentclass{article}",
+      "\\usepackage[T1]{fontenc}",
+      "\\usepackage{dzg-biblatex}",
+      `\\addbibresource{${LIBRARY}}`,
+      "\\begin{document}",
+      ...keys.map((key) => `\\cite{${key}}\\par`),
+      "\\end{document}",
+    ].join("\n"),
+  );
+  const styles = path.join(PANDOC_DIRECTORY, "styles");
+  await run("latexmk", ["-norc", "-pdf", "-interaction=nonstopmode", "cited.tex"], {
+    cwd: directory,
+    env: { ...process.env, TEXINPUTS: `${styles}:` },
+  });
+  const { stdout } = await run("pdftotext", ["cited.pdf", "-"], { cwd: directory });
+  const printed = [...stdout.matchAll(/\[(.*?)\]/g)].map(([, label]) => label);
+  return Object.fromEntries(keys.map((key, index) => [key, printed[index]]));
+}
+
 describe("The alphabetic labels of cited works", function () {
   let directory: string;
   let stylePath: string;
@@ -61,11 +90,13 @@ describe("The alphabetic labels of cited works", function () {
     stylePath = path.join(directory, "labels.csl");
     note = path.join(directory, "note.md");
     await writeFile(stylePath, LABEL_STYLE);
-    labels = JSON.parse(await readFile(LIBRARY.replace(/bib$/, "json"), "utf8"));
-    keys = Object.keys(labels);
+    keys = [...(await readFile(LIBRARY, "utf8")).matchAll(/^@\w+\{([^,\s]+),/gm)].map(
+      ([, key]) => key,
+    );
+    labels = await labelsOfThePdf(path.join(directory, "latex"), keys);
     await writeFile(note, citing(keys));
     engine = new CitationsUnderTest(new CitationSettings({ cslLibrary: "", cslStyle: stylePath }), {
-      home: path.join(directory, "home"),
+      home: homedir(),
     });
     await engine.citations.boot();
     await engine.citations.synchronizeDatabases([LIBRARY]);
@@ -78,11 +109,11 @@ describe("The alphabetic labels of cited works", function () {
 
   /** What the editor draws for a citation of each key in a document with this text. */
   async function drawn(cited: string[]): Promise<Record<string, string | undefined>> {
-    const { database, labelSuffixes } = await engine.service.invoke("document-bibliographies", {
+    const { database, labels: answered } = await engine.service.invoke("document-bibliographies", {
       command: "get-citations",
       payload: { documentPath: note, text: citing(cited) },
     });
-    const suffixes = new Map(labelSuffixes);
+    const workLabels = new Map(answered);
     const texts = await Promise.all(
       cited.map(
         async (id) =>
@@ -90,7 +121,7 @@ describe("The alphabetic labels of cited works", function () {
             command: "get-citation",
             payload: {
               database,
-              citations: [{ id, labelSuffix: suffixes.get(id) }],
+              citations: [{ id, workLabel: workLabels.get(id) }],
               composite: false,
             },
           }),
@@ -106,10 +137,33 @@ describe("The alphabetic labels of cited works", function () {
     );
   });
 
+  it("follow LaTeX after each change of the cited works", async function () {
+    const few = keys.slice(0, 12);
+    const pdf = await labelsOfThePdf(path.join(directory, "latex-few"), few);
+    assert.deepEqual(
+      await drawn(few),
+      Object.fromEntries(few.map((key) => [key, `[${pdf[key]}]`])),
+    );
+  });
+
   it("have a letter only beside another cited work with the same label", async function () {
     assert.equal(labels.d1, "Dup10d");
     assert.deepEqual(await drawn(["d1"]), { d1: "[Dup10]" });
     assert.deepEqual(await drawn(["d1", "d6"]), { d1: "[Dup10b]", d6: "[Dup10a]" });
+  });
+
+  it("are the last ones of the document while LaTeX makes them again", async function () {
+    const document = TextDocument.create(fileUriOf(note), 1, citing(["d1", "d6"]));
+    const added = TextDocument.create(fileUriOf(note), 2, citing(["d1", "d6", "s1"]));
+    const last = new Map([
+      ["d1", "Dup10b"],
+      ["d6", "Dup10a"],
+    ]);
+    await drawn(["d1", "d6"]);
+    assert.deepEqual(await engine.bibliographies.labelsOf(document), last);
+    engine.citations.labels.clear();
+    assert.deepEqual(await engine.bibliographies.labelsOf(document), last);
+    assert.equal(await engine.bibliographies.labelsOf(added), undefined);
   });
 
   it("are the same in the bibliography, whose order follows them", async function () {
@@ -144,11 +198,11 @@ describe("The alphabetic labels of cited works", function () {
       directory,
       {
         mathJaxDirectory: path.join(directory, "unused-mathjax"),
-        pandocDirectory: path.join(homedir(), ".pandoc"),
+        pandocDirectory: PANDOC_DIRECTORY,
       },
       path.join(directory, "unused-revealjs"),
     );
-    await promisify(execFile)("pandoc", ["--defaults", defaults]);
+    await run("pandoc", ["--defaults", defaults]);
     const html = await readFile(output, "utf8");
     const printed = [...html.matchAll(/data-cites="(.*?)">\s*(.*?)<\/span>/gs)].map(
       ([, key, text]) => [key, text.replace(/<[^>]*>/g, "")],

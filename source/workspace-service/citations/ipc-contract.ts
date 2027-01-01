@@ -70,7 +70,7 @@ export type CitationsIPCContract = {
     request: {
       payload: {
         database: CitationDatabase;
-        citations: Array<Pick<CiteItem, "id" | "labelSuffix">>;
+        citations: Array<Pick<CiteItem, "id" | "workLabel">>;
       };
     };
     response:

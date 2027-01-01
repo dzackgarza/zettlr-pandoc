@@ -3,7 +3,7 @@
  * BEGIN HEADER
  *
  * Contains:        requestRenderedCitation, citationsOf,
- *                  withLabelSuffixes
+ *                  withLabels
  * CVM-Role:        Utility Function
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
@@ -115,30 +115,34 @@ export function __resetCitationRenderMemoForTests(): void {
 export interface CitationSource {
   /** The bibliography setting of the document; "" names the main database. */
   library: CitationDatabase;
-  /** The letters after the alphabetic labels of the works that it cites, by the cited key. */
-  labelSuffixes: ReadonlyMap<string, string>;
+  /**
+   * The alphabetic labels of the works that it cites, by the cited key.
+   * Undefined until the first ones are there.
+   */
+  labels: ReadonlyMap<string, string> | undefined;
 }
 
-/** The items, each with the label suffix that its document gives the work. */
-export function withLabelSuffixes<Item extends Pick<CiteItem, "id">>(
+/** The items, each with the label that its document gives the work. */
+export function withLabels<Item extends Pick<CiteItem, "id">>(
   items: readonly Item[],
-  labelSuffixes: ReadonlyMap<string, string>,
-): Array<Item & Pick<CiteItem, "labelSuffix">> {
+  labels: ReadonlyMap<string, string> | undefined,
+): Array<Item & Pick<CiteItem, "workLabel">> {
   return items.map((item) => {
-    const labelSuffix = labelSuffixes.get(item.id);
-    return labelSuffix === undefined ? item : { ...item, labelSuffix };
+    const workLabel = labels?.get(item.id);
+    return workLabel === undefined ? item : { ...item, workLabel };
   });
 }
 
-/** The renderer of the citations of a document for `md2html`. */
+/**
+ * The renderer of the citations of a document for `md2html`. A citation shows
+ * its source until the document has its first labels.
+ */
 export function citationsOf({
   library,
-  labelSuffixes,
+  labels,
 }: CitationSource): (items: CiteItem[], composite: boolean) => Promise<string | undefined> {
   const database = library === "" ? CITEPROC_MAIN_DB : library;
   return async (items, composite) =>
-    await requestRenderedCitation(database, {
-      items: withLabelSuffixes(items, labelSuffixes),
-      composite,
-    });
+    labels &&
+    (await requestRenderedCitation(database, { items: withLabels(items, labels), composite }));
 }

@@ -35,7 +35,7 @@ import {
 
 /**
  * What Pandoc reads in one citation. The text of the citation decides it alone,
- * except `labelSuffix` of an item, which an editor adds.
+ * except `workLabel` of an item, which an editor adds.
  */
 export type CitationReading = Pick<Citation, "source" | "composite" | "items">;
 
@@ -66,14 +66,15 @@ export interface DocumentReferences {
   terms: Array<[term: string, form: string]>;
   misnamed: Array<[label: string, corrected: string]>;
   /**
-   * The letters after the alphabetic labels of the cited works
-   * (`CiteItem.labelSuffix`), by the cited key. Empty for a citation style
-   * that prints no labels.
+   * The alphabetic labels of the cited works (`CiteItem.workLabel`), by the
+   * cited key. Empty for a citation style that prints no labels. Absent while
+   * LaTeX makes them: a refresh of the answer follows.
    */
-  labelSuffixes: Array<[key: string, suffix: string]>;
+  labels?: Array<[key: string, label: string]>;
   /**
    * The citations of the document that are one to Pandoc. Absent while Pandoc
-   * did not read one of them: a refresh of the answer follows.
+   * did not read one of them, or their labels are absent: a refresh of the
+   * answer follows.
    */
   citations?: CitationReading[];
   /** Why Pandoc did not read the citations of this text. */

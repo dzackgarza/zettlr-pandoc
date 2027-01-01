@@ -75,6 +75,12 @@ export function citationProblemMessage(problem: CitationResourceProblem): string
       problem.cause,
     );
   }
+  if (problem.resource === "labels") {
+    return trans(
+      "LaTeX gave no labels for the citations, so they are not those of the PDF: %s",
+      problem.cause,
+    );
+  }
   return problem.resource === "library"
     ? trans("The citation library %s could not be loaded: %s", problem.path, problem.cause)
     : trans("The bibliography %s could not be loaded: %s", problem.path, problem.cause);

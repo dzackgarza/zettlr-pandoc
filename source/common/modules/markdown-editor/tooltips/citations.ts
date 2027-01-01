@@ -22,7 +22,7 @@
 import { type EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
-import { withLabelSuffixes } from "@common/util/rendered-citations";
+import { withLabels } from "@common/util/rendered-citations";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { NODES, nodeToCiteItem } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
@@ -92,10 +92,10 @@ export function citationTooltip(view: EditorView, pos: number, side: 1 | -1): To
       content.textContent = trans("Loading…");
       dom.appendChild(content);
 
-      const { library, labelSuffixes } = citationSourceOf(view.state);
+      const { library, labels } = citationSourceOf(view.state);
       const database = library === "" ? CITEPROC_MAIN_DB : library;
 
-      fetchBibliography(withLabelSuffixes(citation.items, labelSuffixes), database)
+      fetchBibliography(withLabels(citation.items, labels), database)
         .then((preview) => {
           if (preview === undefined) {
             content.textContent = trans(
