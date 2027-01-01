@@ -134,7 +134,7 @@ describe("A save or a reload that the window asked for and that did not happen",
     runNotificationAction(errors()[0].id, 0);
     assert.deepEqual(
       requests.filter((request) => request.command === "load-from-disk"),
-      [{ command: "load-from-disk", payload: { path: FILE } }],
+      [{ command: "load-from-disk", payload: { path: FILE, edits: [] } }],
       "the first action loads the disk version of that document",
     );
   });
@@ -225,7 +225,7 @@ describe("A save or a reload that the window asked for and that did not happen",
     runNotificationAction(errors()[0].id, 0);
     assert.deepEqual(
       requests.filter((request) => request.command === "load-from-disk"),
-      [{ command: "load-from-disk", payload: { path: FILE } }],
+      [{ command: "load-from-disk", payload: { path: FILE, edits: [] } }],
       "the action asks for the disk version of that document again",
     );
   });

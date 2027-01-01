@@ -170,7 +170,7 @@ async function loadFromDisk(page: Page, documentPath: string): Promise<void> {
     async (pathInPage: string) =>
       await window.ipc.invoke("documents-provider", {
         command: "load-from-disk",
-        payload: { path: pathInPage },
+        payload: { path: pathInPage, edits: [] },
       }),
     documentPath,
   );

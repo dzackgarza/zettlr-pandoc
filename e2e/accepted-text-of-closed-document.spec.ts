@@ -111,7 +111,7 @@ describe("assembled app: accepted text of a closed document", function () {
         async (pathInPage: string) =>
           await window.ipc.invoke("documents-provider", {
             command: "load-from-disk",
-            payload: { path: pathInPage },
+            payload: { path: pathInPage, edits: [] },
           }),
         reviewedPath,
       );

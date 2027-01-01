@@ -533,7 +533,7 @@ export type DocumentManagerIPCContract = {
     response: boolean;
   };
   "load-from-disk": {
-    request: { payload: { path: string } };
+    request: { payload: { path: string; edits: EditorEdits[] } };
     response: undefined;
   };
   /** Writes the text of the document over what another program wrote. */
@@ -1305,6 +1305,9 @@ export default class DocumentManager
         if (!this.documents.some((doc) => doc.filePath === payload.path)) {
           return; // The document was closed; the next open reads the disk.
         }
+        // The text of the file also replaces the last letters, which the author
+        // typed and the window had not sent yet.
+        await this.takeWindowEdits(payload.edits);
         await this.notifyRemoteChange(payload.path);
       },
       "overwrite-disk-version": async (_event, { payload }) => {

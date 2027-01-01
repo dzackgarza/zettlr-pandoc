@@ -285,7 +285,7 @@ describe("Documents-provider save that it must refuse", function () {
 
     await invokeMain("documents-provider", {
       command: "load-from-disk",
-      payload: { path: filePath },
+      payload: { path: filePath, edits: [] },
     });
 
     assert.deepEqual(

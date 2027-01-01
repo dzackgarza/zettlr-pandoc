@@ -172,7 +172,7 @@ describe("Documents-provider kept remote change", function () {
 
     await invokeMain("documents-provider", {
       command: "load-from-disk",
-      payload: { path: filePath },
+      payload: { path: filePath, edits: [] },
     });
     await provider.getDocument(filePath);
 

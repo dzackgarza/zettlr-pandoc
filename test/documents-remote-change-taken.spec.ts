@@ -26,7 +26,7 @@ import { tmpdir } from "os";
 import path from "path";
 import type DocumentManager from "source/app/service-providers/documents";
 import serializeChangeSet from "source/common/util/serialize-change-set";
-import { DP_EVENTS } from "source/types/common/documents";
+import { DP_EVENTS, type EditorEdits } from "source/types/common/documents";
 import { bootDocumentManager, emitWatchdogEvent } from "./documents-provider-seam";
 import { userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
@@ -53,15 +53,17 @@ describe("Documents-provider remote change of a saved document", function () {
     emitWatchdogEvent("change", filePath);
   }
 
+  /** Letters for the text of `version` that an editor has and the document has not. */
+  function typed(changes: ChangeSet): EditorEdits {
+    const updates = [{ clientID: "editor", changes: serializeChangeSet(changes) }];
+    return { filePath, version, updates };
+  }
+
   /** The editor sends letters for the text of `version`. */
   async function type(changes: ChangeSet): Promise<unknown> {
     return await invokeMain("documents-authority", {
       command: "push-updates",
-      payload: {
-        filePath,
-        version,
-        updates: [{ clientID: "editor", changes: serializeChangeSet(changes) }],
-      },
+      payload: typed(changes),
     });
   }
 
@@ -145,12 +147,24 @@ describe("Documents-provider remote change of a saved document", function () {
     await type(ChangeSet.of({ from: 0, insert: "Typed. " }, (FIRST + LAST).length));
     await invokeMain("documents-provider", {
       command: "load-from-disk",
-      payload: { path: filePath },
+      payload: { path: filePath, edits: [] },
     });
 
     assert.equal(text(), FIRST + LAST);
     assert.equal(provider.isModified(filePath), false);
     assert.deepEqual(events, [DP_EVENTS.FILE_LOADED_AGAIN]);
+  });
+
+  it("gives up the letters that the window had not sent yet", async function () {
+    const letters = ChangeSet.of({ from: 0, insert: "Typed. " }, (FIRST + LAST).length);
+    await invokeMain("documents-provider", {
+      command: "load-from-disk",
+      payload: { path: filePath, edits: [typed(letters)] },
+    });
+    await type(letters); // The same letters, which the window was sending
+
+    assert.equal(text(), FIRST + LAST);
+    assert.equal(provider.isModified(filePath), false);
   });
 
   const diskStates = async (): Promise<unknown> =>

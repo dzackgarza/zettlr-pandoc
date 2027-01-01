@@ -17,7 +17,7 @@
 
 import { strict as assert } from "node:assert";
 import type { ChildProcess } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { EditorView } from "@codemirror/view";
@@ -35,6 +35,7 @@ import {
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-load-from-disk-saved-state-e2e-latest");
 const NOTE = "# Lattices\n\nA lattice is unimodular when its discriminant is a unit.\n";
+const CHANGED_NOTE = `${NOTE}\nAnother program wrote this line.\n`;
 const MODIFIED_TAB = '.editor-pane [role="tab"].modified';
 
 type EditorContentElement = HTMLElement & { cmTile?: { root: { view: EditorView } } };
@@ -99,22 +100,18 @@ describe("assembled app: the saved state of a document after a load from disk", 
     await activePage.keyboard.type("A line that the author does not save.");
     await activePage.locator(MODIFIED_TAB).waitFor({ state: "visible", timeout: 10_000 });
 
-    // The call that the action "Load from disk" of a message makes.
-    await activePage.evaluate(
-      async (pathInPage) =>
-        await window.ipc.invoke("documents-provider", {
-          command: "load-from-disk",
-          payload: { path: pathInPage },
-        }),
-      notePath,
-    );
+    await writeFile(notePath, CHANGED_NOTE);
+    const load = activePage.getByRole("button", { name: "Load from disk" }).first();
+    await load.waitFor({ state: "visible", timeout: 10_000 });
+    await activePage.keyboard.type(" And its last words.");
+    await load.click();
 
     const deadline = Date.now() + 10_000;
-    while ((await editorText(activePage)) !== NOTE && Date.now() < deadline) {
+    while ((await editorText(activePage)) !== CHANGED_NOTE && Date.now() < deadline) {
       await delay(100);
     }
-    assert.equal(await editorText(activePage), NOTE, "the editor has the text of the file");
-    assert.equal(await readFile(notePath, "utf8"), NOTE, "the file keeps its text");
+    assert.equal(await editorText(activePage), CHANGED_NOTE, "the editor has the text of the file");
+    assert.equal(await readFile(notePath, "utf8"), CHANGED_NOTE, "the file keeps its text");
     assert.deepEqual(
       await activePage.evaluate(
         async () =>

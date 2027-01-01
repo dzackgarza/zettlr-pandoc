@@ -40,7 +40,7 @@ export function loadFromDiskAction(filePath: string): ToastAction {
       window.ipc
         .invoke("documents-provider", {
           command: "load-from-disk",
-          payload: { path: filePath },
+          payload: { path: filePath, edits: windowEdits(filePath) },
         })
         .catch((err: unknown) => {
           showFailure("Could not load %s from disk: %s", filePath, err);
