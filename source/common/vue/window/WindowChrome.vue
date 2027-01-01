@@ -207,6 +207,13 @@ function handleDoubleClick(origin: "titlebar" | "toolbar"): void {
 <style lang="less">
 // Define app-wide overarching color variable names
 :root {
+  // The lower edge of the bar that holds the window's own buttons. The system
+  // draws those buttons above every layer of the page, so a view that covers
+  // the window, and a menu that fills its height, begin here (as what VS Code
+  // draws over its workbench begins at `mainContainerOffset.top`). It is 0
+  // where the window has a native frame.
+  --window-content-top: env(titlebar-area-height, 0px);
+
   --grey-0: rgb(240, 240, 240);
   --grey-1: rgb(220, 220, 220);
   --grey-2: rgb(200, 200, 200);
@@ -312,6 +319,8 @@ body {
   // also need a way to disable the vibrancy selectively (e.g. for the
   // preferences window).
   &.darwin {
+    --window-content-top: var(--fallback-title-bar-height);
+
     div#window-content.disable-vibrancy {
       background-color: rgb(245, 245, 245);
     }
@@ -347,6 +356,10 @@ body {
     // Allow child components to make "easier" full screen content by using a
     // position: absolute without having to delve into weird hacks.
     position: relative;
+    // The layers of the views stay among themselves, so that a dialog, a menu
+    // or a message of the window is above each of them. A view that fills the
+    // window is above the bars.
+    z-index: 1;
   }
 
   &:not(.darwin) {

@@ -405,6 +405,7 @@ Sources: M/tikz-edit-client.ts, M/tikz-edit-sessions.ts, CMD/tikz-edit.ts:55-89,
 - It does not open for a fence that has both `\documentclass{` and `\begin{document}` (tikz-source-blocks.ts:27-34).
 - Header, in order (packages/tikz-render/src/ui/TikzPreviewPane.vue, template): "Edit in Visual TikZ Editor" (disabled with the same tooltip text as 2.5 when the source is not one range); status; spinner; "↻" ("Rebuild TikZ preview"); "⤢" ("Open fullscreen preview") or "↙" ("Exit fullscreen preview (Esc)").
 - Each new figure and each new size of the pane is fitted until the author zooms or moves the figure. After that the scale stays, and the parts that did not change stay in their place (`TikzFigureViewer.vue`, as in Gummi).
+- The full screen begins below the title bar, as every view of the window, because the system draws the window's own buttons above the page (`--window-content-top`, source/common/vue/window/WindowChrome.vue). Dialogs, menus and messages are above it.
 - Escape ends the full screen (`onWindowKeydown` of TikzPreviewPane.vue).
 - Status texts (`status` of TikzPreviewPane.vue): "Render failed", "Last good render", "Rendering…", "Updating…", "Up to date", or empty.
 - Placeholders (packages/tikz-render/src/ui/TikzCompilerPreview.vue): "Rendering TikZ…", "No successful render yet."

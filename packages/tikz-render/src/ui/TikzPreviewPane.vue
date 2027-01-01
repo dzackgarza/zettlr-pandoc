@@ -1,9 +1,12 @@
 <template>
   <aside
+    ref="pane"
     class="tikz-live-preview"
     :class="{ fullscreen, dark: props.theme === 'dark' }"
     aria-label="TikZ preview"
     :data-tikz-language="state.target?.language"
+    :tabindex="fullscreen ? -1 : undefined"
+    @keydown.esc="onEscape"
   >
     <header class="tikz-live-preview-header">
       <slot name="actions" />
@@ -57,12 +60,14 @@
  * Description:     The pane around the compiled preview of one figure: the
  *                  render status, the rebuild control and the fullscreen
  *                  geometry. The `actions` slot holds the controls of the
- *                  application that shows the pane.
+ *                  application that shows the pane. Fullscreen begins at
+ *                  the custom property `--window-content-top`, which an
+ *                  application sets when it draws its own title bar.
  *
  * END HEADER
  */
 
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type { TikzPreviewHost, TikzPreviewTheme } from "../host";
 import type { TikzLivePreviewController } from "../live-preview";
 import TikzCompilerPreview from "./TikzCompilerPreview.vue";
@@ -74,6 +79,7 @@ const props = defineProps<{
   theme: TikzPreviewTheme;
 }>();
 
+const pane = useTemplateRef("pane");
 const fullscreen = ref(false);
 const state = shallowRef(props.preview.state);
 const stopFollowing = props.preview.subscribe((next) => {
@@ -91,22 +97,32 @@ const status = computed(() => {
   return lastGood === null ? "" : "Up to date";
 });
 
-function onWindowKeydown(event: KeyboardEvent): void {
-  if (fullscreen.value && event.key === "Escape") {
+// The keys do not reach the text that the view covers, and Escape ends the view
+// unless a menu or a dialog above it takes the key.
+let keyboardPlace: HTMLElement | null = null;
+watch(
+  fullscreen,
+  (covers) => {
+    if (covers) {
+      const { activeElement } = document;
+      keyboardPlace = activeElement instanceof HTMLElement ? activeElement : null;
+      pane.value?.focus({ preventScroll: true });
+    } else {
+      keyboardPlace?.focus({ preventScroll: true });
+    }
+  },
+  { flush: "post" },
+);
+
+function onEscape(event: KeyboardEvent): void {
+  if (fullscreen.value) {
     event.preventDefault();
     event.stopPropagation();
     fullscreen.value = false;
   }
 }
 
-onMounted(() => {
-  window.addEventListener("keydown", onWindowKeydown, true);
-});
-
-onBeforeUnmount(() => {
-  stopFollowing();
-  window.removeEventListener("keydown", onWindowKeydown, true);
-});
+onBeforeUnmount(stopFollowing);
 </script>
 
 <style scoped lang="less">
@@ -123,8 +139,9 @@ onBeforeUnmount(() => {
   color: var(--text);
 
   &.fullscreen {
+    outline: none;
     position: fixed;
-    inset: 0;
+    inset: var(--window-content-top, 0px) 0 0;
     z-index: 5000;
     width: auto;
     height: auto;

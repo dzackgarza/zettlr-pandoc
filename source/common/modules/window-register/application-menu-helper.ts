@@ -577,6 +577,15 @@ function renderMenuItem(item: AnyMenuItem, elementClass?: string): HTMLElement {
 }
 
 /**
+ * The lower edge of the title bar that the app draws (see WindowChrome.vue). The
+ * window's own buttons lie above every menu there. 0 without such a bar.
+ */
+function windowContentTop(): number {
+  const value = getComputedStyle(document.body).getPropertyValue("--window-content-top");
+  return value === "" ? 0 : Number.parseFloat(value);
+}
+
+/**
  * Positions a menu correctly on the screen so that it is completely visible.
  *
  * @param   {HTMLElement}  menu    The menu to position
@@ -591,7 +600,6 @@ function positionMenu(menu: HTMLElement, target: Rect): void {
 
   const spaceToTheLeft = bounds.x;
   const spaceToTheRight = window.innerWidth - bounds.right;
-  const isTooHigh = bounds.height > window.innerHeight;
 
   // Second, we have to check if it's on the right side. If not, and if on the
   // other side is more space, swap it to there.
@@ -600,13 +608,14 @@ function positionMenu(menu: HTMLElement, target: Rect): void {
     menu.style.left = `${target.left - bounds.width}px`;
   }
 
-  // Third, check the height: Move it up until it's aligned with the bottom.
-  if (bounds.bottom > window.innerHeight && !isTooHigh) {
-    // Apply a margin of 10 pixels to not clutch it somewhere at the bottom
-    menu.style.top = `${window.innerHeight - bounds.height - 10}px`;
-  } else if (isTooHigh) {
-    // Crunch it together (also apply a margin of 10px again)
-    menu.style.top = `${PADDING}px`;
-    menu.style.height = `${window.innerHeight - 2 * PADDING}px`;
+  // Third, check the height: Move it up until it's aligned with the bottom, at
+  // most to the title bar. A menu that is higher than this room scrolls in it.
+  if (bounds.bottom > window.innerHeight) {
+    const highest = windowContentTop() + PADDING;
+    const room = window.innerHeight - highest - PADDING;
+    menu.style.top = `${highest + Math.max(0, room - bounds.height)}px`;
+    if (bounds.height > room) {
+      menu.style.height = `${room}px`;
+    }
   }
 }

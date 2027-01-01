@@ -517,7 +517,7 @@ describe("TikZ microlocal live preview in the assembled app", function () {
     );
   });
 
-  it("shows the figure in full screen on its button and leaves it on Escape (#47)", async function () {
+  it("shows the figure in full screen on its button and leaves it on Escape or the button (#47, #360)", async function () {
     assert.ok(page !== undefined, "the main editor page must be attached");
     const preview = page.locator(".tikz-live-preview");
     await preview.waitFor({ state: "visible", timeout: 20_000 });
@@ -540,6 +540,36 @@ describe("TikZ microlocal live preview in the assembled app", function () {
       size.width >= viewport.width * 0.9 && size.height >= viewport.height * 0.9,
       `the preview fills the window: ${JSON.stringify(size)} of ${JSON.stringify(viewport)}`,
     );
+
+    // The system draws the window's own buttons above the page, in the title
+    // bar: a control of the view under them gets no click (#360).
+    const titlebar = await page.locator("#titlebar").boundingBox();
+    assert.ok(titlebar !== null, "the window has a title bar");
+    assert.ok(
+      size.y >= titlebar.y + titlebar.height,
+      `the view begins below the title bar: ${JSON.stringify(size)}, ${JSON.stringify(titlebar)}`,
+    );
+    await expand.click();
+    await page
+      .locator(".tikz-live-preview.fullscreen")
+      .waitFor({ state: "detached", timeout: 10_000 });
+    await expand.click();
+    await page
+      .locator(".tikz-live-preview.fullscreen")
+      .waitFor({ state: "visible", timeout: 10_000 });
+
+    // The keys belong to the view: a letter does not reach the covered text,
+    // and a dialog above the view takes its Escape first.
+    const text = page.locator(".cm-content").first();
+    const before = await text.textContent();
+    await page.keyboard.press("q");
+    assert.equal(await text.textContent(), before);
+    await page.keyboard.press("Control+Shift+P");
+    const dialog = page.locator('[role="dialog"]');
+    await dialog.waitFor({ state: "visible", timeout: 10_000 });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached", timeout: 10_000 });
+    assert.equal(await page.locator(".tikz-live-preview.fullscreen").count(), 1);
 
     await page.keyboard.press("Escape");
 

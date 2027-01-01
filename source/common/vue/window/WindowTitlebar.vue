@@ -81,8 +81,8 @@ body.win32 {
 // Linux styles
 body.linux {
   div#titlebar {
-    height: 30px;
-    line-height: 30px;
+    height: env(titlebar-area-height, 30px);
+    line-height: env(titlebar-area-height, 30px);
     text-align: center;
     font-weight: bold;
     background-color: rgb(238, 238, 238);
