@@ -411,8 +411,15 @@ function typedTableAfter(value: TypedTable, transaction: Transaction): TypedTabl
   changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
     drawn ||= fromB <= table.from && toB >= table.to;
   });
-  // A drawn table shows no caret that a change left between its cells.
-  if (drawn && caret.empty && caret.head > table.from && caret.head < table.to) {
+  // A drawn table shows no caret that a change left between its cells. That of
+  // a command goes into a cell (see `caretOfCommand`).
+  if (
+    drawn &&
+    !commandRuns(startState) &&
+    caret.empty &&
+    caret.head > table.from &&
+    caret.head < table.to
+  ) {
     const ast = drawableTable(state, table);
     drawn = ast === undefined || getCoordinatesForRange(caret, ast) !== undefined;
   }

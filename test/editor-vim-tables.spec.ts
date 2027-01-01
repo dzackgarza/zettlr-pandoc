@@ -82,7 +82,7 @@ const texts: Array<[keys: string, text: string]> = [
   ["Vd", "Above.\n\n| one | two |\n|-----|-----|\n| sky | ash |\n\nBelow."],
   ["vd", "Above.\n\n| one | two |\n|-----|-----|\n| ed fox | tan |\n| sky | ash |\n\nBelow."],
   ["viwd", "Above.\n\n| one | two |\n|-----|-----|\n|  fox | tan |\n| sky | ash |\n\nBelow."],
-  ["ddj.", "Above.\n\n| one | two |\n|-----|-----|\n| sky | ash |\nBelow."],
+  ["dd6G.", "Above.\n\n| one | two |\n|-----|-----|\n| sky | ash |\nBelow."],
   [
     "iX<Esc>j.",
     "Above.\n\n| one | two |\n|-----|-----|\n| Xred fox | tan |\n| Xsky | ash |\n\nBelow.",
@@ -232,6 +232,9 @@ const places: Array<[keys: string, text: string, from?: string]> = [
   ["iX<Esc>", "| ^Xred fox | tan |"],
   ["i<Esc>", "| ^red fox | tan |"],
   ["A!<Esc>", "| red fox | tan^! |"],
+  ["dd", "| ^sky | ash |"],
+  ["ddu", "| ^red fox | tan |"],
+  ["ddp", "| ^red fox | tan |"],
   ["/fox<CR>", "| red ^fox | tan |"],
   ["/a<CR>n", "| sky | ^ash |"],
   ["/a<CR>nN", "| t^an |".replace("| t", "| red fox | t")],
@@ -392,6 +395,14 @@ describe("The keys of Vim in a table", function () {
     await press("Vj");
     deepStrictEqual(selected(), ["red fox", "tan", "sky", "ash"]);
   });
+
+  for (const keys of ["dd", "ddu", "ddp", "ddpu", "yyP", "jdd", "Vd", "vd", "vdu", "."]) {
+    it(`draws the table after ${keys}`, async function () {
+      await open("red");
+      await press(keys);
+      strictEqual(view.contentDOM.querySelectorAll("table").length, 1);
+    });
+  }
 
   it("keeps the keyboard when a click opens a cell", async function () {
     await open("red");
