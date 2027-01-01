@@ -292,7 +292,10 @@ target of a wikilink and a setting.
 **A pane has one `EditorView`. An open document is a state, and the pane shows
 one of them.** A hidden document keeps its state current: it takes the
 updates of the document authority. What comes from the workspace it takes
-when it is shown.
+when it is shown. A tab opens its document when the author turns to it, and
+before that when the document has unsaved text (a backup of the last session, a
+change of the agent API), because the language server gets an unsaved text only
+from a document of a window.
 
 - *Reason.* A live editor for each tab does the work of each change once for
   each tab.

@@ -359,6 +359,11 @@ describe("The language server", function () {
       ["thm:first", 1],
       ["thm:main", 2],
     ]);
+
+    // The unsaved text of a LaTeX file counts as well.
+    open(new LanguageClient((take) => take(connect())), "d.tex", "By \\cref{thm:main}.\n");
+    await replaceText(defining, main);
+    assert.deepEqual(await counts(), [["thm:main", 3]]);
   });
 
   it("gives the definition of a label that has exactly one, with its place in the Projects", async function () {

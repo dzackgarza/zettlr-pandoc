@@ -11,7 +11,8 @@
  *                  the main process is killed: no shutdown runs. The next
  *                  start over the same application data opens the document
  *                  with the typed text, marked as unsaved. The file has its
- *                  old text until the author saves (#268).
+ *                  old text until the author saves (#268). The references in
+ *                  that text count before the author turns to its tab.
  *
  * END HEADER
  */
@@ -19,7 +20,7 @@
 import { strict as assert } from "node:assert";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Browser, Page } from "playwright";
@@ -164,5 +165,30 @@ describe("unsaved text after the application was killed", function () {
     page = await start(this.timeout());
     await page.locator(EDITOR).filter({ hasText: SECOND.trim() }).waitFor({ state: "visible" });
     assert.deepEqual(await modifiedDocuments(page), []);
+  });
+
+  it("counts for the references before the author turns to its tab", async function () {
+    const typing = requireInitialized(page, "The editor page must be initialized");
+    const labels = path.join(path.dirname(documentPath), "labels.md");
+    await typing.locator(EDITOR).click();
+    await typing.keyboard.press("ControlOrMeta+End");
+    await typing.keyboard.insertText(" See @sec:forms.");
+    await writeFile(labels, "# Forms {#sec:forms}\n\nA form is even.\n", "utf8");
+    await typing.evaluate(async (file) => {
+      await window.ipc.invoke("documents-provider", {
+        command: "open-file",
+        payload: { path: file, newTab: true },
+      });
+    }, labels);
+    await typing.locator(EDITOR).filter({ hasText: "A form is even." }).waitFor();
+    await delay(BACKED_UP_MS);
+    await kill();
+
+    page = await start(this.timeout());
+    await page.locator(EDITOR).filter({ hasText: "A form is even." }).waitFor();
+    assert.deepEqual(await modifiedDocuments(page), [documentPath]);
+    await page
+      .locator('.reference-count-badge[data-reference-key="sec:forms"][data-citing-count="1"]')
+      .waitFor({ state: "visible" });
   });
 });

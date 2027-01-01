@@ -250,7 +250,10 @@ const activePath = computed(() =>
   props.activeFile !== null && isTextFile(props.activeFile.path) ? props.activeFile.path : null,
 );
 
-/** One document of the pane, from the first time that its tab is active until its tab closes. */
+/**
+ * One document of the pane until its tab closes, from the first time that its
+ * tab is active or that it has unsaved text.
+ */
 interface PaneDocument {
   readonly path: string;
   readonly editor: MarkdownEditor;
@@ -680,6 +683,7 @@ onMounted(() => {
   mainEditorWrapper.value?.addEventListener(ANNOTATE_SELECTION_EVENT, requestAnnotationComposer);
   editorView = new EditorView({ parent: editorHost.value ?? undefined, dispatchTransactions });
   showWithKeyboard(showActiveDocument);
+  openUnsavedDocuments();
 });
 
 onBeforeUnmount(() => {
@@ -743,6 +747,16 @@ watch(
         documents.delete(document.path);
       }
     }
+    openUnsavedDocuments();
+  },
+);
+
+// A document can get unsaved text without the author: that of the last
+// session, or a change of the agent API.
+watch(
+  () => documentTreeStore.modifiedDocuments,
+  () => {
+    openUnsavedDocuments();
   },
 );
 
@@ -1079,6 +1093,25 @@ function openDocument(path: string, view: EditorView): PaneDocument {
       document.loading = null;
     });
   return document;
+}
+
+/**
+ * Opens each document of the tabs that has unsaved text, also before its tab is
+ * active: the language server has an unsaved text only from a document of a
+ * window, and with the text of the file a rename or a list of uses is wrong.
+ * Visual Studio Code opens the models of its backups at the start for the same
+ * reason. Any other tab opens its document when the author turns to it.
+ */
+function openUnsavedDocuments(): void {
+  const view = editorView;
+  if (view === null) {
+    return;
+  }
+  for (const { path } of props.openFiles) {
+    if (documentTreeStore.modifiedDocuments.includes(path) && !documents.has(path)) {
+      openDocument(path, view);
+    }
+  }
 }
 
 /** Connects the events of a document to the window. */

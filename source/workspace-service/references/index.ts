@@ -16,6 +16,7 @@
  * END HEADER
  */
 
+import type { ShownReferences } from "@common/language-server/document-references";
 import { LATEX_EXT } from "@common/util/file-extention-checks";
 import { texReferenceSnapshot } from "@dzack/pandoc-editor/references/tex-references";
 import type {
@@ -108,8 +109,9 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
 
   /**
    * Reads the open LaTeX files that changed. Nothing in the window of a LaTeX
-   * file shows its references, so a change of its text is read when an author
-   * asks for the references of a label, and not for each key.
+   * file shows its references, so a change of its text is read when an answer
+   * needs it (the uses of a label, or the counts that a document shows), and
+   * not for each key.
    */
   private readOpenLatex(): void {
     const paths = [...this.unread];
@@ -125,6 +127,11 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
   override occurrencesOf(label: string): ReferenceOccurrence[] {
     this.readOpenLatex();
     return super.occurrencesOf(label);
+  }
+
+  override shownBy(snapshot: DocumentReferenceSnapshot): ShownReferences {
+    this.readOpenLatex();
+    return super.shownBy(snapshot);
   }
 
   /** Takes the references of the present texts, and the Projects, at these paths. */
