@@ -11,7 +11,6 @@
         v-for="action in actions"
         :key="action.label"
         type="button"
-        @mousedown.prevent
         @click="action.onAction()"
       >
         {{ action.label }}
@@ -34,8 +33,7 @@
  *                  changed or removed. Like the message of Kate and of
  *                  GNOME Text Editor, it stays until the file and the
  *                  document agree again, and it has the actions that make
- *                  them agree. A press on one leaves the keyboard in the
- *                  document.
+ *                  them agree.
  *
  * END HEADER
  */

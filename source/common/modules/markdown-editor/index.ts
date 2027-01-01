@@ -1037,11 +1037,10 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     if (toc === undefined) {
       return;
     }
-    const toLineNumber = to !== -1 ? to : this.state.doc.lines;
     moveSection(
       toc,
       from,
-      toLineNumber,
+      to,
     )({
       state: this.state,
       dispatch: (transaction) => this.dispatch([transaction]),

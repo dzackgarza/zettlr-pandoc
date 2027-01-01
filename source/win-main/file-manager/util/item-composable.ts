@@ -172,9 +172,6 @@ export function useItemComposable(
         if (input === null || field.value !== current) {
           return;
         }
-        if (current.selectOnFocus) {
-          current.keyboardFrom = document.activeElement ?? undefined;
-        }
         input.focus();
         if (current.selectOnFocus) {
           current.selectOnFocus = false;

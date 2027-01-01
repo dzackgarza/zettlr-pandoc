@@ -13,8 +13,7 @@
  * END HEADER
  */
 
-import { reportError } from "@common/util/error-reporting";
-import { nextTick, reactive } from "vue";
+import { reactive } from "vue";
 
 export type NameFieldKind = "rename" | "createFile" | "createDir";
 
@@ -24,8 +23,6 @@ export interface NameField {
   text: string;
   /** True until the field had the focus once: the first focus selects the name. */
   selectOnFocus: boolean;
-  /** What had the keyboard before the field took it. */
-  keyboardFrom?: Element;
 }
 
 export type FileManagerSurface = "tree" | "list";
@@ -43,18 +40,9 @@ export function nameFieldsOf(surface: FileManagerSurface): Map<string, NameField
   return fields[surface];
 }
 
-/**
- * Closes the name field of a path. When nothing else took the keyboard from the
- * field, it goes back to where it was, as at the end of a dialog.
- */
+/** Closes the name field of a path. */
 export function closeNameField(surface: FileManagerSurface, path: string): void {
-  const from = fields[surface].get(path)?.keyboardFrom;
   fields[surface].delete(path);
-  nextTick(() => {
-    if (from instanceof HTMLElement && document.activeElement === document.body) {
-      from.focus({ preventScroll: true });
-    }
-  }).catch((err) => reportError(err));
 }
 
 /** Closes the open name fields of a surface whose row is not in its list any more. */

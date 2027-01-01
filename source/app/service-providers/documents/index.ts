@@ -3715,7 +3715,14 @@ export default class DocumentManager
       documentId,
       filePath,
       async () => {
+        // The author gave up the state in memory, not the stored one: that is
+        // attached to the loaded text, as at each load of the document.
         await this.notifyRemoteChange(filePath);
+        await this._reviewApplication.withDocumentLock(documentId, async () => {
+          if (this.documents.includes(doc)) {
+            await this._reattachCollaborationSidecar(doc);
+          }
+        });
       },
       "reload",
     );

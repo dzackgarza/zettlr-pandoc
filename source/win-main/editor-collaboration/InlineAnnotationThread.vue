@@ -71,7 +71,6 @@
         class="annotation-button annotation-action-reattach"
         data-annotation-action="reattach"
         v-bind:title="trans('Select the new target text in the document, then click here')"
-        v-on:mousedown.prevent
         v-on:click="emit('begin-reattach')"
       >
         <cds-icon

@@ -52,9 +52,6 @@ const placementPriorities = computed<[Placement, Placement, Placement, Placement
 const popupWrapper = ref<HTMLDivElement | null>(null);
 const popupArrow = ref<HTMLDivElement | null>(null);
 
-/** The place that had the keyboard when the popover took it. */
-const focusedBefore = document.activeElement;
-
 const MAX_ARROW_SIZE = 20;
 const MIN_ARROW_SIZE = 5;
 const DOCUMENT_MARGIN = 10;
@@ -75,15 +72,6 @@ onBeforeUnmount(() => {
   document.removeEventListener("contextmenu", onClick);
   document.removeEventListener("resize", onResize);
   popupWrapper.value?.removeEventListener("keydown", onKeydown);
-
-  // The keyboard goes back, as at the end of an HTML dialog. Without this no
-  // place has it after the popover is gone, and the next letters are lost.
-  if (
-    focusedBefore instanceof HTMLElement &&
-    popupWrapper.value?.contains(document.activeElement) === true
-  ) {
-    focusedBefore.focus({ preventScroll: true });
-  }
 });
 
 onUpdated(place);

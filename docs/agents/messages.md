@@ -34,12 +34,23 @@
   Project folder (`showResult`, `app/util/show-result.ts`) and the preview of
   a workspace edit (`CommandProvider.propose`) open by themselves until then.
   After that they wait in a message with a button.
-- **A dialog gives the keyboard back.** It takes the keyboard when it opens,
-  and the text has it again when the dialog closes, also when the button that
-  opened the dialog is gone by then. The dialogs of `reka-ui` do that; one
-  with a layout of its own has `ModalFocus` around it, which also holds the
-  keys of the change until the keyboard is there.
+- **The keyboard always has a place.** Chromium leaves it nowhere when the
+  element that has it is removed, hidden or disabled, and after a press of the
+  mouse on something that takes no keys, such as a tab or a row of the
+  outline. Every later key is lost then. One place in the code repairs that
+  for all windows: `common/util/keyboard-place.ts`, which
+  `window-register/register-keyboard-place.ts` tells of each move. The
+  keyboard goes back to the last element that had it since it was in a
+  document, as at the end of an HTML dialog, and else to the document that the
+  author used last (`setKeyboardHome` of the main window). It waits for the
+  release of the mouse, for a change that runs in `holdKeys`, and for text
+  that the author selects outside the documents. So a dialog, a menu, a
+  popover or a command gives nothing back by itself: a repair in one of them
+  leaves the next one broken (#274, #324, #347). `ModalFocus` around a dialog
+  with a layout of its own keeps the Tab key inside it and holds the keys
+  while it opens and closes.
 - **Proof:** `test/author-messages.spec.ts`, `test/show-toast-action.spec.ts`,
   `test/show-result.spec.ts`, and in the assembled app
   `e2e/pdf-export.spec.ts` (the author types while an export ends with TeX
-  errors) and `e2e/project-export-failure.spec.ts`.
+  errors), `e2e/project-export-failure.spec.ts` and
+  `e2e/keyboard-returns-to-text.spec.ts`.

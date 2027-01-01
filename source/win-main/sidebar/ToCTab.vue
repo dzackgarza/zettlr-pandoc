@@ -1,5 +1,11 @@
 <template>
-  <div ref="entries" class="outline-entries">
+  <div
+    ref="entries"
+    class="outline-entries"
+    v-on:dragover="dragOver"
+    v-on:dragleave="dragLeave"
+    v-on:drop="drop"
+  >
     <div
       v-for="(entry, idx) of tableOfContents"
       v-bind:key="idx"
@@ -8,15 +14,16 @@
         'chrome-row': true,
         'toc-entry-container': true,
         ['toc-heading-' + entry.level]: true,
-        'chrome-row-active': idx === activeEntry
+        'chrome-row-active': idx === activeEntry,
+        'toc-drop-above': idx === 0 && landing === 0,
+        'toc-drop-below': idx + 1 === landing
       }"
       v-bind:style="{ 'padding-left': `calc(${entry.level - 1} * var(--chrome-indent) + var(--chrome-inset))` }"
       v-bind:title="entry.text"
       draggable="true"
       v-on:click="emit('jump-to-line', entry.line)"
-      v-on:dragstart="startDragging"
-      v-on:dragover="dragOver"
-      v-on:drop="drop"
+      v-on:dragstart="startDragging($event, entry.line)"
+      v-on:dragend="endDragging"
     >
       <span v-if="entry.renderedLevel !== ''" class="chrome-row-detail toc-level">
         {{ entry.renderedLevel }}
@@ -51,6 +58,7 @@
  */
 
 import { trans } from "@common/i18n-renderer";
+import { sectionLanding } from "@common/modules/markdown-editor/commands/move-section";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
@@ -182,66 +190,69 @@ function updateToCHTML() {
   });
 }
 
-function startDragging(event: DragEvent): void {
-  if (event.currentTarget === null) {
-    return;
+/** The line of the heading whose section the author drags. */
+let draggedLine: number | undefined;
+/** The entry that comes after the section when the author drops it now; the line is above it. */
+const landing = ref<number>();
+
+function startDragging(event: DragEvent, line: number): void {
+  event.dataTransfer?.setData("x-zettlr/toc-drag", String(line));
+  draggedLine = line;
+}
+
+function endDragging(): void {
+  draggedLine = undefined;
+  landing.value = undefined;
+}
+
+/**
+ * Where the section lands for a place of the pointer. The top quarter of a row
+ * is the place before its section, as that of a row in a list of VS Code
+ * (`ListViewTargetSector`), and the rest stands for the section itself.
+ */
+function landingAt(event: DragEvent): number | undefined {
+  const toc = tableOfContents.value ?? [];
+  const section = toc.findIndex((entry) => entry.line === draggedLine);
+  const rows = [...(entries.value?.children ?? [])].map((row) => row.getBoundingClientRect());
+  if (section === -1 || rows.length !== toc.length) {
+    return undefined;
   }
-  const fromLine = (event.currentTarget as HTMLElement).dataset.line;
-  if (fromLine !== undefined) {
-    event.dataTransfer?.setData("x-zettlr/toc-drag", fromLine);
+  const under = rows.findIndex(({ bottom }) => event.clientY < bottom);
+  if (under === -1) {
+    return sectionLanding(toc, section, toc.length, true); // The space below the last entry
   }
+  const { top, height } = rows[under];
+  return sectionLanding(toc, section, under, event.clientY < top + height / 4);
 }
 
 function dragOver(event: DragEvent): void {
-  const elem = document.querySelectorAll(".toc-entry-container");
-  elem.forEach((e) => e.classList.remove("toc-drop-effect"));
-  const container = event.currentTarget as HTMLElement;
-  container.classList.add("toc-drop-effect");
+  if (draggedLine === undefined || event.dataTransfer === null) {
+    return;
+  }
+  landing.value = landingAt(event);
+  event.preventDefault();
+  event.dataTransfer.dropEffect = landing.value === undefined ? "none" : "move";
+}
+
+function dragLeave(event: DragEvent): void {
+  const { relatedTarget } = event;
+  if (!(relatedTarget instanceof Node && entries.value?.contains(relatedTarget) === true)) {
+    landing.value = undefined;
+  }
 }
 
 function drop(event: DragEvent): void {
-  if (event.currentTarget === null || event.dataTransfer === null) {
+  if (draggedLine === undefined) {
     return;
   }
-
-  const container = event.currentTarget as HTMLElement;
-  container.classList.remove("toc-drop-effect");
-
-  if (container.dataset.line === undefined) {
-    return;
+  event.preventDefault();
+  event.stopPropagation();
+  const index = landingAt(event);
+  if (index !== undefined) {
+    const to = tableOfContents.value?.[index]?.line ?? -1;
+    emit("move-section", { from: draggedLine, to });
   }
-
-  const fromLine = parseInt(event.dataTransfer.getData("x-zettlr/toc-drag"), 10);
-  const toLine = parseInt(container.dataset.line, 10);
-  if (Number.isNaN(fromLine) || fromLine === toLine) {
-    return;
-  }
-
-  const actualToLine = findEndOfEntry(toLine);
-  if (actualToLine === undefined) {
-    console.warn("Could not move section: Could not find correct target line");
-    return;
-  }
-
-  emit("move-section", { from: fromLine, to: actualToLine });
-}
-
-function findEndOfEntry(originalToLine: number): number | undefined {
-  if (tableOfContents.value == null) {
-    return;
-  }
-
-  const idx = tableOfContents.value.findIndex((elem) => elem.line === originalToLine);
-
-  if (idx < 0) {
-    return;
-  }
-
-  if (idx === tableOfContents.value.length - 1) {
-    return -1;
-  } else {
-    return tableOfContents.value[idx + 1].line;
-  }
+  endDragging();
 }
 </script>
 
@@ -252,7 +263,7 @@ function findEndOfEntry(originalToLine: number): number | undefined {
   padding: 4px 0;
 }
 
-// The numbered heading rows; a dragged entry marks its drop target below it.
+// The numbered heading rows; a line between them shows where a dragged section lands.
 .toc-entry-container {
   border-bottom: 2px solid transparent;
 
@@ -261,8 +272,12 @@ function findEndOfEntry(originalToLine: number): number | undefined {
     font-variant-numeric: tabular-nums;
   }
 
-  &.toc-drop-effect {
+  &.toc-drop-below {
     border-bottom-color: var(--chrome-row-accent);
+  }
+
+  &.toc-drop-above {
+    box-shadow: inset 0 2px var(--chrome-row-accent);
   }
 }
 </style>

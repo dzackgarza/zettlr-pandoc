@@ -20,6 +20,7 @@
 import { EditorView } from "@codemirror/view";
 import { reportError } from "@common/util/error-reporting";
 import { nextTick } from "vue";
+import { settleKeyboard } from "./keyboard-place";
 
 /** A key press, or the text that an input method made from key presses. */
 type Held = { event: KeyboardEvent } | { text: string };
@@ -105,7 +106,7 @@ export async function keyboardIn(find: () => Element | null | undefined): Promis
 }
 
 /** Whether keys wait for a change or are on the way to their place. */
-function holdsKeys(): boolean {
+export function holdsKeys(): boolean {
   return changes > 0 || delivering;
 }
 
@@ -197,6 +198,12 @@ async function deliverHeld(): Promise<void> {
   }
   if (isTypeAheadField(document.activeElement) && caughtFrom instanceof HTMLElement) {
     caughtFrom.focus({ preventScroll: true });
+  }
+  if (settleKeyboard()) {
+    await nextTick(); // A document takes it in a change of its own.
+    if (holdsKeys()) {
+      return;
+    }
   }
   delivering = true;
   try {

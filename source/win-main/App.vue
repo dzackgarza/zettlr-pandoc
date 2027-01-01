@@ -212,6 +212,7 @@ import {
 import { ENCODING_NAMES } from "@common/util/encoding-names";
 import { reportError } from "@common/util/error-reporting";
 import generateId from "@common/util/generate-id";
+import { setKeyboardHome } from "@common/util/keyboard-place";
 import localiseNumber from "@common/util/localise-number";
 import { mainWindowId } from "@common/util/main-window-id";
 import { recordRendererError, runRecoverably } from "@common/util/run-recoverably";
@@ -1018,6 +1019,16 @@ interface NavigationSidebarHandle {
 const navigationSidebar = ref<NavigationSidebarHandle | null>(null);
 const paneConfiguration = computed(() => documentTreeStore.paneStructure);
 const lastLeafId = computed(() => documentTreeStore.lastLeafId);
+
+setKeyboardHome({
+  has: (element) => element.closest("[data-leaf-id]") !== null,
+  take: () => {
+    if (lastLeafId.value !== undefined) {
+      documentTreeStore.focusPane(lastLeafId.value);
+    }
+  },
+});
+onUnmounted(() => setKeyboardHome(undefined));
 
 /**
  * Escape in a side bar gives the keyboard to the document, as Escape in a tool

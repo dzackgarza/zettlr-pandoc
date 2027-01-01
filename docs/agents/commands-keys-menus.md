@@ -82,12 +82,13 @@
     menu, the menu of a tab and the launcher. It shows the active document in
     the new pane too, at the same place, and the keyboard goes there, as in
     Visual Studio Code. A tab dropped on the edge of a pane moves there.
-  - A press of the mouse on a button of the window chrome (toolbar, menu bar,
-    status bar, activity bar, tabs, notifications, the bar about the file on
-    disk) leaves the keyboard in the document: the button prevents the
-    default of `mousedown`, as the action bar of Visual Studio Code does. Tab
-    still reaches the button. What needs the keyboard, a field or a list,
-    takes it itself.
+  - A press of the mouse on a button leaves the keyboard in the text
+    (`register-keyboard-place.ts`), as the actions of Visual Studio Code do: it
+    prevents the default of `mousedown`. Tab still reaches the button. What
+    needs the keyboard, a field or a list, takes it itself. The chrome of the
+    window (toolbar, menu bar, status bar, activity bar, notifications)
+    prevents the default on its whole surface, so a field keeps the keyboard
+    too.
   - A press beside the text of an editor leaves the keyboard in the text too
     (`plugins/press-beside-text.ts`). CodeMirror makes its scrolled element
     focusable, so that element would take the keys. A press on a gutter keeps

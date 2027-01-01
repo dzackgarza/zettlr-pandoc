@@ -16,9 +16,12 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState, Transaction } from "@codemirror/state";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { documentHeadings } from "@dzack/pandoc-editor/util/document-headings";
-import { ok, strictEqual } from "assert";
-import { moveSection } from "source/common/modules/markdown-editor/commands/move-section";
-import { tocOf } from "source/common/modules/markdown-editor/util/table-of-contents";
+import { deepStrictEqual, ok, strictEqual } from "assert";
+import {
+  moveSection,
+  sectionLanding,
+} from "source/common/modules/markdown-editor/commands/move-section";
+import { type ToCEntry, tocOf } from "source/common/modules/markdown-editor/util/table-of-contents";
 
 const baseDocument = `\
 # Section 1
@@ -164,20 +167,29 @@ This is the Section 3.1.1 body.`,
   },
 ];
 
+/** The state of a document, and its table of contents. */
+function outlineOf(doc: string, caret = 0): { state: EditorState; toc: ToCEntry[] } {
+  const state = EditorState.create({
+    doc,
+    selection: { anchor: caret },
+    extensions: [markdownParser()],
+  });
+  const tree = ensureSyntaxTree(state, doc.length, 5000);
+  ok(tree !== null);
+  const headings = documentHeadings(state.doc, tree);
+  return {
+    state,
+    toc: tocOf(
+      state.doc,
+      headings.map((heading) => ({ ...heading, number: "" })),
+    ),
+  };
+}
+
 describe("MarkdownEditor#moveSection()", function () {
   moveSectionTests.forEach((test, idx) => {
     it(`Move Sections: Test ${idx + 1}`, function () {
-      const state = EditorState.create({
-        doc: baseDocument,
-        extensions: [markdownParser()],
-      });
-
-      const tree = ensureSyntaxTree(state, baseDocument.length, 5000);
-      ok(tree !== null);
-      const toc = tocOf(
-        state.doc,
-        documentHeadings(state.doc, tree).map((heading) => ({ ...heading, number: "" })),
-      );
+      const { state, toc } = outlineOf(baseDocument);
 
       const { from, to, expected } = test;
 
@@ -194,5 +206,96 @@ describe("MarkdownEditor#moveSection()", function () {
 
       strictEqual(wasDispatched, true, "A transaction must have been dispatched");
     });
+  });
+});
+
+const outline = "# Aa\n\nText aa.\n\n## A1\n\nText a1.\n\n# Bb\n\nText bb.\n\n# Cc\n\nText cc.\n";
+
+/** Drops a section on another one; returns the headings then, or undefined for no move. */
+function headingsAfterDrop(
+  doc: string,
+  section: string,
+  target: string | undefined,
+  before = false,
+): string[] | undefined {
+  const { state, toc } = outlineOf(doc);
+  const indexOf = (text: string): number => toc.findIndex((entry) => entry.text === text);
+  const at = target === undefined ? toc.length : indexOf(target);
+  const landing = sectionLanding(toc, indexOf(section), at, before || target === undefined);
+  if (landing === undefined) {
+    return undefined;
+  }
+  let result: string | undefined;
+  const from = toc[indexOf(section)].line;
+  moveSection(
+    toc,
+    from,
+    toc[landing]?.line ?? -1,
+  )({ state, dispatch: (tx) => (result = tx.newDoc.toString()) });
+  return result?.split("\n").filter((line) => line.startsWith("#"));
+}
+
+describe("A section dropped in the outline", function () {
+  it("comes after the last subsection of the section under the pointer", function () {
+    deepStrictEqual(headingsAfterDrop(outline, "Cc", "Aa"), ["# Aa", "## A1", "# Cc", "# Bb"]);
+  });
+
+  it("takes its subsections along", function () {
+    deepStrictEqual(headingsAfterDrop(outline, "Aa", "Bb"), ["# Bb", "# Aa", "## A1", "# Cc"]);
+  });
+
+  it("does not come between a section and its subsections", function () {
+    deepStrictEqual(headingsAfterDrop(outline, "Cc", "A1", true), [
+      "# Aa",
+      "## A1",
+      "# Cc",
+      "# Bb",
+    ]);
+    const deep = "# T\n## A\n### a\n### b\n## X\n";
+    deepStrictEqual(headingsAfterDrop(`${deep}# U\n`, "X", "a"), undefined, "It is there already");
+    deepStrictEqual(headingsAfterDrop(`${deep}## Y\n`, "Y", "a"), [
+      "# T",
+      "## A",
+      "### a",
+      "### b",
+      "## Y",
+      "## X",
+    ]);
+  });
+
+  it("becomes the first or the last one", function () {
+    deepStrictEqual(headingsAfterDrop(outline, "Cc", "Aa", true), [
+      "# Cc",
+      "# Aa",
+      "## A1",
+      "# Bb",
+    ]);
+    deepStrictEqual(headingsAfterDrop(outline, "Aa", undefined), ["# Bb", "# Cc", "# Aa", "## A1"]);
+  });
+
+  it("lands before a heading on the last line of the document", function () {
+    deepStrictEqual(headingsAfterDrop("# Aa\n# Bb\n# Cc", "Aa", "Bb"), ["# Bb", "# Aa", "# Cc"]);
+  });
+
+  it("stays when it is dropped on itself or one of its subsections", function () {
+    strictEqual(headingsAfterDrop(outline, "Aa", "Aa"), undefined);
+    strictEqual(headingsAfterDrop(outline, "Aa", "A1"), undefined);
+    strictEqual(headingsAfterDrop(outline, "Bb", "Aa"), undefined);
+  });
+
+  it("keeps the caret at its place in the text", function () {
+    for (const text of ["xt aa", "xt a1", "xt bb", "xt cc"]) {
+      for (const [from, to] of [
+        [13, 1],
+        [1, 13],
+        [1, -1],
+        [9, 1],
+      ]) {
+        const { state, toc } = outlineOf(outline, outline.indexOf(text));
+        let after = state;
+        moveSection(toc, from, to)({ state, dispatch: (tx) => (after = tx.state) });
+        strictEqual(after.sliceDoc(after.selection.main.head).startsWith(text), true, text);
+      }
+    }
   });
 });
