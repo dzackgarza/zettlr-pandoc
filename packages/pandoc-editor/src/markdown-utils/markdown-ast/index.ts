@@ -457,7 +457,7 @@ export interface Table extends MDNode {
   /**
    * This property contains the table type in the source.
    */
-  tableType: "grid" | "pipe";
+  tableType: "grid" | "pipe" | "text";
 }
 
 /**
@@ -1270,6 +1270,7 @@ export function parseNode(node: SyntaxNode, markdown: MarkdownSource): ASTNode {
       return parseChildren(astNode, node, markdown);
     }
     case "Table":
+    case "TextTable":
       // Tables are somewhat cumbersome to convert, so we outsource it to its own function
       return parseTableNode(node, markdown);
     case "ZknLink": {

@@ -296,6 +296,7 @@ const pandocStyleProps = styleTags({
   "PandocSpan/...": customTags.PandocSpan,
   PandocSpanMark: customTags.PandocSpanMark,
   "Table/...": customTags.Table,
+  "TextTable/...": customTags.Table,
   TableHeader: customTags.TableHeader,
   TableDelimiter: customTags.TableDelimiter,
   TableRow: customTags.TableRow,

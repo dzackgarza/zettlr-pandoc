@@ -83,6 +83,18 @@ describe("Lookahead of the Pandoc block rules", function () {
       closer: "    ",
       after: "More of the note.\n\nText.\n",
     },
+    {
+      block: "table with rows of several lines",
+      before: "Text.\n\n---------\na    b\n---- ----\n1    2\n     more\n\n3    4\n",
+      closer: "---------\n",
+      after: "\nText.\n",
+    },
+    {
+      block: "table with the dashes under its first line",
+      before: "Text.\n\na    b\n",
+      closer: "---- ----\n",
+      after: "1    2\n\nText.\n",
+    },
   ];
   for (const { block, before, closer, after } of closers) {
     it(`parses a ${block} again when its end is typed or deleted`, function () {

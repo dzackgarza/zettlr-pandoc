@@ -18,7 +18,7 @@ import { pandocLinkParser } from './link'
 import { inlineMathParser, singleBackslashMathParser } from './math'
 import { rawLatexBlockParser, rawLatexInlineParser } from './raw-latex'
 import { pandocStrikeoutParser } from './strikeout'
-import { gridTableParser, pipeTableParser } from './tables'
+import { gridTableParser, pipeTableParser, textTableParser } from './tables'
 import { type ZknLinkParserConfig, zknLinkParser } from './wikilinks'
 
 export interface PandocMarkdownOptions {
@@ -77,10 +77,12 @@ const pandocNodes: MarkdownExtension = {
     { name: 'StrikethroughMark', style: t.processingInstruction },
 
     { name: 'Table', block: true },
+    { name: 'TextTable', block: true },
     'TableHeader',
     'TableRow',
     'TableCell',
     'TableCellLine',
+    'TableRowLine',
     'TableDelimiter',
     'GridTableColumnDefault',
     'GridTableColumnLeft',
@@ -113,6 +115,7 @@ export function PandocSyntax (options: PandocMarkdownOptions = {}): MarkdownExte
         footnoteRefParser,
         gridTableParser,
         pipeTableParser,
+        textTableParser,
       ],
       parseInline: [
         pandocSpanParser,

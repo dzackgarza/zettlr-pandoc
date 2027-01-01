@@ -25,8 +25,86 @@ import type { Table, TableCell, TableRow, TextNode } from "./index";
 import type { MarkdownSource } from "./markdown-source";
 import { parseChildren } from "./parse-children";
 
+const ALIGNMENTS: Readonly<Record<string, Table["alignment"][number]>> = {
+  GridTableColumnDefault: null,
+  GridTableColumnLeft: "left",
+  GridTableColumnCenter: "center",
+  GridTableColumnRight: "right",
+};
+
+function childrenOf(node: SyntaxNode): SyntaxNode[] {
+  const children: SyntaxNode[] = [];
+  for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+    children.push(child);
+  }
+  return children;
+}
+
 /**
- * Parses a SyntaxNode of name "Table". NOTE the following caveats:
+ * Parses a simple or multiline table ("TextTable"). The runs of dashes of one
+ * of its lines show where the columns are, and the cells of a row have one
+ * node for each line of the row.
+ */
+function parseTextTable(node: SyntaxNode, markdown: MarkdownSource): Table {
+  const dashes = node.getChildren("TableDelimiter").find(({ firstChild }) => firstChild !== null)!;
+  const columns = childrenOf(dashes);
+  const starts = columns.map(({ from }) => from - dashes.from);
+  const rows = childrenOf(node).filter(({ name }) => name !== "TableDelimiter");
+  return {
+    type: "Table",
+    name: node.name,
+    tableType: "text",
+    from: node.from,
+    to: node.to,
+    whitespaceBefore: "",
+    alignment: columns.map(({ name }) => ALIGNMENTS[name]),
+    attributes: {},
+    rows: rows.map((row): TableRow => {
+      const isHeader = row.name === "TableHeader";
+      const pieces = row.getChildren("TableRowLine").flatMap((line) =>
+        line.getChildren("TableCell").map((cell) => ({
+          cell,
+          column: starts.findLastIndex((at) => cell.from - line.from >= at),
+        })),
+      );
+      return {
+        type: "TableRow",
+        name: row.name,
+        from: row.from,
+        to: row.to,
+        isHeaderOrFooter: isHeader,
+        whitespaceBefore: "",
+        attributes: {},
+        cells: starts.map((_start, index): TableCell => {
+          const lines = pieces.filter(({ column }) => column === index).map(({ cell }) => cell);
+          const range = { from: lines[0]?.from ?? row.to, to: lines.at(-1)?.to ?? row.to };
+          const cell: TableCell = {
+            type: "TableCell",
+            name: isHeader ? "th" : "td",
+            ...range,
+            padding: range,
+            whitespaceBefore: "",
+            children: [],
+            textContent: lines.map(({ from, to }) => markdown.substring(from, to)).join("\n"),
+            attributes: {},
+          };
+          for (const line of lines) {
+            if (cell.children.length > 0) {
+              cell.children.push(genericTextNode(line.from, line.from, "", "\n"));
+            }
+            const content: TableCell = { ...cell, from: line.from, to: line.to, children: [] };
+            parseChildren(content, line, markdown);
+            cell.children.push(...content.children);
+          }
+          return cell;
+        }),
+      };
+    }),
+  };
+}
+
+/**
+ * Parses a SyntaxNode of name "Table" or "TextTable". NOTE the following caveats:
  *
  * * The parser can be a bit sloppy, and the AST parser attempts to always
  *   construct a valid table. If that isn't possible, a generic text node will
@@ -43,6 +121,10 @@ import { parseChildren } from "./parse-children";
  *                                      returned instead.
  */
 export function parseTableNode(node: SyntaxNode, markdown: MarkdownSource): Table | TextNode {
+  if (node.name === "TextTable") {
+    return parseTextTable(node, markdown);
+  }
+
   // A few NOTEs on how the Lezer parser handles Markdown tables.
   // 1. It only supports GFM tables, i.e., pipe tables. Marijn has implemented
   //    this spec: https://github.github.com/gfm/#tables-extension-
@@ -100,16 +182,10 @@ export function parseTableNode(node: SyntaxNode, markdown: MarkdownSource): Tabl
   //    tables use Pandoc's :--- / ---: / :---: alignment markers.
   const delimiterSource = markdown.substring(delimitingRow.from, delimitingRow.to);
   if (astNode.tableType === "grid") {
-    const alignmentByNode: Record<string, "left" | "center" | "right" | null> = {
-      GridTableColumnDefault: null,
-      GridTableColumnLeft: "left",
-      GridTableColumnCenter: "center",
-      GridTableColumnRight: "right",
-    };
     let column = delimitingRow.firstChild;
     while (column !== null) {
-      if (Object.hasOwn(alignmentByNode, column.name)) {
-        astNode.alignment.push(alignmentByNode[column.name]);
+      if (Object.hasOwn(ALIGNMENTS, column.name)) {
+        astNode.alignment.push(ALIGNMENTS[column.name]);
       }
       column = column.nextSibling;
     }

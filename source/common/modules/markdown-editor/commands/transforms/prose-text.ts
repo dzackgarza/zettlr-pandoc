@@ -16,7 +16,7 @@
 import { ensureSyntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNodeRef, Tree } from "@lezer/common";
-import { MARKUP_NODES, PANDOC_TABLE_LINE, SOURCE_NODES } from "../../util/not-prose";
+import { MARKUP_NODES, SOURCE_NODES } from "../../util/not-prose";
 
 /**
  * In the place of each character of a formula, code, raw TeX, a citation, an
@@ -156,7 +156,7 @@ export function proseText(state: EditorState, from: number, to: number): string 
       putBreaks(HARD_BREAK, end - 1, end);
     } else if (name === "QuoteMark") {
       put(" ", start, end);
-    } else if (name === "Table") {
+    } else if (name === "Table" || name === "TextTable") {
       // The spaces and the bars are of the form of the table.
       put(BLOCK_MARK, start, end);
     } else if (name === "TableCellLine" || (name === "TableCell" && !hasLines(ref))) {
@@ -176,9 +176,6 @@ export function proseText(state: EditorState, from: number, to: number): string 
 
   /** The line breaks of a paragraph, except those that divide blocks to Pandoc. */
   function readLines(start: number, end: number): void {
-    if (PANDOC_TABLE_LINE.test(state.sliceDoc(start, end))) {
-      return;
-    }
     for (let line = state.doc.lineAt(start); line.to < end; line = state.doc.lineAt(line.to + 1)) {
       const next = state.doc.lineAt(line.to + 1);
       if (line.to >= from && line.to < to && !PANDOC_BLOCK_LINE.test(next.text)) {

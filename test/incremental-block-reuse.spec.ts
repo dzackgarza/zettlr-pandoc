@@ -27,6 +27,8 @@ const SECTION = [
   "> A quotation.\nIt goes on here.\n",
   "\\begin{align*}\na &= b\n\nc &= d\n\\end{align*}\n",
   "| a | b |\n|---|---|\n| 1 | 2 |\n",
+  "a    b\n---- ----\n1    2\n",
+  "---------\na    b\n---- ----\n1    2\n     more\n\n3    4\n---------\n",
 ];
 
 /** One line for each node of the tree. */
@@ -90,6 +92,8 @@ describe("The syntax tree of a long document", function () {
       ["- The spinor", 0, "\n"],
       ["$$\n\\operatorname", 2, ""],
       ["It goes on", 0, "\n\n"],
+      ["---- ----\n1    2\n\n", 9, ""], // Lines of text again.
+      ["---------\n\n", 9, ""], // The table goes on to the next dashes.
     ] as const) {
       writing.edit(writing.middle(before), remove, insert);
     }

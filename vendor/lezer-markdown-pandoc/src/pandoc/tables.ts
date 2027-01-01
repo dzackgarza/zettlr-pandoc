@@ -1,5 +1,5 @@
 /**
- * Pandoc pipe/grid table grammar.
+ * Pandoc table grammar: pipe, grid, simple and multiline tables.
  *
  * Reference implementation: Pandoc 3.10.2 commit
  * f2ee5dfee866aab007a33552acc6bc01810c6918,
@@ -21,6 +21,7 @@ import type {
   LeafBlockParser,
   Line,
 } from '../markdown'
+import { type EndSearch, PieceNotes } from './input-lines'
 import { mathEndAt } from './math'
 import { rawLatexInlineEndAtStart } from './raw-latex-syntax'
 
@@ -628,6 +629,268 @@ export const gridTableParser: BlockParser = {
     }
     const end = lines[lines.length - 1].start + lines[lines.length - 1].text.length
     ctx.addElement(ctx.elt('Table', start, end, children))
+    ctx.nextLine()
+    return true
+  },
+}
+
+// Simple and multiline tables have no marks between their cells: runs of dashes
+// show where the columns are. Port of Markdown.hs `simpleTable` (line 1342),
+// `multilineTable` (line 1362), their headers, `tableFooter`, `tableSep` and
+// `rawTableLine`, in the order in which `table` (line 1502) tries them. A
+// column is counted in characters, and a cell is read line by line, as the
+// cells of a grid table are.
+
+/** A line of a text table: `text` is the line after the marks of its containers. */
+interface TextTableLine {
+  text: string
+  from: number
+}
+
+/** `many1 (dashedLine '-')` after `nonindentSpaces`, alone on a line. */
+const DASHED_LINE_RE = /^ {0,3}-+(?:[ \t]+-+)*[ \t]*$/u
+const DASHED_LINE_IN_CONTAINER_RE = /^[> \t]*-[- \t]*$/mu
+/** The first line of what Pandoc tries before the head of a table: a list, code, a div, HTML, a heading, metadata, a caption. */
+const beginsEarlierBlock = (text: string): boolean =>
+  /^ {0,3}(?:`{3}|~{3}|:|<|[Tt]able:)|^#|^---[ \t]*$/u.test(text) ||
+  (/^ {0,3}[*+-][ \t]/u.test(text) && !/^ {0,3}([*-])[ \t]*\1[ \t]*\1(?:[ \t]*\1)*[ \t]*$/u.test(text))
+
+const isDashed = (text: string): boolean => DASHED_LINE_RE.test(text)
+const isBlank = (text: string): boolean => text.trim() === ''
+
+const dashedLines = new PieceNotes(text => DASHED_LINE_IN_CONTAINER_RE.test(text))
+const dashedLineSearch: EndSearch = {
+  scan: (text, from) => {
+    const found = DASHED_LINE_IN_CONTAINER_RE.exec(text.slice(from))
+    return found === null ? { depth: 0 } : { end: from + found.index + found[0].length }
+  },
+  pass: (key, text) => (dashedLines.of(key, text) ? null : 0),
+}
+
+/** The lines of a text table, by what they are. */
+interface TextTable {
+  lines: readonly TextTableLine[]
+  /** The lines of the header; empty for a table without one */
+  header: readonly number[]
+  /** The line whose dashes show the columns */
+  columns: number
+  rows: ReadonlyArray<readonly number[]>
+}
+
+/** Reads the lines of a block as `table` needs them, and those after a footer only when it exists. */
+class TextTableReader {
+  private readonly ahead
+  private readonly source
+  private readonly lines: TextTableLine[] = []
+  /** The characters of the containers in front of the first line. */
+  private readonly prefix: string
+  /** Whether a line was read that is not in the containers of the first one. */
+  private ended = false
+
+  constructor (private readonly ctx: BlockContext, line: Line) {
+    this.ahead = ctx.lookahead(ctx.lineStart)
+    this.source = this.ahead.lines()
+    this.prefix = line.text.slice(0, line.basePos)
+  }
+
+  line (index: number): TextTableLine | undefined {
+    while (this.lines.length <= index && !this.ended) {
+      const next = this.source.next()
+      const text = next.done === true ? undefined : this.textOf(next.value.text, this.lines.length === 0)
+      if (next.done === true || text === undefined) {
+        this.ended = true
+      } else {
+        this.lines.push({
+          text,
+          from: next.value.from + Math.min(this.prefix.length, next.value.text.length),
+        })
+      }
+    }
+    return this.lines[index]
+  }
+
+  /** The line after the marks of the containers, or undefined when it is outside of them. */
+  private textOf (text: string, isFirst: boolean): string | undefined {
+    const marks = text.slice(0, this.prefix.length)
+    if (!isFirst) {
+      const isInside = [...this.prefix].every((mark, index) =>
+        mark === '>' ? marks[index] === '>' : index >= marks.length || /\s/u.test(marks[index]))
+      if (!isInside && !(isBlank(text) && !this.prefix.includes('>'))) return undefined
+      // The end of a div around the table, which the editor ends there.
+      if (/^ {0,3}:{3,}[ \t]*$/u.test(text.slice(marks.length))) return undefined
+    }
+    return text.slice(marks.length)
+  }
+
+  private isBlankAt (index: number): boolean {
+    const line = this.line(index)
+    return line === undefined || isBlank(line.text)
+  }
+
+  /** `tableFooter`, `tableSep`: the `blanklines` of the footer begin with the end of its own line. */
+  private isDashedAt (index: number): boolean {
+    const line = this.line(index)
+    return line !== undefined && isDashed(line.text)
+  }
+
+  /** Whether a footer stands after the first line. A long document is not read for it again after an edit. */
+  private hasFooter (): boolean {
+    for (let at = 1; ; at++) {
+      const from = this.line(at)?.from
+      const end = from === undefined ? null : this.ahead.find(from - this.ctx.lineStart, dashedLineSearch)
+      if (end === null) return false
+      for (let line = this.line(at); line !== undefined && line.from + line.text.length < this.ctx.lineStart + end;) {
+        line = this.line(++at)
+      }
+      if (this.isDashedAt(at)) return true
+    }
+  }
+
+  private table (header: readonly number[], columns: number, rows: number[][], last: number): TextTable {
+    return { lines: this.lines.slice(0, last + 1), header, columns, rows }
+  }
+
+  /** `multilineTable`. The rows stand between empty lines, up to the footer. */
+  multiline (headless: boolean): TextTable | undefined {
+    const first = this.line(0)
+    if (first === undefined || !isDashed(first.text) || this.isBlankAt(1) || !this.hasFooter()) {
+      return undefined
+    }
+    let columns = 0
+    if (!headless) {
+      if (this.isDashedAt(1)) return undefined
+      do columns++
+      while (this.line(columns) !== undefined && !this.isDashedAt(columns))
+    }
+    if (this.line(columns) === undefined || this.isBlankAt(columns + 1)) return undefined
+    const rows: number[][] = [[]]
+    let at = columns + 1
+    for (; !this.isDashedAt(at); at++) {
+      if (this.line(at) === undefined) return undefined
+      if (!this.isBlankAt(at)) rows.at(-1)!.push(at)
+      else if (rows.at(-1)!.length > 0) rows.push([])
+    }
+    const filled = rows.filter(row => row.length > 0)
+    return filled.length === 0
+      ? undefined
+      : this.table(headless ? [] : Array.from({ length: columns - 1 }, (_, index) => index + 1), columns, filled, at)
+  }
+
+  /** `simpleTable`. Each line is a row, up to an empty line or a footer. */
+  simple (headless: boolean): TextTable | undefined {
+    const columns = headless ? 0 : 1
+    const dashes = this.line(columns)?.text
+    if (dashes === undefined || !isDashed(dashes)) return undefined
+    // `setextHeader` comes first: one run of dashes at the margin underlines a heading.
+    if (!headless && /^-+[ \t]*$/u.test(dashes)) return undefined
+    let at = columns + 1
+    while (!this.isBlankAt(at) && !this.isDashedAt(at)) at++
+    const hasFooter = !this.isBlankAt(at)
+    return at === columns + 1 || (headless && !hasFooter)
+      ? undefined
+      : this.table(
+        headless ? [] : [0],
+        columns,
+        Array.from({ length: at - columns - 1 }, (_, index) => [columns + 1 + index]),
+        hasFooter ? at : at - 1,
+      )
+  }
+}
+
+interface TextColumn {
+  from: number
+  to: number
+  /** The length of the dashes */
+  dashes: number
+}
+
+function textColumns (dashed: string): TextColumn[] {
+  const runs = [...dashed.matchAll(/-+/gu)]
+  return runs.map((run, index) => ({
+    from: run.index,
+    to: index + 1 < runs.length ? runs[index + 1].index : Number.POSITIVE_INFINITY,
+    dashes: run[0].length,
+  }))
+}
+
+/** Port of Pandoc `alignType`, for the lines of one header cell. */
+function textAlignment (lines: readonly string[], dashes: number): GridAlignment {
+  const [shortest] = lines
+    .map(line => line.trimEnd())
+    .filter(line => line !== '')
+    .sort((a, b) => a.length - b.length)
+  if (shortest === undefined) return null
+  const left = /^[ \t]/u.test(shortest)
+  const right = shortest.length < dashes
+  if (left && right) return 'center'
+  return left ? 'right' : right ? 'left' : null
+}
+
+/** One line of a row, with the part of each cell that stands on it. */
+function textRowLine (ctx: BlockContext, line: TextTableLine, columns: readonly TextColumn[]): Element {
+  return ctx.elt('TableRowLine', line.from, line.from + line.text.length, columns.flatMap(column => {
+    const cell = trimmedSpan(line.text, {
+      from: Math.min(column.from, line.text.length),
+      to: Math.min(column.to, line.text.length),
+    })
+    return cell.from === cell.to
+      ? []
+      : [ctx.elt(
+        'TableCell',
+        line.from + cell.from,
+        line.from + cell.to,
+        ctx.parser.parseInline(line.text.slice(cell.from, cell.to), line.from + cell.from),
+      )]
+  }))
+}
+
+function textTableElement (ctx: BlockContext, { lines, header, columns, rows }: TextTable): Element {
+  const dashed = lines[columns]
+  const spans = textColumns(dashed.text)
+  // Without a header, the first row shows the alignment.
+  const shown = header.length > 0 ? header : [columns + 1]
+  const border = ({ text, from }: TextTableLine, children?: Element[]): Element =>
+    ctx.elt('TableDelimiter', from, from + text.trimEnd().length, children)
+  const row = (name: 'TableHeader'|'TableRow', indices: readonly number[]): Element => {
+    const last = lines[indices[indices.length - 1]]
+    return ctx.elt(
+      name,
+      lines[indices[0]].from,
+      last.from + last.text.length,
+      indices.map(index => textRowLine(ctx, lines[index], spans)),
+    )
+  }
+
+  const children = rows.map(indices => row('TableRow', indices))
+  children.push(border(dashed, spans.map(({ from, to, dashes }) => ctx.elt(
+    gridColumnNodeName(textAlignment(shown.map(index => lines[index].text.slice(from, to)), dashes)),
+    dashed.from + from,
+    dashed.from + from + dashes,
+  ))))
+  if (header.length > 0) children.push(row('TableHeader', header))
+  if (header.length > 0 && header[0] > 0) children.push(border(lines[0]))
+  const last = lines.length - 1
+  if (last > rows[rows.length - 1].at(-1)!) children.push(border(lines[last]))
+  children.sort((a, b) => a.from - b.from)
+  return ctx.elt('TextTable', lines[0].from, lines[last].from + lines[last].text.trimEnd().length, children)
+}
+
+export const textTableParser: BlockParser = {
+  name: 'text-table',
+  before: 'IndentedCode',
+  parse: (ctx, line) => {
+    const text = line.text.slice(line.basePos)
+    const startsDashed = isDashed(text)
+    if (!startsDashed && !DASHED_LINE_IN_CONTAINER_RE.test(ctx.peekLine())) return false
+    if (isBlank(text) || beginsEarlierBlock(text)) return false
+    const reader = new TextTableReader(ctx, line)
+    const table = (startsDashed ? reader.multiline(false) ?? reader.simple(true) : undefined) ??
+      reader.simple(false) ??
+      (startsDashed ? reader.multiline(true) : undefined)
+    if (table === undefined) return false
+    const element = textTableElement(ctx, table)
+    for (let index = 1; index < table.lines.length; index++) ctx.nextLine()
+    ctx.addElement(element)
     ctx.nextLine()
     return true
   },

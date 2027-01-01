@@ -5,12 +5,18 @@
  * f2ee5dfee866aab007a33552acc6bc01810c6918,
  * Text/Pandoc/Readers/Markdown.hs `gridTable`, `pipeBreak`, `pipeTable`,
  * `pipeTableRow`, `pipeTableCell`, and `pipeTableHeaderPart`; grid geometry
- * delegates to Text/Pandoc/Parsing/GridTable.hs and Text.GridTable.
+ * delegates to Text/Pandoc/Parsing/GridTable.hs and Text.GridTable. Tables
+ * with dashes alone are `simpleTable`, `multilineTable` and `tableFooter`.
  */
 
 import { strict as assert } from "node:assert";
-import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
-import type { ASTNode, Table } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
+import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
+import type {
+  ASTNode,
+  Heading,
+  Table,
+  TableCell,
+} from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import { execPandocReference } from "./pandoc-reference";
 
 const READER = [
@@ -61,9 +67,11 @@ function pandocSummary(source: string): TableSummary | undefined {
   const raw = execPandocReference(["-f", READER, "-t", "json"], { input: source });
   const document = JSON.parse(raw) as { blocks?: Array<{ t?: string; c?: unknown }> };
   const table = document.blocks?.find((block) => block.t === "Table");
-  if (table === undefined || !Array.isArray(table.c)) return undefined;
+  return Array.isArray(table?.c) ? pandocTable(table.c) : undefined;
+}
 
-  const colspecs = Array.isArray(table.c[2]) ? table.c[2] : [];
+function pandocTable(table: unknown[]): TableSummary {
+  const colspecs = Array.isArray(table[2]) ? table[2] : [];
   const alignment: Alignment[] = colspecs.map((spec) => {
     if (!Array.isArray(spec) || typeof spec[0] !== "object" || spec[0] === null) return null;
     switch ((spec[0] as { t?: string }).t) {
@@ -78,9 +86,9 @@ function pandocSummary(source: string): TableSummary | undefined {
     }
   });
 
-  const head = table.c[3];
+  const head = table[3];
   const header = Array.isArray(head) ? pandocRows(head[1]) : [];
-  const bodies = Array.isArray(table.c[4]) ? table.c[4] : [];
+  const bodies = Array.isArray(table[4]) ? table[4] : [];
   const body: string[][] = [];
   for (const tableBody of bodies) {
     if (!Array.isArray(tableBody)) continue;
@@ -93,16 +101,17 @@ function editorSummary(source: string): TableSummary | undefined {
   const document = markdownToAST(source);
   if (document.type !== "Document") return undefined;
   const table = document.children.find((node: ASTNode): node is Table => node.type === "Table");
-  if (table === undefined) return undefined;
+  return table === undefined ? undefined : editorTable(table);
+}
+
+function editorTable(table: Table): TableSummary {
+  const textOf = (cell: TableCell): string =>
+    cell.textContent.replace(/\*/gu, "").replace(/\s+/gu, " ");
   return {
     columns: table.alignment.length,
     alignment: table.alignment,
-    header: table.rows
-      .filter((row) => row.isHeaderOrFooter)
-      .map((row) => row.cells.map((cell) => cell.textContent)),
-    body: table.rows
-      .filter((row) => !row.isHeaderOrFooter)
-      .map((row) => row.cells.map((cell) => cell.textContent)),
+    header: table.rows.filter((row) => row.isHeaderOrFooter).map((row) => row.cells.map(textOf)),
+    body: table.rows.filter((row) => !row.isHeaderOrFooter).map((row) => row.cells.map(textOf)),
   };
 }
 
@@ -140,6 +149,52 @@ const exactCases = [
     source: "+---+---+\n| A | B |\n+---+---+\n",
   },
 ] as const;
+
+const SIMPLE =
+  "  Right     Left     Center     Default\n-------     ------ ----------   -------\n     12     12        12            12\n    123     123       123          123\n";
+const MULTILINE =
+  "-------------------------------------------------------------\n" +
+  " Centered   Default           Right Left\n  Header    Aligned         Aligned Aligned\n" +
+  "----------- ------- --------------- -------------------------\n" +
+  "   First    row                12.0 Example of a row that\n                                    spans *multiple* lines.\n\n" +
+  "  Second    row                 5.0 Here is another one.\n" +
+  "-------------------------------------------------------------\n";
+
+/** Tables with dashes alone, with the blocks around them. */
+const dashedCases: ReadonlyArray<{ name: string; source: string }> = [
+  { name: "simple table", source: `Before\n\n${SIMPLE}\nAfter\n` },
+  {
+    name: "simple table with a footer and text right after it",
+    source: `${SIMPLE}------- -----\nAfter\n`,
+  },
+  {
+    name: "simple table without a header",
+    source:
+      "-------     ------ ----------   -------\n     12     12        12             12\n      1     1          1              1\n-------     ------ ----------   -------\n",
+  },
+  { name: "multiline table", source: `Before\n\n${MULTILINE}\nAfter\n` },
+  {
+    name: "multiline table without a header",
+    source:
+      "----------- ------- ---------------\n   First    row                12.0\n            more\n\n  Second    row                 5.0\n----------- ------- ---------------\n\n# After\n",
+  },
+  {
+    name: "multiline table with one row",
+    source: "------ -----\n a      b\n------ -----\n c      d\n\n------ -----\n",
+  },
+  {
+    name: "table in a list item",
+    source: `- Item\n\n${SIMPLE.replace(/^/gmu, "  ").trimEnd()}\n\nAfter\n`,
+  },
+  { name: "table in a quote", source: `${SIMPLE.trimEnd().replace(/^/gmu, "> ")}\n` },
+  { name: "table in a div", source: `::: {.theorem}\n${SIMPLE}:::\n\nAfter\n` },
+  { name: "last row without an empty line before the end of the text", source: SIMPLE.trimEnd() },
+  { name: "heading underlined with dashes", source: "Heading\n-------\nText\n" },
+  { name: "heading above a table", source: `Heading\n-------\n\n${SIMPLE}` },
+  { name: "rule above text", source: "Text\n\n-------\n\nText\n\n* * *\n" },
+  { name: "dashed line in a paragraph", source: "Text\na     b\n----- ---\n1     2\n" },
+  { name: "columns with nothing below", source: "a     b\n----- ---\n\nText\n" },
+];
 
 const protectedPipeCases = [
   {
@@ -199,6 +254,25 @@ describe("Pandoc table differential oracle", function () {
   for (const testCase of exactCases) {
     it(`matches Pandoc for ${testCase.name}`, function () {
       assert.deepEqual(editorSummary(testCase.source), pandocSummary(testCase.source));
+    });
+  }
+
+  for (const { name, source } of dashedCases) {
+    it(`matches Pandoc for a ${name}`, function () {
+      const raw = execPandocReference(["-f", READER, "-t", "json"], { input: source });
+      const tables: unknown[] = [];
+      const headings: unknown[] = [];
+      JSON.parse(raw, (_key, value) => {
+        if (value?.t === "Table") tables.push(pandocTable(value.c));
+        if (value?.t === "Header") headings.push(pandocInlineText(value.c[2]));
+        return value;
+      });
+      const ast = markdownToAST(source);
+      assert.deepEqual((extractASTNodes(ast, "Table") as Table[]).map(editorTable), tables);
+      assert.deepEqual(
+        (extractASTNodes(ast, "Heading") as Heading[]).map(({ content }) => content.trim()),
+        headings,
+      );
     });
   }
 

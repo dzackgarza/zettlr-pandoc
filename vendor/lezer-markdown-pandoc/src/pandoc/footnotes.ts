@@ -19,16 +19,18 @@
  * END HEADER
  */
 
-import type { InlineParser, BlockParser, DelimiterType, BlockContext, Line } from '../markdown'
+import type { InlineParser, BlockParser, CompositeBlock, DelimiterType, BlockContext, Line } from '../markdown'
 import { scanPandocAttributeList } from './attribute-syntax'
 
 const FootnoteDelimiter: DelimiterType = {}
 
 const validFootnoteRe = /^[^\s\^\[\]]+$/
 
-// Group 1 is the label alone; the body may start after a space or on the next
-// line, so the separator is a space *or* the end of the line.
-const footnoteRefRe = /^(\[\^[^\s\^\[\]]+\]:)(?:\s|$)/
+/** Pandoc `noteMarker`. */
+const noteMarkerRe = /^\[\^[^\s\^\[\]]+\]/
+const noteLabelRe = /^\[\^[^\s\^\[\]]+\]:/
+/** The `value` of the block of a note whose text begins after the line of the label. */
+const EMPTY_FIRST_LINE = 1
 
 function codeSpanEnd (text: string, from: number): number {
   if (text[from] !== '`') return from
@@ -148,36 +150,53 @@ export const footnoteParser: InlineParser = {
   }
 }
 
+const inNote = (ctx: BlockContext): boolean => {
+  for (let depth = ctx.depth - 1; depth > 0; depth--) {
+    if (ctx.parentType(depth).name === 'FootnoteRef') return true
+  }
+  return false
+}
+
+/** Port of Pandoc `noteBlock`. */
 export const footnoteRefParser: BlockParser = {
   name: 'footnote-refs',
+  before: 'IndentedCode',
   parse (ctx, line) {
-    // This prevents footnotes from nesting into footnotes
-    // and it prevents infinite recursion and OOM errors.
-    const match = footnoteRefRe.exec(line.text)
-    if (!match || ctx.depth > 1) { return false }
+    const label = line.indent < line.baseIndent + 4 ? noteLabelRe.exec(line.text.slice(line.pos)) : null
+    if (label === null) return false
 
-    ctx.startComposite('FootnoteRef', 0)
-    ctx.addElement(ctx.elt('FootnoteRefLabel', ctx.lineStart, ctx.lineStart + match[1].length))
-
-    line.moveBaseColumn(match[0].length)
-
+    const after = line.pos + label[0].length
+    const text = line.skipSpace(after)
+    const isEmpty = text === line.text.length
+    ctx.startComposite('FootnoteRef', line.pos, isEmpty ? EMPTY_FIRST_LINE : 0)
+    ctx.addElement(ctx.elt('FootnoteRefLabel', ctx.lineStart + line.pos, ctx.lineStart + after))
+    // `optional indentSpaces`, and what is left does not make the text code.
+    const indentation = line.countIndent(text, line.pos, line.indent) - line.countIndent(after, line.pos, line.indent)
+    line.moveBase(isEmpty || indentation < 8 ? text : after + 4)
     return null
   },
 
-  // This is required since the composite block technically starts a `Paragraph`,
-  // so in order for stacked footnotes, we have to be able to interrupt paragraph blocks.
-  // But we only need to do this for paragraphs which are direct children of a `FootnoteRef`
+  // A paragraph goes on over the end of the blocks around it, but not over the next note.
   endLeaf (ctx, line, _leaf) {
-    return footnoteRefRe.test(line.text) && ctx.parentType().name === 'FootnoteRef'
+    return noteMarkerRe.test(line.text.slice(line.pos)) && line.depth < ctx.depth && inNote(ctx)
   }
 }
 
-export function footnoteComposite (ctx: BlockContext, line: Line, _value: number): boolean {
-  // If the line is indented, or the line is empty and the next line is indented.
-  if (line.indent >= 4 || (/^\s*$/.test(line.text) && /^([ ]{4,}|\t)/.test(ctx.peekLine()))) {
-    line.moveBaseColumn(4)
+/**
+ * Port of Pandoc `noteBlock`, `rawLines` and `rawLine`: a note goes on with each
+ * line of text up to an empty one, and after it with indented lines.
+ */
+export function footnoteComposite (ctx: BlockContext, line: Line, value: number, block: CompositeBlock): boolean {
+  // `optional blankline >> … anyLine`: the line under the label is part of the note, whatever it is.
+  const isFirst = value === EMPTY_FIRST_LINE && ctx.prevLineEnd() === block.end
+  if (line.next < 0) {
+    block.pandocNeedsIndent = !isFirst
     return true
   }
-
-  return false
+  const isIndented = line.indent >= line.baseIndent + 4
+  const isNext = !isFirst && noteMarkerRe.test(line.text.slice(line.pos))
+  if (!isIndented && (block.pandocNeedsIndent || isNext)) return false
+  block.pandocNeedsIndent = false
+  if (isIndented) line.moveBaseColumn(line.baseIndent + 4)
+  return true
 }

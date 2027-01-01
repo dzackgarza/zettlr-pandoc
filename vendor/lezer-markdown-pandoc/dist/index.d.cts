@@ -1,4 +1,4 @@
-import { Input, PartialParse, Tree, NodeType, NodePropSource, ParseWrapper, parseMixed, Parser, NodeSet, TreeFragment } from '@lezer/common';
+import { Input, PartialParse, Tree, NodeType, NodePropSource, ParseWrapper, parseMixed, Parser, NodeSet, TreeFragment, TreeBuffer } from '@lezer/common';
 import { Tag } from '@lezer/highlight';
 import { InlineParser as InlineParser$1 } from './markdown';
 
@@ -79,6 +79,36 @@ declare class Lookahead implements LineSource {
     private lineFeedFrom;
 }
 
+declare class CompositeBlock {
+    readonly type: number;
+    readonly value: number;
+    readonly from: number;
+    end: number;
+    readonly children: (Tree | TreeBuffer)[];
+    readonly positions: number[];
+    static create(type: number, value: number, from: number, parentHash: number, end: number): CompositeBlock;
+    constructor(type: number, value: number, from: number, 
+    /**
+    The `NodeProp.contextHash` of the blocks in this one: which
+    markup the lines have before the text of the block. @internal
+    */
+    hash: number, 
+    /**
+    The `NodeProp.contextHash` of the bound blocks in this one,
+    which also holds whether there is an open block. @internal
+    */
+    boundHash: number, 
+    /**
+    @internal
+    */
+    open: boolean, end: number, children: (Tree | TreeBuffer)[], positions: number[]);
+    /**
+    Add a child node. `lookedTo` is the position up to which its parse
+    looked. A reused node has its own `NodeProp.lookAhead` already.
+    */
+    addChild(child: Tree, pos: number, lookedTo?: number, bound?: boolean): void;
+    toTree(nodeSet: NodeSet, end?: number): Tree;
+}
 /**
 Data structure used to accumulate a block's content during [leaf
 block parsing](#BlockParser.leaf).
@@ -296,7 +326,7 @@ interface NodeSpec {
     and [registers](#Line.addMarker) nodes for any markers involved
     in the block's syntax.
     */
-    composite?(cx: BlockContext, line: Line, value: number): boolean;
+    composite?(cx: BlockContext, line: Line, value: number, block: CompositeBlock): boolean;
     /**
     Makes a composite block an open one, such as a fenced div: a pair of
     lines around blocks, with no markup on the lines between them. This
@@ -1020,7 +1050,7 @@ declare function rawBlockLineRangesFromNode(node: RawBlockSyntaxNode, read: (fro
 }>;
 
 /**
- * Pandoc pipe/grid table grammar.
+ * Pandoc table grammar: pipe, grid, simple and multiline tables.
  *
  * Reference implementation: Pandoc 3.10.2 commit
  * f2ee5dfee866aab007a33552acc6bc01810c6918,

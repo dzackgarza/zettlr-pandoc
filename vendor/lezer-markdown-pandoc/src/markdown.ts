@@ -3,7 +3,7 @@ import {Tree, TreeBuffer, NodeType, NodeProp, NodePropSource, TreeFragment, Node
 import {styleTags, tags as t, Tag} from "@lezer/highlight"
 import {Lookahead} from "./pandoc/input-lines"
 
-class CompositeBlock {
+export class CompositeBlock {
   static create(type: number, value: number, from: number, parentHash: number, end: number) {
     let hash = addHash(parentHash, type, value)
     return new CompositeBlock(type, value, from, hash, addHash(hash, 0, 1), false, end, [], [])
@@ -22,11 +22,11 @@ class CompositeBlock {
   /// Whether the parse of this block, or of a block in it, depends on the
   /// open blocks around it. @internal
   bound = false
-  /// Pandoc list items have two continuation phases. Before a blank line,
-  /// unindented physical lines may remain in the current raw list item. After a
-  /// blank line, `listContinuation` requires the continuation indent before
-  /// lazy continuation can resume. @internal
-  pandocListNeedsIndent = false
+  /// Pandoc list items and notes have two continuation phases. Before a blank
+  /// line, unindented physical lines may remain in the current raw block. After
+  /// a blank line, `listContinuation` and `noteBlock` require the continuation
+  /// indent before lazy continuation can resume. @internal
+  pandocNeedsIndent = false
   /// The position up to which the parse of this block and its children
   /// looked. @internal
   lookedTo = 0
@@ -277,7 +277,7 @@ function skipForList(bl: CompositeBlock, cx: BlockContext, line: Line) {
     line.indent >= line.baseIndent + activeItem.value
   if (cx.parser.pandocParagraphContinuation && size < 0 && !anyListStart &&
       isFencedCode(line) < 0 && activeItem != null &&
-      (!activeItem.pandocListNeedsIndent || continuationIndented)) {
+      (!activeItem.pandocNeedsIndent || continuationIndented)) {
     // Pandoc `rawListItem` / `listLine` allows an unindented non-list line to
     // remain inside the current list item. This is how a following raw-TeX
     // block, paragraph continuation, block quote text, etc. stays owned by the
@@ -312,13 +312,13 @@ const DefaultSkipMarkup: {[type: number]: (bl: CompositeBlock, cx: BlockContext,
   },
   [Type.ListItem](bl, _cx, line) {
     if (line.next < 0) {
-      if (_cx.parser.pandocParagraphContinuation) bl.pandocListNeedsIndent = true
+      if (_cx.parser.pandocParagraphContinuation) bl.pandocNeedsIndent = true
       line.moveBaseColumn(line.baseIndent + bl.value)
       return true
     }
     if (line.indent < line.baseIndent + bl.value && line.next > -1) {
       if (_cx.parser.pandocParagraphContinuation &&
-          !bl.pandocListNeedsIndent &&
+          !bl.pandocNeedsIndent &&
           isBulletList(line, _cx, false) < 0 &&
           isOrderedList(line, _cx, false) < 0 &&
           isFencedCode(line) < 0) {
@@ -326,7 +326,7 @@ const DefaultSkipMarkup: {[type: number]: (bl: CompositeBlock, cx: BlockContext,
       }
       return false
     }
-    if (_cx.parser.pandocParagraphContinuation) bl.pandocListNeedsIndent = false
+    if (_cx.parser.pandocParagraphContinuation) bl.pandocNeedsIndent = false
     line.moveBaseColumn(line.baseIndent + bl.value)
     return true
   },
@@ -739,15 +739,17 @@ function inlineRunsPastLine(cx: BlockContext, leaf: LeafBlock) {
 
 class SetextHeadingParser implements LeafBlockParser {
   nextLine(cx: BlockContext, line: Line, leaf: LeafBlock) {
+    let underline = line.depth < cx.stack.length ? -1 : isSetextUnderline(line)
+    let next = line.next
+    if (underline < 0) return false
     // Pandoc's Markdown reader only admits a Setext heading when the heading
     // text is the immediately preceding physical line. CommonMark admits a
     // multi-line paragraph here, but Pandoc does not. In particular, treating
     // a later `=` line as a Setext underline can consume an open `$$ ... $$`
     // expression before the inline math parser gets to see it.
+    // The content is read only for an underline: that joins the lines of the
+    // leaf, which must not happen for each line of a long one.
     if (cx.parser.pandocParagraphContinuation && leaf.content.includes('\n')) return false
-    let underline = line.depth < cx.stack.length ? -1 : isSetextUnderline(line)
-    let next = line.next
-    if (underline < 0) return false
     if (cx.parser.pandocParagraphContinuation && inlineRunsPastLine(cx, leaf)) return false
     let underlineMark = elt(Type.HeaderMark, cx.lineStart + line.pos, cx.lineStart + underline)
     cx.nextLine()
@@ -1208,7 +1210,7 @@ export interface NodeSpec {
   /// optionally [adjusts](#Line.moveBase) the line's base position
   /// and [registers](#Line.addMarker) nodes for any markers involved
   /// in the block's syntax.
-  composite?(cx: BlockContext, line: Line, value: number): boolean
+  composite?(cx: BlockContext, line: Line, value: number, block: CompositeBlock): boolean
   /// Makes a composite block an open one, such as a fenced div: a pair of
   /// lines around blocks, with no markup on the lines between them. This
   /// tells whether a line ends such a block. The blocks in it are read as
@@ -1459,7 +1461,7 @@ export class MarkdownParser extends Parser {
         let {name, block, composite, endsOpen: ends, style} = typeof s == "string" ? {name: s} as NodeSpec : s
         if (nodeTypes.some(t => t.name == name)) continue
         if (composite) (skipContextMarkup as any)[nodeTypes.length] =
-          (bl: CompositeBlock, cx: BlockContext, line: Line) => composite!(cx, line, bl.value)
+          (bl: CompositeBlock, cx: BlockContext, line: Line) => composite!(cx, line, bl.value, bl)
         if (ends) (endsOpen as any)[nodeTypes.length] = ends
         let id = nodeTypes.length
         let group = composite ? ["Block", "BlockContext"] : !block ? undefined

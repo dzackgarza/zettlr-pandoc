@@ -31,10 +31,13 @@ import { language, syntaxTree, syntaxTreeAvailable } from "@dzack/pandoc-editor/
 import type { Parser, SyntaxNode, Tree } from "@lezer/common";
 import { rawLatexEnvironmentAtStart } from "@lezer/markdown";
 import { isMathIn, isMathPosition } from "./is-math-position";
-import { MARKUP_NODES, PANDOC_TABLE_LINE, SOURCE_NODES } from "./not-prose";
+import { MARKUP_NODES, SOURCE_NODES } from "./not-prose";
 
 /** The lines of a table, a heading and a rule, which are made of dashes, bars and signs. */
 const LINE_NODES: ReadonlySet<string> = new Set(["HeaderMark", "HorizontalRule", "TableDelimiter"]);
+
+/** The dashes that divide the columns of a table, while its rows are still to come. */
+const TABLE_LINE = /^[ \t]*-+(?: +-+)+[ \t]*$/;
 
 /** The constructs of whole lines. What is typed at the end of one is still in it. */
 const BLOCK_NODES: ReadonlySet<string> = new Set([
@@ -183,7 +186,7 @@ function constructAt(state: EditorState, parser: Parser, from: number, to: numbe
   if (ADDRESS.test(line)) {
     return "URL";
   }
-  if (PANDOC_TABLE_LINE.test(line)) {
+  if (TABLE_LINE.test(line)) {
     return "TableDelimiter";
   }
   const block = blockBefore(state, to);

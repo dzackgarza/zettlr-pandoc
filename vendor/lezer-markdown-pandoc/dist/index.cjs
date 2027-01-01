@@ -222,12 +222,12 @@ class CompositeBlock {
         */
         this.bound = false;
         /**
-        Pandoc list items have two continuation phases. Before a blank line,
-        unindented physical lines may remain in the current raw list item. After a
-        blank line, `listContinuation` requires the continuation indent before
-        lazy continuation can resume. @internal
+        Pandoc list items and notes have two continuation phases. Before a blank
+        line, unindented physical lines may remain in the current raw block. After
+        a blank line, `listContinuation` and `noteBlock` require the continuation
+        indent before lazy continuation can resume. @internal
         */
-        this.pandocListNeedsIndent = false;
+        this.pandocNeedsIndent = false;
         /**
         The position up to which the parse of this block and its children
         looked. @internal
@@ -517,7 +517,7 @@ function skipForList(bl, cx, line) {
         line.indent >= line.baseIndent + activeItem.value;
     if (cx.parser.pandocParagraphContinuation && size < 0 && !anyListStart &&
         isFencedCode(line) < 0 && activeItem != null &&
-        (!activeItem.pandocListNeedsIndent || continuationIndented)) {
+        (!activeItem.pandocNeedsIndent || continuationIndented)) {
         // Pandoc `rawListItem` / `listLine` allows an unindented non-list line to
         // remain inside the current list item. This is how a following raw-TeX
         // block, paragraph continuation, block quote text, etc. stays owned by the
@@ -552,13 +552,13 @@ const DefaultSkipMarkup = {
     [Type.ListItem](bl, _cx, line) {
         if (line.next < 0) {
             if (_cx.parser.pandocParagraphContinuation)
-                bl.pandocListNeedsIndent = true;
+                bl.pandocNeedsIndent = true;
             line.moveBaseColumn(line.baseIndent + bl.value);
             return true;
         }
         if (line.indent < line.baseIndent + bl.value && line.next > -1) {
             if (_cx.parser.pandocParagraphContinuation &&
-                !bl.pandocListNeedsIndent &&
+                !bl.pandocNeedsIndent &&
                 isBulletList(line, _cx, false) < 0 &&
                 isOrderedList(line, _cx, false) < 0 &&
                 isFencedCode(line) < 0) {
@@ -567,7 +567,7 @@ const DefaultSkipMarkup = {
             return false;
         }
         if (_cx.parser.pandocParagraphContinuation)
-            bl.pandocListNeedsIndent = false;
+            bl.pandocNeedsIndent = false;
         line.moveBaseColumn(line.baseIndent + bl.value);
         return true;
     },
@@ -1008,16 +1008,18 @@ function inlineRunsPastLine(cx, leaf) {
 }
 class SetextHeadingParser {
     nextLine(cx, line, leaf) {
+        let underline = line.depth < cx.stack.length ? -1 : isSetextUnderline(line);
+        let next = line.next;
+        if (underline < 0)
+            return false;
         // Pandoc's Markdown reader only admits a Setext heading when the heading
         // text is the immediately preceding physical line. CommonMark admits a
         // multi-line paragraph here, but Pandoc does not. In particular, treating
         // a later `=` line as a Setext underline can consume an open `$$ ... $$`
         // expression before the inline math parser gets to see it.
+        // The content is read only for an underline: that joins the lines of the
+        // leaf, which must not happen for each line of a long one.
         if (cx.parser.pandocParagraphContinuation && leaf.content.includes('\n'))
-            return false;
-        let underline = line.depth < cx.stack.length ? -1 : isSetextUnderline(line);
-        let next = line.next;
-        if (underline < 0)
             return false;
         if (cx.parser.pandocParagraphContinuation && inlineRunsPastLine(cx, leaf))
             return false;
@@ -1617,7 +1619,7 @@ class MarkdownParser extends common.Parser {
                     continue;
                 if (composite)
                     skipContextMarkup[nodeTypes.length] =
-                        (bl, cx, line) => composite(cx, line, bl.value);
+                        (bl, cx, line) => composite(cx, line, bl.value, bl);
                 if (ends)
                     endsOpen[nodeTypes.length] = ends;
                 let id = nodeTypes.length;
@@ -4334,9 +4336,11 @@ function pandocDivComposite(ctx, line, value) {
  */
 const FootnoteDelimiter = {};
 const validFootnoteRe = /^[^\s\^\[\]]+$/;
-// Group 1 is the label alone; the body may start after a space or on the next
-// line, so the separator is a space *or* the end of the line.
-const footnoteRefRe = /^(\[\^[^\s\^\[\]]+\]:)(?:\s|$)/;
+/** Pandoc `noteMarker`. */
+const noteMarkerRe = /^\[\^[^\s\^\[\]]+\]/;
+const noteLabelRe = /^\[\^[^\s\^\[\]]+\]:/;
+/** The `value` of the block of a note whose text begins after the line of the label. */
+const EMPTY_FIRST_LINE = 1;
 function codeSpanEnd$2(text, from) {
     if (text[from] !== '`')
         return from;
@@ -4467,34 +4471,55 @@ const footnoteParser = {
         return ctx.addElement(ctx.elt('Footnote', delim.from, pos + 1));
     }
 };
-const footnoteRefParser = {
-    name: 'footnote-refs',
-    parse(ctx, line) {
-        // This prevents footnotes from nesting into footnotes
-        // and it prevents infinite recursion and OOM errors.
-        const match = footnoteRefRe.exec(line.text);
-        if (!match || ctx.depth > 1) {
-            return false;
-        }
-        ctx.startComposite('FootnoteRef', 0);
-        ctx.addElement(ctx.elt('FootnoteRefLabel', ctx.lineStart, ctx.lineStart + match[1].length));
-        line.moveBaseColumn(match[0].length);
-        return null;
-    },
-    // This is required since the composite block technically starts a `Paragraph`,
-    // so in order for stacked footnotes, we have to be able to interrupt paragraph blocks.
-    // But we only need to do this for paragraphs which are direct children of a `FootnoteRef`
-    endLeaf(ctx, line, _leaf) {
-        return footnoteRefRe.test(line.text) && ctx.parentType().name === 'FootnoteRef';
-    }
-};
-function footnoteComposite(ctx, line, _value) {
-    // If the line is indented, or the line is empty and the next line is indented.
-    if (line.indent >= 4 || (/^\s*$/.test(line.text) && /^([ ]{4,}|\t)/.test(ctx.peekLine()))) {
-        line.moveBaseColumn(4);
-        return true;
+const inNote = (ctx) => {
+    for (let depth = ctx.depth - 1; depth > 0; depth--) {
+        if (ctx.parentType(depth).name === 'FootnoteRef')
+            return true;
     }
     return false;
+};
+/** Port of Pandoc `noteBlock`. */
+const footnoteRefParser = {
+    name: 'footnote-refs',
+    before: 'IndentedCode',
+    parse(ctx, line) {
+        const label = line.indent < line.baseIndent + 4 ? noteLabelRe.exec(line.text.slice(line.pos)) : null;
+        if (label === null)
+            return false;
+        const after = line.pos + label[0].length;
+        const text = line.skipSpace(after);
+        const isEmpty = text === line.text.length;
+        ctx.startComposite('FootnoteRef', line.pos, isEmpty ? EMPTY_FIRST_LINE : 0);
+        ctx.addElement(ctx.elt('FootnoteRefLabel', ctx.lineStart + line.pos, ctx.lineStart + after));
+        // `optional indentSpaces`, and what is left does not make the text code.
+        const indentation = line.countIndent(text, line.pos, line.indent) - line.countIndent(after, line.pos, line.indent);
+        line.moveBase(isEmpty || indentation < 8 ? text : after + 4);
+        return null;
+    },
+    // A paragraph goes on over the end of the blocks around it, but not over the next note.
+    endLeaf(ctx, line, _leaf) {
+        return noteMarkerRe.test(line.text.slice(line.pos)) && line.depth < ctx.depth && inNote(ctx);
+    }
+};
+/**
+ * Port of Pandoc `noteBlock`, `rawLines` and `rawLine`: a note goes on with each
+ * line of text up to an empty one, and after it with indented lines.
+ */
+function footnoteComposite(ctx, line, value, block) {
+    // `optional blankline >> … anyLine`: the line under the label is part of the note, whatever it is.
+    const isFirst = value === EMPTY_FIRST_LINE && ctx.prevLineEnd() === block.end;
+    if (line.next < 0) {
+        block.pandocNeedsIndent = !isFirst;
+        return true;
+    }
+    const isIndented = line.indent >= line.baseIndent + 4;
+    const isNext = !isFirst && noteMarkerRe.test(line.text.slice(line.pos));
+    if (!isIndented && (block.pandocNeedsIndent || isNext))
+        return false;
+    block.pandocNeedsIndent = false;
+    if (isIndented)
+        line.moveBaseColumn(line.baseIndent + 4);
+    return true;
 }
 
 /**
@@ -6900,7 +6925,7 @@ const pandocStrikeoutParser = {
 };
 
 /**
- * Pandoc pipe/grid table grammar.
+ * Pandoc table grammar: pipe, grid, simple and multiline tables.
  *
  * Reference implementation: Pandoc 3.10.2 commit
  * f2ee5dfee866aab007a33552acc6bc01810c6918,
@@ -7413,6 +7438,218 @@ const gridTableParser = {
         return true;
     },
 };
+/** `many1 (dashedLine '-')` after `nonindentSpaces`, alone on a line. */
+const DASHED_LINE_RE = /^ {0,3}-+(?:[ \t]+-+)*[ \t]*$/u;
+const DASHED_LINE_IN_CONTAINER_RE = /^[> \t]*-[- \t]*$/mu;
+/** The first line of what Pandoc tries before the head of a table: a list, code, a div, HTML, a heading, metadata, a caption. */
+const beginsEarlierBlock = (text) => /^ {0,3}(?:`{3}|~{3}|:|<|[Tt]able:)|^#|^---[ \t]*$/u.test(text) ||
+    (/^ {0,3}[*+-][ \t]/u.test(text) && !/^ {0,3}([*-])[ \t]*\1[ \t]*\1(?:[ \t]*\1)*[ \t]*$/u.test(text));
+const isDashed = (text) => DASHED_LINE_RE.test(text);
+const isBlank = (text) => text.trim() === '';
+const dashedLines = new PieceNotes(text => DASHED_LINE_IN_CONTAINER_RE.test(text));
+const dashedLineSearch = {
+    scan: (text, from) => {
+        const found = DASHED_LINE_IN_CONTAINER_RE.exec(text.slice(from));
+        return found === null ? { depth: 0 } : { end: from + found.index + found[0].length };
+    },
+    pass: (key, text) => (dashedLines.of(key, text) ? null : 0),
+};
+/** Reads the lines of a block as `table` needs them, and those after a footer only when it exists. */
+class TextTableReader {
+    constructor(ctx, line) {
+        this.ctx = ctx;
+        this.lines = [];
+        /** Whether a line was read that is not in the containers of the first one. */
+        this.ended = false;
+        this.ahead = ctx.lookahead(ctx.lineStart);
+        this.source = this.ahead.lines();
+        this.prefix = line.text.slice(0, line.basePos);
+    }
+    line(index) {
+        while (this.lines.length <= index && !this.ended) {
+            const next = this.source.next();
+            const text = next.done === true ? undefined : this.textOf(next.value.text, this.lines.length === 0);
+            if (next.done === true || text === undefined) {
+                this.ended = true;
+            }
+            else {
+                this.lines.push({
+                    text,
+                    from: next.value.from + Math.min(this.prefix.length, next.value.text.length),
+                });
+            }
+        }
+        return this.lines[index];
+    }
+    /** The line after the marks of the containers, or undefined when it is outside of them. */
+    textOf(text, isFirst) {
+        const marks = text.slice(0, this.prefix.length);
+        if (!isFirst) {
+            const isInside = [...this.prefix].every((mark, index) => mark === '>' ? marks[index] === '>' : index >= marks.length || /\s/u.test(marks[index]));
+            if (!isInside && !(isBlank(text) && !this.prefix.includes('>')))
+                return undefined;
+            // The end of a div around the table, which the editor ends there.
+            if (/^ {0,3}:{3,}[ \t]*$/u.test(text.slice(marks.length)))
+                return undefined;
+        }
+        return text.slice(marks.length);
+    }
+    isBlankAt(index) {
+        const line = this.line(index);
+        return line === undefined || isBlank(line.text);
+    }
+    /** `tableFooter`, `tableSep`: the `blanklines` of the footer begin with the end of its own line. */
+    isDashedAt(index) {
+        const line = this.line(index);
+        return line !== undefined && isDashed(line.text);
+    }
+    /** Whether a footer stands after the first line. A long document is not read for it again after an edit. */
+    hasFooter() {
+        var _a;
+        for (let at = 1;; at++) {
+            const from = (_a = this.line(at)) === null || _a === void 0 ? void 0 : _a.from;
+            const end = from === undefined ? null : this.ahead.find(from - this.ctx.lineStart, dashedLineSearch);
+            if (end === null)
+                return false;
+            for (let line = this.line(at); line !== undefined && line.from + line.text.length < this.ctx.lineStart + end;) {
+                line = this.line(++at);
+            }
+            if (this.isDashedAt(at))
+                return true;
+        }
+    }
+    table(header, columns, rows, last) {
+        return { lines: this.lines.slice(0, last + 1), header, columns, rows };
+    }
+    /** `multilineTable`. The rows stand between empty lines, up to the footer. */
+    multiline(headless) {
+        const first = this.line(0);
+        if (first === undefined || !isDashed(first.text) || this.isBlankAt(1) || !this.hasFooter()) {
+            return undefined;
+        }
+        let columns = 0;
+        if (!headless) {
+            if (this.isDashedAt(1))
+                return undefined;
+            do
+                columns++;
+            while (this.line(columns) !== undefined && !this.isDashedAt(columns));
+        }
+        if (this.line(columns) === undefined || this.isBlankAt(columns + 1))
+            return undefined;
+        const rows = [[]];
+        let at = columns + 1;
+        for (; !this.isDashedAt(at); at++) {
+            if (this.line(at) === undefined)
+                return undefined;
+            if (!this.isBlankAt(at))
+                rows.at(-1).push(at);
+            else if (rows.at(-1).length > 0)
+                rows.push([]);
+        }
+        const filled = rows.filter(row => row.length > 0);
+        return filled.length === 0
+            ? undefined
+            : this.table(headless ? [] : Array.from({ length: columns - 1 }, (_, index) => index + 1), columns, filled, at);
+    }
+    /** `simpleTable`. Each line is a row, up to an empty line or a footer. */
+    simple(headless) {
+        var _a;
+        const columns = headless ? 0 : 1;
+        const dashes = (_a = this.line(columns)) === null || _a === void 0 ? void 0 : _a.text;
+        if (dashes === undefined || !isDashed(dashes))
+            return undefined;
+        // `setextHeader` comes first: one run of dashes at the margin underlines a heading.
+        if (!headless && /^-+[ \t]*$/u.test(dashes))
+            return undefined;
+        let at = columns + 1;
+        while (!this.isBlankAt(at) && !this.isDashedAt(at))
+            at++;
+        const hasFooter = !this.isBlankAt(at);
+        return at === columns + 1 || (headless && !hasFooter)
+            ? undefined
+            : this.table(headless ? [] : [0], columns, Array.from({ length: at - columns - 1 }, (_, index) => [columns + 1 + index]), hasFooter ? at : at - 1);
+    }
+}
+function textColumns(dashed) {
+    const runs = [...dashed.matchAll(/-+/gu)];
+    return runs.map((run, index) => ({
+        from: run.index,
+        to: index + 1 < runs.length ? runs[index + 1].index : Number.POSITIVE_INFINITY,
+        dashes: run[0].length,
+    }));
+}
+/** Port of Pandoc `alignType`, for the lines of one header cell. */
+function textAlignment(lines, dashes) {
+    const [shortest] = lines
+        .map(line => line.trimEnd())
+        .filter(line => line !== '')
+        .sort((a, b) => a.length - b.length);
+    if (shortest === undefined)
+        return null;
+    const left = /^[ \t]/u.test(shortest);
+    const right = shortest.length < dashes;
+    if (left && right)
+        return 'center';
+    return left ? 'right' : right ? 'left' : null;
+}
+/** One line of a row, with the part of each cell that stands on it. */
+function textRowLine(ctx, line, columns) {
+    return ctx.elt('TableRowLine', line.from, line.from + line.text.length, columns.flatMap(column => {
+        const cell = trimmedSpan(line.text, {
+            from: Math.min(column.from, line.text.length),
+            to: Math.min(column.to, line.text.length),
+        });
+        return cell.from === cell.to
+            ? []
+            : [ctx.elt('TableCell', line.from + cell.from, line.from + cell.to, ctx.parser.parseInline(line.text.slice(cell.from, cell.to), line.from + cell.from))];
+    }));
+}
+function textTableElement(ctx, { lines, header, columns, rows }) {
+    const dashed = lines[columns];
+    const spans = textColumns(dashed.text);
+    // Without a header, the first row shows the alignment.
+    const shown = header.length > 0 ? header : [columns + 1];
+    const border = ({ text, from }, children) => ctx.elt('TableDelimiter', from, from + text.trimEnd().length, children);
+    const row = (name, indices) => {
+        const last = lines[indices[indices.length - 1]];
+        return ctx.elt(name, lines[indices[0]].from, last.from + last.text.length, indices.map(index => textRowLine(ctx, lines[index], spans)));
+    };
+    const children = rows.map(indices => row('TableRow', indices));
+    children.push(border(dashed, spans.map(({ from, to, dashes }) => ctx.elt(gridColumnNodeName(textAlignment(shown.map(index => lines[index].text.slice(from, to)), dashes)), dashed.from + from, dashed.from + from + dashes))));
+    if (header.length > 0)
+        children.push(row('TableHeader', header));
+    if (header.length > 0 && header[0] > 0)
+        children.push(border(lines[0]));
+    const last = lines.length - 1;
+    if (last > rows[rows.length - 1].at(-1))
+        children.push(border(lines[last]));
+    children.sort((a, b) => a.from - b.from);
+    return ctx.elt('TextTable', lines[0].from, lines[last].from + lines[last].text.trimEnd().length, children);
+}
+const textTableParser = {
+    name: 'text-table',
+    before: 'IndentedCode',
+    parse: (ctx, line) => {
+        var _a, _b, _c;
+        const text = line.text.slice(line.basePos);
+        const startsDashed = isDashed(text);
+        if (!startsDashed && !DASHED_LINE_IN_CONTAINER_RE.test(ctx.peekLine()))
+            return false;
+        if (isBlank(text) || beginsEarlierBlock(text))
+            return false;
+        const reader = new TextTableReader(ctx, line);
+        const table = (_c = (_b = (startsDashed ? (_a = reader.multiline(false)) !== null && _a !== void 0 ? _a : reader.simple(true) : undefined)) !== null && _b !== void 0 ? _b : reader.simple(false)) !== null && _c !== void 0 ? _c : (startsDashed ? reader.multiline(true) : undefined);
+        if (table === undefined)
+            return false;
+        const element = textTableElement(ctx, table);
+        for (let index = 1; index < table.lines.length; index++)
+            ctx.nextLine();
+        ctx.addElement(element);
+        ctx.nextLine();
+        return true;
+    },
+};
 
 /**
  * Pandoc reference: Pandoc 3.10.2 commit
@@ -7537,10 +7774,12 @@ const pandocNodes = {
         { name: 'Strikethrough', style: { 'Strikethrough/...': highlight.tags.strikethrough } },
         { name: 'StrikethroughMark', style: highlight.tags.processingInstruction },
         { name: 'Table', block: true },
+        { name: 'TextTable', block: true },
         'TableHeader',
         'TableRow',
         'TableCell',
         'TableCellLine',
+        'TableRowLine',
         'TableDelimiter',
         'GridTableColumnDefault',
         'GridTableColumnLeft',
@@ -7572,6 +7811,7 @@ function PandocSyntax(options = {}) {
                 footnoteRefParser,
                 gridTableParser,
                 pipeTableParser,
+                textTableParser,
             ],
             parseInline: [
                 pandocSpanParser,

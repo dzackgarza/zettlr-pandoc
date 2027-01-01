@@ -44,13 +44,14 @@ different Pandoc release, is not sufficient evidence for a Pandoc grammar rule.
 | list items / lazy continuation | `Markdown.hs`: `bulletListStart`, `orderedListStart`, `listStart`, `listLine`, `rawListItem`, `listContinuation` |
 | emphasis / strong | `Markdown.hs`: `enclosure`, `ender`, `one`, `two`, `three`, `strongOrEmph` |
 | grid tables | `Markdown.hs`: `gridTable`; `Text/Pandoc/Parsing/GridTable.hs`: `gridTableWith'`; gridtables 0.1.1.0 `Text/GridTable/Parse.hs`: `gridTable`, `tableLine`; `Text/GridTable/Trace.hs`: `traceLines`, `scanRight`, `scanDown`, `scanLeft`, `scanUp`, `lastCellInRow`, `scanRestOfLines`, `getLines` |
+| simple and multiline tables (`TextTable`) | `Markdown.hs`: `table` (the order), `simpleTable`, `simpleTableHeader`, `multilineTable`, `multilineTableHeader`, `dashedLine`, `tableSep`, `tableFooter`, `rawTableLine`, `alignType`; `setextHeader` comes before them |
 | pipe tables | `Markdown.hs`: `pipeBreak`, `pipeTable`, `pipeTableRow`, `pipeTableCell`, `pipeTableHeaderPart`, `scanForPipe` |
 | TeX math | `Text/Pandoc/Parsing/Math.hs`: `mathInlineWith`, `mathDisplayWith`, `mathInline`, `mathDisplay`; `Markdown.hs`: `math` |
 | LaTeX environments in Markdown | `Text/Pandoc/Readers/LaTeX.hs`: `rawLaTeXInline`, `rawLaTeXBlock`; `Text/Pandoc/Readers/LaTeX/Math.hs`: `inlineEnvironments` (these are `RawInline(tex)` in the Markdown reader, not Markdown `Math`) |
 | links/images | `Markdown.hs`: `source`, `link`, `regLink`, `referenceLink` |
 | wikilinks | `Markdown.hs`: `wikilink` |
 | bracketed spans | `Markdown.hs`: `bracketedSpan` |
-| footnotes / inline notes | `Markdown.hs`: `note`, `inlineNote` |
+| footnotes / inline notes | `Markdown.hs`: `note`, `inlineNote`, `noteBlock`, `noteMarker`, `rawLines`, `rawLine` |
 | fenced divs | `Markdown.hs`: `divFenced`, `divFenceEnd` |
 | citations | `Markdown.hs`: `cite`, `textualCite`, `normalCite`, `citeList`, `citation`, `prefix`, `suffix`, `str`; `Parsing/Citations.hs`: `citeKey` |
 | raw TeX | `Text/Pandoc/Readers/LaTeX.hs`: `rawLaTeXBlock`, `rawLaTeXInline`, `blockCommand` (`rawDefiniteBlock`, `rawMaybeBlock`), `isInlineCommand`, `inlineCommands`, `treatAsInline`, `inlineEnvironment`, `blockCommands`, `treatAsBlock`; `Text/Pandoc/Readers/LaTeX/Parsing.hs`: `getRawCommand`, `skipopts`; `Markdown.hs`: `rawTeXBlock`, `spnl'`, `rawLaTeXInline'` |
@@ -64,8 +65,8 @@ not part of this grammar. Those are presentation adapters over the syntax tree.
 ## Lookahead
 
 Upstream block rules see at most the line after the current one. Pandoc rules
-look over blank lines: a raw TeX environment, a metadata block and a grid table
-are blocks only when their end exists. Such a rule reads the document with
+look over blank lines: a raw TeX environment, a metadata block, a grid table and
+a multiline table are blocks only when their end exists. Such a rule reads the document with
 `BlockContext.lookahead` (`src/pandoc/input-lines.ts`), one character or line
 after the other, as `InputStream.peek` of `@lezer/lr` does, and never takes the
 rest of the document as a string. The block context keeps how far the rules

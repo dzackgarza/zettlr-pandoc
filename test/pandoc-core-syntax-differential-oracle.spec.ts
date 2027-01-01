@@ -13,6 +13,7 @@ import { strict as assert } from "node:assert";
 import { syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
+import type { Tree } from "@lezer/common";
 import { execPandocReference } from "./pandoc-reference";
 
 const READER = [
@@ -79,13 +80,17 @@ function pandocTaskMarkerCount(document: unknown): number {
   return count;
 }
 
-function editorNodeCount(source: string, nodeName: string): number {
+function editorTree(source: string): Tree {
   const state = EditorState.create({
     doc: source,
     extensions: [markdownParser({ zknLinkParserConfig: { format: "link|title" } })],
   });
+  return syntaxTree(state);
+}
+
+function editorNodeCount(source: string, nodeName: string): number {
   let count = 0;
-  syntaxTree(state).iterate({
+  editorTree(source).iterate({
     enter(node) {
       if (node.name === nodeName) {
         count++;
@@ -96,12 +101,8 @@ function editorNodeCount(source: string, nodeName: string): number {
 }
 
 function editorNodeRanges(source: string, nodeName: string): Array<{ from: number; to: number }> {
-  const state = EditorState.create({
-    doc: source,
-    extensions: [markdownParser({ zknLinkParserConfig: { format: "link|title" } })],
-  });
   const ranges: Array<{ from: number; to: number }> = [];
-  syntaxTree(state).iterate({
+  editorTree(source).iterate({
     enter(node) {
       if (node.name === nodeName) {
         ranges.push({ from: node.from, to: node.to });
@@ -143,6 +144,47 @@ describe("Pandoc core syntax differential oracle", function () {
       assert.equal(editorNodeCount(source, "Footnote"), pandocTypeCount(pandoc, "Note"), source);
     }
   });
+
+  for (const [name, source] of Object.entries({
+    "its text under the label": "Text[^a].\n\n[^a]:\nBody\ngoes on.\n\nAfter.\n",
+    "its text after an empty line": "Text[^a].\n\n[^a]:\n\nBody.\n\nAfter.\n",
+    "more blocks in it":
+      "Text[^a].\n\n[^a]: Body\n- item\n\n\n    - one\n    lazy\n\n        code\n\nAfter.\n",
+    "no space after the label": "Text[^a].\n\n  [^a]:Body.\nAfter\n",
+    "the next note right after it": "Text[^a][^b].\n\n[^a]: First\n[^b]: Second\n",
+    "a note inside it": "Text[^a][^b].\n\n[^a]: First\n\n    [^b]: Second\n",
+    "a theorem around it": "::: {.theorem}\nText[^a].\n\n[^a]: \nBody.\n:::\n\nAfter.\n",
+    "a list around it": "- Text[^a].\n\n    [^a]: Body\n\n        more\n\n- After.\n",
+    "a quote around it": "> Text[^a].\n>\n> [^a]: Body\n>\n>     more\n\nAfter.\n",
+    "a paragraph right before it": "Text[^a]\n[^a]: Body.\n",
+    "the indentation of code": "Text[^a].\n\n    [^a]: Body.\n",
+  })) {
+    it(`matches the text of a note with ${name}`, function () {
+      const notes: string[] = [];
+      const textOf = (value: unknown): string => {
+        if (typeof value !== "object" || value === null) return "";
+        if (Array.isArray(value)) return value.map(textOf).filter(Boolean).join(" ");
+        const { t, c } = value as { t?: string; c?: unknown };
+        if (t === "Str") return String(c);
+        if (t === "CodeBlock") return String((c as unknown[])[1]);
+        if (t !== "Note") return textOf(c ?? Object.values(value));
+        notes.push(textOf(c));
+        return "";
+      };
+      textOf(pandocDocument(source));
+      const bodies: string[] = [];
+      editorTree(source).iterate({
+        enter: ({ name, node, to }) => {
+          if (name === "FootnoteRef") {
+            const body = source.slice(node.getChild("FootnoteRefLabel")!.to, to);
+            const own = body.replace(/\n> ?|\n +- |\[\^b\]:[^]*/gu, " ").trim();
+            bodies.push(own.replace(/\s+/gu, " "));
+          }
+        },
+      });
+      assert.deepEqual(bodies, notes);
+    });
+  }
 
   it("matches wikilinks_title_after_pipe admission", function () {
     for (const source of ["[[Target|Shown]]", "[[Target]]", "[[Target\nShown]]"]) {
