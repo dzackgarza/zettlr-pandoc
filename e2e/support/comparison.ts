@@ -161,6 +161,19 @@ async function pressKey(page: Page, key: string): Promise<void> {
   }, item);
 }
 
+/** Chooses Copy as HTML, whose HTML is in the clipboard when Pandoc has written it. */
+async function copyAsHtml(page: Page, item: string): Promise<void> {
+  await page.evaluate(async () => {
+    await navigator.clipboard.writeText("");
+  });
+  await chooseItem(page, item);
+  const deadline = Date.now() + 20_000;
+  while ((await page.evaluate(() => navigator.clipboard.readText())) === "") {
+    assert.ok(Date.now() < deadline, "the clipboard got the HTML");
+    await delay(100);
+  }
+}
+
 async function perform(page: Page, step: ComparisonStep): Promise<void> {
   switch (step.do) {
     case "caret":
@@ -196,7 +209,7 @@ async function perform(page: Page, step: ComparisonStep): Promise<void> {
       await page.keyboard.type(step.text);
       break;
     case "choose":
-      await chooseItem(page, step.item);
+      await (step.item === "Copy as HTML" ? copyAsHtml : chooseItem)(page, step.item);
       break;
   }
 }

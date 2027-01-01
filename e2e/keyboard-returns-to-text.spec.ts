@@ -94,6 +94,17 @@ describe("the keyboard after an act with the mouse (#347)", function () {
   const rowOf = (editorPage: Page, name: string): Locator =>
     editorPage.locator(`.toc-entry-container[title="${name}"]`);
 
+  /** Waits for the outline of the text, which follows an edit after a pause. */
+  async function outlineShows(editorPage: Page, names: string[]): Promise<void> {
+    await editorPage.waitForFunction(
+      (expected) =>
+        Array.from(document.querySelectorAll<HTMLElement>(".toc-entry-container"))
+          .map(({ title }) => title)
+          .join() === expected,
+      names.join(),
+    );
+  }
+
   /** Types a letter, and answers with the text; one undo takes the letter out. */
   async function typed(editorPage: Page): Promise<string> {
     const xWindow = await windowOfPage(editorPage);
@@ -161,6 +172,7 @@ describe("the keyboard after an act with the mouse (#347)", function () {
     await pressKey(xWindow, "ctrl+z");
     await delay(300);
     assert.equal(await textOf(editorPage), TEXT, "one undo takes the move back");
+    await outlineShows(editorPage, ["Aa", "A1", "Bb", "Cc"]);
 
     await rowOf(editorPage, "Cc").dragTo(rowOf(editorPage, "Aa"), {
       targetPosition: { x: 30, y: 2 },
@@ -171,6 +183,7 @@ describe("the keyboard after an act with the mouse (#347)", function () {
       "above the first",
     );
     await pressKey(xWindow, "ctrl+z");
+    await outlineShows(editorPage, ["Aa", "A1", "Bb", "Cc"]);
 
     const list = editorPage.locator(".outline-entries");
     const { height } = requireInitialized(
