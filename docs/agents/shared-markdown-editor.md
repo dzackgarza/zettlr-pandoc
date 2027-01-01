@@ -131,6 +131,9 @@ caret that the cell shows is that of the document; in Insert mode the cell has t
 keyboard and offers each key to the document's Vim first. `plugins/vim-cells.ts`
 connects the two, and changes only the motions that would rest on something a
 drawn table does not show: a delimiter, the spaces beside it, the row of dashes.
+The cells that a selection of Vim covers are marked, and those of its two ends
+show the text that it takes. A command that changes the rows leaves the table
+drawn, and `caretOfCommand` puts its caret into a cell.
 Do not give a cell a Vim of its own: its registers, marks and repeat would not be
 those of the document. Proof: `test/editor-vim-tables.spec.ts`, with the texts that
 Vim 9.1 writes for the same keys, and `e2e/vim-keys.spec.ts`.
