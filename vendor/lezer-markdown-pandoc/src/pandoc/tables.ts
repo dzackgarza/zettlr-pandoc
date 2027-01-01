@@ -21,6 +21,7 @@ import type {
   LeafBlockParser,
   Line,
 } from '../markdown'
+import { mathEndAt } from './math'
 import { rawLatexInlineEndAtStart } from './raw-latex-syntax'
 
 interface PipeCellSpan {
@@ -60,94 +61,50 @@ function codeSpanEnd (text: string, from: number): number {
   return end < 0 ? from : end + width
 }
 
-function delimitedMathEnd (text: string, from: number): number {
-  let close: string | undefined
-  let contentFrom = from
-  if (text.startsWith('$$', from)) {
-    close = '$$'
-    contentFrom += 2
-  } else if (text[from] === '$') {
-    close = '$'
-    contentFrom++
-  } else if (text.startsWith('\\(', from)) {
-    close = '\\)'
-    contentFrom += 2
-  } else if (text.startsWith('\\[', from)) {
-    close = '\\]'
-    contentFrom += 2
-  }
-  if (close === undefined) return from
-
-  for (let cursor = contentFrom; cursor < text.length; cursor++) {
-    if (text.startsWith(close, cursor)) return cursor + close.length
-    if (text[cursor] === '\\' && !text.startsWith('\\)', cursor) && !text.startsWith('\\]', cursor)) cursor++
-  }
-  return from
-}
+// Raw HTML as `rawHtml` reads it: a comment, a processing instruction, or a tag
+// whose attribute values are complete. `<` before anything else is a letter.
+const RAW_HTML_RE = /^<(?:!--(?!-?>)[\s\S]*?-->|\?[\s\S]*?\?>|\/[a-zA-Z][^>]*>|[a-zA-Z][\w:-]*(?:\s+[a-zA-Z:_][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>)/u
 
 function htmlInlineEnd (text: string, from: number): number {
-  if (text[from] !== '<') return from
-  let quote: '"'|"'"|undefined
-  for (let cursor = from + 1; cursor < text.length; cursor++) {
-    const char = text[cursor]
-    if (quote !== undefined) {
-      if (char === quote) quote = undefined
-      continue
-    }
-    if (char === '"' || char === "'") {
-      quote = char
-      continue
-    }
-    if (char === '>') return cursor + 1
-  }
-  return from
+  const html = RAW_HTML_RE.exec(text.slice(from))
+  return html === null ? from : from + html[0].length
 }
 
 /**
- * Find separator pipes while honoring exactly the classes of chunks Pandoc's
- * `pipeTableRow` protects from separator interpretation: code, math, raw HTML,
- * escaped characters, and raw LaTeX inline syntax.
+ * The end of the chunk of a pipe-table row that starts at a position: one
+ * character, or one of the chunks in which Pandoc's `pipeTableRow` reads no
+ * separator: code, math, raw HTML, an escaped character, and raw inline LaTeX.
  */
+export function pipeChunkEnd (row: string, from: number): number {
+  switch (row[from]) {
+    case '`': {
+      const end = codeSpanEnd(row, from)
+      return end > from ? end : from + 1
+    }
+    case '$': {
+      const end = mathEndAt(row, from)
+      return end > from ? end : from + 1
+    }
+    case '<': {
+      const end = htmlInlineEnd(row, from)
+      return end > from ? end : from + 1
+    }
+    case '\\': {
+      const mathEnd = mathEndAt(row, from)
+      if (mathEnd > from) return mathEnd
+      const rawEnd = rawLatexInlineEndAtStart(row.slice(from))
+      return rawEnd !== null ? from + rawEnd : Math.min(from + 2, row.length)
+    }
+    default:
+      return from + 1
+  }
+}
+
+/** The pipes of a row that separate cells. */
 function pipeSeparators (line: string): number[] {
   const result: number[] = []
-  for (let cursor = 0; cursor < line.length; cursor++) {
-    const char = line[cursor]
-    if (char === '\\') {
-      const mathEnd = delimitedMathEnd(line, cursor)
-      if (mathEnd > cursor) {
-        cursor = mathEnd - 1
-        continue
-      }
-      const rawEnd = rawLatexInlineEndAtStart(line.slice(cursor))
-      if (rawEnd !== null) {
-        cursor += rawEnd - 1
-        continue
-      }
-      if (cursor + 1 < line.length) cursor++
-      continue
-    }
-    if (char === '`') {
-      const end = codeSpanEnd(line, cursor)
-      if (end > cursor) {
-        cursor = end - 1
-        continue
-      }
-    }
-    if (char === '$') {
-      const end = delimitedMathEnd(line, cursor)
-      if (end > cursor) {
-        cursor = end - 1
-        continue
-      }
-    }
-    if (char === '<') {
-      const end = htmlInlineEnd(line, cursor)
-      if (end > cursor) {
-        cursor = end - 1
-        continue
-      }
-    }
-    if (char === '|') result.push(cursor)
+  for (let cursor = 0; cursor < line.length; cursor = pipeChunkEnd(line, cursor)) {
+    if (line[cursor] === '|') result.push(cursor)
   }
   return result
 }

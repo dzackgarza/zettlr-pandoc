@@ -1020,6 +1020,28 @@ declare function rawBlockLineRangesFromNode(node: RawBlockSyntaxNode, read: (fro
 }>;
 
 /**
+ * Pandoc pipe/grid table grammar.
+ *
+ * Reference implementation: Pandoc 3.10.2 commit
+ * f2ee5dfee866aab007a33552acc6bc01810c6918,
+ * src/Text/Pandoc/Readers/Markdown.hs `gridTable` (line 1407), `pipeBreak`
+ * (line 1426), `pipeTable` (line 1436), `pipeTableRow` (line 1467),
+ * `pipeTableCell` (line 1483), `pipeTableHeaderPart` (line 1489), and
+ * `scanForPipe`. Grid-table geometry ultimately delegates there to
+ * Text/Pandoc/Parsing.hs `gridTableWith'`.
+ *
+ * Recognition tests in test/pandoc-table-differential-oracle.spec.ts use the
+ * real Pandoc JSON reader as the semantic oracle.
+ */
+
+/**
+ * The end of the chunk of a pipe-table row that starts at a position: one
+ * character, or one of the chunks in which Pandoc's `pipeTableRow` reads no
+ * separator: code, math, raw HTML, an escaped character, and raw inline LaTeX.
+ */
+declare function pipeChunkEnd(row: string, from: number): number;
+
+/**
  * Pandoc Markdown extensions owned by this @lezer/markdown fork.
  *
  * The grammar is not specified from Zettlr examples. Every rule in this
@@ -1117,4 +1139,4 @@ declare const Emoji: MarkdownConfig;
 declare function Pandoc(options?: PandocMarkdownOptions): MarkdownExtension;
 declare function createPandocParser(options?: PandocMarkdownOptions): MarkdownParser;
 
-export { Autolink, BlockContext, BlockParser, NODES as CITATION_NODES, CSL_LOCATOR_TERM, Citation, CiteItem, DelimiterType, Element, Emoji, GFM, InlineContext, InlineParser, LeafBlock, LeafBlockParser, Line, MarkdownConfig, MarkdownExtension, MarkdownParser, NestedLanguage, NodeSpec, Pandoc, PandocAttributeListScan, PandocAttributeToken, PandocFencedDivOpeningScan, PandocLatexMathEnvironment, PandocMarkdownOptions, PandocSyntaxScan, RawBlockSyntaxNode, Strikethrough, Subscript, Superscript, Table, TaskList, ZknLinkParserConfig, citationParser, createPandocParser, pandocLatexMathEnvironmentAtStart, parseCitationLocator, parseCitationSuffix, parseCode, parser, rawBlockLineRangesFromNode, rawBlockSourceFromNode, rawLatexBlockEndAtStart, rawLatexBlockSequenceEndAtStart, rawLatexBlockStartsAt, rawLatexEnvironmentAtStart, rawLatexEnvironmentEnd, rawLatexInlineEndAtStart, scanPandocAttributeList, scanPandocFencedDivOpening };
+export { Autolink, BlockContext, BlockParser, NODES as CITATION_NODES, CSL_LOCATOR_TERM, Citation, CiteItem, DelimiterType, Element, Emoji, GFM, InlineContext, InlineParser, LeafBlock, LeafBlockParser, Line, MarkdownConfig, MarkdownExtension, MarkdownParser, NestedLanguage, NodeSpec, Pandoc, PandocAttributeListScan, PandocAttributeToken, PandocFencedDivOpeningScan, PandocLatexMathEnvironment, PandocMarkdownOptions, PandocSyntaxScan, RawBlockSyntaxNode, Strikethrough, Subscript, Superscript, Table, TaskList, ZknLinkParserConfig, citationParser, createPandocParser, pandocLatexMathEnvironmentAtStart, parseCitationLocator, parseCitationSuffix, parseCode, parser, pipeChunkEnd, rawBlockLineRangesFromNode, rawBlockSourceFromNode, rawLatexBlockEndAtStart, rawLatexBlockSequenceEndAtStart, rawLatexBlockStartsAt, rawLatexEnvironmentAtStart, rawLatexEnvironmentEnd, rawLatexInlineEndAtStart, scanPandocAttributeList, scanPandocFencedDivOpening };

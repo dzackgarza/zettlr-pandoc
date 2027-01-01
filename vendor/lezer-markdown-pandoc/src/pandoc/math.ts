@@ -56,9 +56,10 @@ function inlineMathEnd (text: string, from: number, open: '$'|'\\(', close: '$'|
       // `mathInlineWith`, the whitespace-content branch is
       // `many1 spaceChar <* notFollowedBy (char '$')`, so `$x $` is rejected,
       // but `\( x \)` is valid and `trimMath` removes the surrounding spaces.
-      // `notFollowedBy digit` applies after either closing delimiter.
+      // `notFollowedBy digit` applies after either closing delimiter. The first
+      // closing delimiter decides: `many1Till` has no later one to try.
       const dollarTrailingSpace = open === '$' && isSpaceChar(before)
-      if (!dollarTrailingSpace && !/[0-9]/u.test(after)) return cursor + close.length
+      return dollarTrailingSpace || /[0-9]/u.test(after) ? -1 : cursor + close.length
     }
     if (text[cursor] === '\\') {
       const afterText = skipBalancedTextCommand(text, cursor)
@@ -111,21 +112,28 @@ function mathElement (
   ])
 }
 
+/**
+ * The end of the TeX math that starts at a position of a text, or -1 if none
+ * starts there. Pandoc tries `mathDisplay` before `mathInline`.
+ */
+export function mathEndAt (text: string, from: number): number {
+  if (text.startsWith('$$', from)) return displayMathEnd(text, from, '$$', '$$')
+  if (text[from] === '$') return inlineMathEnd(text, from, '$', '$')
+  if (text.startsWith('\\(', from)) return inlineMathEnd(text, from, '\\(', '\\)')
+  if (text.startsWith('\\[', from)) return displayMathEnd(text, from, '\\[', '\\]')
+  return -1
+}
+
 export const inlineMathParser: InlineParser = {
   name: 'pandoc-tex-math-dollars',
   before: 'Escape',
   parse: (ctx, next, pos) => {
     if (next !== 36) return -1
     const relative = pos - ctx.offset
-    const display = ctx.text.startsWith('$$', relative)
-    const open = display ? '$$' : '$'
-    const close = open
-    const localEnd = display
-      ? displayMathEnd(ctx.text, relative, open, close)
-      : inlineMathEnd(ctx.text, relative, open, close)
+    const localEnd = mathEndAt(ctx.text, relative)
     if (localEnd < 0) return -1
-    const to = ctx.offset + localEnd
-    return ctx.addElement(mathElement(ctx, pos, to, open.length, close.length))
+    const width = ctx.text.startsWith('$$', relative) ? 2 : 1
+    return ctx.addElement(mathElement(ctx, pos, ctx.offset + localEnd, width, width))
   }
 }
 
@@ -135,15 +143,8 @@ export const singleBackslashMathParser: InlineParser = {
   parse: (ctx, next, pos) => {
     if (next !== 92) return -1
     const relative = pos - ctx.offset
-    const second = ctx.text[relative + 1]
-    if (second !== '(' && second !== '[') return -1
-    const open = second === '(' ? '\\(' : '\\['
-    const close = second === '(' ? '\\)' : '\\]'
-    const localEnd = second === '('
-      ? inlineMathEnd(ctx.text, relative, open, close)
-      : displayMathEnd(ctx.text, relative, open, close)
+    const localEnd = mathEndAt(ctx.text, relative)
     if (localEnd < 0) return -1
-    const to = ctx.offset + localEnd
-    return ctx.addElement(mathElement(ctx, pos, to, open.length, close.length))
+    return ctx.addElement(mathElement(ctx, pos, ctx.offset + localEnd, 2, 2))
   }
 }

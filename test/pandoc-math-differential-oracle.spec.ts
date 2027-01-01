@@ -71,6 +71,8 @@ const cases = [
   "$ x$",
   "$x $",
   "$x$2",
+  "$x$5 a$",
+  "$x $ a$",
   "$5",
   "$5 and $6",
   "$x\\text{ $ literal }y$",

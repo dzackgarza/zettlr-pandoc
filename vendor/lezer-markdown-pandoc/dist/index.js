@@ -4745,10 +4745,10 @@ function inlineMathEnd(text, from, open, close) {
             // `mathInlineWith`, the whitespace-content branch is
             // `many1 spaceChar <* notFollowedBy (char '$')`, so `$x $` is rejected,
             // but `\( x \)` is valid and `trimMath` removes the surrounding spaces.
-            // `notFollowedBy digit` applies after either closing delimiter.
+            // `notFollowedBy digit` applies after either closing delimiter. The first
+            // closing delimiter decides: `many1Till` has no later one to try.
             const dollarTrailingSpace = open === '$' && isSpaceChar(before);
-            if (!dollarTrailingSpace && !/[0-9]/u.test(after))
-                return cursor + close.length;
+            return dollarTrailingSpace || /[0-9]/u.test(after) ? -1 : cursor + close.length;
         }
         if (text[cursor] === '\\') {
             const afterText = skipBalancedTextCommand(text, cursor);
@@ -4795,6 +4795,21 @@ function mathElement(ctx, from, to, openLength, closeLength) {
         ctx.elt('CodeMark', contentTo, to),
     ]);
 }
+/**
+ * The end of the TeX math that starts at a position of a text, or -1 if none
+ * starts there. Pandoc tries `mathDisplay` before `mathInline`.
+ */
+function mathEndAt(text, from) {
+    if (text.startsWith('$$', from))
+        return displayMathEnd(text, from, '$$', '$$');
+    if (text[from] === '$')
+        return inlineMathEnd(text, from, '$', '$');
+    if (text.startsWith('\\(', from))
+        return inlineMathEnd(text, from, '\\(', '\\)');
+    if (text.startsWith('\\[', from))
+        return displayMathEnd(text, from, '\\[', '\\]');
+    return -1;
+}
 const inlineMathParser = {
     name: 'pandoc-tex-math-dollars',
     before: 'Escape',
@@ -4802,16 +4817,11 @@ const inlineMathParser = {
         if (next !== 36)
             return -1;
         const relative = pos - ctx.offset;
-        const display = ctx.text.startsWith('$$', relative);
-        const open = display ? '$$' : '$';
-        const close = open;
-        const localEnd = display
-            ? displayMathEnd(ctx.text, relative, open, close)
-            : inlineMathEnd(ctx.text, relative, open, close);
+        const localEnd = mathEndAt(ctx.text, relative);
         if (localEnd < 0)
             return -1;
-        const to = ctx.offset + localEnd;
-        return ctx.addElement(mathElement(ctx, pos, to, open.length, close.length));
+        const width = ctx.text.startsWith('$$', relative) ? 2 : 1;
+        return ctx.addElement(mathElement(ctx, pos, ctx.offset + localEnd, width, width));
     }
 };
 const singleBackslashMathParser = {
@@ -4821,18 +4831,10 @@ const singleBackslashMathParser = {
         if (next !== 92)
             return -1;
         const relative = pos - ctx.offset;
-        const second = ctx.text[relative + 1];
-        if (second !== '(' && second !== '[')
-            return -1;
-        const open = second === '(' ? '\\(' : '\\[';
-        const close = second === '(' ? '\\)' : '\\]';
-        const localEnd = second === '('
-            ? inlineMathEnd(ctx.text, relative, open, close)
-            : displayMathEnd(ctx.text, relative, open, close);
+        const localEnd = mathEndAt(ctx.text, relative);
         if (localEnd < 0)
             return -1;
-        const to = ctx.offset + localEnd;
-        return ctx.addElement(mathElement(ctx, pos, to, open.length, close.length));
+        return ctx.addElement(mathElement(ctx, pos, ctx.offset + localEnd, 2, 2));
     }
 };
 
@@ -6931,101 +6933,48 @@ function codeSpanEnd(text, from) {
     const end = text.indexOf(mark, from + width);
     return end < 0 ? from : end + width;
 }
-function delimitedMathEnd(text, from) {
-    let close;
-    let contentFrom = from;
-    if (text.startsWith('$$', from)) {
-        close = '$$';
-        contentFrom += 2;
-    }
-    else if (text[from] === '$') {
-        close = '$';
-        contentFrom++;
-    }
-    else if (text.startsWith('\\(', from)) {
-        close = '\\)';
-        contentFrom += 2;
-    }
-    else if (text.startsWith('\\[', from)) {
-        close = '\\]';
-        contentFrom += 2;
-    }
-    if (close === undefined)
-        return from;
-    for (let cursor = contentFrom; cursor < text.length; cursor++) {
-        if (text.startsWith(close, cursor))
-            return cursor + close.length;
-        if (text[cursor] === '\\' && !text.startsWith('\\)', cursor) && !text.startsWith('\\]', cursor))
-            cursor++;
-    }
-    return from;
-}
+// Raw HTML as `rawHtml` reads it: a comment, a processing instruction, or a tag
+// whose attribute values are complete. `<` before anything else is a letter.
+const RAW_HTML_RE = /^<(?:!--(?!-?>)[\s\S]*?-->|\?[\s\S]*?\?>|\/[a-zA-Z][^>]*>|[a-zA-Z][\w:-]*(?:\s+[a-zA-Z:_][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>)/u;
 function htmlInlineEnd(text, from) {
-    if (text[from] !== '<')
-        return from;
-    let quote;
-    for (let cursor = from + 1; cursor < text.length; cursor++) {
-        const char = text[cursor];
-        if (quote !== undefined) {
-            if (char === quote)
-                quote = undefined;
-            continue;
-        }
-        if (char === '"' || char === "'") {
-            quote = char;
-            continue;
-        }
-        if (char === '>')
-            return cursor + 1;
-    }
-    return from;
+    const html = RAW_HTML_RE.exec(text.slice(from));
+    return html === null ? from : from + html[0].length;
 }
 /**
- * Find separator pipes while honoring exactly the classes of chunks Pandoc's
- * `pipeTableRow` protects from separator interpretation: code, math, raw HTML,
- * escaped characters, and raw LaTeX inline syntax.
+ * The end of the chunk of a pipe-table row that starts at a position: one
+ * character, or one of the chunks in which Pandoc's `pipeTableRow` reads no
+ * separator: code, math, raw HTML, an escaped character, and raw inline LaTeX.
  */
+function pipeChunkEnd(row, from) {
+    switch (row[from]) {
+        case '`': {
+            const end = codeSpanEnd(row, from);
+            return end > from ? end : from + 1;
+        }
+        case '$': {
+            const end = mathEndAt(row, from);
+            return end > from ? end : from + 1;
+        }
+        case '<': {
+            const end = htmlInlineEnd(row, from);
+            return end > from ? end : from + 1;
+        }
+        case '\\': {
+            const mathEnd = mathEndAt(row, from);
+            if (mathEnd > from)
+                return mathEnd;
+            const rawEnd = rawLatexInlineEndAtStart(row.slice(from));
+            return rawEnd !== null ? from + rawEnd : Math.min(from + 2, row.length);
+        }
+        default:
+            return from + 1;
+    }
+}
+/** The pipes of a row that separate cells. */
 function pipeSeparators(line) {
     const result = [];
-    for (let cursor = 0; cursor < line.length; cursor++) {
-        const char = line[cursor];
-        if (char === '\\') {
-            const mathEnd = delimitedMathEnd(line, cursor);
-            if (mathEnd > cursor) {
-                cursor = mathEnd - 1;
-                continue;
-            }
-            const rawEnd = rawLatexInlineEndAtStart(line.slice(cursor));
-            if (rawEnd !== null) {
-                cursor += rawEnd - 1;
-                continue;
-            }
-            if (cursor + 1 < line.length)
-                cursor++;
-            continue;
-        }
-        if (char === '`') {
-            const end = codeSpanEnd(line, cursor);
-            if (end > cursor) {
-                cursor = end - 1;
-                continue;
-            }
-        }
-        if (char === '$') {
-            const end = delimitedMathEnd(line, cursor);
-            if (end > cursor) {
-                cursor = end - 1;
-                continue;
-            }
-        }
-        if (char === '<') {
-            const end = htmlInlineEnd(line, cursor);
-            if (end > cursor) {
-                cursor = end - 1;
-                continue;
-            }
-        }
-        if (char === '|')
+    for (let cursor = 0; cursor < line.length; cursor = pipeChunkEnd(line, cursor)) {
+        if (line[cursor] === '|')
             result.push(cursor);
     }
     return result;
@@ -7690,4 +7639,4 @@ function createPandocParser(options = {}) {
     return parser.configure(Pandoc(options));
 }
 
-export { Autolink, BlockContext, NODES as CITATION_NODES, Element, Emoji, GFM, InlineContext, LeafBlock, Line, MarkdownParser, Pandoc, Strikethrough, Subscript, Superscript, Table, TaskList, citationParser, createPandocParser, pandocLatexMathEnvironmentAtStart, parseCitationLocator, parseCitationSuffix, parseCode, parser, rawBlockLineRangesFromNode, rawBlockSourceFromNode, rawLatexBlockEndAtStart, rawLatexBlockSequenceEndAtStart, rawLatexBlockStartsAt, rawLatexEnvironmentAtStart, rawLatexEnvironmentEnd, rawLatexInlineEndAtStart, scanPandocAttributeList, scanPandocFencedDivOpening };
+export { Autolink, BlockContext, NODES as CITATION_NODES, Element, Emoji, GFM, InlineContext, LeafBlock, Line, MarkdownParser, Pandoc, Strikethrough, Subscript, Superscript, Table, TaskList, citationParser, createPandocParser, pandocLatexMathEnvironmentAtStart, parseCitationLocator, parseCitationSuffix, parseCode, parser, pipeChunkEnd, rawBlockLineRangesFromNode, rawBlockSourceFromNode, rawLatexBlockEndAtStart, rawLatexBlockSequenceEndAtStart, rawLatexBlockStartsAt, rawLatexEnvironmentAtStart, rawLatexEnvironmentEnd, rawLatexInlineEndAtStart, scanPandocAttributeList, scanPandocFencedDivOpening };

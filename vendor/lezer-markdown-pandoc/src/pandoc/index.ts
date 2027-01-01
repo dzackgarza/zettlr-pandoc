@@ -160,4 +160,5 @@ export {
   type PandocLatexMathEnvironment,
   type RawBlockSyntaxNode,
 } from './raw-latex-syntax'
+export { pipeChunkEnd } from './tables'
 export { type ZknLinkParserConfig } from './wikilinks'

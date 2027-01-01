@@ -154,6 +154,28 @@ const protectedPipeCases = [
     name: "escaped pipe is not a cell separator",
     source: "a\\|b|C\n---|---\nD|E\n",
   },
+  ...[
+    "| $x | y$ |",
+    "| $x$5 | y$ |",
+    "| $5 | $6 |",
+    "| $ a | b$ |",
+    "| $a\\$ | b$ |",
+    "| $a\\|b$ | r |",
+    "| \\(a|b\\) | r |",
+    "| `a | `b` |",
+    "| `a\\`|b` | r |",
+    "| a < b | c > d |",
+    "| <a | c> |",
+    '| <b title="x|y">q</b> | r |',
+    "| <!-- a | b --> | r |",
+    "| <http://a|b> | r |",
+    "| \\foo{a|b} | r |",
+    "| a\\\\| r |",
+    "| a\\ | r |",
+  ].map((row) => ({
+    name: `a row is ${row}`,
+    source: `| A | B |\n|---|---|\n${row}\n`,
+  })),
 ] as const;
 
 const negativeCases = [

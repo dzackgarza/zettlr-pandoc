@@ -24,6 +24,7 @@ export {
   pandocLatexMathEnvironmentAtStart,
   rawBlockSourceFromNode,
   rawBlockLineRangesFromNode,
+  pipeChunkEnd,
 } from "./pandoc/index"
 export type {
   PandocMarkdownOptions,
