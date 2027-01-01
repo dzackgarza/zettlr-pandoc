@@ -17,7 +17,8 @@
 
 import { strict as assert } from "node:assert";
 import { type ChildProcess } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
+import { figureFrame } from "@dzack/tikz-render/figure-frame";
 import { type Browser, type Page } from "playwright";
 import { attach, createFixture, findEditorPage, shutdown } from "./support/electron-app";
 
@@ -147,6 +148,70 @@ describe("TikZ microlocal live preview in the assembled app", function () {
       `the dedicated viewer must default to a useful contain fit rather than the SVG's tiny intrinsic size: ${JSON.stringify(initialFit)}`,
     );
 
+    // Nobody zoomed or moved the figure, so an edit that makes it wider fits the
+    // whole new figure to the pane, and no painted frame shows a part of it.
+    const narrowSvgPath = await preview
+      .locator(".tikz-live-preview-figure")
+      .getAttribute("data-svg-path");
+    const fitSampler = await page.evaluateHandle(() => {
+      const sampler = {
+        sampling: true,
+        samples: [] as Array<{ inside: boolean; share: number }>,
+        tick(): void {
+          const canvas = document.querySelector(".tikz-live-preview-figure .viewer-canvas");
+          const image = canvas?.querySelector("img");
+          if (canvas instanceof HTMLElement && image instanceof HTMLImageElement) {
+            const room = canvas.getBoundingClientRect();
+            const shown = image.getBoundingClientRect();
+            sampler.samples.push({
+              inside:
+                shown.left >= room.left &&
+                shown.right <= room.right &&
+                shown.top >= room.top &&
+                shown.bottom <= room.bottom,
+              share: Math.max(shown.width / room.width, shown.height / room.height),
+            });
+          }
+          if (sampler.sampling) requestAnimationFrame(() => sampler.tick());
+        },
+      };
+      requestAnimationFrame(() => sampler.tick());
+      return sampler;
+    });
+    const widened = await page.evaluate(`(() => {
+      const view = document.querySelector('.cm-content')?.cmTile?.root?.view
+      if (!view) return false
+      const opening = ${JSON.stringify(String.raw`\begin{tikzcd}`)}
+      const at = view.state.doc.toString().indexOf(opening) + opening.length
+      if (at < opening.length) return false
+      view.dispatch({ changes: { from: at, insert: '[column sep=14em]' } })
+      return true
+    })()`);
+    assert.strictEqual(widened, true, "the edit that widens the figure lands through CodeMirror");
+    await page.waitForFunction(
+      (previous) =>
+        document.querySelector(".tikz-live-preview-figure")?.getAttribute("data-svg-path") !==
+        previous,
+      narrowSvgPath,
+      { timeout: 60_000 },
+    );
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".tikz-live-preview-status")?.textContent?.includes("Up to date") ===
+        true,
+      undefined,
+      { timeout: 60_000 },
+    );
+    const fitted = await page.evaluate((sampler) => {
+      sampler.sampling = false;
+      return sampler.samples;
+    }, fitSampler);
+    assert.ok(fitted.length >= 2, "the update was observed across painted frames");
+    assert.ok(
+      fitted.every(({ inside, share }) => inside && share >= 0.8),
+      `every painted frame shows the whole figure, fitted: ${JSON.stringify(fitted)}`,
+    );
+
     const inlineViewer = preview.locator(".tikz-live-preview-figure .tikz-workbench-viewerjs");
     await inlineViewer.locator(".viewer-canvas").click({ position: { x: 8, y: 8 } });
     assert.strictEqual(
@@ -230,7 +295,8 @@ describe("TikZ microlocal live preview in the assembled app", function () {
     );
 
     // A successful source edit must replace only the SVG, not the viewer or
-    // the user's viewport. Sample every painted frame while the real TeX render
+    // the user's zoom, and the parts that did not change stay where they were.
+    // Sample every painted frame while the real TeX render
     // runs so a transient shrink-to-natural-size/rezoom cycle is a failure too.
     const stableBefore = await page.evaluate(() => {
       const viewer = document.querySelector(".tikz-live-preview-figure .tikz-workbench-viewerjs");
@@ -244,18 +310,11 @@ describe("TikZ microlocal live preview in the assembled app", function () {
         return null;
       viewer.dataset.e2eStableEditIdentity = "same-viewer-across-compile";
       const width = Number.parseFloat(image.style.width);
-      const height = Number.parseFloat(image.style.height);
-      const x = Number.parseFloat(image.style.marginLeft);
-      const y = Number.parseFloat(image.style.marginTop);
-      const canvasRect = canvas.getBoundingClientRect();
-      const footer = viewer.querySelector(".viewer-footer");
-      const footerHeight =
-        footer instanceof HTMLElement ? footer.getBoundingClientRect().height : 0;
-      const contentHeight = Math.max(0, canvasRect.height - footerHeight);
       return {
         ratio: width / image.naturalWidth,
-        centerOffsetX: x + width / 2 - canvasRect.width / 2,
-        centerOffsetY: y + height / 2 - contentHeight / 2,
+        width,
+        left: Number.parseFloat(image.style.marginLeft),
+        top: Number.parseFloat(image.style.marginTop),
       };
     });
     assert.ok(
@@ -341,19 +400,12 @@ describe("TikZ microlocal live preview in the assembled app", function () {
       )
         return null;
       const width = Number.parseFloat(image.style.width);
-      const height = Number.parseFloat(image.style.height);
-      const x = Number.parseFloat(image.style.marginLeft);
-      const y = Number.parseFloat(image.style.marginTop);
-      const canvasRect = canvas.getBoundingClientRect();
-      const footer = viewer.querySelector(".viewer-footer");
-      const footerHeight =
-        footer instanceof HTMLElement ? footer.getBoundingClientRect().height : 0;
-      const contentHeight = Math.max(0, canvasRect.height - footerHeight);
       return {
         identity: viewer.dataset.e2eStableEditIdentity,
         ratio: width / image.naturalWidth,
-        centerOffsetX: x + width / 2 - canvasRect.width / 2,
-        centerOffsetY: y + height / 2 - contentHeight / 2,
+        width,
+        left: Number.parseFloat(image.style.marginLeft),
+        top: Number.parseFloat(image.style.marginTop),
         samples: sampler.samples,
       };
     }, zoomSampler);
@@ -367,13 +419,24 @@ describe("TikZ microlocal live preview in the assembled app", function () {
       Math.abs(stableAfter.ratio - stableBefore.ratio) < 0.02,
       `zoom ratio survives a valid edit: before=${stableBefore.ratio}, after=${stableAfter.ratio}`,
     );
+    const nextSvgPath = await preview
+      .locator(".tikz-live-preview-figure")
+      .getAttribute("data-svg-path");
+    assert.ok(nextSvgPath !== null, "the live viewer must name its current rendered SVG");
+    const originOnScreen = async (
+      svgPath: string,
+      shown: { width: number; left: number; top: number },
+    ): Promise<{ x: number; y: number }> => {
+      const frame = figureFrame(await readFile(svgPath, "utf8"));
+      assert.ok(frame.origin !== null, "a diagram with an arrow has a stroke");
+      const scale = shown.width / frame.width;
+      return { x: shown.left + frame.origin.x * scale, y: shown.top + frame.origin.y * scale };
+    };
+    const originBefore = await originOnScreen(previousSvgPath, stableBefore);
+    const originAfter = await originOnScreen(nextSvgPath, stableAfter);
     assert.ok(
-      Math.abs(stableAfter.centerOffsetX - stableBefore.centerOffsetX) < 2,
-      "horizontal pan survives a valid edit",
-    );
-    assert.ok(
-      Math.abs(stableAfter.centerOffsetY - stableBefore.centerOffsetY) < 2,
-      "vertical pan survives a valid edit",
+      Math.abs(originAfter.x - originBefore.x) < 1 && Math.abs(originAfter.y - originBefore.y) < 1,
+      `the origin of the diagram stays where it was: ${JSON.stringify({ originBefore, originAfter })}`,
     );
     assert.ok(stableAfter.samples.length >= 2, "the update was observed across painted frames");
     assert.ok(

@@ -24,8 +24,9 @@
  * Description:     Thin Viewer.js adapter shared by every interactive TikZ
  *                  preview surface. Viewer.js owns pan/zoom, wheel, pointer,
  *                  touch/pinch, keyboard, toolbar and inline<->full mode.
- *                  This component intentionally contains no second viewer or
- *                  home-grown transform/zoom state.
+ *                  This component decides only where a figure stands after
+ *                  an edit or a new size of the panel: fitted to the panel,
+ *                  or where the author put it.
  *
  * END HEADER
  */
@@ -33,11 +34,14 @@
 import Viewer from "viewerjs";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import "viewerjs/dist/viewer.css";
+import { continuedPlace, type FigureFrame, type FigurePlace, figureFrame } from "../figure-frame";
 import type { TikzPreviewTheme } from "../host";
 
 const props = withDefaults(
   defineProps<{
     src: string;
+    /** The rendered SVG behind `src`, which tells where its coordinates are. */
+    markup: string;
     theme: TikzPreviewTheme;
     showFullscreenButton?: boolean;
   }>(),
@@ -49,22 +53,24 @@ const props = withDefaults(
 const imageElement = ref<HTMLImageElement | null>(null);
 const sourceUri = ref(props.src);
 let viewer: Viewer | null = null;
-let fitAnimationFrame: number | null = null;
-let hasInitialFit = false;
+let sizeObserver: ResizeObserver | null = null;
 let sourceRevision = 0;
+/** The frame of the figure that Viewer.js shows now. */
+let frame: FigureFrame = figureFrame(props.markup);
+/**
+ * Where the author put the figure by zoom or move. Until then it is null and
+ * each figure is fitted to the panel. These are the two views of Gummi: one
+ * that fits the page again after each compile, and a zoom that the author
+ * chose, which keeps its scale and its place.
+ */
+let arrangement: FigurePlace | null = null;
+/** True while this component places the figure, so that it is not taken for the author. */
+let placing = false;
 const VIEWER_TRANSITIONS: Viewer.TransitionOptions = {
   view: false,
   zoom: false,
   move: false,
 };
-
-interface ViewerTransformSnapshot {
-  ratio: number;
-  centerOffsetX: number;
-  centerOffsetY: number;
-}
-
-let pendingTransformRestore: ViewerTransformSnapshot | null = null;
 
 async function waitForSourceImage(image: HTMLImageElement): Promise<void> {
   if (image.complete && image.naturalWidth > 0) {
@@ -91,121 +97,64 @@ async function waitForSourceImage(image: HTMLImageElement): Promise<void> {
 // may exceed 1:1.
 const FIT_COVERAGE = 0.88;
 
-function fitToAvailableSpace(): void {
-  const source = imageElement.value;
-  if (viewer === null || source === null) {
-    return;
-  }
-
-  const viewerElement = source.parentElement?.querySelector(".tikz-workbench-viewerjs");
-  const canvas = viewerElement?.querySelector(".viewer-canvas");
+/** The image that Viewer.js shows, and the room above its toolbar. */
+function shownFigure(): { image: HTMLImageElement; width: number; height: number } | null {
+  const surface = imageElement.value?.parentElement?.querySelector(".tikz-workbench-viewerjs");
+  const canvas = surface?.querySelector(".viewer-canvas");
   const image = canvas?.querySelector("img");
   if (!(canvas instanceof HTMLElement) || !(image instanceof HTMLImageElement)) {
-    return;
+    return null;
   }
-
   const canvasRect = canvas.getBoundingClientRect();
-  const footer = viewerElement?.querySelector(".viewer-footer");
+  const footer = surface?.querySelector(".viewer-footer");
   const footerHeight = footer instanceof HTMLElement ? footer.getBoundingClientRect().height : 0;
-  const naturalWidth = image.naturalWidth;
-  const naturalHeight = image.naturalHeight;
-  const availableWidth = canvasRect.width;
-  const availableHeight = Math.max(0, canvasRect.height - footerHeight);
-
-  if (naturalWidth <= 0 || naturalHeight <= 0 || availableWidth <= 0 || availableHeight <= 0) {
-    return;
-  }
-
-  const ratio =
-    Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight) * FIT_COVERAGE;
-
-  if (Number.isFinite(ratio) && ratio > 0) {
-    viewer.zoomTo(ratio, false);
-    hasInitialFit = true;
-  }
+  const width = canvasRect.width;
+  const height = canvasRect.height - footerHeight;
+  // A hidden panel has no room, and a figure that is not loaded has no size.
+  return width > 0 && height > 0 && image.naturalWidth > 0 && image.naturalHeight > 0
+    ? { image, width, height }
+    : null;
 }
 
-function currentViewerTransform(): ViewerTransformSnapshot | null {
-  const source = imageElement.value;
-  if (source === null) {
-    return null;
+/** Puts the figure where the author arranged it, or else fits it to the panel. */
+function placeFigure(): void {
+  const shown = shownFigure();
+  if (viewer === null || shown === null) {
+    return;
   }
-
-  const viewerElement = source.parentElement?.querySelector(".tikz-workbench-viewerjs");
-  const canvas = viewerElement?.querySelector(".viewer-canvas");
-  const image = canvas?.querySelector("img");
-  if (!(canvas instanceof HTMLElement) || !(image instanceof HTMLImageElement)) {
-    return null;
+  const { naturalWidth, naturalHeight } = shown.image;
+  placing = true;
+  if (arrangement === null) {
+    const ratio = Math.min(shown.width / naturalWidth, shown.height / naturalHeight) * FIT_COVERAGE;
+    viewer.zoomTo(ratio, false);
+    viewer.moveTo(
+      (shown.width - naturalWidth * ratio) / 2,
+      (shown.height - naturalHeight * ratio) / 2,
+    );
+  } else {
+    viewer.zoomTo((arrangement.scale * frame.width) / naturalWidth, false);
+    viewer.moveTo(arrangement.left, arrangement.top);
   }
+  placing = false;
+}
 
-  const width = Number.parseFloat(image.style.width);
-  const x = Number.parseFloat(image.style.marginLeft);
-  const y = Number.parseFloat(image.style.marginTop);
-  const height = Number.parseFloat(image.style.height);
-  if (
-    !Number.isFinite(width) ||
-    !Number.isFinite(height) ||
-    !Number.isFinite(x) ||
-    !Number.isFinite(y) ||
-    image.naturalWidth <= 0
-  ) {
-    return null;
+/** Keeps the place that a zoom or a move of the author gave the figure. */
+function keepArrangement(): void {
+  const shown = shownFigure();
+  if (placing || shown === null) {
+    return;
   }
-
-  const canvasRect = canvas.getBoundingClientRect();
-  const footer = viewerElement?.querySelector(".viewer-footer");
-  const footerHeight = footer instanceof HTMLElement ? footer.getBoundingClientRect().height : 0;
-  const contentHeight = Math.max(0, canvasRect.height - footerHeight);
-
-  return {
-    ratio: width / image.naturalWidth,
-    centerOffsetX: x + width / 2 - canvasRect.width / 2,
-    centerOffsetY: y + height / 2 - contentHeight / 2,
+  const { style } = shown.image;
+  arrangement = {
+    scale: Number.parseFloat(style.width) / frame.width,
+    left: Number.parseFloat(style.marginLeft),
+    top: Number.parseFloat(style.marginTop),
   };
 }
 
-function restoreViewerTransform(snapshot: ViewerTransformSnapshot): void {
-  const source = imageElement.value;
-  if (viewer === null || source === null) {
-    return;
-  }
-
-  const viewerElement = source.parentElement?.querySelector(".tikz-workbench-viewerjs");
-  const canvas = viewerElement?.querySelector(".viewer-canvas");
-  const image = canvas?.querySelector("img");
-  if (!(canvas instanceof HTMLElement) || !(image instanceof HTMLImageElement)) {
-    return;
-  }
-
-  const canvasRect = canvas.getBoundingClientRect();
-  const footer = viewerElement?.querySelector(".viewer-footer");
-  const footerHeight = footer instanceof HTMLElement ? footer.getBoundingClientRect().height : 0;
-  const contentHeight = Math.max(0, canvasRect.height - footerHeight);
-  const width = image.naturalWidth * snapshot.ratio;
-  const height = image.naturalHeight * snapshot.ratio;
-  const x = canvasRect.width / 2 + snapshot.centerOffsetX - width / 2;
-  const y = contentHeight / 2 + snapshot.centerOffsetY - height / 2;
-
-  // These are Viewer.js' own public transform APIs. The wrapper preserves only
-  // the user's current view while the SVG source changes; Viewer.js continues
-  // to own all zoom/pan mechanics and gesture state.
-  viewer.zoomTo(snapshot.ratio, false);
-  viewer.moveTo(x, y);
-}
-
-function scheduleFit(): void {
-  if (fitAnimationFrame !== null) {
-    cancelAnimationFrame(fitAnimationFrame);
-  }
-  fitAnimationFrame = requestAnimationFrame(() => {
-    // Viewer.js recalculates its inline/full container dimensions in the same
-    // frame as the mode transition. One further frame guarantees zoomTo() sees
-    // the settled canvas rather than the previous mode's geometry.
-    fitAnimationFrame = requestAnimationFrame(() => {
-      fitAnimationFrame = null;
-      fitToAvailableSpace();
-    });
-  });
+function fitToAvailableSpace(): void {
+  arrangement = null;
+  placeFigure();
 }
 
 defineExpose({ fit: fitToAvailableSpace });
@@ -218,7 +167,7 @@ const toolbar: Viewer.ToolbarOptions = {
   // remains available separately through Viewer.js' own oneToOne control.
   reset: {
     click: () => {
-      scheduleFit();
+      fitToAvailableSpace();
     },
   },
   prev: false,
@@ -268,21 +217,22 @@ onMounted(() => {
     // geometries are visual noise. Viewer.js still owns every transform and
     // gesture, but applies view/zoom/move immediately.
     transition: VIEWER_TRANSITIONS,
-    viewed: () => {
-      if (pendingTransformRestore !== null) {
-        const snapshot = pendingTransformRestore;
-        pendingTransformRestore = null;
-        restoreViewerTransform(snapshot);
-        return;
-      }
-      if (!hasInitialFit) {
-        scheduleFit();
-      }
-    },
-    ready: () => {
-      scheduleFit();
-    },
+    // Viewer.js gives a figure its natural size when it is loaded, and this runs
+    // before that is painted.
+    viewed: placeFigure,
+    zoomed: keepArrangement,
+    moved: keepArrangement,
   });
+
+  const panel = image.parentElement;
+  if (panel === null) {
+    throw new Error("TikzFigureViewer mounted without its panel element");
+  }
+  sizeObserver = new ResizeObserver(placeFigure);
+  sizeObserver.observe(panel);
+  // Viewer.js gives the figure its natural size again when the window changes.
+  // Its listener is older, so it has run when this one does.
+  window.addEventListener("resize", placeFigure);
 });
 
 watch(
@@ -295,38 +245,28 @@ watch(
       return;
     }
 
-    // Capture the current visual transform BEFORE replacing the source. This
-    // is what makes editing stable: compile success changes image content, not
-    // the user's viewport into it.
-    if (pendingTransformRestore === null && hasInitialFit) {
-      pendingTransformRestore = currentViewerTransform();
-    }
-    if (pendingTransformRestore === null) {
-      // No stable viewport exists yet, so the replacement should perform the
-      // one ordinary initial fit rather than preserving Viewer.js' temporary
-      // natural-size layout.
-      hasInitialFit = false;
-    }
     sourceUri.value = newSource;
     await nextTick();
     // Keep Viewer.js' existing canvas on screen while the replacement SVG is
     // loaded invisibly by its source element. Updating only after that load
-    // avoids a blank/natural-size frame between compile success and transform
-    // restoration. A newer render supersedes this one without disturbing the
+    // avoids a blank frame. A newer render supersedes this one without disturbing the
     // still-visible viewer.
     await waitForSourceImage(image);
     if (revision !== sourceRevision || viewer === null) {
       return;
     }
+    const next = figureFrame(props.markup);
+    if (arrangement !== null) {
+      arrangement = continuedPlace(frame, arrangement, next);
+    }
+    frame = next;
     viewer.update();
   },
 );
 
 onBeforeUnmount(() => {
-  if (fitAnimationFrame !== null) {
-    cancelAnimationFrame(fitAnimationFrame);
-    fitAnimationFrame = null;
-  }
+  window.removeEventListener("resize", placeFigure);
+  sizeObserver?.disconnect();
   viewer?.destroy();
   viewer = null;
 });
@@ -345,6 +285,12 @@ onBeforeUnmount(() => {
 .tikz-figure-viewer-source {
   /* Viewer.js clones this source into its own canvas. Never present both. */
   display: none;
+}
+
+/* Viewer.js writes the size that the panel had when the viewer was made. */
+.tikz-figure-viewer :deep(.tikz-workbench-viewerjs) {
+  width: 100% !important;
+  height: 100% !important;
 }
 
 .tikz-figure-viewer :deep(.tikz-workbench-viewerjs.viewer-backdrop) {

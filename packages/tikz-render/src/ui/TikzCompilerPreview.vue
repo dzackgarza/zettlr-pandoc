@@ -10,6 +10,7 @@
         ref="figureViewer"
         class="tikz-compiler-preview-figure tikz-live-preview-figure"
         :src="props.host.figureUrl(state.lastGood.result)"
+        :markup="state.lastGood.result.html"
         :data-svg-path="state.lastGood.result.svgPath"
         :theme="props.theme"
         :show-fullscreen-button="false"
