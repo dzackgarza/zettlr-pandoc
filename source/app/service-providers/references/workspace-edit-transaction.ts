@@ -36,7 +36,7 @@
 import { ChangeSet, Text } from "@codemirror/state";
 import isErrnoException from "@common/util/is-errno-exception";
 import { changesBetween } from "@common/util/text-changes";
-import type { SaveFileResult, UnsavedDocument } from "@dts/common/documents";
+import type { SaveFileResult, UnsavedDocument, WorkspaceEditStep } from "@dts/common/documents";
 import type { FileFormat } from "@dts/common/fsal";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
@@ -56,6 +56,14 @@ const JOURNAL_FILE = "workspace-edit-journal.json";
 export interface WorkspaceEditTransactionInput {
   edits: WorkspaceTextEdit[];
   expectedSourceHashes: Record<string, string>;
+  /** The step that the transaction is in the undo history of each open document. */
+  step?: WorkspaceEditStep;
+}
+
+/** One step of the undo histories of these open documents. */
+export interface SharedEditStep {
+  step: WorkspaceEditStep;
+  documentPaths: string[];
 }
 
 /** The typed outcome of one transaction. */
@@ -65,6 +73,8 @@ export type WorkspaceEditTransactionResult =
       closedFilesWritten: string[];
       openBuffersUpdated: string[];
       resultingHashes: Record<string, string>;
+      /** Each document before and after the transaction. */
+      documents: EditedDocument[];
     }
   | {
       status: "conflict";
@@ -80,7 +90,10 @@ export type WorkspaceEditTransactionResult =
  */
 export interface WorkspaceEditAuthority {
   readBufferContent: (filePath: string) => string | undefined;
-  applyWorkspaceTextEdits: (edits: WorkspaceTextEdit[]) => Promise<string[]>;
+  applyWorkspaceTextEdits: (
+    edits: WorkspaceTextEdit[],
+    shared?: SharedEditStep,
+  ) => Promise<string[]>;
 }
 
 /**
@@ -101,7 +114,7 @@ export interface JournalRecoveryAuthority {
 }
 
 /** One document's pre- and post-transaction text, and the edits between them. */
-interface JournaledDocument {
+export interface EditedDocument {
   documentPath: string;
   original: string;
   target: string;
@@ -113,7 +126,7 @@ interface JournaledDocument {
  * gives back: a file has an encoding and line ends of its own besides its
  * text (`file-format.ts`).
  */
-interface JournaledFile extends JournaledDocument {
+interface JournaledFile extends EditedDocument {
   /** The bytes of the file before the transaction, in base64. */
   originalBytes: string;
 }
@@ -126,10 +139,10 @@ interface JournaledFile extends JournaledDocument {
 interface WorkspaceEditJournal {
   transactionId: string;
   closedFiles: JournaledFile[];
-  openBuffers: JournaledDocument[];
+  openBuffers: EditedDocument[];
 }
 
-function changeSetOf(source: string, edits: WorkspaceTextEdit[]): ChangeSet {
+export function changeSetOf(source: string, edits: WorkspaceTextEdit[]): ChangeSet {
   return ChangeSet.of(
     edits.map((edit) => ({ from: edit.range.from, to: edit.range.to, insert: edit.insert })),
     source.length,
@@ -155,6 +168,11 @@ export function editsBetween(
   return edits;
 }
 
+/** The edits that take a document back from the target to the original. */
+export function inverseChanges({ original, edits }: EditedDocument): ChangeSet {
+  return changeSetOf(original, edits).invert(Text.of(original.split("\n")));
+}
+
 /**
  * The edits that take a live buffer from `current` back to `original`
  * without the text that the author typed after the transaction. The buffer
@@ -164,12 +182,9 @@ export function editsBetween(
  * transaction changed, so the typed text, the review and the annotations of
  * the document keep their places through a rollback.
  */
-function restoringEdits(entry: JournaledDocument, current: string): WorkspaceTextEdit[] {
-  const inverse = changeSetOf(entry.original, entry.edits).invert(
-    Text.of(entry.original.split("\n")),
-  );
+function restoringEdits(entry: EditedDocument, current: string): WorkspaceTextEdit[] {
   const restoring: WorkspaceTextEdit[] = [];
-  inverse
+  inverseChanges(entry)
     .map(changesBetween(entry.target, current))
     .iterChanges((from, to, _fromCurrent, _toCurrent, inserted) => {
       restoring.push({
@@ -186,7 +201,7 @@ function restoringEdits(entry: JournaledDocument, current: string): WorkspaceTex
  *
  * @throws When the encoding of the file lacks a character of the target
  */
-function encodedTarget({ documentPath, target }: JournaledDocument, format: FileFormat): Buffer {
+function encodedTarget({ documentPath, target }: EditedDocument, format: FileFormat): Buffer {
   try {
     return encodeFile(target, format);
   } catch (error) {
@@ -249,7 +264,7 @@ export async function runWorkspaceEditTransaction(
     input.edits.filter((edit) => edit.documentPath === documentPath);
   const closedFiles: JournaledFile[] = [];
   const closedTargets = new Map<string, Buffer>();
-  const openBuffers: JournaledDocument[] = [];
+  const openBuffers: EditedDocument[] = [];
   const resultingHashes: Record<string, string> = {};
   for (const { documentPath, source } of sources) {
     const edits = editsFor(documentPath);
@@ -286,6 +301,7 @@ export async function runWorkspaceEditTransaction(
     if (openPaths.length > 0) {
       openBuffersUpdated = await authority.applyWorkspaceTextEdits(
         input.edits.filter((edit) => openPaths.includes(edit.documentPath)),
+        input.step === undefined ? undefined : { step: input.step, documentPaths: openPaths },
       );
       const acknowledged = new Set(openBuffersUpdated);
       for (const documentPath of openPaths) {
@@ -323,7 +339,7 @@ export async function runWorkspaceEditTransaction(
       );
     });
   } catch (err) {
-    await rollback(authority, journalFile, journal, installed, verified).catch(
+    await rollback(authority, journalFile, journal, installed, verified, input.step).catch(
       (rollbackFailure: Error) => {
         throw new AggregateError(
           [err, rollbackFailure],
@@ -339,6 +355,7 @@ export async function runWorkspaceEditTransaction(
     closedFilesWritten: closedPaths,
     openBuffersUpdated,
     resultingHashes,
+    documents: [...openBuffers, ...closedFiles],
   };
 }
 
@@ -353,6 +370,7 @@ export async function runWorkspaceEditTransaction(
  * @param   {WorkspaceEditJournal}    journal      The journal
  * @param   {string[]}                installed    Files already installed
  * @param   {Set<string>}             verified     Open buffers that held the target
+ * @param   {WorkspaceEditStep}       step         The step of the transaction
  */
 async function rollback(
   authority: WorkspaceEditAuthority,
@@ -360,6 +378,7 @@ async function rollback(
   journal: WorkspaceEditJournal,
   installed: string[],
   verified: Set<string>,
+  step: WorkspaceEditStep | undefined,
 ): Promise<void> {
   const restoreBuffers: WorkspaceTextEdit[] = [];
   for (const entry of journal.openBuffers) {
@@ -379,8 +398,17 @@ async function rollback(
     }
     restoreBuffers.push(...restoringEdits(entry, current));
   }
-  if (restoreBuffers.length > 0) {
-    await authority.applyWorkspaceTextEdits(restoreBuffers);
+  const restored = [...new Set(restoreBuffers.map(({ documentPath }) => documentPath))];
+  if (restored.length > 0) {
+    await authority.applyWorkspaceTextEdits(
+      restoreBuffers,
+      step === undefined
+        ? undefined
+        : {
+            step: { id: step.id, change: step.change === "undo" ? "redo" : "undo" },
+            documentPaths: restored,
+          },
+    );
   }
 
   for (const documentPath of installed) {

@@ -4,214 +4,215 @@
       class="pandoc-quick-help-backdrop"
       v-on:mousedown.self="emit('close')"
     >
-      <section
-        ref="dialog"
-        class="pandoc-quick-help"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="pandoc-quick-help-title"
-        tabindex="-1"
-      >
-        <header>
-          <div>
-            <p class="eyebrow">
-              {{ trans('Markdown syntax') }}
-            </p>
-            <h1 id="pandoc-quick-help-title">
-              {{ trans('Pandoc quick reference') }}
-            </h1>
-            <p class="intro">
-              {{ trans('Citation, cross-reference, and attribute syntax supported by the editor.') }}
-            </p>
-          </div>
-          <button
-            class="close"
-            type="button"
-            v-bind:aria-label="trans('Close')"
-            v-on:click="emit('close')"
-          >
-            ×
-          </button>
-        </header>
-
-        <div class="help-filter">
-          <input
-            ref="filterInput"
-            v-model="filterQuery"
-            data-help-filter
-            type="search"
-            v-bind:placeholder="trans('Filter the quick reference…')"
-            v-bind:aria-label="trans('Filter the quick reference')"
-          >
-        </div>
-
-        <div class="convention-note">
-          <strong>{{ trans('Use pandoc-crossref labels.') }}</strong>
-          <span>
-            {{ trans('Use lowercase prefixes fig:, tbl:, eq:, sec:, and lst:, plus the theorem prefixes below. Tables use tbl:, not tab:.') }}
-          </span>
-        </div>
-
-        <p
-          v-if="nothingMatches"
-          class="no-help-matches"
+      <ModalFocus v-bind:initial-focus="() => filterInput">
+        <section
+          class="pandoc-quick-help"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pandoc-quick-help-title"
+          tabindex="-1"
         >
-          {{ trans('Nothing in the quick reference matches the filter.') }}
-        </p>
+          <header>
+            <div>
+              <p class="eyebrow">
+                {{ trans('Markdown syntax') }}
+              </p>
+              <h1 id="pandoc-quick-help-title">
+                {{ trans('Pandoc quick reference') }}
+              </h1>
+              <p class="intro">
+                {{ trans('Citation, cross-reference, and attribute syntax supported by the editor.') }}
+              </p>
+            </div>
+            <button
+              class="close"
+              type="button"
+              v-bind:aria-label="trans('Close')"
+              v-on:click="emit('close')"
+            >
+              ×
+            </button>
+          </header>
 
-        <div class="help-grid">
-          <section
-            v-if="citationExamples.length > 0"
-            class="help-card citations"
-          >
-            <div class="section-heading">
-              <span class="section-number">01</span>
-              <div>
-                <h2>{{ trans('Cite sources') }}</h2>
-                <p>{{ trans('Type @ to autocomplete citation keys from the configured bibliography.') }}</p>
-              </div>
-            </div>
-            <dl class="example-list">
-              <template v-for="example in citationExamples" v-bind:key="example.kind">
-                <dt>{{ citationLabel(example.kind) }}</dt>
-                <dd><code>{{ example.syntax }}</code></dd>
-              </template>
-            </dl>
-            <p class="fine-print">
-              {{ trans('Common locators include p., pp., chap., sec., fig., and §. Other text after a citekey is treated as a suffix.') }}
-            </p>
-          </section>
+          <div class="help-filter">
+            <input
+              ref="filterInput"
+              v-model="filterQuery"
+              data-help-filter
+              type="search"
+              v-bind:placeholder="trans('Filter the quick reference…')"
+              v-bind:aria-label="trans('Filter the quick reference')"
+            >
+          </div>
 
-          <section
-            v-if="crossReferenceExamples.length > 0"
-            class="help-card crossrefs"
-          >
-            <div class="section-heading">
-              <span class="section-number">02</span>
-              <div>
-                <h2>{{ trans('Label and reference') }}</h2>
-                <p>{{ trans('Give each object a unique ID with the correct prefix, then reference it with @.') }}</p>
-              </div>
-            </div>
-            <div class="crossref-table" role="table" v-bind:aria-label="trans('Cross-reference syntax')">
-              <div class="crossref-row crossref-header" role="row">
-                <span role="columnheader">{{ trans('Object') }}</span>
-                <span role="columnheader">{{ trans('Label') }}</span>
-                <span role="columnheader">{{ trans('Reference') }}</span>
-              </div>
-              <div
-                v-for="example in crossReferenceExamples"
-                v-bind:key="example.kind"
-                class="crossref-row"
-                role="row"
-              >
-                <span role="cell">{{ trans(example.displayName) }}</span>
-                <code role="cell">{{ example.label }}</code>
-                <code role="cell">{{ example.reference }}</code>
-              </div>
-            </div>
-          </section>
+          <div class="convention-note">
+            <strong>{{ trans('Use pandoc-crossref labels.') }}</strong>
+            <span>
+              {{ trans('Use lowercase prefixes fig:, tbl:, eq:, sec:, and lst:, plus the theorem prefixes below. Tables use tbl:, not tab:.') }}
+            </span>
+          </div>
 
-          <section
-            v-if="referenceModifiers.length > 0"
-            class="help-card modifiers"
+          <p
+            v-if="nothingMatches"
+            class="no-help-matches"
           >
-            <div class="section-heading">
-              <span class="section-number">03</span>
-              <div>
-                <h2>{{ trans('Shape references') }}</h2>
-                <p>{{ trans('Group references with semicolons, add text before them, or use -@ to suppress the automatic label.') }}</p>
-              </div>
-            </div>
-            <dl class="example-list compact">
-              <template v-for="example in referenceModifiers" v-bind:key="example.kind">
-                <dt>{{ modifierLabel(example.kind) }}</dt>
-                <dd><code>{{ example.syntax }}</code></dd>
-              </template>
-            </dl>
-          </section>
+            {{ trans('Nothing in the quick reference matches the filter.') }}
+          </p>
 
-          <section
-            v-if="attributeExamples.length > 0"
-            class="help-card attributes"
-          >
-            <div class="section-heading">
-              <span class="section-number">04</span>
-              <div>
-                <h2>{{ trans('Add Pandoc attributes') }}</h2>
-                <p>{{ trans('Identifiers begin with #, classes with ., and key-value attributes use quotes.') }}</p>
-              </div>
-            </div>
-            <dl class="example-list compact">
-              <template v-for="example in attributeExamples" v-bind:key="example.kind">
-                <dt>{{ attributeLabel(example.kind) }}</dt>
-                <dd><code>{{ example.syntax }}</code></dd>
-              </template>
-            </dl>
-          </section>
-
-          <section
-            v-if="theoremDivExamples.length > 0"
-            class="help-card theorems"
-          >
-            <div class="section-heading">
-              <span class="section-number">05</span>
-              <div>
-                <h2>{{ trans('Label theorem environments') }}</h2>
-                <p>{{ trans('Give theorem-like blocks one of these classes and a prefixed ID to number and cite them.') }}</p>
-              </div>
-            </div>
-            <div class="theorem-table" role="table" v-bind:aria-label="trans('Theorem environment syntax')">
-              <div
-                v-for="example in theoremDivExamples"
-                v-bind:key="example.prefix"
-                class="theorem-row"
-                role="row"
-              >
-                <span role="cell">{{ trans(example.displayName) }}</span>
-                <code role="cell">{{ example.label }}</code>
-                <code role="cell">{{ example.reference }}</code>
-              </div>
-            </div>
-            <p class="fine-print">
-              {{ trans('Proof, sketch, and solution blocks are not numbered and cannot be cited by ID.') }}
-            </p>
-          </section>
-
-          <section
-            v-if="referenceAuthoringTopics.length > 0"
-            class="help-card authoring"
-          >
-            <div class="section-heading">
-              <span class="section-number">06</span>
-              <div>
-                <h2>{{ trans('Work with references') }}</h2>
-                <p>{{ trans('Ways to find, preview, follow, and rename references.') }}</p>
-              </div>
-            </div>
-            <div class="topic-grid">
-              <div
-                v-for="topic in referenceAuthoringTopics"
-                v-bind:key="topic.kind"
-                class="topic"
-              >
-                <code class="topic-syntax">{{ topicSyntax(topic) }}</code>
+          <div class="help-grid">
+            <section
+              v-if="citationExamples.length > 0"
+              class="help-card citations"
+            >
+              <div class="section-heading">
+                <span class="section-number">01</span>
                 <div>
-                  <h3>{{ trans(topic.title) }}</h3>
-                  <p>{{ trans(topic.detail) }}</p>
+                  <h2>{{ trans('Cite sources') }}</h2>
+                  <p>{{ trans('Type @ to autocomplete citation keys from the configured bibliography.') }}</p>
                 </div>
               </div>
-            </div>
-          </section>
-        </div>
+              <dl class="example-list">
+                <template v-for="example in citationExamples" v-bind:key="example.kind">
+                  <dt>{{ citationLabel(example.kind) }}</dt>
+                  <dd><code>{{ example.syntax }}</code></dd>
+                </template>
+              </dl>
+              <p class="fine-print">
+                {{ trans('Common locators include p., pp., chap., sec., fig., and §. Other text after a citekey is treated as a suffix.') }}
+              </p>
+            </section>
 
-        <footer>
-          <strong>{{ trans('Editor behavior') }}</strong>
-          <span>
-            {{ trans('Move the cursor into a rendered citation or reference to edit its source.') }}
-          </span>
-        </footer>
-      </section>
+            <section
+              v-if="crossReferenceExamples.length > 0"
+              class="help-card crossrefs"
+            >
+              <div class="section-heading">
+                <span class="section-number">02</span>
+                <div>
+                  <h2>{{ trans('Label and reference') }}</h2>
+                  <p>{{ trans('Give each object a unique ID with the correct prefix, then reference it with @.') }}</p>
+                </div>
+              </div>
+              <div class="crossref-table" role="table" v-bind:aria-label="trans('Cross-reference syntax')">
+                <div class="crossref-row crossref-header" role="row">
+                  <span role="columnheader">{{ trans('Object') }}</span>
+                  <span role="columnheader">{{ trans('Label') }}</span>
+                  <span role="columnheader">{{ trans('Reference') }}</span>
+                </div>
+                <div
+                  v-for="example in crossReferenceExamples"
+                  v-bind:key="example.kind"
+                  class="crossref-row"
+                  role="row"
+                >
+                  <span role="cell">{{ trans(example.displayName) }}</span>
+                  <code role="cell">{{ example.label }}</code>
+                  <code role="cell">{{ example.reference }}</code>
+                </div>
+              </div>
+            </section>
+
+            <section
+              v-if="referenceModifiers.length > 0"
+              class="help-card modifiers"
+            >
+              <div class="section-heading">
+                <span class="section-number">03</span>
+                <div>
+                  <h2>{{ trans('Shape references') }}</h2>
+                  <p>{{ trans('Group references with semicolons, add text before them, or use -@ to suppress the automatic label.') }}</p>
+                </div>
+              </div>
+              <dl class="example-list compact">
+                <template v-for="example in referenceModifiers" v-bind:key="example.kind">
+                  <dt>{{ modifierLabel(example.kind) }}</dt>
+                  <dd><code>{{ example.syntax }}</code></dd>
+                </template>
+              </dl>
+            </section>
+
+            <section
+              v-if="attributeExamples.length > 0"
+              class="help-card attributes"
+            >
+              <div class="section-heading">
+                <span class="section-number">04</span>
+                <div>
+                  <h2>{{ trans('Add Pandoc attributes') }}</h2>
+                  <p>{{ trans('Identifiers begin with #, classes with ., and key-value attributes use quotes.') }}</p>
+                </div>
+              </div>
+              <dl class="example-list compact">
+                <template v-for="example in attributeExamples" v-bind:key="example.kind">
+                  <dt>{{ attributeLabel(example.kind) }}</dt>
+                  <dd><code>{{ example.syntax }}</code></dd>
+                </template>
+              </dl>
+            </section>
+
+            <section
+              v-if="theoremDivExamples.length > 0"
+              class="help-card theorems"
+            >
+              <div class="section-heading">
+                <span class="section-number">05</span>
+                <div>
+                  <h2>{{ trans('Label theorem environments') }}</h2>
+                  <p>{{ trans('Give theorem-like blocks one of these classes and a prefixed ID to number and cite them.') }}</p>
+                </div>
+              </div>
+              <div class="theorem-table" role="table" v-bind:aria-label="trans('Theorem environment syntax')">
+                <div
+                  v-for="example in theoremDivExamples"
+                  v-bind:key="example.prefix"
+                  class="theorem-row"
+                  role="row"
+                >
+                  <span role="cell">{{ trans(example.displayName) }}</span>
+                  <code role="cell">{{ example.label }}</code>
+                  <code role="cell">{{ example.reference }}</code>
+                </div>
+              </div>
+              <p class="fine-print">
+                {{ trans('Proof, sketch, and solution blocks are not numbered and cannot be cited by ID.') }}
+              </p>
+            </section>
+
+            <section
+              v-if="referenceAuthoringTopics.length > 0"
+              class="help-card authoring"
+            >
+              <div class="section-heading">
+                <span class="section-number">06</span>
+                <div>
+                  <h2>{{ trans('Work with references') }}</h2>
+                  <p>{{ trans('Ways to find, preview, follow, and rename references.') }}</p>
+                </div>
+              </div>
+              <div class="topic-grid">
+                <div
+                  v-for="topic in referenceAuthoringTopics"
+                  v-bind:key="topic.kind"
+                  class="topic"
+                >
+                  <code class="topic-syntax">{{ topicSyntax(topic) }}</code>
+                  <div>
+                    <h3>{{ trans(topic.title) }}</h3>
+                    <p>{{ trans(topic.detail) }}</p>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <footer>
+            <strong>{{ trans('Editor behavior') }}</strong>
+            <span>
+              {{ trans('Move the cursor into a rendered citation or reference to edit its source.') }}
+            </span>
+          </footer>
+        </section>
+      </ModalFocus>
     </div>
   </Teleport>
 </template>
@@ -223,6 +224,7 @@ import {
   type ReferenceAuthoringTopic,
   referenceTopicSyntax,
 } from "@common/util/reference-authoring-topics";
+import ModalFocus from "@common/vue/ModalFocus.vue";
 import {
   filterHelpEntries,
   PANDOC_ATTRIBUTE_EXAMPLES,
@@ -240,12 +242,12 @@ const configStore = useConfigStore();
 function topicSyntax(topic: ReferenceAuthoringTopic): string {
   return referenceTopicSyntax(topic, configStore.config.shortcuts);
 }
-const dialog = ref<HTMLElement | null>(null);
 
 // The searchable-help filter (issue #1, review A2 / US-06): every section
 // narrows through the SHARED filterHelpEntries() by case-insensitive
 // substring across its displayed labels, details, and authored examples.
 const filterQuery = ref<string>("");
+// Typing filters at once: the filter gets the keyboard (US-06).
 const filterInput = ref<HTMLInputElement | null>(null);
 
 const citationExamples = computed(() =>
@@ -340,12 +342,6 @@ function handleKeydown(event: KeyboardEvent): void {
 
 onMounted(() => {
   document.addEventListener("keydown", handleKeydown);
-  // Searchable at the point of use (US-06): typing filters immediately.
-  if (filterInput.value !== null) {
-    filterInput.value.focus();
-  } else {
-    dialog.value?.focus();
-  }
 });
 
 onBeforeUnmount(() => document.removeEventListener("keydown", handleKeydown));

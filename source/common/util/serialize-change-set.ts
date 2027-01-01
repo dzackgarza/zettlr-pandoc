@@ -20,8 +20,11 @@
  */
 
 import type { Update } from "@codemirror/collab";
-import { ChangeSet } from "@codemirror/state";
-import type { SerializedChanges, SerializedUpdate } from "@dts/common/documents";
+import { ChangeSet, StateEffect } from "@codemirror/state";
+import type { SerializedChanges, SerializedUpdate, WorkspaceEditStep } from "@dts/common/documents";
+
+/** Names the edit of several documents that a transaction is a part of. */
+export const workspaceEditEffect = StateEffect.define<WorkspaceEditStep>();
 
 /**
  * A ChangeSet's JSON form is an array whose entries are either a number (a
@@ -70,10 +73,20 @@ export default function serializeChangeSet(changes: ChangeSet): SerializedChange
 
 /** An update in the form that crosses IPC and that the authority keeps. */
 export function serializeUpdate(update: Update): SerializedUpdate {
-  return { clientID: update.clientID, changes: serializeChangeSet(update.changes) };
+  const workspaceEdit = update.effects?.find((effect) => effect.is(workspaceEditEffect))?.value;
+  return {
+    clientID: update.clientID,
+    changes: serializeChangeSet(update.changes),
+    ...(workspaceEdit === undefined ? {} : { workspaceEdit }),
+  };
 }
 
 /** The update that `serializeUpdate` serialized. */
 export function deserializeUpdate(update: SerializedUpdate): Update {
-  return { clientID: update.clientID, changes: ChangeSet.fromJSON(update.changes) };
+  const { clientID, changes, workspaceEdit } = update;
+  return {
+    clientID,
+    changes: ChangeSet.fromJSON(changes),
+    ...(workspaceEdit === undefined ? {} : { effects: [workspaceEditEffect.of(workspaceEdit)] }),
+  };
 }

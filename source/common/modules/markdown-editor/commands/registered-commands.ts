@@ -45,6 +45,7 @@ import { annotateSelection } from "../plugins/annotate-selection";
 import { followLinkAtCursor } from "../plugins/click-listeners";
 import { requestFormatDocument } from "../plugins/format-document-effect";
 import { goToLine } from "../plugins/jump";
+import { takeRenameOffer } from "../plugins/reference-rename-offer";
 import { openReplacePanel } from "../search-panel";
 import {
   addColAfter,
@@ -124,6 +125,7 @@ const makeTable = (): Record<EditorCommandId, Command> => ({
   "md-comment": applyComment,
   "md-insert-footnote": addNewFootnote,
   "md-format-document": requestFormatDocument,
+  "md-rename-label-everywhere": takeRenameOffer,
   "selection-undo": undoSelection,
   "selection-redo": redoSelection,
   "search-find": openSearchPanel,

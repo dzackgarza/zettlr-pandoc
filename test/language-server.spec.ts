@@ -526,7 +526,7 @@ describe("The language server", function () {
     indexed.write(closed, {
       references: extractReferences(closed, closedText.replaceAll("\r\n", "\n")),
     });
-    open(client, "b.md", theorem);
+    const defining = open(client, "b.md", theorem);
     const citing = open(client, "a.md", "Nothing yet.\n");
     citing.dispatch({ changes: { from: 0, insert: "See @thm:old. " } });
 
@@ -553,6 +553,20 @@ describe("The language server", function () {
     open(client, "d.md", theorem.replace("old", "taken"));
     const collision = await client.renameReference("thm:old", "thm:taken");
     assert.equal(collision.status === "rejected" && collision.reason.kind, "collision");
+
+    // The author wrote the new key into the definition (#339).
+    const key = theorem.indexOf("old");
+    defining.dispatch({ changes: { from: key, to: key + 3, insert: "typed" } });
+    const rest = await client.renameReference("thm:old", "thm:typed", {
+      documentPath: path.join(directory, "b.md"),
+      range: { from: theorem.indexOf("#"), to: key + "typed".length },
+    });
+    assert.deepEqual(
+      rest.status === "ok" &&
+        rest.documents.map(({ documentPath }) => path.relative(directory, documentPath)).sort(),
+      ["a.md", "c.md"],
+    );
+    defining.dispatch({ changes: { from: key, to: key + "typed".length, insert: "old" } });
 
     rmSync(closed);
     await assert.rejects(

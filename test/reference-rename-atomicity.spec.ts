@@ -11,7 +11,7 @@
  *                  the reference-workspace fixture. The workspace service
  *                  over the real index previews the rename and keeps its
  *                  edit, and the commands 'commit-reference-rename' and
- *                  'undo-reference-rename' apply it, as in the application.
+ *                  'step-reference-rename' apply it, as in the application.
  *
  *                  The main process checks the hash of each document and
  *                  writes the closed files. The document authority changes
@@ -81,6 +81,14 @@ async function previewedRename({
   });
   assert.ok(edit !== null);
   return { id: await previewId(), edit };
+}
+
+/** A rename that failed has no step: the history has nothing to take back. */
+async function assertNoStep({ command }: ScratchWorkspace): Promise<void> {
+  await assert.rejects(
+    async () => await command.step({ step: { id: "no-rename", change: "undo" } }),
+    /The rename is no longer available\. No file changed\./,
+  );
 }
 
 /** The editors of this workspace hold no edit that the authority does not have. */
@@ -382,7 +390,7 @@ describe("Workspace rename commit protocol", function () {
     });
   });
 
-  describe("applied path and one-shot undo", function () {
+  describe("applied path, undo and redo", function () {
     let scratch: ScratchWorkspace;
     let previewedEdit: WorkspaceReferenceEdit | undefined;
     let commitOutcome: CommitRenameOutcome | undefined;
@@ -467,91 +475,82 @@ describe("Workspace rename commit protocol", function () {
       ]);
     });
 
-    it("undo-reference-rename is hash-fenced, restores every byte, and is one-shot", async function () {
+    it("one undo takes the rename back in each document, and leaves and names a changed closed file", async function () {
       assert.ok(
         previewedEdit !== undefined && commitOutcome?.status === "applied",
         "undo requires the applied commit from the previous spec",
       );
+      const { id } = commitOutcome;
 
-      const renamedTheorems = applyEdits(
-        originalText(scratch.originals, scratch.paths.theorems),
-        previewedEdit.edits.filter((e) => e.documentPath === scratch.paths.theorems),
-      );
-
-      // Hash fence: mutate one closed file AFTER the commit; the undo must
-      // abort whole with a structured conflict and consume nothing.
+      // As the undo of VS Code over several files: a closed file that
+      // changed since the rename stays as it is, and the others go back.
+      const renamedTheorems = readFileSync(scratch.paths.theorems, "utf-8");
       const interfered = renamedTheorems + "\nPost-commit interference.\n";
       writeFileSync(scratch.paths.theorems, interfered, "utf-8");
 
-      const conflicted = await scratch.command.undo();
-      assert.equal(
-        conflicted.status,
-        "conflict",
-        `an interfered undo must abort, got ${JSON.stringify(conflicted)}`,
-      );
+      const undone = await scratch.command.step({ step: { id, change: "undo" } });
+      assert.deepEqual(undone.kept, [scratch.paths.theorems]);
       assert.deepEqual(
-        conflicted.status === "conflict" ? conflicted.conflict : undefined,
-        {
-          status: "conflict",
-          documentPath: scratch.paths.theorems,
-          expectedSourceHash: hashDocumentSource(renamedTheorems),
-          actualSourceHash: hashDocumentSource(interfered),
-        },
-        "the undo fence must compare against the post-commit content",
+        [...undone.changed].sort(),
+        [scratch.paths.halphen, scratch.paths.otherPaper, scratch.paths.standalone].sort(),
+      );
+      assertWorkspaceBytes(
+        scratch,
+        new Map(scratch.originals).set(scratch.paths.theorems, interfered),
+        "after an undo with a changed closed file",
+      );
+      assert.equal(
+        scratch.authorityBuffers.get(scratch.paths.halphen),
+        scratch.originals.get(scratch.paths.halphen),
+        "the undo restores the open buffer byte-exactly",
       );
 
-      // The conflicted undo leaves no temp+rename debris behind (issue #5,
-      // C9): the workspace directories still contain exactly the fixture
-      // files.
+      // The other program gives the file its renamed text again: the same
+      // undo now reaches it, and changes nothing twice.
+      writeFileSync(scratch.paths.theorems, renamedTheorems, "utf-8");
+      const rest = await scratch.command.step({ step: { id, change: "undo" } });
+      assert.deepEqual(rest, { changed: [scratch.paths.theorems], kept: [] });
+      assertWorkspaceBytes(scratch, scratch.originals, "after the whole undo");
+      assert.deepEqual(await scratch.command.step({ step: { id, change: "undo" } }), {
+        changed: [],
+        kept: [],
+      });
       assert.deepEqual(readdirSync(path.join(scratch.root, "ProjectA")).sort(), [
         "Coble_Lattice_Table.md",
         "Halphen_Surfaces.md",
         "Theorems.md",
       ]);
-      assert.deepEqual(readdirSync(path.join(scratch.root, "ProjectB")), ["Other_Paper.md"]);
-      assert.deepEqual(readdirSync(scratch.root).sort(), [
-        "ProjectA",
-        "ProjectB",
-        "Standalone_Notes.md",
-      ]);
+    });
 
-      // The interference is withdrawn (the concurrent editor restores the
-      // post-commit bytes); the pending undo record must have survived the
-      // conflicted attempt.
-      writeFileSync(scratch.paths.theorems, renamedTheorems, "utf-8");
+    it("a redo makes the rename again in each document, and keeps what the author wrote since", async function () {
+      assert.ok(previewedEdit !== undefined && commitOutcome?.status === "applied");
+      const { id } = commitOutcome;
+      const { edits } = previewedEdit;
+      const original = originalText(scratch.originals, scratch.paths.halphen);
+      scratch.authorityBuffers.set(scratch.paths.halphen, `Written since.\n\n${original}`);
 
-      const applied = await scratch.command.undo();
-      assert.equal(
-        applied.status,
-        "applied",
-        `the clean undo must apply, got ${JSON.stringify(applied)}`,
-      );
-      assert.deepEqual(
-        applied.status === "applied" ? [...applied.closedFilesWritten].sort() : undefined,
-        [scratch.paths.theorems, scratch.paths.otherPaper, scratch.paths.standalone].sort(),
-        "the undo rewrites exactly the closed files",
-      );
+      const redone = await scratch.command.step({ step: { id, change: "redo" } });
 
-      // Closed files return to their ORIGINAL fixture bytes; the open
-      // Halphen buffer's disk file remains untouched throughout.
-      assertWorkspaceBytes(scratch, scratch.originals, "after applied undo");
-
-      assert.deepEqual(
-        applied.status === "applied" ? applied.openBuffersUpdated : undefined,
-        [scratch.paths.halphen],
-        "the open Halphen undo must be acknowledged before undo reports success",
-      );
+      assert.deepEqual(redone.kept, []);
+      for (const documentPath of [
+        scratch.paths.theorems,
+        scratch.paths.otherPaper,
+        scratch.paths.standalone,
+      ]) {
+        assert.equal(
+          readFileSync(documentPath, "utf-8"),
+          applyEdits(
+            originalText(scratch.originals, documentPath),
+            edits.filter((edit) => edit.documentPath === documentPath),
+          ),
+        );
+      }
       assert.equal(
         scratch.authorityBuffers.get(scratch.paths.halphen),
-        scratch.originals.get(scratch.paths.halphen),
-        "the inverse authority transaction must restore the open buffer byte-exactly",
-      );
-      // One-shot: the applied undo consumed the record.
-      const exhausted = await scratch.command.undo();
-      assert.deepEqual(
-        exhausted,
-        { status: "no-pending-undo" },
-        "a second undo has nothing left to restore",
+        `Written since.\n\n${applyEdits(
+          original,
+          edits.filter((edit) => edit.documentPath === scratch.paths.halphen),
+        )}`,
       );
     });
   });
@@ -616,8 +615,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
       );
 
       // Nothing was recorded to undo: the failed commit never applied.
-      const undone = await scratch.command.undo();
-      assert.deepEqual(undone, { status: "no-pending-undo" });
+      await assertNoStep(scratch);
     });
   });
 
@@ -704,12 +702,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
         "a completed rollback deletes its journal",
       );
 
-      const undone = await scratch.command.undo();
-      assert.deepEqual(
-        undone,
-        { status: "no-pending-undo" },
-        "a failed commit records nothing to undo",
-      );
+      await assertNoStep(scratch);
     });
   });
 
@@ -764,8 +757,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
           `${fault}: a completed rollback deletes its journal`,
         );
 
-        const undone = await scratch.command.undo();
-        assert.deepEqual(undone, { status: "no-pending-undo" });
+        await assertNoStep(scratch);
       });
     }
   });

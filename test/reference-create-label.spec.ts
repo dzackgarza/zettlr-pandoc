@@ -2,29 +2,26 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        Create-reference-label dialog probe specs (issue #1, Phase 6 red)
+ * Contains:        Create-reference-label dialog probe specs (issue #1)
  * CVM-Role:        TESTING
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
  * Description:     Drives the real CreateReferenceLabelDialog Vue component
- *                  and the definition key-edit prompt editor scene in
+ *                  and the offer to rename an edited label in
  *                  Chromium (webpack renderer bundle, xvfb Electron, real
  *                  keyboard input — the reference-search-overlay trio
  *                  harness) against the reference-workspace fixture. Locks
  *                  the workstream-3 creation contract: the dialog fixes the
  *                  family prefix from the invoking context, proposes an
- *                  editable slug, reports the live workspace-uniqueness
- *                  verdict as the user types, and confirming records the
+ *                  editable slug, says as the user types whether the key is
+ *                  new and one that Pandoc reads, gives the keyboard back, and confirming records the
  *                  explicit-label insertion plus the '@prefix:key'
  *                  clipboard payload at the emit seam (clipboard write and
  *                  toast are host-owned). Separately, editing a definition
- *                  id and moving the selection out of the edited range must
- *                  emit exactly one workspace-rename prompt intent
- *                  (declining is host behavior: the edit stays and the
- *                  Phase 4 diagnostics flag stale uses). While the surfaces
- *                  do not exist, the probe reports structured absence and
- *                  every spec here fails on assertions.
+ *                  id and moving the selection out of it must show one offer
+ *                  of the workspace rename, and only a press of it asks for
+ *                  the rename (#340).
  *
  * END HEADER
  */
@@ -43,7 +40,7 @@ const execFileAsync = promisify(execFile);
 interface DialogState {
   prefix: string | null;
   slug: string | null;
-  uniqueness: string | null;
+  verdict: string | null;
   confirmDisabled: boolean | null;
 }
 
@@ -53,7 +50,7 @@ interface CreateIntent {
   clipboardText: string;
 }
 
-interface KeyEditPromptIntent {
+interface RenameIntent {
   documentPath: string;
   oldKey: string;
   newKey: string;
@@ -64,19 +61,21 @@ interface CreateLabelProbeResult {
   componentAvailable: boolean;
   componentFailure: string | null;
   initialState: DialogState | null;
+  invalidStates: DialogState[];
   narrowedState: DialogState | null;
+  textAfterDialog: string | null;
   createIntents: CreateIntent[];
-  keyEditPrompt: {
-    extensionAvailable: boolean;
-    extensionFailure: string | null;
-    promptIntents: KeyEditPromptIntent[];
+  renameOffer: {
+    offersShown: [number, number];
+    textHasKeyboard: boolean;
+    intents: RenameIntent[];
   };
   screenshots: string[];
 }
 
 const THEOREMS_RELATIVE = path.join("ProjectA", "Theorems.md");
 
-describe("Create-reference-label dialog and key-edit prompt", function () {
+describe("Create-reference-label dialog and the offer to rename an edited label", function () {
   let outputDirectory: string;
   let result: CreateLabelProbeResult;
 
@@ -129,19 +128,35 @@ describe("Create-reference-label dialog and key-edit prompt", function () {
     // confirmation must be blocked.
     assert.deepEqual(
       result.initialState,
-      { prefix: "thm:", slug: "torelli", uniqueness: "taken", confirmDisabled: true },
+      { prefix: "thm:", slug: "torelli", verdict: "taken", confirmDisabled: true },
       "the dialog must open with the fixed prefix, the editable proposal, and a live taken verdict",
     );
   });
 
   it("typing a unique slug flips the verdict to available and unblocks confirmation", function () {
-    // Real keyboard input appended '-note': thm:torelli-note is defined
-    // nowhere in the workspace.
+    // Real keyboard input replaced the selected proposal: thm:torelli-note is
+    // defined nowhere in the workspace.
     assert.deepEqual(
       result.narrowedState,
-      { prefix: "thm:", slug: "torelli-note", uniqueness: "available", confirmDisabled: false },
+      { prefix: "thm:", slug: "torelli-note", verdict: "available", confirmDisabled: false },
       "the uniqueness verdict must track the authored slug",
     );
+  });
+
+  it("refuses a slug that Pandoc does not read as one key", function () {
+    assert.deepEqual(
+      result.invalidStates,
+      ["my key", "a}b", "a--b", "end."].map((slug) => ({
+        prefix: "thm:",
+        slug,
+        verdict: "invalid",
+        confirmDisabled: true,
+      })),
+    );
+  });
+
+  it("gives the keyboard back to the text once it is gone", function () {
+    assert.equal(result.textAfterDialog, "and on");
   });
 
   it("Enter records the explicit-label insertion and clipboard payload at the emit seam", function () {
@@ -158,16 +173,7 @@ describe("Create-reference-label dialog and key-edit prompt", function () {
     );
   });
 
-  it("provides the reference-key-edit-prompt editor extension", function () {
-    assert.equal(
-      result.keyEditPrompt.extensionFailure,
-      null,
-      `the key-edit prompt extension must exist: ${result.keyEditPrompt.extensionFailure ?? ""}`,
-    );
-    assert.equal(result.keyEditPrompt.extensionAvailable, true);
-  });
-
-  it("leaving an edited definition id emits exactly one workspace-rename prompt intent", function () {
+  it("shows one offer once the caret has left an edited definition id, and a press asks for its rename", function () {
     // Independent oracle: the scene edits '#thm:torelli' into
     // '#thm:torelli-v2' inside the real Theorems.md content, so the
     // post-edit token range is recomputable from the raw fixture.
@@ -177,27 +183,17 @@ describe("Create-reference-label dialog and key-edit prompt", function () {
     );
     const from = source.indexOf("#thm:torelli");
     assert.ok(from >= 0, "the fixture must author the torelli definition id token");
+    const { offersShown, textHasKeyboard, intents } = result.renameOffer;
 
-    assert.equal(
-      result.keyEditPrompt.promptIntents.length,
-      1,
-      `one selection departure from one edited id must prompt exactly once, got ${JSON.stringify(result.keyEditPrompt.promptIntents)}`,
-    );
-    const intent = result.keyEditPrompt.promptIntents[0];
-    assert.ok(
-      intent.documentPath.endsWith(THEOREMS_RELATIVE),
-      `the intent must name the edited document, got ${intent.documentPath}`,
-    );
-    assert.equal(intent.oldKey, "thm:torelli", "the intent must carry the last-snapshot key");
-    assert.equal(
-      intent.newKey,
-      "thm:torelli-v2",
-      "the intent must carry the authored replacement key",
-    );
-    assert.deepEqual(
-      intent.range,
-      { from, to: from + "#thm:torelli-v2".length },
-      "the range must span exactly the post-edit authored id token",
-    );
+    assert.deepEqual(offersShown, [0, 1], "no offer while the caret is in the id, one after");
+    assert.equal(textHasKeyboard, true, "the press leaves the keyboard in the text");
+    assert.equal(intents.length, 1, JSON.stringify(intents));
+    const [{ documentPath, ...intent }] = intents;
+    assert.ok(documentPath.endsWith(THEOREMS_RELATIVE), documentPath);
+    assert.deepEqual(intent, {
+      oldKey: "thm:torelli",
+      newKey: "thm:torelli-v2",
+      range: { from, to: from + "#thm:torelli-v2".length },
+    });
   });
 });

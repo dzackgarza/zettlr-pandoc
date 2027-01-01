@@ -4,8 +4,7 @@
       class="workspace-edit-backdrop"
       v-on:mousedown.self="emit('cancel')"
     >
-      <!-- Holds the keyboard, and gives it back to the text when the dialog closes. -->
-      <FocusScope as-child trapped loop @mount-auto-focus.prevent="focusFirst()">
+      <ModalFocus v-bind:initial-focus="() => applyButton ?? cancelButton">
         <div
           class="workspace-edit-preview self-painted-controls"
           role="dialog"
@@ -69,7 +68,7 @@
             </slot>
           </div>
         </div>
-      </FocusScope>
+      </ModalFocus>
     </div>
   </Teleport>
 </template>
@@ -99,8 +98,8 @@
 <script setup lang="ts">
 import { trans } from '@common/i18n-renderer'
 import type { WorkspaceEditDocumentPreview } from '@dzack/pandoc-editor/references/workspace-edit-preview'
-import { FocusScope } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import ModalFocus from './ModalFocus.vue'
 
 const props = defineProps<{
   /** What the edit does, in a few words */
@@ -116,6 +115,8 @@ const emit = defineEmits<{
   (e: 'cancel'): void
 }>()
 
+// The actions of a host replace text for good, so none of them gets the
+// keyboard first: Cancel does.
 const applyButton = ref<HTMLButtonElement | null>(null)
 const cancelButton = ref<HTMLButtonElement | null>(null)
 
@@ -135,12 +136,9 @@ function handleKeydown (event: KeyboardEvent): void {
   }
 }
 
-// The actions of a host replace text for good, so none of them has the focus.
-function focusFirst (): void {
-  (applyButton.value ?? cancelButton.value)?.focus()
-}
-
-onMounted(() => document.addEventListener('keydown', handleKeydown))
+onMounted(() => {
+  document.addEventListener('keydown', handleKeydown)
+})
 onBeforeUnmount(() => document.removeEventListener('keydown', handleKeydown))
 </script>
 

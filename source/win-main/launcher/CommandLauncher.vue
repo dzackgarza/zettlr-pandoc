@@ -857,8 +857,9 @@ function onReferenceJump(intent: ReferenceJumpIntent): void {
   emit("jump", intent);
 }
 
-function onOpenHelp(): void {
-  close();
+async function onOpenHelp(): Promise<void> {
+  // The help gives the keyboard back to the place that has it now.
+  await closeForEditor();
   emit("open-help");
 }
 

@@ -57,7 +57,7 @@
       :description="trans('Each use of the reference gets the new key. Nothing changes until you apply.')"
       :documents="renamePreviewPrompt.documents"
       @apply="void runRecoverably(applyWorkspaceRename, trans('Workspace rename'))"
-      @cancel="cancelWorkspaceRename()"
+      @cancel="renamePreviewPrompt = undefined"
     >
       <template #identity>
         <p class="identity">
@@ -145,7 +145,10 @@ import { ANNOTATE_SELECTION_EVENT } from "@common/modules/markdown-editor/plugin
 import type { CollaborationControl } from "@common/modules/markdown-editor/plugins/collaboration-controls";
 import { type CreateReferenceLabelRequest } from "@common/modules/markdown-editor/plugins/create-reference-label";
 import { dispatchTransactions, goToLine } from "@common/modules/markdown-editor/plugins/jump";
-import type { ReferenceKeyEditPromptIntent } from "@common/modules/markdown-editor/plugins/reference-key-edit-prompt";
+import {
+  type ReferenceRenameIntent,
+  renameOfferDone,
+} from "@common/modules/markdown-editor/plugins/reference-rename-offer";
 import type { ReferenceSearchRequest } from "@common/modules/markdown-editor/plugins/reference-search-effect";
 import { unconfirmedEdits } from "@common/modules/markdown-editor/plugins/remote-doc";
 import {
@@ -161,9 +164,6 @@ import { tikzFigures } from "@common/modules/markdown-editor/tikz-render-client"
 import { type EditorWindowConfiguration } from "@common/modules/markdown-editor/util/configuration";
 import { documentAuthorityIPCAPI } from "@common/modules/markdown-editor/util/ipc-api";
 import { saveBuffer } from "@common/modules/markdown-editor/util/save-buffer";
-import showPopupMenu, {
-  type AnyMenuItem,
-} from "@common/modules/window-register/application-menu-helper";
 import { workspaceService } from "@common/modules/workspace-service";
 import { changeDocuments } from "@common/util/change-documents";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
@@ -176,9 +176,14 @@ import showToast from "@common/util/show-toast";
 import { holdKeys, isTypeAheadField } from "@common/util/type-ahead";
 import { onWindowShortcut } from "@common/util/window-shortcuts";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
-import { DP_EVENTS, type OpenDocument } from "@dts/common/documents";
+import {
+  DP_EVENTS,
+  type EditorEdits,
+  type OpenDocument,
+  type WorkspaceEditStep,
+} from "@dts/common/documents";
 import type { CodeFileDescriptor, MDFileDescriptor } from "@dts/common/fsal";
-import type { CommitRenameOutcome, UndoRenameOutcome } from "@dts/common/reference-rename";
+import type { CommitRenameOutcome, RenameStepOutcome } from "@dts/common/reference-rename";
 import { isEditorCommandName } from "@dts/common/shortcut-names";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import type { ReferenceRenameRejection } from "@dzack/pandoc-editor/references/compute-reference-edits";
@@ -366,8 +371,7 @@ const tikzPreviewHost: TikzPreviewHost = {
 
 function editActiveTikzExternally(): void {
   const document = shownDocument.value;
-  const diagram =
-    document === null ? null : (activeTikz(document.editor.state)?.authored ?? null);
+  const diagram = document === null ? null : (activeTikz(document.editor.state)?.authored ?? null);
   if (diagram === null || document === null) {
     return;
   }
@@ -1247,11 +1251,18 @@ function listenToEditor(document: PaneDocument): void {
     });
   });
 
-  // The selection left a directly edited definition-id token (issue #1
-  // Phase 6): offer the workspace rename. Declining does nothing further —
-  // the local edit stays and the reference diagnostics flag the stale uses.
-  editor.on("reference-key-edit-prompt", (intent: ReferenceKeyEditPromptIntent) => {
-    promptWorkspaceRename(document, intent);
+  // The author took the offer to rename an edited label in all documents.
+  editor.on("rename-reference", (intent: ReferenceRenameIntent) => {
+    void runRecoverably(async () => {
+      await previewWorkspaceRename(document, intent);
+    }, trans("Workspace rename"));
+  });
+
+  // An undo or a redo in this document was for a rename of several.
+  editor.on("workspace-edit-step", (step: WorkspaceEditStep) => {
+    void runRecoverably(async () => {
+      await stepWorkspaceRename(step, unconfirmedEdits(editor.state, path));
+    }, trans("Workspace rename"));
   });
 }
 
@@ -1506,57 +1517,15 @@ function describeRenameRejection(reason: ReferenceRenameRejection): string {
 }
 
 /**
- * Offers the workspace rename for a directly edited definition id via a
- * non-blocking popup anchored at the edited token. Declining does nothing:
- * the local edit stays and the diagnostics flag the stale uses.
- *
- * @param   {PaneDocument}                  document  The document of the definition
- * @param   {ReferenceKeyEditPromptIntent}  intent    The prompt intent
- */
-function promptWorkspaceRename(document: PaneDocument, intent: ReferenceKeyEditPromptIntent): void {
-  const { state, instance } = document.editor;
-  if (!isActive(document) || intent.documentPath !== document.path) {
-    return;
-  }
-
-  const coords = instance.coordsAtPos(Math.min(intent.range.from, state.doc.length));
-  const items: AnyMenuItem[] = [
-    {
-      label: trans('Rename "%s" to "%s" across the workspace…', intent.oldKey, intent.newKey),
-      id: "apply-workspace-rename",
-      type: "normal",
-      action: () => {
-        // A failed rename protocol run surfaces through the recoverable
-        // boundary (review B8): one closable error toast, never a silent
-        // console-only line.
-        void runRecoverably(async () => {
-          await runWorkspaceRename(document, intent);
-        }, trans("Workspace rename"));
-      },
-    },
-    {
-      label: trans("Keep this edit only"),
-      id: "decline-workspace-rename",
-      type: "normal",
-      action: () => {
-        /* Declining does nothing further */
-      },
-    },
-  ];
-  showPopupMenu({ x: coords?.left ?? 0, y: coords?.bottom ?? 0 }, items);
-}
-
-/**
  * The pending rename preview shown by the dialog (#6): the confirmed
  * intent, the id under which the main process keeps the previewed edit,
  * each changed line of each document, and the LaTeX files that keep the
- * key. Nothing commits while this is
- * pending — Apply commits the edit of the id, Cancel restores the authored
- * local edit.
+ * key. Nothing commits while this is pending: Apply commits the edit of the
+ * id, and Cancel leaves the offer and the key that the author wrote.
  */
 interface RenamePreviewPrompt {
   document: PaneDocument;
-  intent: ReferenceKeyEditPromptIntent;
+  intent: ReferenceRenameIntent;
   id: string;
   documents: WorkspaceEditDocumentPreview[];
   kept: string[];
@@ -1565,68 +1534,31 @@ interface RenamePreviewPrompt {
 const renamePreviewPrompt = shallowRef<RenamePreviewPrompt | undefined>(undefined);
 
 /**
- * Runs the confirmed workspace rename protocol up to the PREVIEW (#6):
- * withdraws the local token edit (the atomic workspace rename owns the
- * whole change), previews, and shows each changed line of each document in
- * the workspace edit preview dialog. Nothing commits here — Apply in the
- * dialog commits, Cancel restores the authored edit. A rejection and a
- * failed preview restore the authored edit too; a rejection shows its
- * reason in a message, a failure rejects to the caller, which shows it.
- *
- * @param   {PaneDocument}                  document  The document of the definition
- * @param   {ReferenceKeyEditPromptIntent}  intent    The confirmed intent
+ * Shows the rename that the author took the offer of: each changed line of
+ * each document, in the workspace edit preview dialog (#6). The author wrote
+ * the new key in the definition, so the rename is for the other places, and
+ * nothing of it changes before Apply. A rejection shows its reason in a
+ * message; a failure rejects to the caller, which shows it.
  */
-async function runWorkspaceRename(
+async function previewWorkspaceRename(
   document: PaneDocument,
-  intent: ReferenceKeyEditPromptIntent,
+  intent: ReferenceRenameIntent,
 ): Promise<void> {
-  const { editor } = document;
-
-  // Withdraw the local definition edit so the previewed rename computes
-  // and applies the complete, consistent workspace edit set.
-  editor.dispatch({
-    changes: { from: intent.range.from, to: intent.range.to, insert: "#" + intent.oldKey },
-  });
-  const preview = await languageClient
-    .renameReference(intent.oldKey, intent.newKey)
-    .catch((error: Error) => {
-      restoreAuthoredKey(editor, intent);
-      throw error;
-    });
+  const { oldKey, newKey, documentPath, range } = intent;
+  const preview = await languageClient.renameReference(oldKey, newKey, { documentPath, range });
 
   if (preview.status === "rejected") {
-    restoreAuthoredKey(editor, intent);
     showToast(describeRenameRejection(preview.reason), "error");
     return;
   }
 
   const { id, documents, kept } = preview;
+  if (documents.length === 0) {
+    document.editor.dispatch({ effects: renameOfferDone(oldKey, id) });
+    showToast(trans("No other place names %s.", oldKey));
+    return;
+  }
   renamePreviewPrompt.value = { document, intent, id, documents, kept };
-}
-
-/**
- * Puts the key that the author wrote back in place of the withdrawn one,
- * when the definition still holds the withdrawn key.
- */
-function restoreAuthoredKey(editor: MarkdownEditor, intent: ReferenceKeyEditPromptIntent): void {
-  const from = intent.range.from;
-  const to = from + ("#" + intent.oldKey).length;
-  if (editor.state.doc.sliceString(from, to) === "#" + intent.oldKey) {
-    editor.dispatch({ changes: { from, to, insert: "#" + intent.newKey } });
-  }
-}
-
-/**
- * Cancels the pending rename at the preview stage: nothing was committed,
- * and the user's authored key edit is restored so declining here equals
- * declining the original prompt (the diagnostics flag the stale uses).
- */
-function cancelWorkspaceRename(): void {
-  const prompt = renamePreviewPrompt.value;
-  renamePreviewPrompt.value = undefined;
-  if (prompt !== undefined) {
-    restoreAuthoredKey(prompt.document.editor, prompt.intent);
-  }
 }
 
 /**
@@ -1661,6 +1593,7 @@ async function applyWorkspaceRename(): Promise<void> {
     return;
   }
 
+  document.editor.dispatch({ effects: renameOfferDone(intent.oldKey, outcome.id) });
   showToast(
     trans("Renamed %s to %s across %s documents.", intent.oldKey, intent.newKey, documents.length),
     "info",
@@ -1668,42 +1601,41 @@ async function applyWorkspaceRename(): Promise<void> {
     {
       label: trans("Undo"),
       onAction: () => {
-        undoWorkspaceRename().catch((err) => reportError("Workspace rename undo failed", err));
+        void runRecoverably(async () => {
+          await stepWorkspaceRename({ id: outcome.id, change: "undo" });
+        }, trans("Workspace rename"));
       },
     },
   );
 }
 
 /**
- * Invokes the production rename-undo route (issue #1, review A5): the
- * 'application' channel's 'undo-reference-rename' command reaches the
- * reference provider's one-shot, hash-fenced undoRename(). The document
- * authority applies and acknowledges every open-buffer inverse before the
- * command returns; conflicts and a consumed record surface as closable
- * toasts.
+ * Takes a rename back, or makes it again, in every document of it. After an
+ * undo or a redo in an editor the other documents follow, and `edits` are of
+ * that editor. As in VS Code, a file that changed after the rename keeps its
+ * text, and the message names it.
  */
-async function undoWorkspaceRename(): Promise<void> {
-  const outcome: UndoRenameOutcome = await ipcRenderer.invoke("application", {
-    command: "undo-reference-rename",
+async function stepWorkspaceRename(step: WorkspaceEditStep, edits?: EditorEdits): Promise<void> {
+  const { changed, kept }: RenameStepOutcome = await ipcRenderer.invoke("application", {
+    command: "step-reference-rename",
+    payload: { step, edits },
   });
-
-  if (outcome.status === "no-pending-undo") {
-    showToast(trans("Nothing to undo: no workspace rename is pending."), "error");
-    return;
+  if (changed.length > 0) {
+    showToast(
+      step.change === "undo"
+        ? trans("The rename is undone in %s documents.", changed.length)
+        : trans("The rename is made again in %s documents.", changed.length),
+    );
   }
-
-  if (outcome.status === "conflict") {
+  if (kept.length > 0) {
     showToast(
       trans(
-        "Undo aborted: %s changed after the rename. No document was modified.",
-        outcome.conflict.documentPath,
+        "These files changed after the rename and keep their text: %s",
+        kept.map((file) => pathBasename(file)).join(", "),
       ),
       "error",
     );
-    return;
   }
-
-  showToast(trans("Workspace rename undone."));
 }
 
 /** Marks the matches of the workspace search in a document of its results. */

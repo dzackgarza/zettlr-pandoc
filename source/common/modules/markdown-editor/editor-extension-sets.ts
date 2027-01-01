@@ -33,6 +33,7 @@ import {
   jsonDiagnosticProvider,
   yamlDiagnosticProvider,
 } from "@common/diagnostics/providers/structured-data";
+import { cmShortcutToElectron } from "@common/util/shortcuts";
 import { markdownEditor } from "@dzack/pandoc-editor";
 import {
   bracketMatching,
@@ -52,6 +53,7 @@ import { externalLinterExtension } from "./diagnostics/external-linter-adapter";
 import { markdownDiagnosticExtensions } from "./diagnostics/markdown-diagnostic-plugins";
 import { bySeverity, documentProblems, isHint } from "./diagnostics/problems-panel";
 import { zettlrKeymap } from "./keymaps";
+import { getCustomShortcut } from "./keymaps/shortcuts";
 import { activeTikzField } from "./plugins/active-tikz-block";
 import { tagOpener } from "./plugins/click-listeners";
 import { defaultContextMenu } from "./plugins/default-context-menu";
@@ -65,13 +67,12 @@ import { bracketsOfText, insertedBrackets } from "./plugins/inserted-brackets";
 import { jumpTarget } from "./plugins/jump";
 import { type EditorRequests, languageDocument } from "./plugins/language-document";
 import { showLineNumbers } from "./plugins/line-numbers";
+import { modKeyLabel } from "./plugins/link-modifier";
 import { mdPasteDropHandlers } from "./plugins/md-paste-drop-handlers";
 import { pressBesideText } from "./plugins/press-beside-text";
 import { projectInfoField } from "./plugins/project-info-field";
 import { readabilityMode } from "./plugins/readability";
-import referenceKeyEditPrompt, {
-  type ReferenceKeyEditPromptIntent,
-} from "./plugins/reference-key-edit-prompt";
+import referenceRenameOffer, { type ReferenceRenameIntent } from "./plugins/reference-rename-offer";
 import { documentAuthority } from "./plugins/remote-doc";
 import { revealUndoneChange } from "./plugins/reveal-undone-change";
 import { wheelOverTooltips } from "./plugins/scroll-under-tooltip";
@@ -109,12 +110,8 @@ export interface CoreExtensionOptions {
   startVersion: number;
   updateListener: (update: ViewUpdate) => void;
   domEventsListeners: DOMEventHandlers<unknown>;
-  /**
-   * Called when the selection leaves a directly edited definition-id token
-   * whose key changed (issue #1 Phase 6): the host confirms and runs the
-   * workspace rename protocol, or declines and keeps the local edit.
-   */
-  referenceKeyEditListener: (intent: ReferenceKeyEditPromptIntent) => void;
+  /** Called when the author takes the offer to rename an edited label. */
+  renameListener: (intent: ReferenceRenameIntent) => void;
   /** The document at the language server, or null while it has none. */
   languageDocument: () => EditorRequests | null;
   /** Opens the wikilink whose text before `|` is the argument. */
@@ -330,11 +327,14 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
     tagOpener.of(options.onTag),
     // The diagrams that Visual TikZ Editor has open.
     tikzEditSessionsField,
-    // Prompts for the workspace rename after the selection leaves a
-    // directly edited definition-id token (issue #1 Phase 6).
-    referenceKeyEditPrompt({
+    // Offers to rename an edited label in all documents (#340).
+    referenceRenameOffer({
       documentPath: options.filePath,
-      onPrompt: options.referenceKeyEditListener,
+      onRename: options.renameListener,
+      shortcut: (state) =>
+        cmShortcutToElectron(
+          getCustomShortcut("md-rename-label-everywhere", state.field(configField).shortcuts),
+        )?.replace("CmdOrCtrl", modKeyLabel()),
     }),
     markdownFolding, // Should be before footnoteGutter
     autocomplete,

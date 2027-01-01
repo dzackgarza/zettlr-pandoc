@@ -4,8 +4,7 @@
       class="annotation-create-backdrop"
       v-on:mousedown.self="cancel()"
     >
-      <!-- Holds the keyboard, and gives it back to the text when the dialog closes. -->
-      <FocusScope as-child trapped loop @mount-auto-focus.prevent="focusFirst()">
+      <ModalFocus v-bind:initial-focus="() => instructionInput">
         <div
           class="annotation-create-dialog self-painted-controls"
           role="dialog"
@@ -85,7 +84,7 @@
             </button>
           </div>
         </div>
-      </FocusScope>
+      </ModalFocus>
     </div>
   </Teleport>
 </template>
@@ -144,6 +143,7 @@ import { reportError } from "@common/util/error-reporting";
 import { remoteErrorMessage } from "@common/util/ipc-rejection";
 import { mathJaxToHTML } from "@common/util/mathtex-to-html";
 import { citationsOf } from "@common/util/rendered-citations";
+import ModalFocus from "@common/vue/ModalFocus.vue";
 import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
 import type {
   AnnotationAnchor,
@@ -151,7 +151,6 @@ import type {
 } from "@dzack/pandoc-editor/types/annotation-domain";
 import { texCommandsAt } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
-import { FocusScope } from "reka-ui";
 import { useDocumentCollaborationStore } from "source/pinia";
 import type { AnnotationPlacement } from "source/pinia/document-collaboration-store";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
@@ -295,10 +294,6 @@ onMounted(() => {
       },
     );
 });
-
-function focusFirst(): void {
-  instructionInput.value?.focus();
-}
 
 onBeforeUnmount(() => {
   props.editor.dispatch({ effects: draftTrackerCompartment.reconfigure([]) });

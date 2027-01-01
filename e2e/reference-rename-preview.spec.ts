@@ -3,13 +3,15 @@
  * changes a document (#6).
  *
  * The author types a new key into the id of a heading and moves the caret
- * off it. The editor offers the rename across the workspace; when the author
- * takes the offer, the window shows the shared preview of a workspace edit:
- * each document that the rename changes, with each changed line before and
- * after, and the old and the new key. No document changes until the author
- * applies. Cancel gives the author back the key that they typed and changes
- * no other document. Apply rewrites each use: a closed document on disk, the
- * open document in its buffer (unsaved), with Undo in the message.
+ * off it. The editor offers the rename across the workspace with a button,
+ * which takes no key (#340); when the author takes the offer, the window
+ * shows the shared preview of a workspace edit: each document that the rename
+ * changes, with each changed line before and after, and the old and the new
+ * key. The label itself has the key that the author typed, and no row. No document changes until the author
+ * applies. Cancel leaves the key that the author typed and changes no other
+ * document. Apply rewrites each use: a closed document on disk, the open
+ * document in its buffer (unsaved), with Undo in the message. One undo in the
+ * editor takes the rename back in all of them (#339).
  */
 
 import { strict as assert } from "node:assert";
@@ -17,7 +19,7 @@ import { type ChildProcess } from "node:child_process";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Browser, type Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import {
   assertCleanExit,
   attach,
@@ -32,7 +34,11 @@ import { saveDocument } from "./support/save-document";
 import { PREVIEW, previewRows, textOnceItIs } from "./support/workspace-edit-preview";
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-reference-rename-preview-e2e-latest");
-const OFFER = '.application-menu .menu-item[data-id="apply-workspace-rename"]';
+const OFFER = ".cm-editor .reference-rename-offer";
+
+/** The offer to rename a label to `newKey`. Each edited label has its own. */
+const offerOf = (page: Page, newKey: string): Locator =>
+  page.locator(`${OFFER}[title*='to "${newKey}"']`);
 
 const DEFINITIONS = "# Intro {#sec:intro}\n\n# Method {#sec:method}\n\nText.\n";
 const USES = "See @sec:intro and @sec:method for details.\n";
@@ -127,10 +133,29 @@ describe("assembled app: a reference rename shows its edits before it changes a 
     assertCleanExit(getOutput());
   });
 
-  it("previews each use and gives the author back the typed key on Cancel", async function () {
+  it("gives every key after the edit to the document (#340)", async function () {
+    const activePage = requireInitialized(page, "The editor window must be open");
+    await extendKeyOnLine(activePage, 1, "x");
+    await offerOf(activePage, "sec:introx").waitFor({ state: "visible", timeout: 30_000 });
+    await activePage.keyboard.type("The next sentence. ");
+    await activePage.keyboard.press("Enter");
+    await activePage.keyboard.press("Enter");
+
+    const typed = DEFINITIONS.replace("{#sec:intro}\n", "{#sec:introx}\nThe next sentence. \n\n");
+    assert.equal(await editorTextOnceItIs(activePage, typed), typed);
+    assert.equal(await activePage.locator(PREVIEW).count(), 0);
+
+    for (let step = 0; step < 40 && (await editorText(activePage)) !== DEFINITIONS; step++) {
+      await activePage.keyboard.press("Control+z");
+    }
+    assert.equal(await editorText(activePage), DEFINITIONS);
+    await offerOf(activePage, "sec:introx").waitFor({ state: "detached", timeout: 10_000 });
+  });
+
+  it("previews each use and leaves the typed key on Cancel", async function () {
     const activePage = requireInitialized(page, "The editor window must be open");
     await extendKeyOnLine(activePage, 1, "duction");
-    const offer = activePage.locator(OFFER);
+    const offer = offerOf(activePage, "sec:introduction");
     await offer.waitFor({ state: "visible", timeout: 30_000 });
     await offer.click();
 
@@ -140,10 +165,6 @@ describe("assembled app: a reference rename shows its edits before it changes a 
     assert.equal(await preview.locator("[data-rename-old-key]").innerText(), "sec:intro");
     assert.equal(await preview.locator("[data-rename-new-key]").innerText(), "sec:introduction");
     assert.deepEqual(await previewRows(activePage), [
-      {
-        documentPath: definitionsPath,
-        changes: [{ before: "# Intro {#sec:intro}", after: "# Intro {#sec:introduction}" }],
-      },
       {
         documentPath: usesPath,
         changes: [
@@ -172,7 +193,7 @@ describe("assembled app: a reference rename shows its edits before it changes a 
     const activePage = requireInitialized(page, "The editor window must be open");
     await activePage.evaluate(() => document.body.classList.add("dark"));
     await extendKeyOnLine(activePage, 3, "s");
-    const offer = activePage.locator(OFFER);
+    const offer = offerOf(activePage, "sec:methods");
     await offer.waitFor({ state: "visible", timeout: 30_000 });
     await offer.click();
 
@@ -182,7 +203,7 @@ describe("assembled app: a reference rename shows its edits before it changes a 
     await activePage.evaluate(() => document.body.classList.remove("dark"));
     assert.deepEqual(
       (await previewRows(activePage)).map((row) => row.documentPath),
-      [definitionsPath, usesPath],
+      [usesPath],
     );
 
     await preview.locator("[data-apply]").click();
@@ -217,7 +238,7 @@ describe("assembled app: a reference rename shows its edits before it changes a 
     assert.ok(usesBefore.includes("@sec:methods "), `the use of the key is there: ${usesBefore}`);
 
     await extendKeyOnLine(activePage, 3, "x");
-    const offer = activePage.locator(OFFER);
+    const offer = offerOf(activePage, "sec:methodsx");
     await offer.waitFor({ state: "visible", timeout: 30_000 });
     await offer.click();
     const preview = activePage.locator(PREVIEW);
@@ -241,8 +262,48 @@ describe("assembled app: a reference rename shows its edits before it changes a 
     );
     screenshots.set("reference-rename-undone.png", await activePage.screenshot());
 
-    // The open document keeps what the author typed; the author saves it, so
-    // the app quits without a prompt.
+    // The open document keeps what the author typed; the undo of the editor
+    // takes that back too.
+    await activePage.locator(".cm-content").click();
+    await activePage.keyboard.press("Control+z");
+    const before = DEFINITIONS.replace("{#sec:intro}", "{#sec:introduction}").replace(
+      "{#sec:method}",
+      "{#sec:methods}",
+    );
+    assert.equal(await editorTextOnceItIs(activePage, before), before);
+    await saveDocument(activePage, definitionsPath);
+  });
+
+  it("takes the rename back in every document with one undo, and makes it again with one redo (#339)", async function () {
+    const activePage = requireInitialized(page, "The editor window must be open");
+    const usesBefore = await readFile(usesPath, "utf8");
+    const before = await editorText(activePage);
+    const typed = before.replace("{#sec:methods}", "{#sec:methodsy}");
+
+    await extendKeyOnLine(activePage, 3, "y");
+    await offerOf(activePage, "sec:methodsy").waitFor({ state: "visible", timeout: 30_000 });
+    await activePage.keyboard.press("Control+.");
+    const preview = activePage.locator(PREVIEW);
+    await preview.waitFor({ state: "visible", timeout: 30_000 });
+    await preview.locator("[data-apply]").click();
+    await preview.waitFor({ state: "detached", timeout: 30_000 });
+    const renamed = usesBefore.replace("@sec:methods ", "@sec:methodsy ");
+    assert.equal(await textOnceItIs(usesPath, renamed), renamed);
+    assert.equal(await editorText(activePage), typed);
+
+    await activePage.locator(".cm-content").click();
+    await activePage.keyboard.press("Control+z");
+    assert.equal(await textOnceItIs(usesPath, usesBefore), usesBefore);
+    assert.equal(await editorText(activePage), typed);
+    await activePage.keyboard.press("Control+z");
+    assert.equal(await editorTextOnceItIs(activePage, before), before);
+
+    await activePage.keyboard.press("Control+Shift+Z");
+    await activePage.keyboard.press("Control+Shift+Z");
+    assert.equal(await textOnceItIs(usesPath, renamed), renamed);
+    assert.equal(await editorTextOnceItIs(activePage, typed), typed);
+
+    // The author saves the buffer, so the app quits without a prompt.
     await saveDocument(activePage, definitionsPath);
   });
 });

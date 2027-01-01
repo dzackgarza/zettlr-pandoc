@@ -36,7 +36,7 @@ import { DocumentLinkRefresh, DocumentReferencesRefresh } from "@common/language
 import type { PortEnd } from "@common/workspace-connection/port-end";
 import { portTransport } from "@common/workspace-connection/port-text-connection";
 import type { IssuedReferenceRenamePreview } from "@dts/common/reference-rename";
-import type { ReferenceOccurrence } from "@dzack/pandoc-editor/references/types";
+import type { DefinitionPlace, ReferenceOccurrence } from "@dzack/pandoc-editor/references/types";
 import {
   DiagnosticRefreshRequest,
   type PartialResultParams,
@@ -185,11 +185,15 @@ export class LanguageClient extends LSPClient {
    * What the rename of a label changes, in the texts that the documents have
    * now. Nothing changes yet.
    */
-  async renameReference(oldKey: string, newKey: string): Promise<IssuedReferenceRenamePreview> {
+  async renameReference(
+    oldKey: string,
+    newKey: string,
+    authored?: DefinitionPlace,
+  ): Promise<IssuedReferenceRenamePreview> {
     this.sync();
     return await this.request<RenameReferenceParams, IssuedReferenceRenamePreview>(
       RenameReferenceRequest.method,
-      { oldKey, newKey },
+      { oldKey, newKey, authored },
     );
   }
 

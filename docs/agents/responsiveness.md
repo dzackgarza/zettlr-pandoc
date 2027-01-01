@@ -200,7 +200,7 @@ each block costs little.
   - No plugin parses text again to learn what the tree of the editor says. The
     check for a renamed label read the div around the caret with a parser of its
     own, twice for each key, and a div can hold the rest of the document
-    (`plugins/reference-key-edit-prompt.ts` reads the attribute lists in the
+    (`plugins/reference-rename-offer.ts` reads the attribute lists in the
     tree, #270).
   - `incrementalNodeDecorations` decorates again only the blocks that the
     parser made again and the ranges that the source names

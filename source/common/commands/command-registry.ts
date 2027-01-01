@@ -121,6 +121,15 @@ const registrations = [
     menuItems: ["menu.insert_footnote"],
     shortcut: "insertFootnote",
   }),
+  // The key of VS Code's Quick Fix.
+  registerCommand({
+    id: "md-rename-label-everywhere",
+    label: "Rename an edited label everywhere",
+    group: "Editing",
+    scope: "editor",
+    when: "editorFocus",
+    defaultKeybinding: { key: "Mod-." },
+  }),
   registerCommand({
     id: "md-highlight",
     label: "Highlight selection",

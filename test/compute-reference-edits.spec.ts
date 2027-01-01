@@ -198,37 +198,33 @@ describe("previewReferenceRename", function () {
     assert.deepEqual(edit.conflict, { status: "clean" }, "a preview carries no conflict");
   });
 
-  it("computes inverse undo edits restoring every touched document byte-exactly", function () {
+  it("changes the other places of a label whose definition has the new key already (#339)", function () {
+    // The author typed the new key into the definition: the text of that
+    // document is fenced, and its definition needs no edit.
+    const typed = "# Fibers {#sec:b}\n\nSee @sec:a and @{sec:a}.\n";
+    const other = "By @sec:a it holds.\n";
+    const snapshots = [
+      extractReferences("/typed.md", typed),
+      extractReferences("/other.md", other),
+    ];
+    const [definition] = snapshots[0].definitions;
+
     const edit = editOf(
-      previewReferenceRename(snapshots, "thm:torelli", "thm:torelli-enriques"),
-      "undo inversion",
+      previewReferenceRename(snapshots, "sec:a", "sec:b", {
+        documentPath: "/typed.md",
+        range: definition.range,
+      }),
+      "sec:a -> sec:b, typed by the author",
     );
 
-    for (const documentPath of [THEOREMS_PATH, OTHER_PAPER_PATH, HALPHEN_PATH, STANDALONE_PATH]) {
-      const original = sources.get(documentPath) ?? "";
-      const applied = applyEdits(
-        original,
-        edit.edits.filter((e) => e.documentPath === documentPath),
-      );
-      assert.notEqual(
-        applied,
-        original,
-        `${documentPath}: the forward edits must actually change the document`,
-      );
-
-      const restored = applyEdits(
-        applied,
-        edit.undo.filter((e) => e.documentPath === documentPath),
-      );
-      assert.equal(
-        restored,
-        original,
-        `${documentPath}: applying undo after the forward edits must restore the original bytes`,
-      );
-    }
+    const editsOf = (documentPath: string) =>
+      edit.edits.filter((textEdit) => textEdit.documentPath === documentPath);
+    assert.equal(applyEdits(typed, editsOf("/typed.md")), typed.replaceAll("sec:a", "sec:b"));
+    assert.equal(applyEdits(other, editsOf("/other.md")), "By @sec:b it holds.\n");
+    assert.deepEqual(Object.keys(edit.expectedSourceHashes).sort(), ["/other.md", "/typed.md"]);
   });
 
-  it("keeps the braces of a key when it renames, and restores them (#257)", function () {
+  it("keeps the braces of a key when it renames (#257)", function () {
     const documentPath = "braces.md";
     const original = "# Fibers {#sec:a}\n\nSee @{sec:a} and @sec:a.\n";
     const edit = editOf(
@@ -238,7 +234,6 @@ describe("previewReferenceRename", function () {
 
     const applied = applyEdits(original, edit.edits);
     assert.equal(applied, "# Fibers {#sec:b}\n\nSee @{sec:b} and @sec:b.\n");
-    assert.equal(applyEdits(applied, edit.undo), original);
   });
 
   it("renames the label of a row of raw TeX", function () {
@@ -249,7 +244,6 @@ describe("previewReferenceRename", function () {
     );
     const renamed = applyEdits(text, edit.edits);
     assert.equal(renamed, text.replaceAll("eq:row", "eq:line"));
-    assert.equal(applyEdits(renamed, edit.undo), text);
   });
 
   it("renames a colon-bearing key without touching the prefix-similar occurrence", function () {
@@ -321,7 +315,11 @@ describe("previewReferenceRename", function () {
       "thm:", // empty slug after the family
       "nonsense", // no colon at all
       "table:x", // unsupported family (near-miss of tbl:)
-      "thm:bad key", // whitespace terminates the authored token
+      "thm:bad key", // whitespace ends the key
+      "thm:a}b", // closes the attribute
+      "thm:a/b", // no identifier has a slash
+      "thm:a--b", // a citation ends before two marks in a row
+      "thm:end.", // a citation ends before a mark at the end
     ];
     for (const newKey of malformed) {
       const preview = previewReferenceRename(snapshots, "thm:torelli", newKey);

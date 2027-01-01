@@ -242,6 +242,8 @@ export function mainEditorKeybindings(
     bind("nav-history-forward", { preventDefault: true }),
     // A caret on no link leaves the key to the next binding.
     bind("nav-follow-link"),
+    // Without an offer to rename a label the key goes to the next binding.
+    bind("md-rename-label-everywhere"),
     bind("nav-next-problem", { scope: "editor problems-panel" }),
     bind("nav-previous-problem", { scope: "editor problems-panel" }),
     { key: "Mod-Alt-ArrowRight", run: cursorSyntaxRight },

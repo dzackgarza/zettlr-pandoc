@@ -14,18 +14,19 @@
  * function neither knows nor cares which documents are open buffers):
  *
  * - VALIDATION (typed rejections, never throws):
- *   - `malformed-key`: `newKey` is structurally not a supported reference
- *     key — no colon, empty slug after the family (`thm:`), an unsupported
- *     family (`table:x`), or a slug containing characters that would
- *     terminate the authored token (whitespace, `}`, `]`, `;`, `,`, `@`).
+ *   - `malformed-key`: `newKey` has no supported `family:slug` shape, or Pandoc
+ *     does not read it whole as an identifier and as a citation key.
  *   - `family-changed`: `newKey` parses to a supported family differing from
  *     `oldKey`'s family. Renames are prefix-preserving: `thm:a` -> `lem:b`
  *     is always rejected.
  *   - `collision`: `newKey` already has at least one definition or `\label`
  *     anywhere in the given documents (including `newKey === oldKey`: renaming a key onto
  *     itself is a collision with itself, never a silent no-op). The
- *     rejection names every colliding definition's documentPath.
- *   - `unknown-key`: `oldKey` has no definition in the given snapshots.
+ *     rejection names every colliding definition's documentPath. The one
+ *     definition that `authored` names is no collision: the author wrote the
+ *     new key there, and the rename is for the other places.
+ *   - `unknown-key`: `oldKey` has no definition in the given snapshots, and
+ *     no `authored` definition had it.
  *
  * - EDITS (on acceptance):
  *   - One edit per definition of `oldKey` replacing the full authored
@@ -54,23 +55,24 @@
  *   - `edit.edits` contains every edit, grouped per document in document
  *     order.
  *   - `edit.expectedSourceHashes` maps EXACTLY the touched documentPaths to
- *     the sourceHash of the snapshot the edits were computed against.
+ *     the sourceHash of the snapshot the edits were computed against. The
+ *     document of the `authored` definition counts as touched: the rename is
+ *     a step of its undo history too.
  *   - `edit.openBufferPaths` and `edit.closedFilePaths` are EMPTY: the pure
  *     preview never partitions documents. Partitioning into open-buffer
  *     transactions vs closed-file disk writes happens at a HIGHER layer
  *     (ReferenceProvider commit, which owns the live-overlay map).
  *   - `edit.conflict` is `{ status: 'clean' }`: conflicts can only be
  *     discovered at commit time against current reality.
- *   - `edit.undo` contains the inverse edits: applying `edits` to the
- *     snapshot sources and then applying `undo` to the results restores
- *     every touched document byte-exactly (undo ranges are expressed in
- *     post-edit coordinates).
  */
 
 import {
+  type DefinitionPlace,
   type DocumentReferenceSnapshot,
+  isReferenceKey,
   type ReferenceFamily,
   referenceFamilyOf,
+  type SourceRange,
   type WorkspaceReferenceEdit,
   type WorkspaceTextEdit,
 } from "./types";
@@ -95,33 +97,28 @@ export type ReferenceRenameResult =
   | { status: "rejected"; reason: ReferenceRenameRejection };
 
 /**
- * Characters that would terminate the authored token if they appeared inside
- * a replacement key: whitespace plus the cluster/attribute delimiters.
- */
-const TOKEN_TERMINATORS = /[\s}\];,@]/;
-
-/**
  * Computes the previewed workspace rename of `oldKey` to `newKey` over the
  * merged snapshots, per the module contract above.
  *
  * VALIDATION ORDER (each rejection must stay independently reachable — the
  * discrimination specs fail on any blanket rejection):
  *
- * 1. `malformed-key`: `newKey` is structurally not a supported reference key
- *    (no supported `family:slug` shape, or the slug contains a character
- *    that would terminate the authored token). Checked first so a malformed
+ * 1. `malformed-key`: `newKey` has no supported family, or Pandoc does not
+ *    read it as one key (`isReferenceKey`). Checked first so a malformed
  *    replacement is never laundered into a family or collision rejection.
  * 2. `family-changed`: both keys parse to supported families and they
  *    differ. Checked before collision/unknown so a known key with a
  *    family-crossing replacement reports the actual violation.
  * 3. `collision`: `newKey` already has at least one definition anywhere
  *    (including `newKey === oldKey`), naming every colliding definition.
- * 4. `unknown-key`: `oldKey` has no definition in the given snapshots.
+ * 4. `unknown-key`: `oldKey` has and had no definition in the given snapshots.
  *    Checked last: it must only fire when nothing more specific applies.
  *
  * @param   {DocumentReferenceSnapshot[]}  snapshots  The merged workspace snapshots
  * @param   {string}                       oldKey     The full key being renamed
  * @param   {string}                       newKey     The full replacement key
+ * @param   {DefinitionPlace}             authored   The definition where the author wrote
+ *                                                    the new key in place of the old one
  *
  * @return  {ReferenceRenameResult}                   The edit or a typed rejection
  */
@@ -129,10 +126,11 @@ export function previewReferenceRename(
   snapshots: DocumentReferenceSnapshot[],
   oldKey: string,
   newKey: string,
+  authored?: DefinitionPlace,
 ): ReferenceRenameResult {
   // 1. Structural validation of the replacement key
   const newFamily = referenceFamilyOf(newKey);
-  if (newFamily === undefined || TOKEN_TERMINATORS.test(newKey)) {
+  if (newFamily === undefined || !isReferenceKey(newKey)) {
     return { status: "rejected", reason: { kind: "malformed-key", newKey } };
   }
 
@@ -146,9 +144,13 @@ export function previewReferenceRename(
 
   // 3. Collision: the replacement key must be defined nowhere (a self-rename
   // collides with itself, never a silent no-op).
+  const isAuthored = (documentPath: string, { from }: SourceRange): boolean =>
+    documentPath === authored?.documentPath && from === authored.range.from;
   const collidingPaths = snapshots
-    .filter(({ definitions, texLabels }) =>
-      [...definitions, ...texLabels].some(({ key }) => key === newKey),
+    .filter(({ documentPath, definitions, texLabels }) =>
+      [...definitions, ...texLabels].some(
+        ({ key, range }) => key === newKey && !isAuthored(documentPath, range),
+      ),
     )
     .map((snapshot) => snapshot.documentPath);
   if (collidingPaths.length > 0) {
@@ -159,8 +161,10 @@ export function previewReferenceRename(
   }
 
   // 4. The old key must actually be defined somewhere in the workspace.
-  const isDefined = snapshots.some((snapshot) =>
-    snapshot.definitions.some((definition) => definition.key === oldKey),
+  const isDefined = snapshots.some(({ documentPath, definitions }) =>
+    definitions.some(
+      ({ key, range }) => key === oldKey || (key === newKey && isAuthored(documentPath, range)),
+    ),
   );
   if (!isDefined) {
     return { status: "rejected", reason: { kind: "unknown-key", oldKey } };
@@ -170,24 +174,18 @@ export function previewReferenceRename(
   // every document (pinned duplicate-rename semantics), grouped per document
   // in document order, ordered by range within each document.
   const edits: WorkspaceTextEdit[] = [];
-  const undo: WorkspaceTextEdit[] = [];
   const expectedSourceHashes: Record<string, string> = {};
 
   for (const snapshot of snapshots) {
-    // The forward token replacements of this document, tagged with the
-    // inverse token so the undo edit restores the exact authored bytes.
-    const documentEdits: Array<{ edit: WorkspaceTextEdit; inverseInsert: string }> = [];
+    const documentEdits: WorkspaceTextEdit[] = [];
 
     for (const definition of snapshot.definitions) {
       if (definition.key === oldKey) {
         const sigil = definition.sourceKind === "tex-label" ? "" : "#";
         documentEdits.push({
-          edit: {
-            documentPath: snapshot.documentPath,
-            range: { ...definition.range },
-            insert: sigil + newKey,
-          },
-          inverseInsert: sigil + oldKey,
+          documentPath: snapshot.documentPath,
+          range: { ...definition.range },
+          insert: sigil + newKey,
         });
       }
     }
@@ -195,12 +193,9 @@ export function previewReferenceRename(
     for (const label of snapshot.texLabels) {
       if (label.key === oldKey) {
         documentEdits.push({
-          edit: {
-            documentPath: snapshot.documentPath,
-            range: { ...label.range },
-            insert: newKey,
-          },
-          inverseInsert: oldKey,
+          documentPath: snapshot.documentPath,
+          range: { ...label.range },
+          insert: newKey,
         });
       }
     }
@@ -209,37 +204,19 @@ export function previewReferenceRename(
       if (occurrence.key === oldKey) {
         const { before, after } = occurrence.wrapper ?? { before: "@", after: "" };
         documentEdits.push({
-          edit: {
-            documentPath: snapshot.documentPath,
-            range: { ...occurrence.range },
-            insert: before + newKey + after,
-          },
-          inverseInsert: before + oldKey + after,
+          documentPath: snapshot.documentPath,
+          range: { ...occurrence.range },
+          insert: before + newKey + after,
         });
       }
     }
 
-    if (documentEdits.length === 0) {
+    if (documentEdits.length === 0 && snapshot.documentPath !== authored?.documentPath) {
       continue;
     }
 
-    documentEdits.sort((a, b) => a.edit.range.from - b.edit.range.from);
+    edits.push(...documentEdits.sort((a, b) => a.range.from - b.range.from));
     expectedSourceHashes[snapshot.documentPath] = snapshot.sourceHash;
-
-    // The inverse edits are expressed in POST-edit coordinates: walk the
-    // ascending forward edits, tracking the cumulative length delta of the
-    // preceding replacements.
-    let delta = 0;
-    for (const { edit, inverseInsert } of documentEdits) {
-      edits.push(edit);
-      const from = edit.range.from + delta;
-      undo.push({
-        documentPath: edit.documentPath,
-        range: { from, to: from + edit.insert.length },
-        insert: inverseInsert,
-      });
-      delta += edit.insert.length - (edit.range.to - edit.range.from);
-    }
   }
 
   return {
@@ -250,7 +227,6 @@ export function previewReferenceRename(
       openBufferPaths: [],
       closedFilePaths: [],
       conflict: { status: "clean" },
-      undo,
     },
   };
 }

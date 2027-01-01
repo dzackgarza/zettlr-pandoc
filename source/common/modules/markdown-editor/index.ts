@@ -45,6 +45,7 @@ import type {
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
 import type { PhraseDictionaryEntry } from "@common/util/phrase-dictionary";
 import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
+import { workspaceEditEffect } from "@common/util/serialize-change-set";
 import { boundedChangesBetween } from "@common/util/text-changes";
 import type { PlacedAnnotationSet } from "@dts/common/document-collaboration";
 import { DocumentType } from "@dts/common/documents";
@@ -445,6 +446,15 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
   private transactionsApplied(startState: EditorState, transactions: readonly Transaction[]): void {
     this.connection?.stateChanged(startState);
     this.languageDocument?.transactionsApplied(transactions);
+    for (const transaction of transactions) {
+      if (transaction.isUserEvent("undo") || transaction.isUserEvent("redo")) {
+        for (const effect of transaction.effects) {
+          if (effect.is(workspaceEditEffect)) {
+            this.emit("workspace-edit-step", effect.value);
+          }
+        }
+      }
+    }
     if (transactions.some(({ docChanged }) => docChanged)) {
       for (const answer of this.serverAnswers) {
         answer.textChanged();
@@ -644,11 +654,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
         editorInstance.emit("zettelkasten-tag", tag);
       },
       domEventsListeners: clickListeners(),
-      referenceKeyEditListener: (intent) => {
-        // The selection left a directly edited definition-id token: surface
-        // the prompt intent to the shell (MainEditor.vue confirms and runs
-        // the workspace rename protocol; declining keeps the local edit).
-        editorInstance.emit("reference-key-edit-prompt", intent);
+      renameListener: (intent) => {
+        editorInstance.emit("rename-reference", intent);
       },
     };
 

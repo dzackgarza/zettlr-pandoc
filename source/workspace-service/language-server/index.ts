@@ -372,8 +372,8 @@ export class LanguageServer {
           token,
         ),
     );
-    connection.onRequest(RenameReferenceRequest, async ({ oldKey, newKey }) =>
-      rename.preview(oldKey, newKey).catch((failure: Error) => {
+    connection.onRequest(RenameReferenceRequest, async ({ oldKey, newKey, authored }) =>
+      rename.preview(oldKey, newKey, authored).catch((failure: Error) => {
         throw responseErrorOf(failure);
       }),
     );

@@ -79,6 +79,12 @@ import {
 import { foldedRanges } from "@dzack/pandoc-editor/language";
 import { type SourceRange } from "@dzack/pandoc-editor/references/types";
 import { documentReferencesField } from "../plugins/document-references-field";
+import {
+  badgesCarryOffers,
+  type ReferenceRenameOffer,
+  renameOfferButton,
+  renameOffers,
+} from "../plugins/reference-rename-offer";
 import { openReferenceSearchEffect } from "../plugins/reference-search-effect";
 
 /**
@@ -89,6 +95,8 @@ interface BadgeGroup {
   key: string;
   citingCount: number;
   range: SourceRange;
+  /** The offer to rename the edited label in its other places. */
+  offer: ReferenceRenameOffer | undefined;
   dom: HTMLElement;
 }
 
@@ -241,9 +249,15 @@ export function referenceBadgeAnchorsRemoved(dom: HTMLElement): void {
 
 /**
  * Builds the DOM of one badge group: the subtle label badge showing the
- * authored key and the always-visible, clickable citing-count badge.
+ * authored key, the always-visible, clickable citing-count badge, and the
+ * button of the offer to rename the label.
  */
-function buildBadgeGroup(view: EditorView, key: string, citingCount: number): HTMLElement {
+function buildBadgeGroup(
+  view: EditorView,
+  key: string,
+  citingCount: number,
+  offer: ReferenceRenameOffer | undefined,
+): HTMLElement {
   const group = document.createElement("span");
   group.classList.add("reference-badge-group");
 
@@ -267,6 +281,10 @@ function buildBadgeGroup(view: EditorView, key: string, citingCount: number): HT
     });
   });
   group.appendChild(count);
+
+  if (offer !== undefined) {
+    group.appendChild(renameOfferButton(view, offer));
+  }
 
   return group;
 }
@@ -302,7 +320,8 @@ class ReferenceDefinitionBadges {
   update(update: ViewUpdate): void {
     const shown = update.startState.field(documentReferencesField, false)?.definitions;
     const definitions = update.state.field(documentReferencesField, false)?.definitions;
-    const definitionsChanged = shown !== definitions;
+    const definitionsChanged =
+      shown !== definitions || renameOffers(update.startState) !== renameOffers(update.state);
     if (definitionsChanged) {
       this.sync(update.state);
     }
@@ -311,14 +330,10 @@ class ReferenceDefinitionBadges {
       this.anchors = this.buildAnchors();
     }
 
-    if (
-      definitionsChanged ||
-      update.docChanged ||
-      update.viewportChanged ||
-      update.geometryChanged
-    ) {
-      update.view.requestMeasure(this.measureReq);
-    }
+    // Each update can move the end of a line: a renderer shows the source of a
+    // label when the caret comes into its line, and hides it again. The measure
+    // runs once in a frame, for the anchors on the screen.
+    update.view.requestMeasure(this.measureReq);
   }
 
   /** The room that the line of these definitions had at the last measure. */
@@ -337,18 +352,24 @@ class ReferenceDefinitionBadges {
 
   /**
    * One badge group for each definition, in the order of the text. A group
-   * whose key and count are the same keeps its DOM and takes its new place.
+   * whose key, count and offer are the same keeps its DOM and takes its new
+   * place.
    */
   private sync(state: EditorState): void {
     // A table cell subview carries no references.
     const definitions = state.field(documentReferencesField, false)?.definitions ?? [];
+    const offers = renameOffers(state);
     this.groups = definitions.map(({ key, citations, range }, index) => {
       const shown = this.groups.at(index);
+      const offer = offers.find((candidate) => candidate.range.from === range.from);
       const dom =
-        shown?.key === key && shown.citingCount === citations
+        shown?.key === key &&
+        shown.citingCount === citations &&
+        shown.offer?.oldKey === offer?.oldKey &&
+        shown.offer?.newKey === offer?.newKey
           ? shown.dom
-          : buildBadgeGroup(this.view, key, citations);
-      return { key, citingCount: citations, range, dom };
+          : buildBadgeGroup(this.view, key, citations, offer);
+      return { key, citingCount: citations, range, offer, dom };
     });
     const dom = this.groups.map((group) => group.dom);
     if (
@@ -673,4 +694,4 @@ const badgeTheme = EditorView.baseTheme({
   },
 });
 
-export const renderReferenceDefinitions = [badgePlugin, badgeTheme];
+export const renderReferenceDefinitions = [badgePlugin, badgeTheme, badgesCarryOffers.of(true)];

@@ -4,8 +4,7 @@
       class="create-reference-label-backdrop"
       v-on:mousedown.self="emit('close')"
     >
-      <!-- Holds the keyboard, and gives it back to the text when the dialog closes. -->
-      <FocusScope as-child trapped loop @mount-auto-focus.prevent="focusFirst()">
+      <ModalFocus v-bind:initial-focus="() => slugInput">
         <div
           class="create-reference-label-dialog"
           role="dialog"
@@ -25,10 +24,10 @@
             >
           </div>
           <p
-            class="uniqueness"
-            v-bind:data-uniqueness="uniqueness"
+            class="verdict"
+            v-bind:data-verdict="verdict"
           >
-            {{ uniquenessMessage }}
+            {{ verdictMessage }}
           </p>
           <div class="button-row">
             <button v-on:click="emit('close')">
@@ -43,7 +42,7 @@
             </button>
           </div>
         </div>
-      </FocusScope>
+      </ModalFocus>
     </div>
   </Teleport>
 </template>
@@ -62,11 +61,12 @@
  *                  workstream 3; contract locked by
  *                  test/reference-create-label.spec.ts). The family prefix is
  *                  FIXED by the invoking context and never editable; the slug
- *                  input autofocuses holding the proposed slug; the live
- *                  workspace-uniqueness verdict of family + separator + slug is
- *                  reported against the supplied existingKeys (the host
- *                  asks the language server for them); confirmation is blocked while the key is
- *                  taken or the slug is empty. Confirming emits exactly one
+ *                  input gets the keyboard with the proposed slug selected, so
+ *                  that typing replaces it. The dialog says at each edit
+ *                  whether family + separator + slug is a key that Pandoc
+ *                  reads and whether the supplied existingKeys have it (the
+ *                  host asks the language server for them); only a new key
+ *                  that Pandoc reads can be confirmed. Confirming emits exactly one
  *                  'create' intent { key, insertText, clipboardText } —
  *                  insertion position, clipboard write, and toast are
  *                  host-owned.
@@ -83,10 +83,10 @@ export type { CreateReferenceLabelIntent } from "@common/modules/markdown-editor
 </script>
 
 <script setup lang="ts">
-import { FocusScope } from 'reka-ui'
 import { computed, ref } from 'vue'
 import { trans } from '@common/i18n-renderer'
-import { referenceFamilyDisplayName, type ReferenceFamily } from '@dzack/pandoc-editor/references/types'
+import ModalFocus from '@common/vue/ModalFocus.vue'
+import { isReferenceKey, referenceFamilyDisplayName, type ReferenceFamily } from '@dzack/pandoc-editor/references/types'
 import type { CreateReferenceLabelIntent } from '@common/modules/markdown-editor/plugins/create-reference-label'
 
 const props = defineProps<{
@@ -113,23 +113,31 @@ const familyDisplayName = computed<string>(() => referenceFamilyDisplayName(prop
 /** The full key the dialog is currently proposing */
 const key = computed<string>(() => `${props.family}${props.separator}${slug.value}`)
 
-/** The live workspace-uniqueness verdict of the current key */
-const uniqueness = computed<'taken'|'available'>(() => {
+/** Whether the current key can be created: one that Pandoc reads, and a new one */
+const verdict = computed<'invalid'|'taken'|'available'>(() => {
+  if (!isReferenceKey(key.value)) {
+    return 'invalid'
+  }
   return props.existingKeys.includes(key.value) ? 'taken' : 'available'
 })
 
 const confirmDisabled = computed<boolean>(() => {
-  return slug.value === '' || uniqueness.value === 'taken'
+  return verdict.value !== 'available'
 })
 
-const uniquenessMessage = computed<string>(() => {
+const verdictMessage = computed<string>(() => {
   if (slug.value === '') {
     return trans('Enter a label key')
   }
 
-  return uniqueness.value === 'taken'
-    ? trans('%s is already defined in this workspace', key.value)
-    : trans('%s is available', key.value)
+  switch (verdict.value) {
+    case 'invalid':
+      return trans('Pandoc cannot read "%s" as a key. A key has letters and digits, with single : - . _ between them.', key.value)
+    case 'taken':
+      return trans('%s is already defined in this workspace', key.value)
+    case 'available':
+      return trans('%s is available', key.value)
+  }
 })
 
 /**
@@ -160,17 +168,6 @@ function handleKeydown (event: KeyboardEvent): void {
   } else if (event.key === 'Escape') {
     event.preventDefault()
     emit('close')
-  }
-}
-
-function focusFirst (): void {
-  // Autofocus with the caret at the end of the proposal so real keyboard
-  // input appends to the editable slug.
-  const input = slugInput.value
-  if (input !== null) {
-    input.focus()
-    const end = input.value.length
-    input.setSelectionRange(end, end)
   }
 }
 </script>
@@ -248,12 +245,12 @@ function focusFirst (): void {
     }
   }
 
-  .uniqueness {
+  .verdict {
     margin: 0;
     font-size: 12px;
 
-    &[data-uniqueness="taken"] { color: var(--dialog-taken); }
-    &[data-uniqueness="available"] { color: var(--dialog-available); }
+    &[data-verdict="taken"], &[data-verdict="invalid"] { color: var(--dialog-taken); }
+    &[data-verdict="available"] { color: var(--dialog-available); }
   }
 
   .button-row {

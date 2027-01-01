@@ -1,26 +1,91 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 185ab40..ec5d23a 100644
+index 185ab403bab982d36578382010692bd9281442f2..9dd3ff608f6fd986ffad8ad31ee623ea0cf506bd 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -213,10 +213,12 @@ const historyConfig = state.Facet.define({
+@@ -213,10 +213,14 @@ const historyConfig = state.Facet.define({
              minDepth: 100,
              newGroupDelay: 500,
              joinToEvent: (_t, isAdjacent) => isAdjacent,
 +            continuesEvent: () => false,
++            sharedEdit: () => undefined,
          }, {
              minDepth: Math.max,
              newGroupDelay: Math.min,
 -            joinToEvent: (a, b) => (tr, adj) => a(tr, adj) || b(tr, adj)
 +            joinToEvent: (a, b) => (tr, adj) => a(tr, adj) || b(tr, adj),
-+            continuesEvent: (a, b) => (tr) => a(tr) || b(tr)
++            continuesEvent: (a, b) => (tr) => a(tr) || b(tr),
++            sharedEdit: (a, b) => (effect) => a(effect) || b(effect)
          });
      }
  });
-@@ -501,12 +503,12 @@ class HistoryState {
+@@ -239,6 +243,9 @@ const historyField_ = state.StateField.define({
+         let isolate = tr.annotation(isolateHistory);
+         if (isolate == "full" || isolate == "before")
+             state$1 = state$1.isolate();
++        let shared = sharedEdit(config, tr.effects);
++        if (shared && tr.annotation(state.Transaction.addToHistory) === false)
++            return state$1.addShared(HistEvent.fromTransaction(tr), shared, config, tr.changes.desc);
+         if (tr.annotation(state.Transaction.addToHistory) === false)
+             return !tr.changes.empty ? state$1.addMapping(tr.changes.desc) : state$1;
+         let event = HistEvent.fromTransaction(tr);
+@@ -478,6 +485,51 @@ function addMappingToBranch(branch, mapping) {
+     }
+     return selections.length ? [HistEvent.selection(selections)] : none;
+ }
++function sharedEdit(config, effects) {
++    for (let effect of effects) {
++        let edit = config.sharedEdit(effect);
++        if (edit)
++            return edit;
++    }
++    return undefined;
++}
++function sharedEventIndex(config, branch, id) {
++    return branch.findIndex(({ effects }) => {
++        let edit = sharedEdit(config, effects);
++        return edit && edit.id === id;
++    });
++}
++// Take the event at `index` out of a branch, because a change from outside,
++// `mapping`, did what the event does. The events above it are mapped over that
++// change. Those below it were made without the event, so they stay as they are.
++function dropEvent(branch, index, mapping) {
++    // Each mapping that an event keeps for those below it goes down to the
++    // dropped event, so that no later mapping passes over that event.
++    let events = branch.slice(index);
++    for (let i = events.length - 1; i > 0; i--) {
++        let { changes, effects, mapped, startSelection, selectionsAfter } = events[i];
++        if (mapped) {
++            events[i] = new HistEvent(changes, effects, undefined, startSelection, selectionsAfter);
++            events[i - 1] = mapEvent(events[i - 1], mapped, none);
++        }
++    }
++    let kept = [];
++    for (let i = events.length - 1; i > 0; i--) {
++        let event = mapEvent(events[i], mapping, none);
++        mapping = event.mapped;
++        if (!event.changes.empty || event.effects.length)
++            kept.unshift(new HistEvent(event.changes, event.effects, undefined, event.startSelection, event.selectionsAfter));
++    }
++    let [dropped] = events, below = branch.slice(0, index);
++    if (dropped.mapped)
++        below = addMappingToBranch(below, dropped.mapped);
++    // A change that took back only a part of the event leaves a difference to
++    // the text that the events below were made in.
++    let inverse = dropped.changes.desc;
++    if (JSON.stringify(inverse) != JSON.stringify(mapping))
++        below = addMappingToBranch(below, inverse.invertedDesc.composeDesc(mapping));
++    return below.concat(kept);
++}
+ function mapEvent(event, mapping, extraSelections) {
+     let selections = conc(event.selectionsAfter.length ? event.selectionsAfter.map(s => s.map(mapping)) : none, extraSelections);
+     // Change-less events don't store mappings (they are always the last event in a branch)
+@@ -501,12 +553,13 @@ class HistoryState {
      addChanges(event, time, userEvent, config, tr) {
          let done = this.done, lastEvent = done[done.length - 1];
          if (lastEvent && lastEvent.changes && !lastEvent.changes.empty && event.changes &&
 -            (!userEvent || joinableUserEvent.test(userEvent)) &&
++            !sharedEdit(config, lastEvent.effects) &&
 +            (config.continuesEvent(tr) || (!userEvent || joinableUserEvent.test(userEvent)) &&
              ((!lastEvent.selectionsAfter.length &&
                  time - this.prevTime < config.newGroupDelay &&
@@ -31,11 +96,30 @@ index 185ab40..ec5d23a 100644
              done = updateBranch(done, done.length - 1, config.minDepth, new HistEvent(event.changes.compose(lastEvent.changes), conc(state.StateEffect.mapEffects(event.effects, lastEvent.changes), lastEvent.effects), lastEvent.mapped, lastEvent.startSelection, none));
          }
          else {
+@@ -523,6 +576,18 @@ class HistoryState {
+             return this;
+         return new HistoryState(addSelection(this.done, selection), this.undone, time, userEvent);
+     }
++    // Takes in the part of an edit of several documents that changed this
++    // one. Its inverse goes on the branch where a local edit, undo or redo
++    // would put it, and the event that it takes back leaves the other branch.
++    addShared(event, { id, undoes }, config, mapping) {
++        let from = undoes ? this.done : this.undone, to = undoes ? this.undone : this.done;
++        let index = sharedEventIndex(config, from, id);
++        if (undoes ? index < 0 : sharedEventIndex(config, to, id) > -1)
++            return this.addMapping(mapping);
++        from = index < 0 ? addMappingToBranch(from, mapping) : dropEvent(from, index, mapping);
++        to = updateBranch(to, to.length, config.minDepth, event);
++        return undoes ? new HistoryState(from, to) : new HistoryState(to, from);
++    }
+     addMapping(mapping) {
+         return new HistoryState(addMappingToBranch(this.done, mapping), addMappingToBranch(this.undone, mapping), this.prevTime, this.prevUserEvent);
+     }
 diff --git a/dist/index.d.cts b/dist/index.d.cts
-index 4d74cb5..41a5005 100644
+index 4d74cb52cd5f5c8790b9d29256bc57973a2379c3..e6642c9bf5dd4ee99d1682fe51191a828b0a99c4 100644
 --- a/dist/index.d.cts
 +++ b/dist/index.d.cts
-@@ -95,6 +95,11 @@ interface HistoryConfig {
+@@ -95,6 +95,24 @@ interface HistoryConfig {
      here to influence that logic.
      */
      joinToEvent?: (tr: Transaction, isAdjacent: boolean) => boolean;
@@ -44,14 +128,27 @@ index 4d74cb5..41a5005 100644
 +    passed and whatever was selected since then. By default none does.
 +    */
 +    continuesEvent?: (tr: Transaction) => boolean;
++    /**
++    The edit of several documents that an effect names, and whether the
++    transaction with the effect takes that edit back. A transaction with such
++    an effect that comes from outside (`addToHistory` is false) is an event of
++    this history too: undo takes it back, and what another editor undid or
++    redid goes to the other branch here. The effect needs an inverse
++    ([`invertedEffects`](https://codemirror.net/6/docs/ref/#commands.invertedEffects)).
++    By default no effect names one.
++    */
++    sharedEdit?: (effect: StateEffect<any>) => {
++        id: string;
++        undoes: boolean;
++    } | undefined;
  }
  /**
  Create a history extension with the given configuration.
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 4d74cb5..41a5005 100644
+index 4d74cb52cd5f5c8790b9d29256bc57973a2379c3..e6642c9bf5dd4ee99d1682fe51191a828b0a99c4 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -95,6 +95,11 @@ interface HistoryConfig {
+@@ -95,6 +95,24 @@ interface HistoryConfig {
      here to influence that logic.
      */
      joinToEvent?: (tr: Transaction, isAdjacent: boolean) => boolean;
@@ -60,32 +157,110 @@ index 4d74cb5..41a5005 100644
 +    passed and whatever was selected since then. By default none does.
 +    */
 +    continuesEvent?: (tr: Transaction) => boolean;
++    /**
++    The edit of several documents that an effect names, and whether the
++    transaction with the effect takes that edit back. A transaction with such
++    an effect that comes from outside (`addToHistory` is false) is an event of
++    this history too: undo takes it back, and what another editor undid or
++    redid goes to the other branch here. The effect needs an inverse
++    ([`invertedEffects`](https://codemirror.net/6/docs/ref/#commands.invertedEffects)).
++    By default no effect names one.
++    */
++    sharedEdit?: (effect: StateEffect<any>) => {
++        id: string;
++        undoes: boolean;
++    } | undefined;
  }
  /**
  Create a history extension with the given configuration.
 diff --git a/dist/index.js b/dist/index.js
-index aa9a65a..d5539d5 100644
+index aa9a65a5b07cb2f5d599975e37c777be78b5f771..97fbfefd6b06f69c742c9584eb69836c018b060e 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -211,10 +211,12 @@ const historyConfig = /*@__PURE__*/Facet.define({
+@@ -211,10 +211,14 @@ const historyConfig = /*@__PURE__*/Facet.define({
              minDepth: 100,
              newGroupDelay: 500,
              joinToEvent: (_t, isAdjacent) => isAdjacent,
 +            continuesEvent: () => false,
++            sharedEdit: () => undefined,
          }, {
              minDepth: Math.max,
              newGroupDelay: Math.min,
 -            joinToEvent: (a, b) => (tr, adj) => a(tr, adj) || b(tr, adj)
 +            joinToEvent: (a, b) => (tr, adj) => a(tr, adj) || b(tr, adj),
-+            continuesEvent: (a, b) => (tr) => a(tr) || b(tr)
++            continuesEvent: (a, b) => (tr) => a(tr) || b(tr),
++            sharedEdit: (a, b) => (effect) => a(effect) || b(effect)
          });
      }
  });
-@@ -499,12 +501,12 @@ class HistoryState {
+@@ -237,6 +241,9 @@ const historyField_ = /*@__PURE__*/StateField.define({
+         let isolate = tr.annotation(isolateHistory);
+         if (isolate == "full" || isolate == "before")
+             state = state.isolate();
++        let shared = sharedEdit(config, tr.effects);
++        if (shared && tr.annotation(Transaction.addToHistory) === false)
++            return state.addShared(HistEvent.fromTransaction(tr), shared, config, tr.changes.desc);
+         if (tr.annotation(Transaction.addToHistory) === false)
+             return !tr.changes.empty ? state.addMapping(tr.changes.desc) : state;
+         let event = HistEvent.fromTransaction(tr);
+@@ -476,6 +483,51 @@ function addMappingToBranch(branch, mapping) {
+     }
+     return selections.length ? [HistEvent.selection(selections)] : none;
+ }
++function sharedEdit(config, effects) {
++    for (let effect of effects) {
++        let edit = config.sharedEdit(effect);
++        if (edit)
++            return edit;
++    }
++    return undefined;
++}
++function sharedEventIndex(config, branch, id) {
++    return branch.findIndex(({ effects }) => {
++        let edit = sharedEdit(config, effects);
++        return edit && edit.id === id;
++    });
++}
++// Take the event at `index` out of a branch, because a change from outside,
++// `mapping`, did what the event does. The events above it are mapped over that
++// change. Those below it were made without the event, so they stay as they are.
++function dropEvent(branch, index, mapping) {
++    // Each mapping that an event keeps for those below it goes down to the
++    // dropped event, so that no later mapping passes over that event.
++    let events = branch.slice(index);
++    for (let i = events.length - 1; i > 0; i--) {
++        let { changes, effects, mapped, startSelection, selectionsAfter } = events[i];
++        if (mapped) {
++            events[i] = new HistEvent(changes, effects, undefined, startSelection, selectionsAfter);
++            events[i - 1] = mapEvent(events[i - 1], mapped, none);
++        }
++    }
++    let kept = [];
++    for (let i = events.length - 1; i > 0; i--) {
++        let event = mapEvent(events[i], mapping, none);
++        mapping = event.mapped;
++        if (!event.changes.empty || event.effects.length)
++            kept.unshift(new HistEvent(event.changes, event.effects, undefined, event.startSelection, event.selectionsAfter));
++    }
++    let [dropped] = events, below = branch.slice(0, index);
++    if (dropped.mapped)
++        below = addMappingToBranch(below, dropped.mapped);
++    // A change that took back only a part of the event leaves a difference to
++    // the text that the events below were made in.
++    let inverse = dropped.changes.desc;
++    if (JSON.stringify(inverse) != JSON.stringify(mapping))
++        below = addMappingToBranch(below, inverse.invertedDesc.composeDesc(mapping));
++    return below.concat(kept);
++}
+ function mapEvent(event, mapping, extraSelections) {
+     let selections = conc(event.selectionsAfter.length ? event.selectionsAfter.map(s => s.map(mapping)) : none, extraSelections);
+     // Change-less events don't store mappings (they are always the last event in a branch)
+@@ -499,12 +551,13 @@ class HistoryState {
      addChanges(event, time, userEvent, config, tr) {
          let done = this.done, lastEvent = done[done.length - 1];
          if (lastEvent && lastEvent.changes && !lastEvent.changes.empty && event.changes &&
 -            (!userEvent || joinableUserEvent.test(userEvent)) &&
++            !sharedEdit(config, lastEvent.effects) &&
 +            (config.continuesEvent(tr) || (!userEvent || joinableUserEvent.test(userEvent)) &&
              ((!lastEvent.selectionsAfter.length &&
                  time - this.prevTime < config.newGroupDelay &&
@@ -96,3 +271,22 @@ index aa9a65a..d5539d5 100644
              done = updateBranch(done, done.length - 1, config.minDepth, new HistEvent(event.changes.compose(lastEvent.changes), conc(StateEffect.mapEffects(event.effects, lastEvent.changes), lastEvent.effects), lastEvent.mapped, lastEvent.startSelection, none));
          }
          else {
+@@ -521,6 +574,18 @@ class HistoryState {
+             return this;
+         return new HistoryState(addSelection(this.done, selection), this.undone, time, userEvent);
+     }
++    // Takes in the part of an edit of several documents that changed this
++    // one. Its inverse goes on the branch where a local edit, undo or redo
++    // would put it, and the event that it takes back leaves the other branch.
++    addShared(event, { id, undoes }, config, mapping) {
++        let from = undoes ? this.done : this.undone, to = undoes ? this.undone : this.done;
++        let index = sharedEventIndex(config, from, id);
++        if (undoes ? index < 0 : sharedEventIndex(config, to, id) > -1)
++            return this.addMapping(mapping);
++        from = index < 0 ? addMappingToBranch(from, mapping) : dropEvent(from, index, mapping);
++        to = updateBranch(to, to.length, config.minDepth, event);
++        return undoes ? new HistoryState(from, to) : new HistoryState(to, from);
++    }
+     addMapping(mapping) {
+         return new HistoryState(addMappingToBranch(this.done, mapping), addMappingToBranch(this.undone, mapping), this.prevTime, this.prevUserEvent);
+     }

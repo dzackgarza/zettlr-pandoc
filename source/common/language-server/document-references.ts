@@ -19,6 +19,7 @@ import type { IssuedReferenceRenamePreview } from "@dts/common/reference-rename"
 import type { Citation } from "@dzack/pandoc-editor/parser/citation-parser";
 import type { PrintedReference } from "@dzack/pandoc-editor/references/reference-numbering";
 import type {
+  DefinitionPlace,
   ProjectReferenceStatus,
   ReferenceDefinition,
   ReferenceOccurrence,
@@ -166,6 +167,8 @@ export const ReferenceOccurrencesRequest = new RequestType<
 export interface RenameReferenceParams {
   oldKey: string;
   newKey: string;
+  /** The definition where the author wrote the new key in place of the old one. */
+  authored?: DefinitionPlace;
 }
 
 /**

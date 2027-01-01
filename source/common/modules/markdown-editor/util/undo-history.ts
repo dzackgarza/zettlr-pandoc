@@ -9,10 +9,16 @@
  * as that of a word, is a step of its own. A pause and a move of the cursor
  * start a step as before. An input mode with steps of its own decides them
  * (`undoStep`).
+ *
+ * An edit of several documents, such as the rename of a label, is one step of
+ * the history of each open one, also where it came from the document
+ * authority (#339). An undo of that step here tells the authority, which takes
+ * the edit back in the other documents, and the step leaves their histories.
  */
 
-import { history } from "@codemirror/commands";
+import { history, invertedEffects } from "@codemirror/commands";
 import { type Extension, Facet, StateField, Transaction } from "@codemirror/state";
+import { workspaceEditEffect } from "@common/util/serialize-change-set";
 
 /**
  * Whether an edit belongs to the step before it or starts a new one, or
@@ -80,6 +86,15 @@ const lastEdit = StateField.define<EditKind>({
   },
 });
 
+/** What undoes a part of an edit of several documents names that edit too. */
+const workspaceEditInverse = invertedEffects.of(({ effects }) =>
+  effects
+    .filter((effect) => effect.is(workspaceEditEffect))
+    .map(({ value: { id, change } }) =>
+      workspaceEditEffect.of({ id, change: change === "undo" ? "redo" : "undo" }),
+    ),
+);
+
 /** The steps that an editor keeps: the default of Vim's `undolevels`. */
 const STEPS = 1000;
 
@@ -93,6 +108,11 @@ export function undoHistory(): Extension {
         return isAdjacent && stepInMode(tr) !== "new" && !endsStep(previous, kindOf(tr, previous));
       },
       continuesEvent: (tr) => stepInMode(tr) === "same",
+      sharedEdit: (effect) =>
+        effect.is(workspaceEditEffect)
+          ? { id: effect.value.id, undoes: effect.value.change === "undo" }
+          : undefined,
     }),
+    workspaceEditInverse,
   ];
 }

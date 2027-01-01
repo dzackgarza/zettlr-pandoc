@@ -1,12 +1,10 @@
 /**
- * Mounts the production Create-reference-label dialog and the definition
- * key-edit prompt editor scene for the Chromium input probe
- * (reference-create-label-probe.mjs). Issue #1, Phase 6 red.
+ * Mounts the production Create-reference-label dialog and an editor with the
+ * offer to rename an edited label for the Chromium input probe
+ * (reference-create-label-probe.mjs).
  *
  * The probe delivers the raw fixture documents; this entry runs the REAL
- * extractor over them for the workspace key set. The key-edit prompt is
- * resolved through a webpack context so its ABSENCE is a structured,
- * reportable state (the Phase 6 red) instead of a bundler crash.
+ * extractor over them for the workspace key set.
  *
  * Dialog contract exercised here (locked red by
  * test/reference-create-label.spec.ts):
@@ -26,13 +24,15 @@
  * - root element carries class 'create-reference-label-dialog'
  * - the fixed prefix renders in '[data-family-prefix]' as 'thm:' (never an
  *   input)
- * - the slug <input> autofocuses on mount holding proposedSlug, so real
- *   keyboard input appends without programmatic focus
- * - '[data-uniqueness]' reports the live workspace-uniqueness verdict of
- *   family + ':' + slug as attribute value 'taken' | 'available'
- * - the confirm button '[data-confirm]' is disabled while the verdict is
- *   'taken' (or the slug is empty); Enter in the slug input confirms when
- *   available
+ * - the slug <input> gets the keyboard on mount with proposedSlug selected,
+ *   so real keyboard input replaces it without programmatic focus
+ * - '[data-verdict]' reports at each edit whether family + ':' + slug can be
+ *   created, as attribute value 'invalid' (Pandoc does not read it as one
+ *   key) | 'taken' | 'available'
+ * - the confirm button '[data-confirm]' is enabled, and Enter in the slug
+ *   input confirms, only when the verdict is 'available'
+ * - once the dialog is gone, real keyboard input goes to the field that had
+ *   the keyboard before it
  * - confirming emits one 'create' event whose payload is the SEAM this
  *   probe records: { key, insertText, clipboardText } with
  *   insertText === '#' + key (the explicit label token the host inserts at
@@ -40,24 +40,19 @@
  *   confirms with a toast). Insertion position, clipboard write, and toast
  *   are host-owned and out of the dialog's contract.
  *
- * Key-edit prompt contract exercised here:
- *
- * - default export of source/common/modules/markdown-editor/plugins/
- *   reference-key-edit-prompt.ts:
- *   referenceKeyEditPrompt({ documentPath, onPrompt }): Extension
- * - after the primary selection LEAVES an edited definition-id range whose
- *   key differs from the key before the edit, the extension calls onPrompt
- *   ONCE with { documentPath, oldKey, newKey, range } where range spans the
- *   post-edit authored id token including its '#' sigil. Declining the
- *   prompt is host behavior (the edit stays; Phase 4 diagnostics already
- *   flag the stale uses) and is not part of this extension's contract.
+ * Offer contract exercised here (#340): once the main selection has left an
+ * edited definition id whose key differs from the one before the edit, the
+ * editor shows one button, which leaves the keyboard in the text. A press of it
+ * names the document, both keys and the id token with its '#'.
  */
 
-import { EditorState, type Extension } from "@codemirror/state";
+import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
-import type { SourceRange } from "@dzack/pandoc-editor/references/types";
+import referenceRenameOffer, {
+  type ReferenceRenameIntent,
+} from "source/common/modules/markdown-editor/plugins/reference-rename-offer";
 import CreateReferenceLabelDialog from "source/win-main/CreateReferenceLabelDialog.vue";
 import { createApp, nextTick } from "vue";
 
@@ -72,13 +67,6 @@ interface CreateIntent {
   clipboardText: string;
 }
 
-interface KeyEditPromptIntent {
-  documentPath: string;
-  oldKey: string;
-  newKey: string;
-  range: SourceRange;
-}
-
 interface DialogMountReport {
   componentAvailable: boolean;
   componentFailure: string | null;
@@ -87,14 +75,16 @@ interface DialogMountReport {
 interface DialogState {
   prefix: string | null;
   slug: string | null;
-  uniqueness: string | null;
+  verdict: string | null;
   confirmDisabled: boolean | null;
 }
 
-interface KeyEditPromptReport {
-  extensionAvailable: boolean;
-  extensionFailure: string | null;
-  promptIntents: KeyEditPromptIntent[];
+interface RenameOfferReport {
+  /** The offers in the editor before the selection left the label, and after. */
+  offersShown: [number, number];
+  /** Whether the text has the keyboard after the press of the offer. */
+  textHasKeyboard: boolean;
+  intents: ReferenceRenameIntent[];
 }
 
 declare global {
@@ -102,17 +92,9 @@ declare global {
     createLabelProbeMount: (documents: ProbeDocument[]) => Promise<DialogMountReport>;
     createLabelProbeState: () => DialogState;
     createLabelProbeCreateIntents: () => CreateIntent[];
-    keyEditPromptProbeRun: (document: ProbeDocument) => Promise<KeyEditPromptReport>;
+    renameOfferProbeRun: (document: ProbeDocument) => Promise<RenameOfferReport>;
   }
 }
-
-// Resolved through a context (not a static import) so the bundle builds and
-// reports structured absence while the prompt does not exist yet.
-const promptContext = require.context(
-  "../source/common/modules/markdown-editor/plugins/",
-  false,
-  /reference-key-edit-prompt\.ts$/,
-);
 
 const recordedCreateIntents: CreateIntent[] = [];
 
@@ -121,15 +103,22 @@ window.createLabelProbeMount = async (documents: ProbeDocument[]): Promise<Dialo
     .flatMap((document) => extractReferences(document.path, document.content).definitions)
     .map((definition) => definition.key);
 
-  createApp(CreateReferenceLabelDialog, {
+  const text = document.createElement("textarea");
+  text.id = "text";
+  document.body.append(text);
+  text.focus();
+
+  const dialog = createApp(CreateReferenceLabelDialog, {
     family: "thm",
     proposedSlug: "torelli",
     separator: ":",
     existingKeys,
     onCreate: (intent: CreateIntent) => {
       recordedCreateIntents.push(intent);
+      dialog.unmount();
     },
-  }).mount("#app");
+  });
+  dialog.mount("#app");
 
   await nextTick();
   await document.fonts.ready;
@@ -143,78 +132,61 @@ window.createLabelProbeMount = async (documents: ProbeDocument[]): Promise<Dialo
 window.createLabelProbeState = (): DialogState => {
   const input = document.querySelector<HTMLInputElement>(".create-reference-label-dialog input");
   const prefix = document.querySelector<HTMLElement>("[data-family-prefix]");
-  const uniqueness = document.querySelector<HTMLElement>("[data-uniqueness]");
+  const verdict = document.querySelector<HTMLElement>("[data-verdict]");
   const confirm = document.querySelector<HTMLButtonElement>("[data-confirm]");
   return {
     prefix: prefix?.textContent?.trim() ?? null,
     slug: input?.value ?? null,
-    uniqueness: uniqueness?.getAttribute("data-uniqueness") ?? null,
+    verdict: verdict?.getAttribute("data-verdict") ?? null,
     confirmDisabled: confirm === null ? null : confirm.disabled,
   };
 };
 
 window.createLabelProbeCreateIntents = () => recordedCreateIntents;
 
-window.keyEditPromptProbeRun = async (
-  probeDocument: ProbeDocument,
-): Promise<KeyEditPromptReport> => {
-  const promptIntents: KeyEditPromptIntent[] = [];
-
-  const promptKey = promptContext.keys().find((key) => key.includes("reference-key-edit-prompt"));
-  const extensions: Extension[] = [markdownParser()];
-  let extensionFailure: string | null = null;
-  if (promptKey === undefined) {
-    extensionFailure =
-      "source/common/modules/markdown-editor/plugins/reference-key-edit-prompt.ts does not exist yet (issue #1 Phase 6 red)";
-  } else {
-    const promptModule = promptContext(promptKey) as {
-      default?: (config: {
-        documentPath: string;
-        onPrompt: (intent: KeyEditPromptIntent) => void;
-      }) => Extension;
-    };
-    if (promptModule.default === undefined) {
-      extensionFailure =
-        "reference-key-edit-prompt.ts exists but has no default extension factory export";
-    } else {
-      extensions.push(
-        promptModule.default({
-          documentPath: probeDocument.path,
-          onPrompt: (intent) => {
-            promptIntents.push(intent);
-          },
-        }),
-      );
-    }
-  }
-
+window.renameOfferProbeRun = async (probeDocument: ProbeDocument): Promise<RenameOfferReport> => {
+  const intents: ReferenceRenameIntent[] = [];
   const host = document.createElement("div");
-  host.id = "key-edit-prompt-scene";
+  host.id = "rename-offer-scene";
   document.body.appendChild(host);
   const view = new EditorView({
-    state: EditorState.create({ doc: probeDocument.content, extensions }),
+    state: EditorState.create({
+      doc: probeDocument.content,
+      extensions: [
+        markdownParser(),
+        referenceRenameOffer({
+          documentPath: probeDocument.path,
+          onRename: (intent) => intents.push(intent),
+        }),
+      ],
+    }),
     parent: host,
   });
+  view.focus();
+  const offers = () => host.querySelectorAll<HTMLElement>(".reference-rename-offer");
+  const painted = async (): Promise<void> => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  };
 
-  // Append '-v2' to the authored definition id '#thm:torelli', leaving the
-  // selection at the end of the edited token …
+  // Append '-v2' to the authored definition id '#thm:torelli', with the
+  // selection at the end of the edited token, and then leave the token.
   const token = "#thm:torelli";
-  const tokenStart = probeDocument.content.indexOf(token);
-  const editAt = tokenStart + token.length;
+  const editAt = probeDocument.content.indexOf(token) + token.length;
   view.dispatch({
     changes: { from: editAt, to: editAt, insert: "-v2" },
     selection: { anchor: editAt + "-v2".length },
   });
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-  // … then move the selection OUT of the edited id range: this is the
-  // moment the prompt intent must fire (exactly once).
+  await painted();
+  const shownInside = offers().length;
   view.dispatch({ selection: { anchor: 0 } });
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  await painted();
+  const shownOutside = offers().length;
+  offers()[0]?.click();
+  await painted();
 
   return {
-    extensionAvailable: promptKey !== undefined && extensionFailure === null,
-    extensionFailure,
-    promptIntents,
+    offersShown: [shownInside, shownOutside],
+    textHasKeyboard: view.hasFocus,
+    intents,
   };
 };

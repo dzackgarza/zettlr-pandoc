@@ -30,6 +30,8 @@ export type IssuedReferenceRenamePreview =
 export type CommitRenameOutcome =
   | {
       status: "applied";
+      /** The step that the rename is in the undo histories of its documents. */
+      id: string;
       /** Closed documents atomically rewritten on disk by the provider */
       closedFilesWritten: string[];
       /** Open documents whose authority updates were acknowledged */
@@ -46,24 +48,12 @@ export type CommitRenameOutcome =
     };
 
 /**
- * The wire outcome of ReferenceProvider's 'undo-rename' command. The undo
- * record is one-shot: a successful undo consumes it ('no-pending-undo'
- * afterwards); a conflicted undo leaves it pending. The same
- * open-buffer/closed-file boundary split as CommitRenameOutcome applies.
+ * What the undo or the redo of a rename did in the documents that the rename
+ * changed. Like the undo of VS Code over several files, it leaves a document
+ * whose text is not that of the rename any more, and names it. The document
+ * whose editor did its own part is in neither list.
  */
-export type UndoRenameOutcome =
-  | {
-      status: "applied";
-      closedFilesWritten: string[];
-      openBuffersUpdated: string[];
-    }
-  | {
-      status: "conflict";
-      conflict: {
-        status: "conflict";
-        documentPath: string;
-        expectedSourceHash: string;
-        actualSourceHash: string;
-      };
-    }
-  | { status: "no-pending-undo" };
+export interface RenameStepOutcome {
+  changed: string[];
+  kept: string[];
+}

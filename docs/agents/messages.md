@@ -37,7 +37,8 @@
 - **A dialog gives the keyboard back.** It takes the keyboard when it opens,
   and the text has it again when the dialog closes, also when the button that
   opened the dialog is gone by then. The dialogs of `reka-ui` do that; one
-  with a layout of its own has its `FocusScope` around it.
+  with a layout of its own has `ModalFocus` around it, which also holds the
+  keys of the change until the keyboard is there.
 - **Proof:** `test/author-messages.spec.ts`, `test/show-toast-action.spec.ts`,
   `test/show-result.spec.ts`, and in the assembled app
   `e2e/pdf-export.spec.ts` (the author types while an export ends with TeX

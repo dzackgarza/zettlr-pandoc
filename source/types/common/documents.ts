@@ -246,9 +246,21 @@ export const FILE_REMOVED_KEPT_CHANNEL = "file-removed-kept";
 /** Opaque `ChangeSet.toJSON()` payload; only `ChangeSet.fromJSON` reads it. */
 export type SerializedChanges = readonly (number | readonly (number | string)[])[];
 
+/**
+ * The edit of several documents that an update is a part of: its id, and
+ * whether the update makes the edit, takes it back or makes it again. Each
+ * editor of each of those documents has the edit as one step of its history,
+ * so an undo in one of them takes the edit back in all.
+ */
+export interface WorkspaceEditStep {
+  id: string;
+  change: "apply" | "undo" | "redo";
+}
+
 export interface SerializedUpdate {
   changes: SerializedChanges;
   clientID: string;
+  workspaceEdit?: WorkspaceEditStep;
 }
 
 /**

@@ -75,6 +75,19 @@ export function referenceFamilyOf(key: string): ReferenceFamily | undefined {
   return parts === undefined ? undefined : supportedFamily(parts.prefix);
 }
 
+/**
+ * Whether Pandoc reads a key whole both as an identifier (`{#key}`) and as a
+ * citation (`@key`). An identifier has letters, digits and `-_:.`
+ * (`identifierAttr` of Text.Pandoc.Readers.Markdown). A citation key has its
+ * punctuation only one at a time, and between letters, digits and `_`
+ * (https://pandoc.org/MANUAL.html#citations).
+ */
+export function isReferenceKey(key: string): boolean {
+  return (
+    referenceFamilyOf(key) !== undefined && /^[\p{L}\p{N}_]+(?:[:.-][\p{L}\p{N}_]+)*$/u.test(key)
+  );
+}
+
 export interface ReferenceKeyParts {
   prefix: string;
   separator: ":" | "-";
@@ -431,6 +444,12 @@ export interface WorkspaceTextEdit {
   insert: string;
 }
 
+/** The place of one definition in the present text of its document. */
+export interface DefinitionPlace {
+  documentPath: string;
+  range: SourceRange;
+}
+
 /**
  * Conflict outcome of a workspace edit. Any concurrent-content mismatch
  * aborts the whole operation; there are no partial applications.
@@ -460,6 +479,4 @@ export interface WorkspaceReferenceEdit {
   closedFilePaths: string[];
   /** The conflict result of the (attempted) application */
   conflict: WorkspaceEditConflict;
-  /** Inverse edits restoring the pre-edit source of every touched document */
-  undo: WorkspaceTextEdit[];
 }

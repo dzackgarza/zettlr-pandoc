@@ -14,11 +14,21 @@
  * END HEADER
  */
 
-import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from "@codemirror/collab";
-import { type EditorState, type Extension, StateEffect } from "@codemirror/state";
+import {
+  collab,
+  getSyncedVersion,
+  receiveUpdates,
+  sendableUpdates,
+  type Update,
+} from "@codemirror/collab";
+import { type EditorState, type Extension, StateEffect, type Transaction } from "@codemirror/state";
 import { trans } from "@common/i18n-renderer";
 import { reportError } from "@common/util/error-reporting";
-import { deserializeUpdate, serializeUpdate } from "@common/util/serialize-change-set";
+import {
+  deserializeUpdate,
+  serializeUpdate,
+  workspaceEditEffect,
+} from "@common/util/serialize-change-set";
 import showToast from "@common/util/show-toast";
 import type { EditorEdits, SerializedUpdate } from "@dts/common/documents";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
@@ -70,6 +80,33 @@ export function windowEdits(filePath?: string): EditorEdits[] {
     .filter(({ updates }) => updates.length > 0);
 }
 
+/**
+ * The transactions that take updates of the authority. An update that is a
+ * part of an edit of several documents has a transaction of its own, because
+ * it is a step of the history.
+ */
+function received(state: EditorState, updates: readonly Update[]): Transaction[] {
+  const groups: Update[][] = [];
+  let joins = false;
+  for (const update of updates) {
+    const shared = update.effects !== undefined;
+    if (joins && !shared) {
+      groups.at(-1)?.push(update);
+    } else {
+      groups.push([update]);
+    }
+    joins = !shared;
+  }
+  const transactions: Transaction[] = [];
+  for (const group of groups) {
+    const confirming = (transactions.at(-1)?.state ?? state).update({
+      effects: confirmedChangesEffect.of(group.map(({ changes }) => changes.desc)),
+    });
+    transactions.push(confirming, receiveUpdates(confirming.state, group));
+  }
+  return transactions;
+}
+
 /** The time between an answered push and the push of the updates made since. */
 const NEXT_PUSH_DELAY = 100;
 /** The time between a rejected push and the next push of the same updates. */
@@ -83,7 +120,14 @@ const REJECTED_PUSH_DELAY = 1000;
  * @param  {number}  startVersion  The version at which the authority gave the text
  */
 export function documentAuthority(startVersion: number): Extension {
-  return [collab({ startVersion }), confirmedChangesField, placedRecordsField];
+  return [
+    collab({
+      startVersion,
+      sharedEffects: ({ effects }) => effects.filter((effect) => effect.is(workspaceEditEffect)),
+    }),
+    confirmedChangesField,
+    placedRecordsField,
+  ];
 }
 
 /**
@@ -133,10 +177,14 @@ export class DocumentConnection {
     return unconfirmedEdits(this.document.state, this.filePath);
   }
 
-  /** The document has a new state: sends a change of the text to the authority. */
+  /** The document has a new state: sends what it adds to the authority. */
   stateChanged(startState: EditorState): void {
     const { state } = this.document;
-    if (startState.doc !== state.doc) {
+    if (
+      startState.doc !== state.doc ||
+      // An update without a change is a part of an edit of several documents.
+      sendableUpdates(state).length > sendableUpdates(startState).length
+    ) {
       this.sendChanges();
     }
     announceUpdate(this.filePath, startState, state);
@@ -230,12 +278,7 @@ export class DocumentConnection {
     }
 
     try {
-      // Deserialize & apply updates
-      const received = updates.map(deserializeUpdate);
-      const confirming = this.document.state.update({
-        effects: confirmedChangesEffect.of(received.map(({ changes }) => changes.desc)),
-      });
-      this.document.dispatch([confirming, receiveUpdates(confirming.state, received)]);
+      this.document.dispatch(received(this.document.state, updates.map(deserializeUpdate)));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       reportError(`Pulling updates for failed (retrying): ${message}`, err);

@@ -23,6 +23,7 @@ import { previewReferenceRename } from "@dzack/pandoc-editor/references/compute-
 import { extractReferencesFromAST } from "@dzack/pandoc-editor/references/extract-references";
 import { texReferenceSnapshot } from "@dzack/pandoc-editor/references/tex-references";
 import type {
+  DefinitionPlace,
   DocumentReferenceSnapshot,
   WorkspaceReferenceEdit,
 } from "@dzack/pandoc-editor/references/types";
@@ -62,9 +63,14 @@ export class ReferenceRename {
    * The rename in each document that names one of the two labels, from the
    * present texts of those documents. A LaTeX document that gives the old
    * label itself keeps it: its references do not find the renamed block, and
-   * a change would give a paper of its own another label.
+   * a change would give a paper of its own another label. `authored` is the
+   * definition where the author wrote the new key already.
    */
-  async preview(oldKey: string, newKey: string): Promise<IssuedReferenceRenamePreview> {
+  async preview(
+    oldKey: string,
+    newKey: string,
+    authored?: DefinitionPlace,
+  ): Promise<IssuedReferenceRenamePreview> {
     this.previewed = undefined;
     await this.files.whenIndexed();
     const { references } = this;
@@ -88,6 +94,7 @@ export class ReferenceRename {
       documents.map(({ references }) => references),
       oldKey,
       newKey,
+      authored,
     );
     if (result.status === "rejected") {
       return result;

@@ -99,6 +99,7 @@ import {
   UnencodableTextError,
 } from "@providers/fsal/util/file-format";
 import ProviderContract, { type IPCMessage } from "@providers/provider-contract";
+import type { SharedEditStep } from "@providers/references/workspace-edit-transaction";
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
 import { app, type BrowserWindow, dialog, type MessageBoxOptions } from "electron";
@@ -5579,12 +5580,20 @@ export default class DocumentManager
    * by ReferenceProvider. No rename success or undo record may be exposed
    * before this method has updated every named authority buffer.
    *
-   * @param   {WorkspaceTextEdit[]}  edits  Open-document workspace edits
+   * @param   {WorkspaceTextEdit[]}  edits   Open-document workspace edits
+   * @param   {SharedEditStep}       shared  The step that the edits are in the undo history
+   *                                         of each of its documents, also of one without
+   *                                         an edit of its own
    *
-   * @return  {Promise<string[]>}           Acknowledged document paths
+   * @return  {Promise<string[]>}            Acknowledged document paths
    */
-  public async applyWorkspaceTextEdits(edits: WorkspaceTextEdit[]): Promise<string[]> {
-    const editsByDocument = new Map<string, WorkspaceTextEdit[]>();
+  public async applyWorkspaceTextEdits(
+    edits: WorkspaceTextEdit[],
+    shared?: SharedEditStep,
+  ): Promise<string[]> {
+    const editsByDocument = new Map<string, WorkspaceTextEdit[]>(
+      shared?.documentPaths.map((documentPath) => [documentPath, []]),
+    );
     for (const edit of edits) {
       const documentEdits = editsByDocument.get(edit.documentPath);
       if (documentEdits === undefined) {
@@ -5638,6 +5647,7 @@ export default class DocumentManager
           document.updates.push({
             changes: serializeChangeSet(changes),
             clientID: "reference-rename",
+            ...(shared === undefined ? {} : { workspaceEdit: shared.step }),
           });
           while (document.updates.length > MAX_VERSION_HISTORY) {
             document.updates.shift();
