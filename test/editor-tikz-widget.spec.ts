@@ -55,6 +55,8 @@ describe("TikZ editor widgets (issue #14)", function () {
         return { key: `${payload.docPath}\0${payload.source}`, result, held: true };
       },
       replaced: () => {},
+      editing: () => {},
+      "editing-ended": () => {},
     });
   });
 

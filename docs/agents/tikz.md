@@ -63,6 +63,16 @@ Zettlr starts it on one diagram.
   compile of a text that is gone. Proof:
   `packages/tikz-render/test/tikz-live-preview.spec.ts`,
   `test/editor-tikz-widget.spec.ts`, `e2e/tikz-live-preview.spec.ts`.
+- **The figure that the author edits finds a compile with the template read.**
+  LuaLaTeX takes nearly all of the time of a figure to read the template
+  (`dzg-tikz` and what it loads). So the live pane tells the owner which figure the
+  author edits (`editing`, `editingEnded`), and the owner keeps one figure job
+  waiting for the next text of it, as clangd keeps the preamble of the file
+  that the author edits. The other figures of a document start their own job.
+  A change of the template, of a file of it, of the filter or of a setting ends
+  the job that waits. Why no dumped format: `packages/tikz-render/README.md`.
+  Proof: `test/tikz-figure-owner.spec.ts`,
+  `packages/tikz-render/test/tikz-render.spec.ts`.
 - **The pane shows the whole figure, or what the author put there.** Until the
   author zooms or moves the figure, each new figure and each new size of the
   pane is fitted again. After a zoom or a move the pane keeps the scale, and
@@ -79,7 +89,8 @@ Zettlr starts it on one diagram.
   line `local ZETTLR_TIKZ_RENDER_PROTOCOL = <n>`, and the number must be
   `TIKZ_RENDER_PROTOCOL` (`tikz-render.ts`). The start preflight
   (`tikzFilterCompatibilityFailure`, §5) and `resolveTikzDataDir` refuse
-  another number. The shared parser also accepts the historical standalone
+  another number. The line `local ZETTLR_TIKZ_FIGURE_JOB = <n>` does the same for
+  the figure job (`TIKZ_FIGURE_JOB`). The shared parser also accepts the historical standalone
   comment declaration and spacing/CRLF variants. The filter loads no
   other Lua file. A change of the protocol changes `pandoc-config`, this
   repository and Visual TikZ Editor, which pins a release of the package

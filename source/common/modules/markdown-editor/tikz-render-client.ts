@@ -59,11 +59,21 @@ export class TikzFigureClient implements TikzFigureSource {
   }
 
   replaced(request: TikzRenderRequest): void {
-    askTikzFigures(this.service, { command: "replaced", payload: request }).catch(
-      (error: unknown) => {
-        reportError("Could not give up a TikZ figure", error);
-      },
-    );
+    this.tell(askTikzFigures(this.service, { command: "replaced", payload: request }));
+  }
+
+  editing(request: TikzRenderRequest): void {
+    this.tell(askTikzFigures(this.service, { command: "editing", payload: request }));
+  }
+
+  editingEnded(docPath: string): void {
+    this.tell(askTikzFigures(this.service, { command: "editing-ended", payload: { docPath } }));
+  }
+
+  private tell(told: Promise<void>): void {
+    told.catch((error: unknown) => {
+      reportError("Could not tell the owner of the TikZ figures of an edit", error);
+    });
   }
 
   onInvalidated(listener: (gone: (key: string) => boolean) => void): () => void {

@@ -117,6 +117,33 @@ describe("TikZ TeX typography metadata", function () {
     }
   });
 
+  it("follows a TikZ library and a Lua module to the files that TeX reads", async function () {
+    const root = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-library-"));
+    try {
+      const templates = path.join(root, "templates");
+      const library = path.join(root, "styles", "macros", "tikz");
+      await mkdir(path.join(library, "lua"), { recursive: true });
+      await mkdir(templates, { recursive: true });
+      const template = path.join(templates, "standalone-tikz.tex");
+      await writeFile(template, "\\usetikzlibrary{calc, owned}\n\\begin{document}\n<>\n");
+      const files: Array<[string, string]> = [
+        ["tikzlibraryowned.code.tex", "\\input{shapes}\n"],
+        ["shapes.tex", '\\directlua{owned = require("owned-layout")}\n'],
+        ["lua/owned-layout.lua", "return {}\n"],
+      ];
+      for (const [name, text] of files) {
+        await writeFile(path.join(library, name), text);
+      }
+      for (const [name, text] of files) {
+        const before = await templateHash(template);
+        await writeFile(path.join(library, name), `${text}\n`);
+        assert.notStrictEqual(await templateHash(template), before, `${name} is in the graph`);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("offers the macros that TeX reads, with the arguments that TeX reads", async function () {
     const root = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-macros-"));
     try {
@@ -160,8 +187,7 @@ function toolPresent(tool: string): boolean {
   return spawnSync("which", [tool]).status === 0;
 }
 
-// The filter of the fixtures runs pdflatex; the package asks for the lualatex of the real one.
-const toolchainPresent = ["lualatex", "pdflatex", "pdf2svg"].every(toolPresent);
+const toolchainPresent = ["lualatex", "pdf2svg"].every(toolPresent);
 
 function hostToolPath(tool: string): string {
   const found = spawnSync("which", [tool], { encoding: "utf8" });
@@ -238,7 +264,7 @@ function processesWithMarker(marker: string): MarkedProcess[] {
 
 function filterProcessPids(marker: string): number[] {
   return processesWithMarker(marker)
-    .filter((found) => /lua-filter.*tikzcd\.lua/.test(found.line))
+    .filter((found) => /pandoc lua .*tikzcd\.lua/.test(found.line))
     .map((found) => found.pid);
 }
 
@@ -629,7 +655,7 @@ describe("TikZ render service (issue #14)", function () {
     if (!toolchainPresent) this.skip();
     const binDir = await mkdtemp(path.join(tmpdir(), "zettlr-tikz-install-"));
     try {
-      for (const tool of ["pandoc", "lualatex", "pdflatex"]) {
+      for (const tool of ["pandoc", "lualatex"]) {
         await symlink(hostToolPath(tool), path.join(binDir, tool));
       }
       const figuresDir = path.join(binDir, "figures");
@@ -739,7 +765,7 @@ describe("TikZ render service (issue #14)", function () {
         assert.notStrictEqual(
           second.svg,
           first.svg,
-          "the changed macro definition reaches pdflatex output",
+          "the changed macro definition reaches the output of TeX",
         );
         assert.notStrictEqual(
           second.svgPath,
@@ -1318,7 +1344,7 @@ describe("TikZ render service (issue #14)", function () {
     await mkdir(path.join(configuredDir, "filters"), { recursive: true });
     await writeFile(
       path.join(configuredDir, "filters/tikzcd.lua"),
-      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4\nreturn {}\n",
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4\nlocal ZETTLR_TIKZ_FIGURE_JOB = 1\nreturn {}\n",
     );
 
     assert.strictEqual(
@@ -1337,7 +1363,8 @@ describe("TikZ render service (issue #14)", function () {
       "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4",
       "local ZETTLR_TIKZ_RENDER_PROTOCOL\t=\t4  ",
     ]) {
-      await writeFile(filter, "-- filter\r\n" + declaration + "\r\nreturn {}\r\n");
+      const job = declaration.replace("RENDER_PROTOCOL", "FIGURE_JOB").replace("4", "1");
+      await writeFile(filter, `-- filter\r\n${declaration}\r\n${job}\r\nreturn {}\r\n`);
       assert.equal(
         await resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
         configuredDir,
@@ -1345,7 +1372,13 @@ describe("TikZ render service (issue #14)", function () {
       await writeFile(filter, declaration.replace(/4(\s*)$/, "5$1") + "\r\n");
       await assert.rejects(
         resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
-        /protocol 5.*protocol 4/,
+        /protocol 5.*requires 4/,
+      );
+      await writeFile(filter, `${declaration}\r\nreturn {}\r\n`);
+      await assert.rejects(
+        resolveTikzDataDir(configuredDir, path.join(cacheDir, "home")),
+        /figure job unknown.*requires 1/,
+        "a filter from before the figure job is refused",
       );
     }
   });
@@ -1357,7 +1390,7 @@ describe("TikZ render service (issue #14)", function () {
     await mkdir(path.join(userPandocDir, "templates"), { recursive: true });
     await writeFile(
       path.join(userPandocDir, "filters/tikzcd.lua"),
-      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4\nreturn {}\n",
+      "local ZETTLR_TIKZ_RENDER_PROTOCOL = 4\nlocal ZETTLR_TIKZ_FIGURE_JOB = 1\nreturn {}\n",
     );
     await writeFile(
       path.join(userPandocDir, "templates/standalone-tikz.tex"),
@@ -1457,7 +1490,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
     }
 
     assert.ok(
-      started.has("pdflatex"),
+      started.has("lualatex"),
       `the render must reach TeX for this proof to mean anything, saw ${[...started].join(", ")}`,
     );
     assert.deepStrictEqual(
@@ -1499,13 +1532,16 @@ describe("TikZ render process lifetime (issue #208)", function () {
     const pending = renderOnce(request, config);
     const deadline = Date.now() + 60000;
     let running = processesWithMarker(marker);
-    while (!running.some((found) => found.command === "pdflatex") && Date.now() < deadline) {
+    while (!running.some((found) => found.command === "lualatex") && Date.now() < deadline) {
       await sleep(50);
       running = processesWithMarker(marker);
     }
     assert.deepStrictEqual(
-      running.map((found) => found.command).sort(),
-      ["pandoc", "pdflatex", "sh"],
+      running
+        .map((found) => found.command)
+        .filter((command) => command !== "sh") // Some shells run the last command in their place.
+        .sort(),
+      ["lualatex", "pandoc"],
       "the render runs TeX below one pandoc process",
     );
     for (const found of running.filter((found) => found.command === "pandoc")) {
@@ -1523,6 +1559,58 @@ describe("TikZ render process lifetime (issue #208)", function () {
       },
       { outcome: "render-terminated", signal: "SIGTERM", processes: [], temporaryEntries: [] },
     );
+  });
+
+  it("gives a figure whose template was read before its text the same answer", async function () {
+    this.timeout(120000);
+    if (!toolchainPresent) {
+      this.skip();
+    }
+    const config = {
+      tikzAssetDir: TIKZ_ASSET_DIR,
+      timeoutMs: TIME_LIMIT_MS,
+      templatePath: TIKZ_TEMPLATE,
+      env: { ...process.env, [MARKER_NAME]: markerValue },
+    };
+    const request = (source: string, definitions?: string) =>
+      ({ source, kind: "raw", language: "tikzcd", docPath: NO_DOC_PATH, definitions }) as const;
+    const requests = [
+      request(TIKZCD_OK),
+      request(
+        "\\begin{tikzcd}\nA \\arrow[r] & \\Target\n\\end{tikzcd}",
+        "\\newcommand{\\Target}{B}",
+      ),
+      request(TIKZCD_BROKEN),
+    ];
+    const figures = new TikzFigures({
+      config: async () => ({ ...config, cacheDir: path.join(cacheDir, "edited") }),
+      enqueue: (run, { signal }) => ({ result: run({ signal }), setPriority: () => {} }),
+      invalidated: () => {},
+      report: (error) => assert.fail(error),
+    });
+    try {
+      for (const edited of requests) {
+        await figures.editing(edited);
+        while (!commandsWithMarker(marker).includes("lualatex")) {
+          await sleep(20);
+        }
+        const [waiting] = filterProcessPids(marker);
+        const compiled = figures.figure(edited, { priority: 0 });
+        const { result } = await compiled;
+        assert.ok(!filterProcessPids(marker).includes(waiting), "the job that waited is the one");
+        const cold = await renderOnce(edited, { ...config, cacheDir: path.join(cacheDir, "cold") });
+        if (result.ok && cold.ok) {
+          assert.strictEqual(result.svg, cold.svg);
+        } else {
+          assert.ok(!result.ok && result.kind === "compile-error");
+          assert.ok(!cold.ok && cold.kind === "compile-error");
+          assert.deepStrictEqual(result.errors, cold.errors);
+        }
+      }
+    } finally {
+      await figures.close();
+    }
+    assert.deepStrictEqual(commandsWithMarker(marker), []);
   });
 
   it("leaves no process and no scratch file of a render that is active when the app exits", async function () {
@@ -1583,7 +1671,7 @@ describe("TikZ render process lifetime (issue #208)", function () {
 
     let reachedTeX = false;
     while (!reachedTeX && app.exitCode === null && app.signalCode === null) {
-      reachedTeX = commandsWithMarker(marker).includes("pdflatex");
+      reachedTeX = commandsWithMarker(marker).includes("lualatex");
       await sleep(50);
     }
     assert.ok(reachedTeX, "the render must reach TeX for this proof to mean anything");

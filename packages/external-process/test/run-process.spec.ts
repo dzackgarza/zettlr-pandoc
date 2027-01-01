@@ -32,6 +32,33 @@ describe("runProcess", function () {
     await rm(dir, { recursive: true });
   });
 
+  it("starts a program before its input is there, and counts the time limit from the input", async function () {
+    const program = await script(dir, "waits", "echo ready >&2; cat; sleep 60", 0o755);
+    const input = Promise.withResolvers<string>();
+    const ready = Promise.withResolvers<void>();
+    const ending = runProcess({
+      command: program,
+      args: [],
+      env: process.env,
+      input: input.promise,
+      timeLimitMs: 300,
+      waitForGroup: false,
+      onStderr: (stderr) => {
+        if (stderr === "ready\n") ready.resolve();
+      },
+    });
+    await ready.promise;
+    const early = await Promise.race([
+      ending,
+      new Promise((resolve) => setTimeout(resolve, 600, "still waits")),
+    ]);
+    assert.equal(early, "still waits");
+    input.resolve("the text");
+    const outcome = await ending;
+    assert.equal(outcome.ended, "timeout");
+    assert.ok(outcome.ended === "timeout" && outcome.stdout === "the text");
+  });
+
   it("stops each process of the group at the time limit", async function () {
     this.timeout(15_000);
     const pidFile = path.join(dir, "grandchild.pid");

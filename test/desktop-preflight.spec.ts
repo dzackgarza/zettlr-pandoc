@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { TIKZ_RENDER_PROTOCOL } from "@dzack/tikz-render/tikz-render";
+import { TIKZ_FIGURE_JOB, TIKZ_RENDER_PROTOCOL } from "@dzack/tikz-render/tikz-render";
 import { REQUIRED_COMMANDS } from "../source/app/util/preflight";
 
 describe("Desktop preflight", function () {
@@ -85,7 +85,7 @@ describe("Desktop preflight", function () {
       await writeFile(path.join(home, ".pandoc/templates/standalone-tikz.tex"), "");
       await writeFile(
         path.join(home, ".pandoc/filters/tikzcd.lua"),
-        `-- ZETTLR_TIKZ_RENDER_PROTOCOL = ${TIKZ_RENDER_PROTOCOL}\n`,
+        `-- ZETTLR_TIKZ_RENDER_PROTOCOL = ${TIKZ_RENDER_PROTOCOL}\n-- ZETTLR_TIKZ_FIGURE_JOB = ${TIKZ_FIGURE_JOB}\n`,
       );
       await writeFile(
         path.join(profile, "config.json"),

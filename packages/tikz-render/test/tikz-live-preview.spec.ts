@@ -64,6 +64,8 @@ interface Figures extends TikzFigureSource {
   invalidate: () => void;
   /** The sources that the author replaced while their compile ran. */
   replacedSources: string[];
+  /** What the author edits: a source, or null for the end. */
+  edits: Array<string | null>;
 }
 
 /** The figures of a window that asks `render` for each one that it does not know. */
@@ -73,6 +75,7 @@ function figuresOf(
 ): Figures {
   const listeners = new Set<(gone: (key: string) => boolean) => void>();
   const replacedSources: string[] = [];
+  const edits: Array<string | null> = [];
   const figure = (source: string, result: TikzRenderResult) => ({
     key: source,
     result,
@@ -85,6 +88,13 @@ function figuresOf(
     replacedSources,
     replaced: ({ source }) => {
       replacedSources.push(source);
+    },
+    edits,
+    editing: ({ source }) => {
+      edits.push(source);
+    },
+    editingEnded: () => {
+      edits.push(null);
     },
     onInvalidated: (listener) => {
       listeners.add(listener);
@@ -349,5 +359,31 @@ describe("TikZ live preview controller", function () {
     controller.setTarget(target("other", 90, "another figure"));
     assert.strictEqual(slow?.aborted, true);
     controller.dispose();
+  });
+
+  it("tells the owner which figure the author edits, until the last text has its figure", async function () {
+    const renders = new Map<string, ReturnType<typeof deferred<TikzRenderResult>>>();
+    const figures = figuresOf(({ source }) => {
+      const render = deferred<TikzRenderResult>();
+      renders.set(source, render);
+      return render.promise;
+    });
+    const controller = new TikzLivePreviewController(figures, failTest, 5);
+
+    controller.setTarget(target("one"));
+    assert.deepStrictEqual(figures.edits, ["one"], "TeX loads the template before the first pause");
+    await sleep(15);
+    controller.setTarget(target("two"));
+    controller.setTarget(null);
+    await sleep(15);
+    assert.deepStrictEqual(figures.edits, ["one", "one", "two"]);
+    renders.get("two")?.resolve(success("two"));
+    await sleep(0);
+    assert.deepStrictEqual(figures.edits, ["one", "one", "two", null]);
+
+    controller.setTarget(target("two"));
+    assert.deepStrictEqual(figures.edits.slice(4), ["two"]);
+    controller.dispose();
+    assert.deepStrictEqual(figures.edits.slice(4), ["two", null]);
   });
 });

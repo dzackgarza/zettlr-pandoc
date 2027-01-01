@@ -45,6 +45,11 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
   answer is kept. Call `replaced` when the author wrote another text in the
   place of the figure, and `documentGone` when a document closed or left the
   workspace: a compile that runs for that document alone then ends.
+- Call `editing` when the author comes to a figure and with each text that the
+  author wants the figure of, and `editingEnded` when the author leaves the
+  figures of a document. One compile then waits with the template read, outside
+  of the queue, and the next text of the edited figure takes it. `osPriority`
+  of the options is the share of the processors for that compile.
 - `enqueue` gives a compile its turn: the signal that ends it, and the share of
   the processors for its programs (`osPriority`, a value of
   `os.constants.priority`).
@@ -61,8 +66,9 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
 
 ## The filter and the template
 
-- **One filter.** Each compile runs `filters/tikzcd.lua` of a Pandoc data
-  directory through pandoc. `resolveTikzDataDir` takes the configured
+- **One filter.** Each compile runs the figure job of `filters/tikzcd.lua` of a
+  Pandoc data directory: `pandoc lua tikzcd.lua` reads the Markdown of a figure
+  and writes its HTML. `resolveTikzDataDir` takes the configured
   directory when the setting names one, else `~/.pandoc`; without a filter
   there it throws, and no copy of the package takes its place. The filter
   loads no other Lua file, so the directory needs only that file.
@@ -73,7 +79,19 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
   `-- ZETTLR_TIKZ_RENDER_PROTOCOL = <n>` declaration and spacing/CRLF variants. A filter whose number is not `TIKZ_RENDER_PROTOCOL` is refused
   by `resolveTikzDataDir` and by the start preflight. Raise both numbers
   when the application needs a behaviour of the filter that an older
-  filter does not have.
+  filter does not have. `local ZETTLR_TIKZ_FIGURE_JOB = <n>` numbers the rules of
+  the figure job in the same way (`TIKZ_FIGURE_JOB`). It is a number of its own
+  because a program that runs the filter without the job goes on to work.
+- **The template is read before the text.** Nearly all of the time of a compile
+  is the time in which LuaLaTeX reads the template. With `TIKZ_PRELOAD=1` the
+  job starts LuaLaTeX at once, writes `[tikzcd-template-loaded]` to stderr when
+  TeX waits, and compiles the text that then comes on its standard input. This
+  is the method of the LaTeX package tex-fast-recompile. A dumped format
+  (mylatexformat, as LaTeX Workshop and AUCTeX use it) is no way here: it keeps
+  nothing of Lua, and OpenType fonts, `graphdrawing` and a library of the
+  template are Lua. A job reads the template one time and compiles one figure.
+  The owner stops a job that waits when a file of the template, the filter or a
+  setting changes, and starts another one.
 - **The template is not part of the data directory.**
   `resolveTikzTemplatePath` gives `~/.pandoc/templates/standalone-tikz.tex`
   for each data directory, so a configured filter is never a second owner
@@ -86,7 +104,8 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
   figure.
 - **The cache key holds the template graph.** `tikzTemplateDependencyHash`
   hashes each file that the template reaches through `\usepackage`,
-  `\input` and `\include` under `~/.pandoc`, by its path relative to
+  `\input`, `\include` and `\usetikzlibrary`, and a Lua file of it through
+  `require`, under `~/.pandoc`, by its path relative to
   `~/.pandoc` and its bytes, in sorted order. A TeX package of the system is
   outside the graph. The owner reads the graph once and watches its files,
   because the macro files can change while the application runs.
@@ -128,9 +147,9 @@ const { key, result } = await figures.figure(request, { priority: 10, signal });
 ## Tests
 
 The compile cases run the real toolchain with the filter of
-`test/fixtures/tikz-data` (a pdflatex fork of the filter of
-`pandoc-config`; its `PROVENANCE.toml` names the changes). On a machine
-without lualatex, pdflatex and pdf2svg the same cases expect `missing-tools`.
+`test/fixtures/tikz-data`, a copy of the filter of `pandoc-config`
+(`PROVENANCE.toml` names the commit), and a small template. On a machine
+without lualatex and pdf2svg the same cases expect `missing-tools`.
 
 The application supplies a `TikzFigureSource`, which asks the owner (in Zettlr,
 through the port to the workspace service) and keeps the valid figures of the

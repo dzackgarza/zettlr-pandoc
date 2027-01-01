@@ -24,7 +24,7 @@ import {
 } from "@dzack/tikz-render/figure-owner";
 import { resolveTikzRenderConfig } from "source/app/util/resolve-tikz-render-config";
 import type { MainProcess } from "../main-process";
-import { PROCESS_PRIORITY, type ProcessQueue } from "../process-queue";
+import { OS_PRIORITY, PROCESS_PRIORITY, type ProcessQueue } from "../process-queue";
 import type { ServiceConfig } from "../service-config";
 import type { ServiceProvider } from "../service-provider";
 import type { ServiceRegistry } from "../service-registry";
@@ -55,6 +55,7 @@ export class TikzFigureService implements ServiceProvider {
           listener();
         }
       },
+      osPriority: OS_PRIORITY,
       report: (error) => {
         this._main.error(`[TikZ] ${error.message}`, error);
       },
@@ -65,6 +66,12 @@ export class TikzFigureService implements ServiceProvider {
         await this.figures.figure(payload, { priority: PROCESS_PRIORITY.shown, signal }),
       replaced: async ({ payload }) => {
         await this.figures.replaced(payload);
+      },
+      editing: async ({ payload }) => {
+        await this.figures.editing(payload);
+      },
+      "editing-ended": async ({ payload }) => {
+        this.figures.editingEnded(payload.docPath);
       },
     });
   }

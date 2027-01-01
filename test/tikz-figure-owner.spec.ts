@@ -14,14 +14,26 @@ import { setTimeout as sleep } from "timers/promises";
  * The external processes only are stood in for: this pandoc writes the record
  * of the filter for the file that the figure names, and draws its text. A
  * figure whose file says "hold" waits until the file `release` exists.
+ * Started before there is a text, it logs "load", the first digits of the hash
+ * of the template and its process, and says that the template is loaded when
+ * the file `hold-load` does not exist. It then logs "take" for "start".
  */
 const PANDOC = `#!${process.execPath}
 if (process.argv[2] === "--version") process.exit(0);
 const fs = require("node:fs");
+const preload = process.env.TIKZ_PRELOAD === "1";
+const template = process.env.TIKZ_RENDER_CONTEXT_HASH.slice(0, 7);
+if (preload) {
+  fs.appendFileSync(process.env.LOG, ["load", template, process.pid].join(" ") + "\\n");
+  while (fs.existsSync(process.env.INPUTS + "/hold-load")) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  }
+  fs.writeSync(2, "[tikzcd-template-loaded]\\n");
+}
 const name = /figure-[a-z]+/.exec(fs.readFileSync(0, "utf8"))[0];
 const input = process.env.INPUTS + "/" + name;
 const log = (word) => fs.appendFileSync(process.env.LOG, word + " " + name + "\\n");
-log("start");
+log(preload ? "take " + template : "start");
 const text = fs.readFileSync(input, "utf8");
 const sha1 = require("node:crypto").createHash("sha1").update(text).digest("hex");
 fs.writeFileSync(process.env.TIKZ_INPUT_LOOKUPS_FILE,
@@ -253,6 +265,112 @@ describe("The owner of the TikZ figures", function () {
     await writeFile(path.join(root, "release"), "");
     assert.ok((await seen).result.ok && (await linted).result.ok);
     assert.deepEqual(await runs(), ["start figure-a", "end figure-a"]);
+  });
+
+  describe("while the author edits a figure", function () {
+    const shown = { priority: PROCESS_PRIORITY.shown };
+
+    async function loads(): Promise<Array<{ template: string; pid: number }>> {
+      return (await runs())
+        .map((line) => line.split(" "))
+        .filter(([word]) => word === "load")
+        .map(([, template, pid]) => ({ template, pid: Number(pid) }));
+    }
+
+    async function loaded(count: number): Promise<{ template: string; pid: number }> {
+      for (;;) {
+        const all = await loads();
+        if (all.length >= count) return all[count - 1];
+        await sleep(10);
+      }
+    }
+
+    async function gone(pid: number): Promise<void> {
+      for (;;) {
+        try {
+          process.kill(pid, 0);
+        } catch {
+          return;
+        }
+        await sleep(10);
+      }
+    }
+
+    it("compiles each text with the template that was read before it", async function () {
+      await input("a", "drawn");
+      await input("b", "drawn");
+      await input("c", "drawn");
+      await figures.editing(figure("a"));
+      const { template } = await loaded(1);
+      assert.ok((await figures.figure(figure("a"), shown)).result.ok);
+      await figures.editing(figure("b"));
+      assert.ok((await figures.figure(figure("b"), shown)).result.ok);
+      // The lint asks for another figure of the document. That one does not
+      // take the compile that waits for the author.
+      assert.ok(
+        (await figures.check(figure("c"), { priority: PROCESS_PRIORITY.edited })).result.ok,
+      );
+      await loaded(3);
+      assert.deepEqual(
+        (await runs()).filter((line) => !line.startsWith("load")),
+        [
+          `take ${template} figure-a`,
+          "end figure-a",
+          `take ${template} figure-b`,
+          "end figure-b",
+          "start figure-c",
+          "end figure-c",
+        ],
+      );
+    });
+
+    it("keeps the template for the newer text when the author types on", async function () {
+      await input("a", "drawn");
+      await input("b", "drawn");
+      await writeFile(path.join(root, "hold-load"), "");
+      await figures.editing(figure("a"));
+      const { template } = await loaded(1);
+      const left = new AbortController();
+      const older = figures.figure(figure("a"), { ...shown, signal: left.signal });
+      const reason = new Error("The author typed");
+      setTimeout(() => left.abort(reason), 50);
+      await assert.rejects(older, reason);
+      await figures.replaced(figure("a"));
+      await figures.editing(figure("b"));
+      const newer = figures.figure(figure("b"), shown);
+      await rm(path.join(root, "hold-load"));
+      assert.ok((await newer).result.ok);
+      const lines = await runs();
+      assert.ok(lines.includes(`take ${template} figure-b`), lines.join("\n"));
+      assert.ok(!lines.some((line) => line.endsWith("figure-a")), lines.join("\n"));
+    });
+
+    it("reads the template again when a file of it changed", async function () {
+      await input("a", "drawn");
+      await figures.editing(figure("a"));
+      const old = await loaded(1);
+      await writeFile(config.templatePath, "\\documentclass[12pt]{standalone}\n");
+      const next = await loaded(2);
+      assert.notEqual(next.template, old.template);
+      await gone(old.pid);
+      assert.ok((await figures.figure(figure("a"), shown)).result.ok);
+      assert.ok((await runs()).includes(`take ${next.template} figure-a`));
+    });
+
+    it("stops the compile that waits when the author leaves the figure", async function () {
+      await figures.editing(figure("a"));
+      const first = await loaded(1);
+      figures.editingEnded(path.join(root, "main.md"));
+      await gone(first.pid);
+      await figures.editing(figure("a"));
+      const second = await loaded(2);
+      figures.documentGone(path.join(root, "main.md"));
+      await gone(second.pid);
+      await figures.editing(figure("a"));
+      const third = await loaded(3);
+      await figures.close();
+      await gone(third.pid);
+    });
   });
 
   it("compiles a figure that somebody sees while the lint has all of its places", async function () {

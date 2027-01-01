@@ -105,6 +105,8 @@ export class TikzLivePreviewController {
   private readonly listeners = new Set<TikzLivePreviewListener>();
   /** The caret is in the block, so the pane shows it. */
   private shown = false;
+  /** The owner has a compile ready for the next text of the block. */
+  private editing = false;
   /** A file of the figure changed while the caret was elsewhere. */
   private outdated = false;
   private disposed = false;
@@ -158,10 +160,14 @@ export class TikzLivePreviewController {
 
     this.shown = target !== null;
     if (target === null) {
+      this.endEditing();
       return;
     }
 
     const previous = this.target;
+    if (!this.editing || previous?.docPath !== target.docPath) {
+      this.startEditing(target);
+    }
     this.target = target;
     const sameBlock = previous?.block === target.block;
     if (!sameBlock) {
@@ -199,9 +205,28 @@ export class TikzLivePreviewController {
 
   dispose(): void {
     this.disposed = true;
+    this.shown = false;
     this.stopListening();
     this.listeners.clear();
     this.forgetBlock();
+    this.endEditing();
+  }
+
+  /** Tells the owner that the author edits this figure. */
+  private startEditing(target: TikzLivePreviewTarget): void {
+    this.editing = true;
+    this.figures.editing(asRequest(target, "use"));
+  }
+
+  /** Tells the owner that the author left, when the figure of the last text is there. */
+  private endEditing(): void {
+    if (!this.editing || this.shown || this.debounceTimer !== null || this.running !== null) {
+      return;
+    }
+    this.editing = false;
+    if (this.target !== null) {
+      this.figures.editingEnded(this.target.docPath);
+    }
   }
 
   private forgetBlock(): void {
@@ -246,6 +271,9 @@ export class TikzLivePreviewController {
     if (older !== undefined && !sameFigure(older, request)) {
       this.figures.replaced(older);
     }
+    if (this.editing) {
+      this.startEditing(target);
+    }
     const running = { request, asked: new AbortController() };
     this.running = running;
 
@@ -271,6 +299,7 @@ export class TikzLivePreviewController {
         if (answer !== null) {
           this.accept(request, answer);
         }
+        this.endEditing();
         this.publish();
       });
   }

@@ -24,6 +24,9 @@ folder, the text on standard input, a time limit (milliseconds, or `"none"`),
 caller that runs shell text starts `sh -c` and gives each value as an
 argument.
 
+- The text on standard input can be a promise: the program then starts before
+  its text is there, and the time limit counts from the text. `onStderr` gets
+  the standard error so far, while the program runs.
 - The program leads a process group of its own. A time limit that passes
   sends SIGTERM to the group and SIGKILL `KILL_GRACE_MS` later. A program
   that a signal ends leaves no process of its group. The exit of the process

@@ -15,6 +15,10 @@ export interface TikzFigureSource {
   figure: (request: TikzRenderRequest, signal: AbortSignal) => Promise<TikzFigure>;
   /** The document has another text in the place of this figure: nothing compiles it for that place. */
   replaced: (request: TikzRenderRequest) => void;
+  /** The author edits this figure: its next text finds a compile that is ready for it. */
+  editing: (request: TikzRenderRequest) => void;
+  /** The author edits no figure of this document any longer. */
+  editingEnded: (docPath: string) => void;
   /**
    * Tells which figures are not valid any longer. A view that shows one asks
    * for it again. Returns the removal of the listener.

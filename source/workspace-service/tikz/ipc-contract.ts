@@ -32,4 +32,14 @@ export type TikzFiguresIPCContract = {
     request: { payload: TikzRenderRequest };
     response: void;
   };
+  /** The author edits this figure: a compile waits for its next text. */
+  editing: {
+    request: { payload: TikzRenderRequest };
+    response: void;
+  };
+  /** The author edits no figure of this document any longer. */
+  "editing-ended": {
+    request: { payload: { docPath: string } };
+    response: void;
+  };
 };

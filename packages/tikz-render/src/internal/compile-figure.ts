@@ -1,5 +1,9 @@
 import { describeProbe, probeTool } from "@dzack/external-process/probe-tool";
-import { describeOutcome, runProcess } from "@dzack/external-process/run-process";
+import {
+  describeOutcome,
+  type ProcessOutcome,
+  runProcess,
+} from "@dzack/external-process/run-process";
 import type { TikzCompileError, TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { rmSync } from "fs";
 import { mkdir, mkdtemp, readFile, rm } from "fs/promises";
@@ -16,6 +20,9 @@ import {
 const REQUIRED_TOOLS = ["pandoc", "lualatex", "pdf2svg"];
 
 const ERROR_MARKER_RE = /^\[tikzcd-figure-error\] (\d+)\|([^|]*)\|(.*)$/;
+
+/** The filter's line for a TeX that read the template and waits for the figure. */
+const TEMPLATE_LOADED_RE = /^\[tikzcd-template-loaded\]$/m;
 
 const activeScratchDirs = new Set<string>();
 
@@ -46,22 +53,24 @@ export function figureMarkup(html: string): string | undefined {
   return html.match(/<svg[\s\S]*?<\/svg>/)?.[0];
 }
 
-/**
- * Compiles one figure. The process group stops when `signal` aborts, and the
- * call then rejects with the reason of the signal.
- */
-export async function compileFigure(
-  request: TikzRenderRequest,
-  config: TikzRenderConfig,
-  templateHash: string,
-  { signal, osPriority }: CompileTurn,
-): Promise<CompiledFigure> {
-  const env = config.env;
+/** The text that a figure compiles with, which the filter reads as Markdown. */
+function figureMarkdown(request: TikzRenderRequest): string {
+  const figure =
+    request.kind === "raw"
+      ? `${request.source.trim()}\n`
+      : request.language === "tikzcd"
+        ? `\\begin{tikzcd}\n${request.source}\n\\end{tikzcd}\n`
+        : `\`\`\`tikz\n${request.source}\n\`\`\`\n`;
+  // The filter takes the commands of a figure from the raw TeX before it.
+  const { definitions = "" } = request;
+  return definitions === "" ? figure : `${definitions}\n\n${figure}`;
+}
 
+/** The failure of the first tool that the filter cannot run, if there is one. */
+async function toolFailure(env: NodeJS.ProcessEnv): Promise<TikzFailure | undefined> {
   const missing: string[] = [];
   for (const tool of REQUIRED_TOOLS) {
     const probe = await probeTool(tool, env);
-    signal.throwIfAborted();
     if (probe.status === "available") {
       continue;
     }
@@ -78,98 +87,176 @@ export async function compileFigure(
             : undefined
         : undefined;
     return {
-      result: {
-        ok: false,
-        kind: "toolchain-probe-failed",
-        tool,
-        cause: describeProbe(tool, probe),
-        code,
-      },
-      lookups: [],
+      ok: false,
+      kind: "toolchain-probe-failed",
+      tool,
+      cause: describeProbe(tool, probe),
+      code,
     };
   }
-  if (missing.length > 0) {
-    return { result: { ok: false, kind: "missing-tools", missing }, lookups: [] };
+  return missing.length > 0 ? { ok: false, kind: "missing-tools", missing } : undefined;
+}
+
+export interface FigureJobOptions {
+  config: TikzRenderConfig;
+  templateHash: string;
+  /** The document of the figure: TeX looks for files in its directory. */
+  docPath: string;
+  /** The filter compiles the figure also when the cache has it. */
+  refresh: boolean;
+  /**
+   * TeX reads the template before the text of the figure is there. Without it,
+   * TeX starts when the filter has a figure that is not in the cache.
+   */
+  preload: boolean;
+  osPriority?: number;
+}
+
+/**
+ * One run of the filter's figure job. It starts without the text of the
+ * figure, so LuaLaTeX can wait for the text with the template already read:
+ * the method of the LaTeX package tex-fast-recompile.
+ */
+export class FigureJob {
+  /**
+   * Whether TeX waits for the text now. False when the job ended first, or
+   * took longer to read the template than a compile may take.
+   */
+  readonly loaded: Promise<boolean>;
+  private readonly text = Promise.withResolvers<string>();
+  private readonly stopped = new AbortController();
+  private readonly ended: Promise<
+    { outcome: ProcessOutcome; lookups: InputLookup[] } | TikzFailure
+  >;
+
+  constructor(private readonly options: FigureJobOptions) {
+    const loaded = Promise.withResolvers<boolean>();
+    this.loaded = loaded.promise;
+    const limit = setTimeout(() => {
+      loaded.resolve(false);
+    }, options.config.timeoutMs);
+    this.ended = this.run(() => {
+      loaded.resolve(true);
+    });
+    void Promise.allSettled([this.ended]).then(() => {
+      loaded.resolve(false);
+    });
+    void loaded.promise.then(() => {
+      clearTimeout(limit);
+    });
   }
 
-  await mkdir(config.cacheDir, { recursive: true });
+  /** Stops the program. Resolves when none of its processes runs. */
+  async stop(reason = new DOMException("Nobody needs this TikZ job", "AbortError")): Promise<void> {
+    this.stopped.abort(reason);
+    await Promise.allSettled([this.ended]);
+  }
 
-  const figure =
-    request.kind === "raw"
-      ? `${request.source.trim()}\n`
-      : request.language === "tikzcd"
-        ? `\\begin{tikzcd}\n${request.source}\n\\end{tikzcd}\n`
-        : `\`\`\`tikz\n${request.source}\n\`\`\`\n`;
-  // The filter takes the commands of a figure from the raw TeX before it.
-  const { definitions = "" } = request;
-  const markdown = definitions === "" ? figure : `${definitions}\n\n${figure}`;
+  private async run(
+    templateLoaded: () => void,
+  ): Promise<{ outcome: ProcessOutcome; lookups: InputLookup[] } | TikzFailure> {
+    const { config, templateHash, docPath, refresh, preload, osPriority } = this.options;
+    const { signal } = this.stopped;
+    const failure = await toolFailure(config.env);
+    signal.throwIfAborted();
+    if (failure !== undefined) {
+      return failure;
+    }
 
-  const filterPath = path.join(config.tikzAssetDir, TIKZ_FILTER);
-  const scratchDir = await mkdtemp(path.join(tmpdir(), "tikz-render-"));
-  activeScratchDirs.add(scratchDir);
-  const lookupsFile = path.join(scratchDir, "input-lookups.jsonl");
-  const renderEnv: NodeJS.ProcessEnv = {
-    ...env,
-    TMPDIR: scratchDir,
-    PANDOC_DIR: config.tikzAssetDir,
-    FIGURE_TEMPLATE_FILE: config.templatePath,
-    FIGURE_STYLES_DIR: path.join(path.dirname(path.dirname(config.templatePath)), "styles"),
-    FIGURES_SOURCE_DIR: figuresSourceDir(config),
-    SVG_DIR: config.cacheDir,
-    FIGURES_DIR: config.cacheDir,
-    PANDOC_DOC_PATH: request.docPath,
-    TIKZ_RENDER_CONTEXT_HASH: templateHash,
-    TIKZ_FORCE_REBUILD: request.cachePolicy === "refresh" ? "1" : "0",
-    TIKZ_INPUT_LOOKUPS_FILE: lookupsFile,
-  };
-
-  let lookups: InputLookup[] = [];
-  const outcome = await runProcess({
-    command: "pandoc",
-    args: ["-f", "markdown", "-t", "html", "--lua-filter", filterPath],
-    env: renderEnv,
-    input: markdown,
-    timeLimitMs: config.timeoutMs,
-    waitForGroup: true,
-    signal,
-    osPriority,
-  })
-    .then(async (ended) => {
-      if (await isFile(lookupsFile)) {
-        lookups = parseLookups(await readFile(lookupsFile, "utf8"));
-      }
-      return ended;
-    })
-    .finally(async () => {
+    await mkdir(config.cacheDir, { recursive: true });
+    const scratchDir = await mkdtemp(path.join(tmpdir(), "tikz-render-"));
+    activeScratchDirs.add(scratchDir);
+    const lookupsFile = path.join(scratchDir, "input-lookups.jsonl");
+    const env: NodeJS.ProcessEnv = {
+      ...config.env,
+      TMPDIR: scratchDir,
+      PANDOC_DIR: config.tikzAssetDir,
+      FIGURE_TEMPLATE_FILE: config.templatePath,
+      FIGURE_STYLES_DIR: path.join(path.dirname(path.dirname(config.templatePath)), "styles"),
+      FIGURES_SOURCE_DIR: figuresSourceDir(config),
+      SVG_DIR: config.cacheDir,
+      FIGURES_DIR: config.cacheDir,
+      PANDOC_DOC_PATH: docPath,
+      TIKZ_RENDER_CONTEXT_HASH: templateHash,
+      TIKZ_FORCE_REBUILD: refresh ? "1" : "0",
+      TIKZ_INPUT_LOOKUPS_FILE: lookupsFile,
+      TIKZ_PRELOAD: preload ? "1" : "0",
+    };
+    try {
+      const outcome = await runProcess({
+        command: "pandoc",
+        args: ["lua", path.join(config.tikzAssetDir, TIKZ_FILTER)],
+        env,
+        input: this.text.promise,
+        timeLimitMs: config.timeoutMs,
+        waitForGroup: true,
+        signal,
+        osPriority,
+        onStderr: (stderr) => {
+          if (TEMPLATE_LOADED_RE.test(stderr)) {
+            templateLoaded();
+          }
+        },
+      });
+      const lookups = (await isFile(lookupsFile))
+        ? parseLookups(await readFile(lookupsFile, "utf8"))
+        : [];
+      return { outcome, lookups };
+    } finally {
       activeScratchDirs.delete(scratchDir);
       await rm(scratchDir, { recursive: true });
-    });
+    }
+  }
 
+  /**
+   * Compiles the figure. The program stops when `signal` aborts, and the call
+   * then rejects with the reason of the signal.
+   */
+  async finish(request: TikzRenderRequest, signal: AbortSignal): Promise<CompiledFigure> {
+    const abort = (): void => {
+      void this.stop(signal.reason);
+    };
+    if (signal.aborted) {
+      abort();
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    this.text.resolve(figureMarkdown(request));
+    const ended = await this.ended.finally(() => {
+      signal.removeEventListener("abort", abort);
+    });
+    return "ok" in ended
+      ? { result: ended, lookups: [] }
+      : {
+          result: figureResult(request, this.options.config, ended.outcome),
+          lookups: ended.lookups,
+        };
+  }
+}
+
+function figureResult(
+  request: TikzRenderRequest,
+  config: TikzRenderConfig,
+  outcome: ProcessOutcome,
+): CompiledFigure["result"] {
   if (outcome.ended === "not-started") {
     throw new Error(`tikz-render: ${describeOutcome("pandoc", outcome)}`);
   }
 
   if (outcome.ended === "timeout") {
     return {
-      result: {
-        ok: false,
-        kind: "render-timeout",
-        timeoutMs: config.timeoutMs,
-        log: outcome.stderr,
-      },
-      lookups,
+      ok: false,
+      kind: "render-timeout",
+      timeoutMs: config.timeoutMs,
+      log: outcome.stderr,
     };
   }
 
   if (outcome.ended === "signal") {
     return {
-      result: {
-        ok: false,
-        kind: "render-terminated",
-        signal: outcome.signal,
-        log: outcome.stderr,
-      },
-      lookups,
+      ok: false,
+      kind: "render-terminated",
+      signal: outcome.signal,
+      log: outcome.stderr,
     };
   }
 
@@ -187,18 +274,15 @@ export async function compileFigure(
   }
 
   if (errors.length > 0) {
-    return { result: { ok: false, kind: "compile-error", errors, log: outcome.stderr }, lookups };
+    return { ok: false, kind: "compile-error", errors, log: outcome.stderr };
   }
 
   if (outcome.code !== 0) {
-    return { result: { ok: false, kind: "pandoc-error", log: outcome.stderr }, lookups };
+    return { ok: false, kind: "pandoc-error", log: outcome.stderr };
   }
 
   if (figureMarkup(outcome.stdout) === undefined) {
-    return {
-      result: { ok: false, kind: "compile-error", errors: [], log: outcome.stderr },
-      lookups,
-    };
+    return { ok: false, kind: "compile-error", errors: [], log: outcome.stderr };
   }
-  return { result: { ok: true, html: outcome.stdout }, lookups };
+  return { ok: true, html: outcome.stdout };
 }

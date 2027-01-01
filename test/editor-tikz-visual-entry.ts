@@ -77,6 +77,8 @@ async function mount(): Promise<void> {
         return { key, result, held: true };
       },
       replaced: () => {},
+      editing: () => {},
+      "editing-ended": () => {},
     });
   });
   const ipc = {

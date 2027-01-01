@@ -11,7 +11,9 @@ export interface ProcessRequest {
   args: readonly string[];
   env: NodeJS.ProcessEnv;
   cwd?: string;
-  input?: string;
+  /** The standard input. A program can start before its input is there. */
+  input?: string | Promise<string>;
+  /** The time that the program may take, from when its whole input is there. */
   timeLimitMs: TimeLimit;
   waitForGroup: boolean;
   /**
@@ -24,6 +26,8 @@ export interface ProcessRequest {
    * of `os.constants.priority`. Absent: the share of the caller.
    */
   osPriority?: number;
+  /** Gets the standard error so far, each time that the program writes to it. */
+  onStderr?: (stderr: string) => void;
 }
 
 export type NotStarted =
@@ -138,13 +142,15 @@ export async function runProcess(request: ProcessRequest): Promise<ProcessOutcom
         signalGroup(child, "SIGKILL");
       }, KILL_GRACE_MS);
     };
-    const limitTimer =
-      request.timeLimitMs === "none"
-        ? undefined
-        : setTimeout(() => {
-            timedOut = true;
-            stopGroup();
-          }, request.timeLimitMs);
+    let limitTimer: NodeJS.Timeout | undefined;
+    const startLimit = (): void => {
+      if (request.timeLimitMs !== "none" && !settled && !aborted) {
+        limitTimer = setTimeout(() => {
+          timedOut = true;
+          stopGroup();
+        }, request.timeLimitMs);
+      }
+    };
     const onAbort = (): void => {
       if (timedOut) return;
       aborted = true;
@@ -192,6 +198,7 @@ export async function runProcess(request: ProcessRequest): Promise<ProcessOutcom
     });
     child.stderr?.on("data", (chunk) => {
       stderr += String(chunk);
+      request.onStderr?.(stderr);
     });
     child.once("error", (error: NodeJS.ErrnoException) => {
       if (child.pid !== undefined) {
@@ -211,13 +218,21 @@ export async function runProcess(request: ProcessRequest): Promise<ProcessOutcom
       closed = { code, signal };
       finishWhenGroupStops();
     });
-    if (child.stdin !== null && request.input !== undefined) {
-      child.stdin.on("error", (error: NodeJS.ErrnoException) => {
-        if (error.code !== "EPIPE") {
-          throw error;
-        }
+    const { stdin } = child;
+    stdin?.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EPIPE") {
+        throw error;
+      }
+    });
+    const { input } = request;
+    if (input instanceof Promise) {
+      void input.then((text) => {
+        startLimit();
+        stdin?.end(text);
       });
-      child.stdin.end(request.input);
+    } else {
+      startLimit();
+      stdin?.end(input);
     }
   });
 }

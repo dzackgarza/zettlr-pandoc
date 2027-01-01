@@ -1,6 +1,6 @@
 import resolvesToFile from "@common/util/resolves-to-file";
 import { describeProbe, probeTool } from "@dzack/external-process/probe-tool";
-import { TIKZ_RENDER_PROTOCOL, tikzRenderProtocolVersion } from "@dzack/tikz-render/tikz-render";
+import { tikzFilterMismatch } from "@dzack/tikz-render/tikz-render";
 import os from "os";
 import path from "path";
 
@@ -140,14 +140,10 @@ export async function tikzFilterCompatibilityFailure(): Promise<string | null> {
   if (!resolvesToFile(filterPath)) {
     return null;
   }
-  const actual = await tikzRenderProtocolVersion(pandocDir);
-  if (actual === TIKZ_RENDER_PROTOCOL) {
-    return null;
-  }
-  return (
-    `${filterPath} uses TikZ renderer protocol ${actual === undefined ? "unknown" : actual}; ` +
-    `this app requires protocol ${TIKZ_RENDER_PROTOCOL}. Update the TikZ filter under ~/.pandoc.`
-  );
+  const mismatch = await tikzFilterMismatch(pandocDir);
+  return mismatch === undefined
+    ? null
+    : `${filterPath} ${mismatch}. Update the TikZ filter under ~/.pandoc.`;
 }
 
 export async function preflight(
