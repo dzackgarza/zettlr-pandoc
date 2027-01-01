@@ -295,7 +295,11 @@ const readabilityModePlugin = ViewPlugin.fromClass(
     }
 
     update(update: ViewUpdate): void {
-      if (update.docChanged || update.viewportChanged) {
+      if (
+        update.docChanged ||
+        update.viewportChanged ||
+        update.startState.field(configField) !== update.state.field(configField)
+      ) {
         this.decorations = readabilityScores(update.view);
       }
     }

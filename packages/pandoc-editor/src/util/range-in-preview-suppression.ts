@@ -66,18 +66,23 @@ export const previewSuppression = Facet.define<PreviewSuppression, PreviewSuppre
 });
 
 /** Whether other ranges than before can show their source. */
-export function previewSuppressionChanged({ startState, state }: ViewUpdate): boolean {
+export function previewSuppressionChanged(update: ViewUpdate): boolean {
+  const { startState, state } = update;
   return (
     revealingSelection(startState) !== revealingSelection(state) ||
+    caretReachChanged(update) ||
     startState.facet(previewSuppression) !== state.facet(previewSuppression)
   );
 }
 
-/** Whether a transaction changed how far from its source the caret shows it. */
-export function caretReachChanged(transaction: Transaction): boolean {
+/** Whether another setting than before says how far from its source the caret shows it. */
+export function caretReachChanged({
+  startState,
+  state,
+}: Pick<Transaction, "startState" | "state">): boolean {
   return (
-    previewConfiguration(transaction.startState).previewModeShowSyntaxWhenCursorIsAdjacent !==
-    previewConfiguration(transaction.state).previewModeShowSyntaxWhenCursorIsAdjacent
+    previewConfiguration(startState).previewModeShowSyntaxWhenCursorIsAdjacent !==
+    previewConfiguration(state).previewModeShowSyntaxWhenCursorIsAdjacent
   );
 }
 
