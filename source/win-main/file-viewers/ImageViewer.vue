@@ -8,10 +8,11 @@
         v-on:click="zoomLevel += ZOOM_STEP"
       ></ButtonControl>
       <NumberControl
-        v-model="zoomLevel"
+        v-bind:model-value="Math.round(zoomLevel)"
         v-bind:inline="true"
         v-bind:disabled="viewMode !== 'zoom'"
         v-bind:min="MINIMUM_ZOOM"
+        v-on:update:model-value="zoomLevel = $event"
       ></NumberControl>
       <ButtonControl
         v-bind:label="'-'"
@@ -101,10 +102,11 @@
         'bg-black': backgroundPattern === 'black',
         'bg-checker': backgroundPattern === 'checkerboard'
       }"
-      v-on:wheel="handleScroll($event)"
+      v-on:wheel="handleWheel($event)"
     >
       <img
-        v-bind:src="makeValidUri(props.file.path)" v-bind:class="imageClass"
+        ref="imgElement"
+        v-bind:src="source" v-bind:class="imageClass"
         v-bind:style="imageStyle"
         v-on:load="updateNaturalSize"
         v-on:mousedown.prevent="startDragging"
@@ -135,12 +137,14 @@
 
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { trans } from "source/common/i18n-renderer";
+import { showImageFile } from "source/common/modules/markdown-editor/util/image-files";
 import makeValidUri from "source/common/util/make-valid-uri";
+import { zoomByWheel } from "source/common/util/wheel-zoom";
 import ButtonControl from "source/common/vue/form/elements/ButtonControl.vue";
 import NumberControl from "source/common/vue/form/elements/NumberControl.vue";
 import SelectControl from "source/common/vue/form/elements/SelectControl.vue";
 import type { OpenDocument } from "source/types/common/documents";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const MINIMUM_ZOOM = 1; // Percent, not ratio
 const ZOOM_STEP = 10; // By how much the +/- buttons should affect the zoom level
@@ -153,9 +157,23 @@ const props = defineProps<{
   file: OpenDocument;
 }>();
 
+/** The address of the picture, which another version of its file changes. */
+const source = ref<string | undefined>();
+watch(
+  () => props.file.path,
+  (filePath, _previous, onCleanup) => {
+    onCleanup(
+      showImageFile(makeValidUri(filePath), (uri) => {
+        // The last picture stays while the file is away.
+        source.value = uri ?? source.value;
+      }),
+    );
+  },
+  { immediate: true },
+);
+
 const zoomLevel = ref(100);
 const naturalWidth = ref(0);
-const naturalHeight = ref(0);
 
 const imageWrapper = ref<HTMLDivElement | null>(null);
 const isDragging = ref(false);
@@ -206,7 +224,7 @@ const imageStyle = computed(() => {
     return "";
   }
 
-  return `zoom: ${zoomLevel.value / 100};`;
+  return `width: ${(naturalWidth.value * zoomLevel.value) / 100}px;`;
 });
 
 function updateNaturalSize() {
@@ -214,7 +232,6 @@ function updateNaturalSize() {
     return;
   }
 
-  naturalHeight.value = imgElement.value.naturalHeight;
   naturalWidth.value = imgElement.value.naturalWidth;
 }
 
@@ -224,22 +241,30 @@ function openImageExternally() {
 }
 
 /**
- * Allow zooming by scrolling
+ * Zooms the picture with the wheel, from the size that it shows. The point
+ * below the pointer stays where it is. A turn sideways, which the wheel also
+ * makes with Shift, scrolls.
  *
  * @param   {WheelEvent}  event  The Wheel event
  */
-function handleScroll(event: WheelEvent) {
-  // This function only reacts to vertical scrolling by zooming
-  if (event.deltaY === 0) {
+async function handleWheel(event: WheelEvent): Promise<void> {
+  const [img, wrapper] = [imgElement.value, imageWrapper.value];
+  if (event.deltaY === 0 || img === null || wrapper === null || naturalWidth.value === 0) {
     return;
   }
+  event.preventDefault();
 
-  // Set correct mode
-  if (viewMode.value !== "zoom") {
-    viewMode.value = "zoom";
-  }
+  const before = img.getBoundingClientRect();
+  const shown =
+    viewMode.value === "zoom" ? zoomLevel.value : (before.width / naturalWidth.value) * 100;
+  zoomLevel.value = zoomByWheel(shown, event);
+  viewMode.value = "zoom";
+  await nextTick();
 
-  zoomLevel.value = Math.max(MINIMUM_ZOOM, zoomLevel.value + event.deltaY);
+  const after = img.getBoundingClientRect();
+  const growth = after.width / before.width;
+  wrapper.scrollLeft += after.left + (event.clientX - before.left) * growth - event.clientX;
+  wrapper.scrollTop += after.top + (event.clientY - before.top) * growth - event.clientY;
 }
 
 function handleMouseMove(event: MouseEvent) {
@@ -274,6 +299,8 @@ div.image-toolbar {
   justify-items: flex-start;
   align-items: center;
   gap: 5px;
+  /* The picture scrolls; the toolbar keeps its height. */
+  flex: none;
   width: 100%;
   padding: 5px 10px;
   /* Disallow shrinking of any items; we use flex box only for vertical alignment */
@@ -329,6 +356,7 @@ div.image-wrapper {
 }
 
 img {
+  flex: none;
   max-width: none;
   max-height: none;
   pointer-events: all;
@@ -340,9 +368,4 @@ img.fit {
 }
 img.fit-width { width: 100%; }
 img.fit-height { height: 100%; }
-
-img.zoom {
-  max-width: none;
-  max-height: none;
-}
 </style>
