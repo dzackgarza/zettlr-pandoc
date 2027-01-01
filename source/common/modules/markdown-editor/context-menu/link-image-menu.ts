@@ -26,6 +26,7 @@ import { type SyntaxNode } from "@lezer/common";
 import makeValidUri from "source/common/util/make-valid-uri";
 import { wikilinkOpener } from "../plugins/wikilink-resolutions-field";
 import { configField } from "../util/configuration";
+import { keepNode } from "../util/kept-selection";
 import { findReferenceForLinkLabel, removeMarkdownLink } from "../util/links";
 import openMarkdownLink from "../util/open-markdown-link";
 import { referenceLabelItems } from "./reference-label-item";
@@ -106,13 +107,17 @@ export function wikilinkMenu(
   };
   const address = textOf("ZknLinkContent") ?? "";
   const text = textOf("ZknLinkTitle") ?? address;
+  const link = keepNode(view, node);
   showPopupMenu(
     coords,
     linkItems({
       address,
       open: () => view.state.facet(wikilinkOpener)?.(address),
-      remove: () => view.dispatch({ changes: { from: node.from, to: node.to, insert: text } }),
+      remove: () =>
+        link.act(({ from, to }) => view.dispatch({ changes: { from, to, insert: text } })),
     }),
+    undefined,
+    link.release,
   );
 }
 
@@ -136,18 +141,15 @@ export function linkImageMenu(
     return;
   }
 
+  // The address in [text](url) stands for its link.
+  const link = keepNode(
+    view,
+    node.type.name === "URL" && node.parent?.type.name === "Link" ? node.parent : node,
+  );
   const linkTpl = linkItems({
     address: url.replace(/^<|>$/g, ""), // Remove markdown characters
     open: () => openMarkdownLink(url, view),
-    remove() {
-      if (node.type.name === "URL" && node.parent?.type.name === "Link") {
-        // Handles when user clicks on (url) node in the [text](url) type link
-        removeMarkdownLink(node.parent, view);
-      } else {
-        // Handles when user clicks on [text] part of [text](url) type link or <url> part of <url> type link
-        removeMarkdownLink(node, view);
-      }
-    },
+    remove: () => link.act((current) => removeMarkdownLink(current, view)),
   });
 
   const validAbsoluteURI = makeValidUri(url, basePath);
@@ -188,12 +190,12 @@ export function linkImageMenu(
   ];
 
   if (isLink) {
-    showPopupMenu(coords, linkTpl);
+    showPopupMenu(coords, linkTpl, undefined, link.release);
     return;
   }
 
   // An image is a figure: a position inside its source offers a label.
   const labelItems = referenceLabelItems(view, node.from + 1);
   const separator: AnyMenuItem[] = labelItems.length > 0 ? [{ type: "separator" }] : [];
-  showPopupMenu(coords, [...labelItems, ...separator, ...imgTpl]);
+  showPopupMenu(coords, [...labelItems, ...separator, ...imgTpl], undefined, link.release);
 }

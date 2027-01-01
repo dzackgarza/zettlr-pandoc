@@ -24,6 +24,7 @@ import { trans } from "source/common/i18n-renderer";
 import { documentReferencesField } from "../plugins/document-references-field";
 import { citedKeys } from "../util/cited-labels";
 import { configField } from "../util/configuration";
+import { keepNode } from "../util/kept-selection";
 import { followLabel } from "../util/reference-navigation";
 
 const ipcRenderer = window.ipc;
@@ -48,22 +49,28 @@ export function citationMenu(
   const cited = [...new Map(citedKeys(state, citationNode).map((key) => [key.key, key])).values()];
 
   if (cited.every(({ family }) => family !== undefined)) {
-    showPopupMenu(coords, [
-      ...titleItems(source),
-      ...cited.map(({ key }) => definitionItem(view, key, cited.length > 1)),
-      {
-        label: trans("Copy reference"),
-        type: "normal",
-        action() {
-          navigator.clipboard.writeText(source).catch((err) => reportError(err));
+    const reference = keepNode(view, citationNode);
+    showPopupMenu(
+      coords,
+      [
+        ...titleItems(source),
+        ...cited.map(({ key }) => definitionItem(view, key, cited.length > 1)),
+        {
+          label: trans("Copy reference"),
+          type: "normal",
+          action() {
+            navigator.clipboard.writeText(source).catch((err) => reportError(err));
+          },
         },
-      },
-      {
-        label: trans("Remove reference"),
-        type: "normal",
-        action: () => view.dispatch({ changes: { from, to } }),
-      },
-    ]);
+        {
+          label: trans("Remove reference"),
+          type: "normal",
+          action: () => reference.act(({ from, to }) => view.dispatch({ changes: { from, to } })),
+        },
+      ],
+      undefined,
+      reference.release,
+    );
     return;
   }
 

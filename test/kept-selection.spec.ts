@@ -6,13 +6,14 @@ import "./provision-renderer-window-seams";
 import { strict as assert } from "node:assert";
 import { EditorSelection, EditorState, type TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { mdPasteDropHandlers } from "source/common/modules/markdown-editor/plugins/md-paste-drop-handlers";
 import {
   configField,
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
-import { keepSelection } from "source/common/modules/markdown-editor/util/kept-selection";
+import { keepNode, keepSelection } from "source/common/modules/markdown-editor/util/kept-selection";
 
 /** An editor for the text, in which `^` marks both ends of the selection. */
 function editorFor(marked: string): EditorView {
@@ -108,6 +109,24 @@ describe("A text that arrives later", function () {
     place.replace("LATE");
     assert.equal(shown(view), "one ^two");
     view.destroy();
+  });
+
+  it("is the node of a menu, when the text changed elsewhere alone", function () {
+    for (const [from, insert, places] of [
+      [0, "zero ", [9]],
+      [6, "X", []],
+    ] as const) {
+      const view = editorFor("one [two](a.md) three^^");
+      const link = syntaxTree(view.state).resolveInner(4, 1).parent;
+      assert.ok(link?.name === "Link");
+      const kept = keepNode(view, link);
+      view.dispatch({ changes: { from, insert } });
+      kept.release();
+      const acted: number[] = [];
+      kept.act((node) => acted.push(node.from));
+      assert.deepEqual(acted, places);
+      view.destroy();
+    }
   });
 
   it("is the Markdown of a pasted page, before the letters typed after it", async function () {

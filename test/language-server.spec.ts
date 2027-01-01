@@ -142,10 +142,10 @@ describe("The language server", function () {
       "A line with blanks.\n\n| a | b |\n| --- | --- |\n| one | two |\n\nThe last paragraph\n";
 
     /** Formats the text, in which `type` puts a word during the format. */
-    async function format(at: string, word: string) {
+    async function format(at: string, word: string, source = text) {
       const client = new LanguageClient((take) => take(connect()));
-      const document = open(client, "a.md", text);
-      let from = text.indexOf(at) + at.length;
+      const document = open(client, "a.md", source);
+      let from = source.indexOf(at) + at.length;
       const applied = document.languageDocument?.format((changes) => {
         document.dispatch({ changes, userEvent: "format" });
       });
@@ -165,6 +165,21 @@ describe("The language server", function () {
       assert.equal(applied, true);
       assert.equal(state.doc.toString(), formatted.replace("paragraph", "paragraph of it"));
       assert.ok(state.sliceDoc(0, state.selection.main.head).endsWith("paragraph of it"));
+    });
+
+    it("puts the line end behind what the author typed at the end of the text", async function () {
+      const source = text.trimEnd();
+      for (const word of [" of it", " of it\n"]) {
+        const { applied, state } = await format("last paragraph", word, source);
+        assert.equal(applied, true);
+        const expected = formatted.replace("paragraph", "paragraph of it");
+        assert.equal(state.doc.toString(), expected);
+        assert.equal(
+          state.selection.main.head,
+          expected.indexOf(" of it") + word.length,
+          "the caret stays behind the last letter",
+        );
+      }
     });
 
     it("changes nothing when the author wrote where the format changes the text", async function () {

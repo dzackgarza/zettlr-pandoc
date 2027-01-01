@@ -28,7 +28,10 @@ import {
   StateField,
   type TransactionSpec,
 } from "@codemirror/state";
-import type { EditorDocument } from "../plugins/editor-document";
+import type { EditorView } from "@codemirror/view";
+import { syntaxTree } from "@dzack/pandoc-editor/language";
+import type { SyntaxNode } from "@lezer/common";
+import { documentOf, type EditorDocument } from "../plugins/editor-document";
 
 const keep = StateEffect.define<{ key: symbol; selection: EditorSelection }>();
 const release = StateEffect.define<symbol>();
@@ -139,4 +142,41 @@ export function keepSelection(
     },
   };
   return kept;
+}
+
+/**
+ * Keeps the node that a menu belongs to while the menu is open. The act that
+ * the author chooses gets the node of the text as it is then, and nothing when
+ * the node changed.
+ *
+ * @param  view  The editor
+ * @param  node  The node
+ */
+export function keepNode(view: EditorView, { name, from, to }: SyntaxNode) {
+  const text = view.state.sliceDoc(from, to);
+  const kept = keepSelection(documentOf(view), EditorSelection.single(from, to));
+  let place: SelectionRange | undefined;
+  return {
+    /** The menu closes. */
+    release(): void {
+      place = kept.release()?.main;
+    },
+    /** Runs a chosen act. */
+    act(run: (node: SyntaxNode) => void): void {
+      const { state } = view;
+      if (place === undefined || state.sliceDoc(place.from, place.to) !== text) {
+        return;
+      }
+      let node: SyntaxNode | null = syntaxTree(state).resolveInner(place.from, 1);
+      while (
+        node !== null &&
+        !(node.name === name && node.from === place.from && node.to === place.to)
+      ) {
+        node = node.parent;
+      }
+      if (node !== null) {
+        run(node);
+      }
+    },
+  };
 }

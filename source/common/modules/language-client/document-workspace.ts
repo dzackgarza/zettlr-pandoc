@@ -489,8 +489,11 @@ export class LanguageDocument {
    * of the text that the document has at that moment: the author can type
    * meanwhile. As in `formatDocument` of `@codemirror/lsp-client`, the edits
    * move along with what the author types, and all of them are dropped when
-   * the author changed a place that one of them changes. The result says
-   * whether they applied. The error of a refusal is that of the response.
+   * the author changed a place that one of them changes. The line end that the
+   * format puts behind the last line belongs to the end of the text, as with
+   * `files.insertFinalNewline` of VS Code: typing at the end of a note moves it
+   * along. The result says whether the changes applied. The error of a refusal
+   * is that of the response.
    */
   async format(apply: (changes: ChangeSet) => void): Promise<boolean> {
     const { client } = this.workspace;
@@ -512,11 +515,12 @@ export class LanguageDocument {
       if (typed === null) {
         return false;
       }
-      const ranges = (edits ?? []).map(({ range, newText }) => ({
+      const all = (edits ?? []).map(({ range, newText }) => ({
         from: offsetAt(text, range.start),
         to: offsetAt(text, range.end),
         insert: newText,
       }));
+      const ranges = all.filter(({ from, insert }) => from < text.length || insert !== "\n");
       if (ranges.some(({ from, to }) => typed.touchesRange(from, to) !== false)) {
         return false;
       }
@@ -525,6 +529,9 @@ export class LanguageDocument {
         to: typed.mapPos(to, -1),
         insert,
       }));
+      if (ranges.length < all.length && this.text.line(this.text.lines).length > 0) {
+        changes.push({ from: this.text.length, to: this.text.length, insert: "\n" });
+      }
       apply(ChangeSet.of(changes, this.text.length));
       return true;
     });

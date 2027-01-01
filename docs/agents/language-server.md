@@ -135,7 +135,9 @@
   (`formatChanges`), as VS Code does (`computeMoreMinimalEdits`). The author
   types on meanwhile: `LanguageDocument.format` moves the edits along with the
   typing, and drops all of them when the author changed a place that one of
-  them changes, as `formatDocument` of `@codemirror/lsp-client` does. So the
+  them changes, as `formatDocument` of `@codemirror/lsp-client` does. Only the
+  line end that the format puts behind the last line stays at the end of the
+  text, whatever the author types there. So the
   letters and the caret stay between the same two letters. A failure is an
   error answer that carries its kind
   (`source/common/language-server/formatting-failure.ts`).

@@ -222,6 +222,12 @@ describe("assembled app: the format of a document (#47)", function () {
 
       const expected = FORMATTED.replace("# Lattices", "# Lattices and the codes of each of them");
       assert.equal(await editorTextOnceItIs(activePage, expected), expected);
+
+      await saveFromMenu(activePage);
+      assert.equal(await fileTextOnceItIs(documentPath, expected), expected);
+      await activePage
+        .locator('.editor-pane [role="tab"].modified')
+        .waitFor({ state: "detached", timeout: 20_000 });
     });
   }
 });
