@@ -54,10 +54,14 @@ export type WorkspaceLinksIPCContract = {
     request: { payload: { path: string; fragment: string } };
     response: number | null;
   };
-  /** The other documents that link to a document, and the ones it links to. */
+  /**
+   * The other documents that link to a document, and the ones it links to.
+   * While files are still being read (`reading`), the answer has what was
+   * read so far; `workspace-indexed` says when all of them are.
+   */
   "related-documents": {
     request: { payload: { filePath: string } };
-    response: { inbound: string[]; outbound: string[] };
+    response: { inbound: string[]; outbound: string[]; reading: boolean };
   };
   /** Each document of the workspaces with its links. */
   graph: {

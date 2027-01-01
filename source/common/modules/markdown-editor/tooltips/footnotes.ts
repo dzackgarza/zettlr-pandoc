@@ -26,6 +26,7 @@ import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
 import { jumpTo } from "../plugins/jump";
 import { configField } from "../util/configuration";
+import { showPreviewHtml } from "../util/image-files";
 import { footnoteBody } from "../util/reference-navigation";
 
 /**
@@ -70,7 +71,7 @@ function footnotesTooltip(view: EditorView, pos: number, side: 1 | -1): Tooltip 
         zknLinkFormat,
         onImageSrc: (src) => imageSourceUri(src, basePath),
       }).then(
-        (tooltipContent) => setSanitizedHTML(content, tooltipContent, "document"),
+        (tooltipContent) => showPreviewHtml(content, tooltipContent),
         (failure: Error) => {
           reportError("Could not render the footnote", failure);
           setSanitizedHTML(content, unrenderedPreviewHtml(source, failure, trans), "document");

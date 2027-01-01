@@ -1,10 +1,10 @@
 <template>
   <div class="related-files-panel">
     <div class="related-files-container">
-      <div v-if="relatedFiles.length === 0">
-        {{ noRelatedFilesMessage }}
+      <div v-if="message !== undefined" class="related-files-message">
+        {{ message }}
       </div>
-      <div v-else>
+      <div v-if="relatedFiles.length > 0">
         <RecycleScroller
           v-slot="{ item, index }"
           v-bind:items="scrollerRelatedFiles"
@@ -90,7 +90,21 @@ const windowId = mainWindowId();
 const relatedFiles = ref<RelatedFile[]>([]);
 const { label: labelOf } = useDocumentTitles(() => relatedFiles.value.map(({ path }) => path));
 
-const noRelatedFilesMessage = trans("No related files");
+/** Whether files are still being read, so that a related one can be missing. */
+const reading = ref(false);
+/** The document that `relatedFiles` is about; the answer about another one comes later. */
+const answeredPath = ref<string>();
+
+const message = computed(() => {
+  if (answeredPath.value !== lastActiveFile.value?.path) {
+    return undefined;
+  }
+  if (relatedFiles.value.length > 0) {
+    return reading.value ? trans("Files are still being read, so more can be related.") : undefined;
+  }
+  return reading.value ? trans("Files are still being read.") : trans("No related files");
+});
+
 const bidirectionalLinkLabel = trans("This relation is based on a bidirectional link.");
 const outboundLinkLabel = trans("This relation is based on an outbound link.");
 const inboundLinkLabel = trans("This relation is based on a backlink.");
@@ -117,11 +131,18 @@ function update(): void {
   recomputeRelatedFiles().catch((err) => reportError("Could not recompute related files:", err));
 }
 
-watch(() => lastActiveFile.value?.path, update);
+watch(() => lastActiveFile.value?.path, update, { immediate: true });
 
+// While files are being read, each of them can change the links. The list is
+// read again when all of them are.
 onBeforeUnmount(
-  workspaceService.onChange(["workspace-links-changed", "workspace-tags-changed"], update),
+  workspaceService.onChange(["workspace-links-changed", "workspace-tags-changed"], () => {
+    if (!reading.value) {
+      update();
+    }
+  }),
 );
+onBeforeUnmount(workspaceService.onChange(["workspace-indexed"], update));
 
 /**
  * Lists the linked documents that also share tags first, the ones with most
@@ -132,10 +153,12 @@ async function recomputeRelatedFiles(): Promise<void> {
   const filePath = lastActiveFile.value?.path;
   if (filePath === undefined) {
     relatedFiles.value = [];
+    reading.value = false;
+    answeredPath.value = undefined;
     return;
   }
 
-  const [{ inbound, outbound }, sharing] = await Promise.all([
+  const [{ inbound, outbound, reading: isReading }, sharing] = await Promise.all([
     workspaceService.invoke("workspace-links", {
       command: "related-documents",
       payload: { filePath },
@@ -150,6 +173,8 @@ async function recomputeRelatedFiles(): Promise<void> {
     return;
   }
 
+  answeredPath.value = filePath;
+  reading.value = isReading;
   const sharedTags = new Map(sharing.map(({ path, tags }) => [path, tags]));
   const linked = [...new Set([...inbound, ...outbound])].map(
     (path): RelatedFile => ({

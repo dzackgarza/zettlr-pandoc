@@ -65,6 +65,9 @@ describe("TikZ editor widgets (issue #14)", function () {
       writable: true,
       value: {
         invoke: async (channel: string) => {
+          if (channel === "image-files") {
+            return "1-1"; // The version of the file of an image
+          }
           throw new Error(`unexpected IPC call in TikZ widget test: ${channel}`);
         },
         on: () => () => {},
@@ -918,7 +921,7 @@ describe("TikZ editor widgets (issue #14)", function () {
     const image = view.dom.querySelector<HTMLImageElement>(".latex-figure img");
     assert.ok(image !== null);
     assert.equal(image.style.width, "3cm");
-    assert.match(image.src, /plot\.png/u);
+    await waitFor(() => image.src.includes("plot.png"), "the image of the figure");
 
     // A press on a part puts the caret in the source of that part.
     image.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));

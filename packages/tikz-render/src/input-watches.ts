@@ -30,7 +30,7 @@ export class InputWatches {
       });
       watcher.on("error", (error) => {
         this.report(
-          new Error(`Cannot watch TikZ inputs in ${directory}: ${error.message}`, { cause: error }),
+          new Error(`Cannot watch the files in ${directory}: ${error.message}`, { cause: error }),
         );
       });
       entry = { watcher, listeners };
@@ -67,7 +67,7 @@ export class InputWatches {
     };
     const recheck = async (): Promise<void> => {
       const holds = await stillHolds().catch((error: unknown) => {
-        this.report(new Error("Cannot recheck TikZ inputs", { cause: error }));
+        this.report(new Error("Cannot look at the watched files again", { cause: error }));
         return false;
       });
       if (stopped || holds) return;
@@ -112,7 +112,7 @@ export class InputWatches {
     };
     start().catch((error: unknown) => {
       stop();
-      this.report(new Error("Cannot watch TikZ inputs", { cause: error }));
+      this.report(new Error("Cannot watch the files", { cause: error }));
       unwatched();
     });
     return stop;

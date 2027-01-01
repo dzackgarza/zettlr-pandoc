@@ -36,6 +36,9 @@ import {
 
 const ARTIFACT_DIRECTORY = path.join(tmpdir(), "zettlr-preview-image-paths-e2e-latest");
 
+/** The application icon of 32 x 32 pixels stands for a new export of the figure. */
+const NEW_FIGURE = path.join(REPO_ROOT, "resources/icons/png/32x32.png");
+
 /** A 12 x 12 PNG; the preview loads it from the folder of the document. */
 const FIGURE = path.join(REPO_ROOT, "test/fixtures/quarto-book/foundations/figure.png");
 
@@ -54,7 +57,7 @@ const DOCUMENT = [
 
 /** Whether the image of a preview loaded: a broken image has no natural width. */
 async function loadedImage(preview: Locator): Promise<{ src: string; width: number }> {
-  const image = preview.locator("img").first();
+  const image = preview.locator("img[src]").first();
   await image.waitFor({ state: "attached", timeout: 20_000 });
   await image.evaluate(
     async (element) =>
@@ -78,6 +81,7 @@ describe("assembled app: images in hover previews", function () {
   let app: RunningApp | undefined;
   let fixtureRoot: string | undefined;
   let page: Page | undefined;
+  let figurePath = "";
   const rendererEvents: string[] = [];
   const screenshots = new Map<string, Buffer>();
 
@@ -89,7 +93,8 @@ describe("assembled app: images in hover previews", function () {
       config: { display: { renderingMode: "raw" } },
     });
     fixtureRoot = fixture.root;
-    await copyFile(FIGURE, path.join(path.dirname(fixture.documentPath), "figure.png"));
+    figurePath = path.join(path.dirname(fixture.documentPath), "figure.png");
+    await copyFile(FIGURE, figurePath);
     app = await attach(fixture.configDirectory, rendererEvents);
     page = await findEditorPage(app.browser, 60_000);
   });
@@ -127,5 +132,22 @@ describe("assembled app: images in hover previews", function () {
     const image = await loadedImage(preview);
     screenshots.set("footnote-hover.png", await editor.screenshot());
     assert.ok(image.width > 0, `The figure of the footnote loads; its source is ${image.src}`);
+  });
+
+  it("shows the figure that another program wrote since the last hover", async function () {
+    const editor = requireInitialized(page, "editor page");
+    await copyFile(NEW_FIGURE, figurePath);
+    for (const [target, selector] of [
+      ["@fig-lattice", ".reference-hover-excerpt"],
+      ["[^roots]", ".footnote-preview-container"],
+    ]) {
+      await editor.mouse.move(5, 5);
+      const preview = editor.locator(selector);
+      await preview.waitFor({ state: "detached", timeout: 20_000 });
+      await hoverText(editor, target);
+      await preview.waitFor({ state: "visible", timeout: 20_000 });
+      const image = await loadedImage(preview);
+      assert.equal(image.width, 32, `${target} shows the new figure; its source is ${image.src}`);
+    }
   });
 });

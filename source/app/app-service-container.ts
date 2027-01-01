@@ -27,6 +27,7 @@ import ConfigProvider from "@providers/config";
 import CssProvider from "@providers/css";
 import DocumentManager from "@providers/documents";
 import FSAL from "@providers/fsal";
+import ImageFiles from "@providers/image-files";
 import LogProvider from "@providers/log";
 import MenuProvider from "@providers/menu";
 import type ProviderContract from "@providers/provider-contract";
@@ -83,6 +84,7 @@ export class AppServiceContainer {
   private readonly _commandProvider: CommandProvider;
   private readonly _configProvider: ConfigProvider;
   private readonly _cssProvider: CssProvider;
+  private readonly _imageFiles: ImageFiles;
   private readonly _logProvider: LogProvider;
   private readonly _menuProvider: MenuProvider;
   private readonly _recentDocsProvider: RecentDocumentsProvider;
@@ -145,6 +147,7 @@ export class AppServiceContainer {
       BUNDLED_EXPORT_REVEALJS,
     );
     this._cssProvider = new CssProvider(this._logProvider);
+    this._imageFiles = new ImageFiles(this._logProvider);
 
     this._appearanceProvider = new AppearanceProvider(this._logProvider, this._configProvider);
 
@@ -221,6 +224,7 @@ export class AppServiceContainer {
     // when the onboarding dialog is shown by the ConfigProvider, which will
     // request the custom CSS file.
     await this._informativeBoot(this._cssProvider, "CSSProvider");
+    await this._informativeBoot(this._imageFiles, "ImageFiles");
     await this._informativeBoot(this._configProvider, "ConfigProvider");
     await this._informativeBoot(this._workspaceService, "WorkspaceService");
 
@@ -369,6 +373,7 @@ export class AppServiceContainer {
     await this._safeShutdown(this._trayProvider, "TrayProvider");
     await this._safeShutdown(this._updateProvider, "UpdateProvider");
     await this._safeShutdown(this._cssProvider, "CSSProvider");
+    await this._safeShutdown(this._imageFiles, "ImageFiles");
     await this._safeShutdown(this._targetProvider, "TargetProvider");
     await this._safeShutdown(this._referenceProvider, "ReferenceProvider");
     await this._safeShutdown(this._searchProvider, "SearchProvider");

@@ -6,6 +6,8 @@ import { z } from "zod";
 /**
  * One lookup of a file or a directory: what was found when a figure or the
  * template was read. The figure is that of its files while each lookup holds.
+ * `read` compares the content of a file, `stat` its size and its time of
+ * modification.
  */
 export const inputLookupSchema = z.discriminatedUnion("lookup", [
   z.object({ lookup: z.literal("file"), path: z.string(), exists: z.boolean() }),
@@ -16,6 +18,7 @@ export const inputLookupSchema = z.discriminatedUnion("lookup", [
     entries: z.string(),
   }),
   z.object({ lookup: z.literal("read"), path: z.string(), sha1: z.string() }),
+  z.object({ lookup: z.literal("stat"), path: z.string(), stamp: z.string() }),
 ]);
 
 export type InputLookup = z.infer<typeof inputLookupSchema>;
@@ -59,6 +62,12 @@ export async function lookUp(kind: InputLookup["lookup"], target: string): Promi
     if (kind === "file") {
       return { lookup: kind, path: target, exists: await isFile(target) };
     }
+    if (kind === "stat") {
+      const stats = await found(target);
+      return stats?.isFile() === true
+        ? { lookup: kind, path: target, stamp: `${stats.mtimeMs}-${stats.size}` }
+        : { lookup: "file", path: target, exists: false };
+    }
     if (kind === "read") {
       return (await isFile(target))
         ? {
@@ -88,6 +97,9 @@ export async function lookUp(kind: InputLookup["lookup"], target: string): Promi
 export function lookupValue(lookup: InputLookup): string {
   if (lookup.lookup === "read") {
     return lookup.sha1;
+  }
+  if (lookup.lookup === "stat") {
+    return lookup.stamp;
   }
   if (!lookup.exists) {
     return "none";

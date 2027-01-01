@@ -34,6 +34,7 @@ describe("The tags of the workspaces", function () {
     await writeFile(at("d.md"), "A #common one.\n");
     await writeFile(at("e.md"), "None.\n");
     booted = await bootFsal(root);
+    await booted.indexed();
   });
 
   after(async function () {

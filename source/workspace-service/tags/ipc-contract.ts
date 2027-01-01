@@ -50,7 +50,7 @@ export type WorkspaceTagsIPCContract = {
   };
   /**
    * The other documents that share tags with a document, the ones whose
-   * shared tags weigh the most first.
+   * shared tags weigh the most first, as far as the files are read.
    */
   "related-documents": {
     request: { payload: { filePath: string } };

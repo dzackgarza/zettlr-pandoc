@@ -32,6 +32,7 @@ import { documentCitationDatabase } from "source/common/util/document-citation-d
 import { imageSourceUri } from "source/common/util/image-source-uri";
 import { modKeyLabel } from "../plugins/link-modifier";
 import { configField } from "../util/configuration";
+import { showPreviewHtml } from "../util/image-files";
 import { linkGestureLine, linkGestureTheme } from "./link-gesture";
 
 const ipcRenderer = window.ipc;
@@ -144,7 +145,7 @@ function getPreviewElement(
     )
     .then(
       // ... and then apply it to the content element.
-      (html) => setSanitizedHTML(content, html, "document"),
+      (html) => showPreviewHtml(content, html),
       (failure: Error) => {
         reportError("Could not render the preview of the linked document", failure);
         setSanitizedHTML(

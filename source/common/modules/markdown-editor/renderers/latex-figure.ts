@@ -40,6 +40,7 @@ import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { SyntaxNodeRef } from "@lezer/common";
 import { rawTexBlockOf } from "../tikz-block";
 import { configField } from "../util/configuration";
+import { showImageFile } from "../util/image-files";
 import { img404 } from "./render-images";
 import { drawTikz, type TikzDrawing } from "./tikz-drawing";
 
@@ -171,7 +172,7 @@ export class LatexFigureWidget extends WidgetType {
           break;
         }
         case "image":
-          parent.append(this.opensAt(view, widget, drawImage(view, part), part));
+          parent.append(this.opensAt(view, widget, drawImage(view, part, closes), part));
           break;
         case "caption":
         case "text": {
@@ -233,7 +234,7 @@ export class LatexFigureWidget extends WidgetType {
   }
 }
 
-function drawImage(view: EditorView, image: LatexImage): HTMLElement {
+function drawImage(view: EditorView, image: LatexImage, closes: Array<() => void>): HTMLElement {
   const img = document.createElement("img");
   img.className = "latex-figure-image";
   img.alt = image.file;
@@ -242,21 +243,31 @@ function drawImage(view: EditorView, image: LatexImage): HTMLElement {
   img.style.height = image.height ?? "";
   img.classList.toggle("keeps-ratio", image.keepsRatio);
   img.addEventListener("load", () => {
-    if (image.scale !== undefined && img.src !== img404) {
-      img.style.width = `${img.naturalWidth * image.scale}px`;
+    if (img.src !== img404) {
+      img.alt = image.file;
+      img.title = image.file;
+      if (image.scale !== undefined) {
+        img.style.width = `${img.naturalWidth * image.scale}px`;
+      }
     }
     view.requestMeasure();
   });
-  img.addEventListener(
-    "error",
-    () => {
-      img.title = trans("Image not found: %s", image.file);
-      img.alt = img.title;
-      img.src = img404;
-    },
-    { once: true },
+  const notFound = (): void => {
+    img.title = trans("Image not found: %s", image.file);
+    img.alt = img.title;
+    img.src = img404;
+  };
+  img.addEventListener("error", notFound);
+  const folder = pathDirname(view.state.field(configField).metadata.path);
+  closes.push(
+    showImageFile(imageSourceUri(image.file, folder), (source) => {
+      if (source === undefined) {
+        notFound();
+      } else {
+        img.src = source;
+      }
+    }),
   );
-  img.src = imageSourceUri(image.file, pathDirname(view.state.field(configField).metadata.path));
   return img;
 }
 

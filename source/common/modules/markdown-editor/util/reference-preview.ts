@@ -11,6 +11,7 @@ import { pathDirname } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { setSanitizedHTML } from "@dzack/pandoc-editor/util/sanitize-html";
 import { TexCommands, texDefinitionsIn } from "@dzack/pandoc-editor/util/tex-commands";
 import { unrenderedPreviewHtml } from "@dzack/pandoc-editor/util/unrendered-preview";
+import { showPreviewHtml } from "./image-files";
 
 /**
  * Render the same bounded Markdown excerpt used by reference hovers. Its
@@ -55,7 +56,7 @@ export function renderReferenceExcerpt(
         }),
     )
     .then(
-      (html) => setSanitizedHTML(target, html, "document"),
+      (html) => showPreviewHtml(target, html),
       (failure: Error) => {
         reportError("Could not render the reference excerpt", failure);
         setSanitizedHTML(target, unrenderedPreviewHtml(source, failure, trans), "document");

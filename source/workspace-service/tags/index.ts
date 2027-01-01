@@ -64,10 +64,7 @@ export class WorkspaceTags implements ServiceProvider {
         await files.whenIndexed();
         return await this.renamed(payload);
       },
-      "related-documents": async ({ payload: { filePath } }) => {
-        await files.whenIndexed();
-        return this.relatedDocuments(filePath);
-      },
+      "related-documents": ({ payload: { filePath } }) => this.relatedDocuments(filePath),
       "get-colored-tags": () => this.coloredTags,
       "set-colored-tags": ({ payload }) => {
         this.setColoredTags(payload);

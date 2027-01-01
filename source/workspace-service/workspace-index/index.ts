@@ -1474,7 +1474,7 @@ export class WorkspaceIndex implements ServiceProvider {
     this.discovered = found.catch(() => undefined); // The index has the cause.
     this.indexed = this.indexed.then(async () => {
       if (!(await rootsSynchronized)) {
-        this.unfinishedIndexes--;
+        this.endIndex();
         return;
       }
       // The task ends with the index: a success leaves the list, a failure
@@ -1492,10 +1492,15 @@ export class WorkspaceIndex implements ServiceProvider {
         },
       );
       this.publishNow();
-      this.unfinishedIndexes--;
-      this._emitter.emit("workspace-indexed");
-      this._registry.broadcast("workspace-indexed");
+      this.endIndex();
     });
+  }
+
+  /** Tells everybody who was told that files are still being read (`isReading`). */
+  private endIndex(): void {
+    this.unfinishedIndexes--;
+    this._emitter.emit("workspace-indexed");
+    this._registry.broadcast("workspace-indexed");
   }
 
   /**

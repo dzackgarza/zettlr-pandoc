@@ -22,7 +22,10 @@
 
       <hr>
 
-      <table>
+      <p v-if="tags === undefined">
+        {{ readingMessage }}
+      </p>
+      <table v-else>
         <tbody>
           <tr>
             <th style="text-align: left;" v-on:click="changeSorting('name')">
@@ -171,7 +174,9 @@ interface ManagedTag extends TagUse {
   desc?: string;
 }
 
-const tags = ref<ManagedTag[]>([]);
+/** The tags, which are read once all files of the workspaces are. */
+const tags = ref<ManagedTag[]>();
+const readingMessage = trans("The tags are still being read from the files.");
 const hasUnsavedChanges = ref(false);
 const renameActiveFor = ref("");
 const sortBy = ref<"name" | "idf" | "count" | "color">("name");
@@ -181,7 +186,7 @@ const newTag = ref("");
 
 const filteredTags = computed(() => {
   const q = query.value.toLowerCase();
-  const copy = tags.value.map((x) => x).filter((x) => x.name.toLowerCase().includes(q));
+  const copy = (tags.value ?? []).filter((x) => x.name.toLowerCase().includes(q));
 
   const languagePreferences = [configStore.config.appLang, "en"];
   const coll = new Intl.Collator(languagePreferences, { numeric: true });
@@ -219,6 +224,7 @@ const statusbarControls = computed<StatusbarControl[]>(() => {
       label: trans("Save"),
       id: "save",
       buttonClass: "primary", // It's a primary button
+      disabled: tags.value === undefined,
     },
     {
       type: "text",
@@ -240,7 +246,7 @@ async function readTags(): Promise<void> {
   ]);
   tags.value = uses.map((use) => {
     const shown = hasUnsavedChanges.value
-      ? tags.value.find(({ name }) => name === use.name)
+      ? tags.value?.find(({ name }) => name === use.name)
       : undefined;
     const { color, desc } = shown ?? coloredTags.find(({ name }) => name === use.name) ?? {};
     return { ...use, color, desc };
@@ -255,7 +261,7 @@ updateTags();
 onBeforeUnmount(workspaceService.onChange(["workspace-tags-changed"], updateTags));
 
 function handleStatusbar(controlID: string): void {
-  if (controlID === "save") {
+  if (controlID === "save" && tags.value !== undefined) {
     workspaceService
       .invoke("workspace-tags", {
         command: "set-colored-tags",
@@ -273,7 +279,7 @@ function handleStatusbar(controlID: string): void {
 }
 
 function removeColor(tagName: string): void {
-  const found = tags.value.find((tag) => tag.name === tagName);
+  const found = tags.value?.find((tag) => tag.name === tagName);
   if (found !== undefined) {
     found.color = undefined;
     found.desc = undefined;
@@ -284,7 +290,7 @@ function removeColor(tagName: string): void {
 }
 
 function assignColor(tagName: string): void {
-  const found = tags.value.find((tag) => tag.name === tagName);
+  const found = tags.value?.find((tag) => tag.name === tagName);
   if (found !== undefined) {
     found.color = "#1cb27e";
     found.desc = "";

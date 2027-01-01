@@ -18,6 +18,7 @@ import { linkImageMenu } from "../context-menu/link-image-menu";
 import { tikzWidthEm } from "../tikz-display-size";
 import { showTikzFigure } from "../tikz-render-client";
 import { configField } from "../util/configuration";
+import { showImageFile } from "../util/image-files";
 
 const ipcRenderer = window.ipc;
 
@@ -60,6 +61,25 @@ function originalUrlOf(img: HTMLImageElement): string {
   return url;
 }
 
+/** The image that a widget shows, and the end of showing it. */
+const shownImages = new WeakMap<HTMLElement, { uri: string; close: () => void }>();
+
+function showImage(figure: HTMLElement, img: HTMLImageElement, uri: string): void {
+  const shown = shownImages.get(figure);
+  if (shown?.uri === uri) {
+    return;
+  }
+  shown?.close();
+  const close = showImageFile(uri, (source) => {
+    if (source === undefined) {
+      img.dispatchEvent(new Event("error"));
+    } else {
+      img.src = source;
+    }
+  });
+  shownImages.set(figure, { uri, close });
+}
+
 class ImageWidget extends WidgetType {
   constructor(
     readonly imageTitle: string,
@@ -75,8 +95,14 @@ class ImageWidget extends WidgetType {
     return (
       this.imageTitle === other.imageTitle &&
       this.imageUrl === other.imageUrl &&
+      this.resolvedImageUrl === other.resolvedImageUrl &&
       this.altText === other.altText
     );
+  }
+
+  destroy(dom: HTMLElement): void {
+    shownImages.get(dom)?.close();
+    shownImages.delete(dom);
   }
 
   get estimatedHeight(): number {
@@ -124,6 +150,11 @@ class ImageWidget extends WidgetType {
     };
 
     img.onload = () => {
+      // The file can come after an image that was not found.
+      if (img.src !== img404 && caption.contentEditable === "false") {
+        caption.textContent = img.dataset.title!.replace(/\\"/g, '"');
+        caption.contentEditable = "true";
+      }
       img.title = `${img.dataset.title!.replace(/\\"/g, '"')} (${img.naturalWidth}x${img.naturalHeight}px)`;
       size.textContent = `${img.naturalWidth}×${img.naturalHeight}`;
 
@@ -141,7 +172,10 @@ class ImageWidget extends WidgetType {
           size.style.display = display;
           caption.style.display = display;
           openExternally.style.display = display;
-          IMAGE_HEIGHT_CACHE.set(this.resolvedImageUrl, height);
+          const uri = shownImages.get(figure)?.uri;
+          if (uri !== undefined) {
+            IMAGE_HEIGHT_CACHE.set(uri, height);
+          }
         },
       });
     };
@@ -206,12 +240,12 @@ class ImageWidget extends WidgetType {
     figure.appendChild(caption);
     figure.appendChild(size);
 
-    img.src = resolveImageUrl(view.state.field(configField).metadata.path, this.imageUrl);
+    showImage(figure, img, this.resolvedImageUrl);
 
     return figure;
   }
 
-  updateDOM(dom: HTMLElement, view: EditorView): boolean {
+  updateDOM(dom: HTMLElement): boolean {
     try {
       const img = dom.querySelector("img")! as HTMLImageElement;
       img.dataset.originalUrl = this.imageUrl;
@@ -222,14 +256,7 @@ class ImageWidget extends WidgetType {
         caption.textContent = this.imageTitle.replace(/\\"/g, '"');
       }
 
-      const resolvedURL = resolveImageUrl(
-        view.state.field(configField).metadata.path,
-        this.imageUrl,
-      );
-
-      if (resolvedURL !== img.src) {
-        img.src = resolvedURL;
-      }
+      showImage(dom, img, this.resolvedImageUrl);
 
       return true;
     } catch (err) {

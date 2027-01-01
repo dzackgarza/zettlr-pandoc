@@ -34,6 +34,7 @@ describe("The links of the workspaces", function () {
       await writeFile(at(relativePath), text);
     }
     booted = await bootFsal(root);
+    await booted.indexed();
   }
 
   /** The text after the move of each document that the move changes, by its path. */
@@ -82,8 +83,37 @@ describe("The links of the workspaces", function () {
         command: "related-documents",
         payload: { filePath: at("chain.md") },
       }),
-      { inbound: [at("plan.md")], outbound: [at("basis.md")] },
+      { inbound: [at("plan.md")], outbound: [at("basis.md")], reading: false },
     );
+  });
+
+  it("says that files are still being read, and when all of them are", async function () {
+    await workspaceOf({ "chain.md": "[[basis]]\n", "basis.md": "# Basis\n" });
+    const related = async (): Promise<{ inbound: string[]; reading: boolean }> =>
+      await booted.service.invoke("workspace-links", {
+        command: "related-documents",
+        payload: { filePath: at("basis.md") },
+      });
+    const read = new Promise<void>((resolve) => {
+      const stop = booted.service.on("workspace-indexed", () => {
+        stop();
+        resolve();
+      });
+    });
+    const other = await mkdtemp(path.join(tmpdir(), "workspace-links-other-"));
+    try {
+      await writeFile(path.join(other, "plan.md"), "[[chain]]\n");
+      booted.config.addPath(other);
+      assert.equal((await related()).reading, true);
+      await read;
+      assert.deepEqual(await related(), {
+        inbound: [at("chain.md")],
+        outbound: [],
+        reading: false,
+      });
+    } finally {
+      await rm(other, { recursive: true });
+    }
   });
 
   it("gives the graph with the missing targets, and without the links of a document to itself", async function () {

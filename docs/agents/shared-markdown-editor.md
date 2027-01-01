@@ -334,6 +334,17 @@ renderer is covered by it.
   around it goes into an element with `ATOMIC_INLINE_JOINT_CLASS`. A widget
   without `rowJoin` (an image, a task marker) is not joined. Proof:
   `e2e/inline-widget-line-breaks.spec.ts`.
+- **A picture follows its file.** Everything that shows an image file of a
+  document (the image widget, the images of a raw LaTeX figure, the previews
+  on hover) goes through `util/image-files.ts`. The provider `image-files` of
+  the main process watches the folder of each file that is shown, once for
+  all windows, and gives its version (time and size), which is the query of
+  the address of the image, as Obsidian does it: a changed file has a new
+  address, so no cache answers with the old picture. A file that does not
+  exist is not asked for, and the picture shows when the file comes. A new
+  place that shows an image file uses `showImageFile` or `showPreviewHtml`
+  and sets no `src` itself. Proof: `e2e/image-file-changed.spec.ts`,
+  `e2e/preview-image-paths.spec.ts`.
 - **The badges of a definition have room in the flow of its line.** The
   reference badges are an overlay (`render-reference-definitions.ts`). The
   layer puts an anchor, a widget without text, at the end of each line of a

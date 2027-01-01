@@ -172,8 +172,12 @@
     with that text, so no row is shown that does not match it. The line that
     says that files are still being read stands below the list and does not
     scroll with it (#332).
-  - The sidebar search shows its matches as they come, and the rename, the
-    links and the related files wait for the index.
+  - The sidebar search shows its matches as they come, and the rename and the
+    links wait for the index.
+  - The related files of a document are listed as far as the files are read,
+    and the section says that files are still being read. It asks again at
+    `workspace-indexed`, which the index sends each time the answer "still
+    reading" becomes wrong (#349).
   - `DocumentLint` gives Flowmark no label and no link as missing, and looks
     at those documents again after the index
     (`document-lint/lint-inputs.ts`, the input `workspace`).

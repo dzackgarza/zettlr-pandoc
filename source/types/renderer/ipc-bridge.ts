@@ -33,6 +33,10 @@ import type {
   DocumentManagerIPCContract,
   DocumentsUpdateBroadcast,
 } from "source/app/service-providers/documents";
+import type {
+  ImageFileChangedBroadcast,
+  ImageFilesIPCContract,
+} from "source/app/service-providers/image-files/ipc-contract";
 import type { LogProviderIPCContract } from "source/app/service-providers/log/ipc-contract";
 import type {
   LRTBroadcast,
@@ -115,6 +119,7 @@ export interface IpcInvokeContracts {
   "menu-provider": MenuProviderIPCContract;
   "appearance-provider": AppearanceProviderIPCContract;
   "log-provider": LogProviderIPCContract;
+  "image-files": ImageFilesIPCContract;
 }
 
 export interface IpcFixedChannelContracts {
@@ -178,6 +183,7 @@ export interface IpcBroadcastContracts {
   "lrt-provider": [message: LRTBroadcast];
   "menu-provider": [message: MenuProviderMessage];
   "tikz-edit": [event: TikzEditEvent];
+  "image-file-changed": [change: ImageFileChangedBroadcast];
 }
 
 type CarriedByIpc<T extends { [C in keyof T]: Cloneable<T[C]> }> = T;

@@ -5,13 +5,13 @@ import { rmSync } from "fs";
 import { mkdir, mkdtemp, readFile, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
+import { type InputLookup, isFile, parseLookups } from "../input-lookups";
 import {
   figuresSourceDir,
   TIKZ_FILTER,
   type TikzRenderConfig,
   type TikzRenderResult,
 } from "../tikz-render";
-import { type InputLookup, isFile, parseLookups } from "./input-lookups";
 
 const REQUIRED_TOOLS = ["pandoc", "lualatex", "pdf2svg"];
 

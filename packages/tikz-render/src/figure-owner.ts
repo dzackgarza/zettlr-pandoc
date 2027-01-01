@@ -41,20 +41,20 @@ import path from "path";
 import writeFileAtomic from "write-file-atomic";
 import { z } from "zod";
 import {
-  type CompileTurn,
-  compileFigure,
-  figureMarkup,
-  type TikzFailure,
-} from "./internal/compile-figure";
-import {
   type InputLookup,
   inputLookupSchema,
   isMissing,
   lookUp,
   lookupsHold,
   lookupValue,
-} from "./internal/input-lookups";
-import { InputWatches } from "./internal/input-watches";
+} from "./input-lookups";
+import { InputWatches } from "./input-watches";
+import {
+  type CompileTurn,
+  compileFigure,
+  figureMarkup,
+  type TikzFailure,
+} from "./internal/compile-figure";
 import {
   figuresSourceDir,
   latexBaseFontSizePt,

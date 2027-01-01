@@ -164,6 +164,7 @@ export class LintService {
       onUnlistedLatex: () => {},
       unlistedLatexFile: () => undefined,
       whenIndexed: async () => {},
+      isReading: () => false,
     };
     const texts = new DocumentTexts();
     const links = new WorkspaceLinks(index, texts, this.config, registry);

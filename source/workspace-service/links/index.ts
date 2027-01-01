@@ -82,7 +82,12 @@ export class WorkspaceLinks {
   constructor(
     private readonly files: Pick<
       WorkspaceIndex,
-      "onEvents" | "onIndexed" | "listedDescriptor" | "listedDescriptors" | "whenIndexed"
+      | "onEvents"
+      | "onIndexed"
+      | "listedDescriptor"
+      | "listedDescriptors"
+      | "whenIndexed"
+      | "isReading"
     >,
     private readonly texts: Pick<DocumentTexts, "get">,
     private readonly config: Pick<ServiceConfig, "get">,
@@ -104,10 +109,10 @@ export class WorkspaceLinks {
         return this.resolve(target, sourcePath);
       },
       "heading-line": async ({ payload }) => await this.headingLine(payload.path, payload.fragment),
-      "related-documents": async ({ payload: { filePath } }) => {
-        await files.whenIndexed();
-        return this.relatedDocuments(filePath);
-      },
+      "related-documents": ({ payload: { filePath } }) => ({
+        ...this.relatedDocuments(filePath),
+        reading: files.isReading(),
+      }),
       graph: async () => {
         await files.whenIndexed();
         return this.graph();
@@ -245,7 +250,7 @@ export class WorkspaceLinks {
 
   private relatedDocuments(
     filePath: string,
-  ): WorkspaceLinksIPCContract["related-documents"]["response"] {
+  ): Omit<WorkspaceLinksIPCContract["related-documents"]["response"], "reading"> {
     const inbound = [...this.documents.keys()].filter((sourcePath) =>
       this.edgesOf(sourcePath).some((edge) => edge.path === filePath),
     );

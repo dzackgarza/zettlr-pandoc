@@ -3,7 +3,7 @@ import type { TikzRenderResult as TikzResult } from "@dzack/pandoc-editor/tikz/t
 import { createHash } from "crypto";
 import { readdir, readFile } from "fs/promises";
 import path from "path";
-import { type InputLookup, isDirectory, isFile } from "./internal/input-lookups";
+import { type InputLookup, isDirectory, isFile } from "./input-lookups";
 import { maskTexComments, texCommandDeclarationEntries } from "./tex-command-declarations";
 
 export async function resolveTikzInput(
