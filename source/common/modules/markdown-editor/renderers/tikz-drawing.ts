@@ -60,10 +60,9 @@ function figureNodes(html: string): Node[] {
   return nodes;
 }
 
-/** The figure without its drawing: a box of the same size. */
+/** The figure without its drawing: the same elements around an empty <svg> of the same size. */
 function emptyFigureNodes(html: string): Node[] {
-  const opening = /<svg\b[^>]*>/u.exec(html);
-  return figureNodes(opening === null ? html : `${opening[0]}</svg>`);
+  return figureNodes(html.replace(/(<svg\b[^>]*>).*<\/svg>/su, "$1</svg>"));
 }
 
 function normalizeSvgTypography(frame: HTMLElement, texFontSizePt: number): void {

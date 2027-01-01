@@ -283,6 +283,13 @@ describe("TikZ editor widgets (issue #14)", function () {
       texFontSizePt: 10,
     };
     const view = createEditor();
+    // The place of a figure stands there before its drawing does.
+    let other = 0;
+    new MutationObserver(() => {
+      for (const frame of Array.from(view.dom.querySelectorAll(".tikz-rendered-frame"))) {
+        other += frame.querySelector("div > span.tikzcd > svg") === null ? 1 : 0;
+      }
+    }).observe(view.dom, { childList: true, subtree: true });
     await waitFor(
       () => view.dom.querySelectorAll(".tikz-figure svg").length === 2,
       "both figures to upgrade to SVG",
@@ -299,6 +306,7 @@ describe("TikZ editor widgets (issue #14)", function () {
         "the figure's own element hierarchy is mounted intact",
       );
     }
+    assert.equal(other, 0, "the place of a figure has the elements of the figure");
   });
 
   it("preserves the TeX/pdf2svg natural box instead of promoting diagrams to semantic width buckets", async function () {
