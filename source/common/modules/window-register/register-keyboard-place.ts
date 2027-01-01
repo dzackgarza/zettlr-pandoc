@@ -31,15 +31,10 @@ import { isOnScrollbar } from "@dzack/pandoc-editor/util/scrollbar-press";
 const BUTTONS = "button, summary, [role='button'], [role='tab']";
 
 /**
- * Whether a press leaves the keyboard where it is. The scrollbars and the
- * actions of VS Code do that (`ActionViewItem` prevents the default of the
- * press). Chromium gives the focus to the scrolled element or the button.
+ * Whether a press is on a button that leaves the keyboard in the text, as the
+ * actions of VS Code do (`ActionViewItem` prevents the default of the press).
  */
-function leavesKeyboard(event: MouseEvent): boolean {
-  if (isOnScrollbar(event)) {
-    return true;
-  }
-  const { target } = event;
+function isOnAction({ target }: MouseEvent): boolean {
   const button = target instanceof Element ? target.closest<HTMLElement>(BUTTONS) : null;
   // A prevented press starts no drag.
   return button !== null && !button.draggable && textHasKeyboard();
@@ -118,8 +113,19 @@ export default function registerKeyboardPlace(): void {
       { capture },
     );
   }
+  // Chromium gives the focus to the scrolled element. The scroll is no default
+  // action of the press, and no other listener takes the press for its own.
+  window.addEventListener(
+    "mousedown",
+    (event) => {
+      if (isOnScrollbar(event)) {
+        event.preventDefault();
+      }
+    },
+    { capture },
+  );
   window.addEventListener("mousedown", (event) => {
-    if (!event.defaultPrevented && leavesKeyboard(event)) {
+    if (!event.defaultPrevented && isOnAction(event)) {
       event.preventDefault();
     }
   });

@@ -179,12 +179,32 @@ function shouldHandleNode(node: SyntaxNodeRef): boolean {
   return true; // There's reason to assume we are indeed dealing with a math equation
 }
 
+/**
+ * The text of a node as Pandoc reads it, without the marks of a quote around
+ * it: these stand at each line of an equation in a quote.
+ */
+function textWithoutQuoteMarks(state: EditorState, { from, to }: SyntaxNodeRef): string {
+  let text = "";
+  let read = from;
+  syntaxTree(state).iterate({
+    from,
+    to,
+    enter: ({ name, from: markFrom, to: markTo }) => {
+      if (name === "QuoteMark" && markFrom >= read && markTo <= to) {
+        text += state.sliceDoc(read, markFrom);
+        read = state.sliceDoc(markTo, markTo + 1) === " " ? markTo + 1 : markTo;
+      }
+    },
+  });
+  return text + state.sliceDoc(read, to);
+}
+
 /** The equation of a node, or null for code that is no math. */
 function equationOf(
   state: EditorState,
   node: SyntaxNodeRef,
 ): { equation: string; display: boolean } | null {
-  const nodeText = state.sliceDoc(node.from, node.to);
+  const nodeText = textWithoutQuoteMarks(state, node);
 
   if (node.type.name === "RawInline") {
     const environment = pandocLatexMathEnvironmentAtStart(nodeText);

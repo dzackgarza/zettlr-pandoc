@@ -99,7 +99,9 @@
               <TextControl
                 v-if="renameActiveFor === tag.name"
                 v-model="newTag"
+                v-bind:autofocus="true"
                 v-bind:placeholder="newTagPlaceholderLabel"
+                v-on:confirm="renameTag(tag.name)"
               ></TextControl>
               <ButtonControl
                 v-if="renameActiveFor === tag.name"

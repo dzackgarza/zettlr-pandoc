@@ -75,6 +75,18 @@ describe("Editor mounts math widgets for LaTeX delimiters", function () {
     assert.ok(widget !== null, "expected a mounted $$ display-math widget");
   });
 
+  it("draws an equation in a quote without the marks of the quote", async function () {
+    const dom = await renderInEditor(
+      "> $$\n> a > b\n>+ c\n> $$\n\n> of $d\n> + e$ and\n\n> \\begin{align}\n> f &> g\n> \\end{align}\n\nmore",
+    );
+    assert.deepEqual(
+      [...dom.querySelectorAll<HTMLElement>(".preview-math")].map(
+        ({ dataset }) => dataset.equation,
+      ),
+      ["\na > b\n+ c\n", "d\n+ e", "\\begin{align}\nf &> g\n\\end{align}"],
+    );
+  });
+
   it("renders Pandoc RawInline align* environments as display mathematics", async function () {
     const doc = String.raw`\begin{align*}
 \{ \phi_i\colon U_i \to \RR^n \}
