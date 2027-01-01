@@ -403,7 +403,7 @@ class CellEditors {
   focusCell(): void {
     queueMicrotask(() => {
       const focused = document.activeElement;
-      const [subview] = this.open;
+      const subview = this.editorAt(this.mainView.state.selection.main.head);
       if (
         subview !== undefined &&
         !subview.hasFocus &&

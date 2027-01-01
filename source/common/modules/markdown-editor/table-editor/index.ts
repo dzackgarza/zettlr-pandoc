@@ -125,6 +125,7 @@ export const renderTables = [
         border: `1px solid ${COLORS.colorNeutral08}`,
         padding: "0px",
         minWidth: "96px",
+        "&.selectedCell": { backgroundColor: "var(--zettlr-editor-selection-color)" },
         // Content wrapper styles
         "& div.content": {
           padding: "4px 6px",

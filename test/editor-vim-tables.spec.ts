@@ -6,7 +6,7 @@
 
 import "./provision-renderer-window-seams";
 import "source/common/modules/markdown-editor/renderers";
-import { strictEqual } from "node:assert";
+import { deepStrictEqual, strictEqual } from "node:assert";
 import { forceParsing } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { drawSelection, EditorView } from "@codemirror/view";
@@ -367,6 +367,30 @@ describe("The keys of Vim in a table", function () {
     strictEqual(cellEditor()?.hasFocus, true);
     await press("<Esc>");
     strictEqual(view.hasFocus, true);
+  });
+
+  it("shows which text of the cells is selected", async function () {
+    const selected = (): string[] =>
+      [...view.contentDOM.querySelectorAll<HTMLElement>("th, td")].flatMap((cell) => {
+        const dom = cell.querySelector<HTMLElement>(".cm-editor");
+        const { state } = (dom && EditorView.findFromDOM(dom)) ?? {};
+        const { from, to } = state?.selection.main ?? { from: 0, to: 0 };
+        return cell.classList.contains("selectedCell")
+          ? [cell.textContent]
+          : from < to
+            ? [state!.sliceDoc(from, to)]
+            : [];
+      });
+    await open("fox");
+    await press("v");
+    deepStrictEqual(selected(), ["f"]);
+    await press("j");
+    deepStrictEqual(selected(), ["fox", "tan", "s"]);
+    await press("<Esc>");
+    deepStrictEqual(selected(), []);
+    await open("red");
+    await press("Vj");
+    deepStrictEqual(selected(), ["red fox", "tan", "sky", "ash"]);
   });
 
   it("keeps the keyboard when a click opens a cell", async function () {

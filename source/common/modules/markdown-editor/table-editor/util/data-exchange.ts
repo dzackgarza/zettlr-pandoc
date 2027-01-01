@@ -72,31 +72,29 @@ function withoutColumn(range: SelectionRange): SelectionRange {
 }
 
 /**
- * The selection of a cell editor for a selection of the document. The cell
- * editor holds no range outside of its cell: a document with such a range gives
- * it the main range alone, and of one that began elsewhere the part in the cell.
+ * The selection of a cell editor for a selection of the document: the part that
+ * is in its cell, since the cell editor holds no range outside of it.
  *
  * @param   {EditorSelection}   selection  The selection of the main view
  * @param   {[number, number]}  cell       The range of the cell
  *
- * @return  {EditorSelection|undefined}    The selection, or undefined if the
- *                                         caret is not in the cell
+ * @return  {EditorSelection|undefined}    The selection, or undefined if nothing
+ *                                         of it is in the cell
  */
 export function selectionInCell(
-  selection: EditorSelection,
+  { main, ranges }: EditorSelection,
   [from, to]: [number, number],
 ): EditorSelection | undefined {
-  const inside = (range: SelectionRange): boolean => range.from >= from && range.to <= to;
-  const { main } = selection;
-  if (main.head < from || main.head > to) {
-    return undefined;
-  }
-  if (!inside(main)) {
-    return EditorSelection.single(Math.min(Math.max(main.anchor, from), to), main.head);
-  }
-  return selection.ranges.every(inside)
-    ? EditorSelection.create(selection.ranges.map(withoutColumn), selection.mainIndex)
-    : EditorSelection.create([withoutColumn(main)]);
+  const here = ranges.filter((range) => range.from <= to && range.to >= from);
+  const inCell = (pos: number): number => Math.min(Math.max(pos, from), to);
+  const parts = here.map((range) =>
+    range.from >= from && range.to <= to
+      ? withoutColumn(range)
+      : EditorSelection.range(inCell(range.anchor), inCell(range.head)),
+  );
+  return parts.length === 0
+    ? undefined
+    : EditorSelection.create(parts, Math.max(0, here.indexOf(main)));
 }
 
 /**
@@ -188,12 +186,13 @@ function writtenAtOtherCarets(
   state: EditorState,
   tr: Transaction,
 ): { changes: ChangeSet; selection: EditorSelection } | undefined {
-  const { ranges, mainIndex } = state.selection;
   const { main } = tr.startState.selection;
-  if (!tr.docChanged || ranges.length === tr.startState.selection.ranges.length) {
+  const { ranges } = state.selection;
+  const cell = tr.docChanged && ranges.length > 1 ? cellAt(state, main.head) : undefined;
+  const others = cell ? ranges.filter(({ from, to }) => to < cell[0] || from > cell[1]) : [];
+  if (others.length === 0) {
     return undefined;
   }
-  const others = ranges.filter((_range, index) => index !== mainIndex);
   const changes: ChangeSpec[] = [];
   for (const range of others) {
     const line = state.doc.lineAt(range.head);
@@ -203,19 +202,21 @@ function writtenAtOtherCarets(
       return Math.min(Math.max(moved, start), end);
     };
     tr.changes.iterChanges((fromA, toA, _fromB, _toB, insert) => {
-      changes.push({ from: there(fromA), to: there(toA), insert });
+      if (fromA <= main.to && toA >= main.from) {
+        changes.push({ from: there(fromA), to: there(toA), insert });
+      }
     });
   }
   const after = ChangeSet.of(changes, state.doc.length).map(tr.changes);
-  const caret = (pos: number): SelectionRange =>
-    EditorSelection.cursor(after.mapPos(tr.changes.mapPos(pos, 1), 1));
+  const carets = others.map(({ to }) =>
+    EditorSelection.cursor(after.mapPos(tr.changes.mapPos(to, 1), 1)),
+  );
+  const { ranges: written, mainIndex } = tr.newSelection;
   return {
     changes: after,
     selection: EditorSelection.create(
-      ranges.map((range, index) =>
-        index === mainIndex ? withoutColumn(tr.newSelection.main.map(after)) : caret(range.to),
-      ),
-      mainIndex,
+      [...carets, ...written.map((range) => withoutColumn(range.map(after)))],
+      carets.length + mainIndex,
     ),
   };
 }

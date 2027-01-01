@@ -907,6 +907,7 @@ function updateTable(table: HTMLTableElement, tableAST: Table, view: EditorView)
   }
 
   const coords = getCoordinatesForRange(view.state.selection.main, tableAST);
+  const edited = editedCells(view.state, tableAST);
 
   for (let i = 0; i < tableAST.rows.length; i++) {
     const row = tableAST.rows[i];
@@ -917,8 +918,28 @@ function updateTable(table: HTMLTableElement, tableAST: Table, view: EditorView)
       trs.push(tr);
     }
     // Transfer the contents
-    updateRow(trs[i], row, i, tableAST.alignment, view, tableAST.from, coords);
+    updateRow(trs[i], row, i, tableAST.alignment, view, tableAST.from, edited, coords);
   }
+}
+
+interface CellPlace {
+  col: number;
+  row: number;
+}
+
+/**
+ * The cells of a table that are editors: the one of the caret, and while the
+ * keys are commands each one in which a selection begins or ends, since only
+ * an editor shows a part of its text as selected.
+ */
+function editedCells(state: EditorState, table: Table): CellPlace[] {
+  const { main, ranges } = state.selection;
+  const ends = ranges
+    .filter((range) => !range.empty && keysAreCommands(state))
+    .flatMap(({ anchor, head }) => [EditorSelection.cursor(anchor), EditorSelection.cursor(head)]);
+  return [main, ...ends]
+    .map((range) => getCoordinatesForRange(range, table))
+    .filter((place) => place !== undefined);
 }
 
 /**
@@ -932,6 +953,7 @@ function updateTable(table: HTMLTableElement, tableAST: Table, view: EditorView)
  * @param  {number}               idx     The row's index in the table
  * @param  {EditorView}           view    The EditorView
  * @param  {number}               tableFrom  The start of the table
+ * @param  {CellPlace[]}          edited  The cells that are editors
  */
 function updateRow(
   tr: HTMLTableRowElement,
@@ -940,7 +962,8 @@ function updateRow(
   align: Array<"left" | "center" | "right" | null>,
   view: EditorView,
   tableFrom: number,
-  selectionCoords?: { col: number; row: number },
+  edited: CellPlace[],
+  selectionCoords?: CellPlace,
 ): void {
   const tds = [...tr.querySelectorAll(astRow.isHeaderOrFooter ? "th" : "td")];
   // Remove now-superfluous TDs. The for-loop below accounts for too few.
@@ -954,7 +977,7 @@ function updateRow(
 
   for (let i = 0; i < astRow.cells.length; i++) {
     const cell = astRow.cells[i];
-    const holdsCaret = row === idx && col === i;
+    const isEdited = edited.some((place) => place.row === idx && place.col === i);
     if (i === tds.length) {
       // We have to create a new TD
       const td = astRow.isHeaderOrFooter ? tableTH() : tableTD();
@@ -1023,6 +1046,15 @@ function updateRow(
       }
     }
 
+    // Like the cell selection of prosemirror-tables.
+    tds[i].classList.toggle(
+      "selectedCell",
+      !isEdited &&
+        view.state.selection.ranges.some(
+          (range) => !range.empty && range.from <= cell.from && cell.to <= range.to,
+        ),
+    );
+
     // Save the corresponding offsets from the table start appropriately. NOTE
     // that we include whitespace here (minus one space padding if applicable).
     // An edit before the table moves the table and leaves these offsets valid.
@@ -1043,18 +1075,18 @@ function updateRow(
     const subview = EditorView.findFromDOM(contentWrapper);
     // An editor that a change left with the text of another place, or that is
     // no longer in the cell of the caret, ends here.
-    const staysOpen = subview !== null && holdsCaret && subviewShowsCell(view.state, subview, cell);
+    const staysOpen = subview !== null && isEdited && subviewShowsCell(view.state, subview, cell);
     if (subview !== null && !staysOpen) {
       closeSubview(subview);
     }
 
-    if (!holdsCaret) {
+    if (!isEdited) {
       renderCellContent(contentWrapper, cell, view);
     } else if (!staysOpen) {
       // Before we mount a subview, we need to normalize the selection if
       // necessary. The table commands are allowed to place the new selection
       // anywhere inside the table cell delimiters, and this will make
-      // `holdsCaret` turn `true` because that only checks if we are
+      // `isEdited` turn `true` because that only checks if we are
       // anywhere between the table cell delimiters. However, especially when
       // the selection is inside an empty cell with more than two spaces, it is
       // entirely arbitrary where the (synthetic) content span will end up.
@@ -1084,8 +1116,9 @@ function updateRow(
         const cellRange = cellRangeOf(tds[i], view);
         const sel = view.state.selection.main;
         const tableNow = drawnTable(view.state, cellRange.from);
-        const caret = tableNow && getCoordinatesForRange(sel, tableNow);
-        if (caret?.row !== tr.rowIndex || caret.col !== tds[i].cellIndex) {
+        const isHere = ({ row, col }: CellPlace): boolean =>
+          row === tr.rowIndex && col === tds[i].cellIndex;
+        if (tableNow === undefined || !editedCells(view.state, tableNow).some(isHere)) {
           return; // The caret went on to another place
         }
         // What a command selects may begin in another cell or outside of the
