@@ -200,7 +200,12 @@ describe("assembled app: Previous file and Next file from the Preferences window
 
     // The author moves the caret, and goes back and forward from the
     // Preferences window. The caret comes back where the author left it.
-    await editorPage.keyboard.press("Control+Home");
+    // The arrow keys walk there: Ctrl+Home is a jump, and Previous file would
+    // return from it first.
+    for (let line = 0; line < 4; line++) {
+      await editorPage.keyboard.press("ArrowUp");
+    }
+    await editorPage.keyboard.press("Home");
     assert.equal(await caret(editorPage), 0, "the caret is at the start of spinor.md");
     await pressKey(preferencesWindow, PREVIOUS_FILE);
     await waitForActive(editorPage, first, "Previous file in the Preferences window");

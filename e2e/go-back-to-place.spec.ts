@@ -16,7 +16,7 @@
  */
 
 import { strict as assert } from "node:assert";
-import { rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { EditorView } from "@codemirror/view";
@@ -53,6 +53,7 @@ describe("going back to the place that a jump left", function () {
   let app: RunningApp | undefined;
   let page: Page | undefined;
   let fixtureRoot: string | undefined;
+  let second = "";
   const rendererEvents: string[] = [];
   const screenshots = new Map<string, Buffer>();
 
@@ -64,11 +65,8 @@ describe("going back to the place that a jump left", function () {
       config: { editor: { autoSave: "immediately" } },
     });
     fixtureRoot = fixture.root;
-    await writeFile(
-      path.join(path.dirname(fixture.documentPath), "rank.md"),
-      documentText("rank", "The middle of the note."),
-      "utf8",
-    );
+    second = path.join(path.dirname(fixture.documentPath), "rank.md");
+    await writeFile(second, documentText("rank", "The middle of the note."), "utf8");
     app = await attach(fixture.configDirectory, rendererEvents);
     page = await findEditorPage(app.browser, this.timeout());
     await page
@@ -173,5 +171,12 @@ describe("going back to the place that a jump left", function () {
     await editorPage.keyboard.type("lines.");
     await back(editorPage);
     await caretOn(editorPage, "Line 120 of rank.");
+
+    // The application asks about text that is not saved yet when it quits.
+    const deadline = Date.now() + 15_000;
+    while (!(await readFile(second, "utf8")).includes("lines.")) {
+      assert.ok(Date.now() < deadline, "the new lines are saved");
+      await delay(100);
+    }
   });
 });
