@@ -18,6 +18,7 @@ import {
   EVERY_TEX_COMMAND,
   texCommandKeys,
 } from "@dzack/pandoc-editor/util/document-tex-commands";
+import { cancelDrawing, drawAfterText } from "@dzack/pandoc-editor/util/draw-after-text";
 import {
   formatPandocAttributes,
   parsePandocAttributes,
@@ -56,6 +57,12 @@ function figureNodes(html: string): Node[] {
     }
   }
   return nodes;
+}
+
+/** The figure without its drawing: a box of the same size. */
+function emptyFigureNodes(html: string): Node[] {
+  const opening = /<svg\b[^>]*>/u.exec(html);
+  return figureNodes(opening === null ? html : `${opening[0]}</svg>`);
 }
 
 function normalizeSvgTypography(frame: HTMLElement, texFontSizePt: number): void {
@@ -134,21 +141,34 @@ function populate(
   resized: () => void,
 ): void {
   if (result.ok) {
-    const figure = figureNodes(result.html);
-    const frame = document.createElement("div");
-    frame.classList.add("tikz-rendered-frame");
-    frame.append(...figure, actions);
-    normalizeSvgTypography(frame, result.texFontSizePt);
+    const show = (figure: Node[]): void => {
+      const frame = document.createElement("div");
+      frame.classList.add("tikz-rendered-frame");
+      frame.append(...figure, actions);
+      normalizeSvgTypography(frame, result.texFontSizePt);
+      elem.replaceChildren(frame);
+    };
+    // The lines around the figure take their place with the text. The drawing
+    // itself can hold some hundred glyphs and is a cost of its own, so it
+    // follows the text, as an equation does. An earlier drawing stays so long.
+    if (elem.querySelector(".tikz-rendered-frame") === null) {
+      show(emptyFigureNodes(result.html));
+      resized();
+    }
+    drawAfterText(elem, () => {
+      show(figureNodes(result.html));
+      resized();
+    });
 
     elem.classList.remove("tikz-pending");
     elem.classList.add("tikz-rendered");
     elem.title = editTitle;
-    elem.replaceChildren(frame);
     elem.dataset.tikzSvgPath = result.svgPath;
     elem.dataset.tikzTexFontSizePt = String(result.texFontSizePt);
     return;
   }
 
+  cancelDrawing(elem);
   elem.classList.remove("tikz-pending", "tikz-rendered");
   elem.removeAttribute("title");
   delete elem.dataset.tikzSvgPath;
@@ -198,6 +218,7 @@ function populate(
 
   box.append(actions);
   elem.replaceChildren(box);
+  resized();
 }
 
 async function openInputFile(view: EditorView, input: string, docPath: string): Promise<void> {
@@ -387,16 +408,17 @@ class TikzWidget extends WidgetType {
           elem.classList.add("tikz-pending");
         },
         show: (result) => {
-          const resized = (): void => {
+          // The figure has another height than what it takes the place of.
+          populate(elem, result, editTitle, editSource, actions, () => {
             view.requestMeasure();
-          };
-          populate(elem, result, editTitle, editSource, actions, resized);
-          // The figure has another height than the line that announced it.
-          resized();
+          });
         },
       },
     );
-    closeFigure.set(block, figure.close);
+    closeFigure.set(block, () => {
+      cancelDrawing(elem);
+      figure.close();
+    });
 
     const isControl = ({ target }: Event): boolean =>
       target instanceof Element && target.closest("button, .tikz-error") !== null;

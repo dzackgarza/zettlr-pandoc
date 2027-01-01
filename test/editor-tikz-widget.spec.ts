@@ -177,6 +177,26 @@ describe("TikZ editor widgets (issue #14)", function () {
     );
   });
 
+  it("gives a known figure its place at once and draws it after the text", async function () {
+    respond = {
+      ok: true,
+      html: FIGURE_HTML,
+      svg: SVG_OK,
+      svgPath: "/cache/known.svg",
+      texFontSizePt: 10,
+    };
+    createEditor();
+    await waitFor(() => document.querySelectorAll(".tikz-figure use").length === 2, "the figures");
+
+    const view = createEditor();
+    const frame = view.dom.querySelector<HTMLElement>(".tikz-rendered .tikz-rendered-frame");
+    assert.equal(frame?.style.width, "1.1em", "the figure has its width with the text");
+    assert.equal(frame.querySelector("svg")?.getAttribute("viewBox"), "0 0 10 10");
+    assert.equal(frame.querySelector("use"), null, "the key that shows it does not draw it");
+    await waitFor(() => view.dom.querySelectorAll(".tikz-figure use").length === 2, "the drawings");
+    assert.equal(view.dom.querySelector<HTMLElement>(".tikz-rendered-frame")?.style.width, "1.1em");
+  });
+
   it("renders a multiline raw tikzpicture inside a Pandoc div as one figure", async function () {
     respond = {
       ok: true,

@@ -288,10 +288,17 @@ class TikzImageWidget extends WidgetType {
         show: (result) => {
           if (result.ok) {
             img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(result.svg);
-            if (this.attributes.properties?.width === undefined) {
-              const svg = sanitizedFragment(result.svg, "graphic").querySelector("svg");
-              const widthEm = svg === null ? null : tikzWidthEm(svg, result.texFontSizePt);
-              img.style.width = widthEm === null ? "" : `${widthEm}em`;
+            // The size is in the opening tag. The rest of the figure is not read.
+            const opening = /<svg\b[^>]*>/u.exec(result.svg)?.[0] ?? "";
+            const svg = sanitizedFragment(`${opening}</svg>`, "graphic").querySelector("svg");
+            if (svg !== null) {
+              const { width, height } = svg.viewBox.baseVal;
+              // The browser decodes the image later. Its place has its size.
+              img.style.aspectRatio = height > 0 ? `${width} / ${height}` : "";
+              if (this.attributes.properties?.width === undefined) {
+                const widthEm = tikzWidthEm(svg, result.texFontSizePt);
+                img.style.width = widthEm === null ? "" : `${widthEm}em`;
+              }
             }
             figure.replaceChildren(img, caption);
           } else {

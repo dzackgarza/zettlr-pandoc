@@ -187,6 +187,7 @@ import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/referenc
 import { renderingConfiguration } from "@dzack/pandoc-editor/settings";
 import { tikzBlockHasContiguousSource } from "@dzack/pandoc-editor/tikz/source-block";
 import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
+import { drawAfterText } from "@dzack/pandoc-editor/util/draw-after-text";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { TikzPreviewHost } from "@dzack/tikz-render/host";
@@ -365,8 +366,8 @@ const tikzPreviewHost: TikzPreviewHost = {
 };
 
 function editActiveTikzExternally(): void {
-  const block = activeTikzSource.value;
   const document = shownDocument.value;
+  const block = document === null ? null : activeTikz(document.editor.state);
   if (block === null || document === null) {
     return;
   }
@@ -389,11 +390,21 @@ function ownsWindowActiveState(document: PaneDocument): boolean {
   return isActive(document) && documentTreeStore.lastLeafId === props.leafId;
 }
 
+/**
+ * The preview of a figure opens, changes and closes after the text. Its panel
+ * takes its width from the text, so that every line is laid out again, and a
+ * caret that only passes through a figure has left it by then.
+ */
 function updateActiveTikzSource(document: PaneDocument): void {
-  if (!ownsWindowActiveState(document) || !hasMarkdownExt(document.path)) {
+  const host = editorHost.value;
+  if (host === null) {
     return;
   }
-  activeTikzSource.value = activeTikz(document.editor.state);
+  drawAfterText(host, () => {
+    if (ownsWindowActiveState(document) && hasMarkdownExt(document.path)) {
+      activeTikzSource.value = activeTikz(document.editor.state);
+    }
+  });
 }
 
 function publishActiveEditorState(document: PaneDocument): void {
