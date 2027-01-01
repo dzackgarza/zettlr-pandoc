@@ -151,7 +151,7 @@ export function fileRow({ path, name, shownPath, title }: SearchedFile): FileRow
 
 /** The recently used files that a query matches, newest first without one. */
 export function recentFileRows(files: readonly SearchedFile[], query: string): FileRow[] {
-  return new FileSearch(files).find({ query, recent: [] }).map(fileRow);
+  return new FileSearch(files).find({ query, recent: [], limit: files.length }).files.map(fileRow);
 }
 
 export interface HeadingRow {

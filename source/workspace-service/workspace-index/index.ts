@@ -559,8 +559,7 @@ export class WorkspaceIndex implements ServiceProvider {
         }),
       );
     }
-    const files = this.fileSearch.find({ query, recent });
-    return { files: files.slice(0, limit), total: files.length };
+    return this.fileSearch.find({ query, recent, limit });
   }
 
   /** The listed Markdown and code files, or those of one directory. */

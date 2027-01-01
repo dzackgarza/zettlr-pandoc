@@ -59,6 +59,52 @@ export function fuzzySearch<T>(
   return (query) => fzf.find(query).map(({ item: { item }, score }) => ({ item, score }));
 }
 
+/** Whether a text has the characters of a query in their order, whatever its capitals. */
+function hasInOrder(text: string, query: string): boolean {
+  let from = 0;
+  for (const character of query) {
+    from = text.indexOf(character, from) + 1;
+    if (from === 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isAscii(text: string): boolean {
+  return /^\p{ASCII}*$/u.test(text);
+}
+
+/**
+ * Prepares a list for the queries of an author, where most items need no
+ * score. To find whether a text matches costs a small part of its score, as
+ * in fzf itself and in Visual Studio Code.
+ *
+ * @param   {readonly T[]}  items   The list
+ * @param   {Function}      textOf  The text of an item that a query matches
+ *
+ * @return  {Function}              Gives the items that `fuzzySearch` finds, in no order
+ */
+export function fuzzyMatches<T>(
+  items: readonly T[],
+  textOf: (item: T) => string,
+): (query: string) => Set<T> {
+  const texts = items.map((item) => ({ item, text: textOf(item) }));
+  // fzf knows which letter an accented one stands for.
+  const { ascii = [], other = [] } = Object.groupBy(texts, ({ text }) =>
+    isAscii(text) ? "ascii" : "other",
+  );
+  const lowered = ascii.map(({ item, text }) => ({ item, text: text.toLowerCase() }));
+  const findOther = fuzzySearch(other, ({ text }) => text, "as-given");
+  return (query) => {
+    const sought = query.toLowerCase();
+    const found = isAscii(query)
+      ? lowered.filter(({ text }) => hasInOrder(text, sought))
+      : fuzzySearch(ascii, ({ text }) => text, "as-given")(query).map(({ item }) => item);
+    return new Set([...found, ...findOther(query).map(({ item }) => item)].map(({ item }) => item));
+  };
+}
+
 /** The text without capitals and accents, as fzf compares it. */
 function plain(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

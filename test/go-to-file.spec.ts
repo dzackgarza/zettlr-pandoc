@@ -107,6 +107,11 @@ describe('What "Go to file" offers', function () {
       payload: { query: "", recent: [], limit: 2 },
     });
     assert.deepEqual([files.length, total], [2, Object.keys(FILES).length]);
+
+    const all = await offered("a", { limit: 100 });
+    for (const shown of [1, 2, all.length - 1]) {
+      assert.deepEqual(await offered("a", { limit: shown }), all.slice(0, shown));
+    }
   });
 
   it("offers a file that was written after the first question, under its present title", async function () {

@@ -18,10 +18,15 @@
  *                  in Kate: no recent file can take the place of the one
  *                  that the author named.
  *
+ *                  The score of a text is the costly part, and a workspace
+ *                  has tens of thousands of files. So only the files get one
+ *                  that can be among those shown: a file whose name has more
+ *                  of the typed words comes first whatever the scores are.
+ *
  * END HEADER
  */
 
-import { type FuzzyMatch, fuzzySearch } from "./fuzzy-search";
+import { fuzzyMatches, fuzzySearch } from "./fuzzy-search";
 
 /** The text of a file that a word can match. */
 export interface SearchedFile {
@@ -38,16 +43,28 @@ export interface FileSearchQuery {
   query: string;
   /** The absolute paths of the files opened last, newest first. */
   recent: readonly string[];
+  /** How many files the answer has at most. */
+  limit: number;
 }
 
-type FileFinder = (word: string) => Array<FuzzyMatch<SearchedFile>>;
+export interface FileSearchAnswer {
+  /** The best matches, the best first. */
+  files: SearchedFile[];
+  /** How many files match. */
+  total: number;
+}
 
-interface Match {
-  /** The number of words that the file name matches. */
-  inName: number;
-  /** The number of words that are a file name, with or without its extension. */
-  exact: number;
-  score: number;
+type TextOf = (file: SearchedFile) => string;
+
+const nameOf: TextOf = (file) => file.name;
+const otherTextsOf: readonly TextOf[] = [(file) => file.shownPath, (file) => file.title];
+
+/** One typed word, and the files that have it. */
+interface WordMatches {
+  word: string;
+  inName: ReadonlySet<SearchedFile>;
+  /** In the path or the title. The path ends with the name. */
+  elsewhere: ReadonlySet<SearchedFile>;
 }
 
 /** A file name as an author types it: with or without its extension. */
@@ -56,76 +73,106 @@ function isNameOf(typed: string, { name }: SearchedFile): boolean {
   return text === whole || text === whole.replace(/(?<=.)\.[^.]*$/u, "");
 }
 
+/** The score of each file for all words: by the name where a word is in it, else by the path or the title. */
+function scoresOf(
+  files: readonly SearchedFile[],
+  words: readonly WordMatches[],
+): Map<SearchedFile, number> {
+  const scores = new Map<SearchedFile, number>(files.map((file) => [file, 0]));
+  for (const { word, inName } of words) {
+    const ofWord = new Map<SearchedFile, number>();
+    const score = (among: readonly SearchedFile[], textOf: TextOf): void => {
+      for (const { item, score } of fuzzySearch(among, textOf, "as-given")(word)) {
+        ofWord.set(item, Math.max(score, ofWord.get(item) ?? 0));
+      }
+    };
+    score(
+      files.filter((file) => inName.has(file)),
+      nameOf,
+    );
+    const others = files.filter((file) => !inName.has(file));
+    for (const textOf of otherTextsOf) {
+      score(others, textOf);
+    }
+    for (const [file, score] of ofWord) {
+      scores.set(file, (scores.get(file) ?? 0) + score);
+    }
+  }
+  return scores;
+}
+
 export class FileSearch {
   private readonly byPath: ReadonlyMap<string, SearchedFile>;
-  private readonly names: FileFinder;
-  private readonly otherTexts: readonly FileFinder[];
+  private readonly names: (word: string) => ReadonlySet<SearchedFile>;
+  private readonly otherTexts: ReadonlyArray<(word: string) => ReadonlySet<SearchedFile>>;
 
   /** Prepares the files for each next letter. */
   constructor(private readonly files: readonly SearchedFile[]) {
     this.byPath = new Map(files.map((file) => [file.path, file]));
-    const searchOf = (textOf: (file: SearchedFile) => string): FileFinder =>
-      fuzzySearch(files, textOf, "as-given");
-    this.names = searchOf((file) => file.name);
-    this.otherTexts = [searchOf((file) => file.shownPath), searchOf((file) => file.title)];
+    this.names = fuzzyMatches(files, nameOf);
+    this.otherTexts = otherTextsOf.map((textOf) => fuzzyMatches(files, textOf));
   }
 
-  /** Each file that matches, the best first; for a query without words, each file. */
-  find({ query, recent }: FileSearchQuery): SearchedFile[] {
+  /** The files that match, the best first; for a query without words, all files. */
+  find({ query, recent, limit }: FileSearchQuery): FileSearchAnswer {
     const opened = new Set(
       recent.flatMap((path) => {
         const file = this.byPath.get(path);
         return file === undefined ? [] : [file];
       }),
     );
-    const words = query.split(/\s+/u).filter((word) => word !== "");
+    const words = query
+      .split(/\s+/u)
+      .filter((word) => word !== "")
+      .map((word) => this.matchWord(word));
     if (words.length === 0) {
-      return [...opened, ...this.files.filter((file) => !opened.has(file))];
+      const files = [...opened, ...this.files.filter((file) => !opened.has(file))];
+      return { files: files.slice(0, limit), total: files.length };
     }
 
-    const [first, ...rest] = words.map((word) => this.matchWord(word));
-    const matches = new Map<SearchedFile, Match>();
-    for (const [file, match] of first) {
-      const others = rest.map((word) => word.get(file));
-      if (others.every((other) => other !== undefined)) {
-        matches.set(file, {
-          inName: others.reduce((sum, other) => sum + other.inName, match.inName),
-          exact: isNameOf(query.trim(), file)
-            ? words.length
-            : others.reduce((sum, other) => sum + other.exact, match.exact),
-          score: others.reduce((sum, other) => sum + other.score, match.score),
-        });
+    // The files by the number of words that their name has.
+    const byWordsInName: SearchedFile[][] = Array.from({ length: words.length + 1 }, () => []);
+    let total = 0;
+    for (const file of this.files) {
+      if (words.every(({ inName, elsewhere }) => inName.has(file) || elsewhere.has(file))) {
+        byWordsInName[words.filter(({ inName }) => inName.has(file)).length].push(file);
+        total++;
       }
     }
+
     const age = new Map([...opened].map((file, index) => [file, index]));
     const ageOf = (file: SearchedFile): number => age.get(file) ?? age.size;
-    return [...matches]
-      .sort(
-        ([a, matchA], [b, matchB]) =>
-          matchB.inName - matchA.inName ||
-          matchB.exact - matchA.exact ||
-          ageOf(a) - ageOf(b) ||
-          matchB.score - matchA.score ||
-          a.shownPath.length - b.shownPath.length,
-      )
-      .map(([file]) => file);
+    const exactOf = (file: SearchedFile): number =>
+      isNameOf(query.trim(), file)
+        ? words.length
+        : words.filter(({ word }) => isNameOf(word, file)).length;
+    const files: SearchedFile[] = [];
+    for (const group of byWordsInName.toReversed()) {
+      if (files.length >= limit) {
+        break;
+      }
+      const scores = scoresOf(group, words);
+      files.push(
+        ...group
+          .map((file) => ({ file, exact: exactOf(file), score: scores.get(file) ?? 0 }))
+          .sort(
+            (a, b) =>
+              b.exact - a.exact ||
+              ageOf(a.file) - ageOf(b.file) ||
+              b.score - a.score ||
+              a.file.shownPath.length - b.file.shownPath.length,
+          )
+          .map(({ file }) => file),
+      );
+    }
+    return { files: files.slice(0, limit), total };
   }
 
-  /** The files that one word matches: by the name where it can, else by the path or the title. */
-  private matchWord(word: string): Map<SearchedFile, Match> {
-    const found = new Map<SearchedFile, Match>();
-    for (const search of this.otherTexts) {
-      for (const { item, score } of search(word)) {
-        found.set(item, {
-          inName: 0,
-          exact: 0,
-          score: Math.max(score, found.get(item)?.score ?? 0),
-        });
-      }
-    }
-    for (const { item, score } of this.names(word)) {
-      found.set(item, { inName: 1, exact: isNameOf(word, item) ? 1 : 0, score });
-    }
-    return found;
+  private matchWord(word: string): WordMatches {
+    return {
+      word,
+      inName: this.names(word),
+      elsewhere: new Set(this.otherTexts.flatMap((matches) => [...matches(word)])),
+    };
   }
 }

@@ -84,6 +84,9 @@ what it shows. No window holds the state of the whole workspace.
     gets the best of them with their count. It opens before any answer, so
     the letters go into its field, and Enter waits for the answer to the text
     that is typed. No window has a list of all files, ranks one or draws one.
+    The service finds every file that matches, for the count, and scores only
+    those that can be among the shown ones: the score of every path took as
+    long as a typed letter, and the service answers the editor too.
     This follows Quick Open of Visual Studio Code (#271). *Proof.*
     `test/go-to-file.spec.ts`, `test/command-launcher.spec.ts`.
   - The search for references and "Browse document blocks" ask the language
