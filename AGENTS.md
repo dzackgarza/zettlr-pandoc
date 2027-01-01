@@ -283,6 +283,7 @@ of row N.
 | 31 | the workspace service, or work that it does for a window | [workspace-service.md](docs/agents/workspace-service.md) |
 | 32 | links, tags, references, the outline, or another value derived from the texts of the workspace | [language-server.md](docs/agents/language-server.md) |
 | 33 | a message to the author, a dialog, or work that takes the keyboard when it ends | [messages.md](docs/agents/messages.md) |
+| 34 | a drag, a drop, or a file that leaves the window | [drag-and-drop.md](docs/agents/drag-and-drop.md) |
 | | a failing export, a stale build, the Flowmark lint and its results, LanguageTool, the Problems view, background tasks, or Fix All | [debugging-entry-points.md](docs/agents/debugging-entry-points.md) |
 
 `docs/application-lifecycle.md` owns the launch and shutdown protocol.

@@ -94,6 +94,7 @@ export type WindowControlsIPCAPI = IPCAPI<{
   selectAll: unknown;
   "inspect-element": { x: number; y: number };
   "drag-start": { filePath: string };
+  "drag-stop": unknown;
 }>;
 
 /**
@@ -136,6 +137,9 @@ export default class WindowProvider extends ProviderContract {
   private readonly _messages: AuthorMessages;
   /** The keys and mouse buttons that the author has pressed in the windows. */
   private _authorActs = 0;
+
+  /** The request to take over a drag that left its window, until the drag ends or comes back */
+  private _dragOutside: WindowControlsIPCAPI | undefined;
   private readonly _launchedMinimized: boolean;
   private readonly _emitter: EventEmitter;
   private readonly _lastMainWindow: { windowId: string | undefined };
@@ -280,10 +284,14 @@ export default class WindowProvider extends ProviderContract {
           event.sender.inspectElement(Math.round(payload.x), Math.round(payload.y));
           break;
         case "drag-start":
+          this._dragOutside = message;
           app
             .getFileIcon(payload.filePath)
             .then((icon) => {
-              event.sender.startDrag({ file: payload.filePath, icon });
+              // The drag can end or come back while the icon is read.
+              if (this._dragOutside === message) {
+                event.sender.startDrag({ file: payload.filePath, icon });
+              }
             })
             .catch((err) =>
               this._logger.error(
@@ -291,6 +299,9 @@ export default class WindowProvider extends ProviderContract {
                 err,
               ),
             );
+          break;
+        case "drag-stop":
+          this._dragOutside = undefined;
           break;
       }
     });

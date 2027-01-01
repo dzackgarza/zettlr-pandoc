@@ -897,33 +897,19 @@ function dragOver(event: DragEvent): void {
   const lis = document.querySelectorAll("ul#workspaces-drag-list li");
   lis.forEach((li) => li.classList.remove("drag-over"));
 
-  if (event.target === null || !(event.target instanceof HTMLLIElement)) {
-    return;
-  }
-
-  event.preventDefault();
-  event.target.classList.add("drag-over");
+  (event.currentTarget as HTMLLIElement).classList.add("drag-over");
 }
 
 function drop(event: DragEvent): void {
-  const lis = document.querySelectorAll<HTMLLIElement>("ul#workspaces-drag-list li");
-  const targetLi = lis
-    .entries()
-    .map(([_idx, li]) => li)
-    .find((li) => li.classList.contains("drag-over"));
+  const lis = document.querySelectorAll("ul#workspaces-drag-list li");
   lis.forEach((li) => li.classList.remove("drag-over"));
 
-  if (
-    targetLi === undefined ||
-    event.currentTarget === null ||
-    event.dataTransfer === null ||
-    !(event.currentTarget instanceof HTMLLIElement)
-  ) {
+  if (event.dataTransfer === null || !(event.currentTarget instanceof HTMLLIElement)) {
     return;
   }
 
   const sourcePath = event.dataTransfer.getData("x-zettlr/workspaces-drag-source");
-  const targetPath = targetLi.dataset.path;
+  const targetPath = event.currentTarget.dataset.path;
 
   if (sourcePath === "" || targetPath === undefined) {
     return;

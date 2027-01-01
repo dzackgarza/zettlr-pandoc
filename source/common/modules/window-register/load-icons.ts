@@ -34,7 +34,22 @@ import IndentedViewListIcon from "./icons/clarity-custom/indented-view-list.svg"
 import MarkdownIcon from "./icons/clarity-custom/markdown.svg";
 import RegExpIcon from "./icons/clarity-custom/regexp.svg";
 
+/**
+ * An icon is one target of the pointer, as an image is. The events `dragenter`
+ * and `dragleave` between the drawn parts inside an icon end at the icon, so the
+ * document could not accept a drag there.
+ */
+function makeIconsOneTarget(): void {
+  const parts = new CSSStyleSheet();
+  parts.replaceSync("svg { pointer-events: none; }");
+  // Each icon made from now on takes these styles (Lit's `elementStyles`).
+  const icon = customElements.get("cds-icon") as unknown as { elementStyles: CSSStyleSheet[] };
+  icon.elementStyles.push(parts);
+}
+
 export default async function loadIcons(): Promise<void> {
+  makeIconsOneTarget();
+
   // I don't know why they decided to not export an "all" collection, but so be it.
   ClarityIcons.addIcons(
     ...essentialCollectionIcons,

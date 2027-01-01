@@ -124,7 +124,7 @@ for (const mode of ["combined", "expanded", "thin"] as const) {
 
     it("moves a file to the folder that the author drags it to", async function () {
       const source = row(surface, at("genus.md"));
-      const target = row("#file-tree", at("curves")).locator(".display-text");
+      const target = row("#file-tree", at("curves"));
       await source.waitFor({ state: "visible" });
       await (mode === "combined" ? source.locator(".display-text") : source).hover();
       await page.mouse.down();
@@ -136,8 +136,10 @@ for (const mode of ["combined", "expanded", "thin"] as const) {
         await page.mouse.move(start.x + 2, start.y + 8, { steps: 4 });
       }
       await target.waitFor({ state: "visible", timeout: 10_000 });
-      await target.hover();
-      await target.hover();
+      // The release comes right after the pointer reached another element of the
+      // row, with no movement within that element.
+      await target.locator(".toggle-icon").hover();
+      await target.locator(".display-name").hover();
       await page.mouse.up();
       await until(
         async () => (await readdir(at("curves"))).includes("genus.md"),

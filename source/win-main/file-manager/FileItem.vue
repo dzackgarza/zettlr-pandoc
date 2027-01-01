@@ -28,7 +28,6 @@
       v-on:click.stop="requestSelection"
       v-on:auxclick.stop="requestSelection"
       v-on:dragstart.stop="startDrag"
-      v-on:drag="onDragHandler"
       v-on:contextmenu="handleContextMenu"
     >
       <div class="filename">
@@ -274,7 +273,6 @@ const {
   operationType,
   fieldText,
   beginDragging,
-  onDragHandler,
   handleContextMenu,
   requestSelection,
   finishNameEditing,

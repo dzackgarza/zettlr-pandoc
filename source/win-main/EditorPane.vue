@@ -288,6 +288,7 @@ function handleDragEnter(
 ): void {
   const hasDocumentTab = event.dataTransfer?.types.includes("zettlr/document-tab") ?? false;
   if (hasDocumentTab) {
+    event.preventDefault();
     event.stopPropagation();
     documentTabDrag.value = true;
     documentTabDragWhere.value = where;

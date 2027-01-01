@@ -26,7 +26,6 @@
       v-on:click.stop="sel"
       v-on:auxclick.stop="sel"
       v-on:contextmenu="handleContextMenu"
-      v-on:dragover="acceptDrags"
       v-on:dragenter="enterDragging"
       v-on:dragleave="leaveDragging"
       v-on:drop="handleDrop"
@@ -79,7 +78,6 @@
         v-bind:draggable="!isRoot && !nameEditing"
         v-bind:title="rowTitle"
         v-on:dragstart="beginDragging"
-        v-on:drag="onDragHandler"
       >
         <template v-if="!nameEditing">
           <DocumentName
@@ -213,6 +211,7 @@ import {
 } from "source/pinia";
 import { computed, onUnmounted, ref, watch } from "vue";
 import getDocumentLabel from "../util/document-labels";
+import { draggedPath } from "./util/drag-out";
 import { useItemComposable } from "./util/item-composable";
 import { onNameFieldBlur } from "./util/name-field-blur";
 import PopoverDirProps from "./util/PopoverDirProps.vue";
@@ -273,7 +272,6 @@ const {
   operationType,
   fieldText,
   beginDragging,
-  onDragHandler,
   handleContextMenu,
   requestSelection,
   finishNameEditing,
@@ -508,12 +506,22 @@ function stopWaitingToUncollapse(): void {
 }
 
 /**
+ * Whether a `dragenter` or `dragleave` goes between two elements of this row.
+ * The drag then stays over the folder.
+ */
+function staysOnRow(event: DragEvent): boolean {
+  const row = event.currentTarget as HTMLElement;
+  return event.relatedTarget instanceof Node && row.contains(event.relatedTarget);
+}
+
+/**
  * Called when a drag operation enters this item; adds a highlight class
  */
-function enterDragging(_event: DragEvent): void {
-  if (!isDirectory.value) {
+function enterDragging(event: DragEvent): void {
+  if (!isDirectory.value || staysOnRow(event)) {
     return;
   }
+  stopWaitingToUncollapse();
 
   canAcceptDraggable.value = true;
 
@@ -530,8 +538,8 @@ function enterDragging(_event: DragEvent): void {
 /**
  * The oppossite of enterDragging; removes the highlight class
  */
-function leaveDragging(_event: DragEvent): void {
-  if (!isDirectory.value) {
+function leaveDragging(event: DragEvent): void {
+  if (!isDirectory.value || staysOnRow(event)) {
     return;
   }
 
@@ -554,23 +562,15 @@ function handleDrop(event: DragEvent): void {
     return;
   }
 
-  // Now we have to be careful. The user can now ALSO
-  // drag and drop files right onto the list. So we need
-  // to make sure it's really an element from in here and
-  // NOT a file, because these need to be handled by the
-  // app itself.
-  let data;
-
-  try {
-    const eventData = event.dataTransfer.getData("text/x-zettlr-file");
-    data = JSON.parse(eventData); // Throws error if eventData === ''
-  } catch (err) {
-    // Error in JSON stringifying (either b/c malformed or no text)
+  // A file of another program is no row; the document's drop opens it.
+  const from = draggedPath(event.dataTransfer);
+  if (from === undefined) {
     return;
   }
+  event.stopPropagation();
 
-  // The user dropped the file onto itself
-  if (data.path === props.item.path) {
+  // The user dropped the item onto itself
+  if (from === props.item.path) {
     return;
   }
 
@@ -579,22 +579,11 @@ function handleDrop(event: DragEvent): void {
     .invoke("application", {
       command: "request-move",
       payload: {
-        from: data.path,
+        from,
         to: props.item.path,
       },
     })
     .catch((err) => reportError(err));
-}
-
-/**
- * Makes sure the browser doesn't do unexpected stuff when dragging, e.g., external files.
- * @param {DragEvent} event The drag event
- */
-function acceptDrags(event: DragEvent): void {
-  // We need to constantly preventDefault to ensure
-  // that, e.g., a Python or other script file doesn't
-  // override the location.href to display.
-  event.preventDefault();
 }
 
 /**

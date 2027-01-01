@@ -213,7 +213,7 @@ function drop(event: DragEvent): void {
 
   const fromLine = parseInt(event.dataTransfer.getData("x-zettlr/toc-drag"), 10);
   const toLine = parseInt(container.dataset.line, 10);
-  if (fromLine === toLine) {
+  if (Number.isNaN(fromLine) || fromLine === toLine) {
     return;
   }
 

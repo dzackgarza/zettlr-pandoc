@@ -29,6 +29,7 @@ import {
 import type { AnyDescriptor } from "source/types/common/fsal";
 import { computed, nextTick, onMounted, type Ref, ref, watch } from "vue";
 import { displayDirContext } from "./dir-item-context";
+import { followDragOut } from "./drag-out";
 import { displayFileContext } from "./file-item-context";
 import {
   closeNameField,
@@ -365,9 +366,6 @@ export function useItemComposable(
     }
   }
 
-  /** The item that a drag began with; the list can scroll during the drag */
-  let dragged = obj.value;
-
   /**
    * Starts a drag movement and inserts the correct data
    *
@@ -378,7 +376,7 @@ export function useItemComposable(
       return;
     }
 
-    dragged = obj.value;
+    const dragged = obj.value;
     event.dataTransfer.dropEffect = "move";
     event.dataTransfer.setData(
       "text/x-zettlr-file",
@@ -388,34 +386,8 @@ export function useItemComposable(
         id: dragged.type === "file" ? dragged.id : "", // Convenience
       }),
     );
-  }
-
-  /**
-   * Is called during drag operations.
-   *
-   * @param   {DragEvent}  event  The drag event.
-   */
-  function onDragHandler(event: DragEvent): void {
-    if (dragged.type === "directory") {
-      return; // Directories cannot be dragged out of the app
-    }
-
-    // If the drag x/y-coordinates are about to leave the window, we
-    // have to continue the drag in the main process (as it's being
-    // dragged out of the window)
-    const x = Number(event.x);
-    const y = Number(event.y);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-
-    if (x === 0 || y === 0 || x === w || y === h) {
-      event.stopPropagation();
-      event.preventDefault();
-
-      ipcRenderer.send("window-controls", {
-        command: "drag-start",
-        payload: { filePath: dragged.path },
-      });
+    if (dragged.type !== "directory") {
+      followDragOut(dragged.path);
     }
   }
 
@@ -469,7 +441,6 @@ export function useItemComposable(
     operationType,
     fieldText,
     beginDragging,
-    onDragHandler,
     handleContextMenu,
     requestSelection,
     finishNameEditing,

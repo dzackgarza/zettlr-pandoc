@@ -27,7 +27,7 @@ let nextToken = 0;
  * it got this question. The answer of an `invoke` has another way than the
  * messages, so it can come before them.
  */
-async function mainProcessEcho(): Promise<void> {
+export async function mainProcessEcho(): Promise<void> {
   if (!listeningForEcho) {
     listeningForEcho = true;
     window.ipc.on("echo", (_event, token) => {

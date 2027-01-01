@@ -42,14 +42,11 @@ function afterRegister(): void {
 
   app.mount("#app");
 
-  document.addEventListener(
-    "dragover",
-    function (event) {
-      event.preventDefault();
-      return false;
-    },
-    false,
-  );
+  // A drop comes only when the last event before the release was prevented,
+  // and that is a `dragenter` whenever the pointer came upon a new element.
+  for (const type of ["dragenter", "dragover"] as const) {
+    document.addEventListener(type, (event) => event.preventDefault());
+  }
 
   // On drop, tell the renderer to tell main that there's something to
   // handle.
